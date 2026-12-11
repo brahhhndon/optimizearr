@@ -1,0 +1,821 @@
+{
+  "trash_id": "3614e8ff55f45b8e7aeb71d887089b4f",
+  "trash_scores": {
+    "default": -10000,
+    "lossless": -10000
+  },
+  "name": "LQ",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "4K4U",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(4K4U)$"
+      }
+    },
+    {
+      "name": "VISIONPLUSHDR",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(VISIONPLUSHDR)$"
+      }
+    },
+    {
+      "name": "Rifftrax",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Rifftrax)$"
+      }
+    },
+    {
+      "name": "Scene",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Scene)$"
+      }
+    },
+    {
+      "name": "NoGroup",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(NoGr(ou)?p)$"
+      }
+    },
+    {
+      "name": "STUTTERSHIT",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(STUTTERSHIT)$"
+      }
+    },
+    {
+      "name": "RU4HD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(RU4HD)$"
+      }
+    },
+    {
+      "name": "RGzsRutracker",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(RGzsRutracker)$"
+      }
+    },
+    {
+      "name": "EniaHD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(EniaHD)$"
+      }
+    },
+    {
+      "name": "ZiroMB",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(ZiroMB)$"
+      }
+    },
+    {
+      "name": "tarunk9c",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(tarunk9c)$"
+      }
+    },
+    {
+      "name": "HDHUB4U",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(HDHUB4U)$"
+      }
+    },
+    {
+      "name": "Aisha",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Aisha)$"
+      }
+    },
+    {
+      "name": "BeyondHD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BeyondHD)$"
+      }
+    },
+    {
+      "name": "BiTOR",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BiTOR)$"
+      }
+    },
+    {
+      "name": "BLASPHEMY",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BLASPHEMY)$"
+      }
+    },
+    {
+      "name": "BOLS",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BOLS)$"
+      }
+    },
+    {
+      "name": "Casius08",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Casius08)$"
+      }
+    },
+    {
+      "name": "CLASSiCALHD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(CLASSiCALHD)$"
+      }
+    },
+    {
+      "name": "DeViSiVE",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(DeViSiVE)$"
+      }
+    },
+    {
+      "name": "jennaortegaUHD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(jennaortegaUHD)$"
+      }
+    },
+    {
+      "name": "MAMA",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(MAMA)$"
+      }
+    },
+    {
+      "name": "MgB",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(MgB)$"
+      }
+    },
+    {
+      "name": "NAHOM",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(NAHOM)$"
+      }
+    },
+    {
+      "name": "NaNi",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(NaNi)$"
+      }
+    },
+    {
+      "name": "NiCEHEVC",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(NiCEHEVC)$"
+      }
+    },
+    {
+      "name": "Nostromo",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Nostromo)$"
+      }
+    },
+    {
+      "name": "OEPlus",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(OEPlus)$"
+      }
+    },
+    {
+      "name": "seedpool",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(seedpool)$"
+      }
+    },
+    {
+      "name": "SM737",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(SM737)$"
+      }
+    },
+    {
+      "name": "SPx",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(SPx)$"
+      }
+    },
+    {
+      "name": "SumVision",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(SumVision)$"
+      }
+    },
+    {
+      "name": "Telly",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Telly)$"
+      }
+    },
+    {
+      "name": "UnKn0wn",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(UnKn0wn)$"
+      }
+    },
+    {
+      "name": "VD0N",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(VD0N)$"
+      }
+    },
+    {
+      "name": "VisionXpert",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(VisionXpert)$"
+      }
+    },
+    {
+      "name": "WKS",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(WKS)$"
+      }
+    },
+    {
+      "name": "4kHdHub",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(4kHdHub)$"
+      }
+    },
+    {
+      "name": "CPTN5DW",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(CPTN5DW)$"
+      }
+    },
+    {
+      "name": "CYPHER",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(CYPHER)$"
+      }
+    },
+    {
+      "name": "KiNGSMAN",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(KiNGSMAN)$"
+      }
+    },
+    {
+      "name": "LACTATO",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LACTATO)$"
+      }
+    },
+    {
+      "name": "NIMA4K",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(NIMA4K)$"
+      }
+    },
+    {
+      "name": "PMI",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(PMI)$"
+      }
+    },
+    {
+      "name": "pmHD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(pmHD)$"
+      }
+    },
+    {
+      "name": "SiGLA",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(SiGLA)$"
+      }
+    },
+    {
+      "name": "alfahd",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(alfahd)$"
+      }
+    },
+    {
+      "name": "tokar86a",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(tokar86a)$"
+      }
+    },
+    {
+      "name": "TvR",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(TvR)$"
+      }
+    },
+    {
+      "name": "ViSTA",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(ViSTA)$"
+      }
+    },
+    {
+      "name": "AppleTor",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(AppleTor)$"
+      }
+    },
+    {
+      "name": "Luvmichelle",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Luvmichelle)$"
+      }
+    },
+    {
+      "name": "MagicStar",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(MagicStar)$"
+      }
+    },
+    {
+      "name": "NEXT",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(NEXT)$"
+      }
+    },
+    {
+      "name": "Taengoo",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Taengoo)$"
+      }
+    },
+    {
+      "name": "unco",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(unco)$"
+      }
+    },
+    {
+      "name": "SPiRiT",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(SPiRiT)$"
+      }
+    },
+    {
+      "name": "TOSSATO",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(TOSSATO)$"
+      }
+    },
+    {
+      "name": "BAT",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BAT)$"
+      }
+    },
+    {
+      "name": "BlackBit",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BlackBit)$"
+      }
+    },
+    {
+      "name": "BNd",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(BNd)$"
+      }
+    },
+    {
+      "name": "C.A.A",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(C\\.A\\.A)$"
+      }
+    },
+    {
+      "name": "C76",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(C76)$"
+      }
+    },
+    {
+      "name": "Cory",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Cory)$"
+      }
+    },
+    {
+      "name": "EXTREME",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(EXTREME)$"
+      }
+    },
+    {
+      "name": "FF",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(FF)$"
+      }
+    },
+    {
+      "name": "FOXX",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(FOXX)$"
+      }
+    },
+    {
+      "name": "G4RiS",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(G4RiS)$"
+      }
+    },
+    {
+      "name": "GUEIRA",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(GUEIRA)$"
+      }
+    },
+    {
+      "name": "LCD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LCD)$"
+      }
+    },
+    {
+      "name": "MGE",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(MGE\\b.*)$"
+      }
+    },
+    {
+      "name": "MLH",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(MLH)$"
+      }
+    },
+    {
+      "name": "N3G4N",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(N3G4N)$"
+      }
+    },
+    {
+      "name": "OldT",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(OldT)$"
+      }
+    },
+    {
+      "name": "ONLYMOViE",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(ONLYMOViE)$"
+      }
+    },
+    {
+      "name": "PD",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(PD)$"
+      }
+    },
+    {
+      "name": "PTHome",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(PTHome)$"
+      }
+    },
+    {
+      "name": "RiPER",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(RiPER)$"
+      }
+    },
+    {
+      "name": "RK",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(RK)$"
+      }
+    },
+    {
+      "name": "Tars",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Tars)$"
+      }
+    },
+    {
+      "name": "TM",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(TM)$"
+      }
+    },
+    {
+      "name": "TURG",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(TURG)$"
+      }
+    },
+    {
+      "name": "vnlls",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(vnlls)$"
+      }
+    },
+    {
+      "name": "WTV",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(WTV)$"
+      }
+    },
+    {
+      "name": "XiQUEXiQUE",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(XiQUEXiQUE)$"
+      }
+    },
+    {
+      "name": "Yatogam1",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Yatogam1)$"
+      }
+    },
+    {
+      "name": "YusukeFLA",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(YusukeFLA)$"
+      }
+    },
+    {
+      "name": "ZigZag",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(ZigZag)$"
+      }
+    },
+    {
+      "name": "ZNM",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(ZNM)$"
+      }
+    },
+    {
+      "name": "Will1869",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(Will1869)$"
+      }
+    }
+  ]
+}

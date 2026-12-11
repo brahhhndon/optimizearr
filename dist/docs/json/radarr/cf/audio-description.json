@@ -1,0 +1,20 @@
+{
+  "trash_id": "2422468d49a2cb350dc57c321e98495e",
+  "trash_scores": {
+    "default": -10000,
+    "lossless": -10000
+  },
+  "name": "Audio description",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Audio description",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|\\bDVS\\b|\\bAD\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)"
+      }
+    }
+  ]
+}

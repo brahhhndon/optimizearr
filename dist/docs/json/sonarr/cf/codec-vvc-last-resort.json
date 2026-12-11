@@ -1,0 +1,21 @@
+{
+  "trash_id": "bc665f5647667dfba4d8ac3ed99a1e84",
+  "trash_scores": {
+    "default": -900,
+    "keep": -900,
+    "efficient": -900
+  },
+  "name": "Codec: VVC (last resort)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "VVC",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(?:VVC|H[ ._-]?266)\\b"
+      }
+    }
+  ]
+}

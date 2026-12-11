@@ -1,0 +1,20 @@
+{
+  "trash_id": "489a0b263420de1bbc7e53727e5431a5",
+  "trash_scores": {
+    "default": 1050,
+    "lossless": 1050
+  },
+  "name": "Legacy import x264 (low bitrate)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "LEGACY264LO",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LEGACY264LO)$"
+      }
+    }
+  ]
+}

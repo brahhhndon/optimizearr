@@ -1,0 +1,272 @@
+{
+  "trash_id": "c42d55a2759eca0cc3280b5f9ba437fc",
+  "trash_scores": {
+    "default": -10000,
+    "lossless": -10000
+  },
+  "name": "LQ (Release Title)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "1XBET",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(1XBET)\\b"
+      }
+    },
+    {
+      "name": "BEN THE MEN",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(BEN[ ._-]THE[ ._-]MEN)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "D3US",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(-D3US|D3US-)"
+      }
+    },
+    {
+      "name": "EVO (no WEB)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?!.*\\bweb[ ._-]?(dl|rip)?\\b).*\\b(EVO)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "Feranki1980",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(Feranki1980)\\b"
+      }
+    },
+    {
+      "name": "jennaortega",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(?<!-)\\b(jennaortega(UHD)?)\\b"
+      }
+    },
+    {
+      "name": "R&H",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(R&H)\\b"
+      }
+    },
+    {
+      "name": "READ NOTE",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(READ[ ._-]+NOTE)\\b"
+      }
+    },
+    {
+      "name": "TeeWee",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(TeeWee)\\b"
+      }
+    },
+    {
+      "name": "BiTOR (2160p)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(?=.*?(\\b2160p\\b))(?=.*?(\\bBiTOR\\b))"
+      }
+    },
+    {
+      "name": "CREATiVE24 title",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(CREATiVE24)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "POOTLED",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(POOTLED)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "1440p",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b1440p\\b"
+      }
+    },
+    {
+      "name": "MIRCrew",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bMIRCrew\\b"
+      }
+    },
+    {
+      "name": "Asiimov",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(Asiimov)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "RMTeam",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bRMTeam\\b"
+      }
+    },
+    {
+      "name": "TURG",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(TURG)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "ZeroMB",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bZeroMB\\b"
+      }
+    },
+    {
+      "name": "RGzsRutracker",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(RGzsRutracker)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "MegaPeer",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bMegaPeer\\b"
+      }
+    },
+    {
+      "name": "EniaHD",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(EniaHD)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "XviD",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bXviD\\b"
+      }
+    },
+    {
+      "name": "MP3",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bMP3\\b"
+      }
+    },
+    {
+      "name": "SWESUB",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bSWESUB\\b"
+      }
+    },
+    {
+      "name": "NORDiCSUBS",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bNORDiCSUBS\\b"
+      }
+    },
+    {
+      "name": "ITA/HIND/UKR-ENG",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(ITA|HIND|UKR)[ ._-]ENG\\b"
+      }
+    },
+    {
+      "name": "HHWEB (no MA)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?!.*\\bMA\\b.*\\bWEB-?DL\\b).*\\b(HHWEB)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "SicFoI",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(SicFoI)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+      }
+    },
+    {
+      "name": "CMv4",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\bCMv4\\b"
+      }
+    }
+  ]
+}

@@ -1,0 +1,355 @@
+# Command reference
+
+Every `arrtool.py` command and what it does, in detail. The [README](../README.md) has the overview;
+[status-page.md](status-page.md) covers the same features as the web page shows them. To set up the two busiest jobs,
+start with the guides: [upgrade-search.md](upgrade-search.md) and [queue-cleaning.md](queue-cleaning.md).
+
+**On this page:** [All commands at a glance](#all-commands-at-a-glance) · [General](#general) · [Formats, scores and groups](#formats-scores-and-groups) ·
+[The upgrade search](#the-upgrade-search-sweep) · [The download queue and clients](#the-download-queue-and-clients) ·
+[Files and storage](#files-and-storage) · [Media servers and Leaving Soon](#media-servers-and-leaving-soon) ·
+[Subtitles and requests](#subtitles-and-requests) · [Apps](#apps) ·
+[Quality, delay and release profiles](#quality-delay-and-release-profiles-opt-in)
+
+## All commands at a glance
+
+Every write command is a dry run without `--apply`. "Writes" names what a command can change once you add `--apply`
+(or what it sends, for the page's own commands).
+
+| Command | What it does | Reads or writes |
+|---|---|---|
+| **Setup and checks** | | |
+| `doctor` | Checks connections, versions, safety checks and the config | Reads |
+| `fleet` | The Apps check: every arr's health, settings and siblings | Reads |
+| `audit` | How your files score today | Reads |
+| `plan` | Every change the config would make, as a plan file | Reads |
+| `apply PLAN` | Writes exactly that plan, backed up first | Writes formats, profiles, naming |
+| `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads |
+| `drift` | Edits made in the arrs since the last apply | Reads |
+| `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) |
+| `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes |
+| `backup-check` | Opens each arr's newest backup and checks its database | Reads |
+| `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Arr connections snapshot) | Reads |
+| `import --from TOOL FILE` | Another tool's settings as Optimizearr settings | Reads |
+| **Formats, ranks and groups** | | |
+| `explain --title NAME` | What the arr and the formats make of a release name | Reads |
+| `what-if` | How scores would change if a group moved rank | Reads (offline) |
+| `trash-watch` / `dict-watch` | Your group lists against TRaSH's / Dictionarry's | Reads |
+| `groups-report` | Grabbed release groups no rank knows | Reads |
+| `group-audit` | Files whose stored release group is wrong | Reads |
+| `profile-templates` | TRaSH's and Dictionarry's quality-profile templates | Reads |
+| `hygiene-audit` | Unused tags, import lists, seasons that won't be grabbed | Reads |
+| `lidarr-report` | Each Lidarr's profiles and sizes | Reads |
+| `overlay-pin` | Adds TVDB/TMDB ids to `overlay.json` entries | Writes `overlay.json` |
+| **Naming and labels** | | |
+| `rename-plan` / `rename-apply` | The naming fix: preview, set the format, pilot, batch | Writes naming, renames files |
+| `repair-names` | Scene names for files a rename can't fix | Writes scene names |
+| `repair-imports` | Recent imports that lost their release group | Writes groups, renames |
+| `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames |
+| `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels |
+| `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels |
+| `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes |
+| **Upgrade search** | | |
+| `sweep` | The upgrade search | Sends searches |
+| `search-report` | Lanes, skipped titles, give-ups, rejections | Reads |
+| `why-not --title NAME` | Why one title hasn't upgraded | Reads |
+| `upgrade-report` | What upgraded, what went down, looping titles | Reads |
+| `load-report` | Each library's RSS load on the indexers | Reads |
+| `scorecard` | Indexer and release-group scorecard | Reads |
+| `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads |
+| **Queue and download clients** | | |
+| `queue-clean` | Queue cleaning: stuck, fake and failed downloads | Removes downloads |
+| `queue-review` | Queue downloads not worth keeping | Removes downloads |
+| `import-as` | Imports a stuck download as the title you name | Imports |
+| `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads |
+| `torrent-audit` | Orphaned, unregistered, cross-seeded and done-seeding torrents | Reads |
+| `qbit-tag` / `qbit-signals` | Tracker tags; dead, noHL and tracker-error tags | Writes torrent tags |
+| `qbit-category` | Moves finished torrents to another category | Writes torrent categories |
+| `space-pause` / `mover-pause` | Stops torrents while space is low / before the mover | Stops and starts torrents |
+| `usenet-audit` | SABnzbd and NZBGet problems | Reads |
+| **Files and storage** | | |
+| `storage-audit` | Duplicates, untracked files, disk used twice | Reads |
+| `import-check` | Files whose media info says they are broken | Reads |
+| `integrity-scan` | ffprobe each file once | Reads |
+| `hdr-audit` | 2160p HDR problems | Reads |
+| `detect-deletions` | Refreshes titles that lost files outside the arr | Sends Refresh |
+| **Media servers, subtitles and requests** | | |
+| `plex-check` / `media-check` | Arr files against Plex / Jellyfin or Emby | Reads |
+| `plex-snapshot` / `media-snapshot` | Records every item's date added | Reads |
+| `plex-addedat` / `media-addedat` | Puts upgraded titles' date added back | Writes dates |
+| `now-playing` | What the media servers play now | Reads |
+| `watch-audit` | Keep this copy, Efficient and 4K ideas from watch history | Reads |
+| `leaving-soon` | Leaving Soon's titles; syncs the collection | Writes the collection |
+| `sub-audit` | Titles with no subtitle in your language; Bazarr health | Reads |
+| `requests-audit` | Why each open Seerr request isn't there yet | Reads |
+
+The status page runs nine more, which print one JSON line for it; run by hand they do the same:
+
+- `title-info --instance NAME --item ID [--why-not]` (read-only): one movie or series for `/title`: profile, files,
+  MediaInfo and history.
+- `wanted --instance NAME [--page N] [--sort newest|oldest|title] [--no-collections]` (read-only): one library's
+  missing and cutoff-unmet lists in the arr's own order (Sonarr: air date or series title; Radarr: cinema date or
+  title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`.
+- `discover` (read-only): every Radarr, Sonarr, Lidarr, Readarr and Prowlarr the local or SSH discovery finds in the
+  appdata share, each asked for its `/system/status` with a read-only client: folder, app, version, address, whether
+  it answers, whether it is already a library, and folders that reach the same arr. Never a key. With a static
+  connection it says discovery isn't available. For Settings → Libraries → **Find libraries**.
+- `detect-apps` (read-only): qBittorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr on the
+  connection's host, found by their folder's name in the appdata share (names only: no file inside a folder is
+  opened) and by one unauthenticated GET that identifies the app (a login page's title, a public version or identity
+  endpoint). It tries first the addresses the Radarr and Sonarr libraries' own connections name (`/notification` and
+  `/downloadclient`, read with a read-only client; only host, port, useSsl and urlBase are kept, never a key or
+  password; localhost or a container name means the connection's host), then each app's usual ports. Several of one
+  app (two Bazarrs) are all listed. No key, password or cookie is sent; redirects are followed only on the same host
+  and port; 3-second timeouts. With a static connection, or no `connection.host`, it says it isn't available. For
+  Settings → Integrations → **Look for apps**.
+- `profile-usage --names A,B` (read-only): for each named Radarr or Sonarr (in the config, or found by the local or
+  SSH discovery; at most 20), its quality profiles, how many movies or series use each and how many formats each
+  scores, as one JSON line. GETs only, with a client that can't write; never a key. For the setup wizard's
+  **Read the profiles**.
+- `posters [--max N]` (read-only): caches the arr posters of the titles the page lists in `state/posters`: the
+  Leaving Soon titles first, then every title of the last `audit`. It fetches at most N a run (default 300): missing
+  posters first, then ones older than 7 days. A title whose arr has no poster is tried again after 7 days.
+- `test-key VARIABLE`: one read with a saved or set key, for Settings → Keys' **Test**.
+- `test-client transmission|deluge|rtorrent|nzbget`: one read-only version call with the login the block names (none
+  for an `scgi://` rTorrent), for the **Test the connection** on the Transmission, Deluge and rTorrent Integrations
+  cards (`nzbget` from a terminal only: its card has no Test).
+- `act --do ACTION …`: one page button (search, refresh, grab, rename, the Apps fixes, the torrent and quarantine
+  buttons, …), each behind its own gate in [write-gates.md](write-gates.md). The page shows a preview and a confirm
+  page first; by hand, add `--preview` to read only.
+- `ls-delete --sel LIBRARY:KEY … [--preview]`: Leaving Soon's **Delete ticked…** (danger confirm, below). Without the
+  page's tick boxes (`--understood`, `--no-recycle-understood`) it refuses; `--preview` reads only.
+
+### General
+
+- Every write command is a dry run without `--apply`.
+- `--config`, `--data` (tier data), `--overlay` and `--rank-moves` come before the command and name other files than the defaults.
+- `--only NAME…` limits a command to some instances; `--exclude NAME…` leaves some out, and `--app radarr|sonarr` keeps only one app's libraries. Both narrow the libraries a command connects to and never widen it (a rename's default libraries stay the default).
+- Writes are refused on an arr major newer than this tool was tested on (Radarr 7, Sonarr 5, Lidarr 3, Prowlarr 3: the Prowlarr fix buttons were checked against Prowlarr 3.1's source, whose routes and shapes match 2.x) until `decisions.allow_untested_arr_versions` lists it; `doctor` warns. HolyArrs (it answers as Radarr or Sonarr but names itself in `instanceName` / `packageAuthor`) is read-only, whatever that list says. A write that gets redirected fails instead of quietly turning into a read.
+- Every write is journaled before it is sent and again with its outcome; a write that got no answer shows as "unknown outcome" in `undo-labels`. The **Activity log** (`/activity`) prints each journal's own undo command (`undo-labels`, or `plex-addedat --undo`; queue removals and imports have none).
+- `simulate [--plan PLAN] [--json]` is the day-one estimate, best read before the first apply: under the config's scores (and the latest plan's profile moves, when that plan was made from the same config) it gives each tiered library's tier mix, the files the x264 and cf_score lanes would search for, and the GB that could save, from your own median file size per tier ("unknown" when either side has fewer than 5 files; missing and cutoff titles aren't in the snapshot, so they show as unknown). It calls no API and changes nothing: it reads the snapshot the last `audit` saved. Every number is an estimate. Changes to apply shows the same thing under **Estimate** once a plan is ready.
+- `what-if --move GROUP=TIER` shows how your files and recent grabs would score if a group moved rank (`t1`–`t3`, an x265 tier key such as `qxr`, `lq` or `none`). It changes nothing and calls no API: it reads the snapshot the last `audit` and `groups-report` saved. The status page has the same view under **What if**; staging the move there saves just that move in `/config/rank-moves.json` on Apply, laid over the image's tiers ([tiers.md](tiers.md#changing-the-ranks-on-your-server), [why-not.md](why-not.md#what-if)).
+- `rename-apply --every-title --only NAME --apply` renames every title in one library (use it once on a rename-only library). `--pause S` (60) waits that many seconds between titles.
+- `repair-names [--apply] [--overwrite]` sets a scene name for files whose name can't be parsed (a fallback after the naming fix); `--overwrite` also replaces a scene name the arr already stored.
+- `rename-apply --affected --apply` (and `--every-title`) refuses until `--pilot TITLE --apply` renamed a title in that library under the current naming format; check that title in your media server first. A batch (`--affected --limit N --apply`) also needs `--understood`, and N is 10, 25 or 50.
+- `restore DIR --apply --understood`: `--understood` says you read the dry run; without it nothing is restored.
+
+Instance modes (the page's names first): **Managed** `tiered`, **Managed, own ladder** `ladder`, **Read only** `protect` (add `"rename": true` for a rename-only library) and **Language guards only** `addon` (only adds the language guards); the table is in [install.md](install.md#configuration-files). An `addon` library can also select an opt-in preset pack, `"pack": "uhd"` (2160p HDR / Dolby Vision / Atmos) or `"pack": "anime"` (TRaSH's anime tiers): the tool then adds that pack's TRaSH formats and scores too, through the same plan, apply and verify. Read [the pack notes](tiers.md#4k-and-anime-packs-opt-in) before turning one on. See [docs/diagnostics.md](diagnostics.md). Changes are listed in [CHANGELOG.md](../CHANGELOG.md).
+
+### Formats, scores and groups
+
+- `explain --title A --title B … [--offline] [--fixtures]` explains many releases at once (`--titles-file FILE` reads one release name a line, up to 200); `--offline` uses only this tool's formats (no arr call), `--fixtures` prints entries for `tests/fixtures.json`.
+- `trash-watch` compares your LQ and x264 group lists with TRaSH Guides' current ones: new LQ groups, groups TRaSH tiers that you don't know, and disagreements. Exit 1 when something is new since the last run. It also watches TRaSH's Bad Dual, LQ title, generated-HDR, upscaled, retag, obfuscated, extras and 3D formats by value: a regex that changes under the same name, a condition added or removed, a file that disappears, a group TRaSH tiers differently, and LQ title rules that catch a group you rank. Deliberate disagreements go in `trash_watch.acknowledged`.
+- `profile-templates` (weekly, off until turned on) reads TRaSH's and Dictionarry's quality-profile templates for the **Templates** page, which stages one as a `quality_profiles` entry for one of your profiles (plan → Apply on Changes to apply; scores stay this tool's). The Templates page's **Custom formats** and **Quality sizes** views need no job: they come from the vendored `data/trash-formats.json`. See [docs/profiles.md](profiles.md#templates-from-trash-and-dictionarry).
+- `dict-watch` reads Dictionarry's database daily: groups it bans that you rank, groups you list as LQ that it tiers, and changes to its lists (once they hold for two runs). `groups-report` then shows what TRaSH and Dictionarry call each unknown group.
+- `groups-report [--days N]` lists grabbed release groups that no tier, alias or LQ list knows (exit 1 when one is new).
+- `hygiene-audit` (weekly, off until turned on) lists tags nothing uses, continuing Sonarr series whose next season won't be grabbed (Monitor New Seasons is None, or the latest season is unmonitored while earlier ones are monitored; ranked by plays) and, per import list, how many titles it added, how many were watched and how many went to Leaving Soon or were deleted (a list is measured through a tag only it applies). It also lists Sonarr series that look like anime (genre Anime, or a tag with "anime" in its label) but are set to Standard or Daily, and, for each library with `"uhd": true`, a 4K / 1080p pairing with the same app's 1080p library (the one marked `"primary"` when there are several): titles in only one of the two, and titles whose profile doesn't fit (the 4K library's stops at 1080p, or the 1080p library's allows 2160p). Read-only: deleting a tag or a list, or changing a series type or a profile, is yours to do in the arr. Findings are on **To fix** (Suggestions, Storage).
+- `lidarr-report` (weekly, off until turned on) reads each Lidarr (found by local or ssh discovery) for its quality profiles (allowed qualities, cutoff, upgrades), quality size limits, the Wanted missing and cutoff-unmet totals and artists per quality and metadata profile, and shows them on **Profiles → Lidarr**. GETs only; Lidarr is never written.
+- `arr-settings` (nightly, read-only, in Run now) keeps a snapshot of each Radarr and Sonarr's download clients, indexers, import lists, connections, root folders, remote path mappings and host settings under `state/arr-settings/` (one per library, dated copies kept `arr_settings.keep_days`, 30) and lists what changed since the last run, an arr version change included: on **Apps** (Settings changed), on To fix (Suggestions) for `arr_settings.recent_days` (7), and pushed once (low). No secret is kept: a field the arr marks private or whose name says password, key, token, user name, cookie or webhook keeps only `(set)` or `(empty)`; a URL keeps only its scheme, host and port; the host block keeps a fixed list of keys.
+
+### The upgrade search (sweep)
+
+- `sweep` searches four lanes, each with its own daily share (`sweep.lanes`): x264 files, x265 files well below their profile's best tier (`cf_score`), and the arr's own cutoff-unmet and missing lists. Titles that keep finding nothing rest for a while (`snooze_*`). `sweep --preview` shows the plan and the guards without searching; `sweep --probe N` searches N targets interactively and reports what it would grab, without grabbing. It also waits in `quiet_hours` and while a Prowlarr indexer nears its query limit.
+  - `sweep.batch` (5) and `sweep.pause` (900): every `pause` seconds it searches up to `batch` titles, taken from the lanes until each lane's daily share is used; with the defaults that is at most 20 searches an hour. `max_searches_per_hour` and `max_searches_per_day` still cap it.
+  - `sweep --apply --max-batches 1` runs one batch and stops; `--batch N` and `--pause S` override `sweep.batch` and `sweep.pause` for that run.
+  - `sweep.exclude_tags` / `include_tags` (the arr's tag labels, any case): a title with an excluded tag is never searched; with `include_tags`, only titles with one of them are. If they are set and the arr's tags can't be read, that library isn't searched.
+  - `sweep.release_grace_days`: a missing movie released (digital or physical) or an episode aired within that many days is left to RSS. The cutoff lane isn't affected.
+  - `sweep.seerr_first: true` (with a `seerr` block): approved, still-open Seerr requests go first in the missing lane. If Seerr can't be read the order is as usual; it never changes what is searched.
+  - Add-on libraries (`mode: "addon"`, such as 4K or anime) get the missing and cutoff lanes, under every guard, once verify has covered them. They have no x264 or cf_score lane: there are no tier formats to upgrade towards.
+  - `upgrade-report` and the Upgrades page give each lane's searches and the imports that followed them, with a hint for `sweep.lanes` once a lane has 50 searches.
+- The `cf_score` lane ranks x265 files by how far they sit below their profile's best tier, whether or not the arr lists them under Wanted → Cutoff Unmet, and searches the biggest gains first at a few a day.
+- `search-report` lists lane use, snoozed titles, titles to give up on and why releases were rejected (also the **Upgrade search** page, `/search`). `load-report` shows each library's RSS load and the idle ones.
+- `why-not --title NAME [--season N] [--json]` explains why the upgrade search hasn't upgraded or fetched one movie or series: its lane (or the rule that keeps it out: Keep, upgrades off, not monitored, not released, under `cf_score_min_gain`, a lane turned off, x265 files that still score as unknown), what holds it now (snoozed, searched recently, grabbed recently, in the queue, the naming fix), its last sweep searches, the releases the arr rejected and its place in the last saved plan. `Title (2011)` picks one year. Read-only: it uses the same rules as the upgrade search and calls no indexer.
+- `sweep` pauses while an Unraid parity check runs (a paused check doesn't count) and repairs recent imports after every batch.
+- The upgrade search also waits while half or more of a library's indexers are backing off, and stops for the day at `sweep.max_searches_per_day` (0 = no cap).
+- `sweep.max_searches_per_hour` (0 = no cap) is a hard cap per rolling hour, checked with the other guards and before each search; the **Caps** section of **Upgrade search** shows it beside what it counted.
+- `sweep.cutoff_season_search: true` makes Sonarr's cutoff lane send one season search per season, also for one or two episodes (without it, 1-2 episodes are searched one by one and 3 or more as a season). The lane always groups a series' cutoff-unmet episodes by season.
+- `sweep.recent_release_retry` (off unless set, e.g. `{"hours": 24, "every_hours": 2, "max_per_day": 20}`) searches a missing title released in the last `hours` again every `every_hours`, at most `max_per_day` such retries a day, before `recheck_days` would; an empty search in that window adds no snooze. It goes first in the missing lane. `release_grace_days` still keeps a title out until its grace is over.
+- `sweep.lane_exclude_tags` (e.g. `{"cutoff": ["no-upgrade"]}`) leaves titles with those arr tags out of one lane only; `sweep.exclude_tags` still leaves them out of every lane.
+- A series' title page has **Skip the whole series** (7, 30, 90 days or for good) next to the per-season skips; it wins while set, and **Stop skipping the series** leaves the seasons' own skips as they were.
+- `cross-seed-trigger` lists the torrent imports the upgrade search caused that cross-seed would be asked to search, and sends nothing. With `cross_seed.trigger_after_upgrade` on (off by default), the upgrade search asks cross-seed itself (`POST /api/webhook`, one info hash at a time, at most `cross_seed.max_per_hour`); see [write-gates.md](write-gates.md#download-clients).
+- The upgrade search also waits while an arr has a download-client, root-folder or import health error, runs a backup or update, or has many searches queued, and skips titles already downloading. queue-clean removes nothing from a library whose download client is in error.
+- `sweep.protected_libraries` lists Read only libraries whose Missing and Cutoff Unmet lists the upgrade search searches anyway, with the arr's own search commands and nothing else (no x264 or cf_score lane, no refresh, no grab, no setting changed). `verify` isn't needed for them; see [the FAQ](FAQ.md) for using only the upgrade search.
+- `sweep.skip_guards` turns off the cache, mover or parity guard on a server that has none of that thing (no cache pool, not Unraid): list them, for example `["mover", "parity"]`. Without it a local or ssh-discovery connection waits on a guard it can't read, and `doctor` says so. A guard you configured but that can't be read still holds the sweep.
+- `sweep.cache_pool` (the SSH connection only) has no default: set it to your download pool's path as the SSH session sees it, for example `"/mnt/downloads"` (`doctor` lists the pools it finds). In the container (local connection) the pool is `connection.cache_pool` instead, its path inside the container (`/host/cache` with the Unraid template). Besides its percent-full limit, the upgrade search also waits when what is still downloading (the queues' `sizeleft`) plus the next batch would leave less than `sweep.pool_margin_gb` (50) free there; `"pool_guard": false` turns that off. It also waits while a library's root folder has less free space than that arr's own "minimum free space when importing" plus `sweep.root_free_margin_gb` (10): the arr would refuse the imports (`"root_free_guard": false` turns it off). `fleet` warns about the same thing. `sweep.disk_guards` adds disk-fullness checks that work with any connection method.
+- **Cloudflare indexers (optional):** with `"cloudflare": {"proxy": true, "solver_url": "http://byparr:8191"}` the container also runs a cookie cache in front of Byparr or FlareSolverr on port 8191; point Prowlarr's FlareSolverr proxy at it. It reuses solved cookies, runs one solve per site at a time and backs off a failing site, and the upgrade search waits during a backoff. It's off by default and needs nothing else. See [docs/cloudflare.md](cloudflare.md).
+- With a `tautulli` block (`TAUTULLI_API_KEY` in the environment), or a `jellyfin` or `emby` block whose watch history is on (plays of the last 365 days; with Tautulli too, the latest play wins), the upgrade search searches titles watched in the last 90 days first and never-watched ones last; each lane keeps its own order within those groups. Only an order: nothing is proposed for deletion, and the watch data stays in a hashed cache on your server.
+
+### The download queue and clients
+
+### queue-clean
+
+`queue-clean [--apply]` replaces Cleanuparr/Decluttarr-style queue cleaners. How to turn it on:
+[queue-cleaning.md](queue-cleaning.md). Settings: `queue_clean` in the config.
+
+- **What it flags:** every stuck download, sorted into
+  - malware (an executable inside, from the arr's own warning),
+  - fake (grabbed before the episode aired, or far too small),
+  - not an upgrade,
+  - failed import (sample, no video, archive),
+  - stalled torrent,
+  - slow (off by default),
+  - missing files (on), and, off by default, orphan, unmonitored and worse than your file (`policy`), stuck fetching
+    metadata and low availability (the full table is in [queue-cleaning.md](queue-cleaning.md)),
+  - needs-you (manual import: never removed),
+  - early (a movie grab claiming WEB or Blu-ray more than a week before its digital or physical release: reported,
+    never removed).
+- **When it removes:** stalled, slow and failed imports need `strikes` runs over `min_hours` first; strikes start
+  again when a stalled download makes progress. It blocklists and searches again where that makes sense, removes nothing in
+  a library where one run would remove more than `max_removals` (25), and journals every removal.
+- **What it never removes:** a Usenet download's files in the client. A torrent another torrent shares files with (a
+  cross-seed: same path, nested, or hardlinked) stays in the client and only the arr's queue record goes ("kept in the
+  client: cross-seeded"); the same holds when the client can't be read. The page's **Remove…** and **Remove and
+  blocklist…** do the same.
+- **Files in the client:** a removed torrent leaves the client with its files while `queue_clean.remove_from_client`
+  is on (the default; Settings → Rules → Queue cleaning rules → **Turn off…**). With it off, only the arr's queue
+  record goes. Turning it back on is a red confirm.
+- **Flags:** `--preview` is the run without `--apply` with nothing saved (no strikes, no report), ending in one JSON
+  line of the downloads it would remove. `--apply --only-ids=LIB|ID|CATEGORY,… --max=N --understood` removes only
+  those (at most 25), each only if the run still flags it for that category: the Queue page's **Remove the N flagged
+  downloads…** ([write-gates.md](write-gates.md#queue-removal-the-pages-bulk-button)).
+- **Category change** (`queue_clean.change_category: true`, off by default): queue-clean and queue-review also move a
+  torrent they keep in the client to its download client's post-import category when the arr's download client has
+  one set (`changeCategory=true`), so it keeps seeding outside the arr's category; with none set the queue only
+  forgets it. It is off by default because a new category can make qBittorrent's Automatic Torrent Management move
+  the files (breaking a cross-seed that shares them) and put the torrent under that category's share limits
+  (qBittorrent 5.2+ can Remove, or Remove with content), with no undo. Even when on, the category stays as it is for
+  a torrent whose files are shared (or not known not to be), whose Automatic Torrent Management is on while the new
+  category saves somewhere else, or when either can't be read; the run says why. The page's Remove… never changes a
+  category.
+- **Grab loops** (a title grabbed `grab_loop_max` times or more in `grab_loop_days` without an import) say why: what
+  took each grab out of the queue (queue-clean or the page's Remove…, by its journal; "marked failed through the
+  arr's API by another tool or by hand"; the arr's own failure text), what the arr said while it waited (queue-clean
+  keeps the last queue message per download in `queue-messages.json`, for `grab_loop_days`), and one hint (a TBA
+  episode title: set Episode Title Required to "Only for bulk season releases" and let no other queue cleaner remove
+  it). A loop whose movie or episodes were all imported after its last failed grab, by any download (a season pack
+  too), is over and left out.
+- **Read only libraries and Lidarr:** Read only libraries are skipped unless named in
+  `queue_clean.protected_libraries`; there it may only remove queued downloads. Lidarr's queue is checked too (found
+  by the local or SSH connection): malware, stalled, missing files and unmonitored albums; a finished download the arr
+  matches to no title (Radarr, Sonarr or Lidarr) is listed as needs-you and never removed, since the queue can't tell
+  a deleted title from one never matched. It never applies the video size floor or the video junk rules there. Like
+  any Read only library it is report only until `queue_clean.protected_libraries` names it (`"lidarr": false` leaves
+  it out).
+
+- queue-clean's stall rules: `metadata_stuck` (magnet without metadata for `metadata_stuck_hours`, 6) and `low_availability` (under one full copy for `low_availability_hours`, 24; listed before it's turned on) are off by default; `deleted` is another name for `orphan`; `queue_clean.ignore` holds torrents by tracker, category or tag; `strikes` may be per category (`{"default": 3, "stalled": 5}`); file-name malware patterns come from the pinned `data/malware-patterns.json` (never downloaded), plus your own in `queue_clean.extra_malware_patterns`: up to 100 regexes, each matched case-insensitively against a file's whole base name (as if it ended in `\Z`), checked when the config loads (a bad one stops queue-clean with its name), never fetched.
+- queue-clean's slow rules (the `slow` category, off by default): `slow_days` (ETA over N days), `slow_max_hours` (still downloading N hours after the grab) and `slow_min_kbps` (an average under N KB/s, measured between two runs at least `slow_window_minutes` apart, 60). While qBittorrent's alternate speed limits are on, or it runs at 80% of its global download limit, slow strikes pause (`slow_pause_on_limits`, on). `never_above_percent` never strikes a download that far along as stalled or slow; `min_progress_reset_pct` is how much of the size must move before `reset_on_progress` starts the strikes again (0: any progress). Removal is unchanged: strikes, the dry run, the safety stop.
+- With a `qbit` block, queue-clean reads qBittorrent (never writes): stalls count only when qBittorrent agrees and freeze while it is firewalled or unreachable, an executable inside a torrent is malware before import, private torrents and ones below their seed target stay in the client, and titles grabbed 3+ times without an import stop being searched again. See `_qbit_example` in the example config.
+- Transmission, Deluge and rTorrent (`transmission`, `deluge`, `rtorrent` blocks) work the same way, beside or instead of qBittorrent, and NZBGet (`nzbget`) beside or instead of SABnzbd in `usenet-audit` and the upgrade search's pause check. Their readers are read-only by construction; the torrent buttons and jobs below are off until each client's own switch (the `writes` on its Integrations card; see [the torrent buttons in each client](download-clients.md#the-torrent-buttons-in-each-client)). The torrent clients are tested against live servers ([live tests](download-clients.md#live-tests)); NZBGet is read-only and tested against fakes only. A torrent also stays in the client when its files are shared with another torrent (same path, or hardlinked in the torrent folders), or when that can't be checked; without a `path_map` for its client, no torrent leaves the client. See [docs/download-clients.md](download-clients.md).
+- `import --from TOOL FILE [--json]` (read-only) reads another tool's settings file (Recyclarr, Configarr, Huntarr (and Huntarr2), NewtArr, NeutArr, Rangarr, Upgradinatorr, Decluttarr, Cleanuparr, qbit_manage, Maintainerr, Janitorr) and prints the matching Optimizearr settings, what it couldn't map and the key, password and address fields it dropped (names only). It writes nothing; Settings → Import settings stages the result. See [docs/import.md](import.md).
+- `import-as --instance NAME --download ID [--movie-id N | --series-id N] [--apply]` imports a stuck download as the title you name, when the arr's only objection is the match ("matched by ID", unknown movie or series, unparseable name). It prints the plan first; anything else (not an upgrade, a sample, no quality) is refused, and Read only libraries are never written. It imports in copy mode (hardlink or copy), so the download stays where it is; a Usenet download is refused unless its download client in the arr has Remove Completed off. The Queue page shows the command under each needs-you download.
+- `blocklist-report`, `removal-regret` and `torrent-audit` are read-only reports: the blocklist by reason and indexer, removals that scored above what came in later, and orphaned, bait and unlinked files in the torrent folders (`torrent-audit` needs a `path_map` in the `qbit`, `transmission`, `deluge` or `rtorrent` block). `torrent-audit` also lists cross-seeded groups, unregistered torrents (the tracker says it's gone), orphaned torrents (no link outside the torrent folders, unknown to every arr's queue and history), torrents in an arr category that no arr tracks, and client share limits below an indexer's seed target. All of these are reports; nothing is removed.
+- **Torrent buttons** (off until that client's buttons are on: Settings → Integrations → qBittorrent → **Turn
+  qBittorrent buttons on…**, `qbit_writes.enabled`, or the same on the Transmission, Deluge or rTorrent card, `writes`
+  in its block; a red confirm; see `config/examples/clients-and-files.json` and
+  [download-clients.md](download-clients.md#torrent-jobs-and-buttons); what each client can't do is in
+  [its table](download-clients.md#the-torrent-buttons-in-each-client)):
+  - **What torrent-audit lists for them:** torrents done seeding (their ratio or time goal met, not in any arr's
+    queue; for a tracker in `qbit_writes.seed_goal_and`, or every private torrent with `"private"` there, ratio AND
+    time; a torrent qBittorrent gives no goal uses its indexer's seed settings in the arr, found through the grab's
+    history, and is never done when none is found), unregistered ones, unwanted files (samples, .nfo, .exe…) and
+    torrents to tag by tracker or as obsolete.
+  - **The buttons** (To fix → Storage ideas → *Torrent clients: torrents to tidy*): **Remove N torrents…** and
+    **Remove with files: N torrents…** for torrents done seeding, **Remove…** and **Remove with files…** per
+    unregistered torrent, Skip unwanted files, Tag by tracker, Tag obsolete, Recheck, Seed without limit (private torrents a
+    ratio or time limit would stop early: the ratio, seeding-time and inactive limits to none; Undo only where no arr could then remove the torrent)
+    and Undo, each after a confirm page, at most `max_per_confirm` (20) torrents at a time.
+  - **Removing unregistered torrents** waits `qbit_writes.unregistered_wait_hours` (24) after a torrent is first seen
+    unregistered, and holds every torrent of a tracker while more than `qbit_writes.unregistered_outage_share` (0.3)
+    of its torrents say unregistered at once (an outage, not a removal); both are checked again at send time.
+  - **Remove with files…** deletes a payload only when no other torrent shares it and no file has another hardlink (an
+    imported copy); its confirm has a red banner and a tick box. With the quarantine on (`quarantine.enabled` and its
+    `roots`), it removes the torrent only and moves its files into the quarantine instead
+    (`qbit_writes.remove_files_to_quarantine`, unset = on; `false` = qBittorrent deletes them): Undo on To fix moves
+    the files back, the torrent can't come back, and Empty expired… deletes them after `quarantine.expire_days`.
+  - **Space freed:** the **Replace file…**, **Delete this copy…** and Leaving Soon **Delete ticked…** confirms say how much space the delete really frees: a
+    file with another hardlink (a torrent still seeding, a copy in another library) frees nothing, and without
+    `storage.path_map` or a current read it says unknown.
+  - **What they send:** in qBittorrent `torrents/delete`, `filePrio`, `addTags`, `removeTags`, `recheck`,
+    `setShareLimits` and `setCategory`, and the matching calls in the other clients
+    ([write-gates.md](write-gates.md#download-clients)), each journaled first; mover-pause and space-pause add stop
+    and start. The buttons are never scheduled; the scheduled jobs that write to the torrent clients (`qbit-tag`, `qbit-signals`, `qbit-category`,
+    `space-pause`, `mover-pause`) are below, each off until you turn it on.
+- `qbit-tag [--apply]` adds each torrent's missing tracker tag in qBittorrent and Transmission (Tag by tracker on a schedule: the tracker's host only, newest first, at most `qbit_writes.max_per_confirm` a run; it never removes a tag). Without `--apply` it prints what it would tag; `--apply` needs a torrent client's buttons on (`qbit_writes.enabled`, or `writes` in its block), and the service passes it only when `service.jobs.qbit-tag.apply` is true too. Off by default; each run is one Undo on To fix. See [download-clients.md](download-clients.md).
+- `qbit-signals [--apply]` tags dead torrents (no seeders, or unregistered, for `checks` runs in a row), ones with no library hardlink (noHL) and ones whose trackers all fail, in qBittorrent and Transmission (`qbit_writes.signals`). Tags only: it never removes a torrent, a tag or a file. Report only until `service.jobs.qbit-signals.apply` and a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block); each run is one Undo on To fix.
+- `qbit-category [--apply]` moves finished torrents no arr still queues from one category to another (`qbit_writes.category_moves.rules`), never a cross-seed's shared files; the category (a label in Deluge or rTorrent; Transmission has none) must exist. Report only until `qbit_writes.category_moves.enabled`, a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`; each run is one Undo on To fix.
+- `space-pause [--apply]` stops downloading torrents while free space is under `qbit_writes.space_pause.pause_below_gb` and starts exactly those again above `resume_above_gb` (or at the next run after `qbit_writes.space_pause.enabled` is turned off; turning the job off on Schedule leaves them stopped). Off by default; without `--apply` it prints what it would do. To fix offers **Start them now (space-pause)…**.
+- `mover-pause [--apply]` stops the seeding torrents whose files are on the Unraid cache shortly before the mover's start and starts exactly those again once the mover is done (`qbit_writes.mover_pause`). Off by default; without `--apply` it prints what it would do. To fix offers **Start them now (mover-pause)…**. See [download-clients.md](download-clients.md#mover-pause-unraid).
+- **Force import…** on the Queue page, for a download the arr blocked only as a sample or as matched by id: the confirm page lists each file and the title the arr matched, then the arr imports it in copy mode (the download stays). Refused on Read only libraries, and for a Usenet download unless its download client in the arr has Remove Completed off. Undo: none (delete the file in the arr).
+- `queue_clean.strike_rules` (strikes and hours per private/public tracker and new/upgrade, first match wins), `queue_clean.ignore_clients` (the arr's download-client names never touched) and `queue_clean.quiet_hours` (`HH:MM-HH:MM`: the scheduled run removes nothing then) tune queue-clean.
+- `storage-audit` says, for each file stored twice (on To fix's stored-twice rows), why it isn't hardlinked: library and download on different file systems or mounts, the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another download imported it.
+- `torrent-audit`'s **seed value** (report only): per finished torrent, the GB uploaded per GB it holds and per month since it finished, and the days since it last moved. Torrents idle 30+ days and uploading under 0.05 GB per GB a month are listed on To fix; check the tracker's rules before removing any.
+- `usenet-audit` checks SABnzbd (a `sab` block and `SAB_API_KEY`): paused (and the free space), failed downloads grouped by reason, downloads stuck in post-processing, downloads completed but never imported by an arr, arr queue rows stuck on import, SABnzbd's warnings and Direct Unpack. It also reports dead posts: a queued download missing more than 10% of its articles (SABnzbd) or below its critical health (NZBGet), the download at the head of the queue not moving for 45 minutes, and SABnzbd's *Abort jobs that cannot be completed* (`fail_hopeless_jobs`) when it is off. Report only: nothing is removed or blocklisted. With a `sab` block the upgrade search also waits while SABnzbd is paused or can't be read (`sweep.sab_guard: false` turns that off); with an `nzbget` block the same holds for NZBGet. Nothing in SABnzbd or the usenet folders is ever changed.
+- `scorecard [--days 30] [--no-prowlarr]` (read-only; the **Indexers** page at `/indexers`, Sundays; `--no-prowlarr` skips reading Prowlarr) follows every grab of the last 30 days to its import, failure or queue-clean removal. Per indexer and per release group it shows the share imported, hours to import (median and p90), x265 share and removals by cause. It suggests Prowlarr priorities from 10 (best) to 40 (worst) and prints them as steps; nothing is changed in Prowlarr. Groups that queue-clean keeps removing as fake, malware or unimportable go to **To fix**, with a **Stage as low quality** button. Failures another tool marked with no reason (Cleanuparr) never make a group a candidate. Below that, Prowlarr's own counts per indexer for the same window: average response time, queries, RSS polls, grabs and failed share, flagged SLOW (average over `fleet.slow_indexer_ms`, default 3000), ZERO-YIELD (queried, nothing grabbed), FAILING (`fleet.failing_indexer_share` of queries failed, default 20%) or DISABLED (Prowlarr is backing it off). With a `cloudflare` block, Cloudflare cache hosts in backoff or bypass show next to the indexer whose URL they match. If Prowlarr can't be read the scorecard says so and carries on.
+
+### Files and storage
+
+- `integrity-scan` (read-only; job off by default, Run now works) runs `ffprobe` on library files. Needs `storage.path_map`. The image includes ffmpeg; elsewhere, without `ffprobe` on PATH, it says so and does nothing.
+  - **Which files:** `integrity_scan.files_per_run` (200) not-yet-checked files a run, remembering each by path, size and mtime. New imports go first (newest `dateAdded`, else mtime), and with the job on, an arr Download webhook queues a run.
+  - **What it flags:** files that fail to open, have no duration or report decode errors, in To fix → *Files that won't play (integrity scan)*. With `integrity_scan.decode_seconds` N (0, off), each file that probes clean also has its first and last N seconds decoded by `ffmpeg` (an argv list, `-protocol_whitelist file`, a minimal environment, the job's timeout); the end catches a copy cut short. Known-harmless stderr lines (Dolby Vision side data, subtitle streams it can't size, chapter quirks) never count, and a timeout or an ffmpeg that can't run is "couldn't check", never corrupt.
+  - **Replace file…:** deletes the file through the arr, then searches. Its replacement is probed first when it arrives and the result shows as `REPLACEMENT` (ok, fails too, or no replacement within 30 days); a replacement that fails too is back on To fix. With `integrity_scan.replace_corrupt: true` (off by default) the row's **Replace file…** is one danger confirm that deletes the file through the arr and searches for its movie or season, checking the scan's finding again right before the delete; it is refused on Read only libraries and for files in Usenet folders, and the undo is the arr's Recycle Bin (the search can't be taken back). See [write-gates.md](write-gates.md#files-on-disk).
+  - **Tracks:** the same ffprobe call keeps each file's tracks (`-show_streams`): `import-check` then judges the audio a player starts with by the default-flagged track rather than the first, and the scan sums files with only image subtitles (PGS, VobSub) and Dolby Vision profiles (profile 5 has no HDR10 fallback).
+  - **Lidarr:** with `integrity_scan.lidarr: true` it probes Lidarr's track files too (found by the local or SSH connection, GETs only; every `.flac` with `-count_packets`, so a track whose frames can't be read fails, not only one whose header is broken); a failing track is listed with no button: delete it in Lidarr.
+- `import-check [--days N]` lists files whose media info says they are broken: far shorter than the title, no audio, a bitrate far too low, or a resolution below their label. It also flags audio: no track in the title's original language or `import_check.languages`, or a dub as the first track.
+- `repair-quality [--apply] [--only NAME] [--undo JOURNAL]` finds files the arr holds as Remux-1080p/2160p that are
+  encodes (the codec reads x264/x265, or the scene name or original path exists and has no "remux"; a group in an
+  encode tier only adds to that, never alone) and lists each with the quality it should be (Bluray, or WEB when the
+  source says so). Without `--apply` it sends nothing. With `--apply` it reads each file again, sets its quality alone
+  through the arr's file editor (the revision kept), then renames just those files; each file is journaled first.
+  `--undo JOURNAL` (a dry run first, then `--apply`) puts back only files still at the quality the run set. Read-only
+  libraries only report, and so do rename-only ones not listed in `quality_repair.rename_only_libraries`. The sweep
+  checks recent imports after each batch and fixes them only with `sweep.repair_quality: true` (off by default).
+  To fix shows them as **Encodes the arr holds as Remux**.
+- `relabel-files --library NAME --stored GROUP --found GROUP [--max N] [--apply --understood]` sets the stored
+  release group of files group-audit found stored wrong (at most 200 a run; `--understood` is the confirm page's tick
+  box) and journals each; `undo-labels JOURNAL` puts them back. On the page it is To fix's **Relabel…**.
+- `upgrade-report [--days 30] [--loop-min 3]` pairs every import with the file it replaced and scores both with the current formats: what upgraded, what went down, rank moves, and titles that loop (imported `--loop-min` (3) or more times, a lower score, x265 replaced by x264). Exit 1 when it finds any.
+- `storage-audit` (read-only, Read only libraries too) lists the same movie (tmdb id) or series (tvdb id) with files in two libraries, with both paths and sizes (a 4K library next to a 1080p one is listed apart as expected 4K copies), and each library's GB by codec and by profile variant. With a `storage` block (`path_map` from the arrs' paths to the same folders here, mounted read-only) it also walks the root folders for video files no arr tracks (50 MB and up; sample, trailer and extras folders left out), finds library files with one link while a torrent of the same name and size exists in `torrent_roots` (default: `qbit.path_map`'s folders), and measures each recycle bin. It never deletes, moves or renames anything, never walks the Usenet `complete/` and `incomplete/` folders (nor the folders `sab.path_map` or `nzbget.path_map` point at), walks nothing during an Unraid parity check, and stops after `max_files` files (500,000). Writes `<state_dir>/storage-audit.json`; exit 1 when it finds duplicates, untracked or unlinked files.
+- `hdr-audit` (read-only, Read only libraries too) lists each 2160p library's HDR types and flags Dolby Vision with no HDR10 fallback, groups TRaSH lists for generated DV/HDR10+, and SDR at 2160p. `group-audit` finds files whose name ends in a known group the arr didn't store (fix with `repair-names` or `group_relabel`), and groups stored as `10bit-NAME`.
+- **Quarantine** (off until `quarantine.enabled` is true; the guide is [storage.md](storage.md)): untracked library files and orphaned torrent-folder files get a Quarantine… button that moves the file (a rename on the same disk; never a copy or a delete) into `<root>/.optimizearr-quarantine/<YYYYMMDD>/`, with Undo. It refuses the Usenet complete/incomplete folders, anything outside the media roots, folders, symlinks and files an arr or a torrent still uses. The media share is mounted read-only by default; to use it, set the Unraid template's *Media share* (`/host/media`) Access Mode to Read/Write (with compose, drop `:ro`). To fix says so when the mount is read-only.
+- **Storage page** (`/storage`, Library in the sidebar; read-only): **Space hogs** lists every library file from the
+  weekly `storage-audit` (which also saves `storage-files.json.gz`, from the reads it already makes): largest files,
+  most GB per hour of run time, or files not in x265 yet, by library and sortable, each linked to its title page with
+  **Stage: Efficient (prefer smaller)** where that library takes it. **Copies side by side** puts a title kept in more than one
+  library (same TMDB or TVDB id, 4K copies included) in columns: library, quality, codec, resolution, HDR, audio, size,
+  custom-format score and path, with the usual **Delete this copy…** (one file through the arr, then unmonitored there; asks
+  first). **Integrity scan** shows how much of each library `integrity-scan` has checked. **Quarantine** lists each
+  `.optimizearr-quarantine/<date>/` folder with its age, file count and size, and the files.
+- **Empty expired…** (off until `quarantine.cleanup_enabled` is true): on Storage → Quarantine, permanently deletes
+  quarantined files whose dated folder is older than `quarantine.expire_days` (30; at least 7). A danger confirm lists
+  each file and says it can't be undone; you tick the box; at most `quarantine.max_per_confirm` files a press; every
+  file is checked again right before it is deleted (still in a dated quarantine folder of a media root, no symlink, not
+  in a Usenet folder, past its expiry). Empty folders left behind are removed. Never scheduled.
+
+### Media servers and Leaving Soon
+
+- `plex-check` (read-only; with a `plex` block and `PLEX_TOKEN` in the environment, never Plex's own Preferences.xml) compares the arrs' files with Plex: files Plex doesn't have, Plex paths no arr has (an old name after a rename), movies with several versions, unmatched items, and items that were watched and no longer are. Run it before and after `rename-apply --pilot`. Weekly in the container; results go to **To fix**. It never asks Plex to scan.
+- **Upgrades stay out of Recently Added.** When Radarr/Sonarr replace a file with an upgrade, Plex resets the item's "date added", so old titles jump to the front of Recently Added (the upgrade search upgrades hundreds). Two commands fix that, for the Plex libraries named in `plex.sections` only:
+  - `plex-snapshot` (read-only) records every movie's and episode's date added by external id (tmdb/imdb; the show's tvdb id plus season/episode) in `<state_dir>/plex-addedat.json`, keeping the earliest date it has seen.
+  - `plex-addedat [--days N] [--apply]` finds upgrades in the last N days (default 2) in the arrs' history (a file deleted with reason Upgrade, paired with the import that replaced it; Read only libraries' history is read, nothing is written to any arr) and puts the original date back: the snapshot's, else the earliest import before the upgrade, else Radarr's `added` (Sonarr: the later of the series' `added` and the episode's air date); a date before 2000 or not before the upgrade is never used. It is never later than Plex's current date, skips items whose Plex date already predates the upgrade (Plex kept it), matches Plex items by external id only, locks the field (as python-plexapi's `editAddedAt` does), reads each edit back and journals it. A title that was newly added is never touched. Dry run without `--apply`. Undo: `plex-addedat --undo <journal> --apply` (only items still at the value it set; the hourly job then leaves them alone until they are upgraded again). If an arr's history can't be read, or an instance that feeds a listed section is down, those items are skipped, never given a weaker date: the run ends with exit 1 and the next one looks back far enough to pick them up. Two runs that write (`--apply`, `--undo --apply`) never overlap: a second one stops with nothing changed.
+  - `plex-addedat --include-renames` (off by default; the container's hourly job doesn't pass it) also takes the files the arrs renamed in the window (Radarr `movieFileRenamed`, Sonarr `episodeFileRenamed`), for when `rename-apply` renamed many files and Plex took some as new. A renamed item gets its date back exactly as an upgraded one does (same rows, dry run, read-back, journal and undo; rows say `renamed`), and only when Plex's current date is newer than the rename and later than the original. Rename history that can't be read makes the run exit 1 and keeps its last good run where it was. After a big `rename-apply`, run `plex-addedat --include-renames --days N` once by hand, read it, then add `--apply`.
+  - In the container both are off until you turn them on: `plex-snapshot` nightly (01:30, before Plex's own maintenance), `plex-addedat --days 2 --apply` hourly; after an outage it looks back to its last good run (at most 30 days). To catch up on what an earlier sweep upgraded, run `plex-addedat --days 10` once by hand, read it, then add `--apply`. Multiple editions of one movie in one Plex library share a tmdb id; the snapshot keeps the earliest date between them.
+- **Jellyfin and Emby** (a `jellyfin` and/or `emby` block, see `config/examples/media-servers.json`; the key in `JELLYFIN_API_KEY` / `EMBY_API_KEY` or saved on Settings → Keys (or in the integration's card), never their own config files). The page's **Jellyfin / Emby** tab (`/media`, a server picker) shows all of this:
+  - `media-check [--server jellyfin|emby]` (read-only, weekly) is `plex-check` for them: arr files the server doesn't have, paths no arr has, movies with several versions, unmatched items, and items watched before but not now. Findings go to **To fix** (the media server area), and the report to `media-check.json`.
+  - `media-snapshot` and `media-addedat [--days N] [--apply] [--undo JOURNAL]` are `plex-snapshot` and `plex-addedat` for them: an upgraded item gets its original `DateCreated` back (snapshot, else history, else the arr's added date), matched by provider ids only, never later than now, written as the item's own record with only that field changed, then read back. Every write is journaled (`<server>-addedat-*.jsonl`); `--undo` puts the old dates back (dry run first). Both jobs are off until you turn them on. A row on the page has **Put the date back…** for one item (it asks first). Jellyfin and Emby can't lock DateCreated: a full metadata refresh may reset it, and the next run fixes it again.
+  - **Leaving Soon** works on them too: give a library `"server": "jellyfin"` or `"emby"` in `leaving_soon.libraries`. Their collections are server-wide, so there is one collection per server. The same rules and the same unmonitor-through-plan step; it never deletes an item or the collection.
+  - **Watch history** comes from the server's own played state (each user's), with no Jellystat. It feeds `watch-audit` and Leaving Soon next to (or instead of) Tautulli; `"watch_history": false` turns it off. Only hashed keys and counts are cached, never titles or user names.
+- `watch-audit [--show N]` (read-only; needs the same `tautulli` block, or a `jellyfin` or `emby` block whose watch history is on) turns watch history into storage advice for tiered libraries: **Efficient** for titles in a Standard or Lossless profile not watched in `watch_audit.unwatched_days` (730) and above `min_gbh` (4 GB/h), with the GB an Efficient copy at `efficient_gbh` (1.5 GB/h) would give back, biggest first; **Keep** for titles played `rewatch_plays` (3) times or more that aren't in Keep (profile or overlay list); and **transcoded 4K** for titles in a 4K library that Plex had to transcode and that have no copy in a 1080p library of the same app. It never deletes media and never changes a profile or overlay.json: the suggestions go to `<state_dir>/watch-audit.json` (instance, id, title, year, tmdbId/tvdbId per row). A show's plays are its finished episode plays divided by the episodes played. Exit 1 when there is a suggestion. Read only and own-ladder libraries get none (a 4K library is only read). The play counts sit in a hashed cache like the upgrade search's. **Your own rules:** `watch_audit.variant_rules` is a list (at most 20) of `{"name", "when", "stage", "libraries"}`: `stage` is `efficient` or `keep`; `when` holds one or more of `unwatched_days`, `min_gbh`, `max_gbh`, `min_gb`, `plays_min`, `plays_max`, and every one must hold; `libraries` (optional) names tiered libraries. Each match is a `rule` row (the rule's name, the variant). A title already in that variant, or in Keep for an Efficient rule, is skipped. The config check refuses an unknown key, condition or library, a Read only library, `plays_min` above `plays_max`, and `plays_min` with `unwatched_days`. Rules only list: To fix offers **Stage these N as Keep/Efficient** (pending overlay.json, at most 50 a press), and nothing changes until plan and apply.
+- **Leaving Soon** (off until `leaving_soon.enabled` is true; needs the `plex` block, or a `jellyfin`/`emby` block for libraries with `"server"` set): titles that match your rules (last played over N days ago, or never played and in the library over N days; with exclusions for Keep, recent plays, recent Seerr requests or chosen requesters, a minimum age and a cap per run) go into a Plex collection, "Leaving Soon", for `grace_days`. `leaving-soon` (read-only) lists them with the reason and the grace deadline; `leaving-soon --apply` syncs the collection (adds new ones, takes out titles watched or requested since; only titles it added are ever taken out), journaled, with `leaving-soon --undo JOURNAL --apply`. After the grace period, `plan` lists those titles as **UNMONITOR** and `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr. Nothing is deleted on its own: no file, no title, no Plex item, no collection (the one delete is the page's button below, off until you turn it on). In the container the `leaving-soon` job (daily) is off until you turn it on, has no Run now, and puts the new and near-deadline titles in the daily digest. See [docs/leaving-soon.md](leaving-soon.md).
+- **Leaving Soon: delete after the grace period** (off until `leaving_soon.delete.enabled` is true, which Settings can turn on): the Leaving Soon page lists the titles **past the grace period** that still match. Tick some, press **Delete ticked…**, and a danger confirm page shows each title with its size and path, the total, and each arr's Recycle Bin; you tick "I understand the files are deleted" (and, when an arr has no recycle bin, "no recycle bin: this can't be undone"). Every title is checked again then and right before its delete: still a candidate, past its grace period, not played since it entered, not in Keep or tagged keep, not held, not one you added, not on a Read only library (unless `allow_protected`). Radarr: `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<add_import_exclusion>`; Sonarr: `DELETE /series/<id>?deleteFiles=true&addImportListExclusion=<add_import_exclusion>` (`leaving_soon.delete.add_import_exclusion`, false by default), or with `per_season` only those seasons' episode files (`DELETE /episodefile/<id>`) and those seasons unmonitored. At most `max_per_batch` (10, never over 50) per confirm; never on a schedule. Journaled in `journals/actions-*.jsonl` (title, ids, path, size, recycle bin; never a key or a record). There is no undo: restore from the arr's Recycle Bin. The confirm page can also **clear the title's request in Seerr** (`DELETE /api/v1/request/<id>`, then `DELETE /api/v1/media/<id>`, so it can be requested again), and a title Leaving Soon only unmonitored has **Clear in Seerr…**.
+- **More Leaving Soon rules** (each optional, per library): `disk_tiers` (e.g. `[[5, 15], [10, 30], [20, 60]]`: below 5 % free the day rules become 15 days), `keep_tags` (an arr tag that keeps a title out; default `["keep"]`), `skip_favorites` (any Jellyfin/Emby user's favorite), `skip_requested_days` / `skip_requesters` (Seerr), `per_season` (Sonarr: each season judged, unmonitored and deleted on its own). See [config/examples/leaving-soon-delete.json](../config/examples/leaving-soon-delete.json).
+- **detect-deletions** (a container job, off until you turn it on; Run now once it is on): titles whose file count dropped since its last run, or that the arr's history lists as MissingFromDisk, get the arr's own **Refresh** (`RefreshMovie` / `RefreshSeries`), at most `detect_deletions.max_per_run` (20) a run, journaled, so the arr notices a file deleted outside it. It never deletes anything. The Apps page shows what it refreshed.
+
+### Subtitles and requests
+
+- `sub-audit` lists files whose audio is in none of your languages (`sub_audit.languages`, default English) and that have no subtitle in one of them: embedded (from the arr's media info) or external (from Bazarr, with a `bazarr` block and `BAZARR_API_KEY`). It also reports Bazarr's wanted counts, health issues and throttled providers, subtitles whose score is under `bazarr.min_score` (default 80), titles whose Bazarr language profile differs from their siblings' (same root folder and original language), and a profile name two Bazarrs fill with different languages. Bazarr's settings endpoint is never read (it holds provider passwords). Several Bazarrs (for example one for a Korean library) are a list of blocks, each naming the libraries it serves.
+- `requests-audit` gives one reason per open Seerr request (Overseerr and Jellyseerr work too; a `seerr` block and `SEERR_API_KEY`): waiting for approval, Seerr's send failed, not in any arr, not monitored, the arr has the file but Plex or Seerr hasn't caught up, or the upgrade search's own `why-not` verdict.
+- All three are read-only: GET requests only, the keys come from the environment (never from those services' config files) and are redacted from every output, and a redirect to another host is refused.
+
+### Apps
+
+- `fleet` (or `doctor --fleet`) checks every arr on the server, Read only ones too, read-only: their own health checks, dangerous settings (a recycle bin inside a download folder, import lists that delete, Completed Download Handling off…), no backup in 14 days, settings that differ between sibling instances, Prowlarr sync problems and sudden file loss. Exit 1 only when a danger or health error is new since the last run. The **Apps** page (`/apps`) also has a settings matrix: one row per library and one column per setting that matters (the profile most titles use, its cutoff, upgrades allowed, min and upgrade-until scores, whether the file name keeps the codec and group, propers, recycle bin, RSS interval, free-space minimum, hardlinks, root folders, tags). Each library is compared with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K); a value most of its kind don't have is amber and links to the setting. Paired 4K and 1080p libraries list titles that have a 4K file but no 1080p one, and the reverse. It also flags Prowlarr indexers that are SLOW, ZERO-YIELD or FAILING (see `scorecard`). The **Indexers** page lists each Prowlarr indexer (the ones that need a look first: enabled, disabled till, failing since, failed queries), and its **Prowlarr sync** section lists, for each arr, the indexers Prowlarr should sync that it lacks, the ones Prowlarr no longer syncs, its own indexers and priorities that differ (read-only; Prowlarr → Settings → Apps → Sync App Indexers fixes drift). Apps' **Download clients** section lists each download client's connection, queue depth, stalled or post-processing count and free space (read-only). Tune it with an optional `fleet` block (`file_loss_alarm`, `failing_hours`, `max_queued_searches`, `skip`, `baseline`, `pairs`, `slow_indexer_ms`, `indexer_window_days`, `failing_indexer_share`).
+
+
+## Quality, delay and release profiles (opt in)
+
+A library's config can also declare its quality profiles' cutoff, upgrades, allowed qualities (order and groups) and language (`quality_profiles`, by base profile; variants follow, Keep keeps upgrades off), its delay profiles (`delay_profiles`, by tags), on Sonarr, its release profiles (`release_profiles`, by name) and its per-quality sizes in MB/min (`quality_sizes`; Sonarr 5 writes them into every profile). Only the keys you write are managed, through the same plan, apply, verify and drift; nothing is deleted, and a library without them is unchanged. TRaSH recommends custom formats over release profiles for scoring. See [docs/profiles.md](profiles.md).

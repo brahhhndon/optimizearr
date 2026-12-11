@@ -1,0 +1,400 @@
+"""State files, locks and crash recovery: the sweep lock under a race, snoozes the sweep can't write over,
+owner state that is never taken as empty, a scheduler that survives a full disk, catch-up runs, journals in
+order, Undo for a move cut off before its ok line, atomic writes, queue-clean's lock, one service per state dir"""
+import contextlib, datetime, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_leaving_soon as LS  # noqa: E402
+
+
+class FakeModel:
+    def __init__(self, d):
+        self.state_dir = d
+
+    def tool_info(self):
+        return {"data_sha": "x"}
+
+
+def tmpdir(tc):
+    d = tempfile.mkdtemp()
+    tc.addCleanup(shutil.rmtree, d, True)
+    return d
+
+
+RACER = textwrap.dedent("""
+    import json, os, sys, time
+    sys.path.insert(0, {root!r})
+    import arrtool as T
+    lock, log, hold = sys.argv[1], sys.argv[2], float(sys.argv[3])
+    try:
+        h = T.take_sweep_lock(lock, lambda held: "busy", wait=0)
+    except T.Abort:
+        sys.exit(3)
+    t0 = time.time()
+    time.sleep(hold)
+    with open(log, "a") as fh:
+        fh.write(json.dumps([os.getpid(), t0, time.time()]) + "\\n")
+    h.release()
+""")
+
+
+class SweepLockRace(unittest.TestCase):
+    """two processes never hold the sweep lock at once, and a run never removes a lock that isn't its own"""
+    def test_processes_never_overlap(self):
+        d = tmpdir(self)
+        lock, log = os.path.join(d, "sweep.lock"), os.path.join(d, "held.jsonl")
+        script = os.path.join(d, "racer.py")
+        with open(script, "w") as fh:
+            fh.write(RACER.format(root=ROOT))
+        procs = [subprocess.Popen([sys.executable, script, lock, log, "0.3"]) for _ in range(6)]
+        rcs = [p.wait(timeout=60) for p in procs]
+        self.assertIn(0, rcs)
+        self.assertTrue(all(rc in (0, 3) for rc in rcs), rcs)
+        with open(log) as fh:
+            spans = sorted(json.loads(x)[1:] for x in fh)
+        for (a0, a1), (b0, b1) in zip(spans, spans[1:]):
+            self.assertLessEqual(a1, b0 + 0.01)                     # never two holders at once
+        self.assertFalse(os.path.exists(lock))
+
+    def test_release_keeps_someone_elses_pid_file(self):
+        d = tmpdir(self)
+        lock = os.path.join(d, "sweep.lock")
+        h = T.take_sweep_lock(lock, lambda held: "busy")
+        with open(lock, "w") as fh:
+            fh.write("12345")                                      # not this process's any more
+        h.release()
+        self.assertTrue(os.path.exists(lock))
+
+    def test_empty_pid_file_counts_as_held_while_fresh(self):
+        d = tmpdir(self)
+        lock = os.path.join(d, "sweep.lock")
+        open(lock, "w").close()
+        self.assertEqual(T.lock_holder(lock), "?")                 # its writer may be between create and write
+        old = time.time() - 600
+        os.utime(lock, (old, old))
+        self.assertIsNone(T.lock_holder(lock))
+
+    def test_holder_seen_through_the_flock(self):
+        d = tmpdir(self)
+        lock = os.path.join(d, "sweep.lock")
+        h = T.take_sweep_lock(lock, lambda held: "busy")
+        self.assertEqual(T.lock_holder(lock), str(os.getpid()))
+        h.release()
+        self.assertIsNone(T.lock_holder(lock))
+
+    def test_service_reads_the_same_holder(self):
+        svc = type("Svc", (), {"state_dir": tmpdir(self)})()
+        lock = os.path.join(svc.state_dir, "sweep.lock")
+        h = T.take_sweep_lock(lock, lambda held: "busy")
+        self.addCleanup(h.release)
+        self.assertEqual(S.Service.sweep_lock_held(svc), str(os.getpid()))
+
+
+class SweepTakesTheLockFirst(unittest.TestCase):
+    """the sweep reads its snoozes only once it holds the lock: a Snooze made before then is read, one made after is
+    refused, none is written over"""
+    def test_meta_is_read_under_the_lock(self):
+        d = tmpdir(self)
+        m = FakeModel(d)
+        seen = []
+
+        def fake(model, args):
+            seen.append(T.sweep_lock_holder(model))
+            T.load_meta(model)
+            return 0
+        with mock.patch.object(T, "_cmd_sweep", fake):
+            T.cmd_sweep(m, type("A", (), {"apply": True, "probe": None})())
+            T.cmd_sweep(m, type("A", (), {"apply": False, "probe": 3})())
+        self.assertEqual(seen, [str(os.getpid())] * 2)
+        self.assertIsNone(T.sweep_lock_holder(m))
+
+    def test_a_dry_run_takes_no_lock(self):
+        m = FakeModel(tmpdir(self))
+        with mock.patch.object(T, "_cmd_sweep", lambda model, args: T.sweep_lock_holder(model)):
+            self.assertIsNone(T.cmd_sweep(m, type("A", (), {"apply": False, "probe": None})()))
+
+    def test_snooze_while_a_run_holds_it_is_refused_and_kept(self):
+        d = tmpdir(self)
+        m = FakeModel(d)
+        jpath = os.path.join(d, "journals", "actions-x.jsonl")
+        T.sweep_snooze(m, "kr", "radarr", 12, None, "forever", "Movie", jpath)
+        h = T.take_sweep_lock(T.state_path(m, "sweep.lock"), lambda held: "busy")
+        with self.assertRaises(T.Abort):
+            T.sweep_snooze(m, "kr", "radarr", 13, None, "7", "Other", jpath)
+        h.release()
+        meta = T.load_meta(m)
+        self.assertEqual(meta["kr:12:"]["next"], T.SNOOZE_FOREVER)
+        with open(jpath) as fh:
+            phases = [json.loads(x)["phase"] for x in fh]
+        self.assertEqual(phases, ["attempt", "ok"])                 # the refused one wrote nothing
+
+
+class OwnerStateNeverEmpty(unittest.TestCase):
+    """an unreadable snooze or Leaving Soon file stops what would use it; it is never taken as empty and written back"""
+    def setUp(self):
+        self.d = tmpdir(self)
+        self.m = FakeModel(self.d)
+
+    def test_unreadable_meta(self):
+        p = T.state_path(self.m, "sweep-meta.json")
+        with open(p, "w") as fh:
+            fh.write('{"kr:1:": {"next": 99')                     # torn
+        with self.assertRaises(T.Abort) as cm:
+            T.load_meta(self.m)
+        self.assertIn("can't be read", str(cm.exception))
+        self.assertEqual(T.load_meta(self.m, lenient=True), {"_data_sha": "x"})    # a report still opens
+        with self.assertRaises(T.Abort):
+            T.sweep_snooze(self.m, "kr", "radarr", 1, None, "7", "M", os.path.join(self.d, "j.jsonl"))
+        with open(p) as fh:
+            self.assertEqual(fh.read(), '{"kr:1:": {"next": 99')     # untouched
+        with open(p, "w") as fh:
+            fh.write("[1, 2]")                                      # not an object
+        with self.assertRaises(T.Abort):
+            T.load_meta(self.m)
+
+    def test_missing_is_a_fresh_start(self):
+        self.assertEqual(T.load_meta(self.m), {"_data_sha": "x"})
+        self.assertEqual(T.read_ls_state(self.m)["instances"], {})
+
+    def test_unreadable_leaving_soon_state(self):
+        p = T.state_path(self.m, T.LEAVING_SOON_STATE)
+        with open(p, "w") as fh:
+            fh.write("")                                            # zero-length after a power cut
+        with self.assertRaises(T.Abort):
+            T.read_ls_state(self.m)
+        with self.assertRaises(T.Abort):
+            T.write_ls_state(self.m, {"radarr": {"entries": {}, "held": {}}})
+        self.assertEqual(os.path.getsize(p), 0)                     # nothing written over it
+        self.assertEqual(T.read_ls_state(self.m, lenient=True)["instances"], {})
+
+    def test_baseline_file_is_moved_aside(self):
+        p = T.state_path(self.m, "groups-seen.json")
+        with open(p, "w") as fh:
+            fh.write("{bad")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(T.read_json_aside(p), {})
+        self.assertFalse(os.path.exists(p))
+        self.assertTrue([f for f in os.listdir(self.d) if f.startswith("groups-seen.json.unreadable-")])
+
+
+class LeavingSoonStopsOnUnreadableState(LS.Base):
+    def test_run_and_keep_stop(self):
+        self.run_ls(apply=True)
+        p = os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)
+        with open(p) as fh:
+            good = fh.read()
+        with open(p, "w") as fh:
+            fh.write(good[:len(good) // 2])                         # torn
+        n = len(self.plex.writes)
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("can't be read", out)
+        self.assertEqual(len(self.plex.writes), n)                  # nothing taken out of (or put in) the collection
+        with self.assertRaises(T.Abort):
+            T.ls_keep(self.model(), "radarr", 1, "tmdb:101", "Alpha",
+                      os.path.join(self.cfg["state_dir"], "journals", "actions-x.jsonl"))
+        with open(p) as fh:
+            self.assertEqual(fh.read(), good[:len(good) // 2])
+        self.no_arr_writes()
+
+    def test_keep_journals_attempt_then_ok(self):
+        self.run_ls(apply=True)
+        jpath = os.path.join(self.cfg["state_dir"], "journals", "actions-x.jsonl")
+        T.ls_keep(self.model(), "radarr", 1, "tmdb:101", "Alpha", jpath)
+        with open(jpath) as fh:
+            self.assertEqual([json.loads(x)["phase"] for x in fh], ["attempt", "ok"])
+
+    def test_keep_journals_an_error_when_the_state_cant_be_saved(self):
+        self.run_ls(apply=True)
+        jpath = os.path.join(self.cfg["state_dir"], "journals", "actions-x.jsonl")
+        with mock.patch.object(T, "write_json_atomic", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(T.Abort):
+                T.ls_keep(self.model(), "radarr", 1, "tmdb:101", "Alpha", jpath)
+        with open(jpath) as fh:
+            self.assertEqual([json.loads(x)["phase"] for x in fh], ["attempt", "error"])
+
+    def test_mark_unmonitored_waits_for_a_running_leaving_soon(self):
+        self.run_ls(apply=True)
+        with T._run_lock(os.path.join(self.cfg["state_dir"], "leaving-soon.lock")) as mine:
+            self.assertTrue(mine)
+            with mock.patch.object(T.time, "sleep"), mock.patch.object(T.time, "monotonic",
+                                                                         side_effect=[0, 0, 1000, 1000]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                T.ls_mark_unmonitored(self.model(), "radarr", [{"key": "tmdb:101"}])
+        self.assertIn("was not recorded", out.getvalue())
+        self.assertNotIn("unmonitored_at", self.state()["instances"]["radarr"]["entries"].get("tmdb:101") or {})
+
+
+class FullDisk(C.ServiceBase):
+    """a full or read-only state disk is a problem on the page, not the end of the service"""
+    def tearDown(self):
+        S.STATE_WRITE_ERRORS.clear()
+        super().tearDown()
+
+    def test_log_and_save_failures_are_recorded_not_raised(self):
+        svc = self.service(jobs={})
+        tmp = self.tmp
+
+        class OnlyMine(dict):
+            """a server thread left from an earlier test must not write into what this test reads"""
+            def __setitem__(self, path, why):
+                if str(path).startswith(tmp):
+                    super().__setitem__(path, why)
+        mine = mock.patch.object(S, "STATE_WRITE_ERRORS", OnlyMine())
+        mine.start()
+        self.addCleanup(mine.stop)
+        real_open = open
+
+        def full(path, mode="r", *a, **k):
+            if any(c in mode for c in "wax") and str(path).startswith(self.tmp):
+                raise OSError(28, "No space left on device", path)
+            return real_open(path, mode, *a, **k)
+        with mock.patch("builtins.open", full):
+            svc.log("drift").write("x\n")
+            svc.save()
+            svc.tick()                                            # no exception
+        self.assertIn("state not writable", svc.problems)
+        self.assertTrue(any("No space left" in v for v in S.STATE_WRITE_ERRORS.values()), S.STATE_WRITE_ERRORS)
+        S.STATE_WRITE_ERRORS.clear()
+        svc.log("drift").write("y\n")
+        svc.tick()
+        self.assertNotIn("state not writable", svc.problems)
+
+    def test_recover_after_error_reschedules(self):
+        svc = self.service(jobs={"drift": {"every_hours": 2}})
+        svc.running, svc.next["drift"] = "drift", None
+        svc.recover_after_error()
+        self.assertIsNone(svc.running)
+        self.assertEqual(svc.next["drift"], self.clock() + datetime.timedelta(hours=2))
+
+    def test_main_loop_survives_a_raising_tick(self):
+        with open(S.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        i = src.index("    while svc.shutdown_at is None and not svc.signalled and not svc.restart_wanted:")
+        self.assertIn("except Exception as e:", src[i:i + 400])
+
+
+class CatchUp(unittest.TestCase):
+    def test_at_job_missed_while_down_runs_once(self):
+        now = datetime.datetime(2026, 12, 6, 9, 0)
+        last = now - datetime.timedelta(days=2)
+        self.assertEqual(S.next_run({"at": "03:30"}, now, last, catch_up=True), now)
+        self.assertEqual(S.next_run({"at": "03:30"}, now, last), datetime.datetime(2026, 12, 7, 3, 30))
+        ran = datetime.datetime(2026, 12, 6, 3, 31)
+        self.assertEqual(S.next_run({"at": "03:30"}, now, ran, catch_up=True), datetime.datetime(2026, 12, 7, 3, 30))
+        self.assertEqual(S.next_run({"at": "03:30"}, now, None, catch_up=True),
+                         datetime.datetime(2026, 12, 7, 3, 30))            # never ran: no catch-up at first start
+        sun = {"at": "06:45", "weekday": "sun"}
+        now = datetime.datetime(2026, 12, 6, 9, 0)                        # a Sunday
+        self.assertEqual(S.next_run(sun, now, now - datetime.timedelta(days=8), catch_up=True), now)
+        self.assertEqual(S.next_run(sun, now, now - datetime.timedelta(hours=2), catch_up=True),
+                         datetime.datetime(2026, 12, 13, 6, 45))
+
+    def test_writers_never_catch_up(self):
+        for n in ("queue-clean", "leaving-soon", "plex-addedat", "repair-imports", "detect-deletions"):
+            self.assertNotIn(n, S.CATCH_UP_JOBS)
+        self.assertLessEqual(S.CATCH_UP_JOBS, set(S.RUN_NOW))
+
+    def test_last_run_in_the_future_counts_as_now(self):
+        now = datetime.datetime(2026, 12, 6, 12, 0)
+        self.assertEqual(S.next_run({"every_hours": 0.5}, now, datetime.datetime(2027, 6, 1, 12, 0)),
+                         now + datetime.timedelta(minutes=30))
+
+
+class InterruptedUndo(unittest.TestCase):
+    """a move cut off between its attempt and ok lines still gets its Undo when the file did move"""
+    def test_journal_rows_interrupted(self):
+        d = tmpdir(self)
+        j = T.Journal(os.path.join(d, "actions-20261208.jsonl"))
+        a, b = {"batch": "q-1", "src": "/a", "dst": "/qa"}, {"batch": "q-1", "src": "/b", "dst": "/qb"}
+        j.write("quarantine", "MOVE", "rename", None, phase="attempt", quarantine=a)
+        j.write("quarantine", "MOVE", "rename", None, phase="ok", quarantine=a)
+        j.write("quarantine", "MOVE", "rename", None, phase="attempt", quarantine=b)
+        self.assertEqual([q for _, q in T.journal_rows(d, "quarantine")], [a])
+        rows = T.journal_rows(d, "quarantine", interrupted=True)
+        self.assertEqual([(e["phase"], q) for e, q in rows], [("ok", a), ("attempt", b)])
+
+    def test_quarantine_moved(self):
+        d = tmpdir(self)
+        src, dst = os.path.join(d, "a.mkv"), os.path.join(d, "q", "a.mkv")
+        os.makedirs(os.path.dirname(dst))
+        open(dst, "w").close()
+        self.assertTrue(T.quarantine_moved({"src": src, "dst": dst}))
+        open(src, "w").close()
+        self.assertFalse(T.quarantine_moved({"src": src, "dst": dst}))
+
+
+class AtomicWrites(unittest.TestCase):
+    def test_failed_write_keeps_the_old_file_and_no_temp(self):
+        d = tmpdir(self)
+        p = os.path.join(d, "x.json")
+        T.write_json_atomic(p, {"a": 1})
+        with self.assertRaises(TypeError):
+            T.write_json_atomic(p, {"a": object()})
+        with open(p) as fh:
+            self.assertEqual(json.load(fh), {"a": 1})
+        self.assertEqual(os.listdir(d), ["x.json"])
+        with mock.patch.object(T.os, "fsync", side_effect=OSError(5, "EIO")):
+            with self.assertRaises(OSError):
+                T.write_text_atomic(p, "{}")
+        self.assertEqual(os.listdir(d), ["x.json"])
+
+    def test_reports_go_through_the_atomic_writer(self):
+        with open(T.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        for name in ('"mismatches.json"', '"groups-report.json"', '"rename-plan.json"', '"sweep-targets.csv"',
+                     '"applied.json"'):
+            i = src.index(name)
+            self.assertNotIn('open(', src[i - 60:i].split("\n")[-1], name)
+
+
+class QueueCleanLock(unittest.TestCase):
+    def test_second_run_is_refused(self):
+        m = FakeModel(tmpdir(self))
+        with T._run_lock(T.state_path(m, "queue-clean.lock")) as mine:
+            self.assertTrue(mine)
+            with mock.patch.object(T, "_cmd_queue_clean", lambda *a: self.fail("ran beside another run")):
+                with self.assertRaises(T.Abort) as cm:
+                    T.cmd_queue_clean(m, None)
+        self.assertIn("running now", str(cm.exception))
+        with mock.patch.object(T, "_cmd_queue_clean", lambda *a: 0):
+            self.assertEqual(T.cmd_queue_clean(m, None), 0)
+
+
+class OneServicePerStateDir(C.ServiceBase):
+    def test_service_lock(self):
+        d = tmpdir(self)
+        a = S.take_service_lock(d)
+        self.assertTrue(a)
+        self.assertIsNone(S.take_service_lock(d))
+        a.close()
+        b = S.take_service_lock(d)
+        self.assertTrue(b)
+        b.close()
+
+    def test_a_stop_from_the_page_outlasts_a_restart(self):
+        svc = self.service(jobs={"sweep": {"enabled": True}})
+        svc.request_stop(by_user=True)
+        svc2 = S.Service(self.cpath, runner=C.FakeRunner(), clock=self.clock, notifier=lambda *a: None)
+        self.assertTrue(svc2.sweep["user_stopped"])
+        svc2._sweep_maybe_start(self.clock())
+        self.assertEqual(svc2.sweep["state"], "stopped")
+        self.assertEqual(svc2.runner.spawned, [])
+
+    def test_retention_keeps_journals_for_undo(self):
+        with self.assertRaises(ValueError):
+            S.service_config({"service": {"retention": {"journals_days": 7}}})
+        self.assertEqual(S.service_config({"service": {"retention": {"journals_days": 30}}})["retention"]
+                         ["journals_days"], 30)
+
+
+if __name__ == "__main__":
+    unittest.main()

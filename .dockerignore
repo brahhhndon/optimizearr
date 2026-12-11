@@ -1,0 +1,21 @@
+# The Dockerfile copies named files only. This keeps the build context small and keeps your own config, keys and
+# state out of it even if a COPY line ever widens.
+.git/
+.github/
+.claude/
+private/
+tests/
+dist/
+docs/
+deploy/
+state/
+arrtool-state/
+**/__pycache__/
+**/*.pyc
+.env
+*.key
+secrets.json
+config/*
+!config/instances.example.json
+!config/overlay.example.json
+**/.DS_Store

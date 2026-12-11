@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "optimizearr.fullname" . }}
+  labels:
+    {{- include "optimizearr.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "optimizearr.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+{{- if .Values.service.cfcache }}
+---
+# The Cloudflare cookie cache gets a Service of its own that is always ClusterIP: changing service.type above (to
+# reach the page) never exposes 8191 outside the cluster. Point Prowlarr at <release>-optimizearr-cfcache:8191.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "optimizearr.fullname" . }}-cfcache
+  labels:
+    {{- include "optimizearr.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "optimizearr.selector" . | nindent 4 }}
+  ports:
+    - name: cfcache
+      port: {{ .Values.service.cfcachePort }}
+      targetPort: cfcache
+{{- end }}

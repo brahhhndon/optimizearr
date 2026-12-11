@@ -1,0 +1,20 @@
+{
+  "trash_id": "c5e05dbdaffc96435cb480c15b8f2be0",
+  "trash_scores": {
+    "default": 1950,
+    "lossless": 1950
+  },
+  "name": "Legacy import x264",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "LEGACY264",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LEGACY264)$"
+      }
+    }
+  ]
+}

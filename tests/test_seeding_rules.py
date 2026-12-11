@@ -1,0 +1,109 @@
+"""Group 3 seeding: ratio AND time for listed trackers (hit-and-run rules), a seed goal from the indexer's seed
+settings when qBittorrent sets none, and torrent-audit's seed value report. Read-only; the Remove buttons are
+unchanged. Offline. Run: python3 -m unittest discover -s tests -v"""
+import os, sys, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+
+H = "a" * 40
+
+
+def tor(**kw):
+    t = {"hash": H, "progress": 1, "ratio": 2.0, "seeding_time": 3600, "tracker": "https://tracker.hnr.example/a",
+         "private": True, "ratio_limit": 1.0, "seeding_time_limit": 72 * 60}
+    t.update(kw)
+    return t
+
+
+class AndMode(unittest.TestCase):
+    def test_or_by_default(self):
+        self.assertEqual(T.qbit_seed_done(tor(), None), "")                # ratio met, time not: done (as before)
+
+    def test_and_for_listed_host(self):
+        conf = {"seed_goal_and": ["hnr.example"]}
+        self.assertIn("ratio 2.00 of 1", T.qbit_seed_done(tor(), None, conf))
+        self.assertEqual(T.qbit_seed_done(tor(seeding_time=73 * 3600), None, conf), "")
+
+    def test_and_for_private(self):
+        conf = {"seed_goal_and": ["private"]}
+        self.assertTrue(T.seed_goal_and(tor(), conf))
+        self.assertFalse(T.seed_goal_and(tor(private=False), conf))
+        self.assertFalse(T.seed_goal_and(tor(private=None), conf))
+
+    def test_and_with_one_goal_is_never_done(self):
+        conf = {"seed_goal_and": ["hnr.example"]}
+        why = T.qbit_seed_done(tor(seeding_time_limit=-1, seeding_time=10 ** 7), None, conf)
+        self.assertIn("only one is set", why)
+
+    def test_host_match_is_by_domain(self):
+        conf = {"seed_goal_and": ["example"]}
+        self.assertTrue(T.seed_goal_and(tor(), conf))
+        self.assertFalse(T.seed_goal_and(tor(tracker="https://notexample.org/a"), conf))
+
+    def test_config_checked(self):
+        self.assertTrue(T.qbit_writes_conf_errors({"qbit_writes": {"seed_goal_and": "private"}}))
+        self.assertTrue(T.qbit_writes_conf_errors({"qbit_writes": {"seed_goal_and": ["bad host!"]}}))
+        self.assertEqual(T.qbit_writes_conf_errors({"qbit_writes": {"seed_goal_and": ["private", "t.example"]}}), [])
+
+
+class Fallback(unittest.TestCase):
+    def test_used_only_without_a_goal(self):
+        fb = {H: (1.0, None, "PrivIdx (Prowlarr)")}
+        t = tor(ratio_limit=-1, seeding_time_limit=-1, ratio=0.5)
+        self.assertIn("never done", T.qbit_seed_done(t, None))
+        why = T.qbit_seed_done(t, None, None, fb)
+        self.assertIn("seed settings of indexer PrivIdx", why)
+        self.assertEqual(T.qbit_seed_done(dict(t, ratio=1.2), None, None, fb), "")
+        # qBittorrent's own goal wins
+        self.assertIn("ratio 0.50 of 2", T.qbit_seed_done(dict(t, ratio_limit=2.0), None, None, fb))
+
+    def test_seed_fallback_from_history(self):
+        class Cli:
+            def get(self, path):
+                if path == "/indexer":
+                    return [{"name": "PrivIdx (Prowlarr)", "fields": [
+                        {"name": "seedCriteria.seedRatio", "value": 1.5},
+                        {"name": "seedCriteria.seedTime", "value": 4320}]},
+                            {"name": "Pub", "fields": []}]
+                if path.startswith("/history/since"):
+                    return [{"downloadId": H.upper(), "data": {"indexer": "PrivIdx (Prowlarr)"}},
+                            {"downloadId": "B" * 40, "data": {"indexer": "Pub"}}]
+                raise AssertionError(path)
+        got = T.seed_fallback({"radarr": (Cli(), "radarr", "6")})
+        self.assertEqual(got, {H: (1.5, 4320, "PrivIdx (Prowlarr)")})
+
+    def test_unreadable_adds_nothing(self):
+        class Bad:
+            def get(self, path):
+                raise OSError("down")
+        self.assertEqual(T.seed_fallback({"radarr": (Bad(), "radarr", "6")}), {})
+
+
+class SeedValue(unittest.TestCase):
+    def test_low_earners_listed(self):
+        now = time.time()
+        ts = {
+            "1" * 40: {"name": "idle", "progress": 1, "size": 10e9, "uploaded": 0.1e9, "last_activity": now - 60 * 86400,
+                       "completion_on": now - 300 * 86400, "tracker": "udp://x.example:1"},
+            "2" * 40: {"name": "busy", "progress": 1, "size": 10e9, "uploaded": 50e9, "last_activity": now - 3600,
+                       "completion_on": now - 30 * 86400},
+            "3" * 40: {"name": "partial", "progress": 0.5, "size": 10e9, "uploaded": 0},
+            "4" * 40: {"name": "other client", "progress": 1, "size": 1e9, "uploaded": 0, "client_kind": "deluge"},
+        }
+        sv = T.seed_value({"torrents": ts}, now)
+        self.assertEqual(sv["finished"], 2)
+        self.assertEqual(sv["idle"], 1)
+        self.assertEqual([r["name"] for r in sv["low"]], ["idle"])
+        self.assertEqual(sv["low"][0]["tracker"], "x.example")
+
+    def test_missing_numbers_skipped(self):
+        sv = T.seed_value({"torrents": {"1" * 40: {"progress": 1, "size": None, "uploaded": 5}}})
+        self.assertEqual(sv["finished"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

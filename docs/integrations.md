@@ -1,0 +1,386 @@
+# Integrations
+
+Each app you connect makes another part of Optimizearr better. Tautulli, Jellyfin or Emby watch history puts
+recently watched titles first in the [upgrade search](upgrade-search.md). Plex, Jellyfin and Emby keep an upgraded
+file's original date added (so old movies don't jump into Recently Added), show what is playing now (the delete,
+rename and date confirm pages warn when that title is playing), and host [Leaving Soon](leaving-soon.md). Seerr gives
+every open request a plain reason. Bazarr gets a subtitle audit and a **Search subtitles** button. Then come status
+URLs, webhooks and a reverse proxy. Notifications are in [notifications.md](notifications.md), download clients in
+[download-clients.md](download-clients.md), and dashboards in [dashboards.md](dashboards.md).
+
+**On this page:** [Media servers and request apps](#media-servers-and-request-apps) · [Plex](#plex) ·
+[Jellyfin and Emby](#jellyfin-and-emby) · [Tautulli](#tautulli) · [Seerr](#seerr) · [Bazarr](#bazarr) ·
+[Prowlarr](#prowlarr) ·
+[Status URLs](#status-urls) · [Homepage](#homepage) · [Uptime Kuma](#uptime-kuma) ·
+[Prometheus and Grafana](#prometheus-and-grafana) · [Notifications](notifications.md) ·
+[With a page token](#with-a-page-token) · [Read-only viewer](#read-only-viewer) · [Webhooks](#webhooks) ·
+[Downloads](#downloads-csv-and-json) · [Under a path on a reverse proxy](#under-a-path-on-a-reverse-proxy) ·
+[Update check](#update-check-off-by-default)
+
+## Media servers and request apps
+
+**The easy way:** Settings → Integrations → **Look for apps** (local or SSH connection) finds Plex, Jellyfin, Emby,
+Tautulli, Seerr, Bazarr, qBittorrent, Transmission, Deluge, rTorrent, SABnzbd and NZBGet on your server by their
+appdata folder's name, the addresses your Radarr and Sonarr connections name (rTorrent only there), and their usual ports, without a key or a login. Press **Use this address** on a found app: its form
+opens with the address filled in. **Save…** it (a confirm page; the old config is kept), then paste the app's key in
+the key field on its card (or on Settings → Keys) and press **Save and test**. The setup wizard's Apps step does the
+same.
+
+**By hand:** copy the block from `config/instances.example.json` (`_plex_example`, `_tautulli_example`,
+`_seerr_example`, `_bazarr_example`: rename each without the `_` and `_example`) or from
+`config/examples/media-servers.json` (Jellyfin, Emby) into `instances.json`, and set the key as below.
+
+Keys never go into the config. Each block names the variable that holds its key (`api_key_env`, or `token_env` for
+Plex). Set that variable on the container, or save the key on Settings → Keys: it goes into `secrets.json` (mode
+0600) and is never shown again. Optimizearr never reads a key from the app's own config files.
+
+| App | What it unlocks | Writes |
+|---|---|---|
+| **Plex** | `plex-check` (arr files Plex doesn't have, old paths after a rename), Recently Added kept in order after upgrades (`plex-snapshot` / `plex-addedat`), Leaving Soon, Now playing, **Refresh in Plex** | Only plex-addedat (dates, off until you turn it on), Leaving Soon (its collection, off until you turn it on) and the one-item buttons |
+| **Jellyfin**, **Emby** | The same as Plex (`media-check`, `media-snapshot` / `media-addedat`, Leaving Soon), plus watch history from the server itself | The same, each off until you turn it on |
+| **Tautulli** | Watch history for every Plex user: the upgrade search searches recently watched titles first, `watch-audit` storage ideas, Leaving Soon's play rules | None |
+| **Seerr** (Overseerr, Jellyseerr) | `requests-audit` (why each open request isn't there yet), `sweep.seerr_first`, Leaving Soon's request rules | Only Leaving Soon's **Clear in Seerr…** (a confirm page) |
+| **Bazarr** | `sub-audit` (titles with no subtitle in your language, Bazarr's health), **Search subtitles** | Only Search subtitles (one title) |
+| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Lower its priority…**, **Set it to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
+
+### Plex
+
+```json
+"plex": {"url": "http://192.168.1.10:32400", "token_env": "PLEX_TOKEN", "path_map": {"/media": "/data/media"},
+         "min_age_hours": 24, "sections": ["Movies", "TV Shows"]}
+```
+
+- **The token** goes in `PLEX_TOKEN` (or Settings → Keys). Copy it from Plex Web (an item's Get Info → View XML, the
+  `X-Plex-Token` in the address), never from Plex's own Preferences.xml.
+- **`path_map`**: the folder Plex calls `/media`, as the arrs call it, when the two containers mount the media at
+  different places.
+- **`sections`**: the only Plex libraries plex-addedat and Leaving Soon may change, by name or id. As an object it also
+  names the libraries that feed each one, e.g. `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`.
+- `plex-check` runs weekly and reads only. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
+  you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See
+  [commands.md](commands.md#media-servers-and-leaving-soon).
+
+### Jellyfin and Emby
+
+Copy the `jellyfin` or `emby` block from `config/examples/media-servers.json`. The key goes in `JELLYFIN_API_KEY` /
+`EMBY_API_KEY` (or Settings → Keys); create it in Jellyfin under Dashboard → API Keys, in Emby under Settings →
+Advanced → API Keys. `sections` maps the server's libraries to your Radarr and Sonarr, and `path_map` works as for
+Plex. Watch history comes from each user's played state on the server itself (`"watch_history": false` turns it
+off). For Leaving Soon, give a library `"server": "jellyfin"` (or `"emby"`) in `leaving_soon.libraries`.
+
+### Tautulli
+
+```json
+"tautulli": {"url": "http://192.168.1.10:8181", "api_key_env": "TAUTULLI_API_KEY", "days": 365, "recent_days": 90}
+```
+
+The key is in Tautulli → Settings → Web Interface → API key. `days` is how much history to read and `recent_days`
+what counts as recently watched. With it, the upgrade search searches titles watched in the last 90 days first and
+never-watched ones last; only the order changes. Leaving Soon uses its plays for every user (without it, only Plex's
+own `lastViewedAt` for the token's account). The play counts are cached hashed, never as titles or user names.
+
+### Seerr
+
+```json
+"seerr": {"url": "http://192.168.1.10:5055", "api_key_env": "SEERR_API_KEY", "days": 60}
+```
+
+Seerr, Overseerr and Jellyseerr all work; the key is in Settings → General → API Key. `requests-audit` (daily) gives
+one reason per open request on To fix: waiting for approval, Seerr's send failed, not in any arr, not monitored, the
+arr has the file but the media server hasn't caught up, or the upgrade search's own Why not verdict.
+`"sweep": {"seerr_first": true}` puts approved, still-open requests first in the missing lane. Leaving Soon uses it for
+`not_requested_within_days` and `keep_requested_by`.
+
+### Bazarr
+
+```json
+"bazarr": {"name": "bazarr", "url": "http://192.168.1.10:6767", "api_key_env": "BAZARR_API_KEY",
+           "instances": ["radarr", "sonarr"]}
+```
+
+The key is in Bazarr → Settings → General → API key; `instances` names the libraries this Bazarr serves. Several
+Bazarrs (for example one for a Korean library) are a list of these blocks, each with its own name. `sub-audit`
+(Sundays) lists titles whose audio is in none of your languages (`sub_audit.languages`, default English) and that have
+no subtitle in one of them, plus Bazarr's wanted counts, health issues, throttled providers and low subtitle scores.
+Bazarr's settings endpoint is never read (it holds provider passwords).
+
+### Prowlarr
+
+```json
+"prowlarr": {"url": "http://192.168.1.10:9696", "api_key_env": "PROWLARR_API_KEY"}
+```
+
+Needed only with a `static` connection: `local` and `ssh-discovery` find Prowlarr's own config on the server (Look for
+apps doesn't list it). With a static connection, set its address on **Settings → Integrations → Prowlarr** (or the
+wizard's Apps step) and save `PROWLARR_API_KEY` on Settings → Keys; the key is in Prowlarr → Settings → General → API
+Key. With it, **Indexers** shows each indexer's health and what it brought in, **Apps** lists the indexers an arr is
+missing or still has after Prowlarr stopped syncing them, queue cleaning keeps torrents from indexers Prowlarr marks
+private, and the upgrade search waits while an indexer nears its query limit (`sweep.prowlarr_budget`). The fix
+buttons are the only writes, each a confirm page, journaled, and undone from Apps → Changed from this page where an
+undo exists ([write-gates.md](write-gates.md#apps-fix-buttons)).
+
+## Status URLs
+
+These URLs are read-only. They read files the service has already written, so polling them never calls Radarr or
+Sonarr. Use the server's IP address in these URLs, or list the host name you use in `service.allowed_hosts`; other
+names get a 421.
+
+| URL | What it returns |
+|---|---|
+| `/healthz` | 200 while the scheduler is alive and the config reads; 503 with the reason otherwise (safe mode included: [diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)) |
+| `/healthz?live=1` | liveness only: 200 while the scheduler ticks, even if a config edit can't be read (the reason is in the body); Kubernetes' liveness probe uses it, so a bad edit doesn't restart the pod |
+| `/api/summary` | flat JSON: `ok`, `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems`, `to_fix`, `to_fix_by_area`, `failing_jobs`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
+| `/metrics` | Prometheus text format, `optimizearr_` prefix |
+| `/api/metrics` | the audit history as JSON lines (one line per library per audit) |
+| `/api/status` | everything the status page shows |
+| `/api/fix` | the To fix list: `counts` by area and every `item` (`id`, `area`, `library`, `what`, `detail`, `fix`, `cmd`, `ignored`, `new`) |
+| `/api/scorecard` | the indexer and release-group scorecard (`indexers[]`, `groups[]`, `lq_candidates[]`) |
+| `/api/weekly` | the weekly report as JSON (`week`, `at`, `headline`, `x265_pct`, `x265_pct_4w`, `libraries`, `not_checked` (the Read only libraries the audit doesn't score), `needs_you`, `needs_areas`, `to_fix`, `robots`, `upgrades`, `saved_7d`) |
+
+`ok` is true when verify passed in the last 48 hours and no job is failing.
+
+## Homepage
+
+More recipes, with Home Assistant and Homarr and every field of `/api/summary`, are in [dashboards.md](dashboards.md).
+A block widget with the headline numbers. The icon is the app's own: the container serves it at `/icon.png` (and
+`/favicon.svg`), with no login needed.
+
+```yaml
+- optimizearr:
+    href: http://192.168.1.10:8484
+    icon: http://192.168.1.10:8484/icon.png
+    widget:
+      type: customapi
+      url: http://192.168.1.10:8484/api/summary
+      refreshInterval: 60000
+      mappings:
+        - field: x265_pct
+          label: x265
+          format: percent
+        - field: misscored
+          label: Mis-scored
+          format: number
+        - field: upgrades_7d
+          label: Upgrades (7d)
+          format: number
+        - field: queue_needs_you
+          label: Needs you
+          format: number
+```
+
+One row per library:
+
+```yaml
+      display: dynamic-list
+      mappings:
+        items: libraries
+        name: name
+        label: x265_pct
+```
+
+## Uptime Kuma
+
+- **Is the service alive:** an HTTP(s) monitor on `http://192.168.1.10:8484/healthz`, every 60 s.
+- **Is everything fine:** an HTTP(s) – Json Query monitor on `/api/summary`. Set the query to `ok` and the expected value to `true`. It goes down when verify is older than 48 hours or a job keeps failing.
+
+## Prometheus and Grafana
+
+```yaml
+scrape_configs:
+  - job_name: optimizearr
+    scrape_interval: 5m          # the numbers change after each job, not every second
+    static_configs:
+      - targets: ["192.168.1.10:8484"]
+```
+
+Metrics:
+
+- `optimizearr_to_fix{area}`: items on the To fix page;
+- `optimizearr_up`, `optimizearr_verify_age_hours`, `optimizearr_searches_24h`, `optimizearr_queue_needs_you`, `optimizearr_upgrades_7d`, `optimizearr_space_saved_30d_bytes`, `optimizearr_open_alerts`, `optimizearr_open_problems`;
+- per `library`: `files`, `x265_ratio` (0–1), `misscored`, `cutoff_unmet`, `free_bytes` (to the byte), `disk_days_left` (at the last 30 days' rate; absent while the disk isn't filling);
+- per job (the label is `job`; Prometheus stores it as `exported_job`, because the scrape job's own `job` label wins):
+  `job_last_rc`, `job_fails` (1 when its last run failed, as the page counts it), `job_last_run_timestamp_seconds`;
+- `optimizearr_info{version}`: always 1, the version in its label.
+
+Labels never carry titles or group names.
+
+A ready dashboard is in `deploy/grafana/optimizearr-dashboard.json` (Dashboards → New → Import, then pick your Prometheus data source).
+
+Alert rules to start from (Prometheus `rule_files`):
+
+```yaml
+groups:
+  - name: optimizearr
+    rules:
+      - alert: OptimizearrDown
+        expr: up{job="optimizearr"} == 0 or optimizearr_up == 0
+        for: 30m
+      - alert: OptimizearrJobFailing
+        expr: optimizearr_job_fails == 1
+        for: 2h
+        annotations: {summary: "Optimizearr job {{ $labels.exported_job }} failed its last run"}
+      - alert: OptimizearrDiskFillingUp
+        expr: optimizearr_disk_days_left < 30
+        for: 6h
+        annotations: {summary: "{{ $labels.library }}: about {{ $value | humanize }} days of space left"}
+      - alert: OptimizearrVerifyStale
+        expr: optimizearr_verify_age_hours > 48
+        for: 1h
+```
+
+## Notifications
+
+Push notifications (ntfy, Discord, Slack, Telegram, Pushover, Gotify, Apprise, webhooks), their levels, quiet hours,
+the digest, the household Leaving Soon target and the delivery log moved to [notifications.md](notifications.md).
+
+## With a page token
+
+Once the page has a login (a password or `OPTIMIZEARR_TOKEN`), dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a read-only viewer token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
+
+## Read-only viewer
+
+Rather than hand your own token or password to a dashboard, make a **viewer token** on Settings → Login →
+Read-only viewer (**Make a token…**, after a confirm page; the page needs a password or `OPTIMIZEARR_TOKEN` first).
+It is shown once, when it is made; `secrets.json` keeps only its hash. Send it the same way (`Authorization: Bearer
+<viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page, `/api/*` and
+`/metrics`; it never opens Settings, and every POST it sends gets 403. **Rotate…** makes a new one and the old one
+stops at once; **Remove…** ends it.
+
+For people, **Set a password…** there adds a viewer password: logging in with it at `/login` shows every page except
+Settings with the buttons hidden, and the page refuses any write from that login. A viewer's **Log out** clears only
+its own cookie. A new or removed viewer password ends every viewer session; the owner's **Log out** ends them too.
+
+```yaml
+# Homepage: add the header to the customapi widget
+      headers:
+        Authorization: Bearer <viewer token>
+```
+
+```yaml
+# Prometheus
+    authorization:
+      credentials: <viewer token>
+```
+
+## Webhooks
+
+Radarr, Sonarr, Tautulli, Seerr, Jellyfin and Emby can call the service when something happens, so the matching checks run within a few minutes instead of at their next 30–60 minute (or nightly) timer. Unlike the status URLs above, these calls come *in*.
+
+**LAN only.** Never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse proxy: the secret in the path is its only login. The service refuses webhook calls that carry proxy headers (`X-Forwarded-For`, `CF-Connecting-IP` …), browser headers (`Origin`, `Sec-Fetch-*`) or come from a non-private address.
+
+1. Set a page password on **Settings** (webhooks are made only on a page that has a login).
+2. On **Settings → Integrations → Webhooks**, press **Create** for a source. The page shows its URL once, for example `http://192.168.1.10:8484/api/webhooks/radarr/<secret>`; copy it then. Only a hash of the secret is saved (in `secrets.json`), so it can't be shown again: **Rotate…** makes a new one and the old URL stops working, **Remove…** turns it off. Settings shows each source's last call and count; the **Activity log** lists recent calls and what each queued.
+3. Add it in the app, with the server's LAN IP (or a name listed in `service.allowed_hosts`; others get a 421):
+   - **Radarr / Sonarr:** Settings › Connect › + › Webhook. URL: the one above, Method: POST, no user name or password. Tick On Grab, On File Import, On File Upgrade, On Rename, On Health Issue, On Health Restored, On Manual Interaction Required (Sonarr: also On Import Complete). Press Test: the call shows on the Activity log as `Test`.
+   - **Tautulli:** Settings › Notification Agents › Add a new notification agent › Webhook. Webhook URL: the one above, Method: POST. Triggers: Recently Added. Data › Recently Added: `{"event": "{action}", "rating_key": "{rating_key}"}`.
+   - **Seerr (Overseerr/Jellyseerr):** Settings › Notifications › Webhook. Enable it, paste the URL, keep the default JSON payload (it carries `notification_type`), tick the request and issue types you want.
+   - **Jellyfin:** install the **Webhook** plugin (Dashboard › Plugins › Catalog › Webhook, then restart Jellyfin). Dashboard › Plugins › Webhook › Add Generic Destination. Webhook Url: the one above. Notification types: Item Added, Playback Stop (and Test). Item types: Movies, Episodes. Template: `{"NotificationType": "{{NotificationType}}"}`. Add a request header `Content-Type: application/json`. No header with a key: the URL is the login. The service reads only `NotificationType`.
+   - **Emby:** Settings › Webhooks (Emby Server 4.7+; on newer versions under Notifications) › Add Webhook. URL: the one above, Request content type: `application/json`. Events: Library › New Media Added and Playback › Stop. Press **Send Test**: it shows on the Activity log as `system.notificationtest` (or `system.webhooktest`).
+
+What each event queues (after 30 s, so a burst queues each job once; Plex jobs wait 5 minutes for Plex to scan):
+
+| Source | Event | Jobs |
+|---|---|---|
+| Radarr, Sonarr | Download (import, upgrade), ImportComplete | import-check, upgrade-report, integrity-scan‡, repair-imports\*, plex-addedat\*, media-addedat\*† |
+| Radarr, Sonarr | Rename | plex-check, media-check† |
+| Radarr, Sonarr | Grab, ManualInteractionRequired | queue-clean (removes only if `service.jobs.queue-clean.apply` is true) |
+| Radarr, Sonarr | Health, HealthRestored, ApplicationUpdate | fleet |
+| Tautulli | created (Recently Added) | plex-addedat\*, plex-check |
+| Seerr | MEDIA_\* (pending, approved, auto-approved, auto-requested, available, declined, failed) | requests-audit |
+| Seerr | ISSUE_CREATED, ISSUE_REOPENED | import-check |
+| Jellyfin | ItemAdded | media-check, media-addedat\* |
+| Jellyfin | PlaybackStop | watch-audit |
+| Emby | library.new | media-check, media-addedat\* |
+| Emby | playback.stop | watch-audit |
+
+\* a writer: queued only when you have turned it on (`service.jobs.<name>.enabled: true`), and it runs exactly as its schedule runs it. A job that is off is never queued. Test events and anything else are recorded and queue nothing.
+
+† only when the config has a `jellyfin` or `emby` block; otherwise the call records it as not set up.
+
+‡ read-only, but only once its schedule is on (`service.jobs.integrity-scan.enabled`); it waits 2 minutes so the
+import has finished moving the file.
+
+Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 30 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
+
+## Downloads: CSV and JSON
+
+Space hogs, Mis-scored files, Upgrades and To fix each have **Download this list: CSV · JSON** under their filters. The file holds
+the rows the page shows with the same filters and sort, every page of them, not just the visible ones. The CSV opens
+in a spreadsheet: a cell that starts with `=`, `+`, `-` or `@` gets a leading `'` so it is never run as a formula.
+The viewer login can download them too. The same addresses work from a script:
+`/storage/export`, `/mismatches/export`, `/upgrades/export` and `/fix/export`, with `fmt=csv` or `fmt=json` and the page's filters.
+
+## Under a path on a reverse proxy
+
+The page normally lives at the root of its own host name or port. To serve it under a path instead, such as
+`https://home.example/optimizearr/`, set the path as the URL base, the way the arr apps do:
+
+```json
+"service": {"url_base": "/optimizearr", "allowed_hosts": ["home.example"]}
+```
+
+- The proxy passes the path on unchanged (nginx `proxy_pass http://optimizearr:8484;` with no path after the port;
+  Traefik without a strip-prefix middleware).
+- The page adds the base to every link, form, redirect and its login cookie. A request outside the base gets 404,
+  except `/`, which redirects to the base, and `/healthz`, which stays at the root for the image's health check and
+  Kubernetes probes.
+- The Homepage, Uptime Kuma and Prometheus addresses get the base too:
+  `https://home.example/optimizearr/api/summary`.
+- Webhook URLs get the base in their path too, but the arrs and media servers must still call the page directly on
+  its LAN address (`http://192.168.1.10:8484/optimizearr/api/webhooks/...`), never through the proxy: a webhook call
+  that carries proxy headers is refused (Webhooks, above).
+- Set `notify.base_url` to the full address with the base, so alert links open the right page.
+
+Example proxy blocks for `"url_base": "/optimizearr"`, with the page at `http://192.168.1.10:8484`. Add your own TLS
+and login in front as usual. With a login proxy (Authentik, Authelia), also see [ForwardAuth](status-page.md#single-sign-on-behind-authentik-or-authelia-forwardauth).
+
+**nginx:**
+
+```nginx
+location /optimizearr/ {
+    proxy_pass http://192.168.1.10:8484;          # no path after the port: the base is passed on
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+**Caddy:**
+
+```caddy
+home.example {
+    handle /optimizearr/* {
+        reverse_proxy 192.168.1.10:8484           # handle, not handle_path: keep the base
+    }
+}
+```
+
+**Traefik** (Docker labels on the Optimizearr container; no strip-prefix middleware):
+
+```yaml
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.optimizearr.rule=Host(`home.example`) && PathPrefix(`/optimizearr`)
+  - traefik.http.routers.optimizearr.entrypoints=websecure
+  - traefik.http.services.optimizearr.loadbalancer.server.port=8484
+```
+
+In each case add `home.example` to `service.allowed_hosts`. For the page to trust the proxy's `X-Forwarded-For` and
+`X-Forwarded-Proto` (and set the `Secure` cookie flag), list the proxy's address in `service.trusted_proxy`, with
+`"header": null` unless the proxy logs you in ([status-page.md](status-page.md#single-sign-on-behind-authentik-or-authelia-forwardauth)).
+
+## Update check (off by default)
+
+Out of the box, the only internet address the service calls is GitHub, for TRaSH Guides' and Dictionarry's public
+files (trash-watch, dict-watch, and profile-templates if you turn it on), besides your own apps and notification targets. To have About tell you when a new version of
+Optimizearr is out, turn the check on:
+
+```json
+"service": {"update_check": true}
+```
+
+Once a day it asks GitHub for this project's latest release (`GET
+https://api.github.com/repos/brahhhndon/optimizearr/releases/latest`). The request carries nothing about your
+server: no key, no library, no host name, just a `User-Agent` with the version you run. About shows "Up to date", or
+the new version with a link to its release notes. Nothing is downloaded or installed: update the image as you
+normally would.

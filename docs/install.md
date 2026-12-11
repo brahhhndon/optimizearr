@@ -1,0 +1,292 @@
+# Installing
+
+The [README](../README.md#install) has the short version. This page has the details for each way of running it.
+
+## Unraid
+
+1. Open the Unraid terminal (the **>_** icon at the top right of the web UI) and paste this, which downloads the
+   template:
+
+   ```bash
+   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-optimizearr.xml \
+     https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/optimizearr.xml
+   ```
+
+2. Go to **Docker → Add Container**, pick **optimizearr** from the **Template** list, and press **Apply**. The first
+   start finds every Radarr and Sonarr and writes a config that lists them all as **Read only**, so nothing is written
+   yet.
+3. Open `http://<server>:8484`. The [setup wizard](status-page.md#setup-wizard) opens; follow it. It asks for a page
+   password (with the one-time setup code from `docker logs optimizearr`), which libraries to manage, the quality
+   profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
+   **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
+   server's LAN IP, unless `ARR_HOST` filled it in, and the appdata folder), and **Settings → Libraries** (which
+   libraries to manage and their `score_profiles`, e.g. `HD-1080p`: a fresh Radarr or Sonarr has no profile with
+   format scores yet).
+4. Until you press **Start the jobs** (the banner on **Settings → Libraries**), the jobs run quietly: no
+   notifications. Press it when you've finished the wizard.
+5. Check that the **Safety checks** on **Upgrade search** (or `doctor`) show cache, mover and parity working.
+6. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. Apply runs **Check config** (`verify`)
+   for you; wait for **VERIFY PASSED** on Status.
+7. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
+   for the terminal), then turn on **Require x264 in the name** (the **Setup** page's x264 step opens Changes to apply
+   with it picked) and apply again.
+8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)). From then on, check
+   **Status** and **To fix** once a day. Next: [connect Plex or Jellyfin](integrations.md#media-servers-and-request-apps)
+   and [turn on queue cleaning](queue-cleaning.md).
+
+### What the Unraid template mounts
+
+The template mounts appdata and the download cache pool read-only (and, if you add it, `/var/run`: see below). The first start reads each app's key
+from its `config.xml` into memory only; leave the key variables blank. Each Radarr and Sonarr port must be reachable
+at `host` from the container. The template's optional `ARR_HOST` variable fills in `connection.host` on that first
+start (your server's LAN IP); later edits go in the config. Without appdata the first start writes the generic
+example, also with every library Read only.
+
+*No-seed alternative:* if you'd rather write the config yourself, put your `instances.json` and `overlay.json` in
+`/mnt/user/appdata/optimizearr/` before the first start, with:
+
+```json
+"state_dir": "/config/state",
+"connection": {"method": "local", "host": "<server LAN IP>", "appdata": "/host/appdata",
+               "mdstat": "/proc/mdstat", "mover_pid": "/host/run/mover.pid", "cache_pool": "/host/cache"},
+"service": {"jobs": {"sweep": {"enabled": false}}}
+```
+
+### The /var/run mount (mover check)
+
+The upgrade search waits while Unraid's mover runs. It knows by Unraid's `/var/run/mover.pid`, which only exists
+while the mover runs, so the check needs the host's whole `/var/run` folder mounted at `/host/run`. **The template
+leaves that mount empty**, because the folder also holds Unraid's control sockets, and read-only doesn't stop a
+program from connecting to a socket:
+
+- `emhttpd.socket` (Unraid's own management daemon) is writable by every user, so with the mount even the service's
+  own user (`PUID` 99) could send it commands;
+- `docker.sock` and the others are root's: a root shell inside the container (`docker exec`) could control Docker
+  on the host.
+
+Without the mount, `doctor` names the mover check as one it can't run, and the upgrade search (off until you turn it
+on) waits on it. Pick one:
+
+- **Skip the mover check:** add `"mover"` to `sweep.skip_guards`. The search then runs while the mover does; the
+  cache, parity and disk checks still hold it back.
+- **Mount it:** on the template's **Host /var/run (read-only)** entry set the host path to `/var/run`, and set
+  `connection.mover_pid` to `/host/run/mover.pid`. `doctor` then prints which sockets it can see and whether the
+  service's own user can open any of them.
+
+`mover-pause` needs the mount: without the mover check it stops no torrents.
+
+### Time limits and stopping
+
+Each job has a time limit (`service.jobs.<name>.timeout_min`; 10 to 120 minutes depending on the job, 180 for any job without its own): past it the job is stopped and you get a "job failed" alert. A library that doesn't answer is marked unreachable after about 30 seconds instead of being retried for hours. The image's healthcheck calls `/healthz?live=1`, which only checks that the scheduler is alive, so a config edit that can't be read doesn't mark the container unhealthy (plain `/healthz` also checks that the config reads; [docs/integrations.md](integrations.md)). A config that can't be read or is refused when the container starts doesn't stop it: the service starts in safe mode, with the page up and nothing running, so you can roll back to a good config ([docs/diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)).
+
+The template sets `--stop-timeout=70`: on `docker stop` the service writes `sweep.stop` and gives the upgrade search up to 60 seconds to end its batch. A mover that died and left `/var/run/mover.pid` behind keeps the upgrade search waiting; you get an alert after 12 hours on one safety check.
+
+## One Radarr + one Sonarr, any Docker host
+
+```bash
+mkdir optimizearr && cd optimizearr
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/brahhhndon/optimizearr/main/docker-compose.example.yml
+(umask 077; printf 'RADARR_API_KEY=...\nSONARR_API_KEY=...\n' > .env)   # you type the keys; .env stays on this machine
+docker compose up -d
+```
+
+`.env` is the one file that holds keys: Compose reads it, it is readable by you only (the `umask`), and it never goes in
+the repo or in `instances.json`. Or leave `.env` out and save the keys on **Settings → Keys** once the page is up.
+
+The first start writes `instances.json` and `overlay.json` from the examples into `./optimizearr-config`. Both
+libraries start Read only. Then:
+
+1. Open `http://<host>:8484`. The [setup wizard](status-page.md#setup-wizard) asks for a one-time setup code: run
+   `docker logs optimizearr`, or read `./optimizearr-config/state/setup-code.txt` (deleted once used).
+2. In the wizard (or in `instances.json`), set each library's address as the container reaches it. The arrs'
+   container names (`http://radarr:7878`) only resolve when the arrs share a Docker network with this container (see
+   the commented `networks:` lines in the compose file); otherwise use the host's LAN IP, e.g.
+   `http://192.168.1.10:7878`.
+3. Tick (or name in each `score_profiles`, e.g. `["HD-1080p"]`) the quality profile(s) your titles use. A fresh Radarr
+   or Sonarr has no profile with format scores yet, and `doctor` lists its profiles when this is missing.
+4. Until you press **Start the jobs** (the banner on **Settings → Libraries**), the jobs run quietly: no
+   notifications. Press it when you're done.
+5. Then follow the [Unraid steps](#unraid) from step 6: plan and Apply on **Changes to apply**, the naming fix,
+   **Require x264 in the name**, and only then the upgrade search.
+
+The page picks up a hand edit of `instances.json` within a minute, with no restart (a change to `.env` needs
+`docker compose up -d`, which recreates the container). With `"connection": {"method": "static"}` the cache, mover and
+parity checks don't run during an upgrade search (they read the Unraid host); every other check still does: the
+queue, free space at the root folders, the arrs' health, indexer limits, a stuck SABnzbd or NZBGet, Prowlarr's query
+limit, the Cloudflare cache, quiet hours and your caps. Add `sweep.disk_guards` for a free-space floor on the download
+disk.
+
+## The naming fix in a container
+
+Custom formats also score the *file name*, and a name without codec or group can make a top x265 encode score 0. In a container, run the steps with `docker exec`, as the container's user (`99:100` on Unraid, your `PUID:PGID` elsewhere: `1000:1000` with the example compose file) so what it writes stays the service's. Check the pilot title in your media server before the batch:
+
+```bash
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json rename-plan
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json rename-apply --set-format --apply
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json rename-apply --pilot "Some Movie" --apply
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json rename-apply --affected --limit 50 --apply --understood
+```
+
+Then turn on **Require x264 in the name** (`decisions.require_x264_text`): the **Setup** page's x264 step opens it on **Changes to apply**. From then on the x264 ranks need x264, h264 or AVC in the name, not just "not x265". Do it after the naming fix, because a file whose name has no codec would lose its x264 rank. Run the plan, Apply, and wait for **Check config** to pass.
+
+## TrueNAS
+
+A Custom App, by YAML or with the form: [install-truenas.md](install-truenas.md).
+
+## Kubernetes
+
+A Helm chart (`deploy/helm/optimizearr`) and plain manifests (`deploy/kubernetes/optimizearr.yaml`). They run the pod as 1000:1000 with a read-only root filesystem, store `/config` on a PVC, take keys from a Secret, and use `/healthz?live=1` probes. See [docs/kubernetes.md](kubernetes.md).
+
+## Command line only
+
+No container: run `arrtool.py` on any machine with Python 3.9+ that can reach Radarr and Sonarr (v4+).
+
+```bash
+git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
+python3 -m unittest discover -s tests                     # offline: fake APIs, real release names
+cp config/instances.example.json config/instances.json    # set each url and score_profiles (more: config/examples/)
+cp config/overlay.example.json config/overlay.json        # optional: per-title Keep / Efficient lists
+export RADARR_API_KEY=... SONARR_API_KEY=...              # you type these; never put them in the config or the repo
+python3 arrtool.py doctor
+python3 arrtool.py audit                                  # read-only: how your files score today
+python3 arrtool.py plan                                   # dry run: prints every change, writes a plan file
+python3 arrtool.py apply <planfile>                       # backs up first; refuses if anything changed
+python3 arrtool.py verify                                 # live parse checks, invariants, empty re-plan
+```
+
+In `config/instances.json`, set each library's `url` and its `score_profiles`: the quality profile(s) your titles use,
+e.g. `"score_profiles": ["HD-1080p"]`. A fresh Radarr or Sonarr has no profile with format scores yet; `doctor` and
+`plan` list its profiles when this is missing. `"primary": true` marks your main Movies and TV libraries: the naming
+fix (`rename-apply --set-format`) covers them by default, and `verify` reports their size-guard check.
+
+`verify` (the config check) checks three things: Radarr's or Sonarr's own parser scores real release names the way
+the tiers expect, rules such as "no x264 outranks a top x265 encode" still hold, and a fresh `plan` finds nothing left
+to change.
+
+- **On a new, empty Radarr or Sonarr** it fails with "no plain library title to test with". Add one movie or series
+  with a plain English title (unmonitored is fine) and run it again.
+- **"size-guard check skipped"** is fine: it needs one big file labelled `LEGACY264` (`label-imports` makes these),
+  and verify still passes without it.
+
+Then work in this order:
+
+1. **The naming fix.** Custom formats also score the *file name*, and a name without codec or group can make a top
+   x265 encode score 0. Pilot one title and check it in Plex or Jellyfin before the batch:
+
+   ```bash
+   python3 arrtool.py rename-plan
+   python3 arrtool.py rename-apply --set-format --apply
+   python3 arrtool.py rename-apply --pilot "Some Movie" --apply
+   python3 arrtool.py rename-apply --affected --limit 50 --apply --understood
+   ```
+
+2. **`require_x264_text`.** Set `decisions.require_x264_text.enabled` to `true`, then run plan, apply and verify again.
+3. **The upgrade search** (`sweep`) only after `verify` passes. With a `static` connection the cache, mover and
+   parity checks don't run; the rest do (see [upgrade-search.md](upgrade-search.md#when-it-waits)).
+
+Every write command is a dry run without `--apply`, and `--only NAME` limits a command to some libraries. Every
+command is in [commands.md](commands.md).
+
+## Configuration files
+
+| File | What it holds |
+|---|---|
+| [`config/instances.json`](../config/instances.example.json) | Your libraries (url, mode, features), the connection, schedules and optional blocks (`plex`, `tautulli`, `bazarr`, `sab`, `qbit`, `leaving_soon`, `quarantine` …) |
+| [`config/overlay.json`](../config/overlay.example.json) | Your per-title overrides on top of the tiers: Keep, Efficient and Lossless lists, group moves, score overrides |
+| [`data/tiers.json`](../data/tiers.json) | The shipped policy: tiers, group lists, regexes, scores |
+| `secrets.json` | Keys saved from the page's Settings (mode 0600). Environment variables win. |
+| `state/setup-code.txt` | The one-time code that sets the first page password (mode 0600; also printed in the container log at start). Deleted once used. |
+| [`config/examples/`](../config/examples/) | Ready-made blocks: extra libraries, media servers, download clients, Leaving Soon delete |
+| [`config/schema/`](../config/schema/) | JSON Schemas for `instances.json` and `overlay.json`, for your editor |
+
+Each library has a mode. The page and the docs use the page's names; the config file uses the key:
+
+| On the page (Settings → Libraries → Mode) | In the config | What Optimizearr does to the library |
+|---|---|---|
+| **Read only** | `"mode": "protect"` | No plan, apply or scheduled writer. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…, the Apps fixes) still work, each behind its confirm page where it changes something. Add `"rename": true` to allow the naming fix only |
+| **Managed · movie ladder** / **Managed · tv ladder** | `"mode": "tiered"`, `"ladder": "standard"` or `"tv"` | Writes the custom formats and scores of the full rank ladder into the profiles you tick, after you apply a plan |
+| **Managed, own ladder** | `"mode": "ladder"` | The same, with a short list of groups of your own (for example a cartoons library) |
+| **Language guards only** | `"mode": "addon"` | Leaves your formats alone and adds only the language blocks, plus an optional 4K or anime pack |
+
+Making a library **Read only** on Settings → Libraries is saved at once (nothing to plan; its formats stay in the
+arr). Making it **Managed** is staged on **Changes to apply** and takes effect with the next plan and Apply.
+
+A **Managed, own ladder** library lists its ranks in `tiers`, best first (keys of `cartoon_tiers` in
+`data/tiers.json`: `prof`, `sev`, `sartre`, `edge`, `qxr`, `tigole`, `taoe`), with a score for each and its own cutoff.
+The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
+
+```json
+"sonarr-cartoons": {"app": "sonarr", "mode": "ladder", "url": "http://sonarr-cartoons:8989",
+                    "api_key_env": "SONARR_CARTOONS_API_KEY", "tiers": ["prof", "sev", "sartre", "qxr"],
+                    "scores": {"prof": 400, "sev": 350, "sartre": 300, "qxr": 200},
+                    "thresholds": {"cutoffFormatScore": 400}}
+```
+
+### Per-library options
+
+| Key (in `config/instances.json`) | What it does |
+|---|---|
+| `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay read-only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
+| `"naming": {"radarr_movie": "…"}` (or `sonarr_episode` / `sonarr_daily` / `sonarr_anime`) | Overrides the shared naming format for one library, e.g. adding `{[MediaInfo VideoDynamicRangeType]}` for 4K |
+| `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). `plan` says so when no profile would use the formats |
+| `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |
+| `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
+| `features.hq_label` + `relabel-hq` | x264 files at or above `hq_gbh` GB/h but under the Large x264 size get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
+| `"group_relabel": {"E": "RealGroup"}` + `relabel-groups` | Stores a group under its real name when it tags releases with something else, so renamed files carry it. Allowed on rename-only libraries too, but refused wherever any format would score the file differently after the change |
+| `"mode": "addon"` (+ `features.language_blocks`) | A library whose own formats and profiles stay as they are (e.g. 4K TV): the tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, and with `language_blocks` Polish voice-over) and sets only their scores. It never deletes or rewrites a format it didn't build there |
+
+Most settings can also be changed on the page's **Settings** tabs (Keys, Login, Libraries, Schedule, Notifications,
+Integrations, Rules, General with the Connection and Config backups, Import settings). Every save asks first, keeps a backup, and can be diffed and rolled back.
+
+## The image
+
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.0`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+
+## Only the formats: Recyclarr, Configarr or Profilarr
+
+```bash
+python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, configarr/*.yml, recyclarr/*.yml, profilarr/, scores.md
+```
+
+- **Configarr:** paste `dist/configarr/<app>.yml`. The definitions are inline, so you don't need a custom guide repo.
+- **Recyclarr:** add this repo as a custom guide source, then use `dist/recyclarr/<app>.yml`. See [docs/FAQ.md](FAQ.md).
+- **Profilarr:** `dist/profilarr/` is a Profilarr v2 database (pcd.json + ops). Copy it into a repo of its own and add that in Profilarr. See [docs/kubernetes.md](kubernetes.md#profilarr).
+- **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the sweep. Those need the tool, not just its exported formats.
+
+## Undoing and uninstalling
+
+Every `apply` first saves what it is about to change in `<state_dir>/pre-apply-<date>-<time>/` (in the container:
+`/config/state/`). To put Radarr and Sonarr back as they were before Optimizearr, restore the **earliest** of those
+folders. Run it without `--apply` first: it shows what it would write.
+
+```bash
+ls /config/state | grep pre-apply                     # in the container: docker exec -u 99:100 optimizearr sh -c '…'
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json \
+  restore /config/state/pre-apply-<earliest> 
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json \
+  restore /config/state/pre-apply-<earliest> --apply --understood
+```
+
+On the command line it is `python3 arrtool.py restore <state_dir>/pre-apply-<earliest> --apply --understood`. A restore saves a
+`pre-restore-…` folder first, so it can be undone too.
+
+What `restore` puts back: custom formats, quality profiles (and which profile each title uses), quality sizes, naming
+and media-management settings. What it doesn't:
+
+- **Renamed files** keep their new names. Set the old naming format back (restore does), then use the arr's own
+  **Rename** if you want the old names.
+- **Deleted files** come back only from the arr's Recycle Bin, if it has one.
+- **Torrent client, Plex, Jellyfin, Emby and Seerr changes** have their own Undo on the page, from the journal; a
+  removed torrent can't come back.
+
+Then remove the container and its folder (`/mnt/user/appdata/optimizearr` on Unraid, `./optimizearr-config` with
+Compose). Nothing else is left on the server: Optimizearr keeps all its state in that folder.
+
+## Next steps
+
+- [Status page](status-page.md): the setup wizard, and what each page and button does.
+- [Diagnostics](diagnostics.md): reading `doctor`, `audit`, `plan` and `verify`, and "why did it grab that?".
+- [FAQ](FAQ.md): how it fits with Recyclarr, Cleanuparr and the rest.
+- [Integrations](integrations.md): Plex, Jellyfin, Emby, Tautulli, Seerr, Bazarr, alerts, dashboards and a reverse proxy.
+- [Upgrade search](upgrade-search.md) and [Queue cleaning](queue-cleaning.md): turning on the two jobs that do the
+  most.

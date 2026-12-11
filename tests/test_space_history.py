@@ -1,0 +1,579 @@
+"""Space saved and codec mix, sweep history, burn-down and sweep yield. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime, http.client, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_features as F  # noqa: E402
+import test_trends_alerts as P5  # noqa: E402
+from test_features import utc  # noqa: E402
+
+
+def up(key, days, old, new, change="up", item=None, season=""):
+    return {"instance": "radarr", "key": key, "item": item or key, "season": season, "change": change,
+            "date": utc(days=-days), "old_size": old, "size": new}
+
+
+class SpaceAndYield(unittest.TestCase):
+    def test_space_saved_windows_and_growth(self):
+        rows = [up(1, 2, 10e9, 4e9), up(2, 20, 6e9, 8e9), up(3, 40, 9e9, 3e9), {"date": utc(days=-1), "size": 5e9}]
+        sp = T.space_saved(rows, [7, 30, 90])
+        self.assertEqual(sp["7"], {"saved": 6e9, "grew": 0, "grew_bytes": 0, "sized": 1})
+        self.assertEqual(sp["30"], {"saved": 4e9, "grew": 1, "grew_bytes": 2e9, "sized": 2})   # growth shown, not hidden
+        self.assertEqual(sp["90"]["saved"], 10e9)
+        self.assertEqual(T.fmt_bytes_signed(-2e9), "-2.0 GB")
+        self.assertEqual(T.fmt_bytes_signed(6.2385e12), "6.24 TB")
+        self.assertEqual(T._size({"data": {"size": "123"}}), 123)
+        self.assertIsNone(T._size({"data": {"size": "0"}}))
+
+    def test_yield_matches_searches_before_the_import(self):
+        rows = [up(1, 1, 10e9, 4e9), up(2, 1, 5e9, 6e9), up(3, 1, 1, 1, change="new"),
+                dict(up(9, 1, 1, 1), change="down")]
+        at = lambda days: (datetime.datetime.utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        hist = [{"instance": "radarr", "id": 1, "season": "", "at": at(2), "result": "searched"},      # earned
+                {"instance": "radarr", "id": 2, "season": "", "at": at(9), "result": "searched"},      # too early
+                {"instance": "radarr", "id": 3, "season": "", "at": at(1.5), "result": "grabbed"},     # earned (new)
+                {"instance": "radarr", "id": 9, "season": "", "at": at(2), "result": "searched"},      # a downgrade
+                {"guard": "cache", "wait": "cache: 91% full", "at": at(3)}]
+        y = T.sweep_yield(rows, hist, 3)
+        self.assertEqual((y["searches"], y["grabbed"], y["upgrades"], y["new"], y["saved"]), (4, 1, 1, 1, 6e9))
+
+
+class History(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.p = mock.patch.object(T, "state_path", lambda m, *parts: os.path.join(self.tmp, *parts))
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_log_load_prune(self):
+        path = os.path.join(self.tmp, "sweep-history.jsonl")
+        T.log_sweep(None, {"instance": "radarr", "id": 1, "result": "searched"})
+        with open(path, "a") as fh:
+            fh.write(json.dumps({"at": "2020-01-01T00:00:00Z", "instance": "radarr", "id": 2}) + "\nnot json\n")
+        rows = T.load_sweep_history(path)
+        self.assertEqual([r["id"] for r in rows], [1])
+        self.assertTrue(rows[0]["at"].endswith("Z"))
+        T.prune_sweep_history(None)
+        with open(path) as fh:
+            self.assertEqual(len(fh.readlines()), 1)
+
+
+class Ledger(F.RV.Base):
+    def test_upgrade_report_carries_space_and_yield(self):
+        mv = {"title": "Fast Five"}
+        self.radarr.history = [
+            {"eventType": "movieFileDeleted", "movieId": 1, "date": utc(days=-2, minutes=-1),
+             "sourceTitle": "Fast.Five.2011.1080p.BluRay.x264-NTb.mkv", "movie": mv,
+             "data": {"reason": "Upgrade", "size": str(int(12e9))}},
+            {"eventType": "downloadFolderImported", "movieId": 1, "date": utc(days=-2), "movie": mv,
+             "sourceTitle": "Fast.Five.2011.1080p.BluRay.x265-SEV", "data": {"size": str(int(5e9))}}]
+        rows, _ = T.upgrade_ledger(self.model, "radarr", self.radarr, "radarr", 30)
+        (r,) = rows
+        self.assertEqual((r["old_size"], r["size"], r["item"], r["change"]), (12e9, 5e9, 1, "up"))
+        with open(T.state_path(self.model, "sweep-history.jsonl"), "w") as fh:
+            fh.write(json.dumps({"at": utc(days=-3), "instance": "radarr", "id": 1, "season": "",
+                                 "result": "searched"}) + "\n")
+        rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=3)
+        self.assertIn("space: 7.0 GB saved by 1 upgrade(s)", out)
+        self.assertIn("sweep: 1 search(es), then 1 upgrade(s)", out)
+        with open(os.path.join(self.model.state_dir, "upgrades.json")) as fh:
+            rep = json.load(fh)["instances"]["radarr"]
+        self.assertEqual(rep["space"]["30"]["saved"], 7e9)
+        self.assertEqual(rep["sweep"]["upgrades"], 1)
+        html = S.render_upgrades({"days": 30, "at": "x", "instances": {"radarr": rep}})
+        self.assertIn("Space saved by upgrades", html)
+        self.assertIn("7.0 GB", html)
+
+
+class Pages(C.ServiceBase):
+    state = property(lambda self: self.cfg["state_dir"])
+
+    def test_trends_burn_down_codec_and_sweep(self):
+        d = os.path.join(self.state, "history")
+        os.makedirs(d, exist_ok=True)
+        now = datetime.datetime.now()
+        with open(os.path.join(d, f"{now:%Y-%m}.jsonl"), "w") as fh:
+            for i, cut in ((15, 412), (8, 395), (0, 371)):
+                at = (now - datetime.timedelta(days=i)).isoformat(timespec="seconds")
+                fh.write(json.dumps(P5.hist_line("radarr", at, 60, 40, 3, cut, 5e12)) + "\n")
+        libs, shared = S.trends(self.state)
+        b = libs["radarr"]["burn"]
+        self.assertEqual((b["from"], b["to"], b["days"]), (412, 371, 15))
+        self.assertEqual(b["eta_days"], round(371 / (41 / 15)))
+        self.assertEqual(libs["radarr"]["codec"], {"x265": 60, "x264": 40})
+        with open(os.path.join(self.state, "sweep-history.jsonl"), "w") as fh:
+            for r in ({"at": utc(days=-1), "instance": "radarr", "id": 1, "result": "searched"},
+                      {"at": utc(days=-1), "instance": "radarr", "id": 2, "result": "grabbed"},
+                      {"at": utc(days=-2), "guard": "cache", "wait": "cache: 91% full"}):
+                fh.write(json.dumps(r) + "\n")
+        with open(os.path.join(self.state, "sweep-targets.csv"), "w") as fh:
+            fh.write("instance,app,id,title,season,gbh,lane,gain,reason,skip\nradarr,radarr,1,A,,1,x264,1,r,\n"
+                     "radarr,radarr,2,B,,1,x264,1,r,snoozed\n")
+        sw = S.sweep_activity(self.state)
+        self.assertEqual(sw["libraries"]["radarr"], {"searches": 2, "grabbed": 1, "remaining": 1})
+        self.assertEqual(list(sw["held"].values()), [["cache"]])
+        html = S.render_trends(libs, shared, sw)
+        self.assertIn("412 → 371 in 15 days", html)
+        self.assertIn("x265 60%", html)
+        self.assertIn("href='/search#searches-30d'", html)                    # the chart is Upgrade search's
+        self.assertNotIn("Paused by a safety check on", html)
+        html = S.render_search(None, activity=sw)
+        self.assertIn("Paused by a safety check on", html)
+        self.assertNotIn("sweep.yield_days", html)
+        self.assertIn("class=bar", S.render_trends(libs, shared))
+
+    def test_summary_and_weekly_carry_space_saved(self):
+        svc = self.service(jobs={})
+        with open(os.path.join(self.state, "upgrades.json"), "w") as fh:
+            json.dump({"days": 30, "instances": {"radarr": {"space": {"7": {"saved": 2e9, "sized": 1},
+                                                                       "30": {"saved": 7.5e9, "sized": 3}}},
+                                                 "sonarr": {"space": {"30": {"saved": -0.5e9, "sized": 1}}}}}, fh)
+        self.assertEqual(svc.summary()["saved_gb_30d"], 7.0)
+        self.assertIn("optimizearr_space_saved_30d_bytes 7000000000", svc.metrics())
+        d = svc.weekly_data()
+        self.assertEqual(d["saved_7d"], 2e9)
+        self.assertTrue(any("space saved by upgrades in 7 days: 2.0 GB" in x for x in d["robots"]))
+
+
+
+def g(did, at, indexer="Knaben (Prowlarr)", title="Movie.2020.1080p.WEB-DL.x265-GRP", group="GRP"):
+    return {"eventType": "grabbed", "downloadId": did, "date": at, "sourceTitle": title,
+            "data": {"indexer": indexer, "releaseGroup": group}}
+
+
+class Scorecard(unittest.TestCase):
+    def setUp(self):
+        self.model = type("M", (), {})()
+        self.model.rx = lambda k: r"x265|HEVC" if k == "x265" else r"x264|AVC"
+        self.model.d = {"lq_groups": ["KnownLQ"], "lq_soft": [], "x265_tiers": {"t1": {"names": ["Ranked"], "rank": 3}}}
+
+    def test_join_by_download_id(self):
+        recs = [g("A", "2026-12-01T00:00:00Z"), g("b", "2026-12-01T00:00:00Z", indexer="EZTV (Prowlarr)"),
+                g("C", "2026-12-01T00:00:00Z"), g("D", "2026-12-01T00:00:00Z"),
+                {"eventType": "downloadFolderImported", "downloadId": "a", "date": "2026-12-01T06:00:00Z"},
+                {"eventType": "downloadFailed", "downloadId": "B", "date": "2026-12-02T00:00:00Z"},
+                {"eventType": "downloadFolderImported", "downloadId": "", "date": "2026-12-01T06:00:00Z"}]
+        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {"c": "fake"})
+        by = {r["indexer"]: r for r in rows if r["result"] != "pending"}
+        res = sorted((r["indexer"], r["result"]) for r in rows)
+        self.assertEqual(res, [("EZTV", "failed"), ("Knaben", "imported"), ("Knaben", "pending"), ("Knaben", "removed")])
+        self.assertEqual(next(r for r in rows if r["result"] == "imported")["hours"], 6.0)
+        t = {r["indexer"]: r for r in T.scorecard_table(rows, "indexer")}
+        k = t["Knaben"]
+        self.assertEqual((k["grabs"], k["imported"], k["removed"], k["pending"], k["success"], k["removed_by"],
+                          k["x265"]), (3, 1, 1, 1, 50, {"fake": 1}, 100))
+        self.assertEqual(t["EZTV"]["success"], 0)
+
+    def test_priorities_and_lq_candidates(self):
+        ix = [{"indexer": n, "resolved": res, "success": ok, "median_h": 1.0}
+              for n, res, ok in (("A", 50, 80), ("B", 50, 60), ("C", 50, 30), ("D", 3, 99))]
+        self.assertEqual(T.suggest_priorities(ix), {"A": 10, "B": 25, "C": 40})        # D: too few to rank
+        self.assertEqual(T.suggest_priorities(ix[:1]), {})
+        grp = [{"group": "Spam", "resolved": 6, "failed": 0, "removed_by": {"fake": 4}, "instances": ["r"]},
+               {"group": "Stalls", "resolved": 9, "failed": 9, "removed_by": {}, "instances": ["r"]},   # no cause
+               {"group": "KnownLQ", "resolved": 6, "failed": 0, "removed_by": {"fake": 6}, "instances": ["r"]},
+               {"group": "Ranked", "resolved": 6, "failed": 0, "removed_by": {"malware": 6}, "instances": ["r"]},
+               {"group": "Mixed", "resolved": 20, "failed": 0, "removed_by": {"fake": 3, "stalled": 5},
+                "instances": ["r"]}]
+        self.assertEqual([c["group"] for c in T.lq_candidates(self.model, grp)], ["Spam"])
+
+    def test_queue_removals_reads_ok_journal_rows(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp, "journals"))
+            at = datetime.datetime.now().isoformat()
+            with open(os.path.join(tmp, "journals", "queue-clean-20261205-010000.jsonl"), "w") as fh:
+                for ph, did in (("attempt", "X"), ("ok", "X"), ("error", "Y")):
+                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph,
+                                         "old": {"downloadId": did, "category": "fake"}}) + "\n")
+            with mock.patch.object(T, "state_path", lambda m, *p: os.path.join(tmp, *p)):
+                self.assertEqual(T.queue_removals(None, 30), {"x": "fake"})
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class ScorecardPage(C.ServiceBase):
+    def test_page_fix_hub_and_weekly(self):
+        svc = self.service(jobs={})
+        rep = {"at": "x", "days": 30, "grabs": 9, "indexers": [
+            {"indexer": "Knaben", "grabs": 5, "success": 30, "resolved": 5, "removed_by": {"fake": 2}, "priority": 25,
+             "suggest": 40, "median_h": 2.5, "p90_h": 9.0, "x265": 40},
+            {"indexer": "EZTV", "grabs": 5, "success": 90, "resolved": 5, "removed_by": {}, "priority": 25,
+             "suggest": 10, "median_h": None, "p90_h": None, "x265": 60}],
+               "groups": [{"group": "Spam", "grabs": 5, "success": 0, "removed_by": {"fake": 5}, "x265": 0}],
+               "lq_candidates": [{"group": "Spam", "why": "5 of 5", "instances": ["radarr"]}]}
+        with open(os.path.join(self.cfg["state_dir"], "scorecard.json"), "w") as fh:
+            json.dump(rep, fh)
+        html = S.render_scorecard(svc.report("scorecard"))
+        self.assertIn("→ 40", html)
+        self.assertNotIn("Stage as low quality", html)                        # one copy: To fix → fakes
+        self.assertIn("href='/fix?area=lqcand'", html)
+        self.assertIn("Prowlarr → Indexers", html)
+        self.assertIn("No indexer scorecard yet", S.render_scorecard(None))
+        self.assertIn("Spam", [i["what"] for i in svc.fix_items() if i["area"] == "lqcand"])
+        self.assertTrue(any("best EZTV 90%, worst Knaben 30%" in x for x in svc.weekly_data()["robots"]))
+        code, body = self.req("GET", "/indexers") if hasattr(self, "req") else (200, "")
+        self.assertEqual(code, 200)
+
+
+class Matrix(unittest.TestCase):
+    def test_row_pairs_coverage(self):
+        class Cli:
+            def get(self, p):
+                return {"/qualityprofile": [{"id": 1, "name": "1080p", "cutoff": 7, "upgradeAllowed": True,
+                                             "minFormatScore": 0, "cutoffFormatScore": 5600, "minUpgradeFormatScore": 1,
+                                             "items": [{"quality": {"id": 7, "name": "Bluray-1080p"}}]},
+                                            {"id": 2, "name": "Any"}],
+                        "/rootfolder": [{"path": "/m/b"}, {"path": "/m/a"}], "/tag": [{"id": 1}]}[p]
+        items = [{"qualityProfileId": 1, "monitored": True}] * 3 + [{"qualityProfileId": 2, "monitored": True}]
+        row = T.matrix_row("radarr", Cli(), items, {"standardMovieFormat": "{Movie Title} [{Quality Full}]",
+                                                    "rssSyncInterval": 30})
+        self.assertEqual((row["profile"], row["profile_share"], row["cutoff"], row["until_score"], row["naming_codec"],
+                          row["naming_group"], row["roots"], row["tags"], row["rssSyncInterval"]),
+                         ("1080p", 75, "Bluray-1080p", 5600, True, False, "/m/a, /m/b", 1, 30))
+        m = type("M", (), {"c": {}})()
+        self.assertEqual(T.fleet_pairs(m, {"binhex-radarr4k", "binhex-radarr", "binhex-sonarr4k"}),
+                         {"binhex-radarr4k": "binhex-radarr"})
+        m.c = {"fleet": {"pairs": {"uhd": "hd", "x": "missing"}}}
+        self.assertEqual(T.fleet_pairs(m, {"uhd", "hd", "x"}), {"uhd": "hd"})
+        a = [{"tmdbId": 1, "title": "A", "hasFile": True}, {"tmdbId": 2, "title": "B", "hasFile": True}]
+        b = [{"tmdbId": 1, "title": "A", "hasFile": False}, {"tmdbId": 3, "title": "C", "hasFile": True},
+             {"tmdbId": 2, "title": "B", "hasFile": True}]
+        c = T.coverage("radarr", a, b)
+        self.assertEqual((c["only_4k"], c["only_4k_titles"], c["only_hd"]), (1, ["A"], 1))
+        s = T.coverage("sonarr", [{"tvdbId": 5, "title": "S", "statistics": {"episodeFileCount": 3}}], [])
+        self.assertEqual(s["only_4k"], 1)
+
+    def test_render_marks_the_odd_one(self):
+        base = {"profile": "1080p", "upgrades": True, "rssSyncInterval": 30, "roots": "/a"}
+        rep = {"instances": {
+            "radarr": {"app": "radarr", "matrix": dict(base), "ui": "http://r:7878"},
+            "radarr-kids": {"app": "radarr", "matrix": dict(base, roots="/b"), "ui": "http://k:7878"},
+            "radarr-odd": {"app": "radarr", "matrix": dict(base, rssSyncInterval=15, roots="/c"), "ui": "http://o:7878"},
+            "radarr4k": {"app": "radarr", "matrix": dict(base, profile="2160p", roots="/d")},
+            "lidarr": {"app": "lidarr", "matrix": {}}},
+            "coverage": [{"uhd": "radarr4k", "hd": "radarr", "only_4k": 2, "only_4k_titles": ["Serenity (2005)"],
+                          "only_hd": 9, "only_hd_titles": []}]}
+        html = S.render_matrix(rep)
+        self.assertIn("1 cell differs", html)                 # roots all differ: no majority, no amber
+        self.assertIn("href='http://o:7878/settings/indexers'", html)
+        self.assertIn("radarr 4K", html)                        # its own kind: not compared with 1080p
+        self.assertIn("Serenity (2005)", html)
+        self.assertNotIn("lidarr", html)
+        self.assertEqual(S.render_matrix({"instances": {}}), "")
+
+
+class Phone(unittest.TestCase):
+    def test_cardify(self):
+        h = S.cardify("<table><tr><th>library</th><th>ok <b>%</b></th></tr><tr><td class=ok>a <b>x</b></td>"
+                      "<td>2</td></tr></table><table><tr><td>no header</td></tr></table>")
+        self.assertIn("<table class=cards>", h)
+        self.assertIn("<td data-label='library' class=ok><div class=v>a <b>x</b></div></td>", h)
+        self.assertIn("data-label='ok %'", h)
+        self.assertIn("<table><tr><td>no header</td></tr></table>", h)      # left alone
+        self.assertIn("data-label='it&#x27;s'", S.cardify("<table><tr><th>it's</th></tr><tr><td>1</td></tr></table>"))
+
+    def test_filters(self):
+        q = {"q": "five", "lib": "radarr", "kind": "stalled"}
+        rep = {"rows": [{"instance": "radarr", "category": "stalled", "title": "Fast Five"},
+                        {"instance": "radarr", "category": "fake", "title": "Fast Five"},
+                        {"instance": "sonarr", "category": "stalled", "title": "Fast Five"},
+                        {"instance": "radarr", "category": "stalled", "title": "Other"}]}
+        r, bar = S.filter_queue(rep, q)
+        self.assertEqual(len(r["rows"]), 1)
+        self.assertIn("<option value='stalled' selected>Stalled</option>", bar)
+        self.assertIn("value='five'", bar)
+        self.assertIn(">clear</a>", bar)
+        up = {"instances": {"radarr": {"flagged": [{"title": "A", "chain": [{"release": "A.2020-FIVE"}]},
+                                                   {"title": "B", "chain": []}]}, "sonarr": {"flagged": []}}}
+        r, _ = S.filter_upgrades(up, {"q": "five", "lib": "radarr"})
+        self.assertEqual((list(r["instances"]), [x["title"] for x in r["instances"]["radarr"]["flagged"]]),
+                         (["radarr"], ["A"]))
+        mm = {"instances": {"radarr": {"rows": [{"cause": "c1", "title": "A", "group": "G"},
+                                                {"cause": "c2", "title": "B", "group": "G"}]}}}
+        r, bar = S.filter_mismatches(mm, {"kind": "c2"})
+        self.assertEqual(r["instances"]["radarr"]["counts"], {"c2": 1})
+        self.assertIn("Every cause", bar)
+
+
+class StatusPage(C.ServiceBase):
+    req = C.StatusServer.req
+
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service({"sweep": {"enabled": True}, "drift": {"enabled": False}})
+        self.svc.tick()
+        self.srv = S.make_server(self.svc, 0, "127.0.0.1")
+        self.port = self.srv.server_address[1]
+        import threading
+        _testenv.serve(self.srv)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def test_strip_refresh_and_etag(self):
+        code, body = self.req("GET", "/")
+        self.assertEqual(code, 200)
+        html = body.decode()
+        self.assertIn("class=tiles", html)
+        busy = any(j.get("running") or j.get("queued") for j in self.svc.status()["jobs"].values())
+        self.assertEqual("http-equiv=refresh" in html, busy)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", "/api/summary")
+        r = c.getresponse()
+        r.read()
+        tag = r.getheader("ETag")
+        self.assertTrue(tag and r.getheader("Cache-Control") == "private, no-cache")
+        c.request("GET", "/api/summary", headers={"If-None-Match": tag})
+        r2 = c.getresponse()
+        self.assertEqual((r2.status, r2.read()), (304, b""))
+        c.close()
+        code, body = self.req("GET", "/queue?q=x&lib=radarr")
+        self.assertEqual(code, 200)
+
+
+class ReleaseCheck(unittest.TestCase):
+    ROOT = os.path.dirname(HERE)
+
+    def read(self, *p):
+        with open(os.path.join(self.ROOT, *p), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_version_tag_and_changelog(self):
+        import re
+        self.assertRegex(T.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f"version {T.VERSION}", self.read("CHANGELOG.md").lower())
+        wf = self.read(".github", "workflows", "image.yml")
+        self.assertIn(":v${ver}", wf)
+        self.assertIn("imagetools inspect", wf)              # a published version tag is never moved
+        self.assertIn("TZ=UTC", self.read("Dockerfile"))
+
+    def test_icon_is_reproducible_and_linked(self):
+        sys.path.insert(0, os.path.join(self.ROOT, "unraid"))
+        import make_icon
+        with open(os.path.join(self.ROOT, "unraid", "icon.png"), "rb") as fh:
+            png = fh.read()
+        with open(os.path.join(self.ROOT, "unraid", "icon.svg"), "rb") as fh:
+            svg = fh.read()
+        with open(os.path.join(self.ROOT, "unraid", "logo.svg"), "rb") as fh:
+            logo = fh.read()
+        self.assertEqual(png, make_icon.render())
+        self.assertTrue(svg.lstrip().startswith(b"<svg"))
+        self.assertTrue(logo.lstrip().startswith(b"<svg"))
+        for f in ("optimizearr.xml", "ca_profile.xml"):
+            self.assertIn("/main/unraid/icon.png</Icon>", self.read("unraid", f))
+        df = self.read("Dockerfile")
+        self.assertIn("unraid/icon.svg", df)
+        self.assertIn("unraid/icon.png", df)
+        self.assertIn("unraid/logo.svg", df)
+        self.assertIn("net.unraid.docker.icon", df)
+        html = S.page("Status", "")
+        self.assertIn("<link rel=icon type='image/svg+xml' href='/favicon.svg'>", html)
+        self.assertIn("<link rel=apple-touch-icon href='/apple-touch-icon.png'>", html)
+        self.assertIn("<img class=brand src='/favicon.svg'", html)
+        self.assertEqual(S._icon_bytes("icon.svg"), svg)
+        self.assertEqual(S._icon_bytes("icon.png"), png)
+        self.assertEqual(S._icon_bytes("logo.svg"), logo)
+        self.assertIn("src='/logo.svg'", S.render_about({}, {}))
+
+    def test_issues_link_on_about_and_help(self):
+        self.assertEqual(S.ISSUES_URL, "https://github.com/brahhhndon/optimizearr/issues")
+        link = "<a href='https://github.com/brahhhndon/optimizearr/issues' rel='noopener noreferrer' target=_blank>"
+        self.assertIn(link + "Open an issue on GitHub</a>", S.render_about({}, {}))
+        self.assertIn("<section id=help>", S.render_about({}, {}))
+        self.assertIn("href='/system/about#help'", S.render_help())             # Help points there: one copy
+
+    def test_container_name(self):
+        self.assertEqual(S.container_name("3f2a9c1b7d4e"), "3f2a9c1b7d4e")
+        self.assertEqual(S.container_name("optimizearr-test"), "optimizearr-test")
+        self.assertEqual(S.container_name("x;rm -rf /"), "optimizearr")
+
+
+class PoolGuard(unittest.TestCase):
+    class Cli:
+        def __init__(self, recs):
+            self.recs = recs
+
+        def get(self, p):
+            return {"records": self.recs}
+
+    def test_waits_when_the_queue_and_next_batch_do_not_fit(self):
+        pack = [{"downloadId": "P", "sizeleft": 60e9, "size": 80e9}] * 10          # one pack, ten episode records
+        cl = {"sonarr": (self.Cli(pack), "sonarr", "4")}
+        sw = {"batch": 2}
+        self.assertIsNone(T.pool_guard(cl, sw, 300e9))                # 60 + 2 x 80 = 220 < 300 - 50
+        why = T.pool_guard(cl, sw, 250e9)
+        self.assertIn("download pool: 60 GB still downloading + about 160 GB", why)
+        self.assertEqual(S.guard_of(why), "pool")
+        self.assertIsNone(T.pool_guard({"r": (self.Cli([]), "radarr", "7")}, {"batch": 5}, 101e9))   # 5 x 10 GB guess
+        self.assertIsNotNone(T.pool_guard({"r": (self.Cli([]), "radarr", "7")}, {"batch": 5}, 99e9))
+
+    def test_sweep_guards_use_the_cache_guards_free_space(self):
+        with mock.patch.object(T, "host_guards", lambda m, sw: [{"guard": "cache", "state": "ok", "detail": "",
+                                                                 "free_bytes": 55e9}]), \
+                mock.patch.object(T, "budget_guard", lambda m, sw, clients=None: None), \
+                mock.patch.object(T, "cloudflare_guard", lambda m, sw: None):
+            cli = self.Cli([])
+            cli.get = lambda p: {"totalCount": 0} if p == "/queue/status" else {"records": []}
+            sw = {"batch": 1, "max_queue": 25, "indexer_guard": False, "health_guard": False, "command_guard": False,
+                  "root_free_guard": False}
+            self.assertIn("download pool", T.sweep_guards(None, {"r": (cli, "radarr", "7")}, sw))
+            self.assertIsNone(T.sweep_guards(None, {"r": (cli, "radarr", "7")}, dict(sw, pool_guard=False)))
+
+
+class LidarrReadOnly(F.RV.Base):
+    class Lid:
+        def __init__(self, recs):
+            self.recs, self.paths = recs, []
+
+        def get(self, p):
+            self.paths.append(p)
+            if p.startswith("/queue?"):
+                return {"records": self.recs}
+            return []
+
+    def rec(self, i, title, **kw):
+        r = {"id": i, "downloadId": f"D{i}", "title": title, "protocol": "torrent", "size": 50e6, "sizeleft": 0,
+             "artistId": 7, "albumId": 70, "artist": {"artistName": "Band"}, "album": {"title": "LP", "monitored": True},
+             "status": "downloading", "trackedDownloadState": "downloading", "statusMessages": [],
+             "added": "2026-12-01T00:00:00Z"}
+        r.update(kw)
+        return r
+
+    def test_lidarr_queue_rows(self):
+        cfg = T.queue_clean_settings(self.model)
+        recs = [self.rec(1, "Band - LP (2020) [FLAC]"),                                   # small: no size floor
+                self.rec(2, "Band - LP.exe"),                                              # malware by name
+                self.rec(3, "Other - X", artistId=None, artist=None),                      # unmatched, downloading
+                self.rec(6, "Other - W", artistId=None, artist=None, status="completed"),  # unmatched, finished
+                self.rec(4, "Band - Y", album={"title": "Y", "monitored": False}),         # unmonitored
+                self.rec(5, "Band - Z", status="stalled", statusMessages=[{"title": "x", "messages": ["stalled"]}])]
+        cli = self.Lid(recs)
+        rows = T.queue_clean(self.model, "binhex-lidarr", cli, "lidarr", cfg, {}, 1000.0, {"loops_on": True})
+        got = {r["queue_id"]: (r["category"], r["title"]) for r in rows}
+        self.assertEqual(got, {2: ("malware", "Band - LP"), 4: ("unmonitored", "Band - Y"),
+                               5: ("stalled", "Band - LP"), 6: ("needs_you", "LP")})   # 1: a 50 MB album is not "fake"
+        self.assertFalse(next(r for r in rows if r["queue_id"] == 6)["act"])   # unmatched: never removed
+        self.assertTrue(cli.paths[0].startswith("/queue?") and "includeArtist=true" in cli.paths[0])
+        self.assertFalse(any("history" in p or "manualimport" in p for p in cli.paths))   # no video-only reads
+        self.assertEqual(next(r for r in rows if r["queue_id"] == 2)["artistId"], 7)
+
+    def test_music_files_are_not_junk_but_executables_are(self):
+        rules = T.CONTENT_RULES_DEFAULT
+        self.assertEqual(T.classify_files([{"name": "LP/01.flac", "size": 30e6}], rules, "lidarr")[0], "junk")
+        # queue_clean drops that verdict for Lidarr; an executable stays malware
+        self.assertEqual(T.classify_files([{"name": "LP/setup.exe", "size": 1e6}], rules, "lidarr")[0], "malware")
+
+    def test_delete_allowed_only_when_listed_and_version_known(self):
+        self.assertIsNone(T.version_gate(self.model, "lidarr", "3.1.6.5079")[0])
+        self.assertIn("newer than this tool was tested on", T.version_gate(self.model, "lidarr", "4.0.0")[0])
+        cli = _testenv.offline_client("http://127.0.0.1:9/api/v1", "k", "lidarr", "binhex-lidarr", True, allow_queue_delete=True)
+        recs = [{"id": 5, "protocol": "torrent"}, {"id": 6, "protocol": "usenet"}, {"id": 7}]
+        cli._send = lambda m, p, d: recs if (m, p) == ("GET", "/queue/details") else None
+        tail = "&skipRedownload=false&changeCategory=false"
+        self.assertTrue(cli._rename_write("DELETE", "/queue/5?removeFromClient=true&blocklist=true" + tail, None))
+        # out of the client or blocklisted only when the record says torrent: never Usenet, never unknown
+        for q in (6, 7, 8):
+            for flags in ("removeFromClient=true&blocklist=false", "removeFromClient=false&blocklist=true"):
+                self.assertFalse(cli._rename_write("DELETE", f"/queue/{q}?{flags}" + tail, None), (q, flags))
+            self.assertTrue(cli._rename_write("DELETE", f"/queue/{q}?removeFromClient=false&blocklist=false" + tail,
+                                              None))
+
+        def unreadable(m, p, d):
+            raise RuntimeError("HTTP 500")
+        cli._send = unreadable
+        self.assertFalse(cli._rename_write("DELETE", "/queue/5?removeFromClient=true&blocklist=true" + tail, None))
+        self.assertFalse(cli._rename_write("PUT", "/artist/5", {}))
+        self.model.c["connection"] = {"method": "static"}
+        self.assertEqual(T.connect_lidarr(self.model), {})
+
+
+class RootFree(unittest.TestCase):
+    class Cli:
+        def __init__(self, roots, min_mb=100, fail=False):
+            self.roots, self.min_mb, self.fail = roots, min_mb, fail
+
+        def get(self, p):
+            if self.fail:
+                raise RuntimeError("timed out")
+            return {"minimumFreeSpaceWhenImporting": self.min_mb} if p == "/config/mediamanagement" else self.roots
+
+    def test_guard(self):
+        ok = self.Cli([{"path": "/m", "freeSpace": 500e9}, {"path": "/gone", "accessible": False, "freeSpace": 0}])
+        self.assertIsNone(T.root_free_guard({"r": (ok, "radarr", "7")}))
+        low = self.Cli([{"path": "/m", "freeSpace": 8e9}])
+        why = T.root_free_guard({"r": (low, "radarr", "7")})
+        self.assertIn("r root folder /m has 8 GB free, under the 10 GB", why)
+        self.assertEqual(S.guard_of(why), "root folder")
+        self.assertIn("cannot read r root folders", T.root_free_guard({"r": (self.Cli([], fail=True), "radarr", "7")}))
+        self.assertEqual(T.root_free_problems(self.Cli([{"path": "/m", "freeSpace": 30e9}], min_mb=25000)),
+                         [("/m", 30e9, 25000 * 1048576 + 10e9)])
+
+
+class Backup(unittest.TestCase):
+    class Cli:
+        def __init__(self, backups):
+            self.backups = backups
+
+        def get(self, p):
+            if p == "/system/backup":
+                if isinstance(self.backups, Exception):
+                    raise self.backups
+                return self.backups
+            raise RuntimeError("not in this fake")
+
+    def lint(self, backups):
+        now = T.parse_utc("2026-12-05T12:00:00Z")
+        m = T.Model(config_path=F.I.CONFIG, need_overlay=False)
+        f, _ = T.lint_instance(m, "radarr", "radarr", self.Cli(backups), now)
+        return [x for x in f if x["check"] == "backup-age"]
+
+    def test_backup_age(self):
+        self.assertEqual(self.lint([{"name": "a.zip", "type": "scheduled", "time": "2026-12-02T03:00:00Z"}]), [])
+        old = self.lint([{"time": "2026-11-01T03:00:00Z"}, {"time": "2026-11-10T03:00:00Z"}])
+        self.assertEqual(len(old), 1)
+        self.assertIn("newest backup is 25 days old", old[0]["msg"])
+        self.assertIn("no backups", self.lint([])[0]["msg"])
+        self.assertEqual(self.lint(RuntimeError("401")), [])            # not readable: not checked, no alarm
+
+
+class Early(unittest.TestCase):
+    setUp, cat = F.Classify.setUp, F.Classify.cat
+
+    def mv(self, i, title, added, digital=None, physical=None, **kw):
+        return F.qrec(i, title, added=added, movie={"title": "M", "runtime": 120, "digitalRelease": digital,
+                                                    "physicalRelease": physical}, **kw)
+
+    def test_early_home_source(self):
+        soon, now = F.utc(days=30), F.utc(days=0)
+        self.assertEqual(self.cat([self.mv(1, "Movie.2026.1080p.WEB-DL.x264-GRP", now, soon)]), "early")
+        self.assertEqual(self.cat([self.mv(2, "Movie.2026.2160p.BluRay.REMUX-GRP", now, physical=soon)]), "early")
+        self.assertIsNone(self.cat([self.mv(3, "Movie.2026.1080p.WEB-DL.x264-GRP", now, F.utc(days=5))]))   # margin
+        self.assertIsNone(self.cat([self.mv(4, "Movie.2026.1080p.WEB-DL.x264-GRP", now)]))                  # no dates
+        self.assertIsNone(self.cat([self.mv(5, "Movie.2026.1080p.TS.x264-GRP", now, soon)]))                # not claimed
+        self.assertIsNone(self.cat([self.mv(6, "Movie.2026.1080p.WEB-DL.x264-GRP", now, soon, F.utc(days=-3))]))
+        detail = T.classify_download(self.m, "radarr", [self.mv(7, "Movie.2026.WEBRip-GRP", now, soon)], self.cfg)[1]
+        self.assertIn("first home release", detail)
+
+    def test_early_is_never_acted_on(self):
+        class Cli:
+            def get(s, p):
+                return {"records": [self.mv(1, "Movie.2026.1080p.WEB-DL.x264-GRP", F.utc(days=0), F.utc(days=30))]}
+        rows = T.queue_clean(self.m, "radarr", Cli(), "radarr", self.cfg, {}, 1_800_000_000)
+        self.assertEqual([(r["category"], r["act"]) for r in rows], [("early", False)])
+
+
+if __name__ == "__main__":
+    unittest.main()

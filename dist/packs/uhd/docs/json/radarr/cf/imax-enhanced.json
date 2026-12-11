@@ -1,0 +1,19 @@
+{
+  "trash_id": "6a96857a32764f2a886d61dcae946977",
+  "trash_scores": {
+    "default": 800
+  },
+  "name": "IMAX Enhanced",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "IMAX Enhanced",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "^(?=.*\\b((DSNP|BC|B?CORE)\\b|Disney\\+)(?=.*\\bWEB[ ._-]?(DL|Rip)\\b))(?=.*\\b((?<!NON[ ._-])IMAX)\\b)|^(?=.*\\b(IMAX[ ._-]Enhanced)\\b)"
+      }
+    }
+  ]
+}

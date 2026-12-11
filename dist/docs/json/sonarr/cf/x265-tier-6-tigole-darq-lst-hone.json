@@ -1,0 +1,66 @@
+{
+  "trash_id": "80b29ab6ca6e119549fa5029ae653e17",
+  "trash_scores": {
+    "default": 2700,
+    "keep": 2700,
+    "efficient": 2700
+  },
+  "name": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "x265/HEVC",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+      }
+    },
+    {
+      "name": "Not HDR/DV",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b"
+      }
+    },
+    {
+      "name": "Not 2160p",
+      "implementation": "ResolutionSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": 2160
+      }
+    },
+    {
+      "name": "Group",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(?:\\bTigole\\b|\\bDarQ\\b|\\bhoneyvera\\b|\\bLSt\\b|\\bMNHD\\b|\\bYAWNTiC\\b|(?<=[\\s.\\-_\\[(])(?:ARCADE|HONE)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
+      }
+    },
+    {
+      "name": "Not UTR",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\bUTR\\b"
+      }
+    },
+    {
+      "name": "Not a higher tier",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "(?:\\beSev\\b|\\bSEV\\b|\\bD0ct0rLew\\b|\\bTAoE\\b|\\bNAN0\\b|\\bSQS\\b|\\bVialle\\b|\\bAinz\\b|\\bAJJMIN\\b|\\bANONAZ\\b|\\bArcX\\b|\\bbccornfo\\b|\\bDNU\\b|\\bDrainedDay\\b|\\bDUHIT\\b|\\bGoki\\b|\\bHxD\\b|\\bjb2049\\b|\\bJBENT\\b|\\br0b0t\\b|\\bSpecies180\\b|\\bTheSickle\\b|\\bxtrem3x\\b|(?<=[\\s.\\-_\\[(])(?:Prof|(?-i:Kira)|Sartre|Erie|Frys|Nostradamus|WEM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
+      }
+    }
+  ]
+}

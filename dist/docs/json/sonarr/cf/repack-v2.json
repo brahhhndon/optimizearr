@@ -1,0 +1,21 @@
+{
+  "trash_id": "c72968dc96062b511af9901006a67fe4",
+  "trash_scores": {
+    "default": 102,
+    "keep": 102,
+    "efficient": 102
+  },
+  "name": "Repack v2",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Repack v2",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "^(?!.*\\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\\b).*\\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\\b"
+      }
+    }
+  ]
+}

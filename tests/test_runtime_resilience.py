@@ -1,0 +1,376 @@
+"""The service and sweep survive clock jumps, signals, a second container, a full disk and killed writes.
+Run from the tool folder:  python3 -m unittest discover -s tests -v"""
+import datetime, json, os, signal, sys, tempfile, threading, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+import test_integration as I  # noqa: E402
+
+
+class FakeSweepProc:
+    """a sweep that keeps running until a test ends it"""
+    def __init__(self):
+        self.rc, self.lines = None, []
+
+    def poll(self):
+        return self.rc
+
+    def snapshot(self):
+        return list(self.lines)
+
+
+class SideTasks(C.ServiceBase):
+    def test_a_weekly_report_that_cant_be_written_stops_no_job(self):
+        self.clock.t = datetime.datetime(2026, 12, 6, 9, 30)                  # a Sunday, past weekly_at
+        svc = self.service({"drift": {"every_hours": 6}})
+        svc.last_weekly = "2026-11-29T09:30:00"
+        reports = os.path.join(self.cfg["state_dir"], "reports")
+        with open(reports, "w") as fh:                                         # a file where the folder goes
+            fh.write("x")
+        svc.tick()
+        self.assertEqual(self.runner.calls, ["drift"])                         # the job still ran
+        self.assertIn("weekly report", svc.side_retry)
+        tries = []
+        svc.weekly_report = lambda now: tries.append(now)
+        self.clock.advance(minutes=30)
+        svc.tick()
+        self.assertEqual(tries, [])                                            # waits out its retry time
+        self.clock.advance(minutes=31)
+        svc.tick()
+        self.assertEqual(len(tries), 1)
+        self.assertNotIn("weekly report", svc.side_retry)
+        with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
+            self.assertIn("weekly report failed", fh.read())
+
+    def test_a_failing_digest_or_promotion_is_logged_not_raised(self):
+        svc = self.service({"drift": {"every_hours": 6}})
+
+        def boom(*a):
+            raise RuntimeError("bad")
+        svc._maybe_digest = boom
+        svc.pending_promoted = boom
+        svc.tick()
+        self.assertEqual(self.runner.calls, ["drift"])
+        self.assertIn("digest", svc.side_retry)
+        self.assertIn("pending_promoted", svc.side_retry)
+
+
+class ClockJumps(C.ServiceBase):
+    def test_clock_set_back_reschedules_every_job(self):
+        self.clock.t = datetime.datetime(2027, 12, 4, 12, 0)                   # started with the clock a year ahead
+        svc = self.service({"drift": {"every_hours": 6}, "verify": {"at": "03:30"}})
+        svc.tick()
+        self.assertEqual(self.runner.calls, ["drift"])
+        svc.run_now_at["audit"] = self.clock.t
+        self.clock.t = datetime.datetime(2026, 12, 4, 12, 0)                   # NTP corrects it
+        svc.tick()
+        self.assertLessEqual(svc.next["drift"], self.clock.t + datetime.timedelta(hours=6))
+        self.assertLessEqual(svc.next["verify"], self.clock.t + datetime.timedelta(days=1))
+        self.assertLessEqual(svc.run_now_at["audit"], self.clock.t)
+        self.clock.advance(hours=6, minutes=1)
+        svc.tick()
+        self.assertEqual(self.runner.calls, ["drift", "drift"])                # runs again on the corrected clock
+        with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
+            self.assertIn("the clock went back", fh.read())
+
+    def test_a_few_seconds_back_changes_nothing(self):
+        svc = self.service({"drift": {"every_hours": 6}})
+        svc.tick()
+        nxt = dict(svc.next)
+        self.clock.t -= datetime.timedelta(seconds=30)
+        svc.tick()
+        self.assertEqual(svc.next, nxt)
+
+    def test_a_wall_clock_stepped_forward_is_not_a_timeout(self):
+        svc = self.service({"queue-clean": {"every_hours": 0.5, "timeout_min": 30}})
+        clock = self.clock
+        svc.mono = lambda: 1000.0                                               # no real time passes
+
+        def jump(name, args, log, should_abort=lambda: False):
+            clock.advance(hours=2)                                              # NTP steps the wall clock
+            return (-15, ["killed"]) if should_abort() else (0, ["QUEUE CLEAN: done"])
+        svc.runner.run = jump
+        self.assertEqual(svc.run_job("queue-clean"), 0)
+        self.assertFalse(svc.jobs["queue-clean"]["summary"].startswith("TIMED OUT"))
+        self.assertEqual(svc.jobs["queue-clean"]["duration"], 0)
+
+
+class Signals(C.ServiceBase):
+    def test_the_handler_only_sets_a_flag_and_the_loop_shuts_down(self):
+        svc = self.service({"drift": {"every_hours": 6}})
+        svc.signalled = True                                                    # what the handler does
+        self.assertIsNone(svc.shutdown_at)
+        svc.tick()
+        self.assertIsNotNone(svc.shutdown_at)
+        self.assertEqual(self.runner.calls, [])                                 # no job starts after it
+
+    def test_a_running_job_sees_the_signal(self):
+        svc = self.service({"queue-clean": {"every_hours": 0.5}})
+        seen = []
+
+        def run(name, args, log, should_abort=lambda: False):
+            svc.signalled = True
+            should_abort()
+            seen.append(svc.shutdown_at)
+            return 0, ["QUEUE CLEAN: done"]
+        svc.runner.run = run
+        svc.run_job("queue-clean")
+        self.assertIsNotNone(seen[0])
+
+    def test_main_installs_flag_only_handlers(self):
+        with open(S.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signalled", True))', src)
+        self.assertNotIn("signal.signal(signal.SIGTERM, lambda *_: svc.begin_shutdown())", src)
+
+
+class SecondContainer(C.ServiceBase):
+    def test_a_second_service_leaves_the_first_ones_sweep_stop(self):
+        svc = self.service({})
+        stop = svc.stop_file
+        held = S.take_service_lock(svc.state_dir)
+        self.addCleanup(held.close)
+        with open(stop, "w") as fh:
+            fh.write("service\n")
+        with mock.patch("sys.stderr"):
+            rc = S.main(["--config", self.cpath, "--port", "0"])
+        self.assertEqual(rc, 2)
+        self.assertTrue(os.path.exists(stop))
+
+    def test_tick_asks_again_when_sweep_stop_was_removed(self):
+        self.clock.t = datetime.datetime(2026, 12, 4, 3, 31)
+        svc = self.service({"verify": {"at": "03:30"}, "drift": {"enabled": False}})
+        svc.sweep["proc"] = FakeSweepProc()
+        svc.queue.append("verify")
+        svc.tick()
+        self.assertTrue(os.path.exists(svc.stop_file))
+        os.remove(svc.stop_file)                                    # a second container starting removed it
+        svc.tick()
+        self.assertTrue(os.path.exists(svc.stop_file))
+
+    def test_config_state_dir(self):
+        self.assertIsNone(S.config_state_dir(os.path.join(self.tmp, "missing.json")))
+        p = os.path.join(self.tmp, "c.json")
+        with open(p, "w") as fh:
+            json.dump({"state_dir": "/x/state"}, fh)
+        self.assertEqual(S.config_state_dir(p), "/x/state")
+
+
+class SweepConfigChange(C.ServiceBase):
+    def test_a_changed_sweep_block_restarts_a_running_sweep(self):
+        svc = self.service({"sweep": {"enabled": True}, "drift": {"enabled": False}})
+        svc.sweep["proc"] = FakeSweepProc()
+        self.cfg["sweep"] = dict(self.cfg.get("sweep") or {}, max_searches_per_day=3)
+        I.wjson(self.cpath, self.cfg)
+        os.utime(self.cpath, (1, 1))
+        svc._maybe_reload(self.clock())
+        self.assertTrue(os.path.exists(svc.stop_file))
+
+
+class IgnoredRace(C.ServiceBase):
+    def test_expired_ignores_are_pruned_and_writes_take_the_lock(self):
+        svc = self.service({})
+        now = self.clock()
+        svc.ignored = {"a": "forever", "b": S.iso(now - datetime.timedelta(days=1)),
+                       "c": S.iso(now + datetime.timedelta(days=1)), "d": "junk"}
+        svc.save()
+        self.assertEqual(set(svc.ignored), {"a", "c"})
+        held = []
+        real = svc.lock
+
+        class Rec:
+            def __enter__(s):
+                held.append(True)
+                return real.__enter__()
+
+            def __exit__(s, *a):
+                return real.__exit__(*a)
+        svc.lock = Rec()
+        svc.ignore_fix("area:lib:x", "7")
+        self.assertTrue(held)
+        self.assertIn("area:lib:x", svc.ignored)
+
+
+class Retention(unittest.TestCase):
+    def test_day_stamped_journals_are_pruned_and_30_days_always_kept(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        jd = os.path.join(d, "journals")
+        os.makedirs(jd)
+        for f in ("actions-20250101.jsonl", "sweep-repairs-20250101.jsonl", "actions-20261201.jsonl",
+                  "labels-20250101-120000.jsonl", "sweep-repairs.jsonl", "notes.jsonl"):
+            open(os.path.join(jd, f), "w").close()
+        now = datetime.datetime(2026, 12, 8, 12, 0)
+        ret = dict(S.RETENTION_DEFAULT, journals_days=30)
+        gone = {os.path.basename(p) for p in S.retention_plan(d, ret, now)}
+        self.assertEqual(gone, {"actions-20250101.jsonl", "sweep-repairs-20250101.jsonl",
+                                "labels-20250101-120000.jsonl"})
+        ret["journals_days"] = 1                                     # a lower setting never goes under 30 days
+        gone = {os.path.basename(p) for p in S.retention_plan(d, ret, now)}
+        self.assertNotIn("actions-20261201.jsonl", gone)
+
+    def test_journal_tail_is_read_without_the_whole_file(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        p = os.path.join(d, "big.jsonl")
+        with open(p, "w") as fh:
+            for i in range(5000):
+                fh.write(json.dumps({"i": i}) + "\n")
+        lines = S.tail_lines(p, 3, max_bytes=200)
+        self.assertEqual([json.loads(x)["i"] for x in lines], [4997, 4998, 4999])
+        self.assertTrue(all(x.endswith("\n") for x in lines))
+
+
+class WritesThatSurviveKills(C.ServiceBase):
+    def test_tmp_leftovers_of_dead_writers_are_removed_at_start(self):
+        sd = self.cfg["state_dir"]
+        os.makedirs(os.path.join(sd, "journals"), exist_ok=True)
+        dead = os.path.join(sd, "sweep-state.json.tmp999999999")
+        dead2 = os.path.join(sd, "journals", "x.json.tmp999999998")
+        live = os.path.join(sd, f"meta.json.tmp{os.getpid()}")
+        other = os.path.join(sd, "notes.tmp")
+        for p in (dead, dead2, live, other):
+            open(p, "w").close()
+        self.service({})
+        self.assertFalse(os.path.exists(dead))
+        self.assertFalse(os.path.exists(dead2))
+        self.assertTrue(os.path.exists(live))                                  # its writer is alive
+        self.assertTrue(os.path.exists(other))                                 # not that name shape
+
+    def test_secrets_are_flushed_before_the_rename(self):
+        svc = self.service({})
+        calls = []
+        real = os.fsync
+        with mock.patch.object(S.os, "fsync", side_effect=lambda fd: (calls.append(fd), real(fd))):
+            svc._save_store({"page": None})
+        self.assertGreaterEqual(len(calls), 1)
+
+    def test_a_failed_config_backup_leaves_no_file(self):
+        svc = self.service({})
+        bdir = os.path.join(self.cfg["state_dir"], "config-backups")
+        with mock.patch.object(S.os, "fsync", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(OSError):
+                svc._keep_config_copy('{"a": 1}', "instances", self.clock())
+        self.assertEqual([f for f in os.listdir(bdir) if f.startswith("instances-")], [])
+
+
+class SweepState(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, "sweep-state.json")
+
+    def write(self, text):
+        with open(self.path, "w") as fh:
+            fh.write(text)
+
+    def test_an_unreadable_file_stops_the_sweep_and_stays(self):
+        for text in ("{broken", '{"radarr:1:": "x"}', '"a string"'):
+            self.write(text)
+            with self.assertRaises(T.Abort):
+                T.load_sweep_state(self.path)
+            self.assertTrue(os.path.exists(self.path))
+
+    def test_a_dry_run_moves_nothing(self):
+        self.write(json.dumps([{"id": 5}]))
+        self.assertEqual(_testenv.quiet(T.load_sweep_state, self.path, dry_run=True), {})
+        self.assertTrue(os.path.exists(self.path))
+
+
+class GrabLoopsSeen(unittest.TestCase):
+    def test_current_loops_are_never_dropped_by_the_cap(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        p = os.path.join(d, "grab-loops-seen.json")
+        t = 1_800_000_000.0
+        T.write_json_atomic(p, {f"sonarr|{i:05d}": t - i for i in range(T.GRAB_LOOP_KEEP + 50)})
+        cur = {"radarr|1"}                                       # sorts before every sonarr key
+        old = T.update_grab_loops_seen(p, cur, t_now=t)
+        self.assertNotIn("radarr|1", old)                        # new this run: alerted once
+        old = T.update_grab_loops_seen(p, cur, t_now=t + 60)
+        self.assertIn("radarr|1", old)                           # still going: not new again
+        with open(p) as fh:
+            kept = json.load(fh)
+        self.assertLessEqual(len(kept), T.GRAB_LOOP_KEEP)
+        self.assertIn("sonarr|00000", kept)                      # the newest others kept
+
+    def test_old_ones_expire_and_the_old_list_is_read(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        p = os.path.join(d, "g.json")
+        t = 1_800_000_000.0
+        T.write_json_atomic(p, {"a|1": t - 100 * 86400, "a|2": t - 86400})
+        T.update_grab_loops_seen(p, set(), t_now=t)
+        with open(p) as fh:
+            self.assertEqual(set(json.load(fh)), {"a|2"})
+        T.write_json_atomic(p, ["b|1"])
+        self.assertIn("b|1", T.update_grab_loops_seen(p, set(), t_now=t))
+
+
+class ArrtoolSigterm(unittest.TestCase):
+    def test_the_handler_raises_and_main_returns_143(self):
+        with self.assertRaises(T.Terminated):
+            T._on_sigterm(signal.SIGTERM, None)
+        self.assertTrue(issubclass(T.Terminated, T.StopRequested))
+
+        def term(model, a):
+            raise T.Terminated("SIGTERM")
+        with mock.patch.object(T, "cmd_drift", term), mock.patch("sys.stderr"):
+            self.assertEqual(T.main(["--config", I.CONFIG, "drift"]), 143)
+
+    def test_the_handler_is_installed_for_the_process_only(self):
+        with open(T.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        i = src.index('if __name__ == "__main__":')
+        self.assertIn("signal.signal(signal.SIGTERM, _on_sigterm)", src[i:i + 300])
+
+
+class SweepBatch(RV.Base):
+    def ready(self):
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        self.assertEqual(self.run_cmd(T.cmd_verify)[0], 0)
+        self.sonarr.naming = dict({"id": 1}, **T.naming_target(self.model, "sonarr", {}))
+        for i, mid in enumerate((1, 2, 3)):
+            self.radarr.files.append({"id": 40 + i, "movieId": mid, "size": 0.9e9, "releaseGroup": "NTb",
+                                      "mediaInfo": I.mi("x264", "AAC")})
+
+    def test_a_stop_between_searches_and_each_search_saved(self):
+        self.ready()
+        stop = os.path.join(self.model.state_dir, "sweep.stop")
+        st_path = os.path.join(self.model.state_dir, "sweep-state.json")
+        calls, on_disk = [], []
+        real_log = T.log_sweep
+
+        def search(model, cli, app, r, near):
+            calls.append(T.target_key(r))
+            if len(calls) == 1:
+                open(stop, "w").close()                    # the service asks it to stop mid-batch
+            return "searched", False, True
+
+        def log(model, row):
+            real_log(model, row)
+        with mock.patch.object(T, "search_target", search), mock.patch.object(T, "log_sweep", log):
+            orig = T.write_json_atomic
+
+            def wj(path, data):
+                orig(path, data)
+                if path == st_path:
+                    on_disk.append(dict(data))
+            with mock.patch.object(T, "write_json_atomic", wj):
+                rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+        self.assertTrue(calls, "the fixture must give the sweep a target")
+        self.assertEqual(len(calls), 1, out)                       # no second search after the stop
+        self.assertIn(calls[0], on_disk[0])                        # saved right after the search, before the end
+        self.assertIn("stop", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

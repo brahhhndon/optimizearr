@@ -1,0 +1,474 @@
+"""The sweep, apply, renames and labels: one test per failure mode.
+Run from the tool folder:  python3 -m unittest discover -s tests -v"""
+import copy, http.client, json, os, subprocess, sys, threading, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_changes as CH  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+
+
+def model():
+    return T.Model(config_path=I.CONFIG, need_overlay=False)
+
+
+class ReleaseRank(unittest.TestCase):
+    """a tier name is matched where the tier formats match it, not anywhere in the title"""
+
+    def test_title_words_are_not_groups(self):
+        m = model()
+        for t in ("The.Silence.of.the.Lambs.1991.1080p.BluRay.x265-YTS",
+                  "Ghost.Rider.2007.1080p.BluRay.x265-MeGusta",
+                  "The.Lion.King.2019.1080p.BluRay.x265-RARBG",
+                  "Kung.Fu.Panda.2008.1080p.BluRay.x265-ZZNEW"):
+            self.assertEqual(T.release_rank(m, t), 1, t)
+        qxr = m.d["x265_tiers"]["qxr"]["rank"]
+        self.assertEqual(T.release_rank(m, "Film.2020.1080p.BluRay.x265-Silence"), qxr)
+        self.assertEqual(T.release_rank(m, "Film.2020.1080p.BluRay.x265-Ghost[TGx]"), qxr)
+        self.assertEqual(T.release_rank(m, "Film.2020.1080p.WEB.x265-KIRA"), 1)        # Kira is case-sensitive
+
+    def test_every_group_ranks_in_its_own_tier(self):
+        m = model()
+        order = ["tigole", "prof", "sev", "sartre", "qxr", "taoe"]
+        seen = set()
+        for k in order:
+            for n in m.d["x265_tiers"][k]["names"]:
+                if n.lower() in seen:
+                    continue                    # listed in an earlier-checked tier too: that tier wins, by design
+                seen.add(n.lower())
+                t = f"Some.Film.2020.1080p.BluRay.x265-{n}"
+                self.assertEqual(T.release_rank(m, t), m.d["x265_tiers"][k]["rank"], f"{n} ({k})")
+
+
+class SshGuards(unittest.TestCase):
+    def guards(self, reply):
+        m = model()
+        m.c["connection"] = {"method": "ssh-discovery", "ssh": "root@host"}
+        orig = T.ssh_run
+        T.ssh_run = lambda model, cmd: reply
+        try:
+            return {g["guard"]: g["state"] for g in T.host_guards(m, dict(m.c["sweep"]))}
+        finally:
+            T.ssh_run = orig
+
+    def test_empty_partial_or_failed_reply_waits(self):
+        for reply in (None, "", "x 1 2 3 10% /pool\n", "x 1 2 3 10% /pool\nMOVER=0\nmdResyncPos=0\n"):
+            self.assertEqual(self.guards(reply), {"cache": "wait", "mover": "wait", "parity": "wait"}, repr(reply))
+
+    def test_each_missing_answer_holds_its_own_guard(self):
+        self.assertEqual(self.guards("MOVER=0\nmdResyncPos=0\nGUARDS-END\n")["cache"], "wait")
+        self.assertEqual(self.guards("x 1 2 3 10% /pool\nmdResyncPos=0\nGUARDS-END\n")["mover"], "wait")
+        self.assertEqual(self.guards("x 1 2 3 10% /pool\nMOVER=0\nGUARDS-END\n")["parity"], "wait")
+        self.assertEqual(self.guards("x 1 2 3 10% /pool\nMOVER=0\nmdResyncPos=0\nGUARDS-END\n"),
+                         {"cache": "ok", "mover": "ok", "parity": "ok"})
+        self.assertEqual(self.guards("x 1 2 3 10% /pool\nMOVER=1\nmdResyncPos=5\nmdResync=1\nGUARDS-END\n"),
+                         {"cache": "ok", "mover": "wait", "parity": "wait"})
+
+    def test_ssh_failure_is_none(self):
+        m = model()
+        m.c["connection"] = {"method": "ssh-discovery", "ssh": "root@host"}
+        orig = T.subprocess.run
+        T.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 255, "", "no route")
+        try:
+            self.assertIsNone(T.ssh_run(m, "true"))
+        finally:
+            T.subprocess.run = orig
+
+
+class SweepLock(RV.Base):
+    """verify, restore and apply lock the sweep; only a passing verify unlocks it"""
+
+    def applied(self):
+        path, _, _ = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.exists(self.verified))
+
+    @property
+    def verified(self):
+        return os.path.join(self.model.state_dir, "verified.json")
+
+    def test_failed_verify_drops_the_old_pass(self):
+        self.applied()
+        self.radarr.cfs = [c for c in self.radarr.cfs if c["name"] != "x265 Prof"]       # drift: verify now fails
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertFalse(os.path.exists(self.verified))
+
+    def test_restore_apply_needs_understood(self):
+        self.applied()
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        with self.assertRaises(T.Abort) as e:
+            self.run_cmd(T.cmd_restore, dir=bdir, apply=True)
+        self.assertIn("--understood", str(e.exception))
+        self.assertFalse([d for d in os.listdir(self.model.state_dir) if d.startswith("pre-restore-")])
+
+    def test_restore_locks_the_sweep(self):
+        self.applied()
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(os.path.exists(self.verified))
+
+    def test_restore_brings_back_a_deleted_profile_and_its_titles(self):
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        gone = self.radarr.profiles[-1]
+        users = sorted(m["id"] for m in self.radarr.items if m["qualityProfileId"] == gone["id"])
+        self.assertTrue(users)
+        self.radarr.profiles.remove(gone)
+        for m in self.radarr.items:
+            if m["qualityProfileId"] == gone["id"]:
+                m["qualityProfileId"] = self.radarr.profiles[0]["id"]
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        back = next(p for p in self.radarr.profiles if p["name"] == gone["name"])
+        self.assertEqual(sorted(m["id"] for m in self.radarr.items if m["qualityProfileId"] == back["id"]), users)
+
+    def test_restore_stops_on_an_error(self):
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+
+        def boom(path, body):
+            raise RuntimeError(f"PUT {path}: HTTP 500")
+        self.radarr.put = boom
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("RESTORE STOPPED", out)
+
+    def test_unreachable_library_fails_verify_and_drift(self):
+        self.applied()
+        conn = T.connect
+
+        def partial(model, only=None, **kw):
+            out = conn(model, only, **kw)
+            out.pop("sonarr", None)
+            model.unreachable = ["sonarr"]
+            return out
+        T.connect = partial
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("sonarr: configured but not reachable", out)
+        self.assertFalse(os.path.exists(self.verified))
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 1, out)
+
+    def test_sweep_stop_file_and_abort(self):
+        self.applied()
+        self.sonarr.naming = dict({"id": 1}, **T.naming_target(self.model, "sonarr", {}))
+        self.radarr.files.append({"id": 14, "movieId": 3, "size": 0.9e9, "releaseGroup": "NTb",
+                                  "mediaInfo": I.mi("x264", "AAC")})
+        stop = os.path.join(self.model.state_dir, "sweep.stop")
+        open(stop, "w").close()
+        rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1)
+        self.assertIn("stop file found", out)
+        self.assertFalse(os.path.exists(stop))
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "sweep.lock")))
+        # a refused write stops the sweep, not logged as one failed search with the sweep going on
+        self.radarr.post = lambda path, body: T.die("BLOCKED: POST /command")
+        with self.assertRaises(T.Abort):
+            self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1)
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "sweep.lock")))
+
+
+class SweepHelpers(unittest.TestCase):
+    def test_lock_of_a_dead_or_reused_pid_is_stale(self):
+        self.assertFalse(T.lock_alive(["999999999"]))
+        self.assertFalse(T.lock_alive(["x"]))
+        orig = T.proc_start
+        T.proc_start = lambda pid: "200"
+        try:
+            self.assertFalse(T.lock_alive([str(os.getpid()), "100"]))      # same pid, another process
+            self.assertTrue(T.lock_alive([str(os.getpid()), "200"]))
+            self.assertTrue(T.lock_alive([str(os.getpid()), ""]))          # no start recorded: can't prove reuse
+            self.assertTrue(T.lock_alive([str(os.getpid()), "None"]))
+            T.proc_start = lambda pid: None
+            self.assertTrue(T.lock_alive([str(os.getpid()), "100"]))       # no /proc now: can't prove reuse
+        finally:
+            T.proc_start = orig
+        # a process of another user: kill(pid, 0) says EPERM, but it is alive
+        with mock.patch.object(T.os, "kill", side_effect=PermissionError(1, "Operation not permitted")):
+            self.assertTrue(T.lock_alive(["1"]))
+        with mock.patch.object(T.os, "kill", side_effect=ProcessLookupError(3, "No such process")):
+            self.assertFalse(T.lock_alive(["1"]))
+
+    def test_nap_wakes_on_stop_file(self):
+        naps = []
+        orig = T.time.sleep
+        T.time.sleep = naps.append
+        try:
+            T.nap(900, "/nonexistent/stop")
+            self.assertEqual(sum(naps), 900)
+            naps.clear()
+            T.nap(900, __file__)                    # the stop file exists: no sleep at all
+            self.assertEqual(naps, [])
+        finally:
+            T.time.sleep = orig
+
+    def test_atomic_json(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        p = os.path.join(d, "s.json")
+        T.write_json_atomic(p, {"a": 1})
+        with open(p) as fh:
+            self.assertEqual(json.load(fh), {"a": 1})
+        self.assertEqual(os.listdir(d), ["s.json"])
+
+
+class ApplyChecks(RV.Base):
+    def test_apply_refuses_a_plan_made_from_another_config(self):
+        path, _, _ = self.plan()
+        self.model.c["decisions"]["size_floor_exact"]["enabled"] = True
+        with self.assertRaisesRegex(T.Abort, "different tool/data/config"):
+            self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(self.radarr.writes + self.sonarr.writes, [])
+
+    def test_apply_refuses_hand_edited_ops(self):
+        path, plan, _ = self.plan()
+        ops = plan["instances"]["radarr"]["ops"]
+        ops["cf_delete"].append({"id": self.radarr.cfs[0]["id"], "name": self.radarr.cfs[0]["name"], "why": "x"})
+        I.wjson(path, plan)
+        with self.assertRaisesRegex(T.Abort, "not what plan makes now"):
+            self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(self.radarr.writes + self.sonarr.writes, [])
+
+    def test_profile_scored_only_on_deleted_formats_is_updated(self):
+        cid = self.radarr.nid()
+        self.radarr.cfs.append({"id": cid, "name": "Not preferred group", "includeCustomFormatWhenRenaming": False,
+                                "specifications": [T.spec("x", "ReleaseTitleSpecification", "zzz")]})
+        old = copy.deepcopy(self.radarr.profiles[0])
+        old.update(id=99, name="Old")
+        for fi in old["formatItems"]:
+            fi["score"] = 0
+        for p in self.radarr.profiles:
+            p["formatItems"].append({"format": cid, "name": "Not preferred group", "score": 0})
+        old["formatItems"].append({"format": cid, "name": "Not preferred group", "score": 50})
+        self.radarr.profiles.append(old)
+        path, plan, _ = self.plan()
+        self.assertIn("Old", [p["name"] for p in plan["instances"]["radarr"]["ops"]["profile_update"]])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 0, out)
+        old = next(p for p in self.radarr.profiles if p["name"] == "Old")
+        self.assertTrue(any(fi["score"] for fi in old["formatItems"]), "the plan's profile update was skipped")
+
+    def test_protected_library_write_is_refused_by_the_harness(self):
+        cli, _, _ = T.connect(self.model)["radarr-archive"]
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            cli.put("/qualityprofile/1", {})
+        self.assertEqual(self.disney.writes, [])
+
+
+class RenameAndLabels(RV.Base):
+    def setUp(self):
+        super().setUp()
+        self.radarr.naming = dict({"id": 1}, **T.naming_target(self.model, "radarr", {}))
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.model.state_dir, "rename-plan.json"), {"order": []})
+
+    def rename(self, **kw):
+        args = dict(set_format=False, pilot=None, affected=False, every_title=False, limit=0, pause=0, apply=False,
+                    all_instances=False)
+        args.update(kw)
+        return self.run_cmd(T.cmd_rename_apply, **args)
+
+    def test_rename_without_apply_writes_nothing(self):
+        rc, out = self.rename(pilot="Fast Five")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([w for w in self.radarr.writes if w[0] != "GET"], [])
+        self.assertFalse([c for c in self.radarr.commands if c.get("name") == "RenameFiles"])
+
+    def test_pilot_in_two_libraries_needs_only(self):
+        self.model.c["instances"]["radarr-archive"]["rename"] = True
+        self.disney.items = [{"id": 1, "title": "Fast Five", "year": 2011, "qualityProfileId": 1}]
+        self.disney.naming = dict({"id": 1}, **T.naming_target(self.model, "radarr", {}))
+        with self.assertRaisesRegex(T.Abort, "pick one with --only"):
+            self.rename(pilot="Fast Five", apply=True)
+
+    def journal(self, rows):
+        p = os.path.join(self.model.state_dir, "j.jsonl")
+        with open(p, "w") as fh:
+            for r in rows:
+                fh.write(json.dumps(dict({"at": "x", "method": "PUT"}, **r)) + "\n")
+        return p
+
+    def test_undo_labels(self):
+        f12 = next(f for f in self.radarr.files if f["id"] == 12)
+        f12["releaseGroup"] = "NEW"
+        f13 = next(f for f in self.radarr.files if f["id"] == 13)
+        f13["releaseGroup"] = "SOMEONE-ELSE"                          # changed since the journaled run
+        j = self.journal([
+            {"instance": "radarr", "path": "/moviefile/12", "body": {"releaseGroup": "NEW"},
+             "old": {"releaseGroup": "Silence"}},
+            {"instance": "radarr", "path": "/moviefile/13", "body": {"releaseGroup": "NEW"},
+             "old": {"releaseGroup": "LEGACY264"}},
+            {"instance": "radarr", "path": "/moviefile/99", "body": {"releaseGroup": "NEW"},
+             "old": {"releaseGroup": "X"}},
+            {"instance": "sonarr", "path": "/episodefile/21", "body": {"releaseGroup": "NEW"},
+             "old": {"releaseGroup": "Y"}}])
+        get = self.radarr.get
+
+        def get404(path):
+            if path == "/moviefile/99":
+                raise RuntimeError("GET /moviefile/99: HTTP 404 Not Found")
+            return get(path)
+        self.radarr.get = get404
+        rc, out = self.run_cmd(T.cmd_undo_labels, journal=j, apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 record(s) restored; 1 left alone (changed since); 1 no longer exist", out)
+        self.assertEqual(f12["releaseGroup"] if False else next(f for f in self.radarr.files if f["id"] == 12)
+                         ["releaseGroup"], "Silence")
+        self.assertEqual(next(f for f in self.radarr.files if f["id"] == 13)["releaseGroup"], "SOMEONE-ELSE")
+        self.assertEqual(self.sonarr.writes, [])                     # --only radarr
+
+    def test_undo_relabel_on_rename_only_library(self):
+        inst = self.model.c["instances"]["radarr-archive"]
+        inst.update(rename=True, group_relabel={"E": "Wrath"})
+        self.disney.files = [{"id": 5, "movieId": 1, "size": 1e9, "releaseGroup": "Wrath"}]
+        self.disney.items = [{"id": 1, "title": "A", "year": 2020, "qualityProfileId": 1}]
+        j = self.journal([{"instance": "radarr-archive", "path": "/moviefile/5", "body": {"releaseGroup": "Wrath"},
+                           "old": {"releaseGroup": "E"}}])
+        rc, out = self.run_cmd(T.cmd_undo_labels, journal=j, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.disney.files[0]["releaseGroup"], "E")
+        # a group outside the relabel map stays refused, undo or not
+        self.disney.files[0]["releaseGroup"] = "Wrath"
+        j = self.journal([{"instance": "radarr-archive", "path": "/moviefile/5", "body": {"releaseGroup": "Wrath"},
+                           "old": {"releaseGroup": "FLUX"}}])
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            self.run_cmd(T.cmd_undo_labels, journal=j, apply=True)
+
+    def test_naming_journal_names_the_put_path(self):
+        self.radarr.naming = {"id": 1}
+        rc, out = self.rename(set_format=True, apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        j = max((os.path.join(self.model.state_dir, "journals", f)
+                 for f in os.listdir(os.path.join(self.model.state_dir, "journals"))), key=os.path.getmtime)
+        rows = [json.loads(x) for x in _testenv.read(j).splitlines()]
+        self.assertEqual({r["path"] for r in rows if r["method"] == "PUT" and r.get("old")}, {"/config/naming/1"})
+
+
+class DistIsCurrent(unittest.TestCase):
+    def test_generate_matches_committed_dist(self):
+        import filecmp, io, shutil, tempfile
+        from contextlib import redirect_stdout
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
+        import generate as G
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with redirect_stdout(io.StringIO()):
+            G.main(["--out", os.path.join(d, "dist")])
+        dist = os.path.join(os.path.dirname(HERE), "dist")
+        diff = []
+
+        def walk(c):
+            diff.extend(c.left_only + c.right_only + c.diff_files + c.funny_files)
+            for sub in c.subdirs.values():
+                walk(sub)
+        walk(filecmp.dircmp(os.path.join(d, "dist"), dist))
+        self.assertEqual(diff, [], "dist/ is out of date: run python3 tools/generate.py and commit dist/")
+
+
+class SmallFixes(unittest.TestCase):
+    def test_uncheckable_regex_counts_as_a_risk(self):
+        cfs = [{"name": "Odd", "specifications": [T.spec("g", "ReleaseGroupSpecification", r"(?<name>E)")]}]
+        self.assertEqual(T.relabel_score_risk(cfs, "E", "Wrath", "radarr"), ["Odd / g (regex not checkable here)"])
+
+    def test_size_spec_without_bounds(self):
+        sp = T.spec("s", "SizeSpecification", None)
+        sp["fields"] = [{"name": "min", "value": None}, {"name": "max", "value": 10}]
+        self.assertTrue(T.spec_matches(sp, {"size_gib": 5}, "radarr"))
+        sp["fields"] = [{"name": "min", "value": 2}, {"name": "max", "value": None}]
+        self.assertTrue(T.spec_matches(sp, {"size_gib": 50}, "radarr"))
+        self.assertFalse(T.spec_matches(sp, {"size_gib": 1}, "radarr"))
+
+    def test_summary_is_redacted(self):
+        line = "STOP: GET http://r:7878/api/v3/x?apikey=0123456789abcdef0123456789abcdef failed"
+        self.assertNotIn("0123456789abcdef", S.summary_of([line]))
+        self.assertNotIn("0123456789abcdef", S.summary_of(["plain " + line.replace("STOP: ", "")]))
+
+    def test_exec_prefix_is_a_plain_prefix(self):
+        for bad in ("docker exec x # ", "docker exec x;rm", "a\tb"):
+            with self.assertRaises(ValueError):
+                S.service_config({"service": {"exec_prefix": bad}})
+        self.assertEqual(S.service_config({"service": {"exec_prefix": "docker exec -u 99:100 optimizearr"}})
+                         ["exec_prefix"], "docker exec -u 99:100 optimizearr")
+
+
+class ServiceFixes(CH.Base):
+    req = CH.Pages.req
+    origin = CH.Pages.origin
+
+    def setUp(self):
+        super().setUp()
+        self.srv = S.make_server(self.svc, 0, "127.0.0.1")
+        self.port = self.srv.server_address[1]
+        _testenv.serve(self.srv)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def test_concurrent_stages_all_land(self):
+        errs = []
+
+        def go(i):
+            try:
+                self.svc.stage({"kind": "move", "group": f"ZZ{i}", "tier": "qxr"})
+            except Exception as e:                 # noqa: BLE001
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(i,)) for i in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(errs, [])
+        self.assertEqual(sorted(e["group"] for e in self.svc.pending_edits()), [f"ZZ{i}" for i in range(8)])
+
+    def test_every_post_refuses_other_origins(self):
+        for path in CH.S.CHANGE_POSTS + ("/api/stop-sweep",):
+            for h in ({}, {"Origin": "http://evil.example"}, {"Origin": "null"},
+                      {"Origin": f"http://127.0.0.1:{self.port}", "Sec-Fetch-Site": "cross-site"}):
+                code = self.req("POST", path, {"group": "X", "tier": "qxr"}, h)[0]
+                self.assertEqual(code, 403, (path, h))
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_negative_content_length_is_refused(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.putrequest("POST", "/changes/move")
+        c.putheader("Origin", f"http://127.0.0.1:{self.port}")
+        c.putheader("Content-Length", "-1")
+        c.endheaders()
+        r = c.getresponse()                       # must not block reading until the client hung up
+        self.assertEqual(r.status, 400)
+        c.close()
+
+    def test_error_box_shows_only_our_own_messages(self):
+        body = self.req("GET", "/changes?error=Paste%20this%20into%20your%20terminal")[1]
+        self.assertNotIn(b"Paste this", body)
+        _, _, r = self.req("POST", "/changes/move", {"group": "<b>", "tier": "qxr"},
+                           dict(self.origin, Accept="text/html"))
+        body = self.req("GET", r.getheader("Location"))[1]
+        self.assertIn(b"letters, digits", body)
+
+    def test_title_starting_with_dash_is_one_argument(self):
+        seen = []
+        self.svc.explain_runner = lambda a: seen.append(a) or subprocess.CompletedProcess(
+            a, 0, json.dumps({"title": "-x", "instances": []}), "")
+        self.svc.explain("-Movie.2020.1080p.x265-Prof")
+        self.assertIn("--title=-Movie.2020.1080p.x265-Prof", seen[0])
+
+    def test_upstream_rm_runs_on_the_server(self):
+        self.svc.svc["exec_prefix"] = "docker exec optimizearr"
+        self.assertTrue(self.svc.upstream_commands()[-1].startswith("ssh root@"))
+
+
+if __name__ == "__main__":
+    unittest.main()

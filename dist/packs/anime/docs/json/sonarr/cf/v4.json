@@ -1,0 +1,19 @@
+{
+  "trash_id": "249e86a099d59110162583ee0461dedc",
+  "trash_scores": {
+    "default": 4
+  },
+  "name": "v4",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "v4",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(\\b|\\d)(v4)\\b|\\b((repack|proper)3)\\b|\\b(REAL\\.REAL\\.(PROPER|REPACK))\\b"
+      }
+    }
+  ]
+}

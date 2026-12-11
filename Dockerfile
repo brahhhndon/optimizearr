@@ -1,0 +1,37 @@
+# Optimizearr: arrtool.py on a schedule + its status page (service.py; it writes only when you confirm). Standard library only: no pip.
+# Python's patch release and Alpine's version are pinned, so a build never jumps to a new Python or Alpine; bump them
+# in a PR of their own. The tag itself is re-pushed with Alpine security fixes and apk takes the current package
+# versions, so two builds of one commit can still differ in those (pin a digest, @sha256:..., to stop that)
+FROM python:3.12.16-alpine3.25
+
+# tzdata: job times follow TZ. su-exec: drop from root to PUID/PGID at start. ffmpeg: its ffprobe for integrity-scan
+# (the one allowed exception to "standard library only": an external binary run as a subprocess with a
+# timeout; without it the job says "ffprobe not installed" and does nothing).
+RUN apk add --no-cache tzdata su-exec ffmpeg
+
+WORKDIR /app
+COPY arrtool.py service.py cfcache.py docker-entrypoint.sh ./
+COPY LICENSE NOTICE ./
+COPY LICENSES/ ./LICENSES/
+COPY data/ ./data/
+COPY tools/ ./tools/
+COPY config/instances.example.json config/overlay.example.json ./config/
+COPY unraid/icon.svg unraid/icon.png unraid/logo.svg ./unraid/
+COPY fonts/ ./fonts/
+LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png"
+RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/service.py /app/cfcache.py
+
+# Unraid's nobody:users by default; TZ UTC until you set yours (job times are local to it)
+ENV PUID=99 PGID=100 TZ=UTC HOME=/config PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+VOLUME /config
+# 8191: the optional Cloudflare cookie cache ("cloudflare": {"proxy": true}); nothing listens there otherwise
+EXPOSE 8484 8191
+
+HEALTHCHECK --interval=60s --timeout=15s --start-period=30s --retries=3 \
+  CMD python3 -c "import urllib.request; p = open('/tmp/optimizearr.port').read().strip(); urllib.request.urlopen('http://127.0.0.1:' + p + '/healthz?live=1', timeout=10)" || exit 1
+
+# docker stop: the service writes sweep.stop and waits up to 60 s for the batch to end. Give it that long
+# (docker run --stop-timeout 70 / compose stop_grace_period: 70s); the default 10 s would cut it short.
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["--config", "/config/instances.json"]

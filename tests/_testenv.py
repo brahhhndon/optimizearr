@@ -1,0 +1,147 @@
+"""Shared test setup. Every test module imports it (test_gate_gaps.TestEnv checks that), and importing it makes each test run
+in a clean state:
+
+- arrtool's list of known secrets (`_KNOWN_SECRETS`) is put back as it was before the test, so a "never shows the
+  key" test can't pass because another test happened to register the same key;
+- the service module's page hooks (`PAGE_AUTH_FN`, `THEME_FN`, ...) a Service sets in its constructor are put back,
+  so later page renders never call a dead Service's methods;
+- environment variables a test set or removed are put back;
+- HOME and the temp folder point into one folder of the run's own (removed when it ends), and API keys and tokens
+  exported in the shell (`*_API_KEY`, `*_TOKEN`, ...) are dropped, so no test (or arrtool subprocess it starts) can
+  write into the real home, leave temp folders behind or reach a real arr;
+- a watchdog prints every thread's stack and ends the run if one test takes longer than WATCHDOG_SECS, so a broken
+  gate that lets a test reach the network fails the run instead of hanging it for hours.
+
+Helpers: `offline_client()` builds a real arrtool Client that can't send anything (no retries, and a `_send` that
+fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s."""
+import faulthandler
+import os
+import sys
+import threading
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.insert(0, os.path.dirname(HERE))
+
+WATCHDOG_SECS = 300
+
+_SECRET_ENV = ("_API_KEY", "_APIKEY", "_TOKEN", "_PASSWORD", "_PASS")
+
+
+def _isolate_env():
+    """once per process: a private HOME and temp folder (one folder, removed at exit, so a test's mkdtemp that is
+    never cleaned up leaves nothing behind) and no exported keys"""
+    if os.environ.get("_OPTIMIZEARR_TEST_HOME") and os.environ.get("HOME") == os.environ["_OPTIMIZEARR_TEST_HOME"]:
+        return
+    import atexit
+    import shutil
+    import tempfile
+    root = tempfile.mkdtemp(prefix="optimizearr-test-")
+    atexit.register(shutil.rmtree, root, True)
+    home, tmp = os.path.join(root, "home"), os.path.join(root, "tmp")
+    os.mkdir(home)
+    os.mkdir(tmp)
+    os.environ["TMPDIR"] = tmp                  # arrtool subprocesses too
+    tempfile.tempdir = tmp
+    os.environ["HOME"] = home
+    os.environ["_OPTIMIZEARR_TEST_HOME"] = home
+    for k in list(os.environ):
+        if k.upper().endswith(_SECRET_ENV):
+            del os.environ[k]
+
+
+_isolate_env()
+POLL_SECS = 0.01
+
+
+def _snapshot():
+    snap = {"env": dict(os.environ)}
+    at = sys.modules.get("arrtool")
+    if at is not None and hasattr(at, "_KNOWN_SECRETS"):
+        snap["secrets"] = set(at._KNOWN_SECRETS)
+    sv = sys.modules.get("service")
+    if sv is not None:
+        snap["hooks"] = {k: v for k, v in vars(sv).items() if k.endswith("_FN") and k.isupper()}
+    return snap
+
+
+def _restore(snap):
+    if os.environ != snap["env"]:
+        os.environ.clear()
+        os.environ.update(snap["env"])
+    at = sys.modules.get("arrtool")
+    if at is not None and hasattr(at, "_KNOWN_SECRETS"):
+        lock = getattr(at, "_SECRETS_LOCK", None)
+        keep = snap.get("secrets", set())
+        if lock is not None:
+            with lock:
+                at._KNOWN_SECRETS.intersection_update(keep)
+                at._KNOWN_SECRETS.update(keep)
+        else:
+            at._KNOWN_SECRETS.intersection_update(keep)
+            at._KNOWN_SECRETS.update(keep)
+    sv = sys.modules.get("service")
+    if sv is not None and "hooks" in snap:
+        for k, v in snap["hooks"].items():
+            setattr(sv, k, v)
+
+
+if not getattr(unittest.TestCase, "_testenv_wrapped", False):
+    _orig_run = unittest.TestCase.run
+
+    def _run(self, result=None):
+        snap = _snapshot()
+        faulthandler.dump_traceback_later(WATCHDOG_SECS, exit=True)
+        try:
+            return _orig_run(self, result)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+            _restore(snap)
+
+    unittest.TestCase.run = _run
+    unittest.TestCase._testenv_wrapped = True
+
+
+class _NoNetwork(AssertionError):
+    pass
+
+
+def offline_client(*args, **kw):
+    """a real arrtool.Client whose gates run as usual but which can never reach a network: no retry waits, and a
+    `_send` that fails the test. A gate that stops refusing then fails at once instead of retrying for hours."""
+    import arrtool
+    kw.setdefault("retry_waits", [])
+    cli = arrtool.Client(*args, **kw)
+
+    def _send(method, path, data):
+        raise _NoNetwork(f"this test may not send anything, but {method} {path} reached _send")
+    cli._send = _send
+    return cli
+
+
+def read(path, encoding="utf-8"):
+    """a file's text, the file closed again (an open(...).read() leaves that to the garbage collector)"""
+    with open(path, encoding=encoding) as fh:
+        return fh.read()
+
+
+def load_json(path):
+    import json
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def quiet(fn, *args, **kw):
+    """call fn with its stdout captured (a helper that prints "backup written to ..." on its own)"""
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return fn(*args, **kw)
+
+
+def serve(srv):
+    """start a test server on a daemon thread with a short poll interval; returns the thread"""
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": POLL_SECS}, daemon=True)
+    t.start()
+    return t

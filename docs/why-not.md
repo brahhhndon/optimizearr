@@ -1,0 +1,68 @@
+# Why not, What if and the naming fix
+
+"Why hasn't this upgraded?" is the question every upgrade tool gets asked most, and usually the answer means reading
+logs from three apps. Optimizearr answers it for one title at a time, in one verdict, without searching or changing
+anything. Two more tools answer the questions around it: **What if** shows how your own files would score if a
+release group moved rank, and **Explain** shows how any release name scores and why. And if a top encode in your
+library scores 0, the cause is almost always its file name: the **naming fix** below.
+
+**On this page:** [Why hasn't this title upgraded?](#why-hasnt-this-title-upgraded) · [What if](#what-if) ·
+[Explain a release](#explain-a-release) · [The naming trap](#the-naming-trap)
+
+## Why hasn't this title upgraded?
+
+On **Upgrades → Upgrade search**, type a movie or series into **Why hasn't this title upgraded?** (`Title (2011)` picks
+one year; add a season for a series). Each title page has the same check as a **Why no upgrade?** link, and Seerr requests
+on To fix link to it. One card per match shows:
+
+- its files, and which list of the upgrade search each is on (x264 files waiting for an x265 encode, x265 files
+  below their best rank, below the arr's cutoff, or missing; [the four lanes](upgrade-search.md#what-it-searches)),
+  or the rule that keeps it out: Keep this copy, upgrades off, not monitored, not released yet, too small a gain (`cf_score_min_gain`), a lane
+  turned off, x265 files that still score as unknown;
+- what holds it now: skipped (snoozed), searched or grabbed recently, in the queue, waiting for the naming fix;
+- its last searches by the upgrade search, the releases the arr rejected and why, and its place in the last plan;
+- the verdict, in bold.
+
+It uses the same rules as the upgrade search and calls no indexer. From a terminal:
+`arrtool.py why-not --title NAME [--season N] [--json]`; dashboards can ask `/api/why-not`.
+
+If the verdict is "nothing better exists yet", **Skip in upgrade search** (7, 30, 90 days or for good) rests the
+title, and **Stage: Keep this copy** stops upgrades for it altogether. How the lanes work:
+[upgrade-search.md](upgrade-search.md).
+
+## What if
+
+The ranks are one person's taste in encoders ([tiers.md](tiers.md)). Before you move a release group to another
+rank, **Ranks → What if** shows how your files and recent grabs would score after the move. It reads the snapshot the last `audit` and `groups-report` saved, so it calls
+no API and changes nothing. A button stages the move; it goes live only through **Run plan → Apply** on Changes to
+apply, and is saved as one line in `/config/rank-moves.json` on top of the image's ranks
+([tiers.md](tiers.md#changing-the-ranks-on-your-server)). From a terminal: `arrtool.py what-if --move GROUP=TIER`.
+
+## Explain a release
+
+**Ranks → Explain a release** takes a release name (up to 50 at once) and shows what Radarr's or Sonarr's own parser
+makes of it next to what the formats expect: the formats that matched and the score. Every queued download, history row and file on a title page has an Explain link. **Explain → sandbox**
+(`/explain?sandbox=1`) scores names with this tool's formats alone, without asking an arr, and tests a regex of your
+own against the same names. From a terminal: `arrtool.py explain --title A --title B [--offline]`.
+
+When a release matched a format it shouldn't, that is a regex bug: [diagnostics.md](diagnostics.md#why-did-it-grab-that).
+
+## The naming trap
+
+Radarr and Sonarr score an existing file from its stored scene name, or from its file name when there is none, and
+Sonarr's season-pack imports and Radarr's truncated names often leave none. With a bare naming format such as
+`{Movie Title} ({Release Year})`, a file from a top x265 encoder carries no codec and no group in its name, so it
+scores 0, and the arr happily "upgrades" it to a worse x264 release. `audit` counts these as **mis-scored files**;
+**Library → Mis-scored files** lists them by cause.
+
+The fix is a naming format that carries the quality, the video codec and the release group. The page walks it on
+**Mis-scored files → Naming fix** (`/naming`), one step at a time:
+
+1. **Preview the renames** (reads only).
+2. **Set the format…**: a confirm page with each library's change (new titles only; folders untouched).
+3. **Rename this one…**: one pilot title. Open it in your media server and check it still plays and matches.
+4. Tick **I checked the pilot**. Only then **Rename the next batch…** (10, 25 or 50 titles, a red confirm page).
+
+A rename has no undo button (rename back in the arr), which is why the pilot comes first. The commands, the naming
+presets for Plex, Jellyfin and Emby folder names, and what to do with files that still can't be parsed are in
+[diagnostics.md](diagnostics.md#files-that-score-differently-from-releases).

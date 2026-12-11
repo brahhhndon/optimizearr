@@ -1,0 +1,696 @@
+{
+ "_about": "TRaSH Guides: the test names on the regex101 page each TRaSH custom format links (published by the TRaSH maintainers with their MIT guide; see NOTICE), labelled by its MATCH / NO MATCH headings. Factual release names, used only as test input",
+ "fetched": "2026-12-05",
+ "cases": [
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.2010.BRRip.2160p.Upscaled.Open.Matte.Eng.DTS-HD.MA.DD5.1.RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie (2009) UpScaled 2160p H265 BluRay Rip 10 bit HDR ita eng AC3 5.1 sub ita eng RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie (2009) EE (2160p UpRez BluRay x265 HEVC 10bit AAC 5.1) [RlsGrp]",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.1994.2160p.UpsUHD.HEVC.HDR.DTS-HD.MA.5.1-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie (2013) UHD 4K Upscaled x264 DTS RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie 2009.ITA.ENG.DTS.AC3.4K.HDR.2160p.x265.BD Upscale.Regrade-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie 2010 2160p UPS HDR10+ BluRay x265 DTS-HD MA 5 1-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Nice.Dreams.1981.1080p.WEB.H265-AI.UpscaledUHD.48FPS-DirtyHippie",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Ip.Man.2008.2160p.AI.Upscaled.BluRay.x265.DTS.5.1.60fps.DirtyHippie",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Jacobs.Ladder.1990.BluRay.2160p.AI-Upscaled.DTS-HD.MA.5.1.DirtyHippie-Rife4.9-60fps",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Withnail.And.I.1987.2160p.Ai-Upscaled.FLAC.1.0.AVC.10Bit.H265-DirtyHippie.rife4.12-60fps",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Rebel.Moon.Part.One.A.Child.of.Fire.2023.2160p.DV.HDR10Plus.Ai-Enhanced.H265.DDP.5.1.Atmos.MULTI-RIFE.4.15-60fps-DirtyHippie",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "The.Hobbit.The.Desolation.of.Smaug.2013.EXTENDED.2160p.DV.HDR10Plus.Ai-Enhanced.H265.rueHD.7.1.Atmos.MULTI.RIFE.4.17-60fps-DirtyHippie",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Back.to.the.Future.1985.2160p.DV.HDR10Plus.Ai-Enhanced.HEVC.TrueHD.7.1.Atmos.MULTI-RIFE.4.25v2-60fps-DirtyHippie",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "upscaled",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.2006.AI-REMASTER.2160p.H.265.DTS.5.1-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.2006.AI.Remastered.2160p.HEVC-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Series.S03E12.The.Grown-Ups.1080p.AMZN.WEB-DL.DDP.5.1.H.264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.Ups.2010.1080p.BluRay.DD5.1.x264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.2006.REMASTERED.2160p.UHD.BluRay.x265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "radarr/upscaled",
+   "t": "Movie.2006.4K.Remaster.2160p.HEVC.DTS-HD.MA.5.1-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie 2000 BluRay3D Half SBS 720p AC3 5.1 x264 RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.BluRay.3D.H SBS.DTS.x264 BluRay3D [RlsGrp]",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.3D.(2000).Half SBS.1080p.x264.ENG.AAC-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movies.(3D).(2000).Full SBS.1080p.x264.DD51.JFC (RlsGrp)",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.3D.10bit.BrRip.H SBS.6CH.x265.HEVC-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.BluRay.Remux.AVC.DTS-HD.MA.5.1-RlsGrp_3D_RlsGrp_FSBS",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.BluRay.DV.HDR.X265.DD.5.1-RlsGrp_3D_RlsGrp_FSBS",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "movie.2000.multi.1080p.bluray.x264-RlsGrp_3D_RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.3D.FSBS.BluRay.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.BluRay.3D.HSBS.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2000.1080p.FSBS.BluRay.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.3D.2010.720p.WEB-DL.DDP5.1.x264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie 3D (2010) {imdb-tt1116184} [WEBDL-720p][EAC3 5.1][x264]-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2010.1080p.BluRay.x264-3DRlsGrp",
+   "match": false
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2010.1080p.WEB-DL.DDP5.1.H.264-SBSRlsGrp",
+   "match": false
+  },
+  {
+   "target": "list:three_d",
+   "src": "radarr/3d",
+   "t": "Movie.2010.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-RlsGrp_3DNA",
+   "match": false
+  },
+  {
+   "target": "regex:extras",
+   "src": "radarr/extras",
+   "t": "Movie.2022.Extras.1080p.NF.WEB-DL.DDP5.1.TrueHD.Atmos.x264-Group",
+   "match": true
+  },
+  {
+   "target": "regex:extras",
+   "src": "radarr/extras",
+   "t": "Movie.2022.Bonus.Disc.1080p.NF.WEB-DL.DDP5.1.TrueHD.Atmos.x264-Group",
+   "match": true
+  },
+  {
+   "target": "regex:extras",
+   "src": "radarr/extras",
+   "t": "Movie.2022.Bonus.Content.1080p.NF.WEB-DL.DDP5.1.TrueHD.Atmos.x264-Group",
+   "match": true
+  },
+  {
+   "target": "regex:extras",
+   "src": "radarr/extras",
+   "t": "Movie.Extras.2022.1080p.NF.WEB-DL.DDP5.1.TrueHD.Atmos.x264-Group",
+   "match": false
+  },
+  {
+   "target": "regex:extras",
+   "src": "radarr/extras",
+   "t": "Movie.Bonus.2022.1080p.NF.WEB-DL.DDP5.1.TrueHD.Atmos.x264-Group",
+   "match": false
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie 2022 1080p BluRay REMUX AVC DTS-HD MA 5 1-PiRaTeS",
+   "match": true
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.5.1-PiRaTeS",
+   "match": true
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie (2024) {tmdb-0000000} [REMUX-1080p][EAC3 Atmos 5.1][h264]-PiRaTeS.mkv",
+   "match": true
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie 2022 2160p HULU WEB-DL DDP 5 1 H 265-PiRaTeS",
+   "match": false
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie 2022 2160p DSNP WEB-DL DDP 5 1 H 265-PiRaTeS",
+   "match": false
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie.2011.1080p.AMZN.WEB-DL.DDP.5.1.H.264-PiRaTeS.mkv",
+   "match": false
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Pirates.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.5.1-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "list:lq_title",
+   "src": "radarr/lq-release-title",
+   "t": "Movie (2024) {tmdb-0000000} [DSNP][WEBDL-1080p][EAC3 Atmos 5.1][h264]-PiRaTeS.mkv",
+   "match": false
+  },
+  {
+   "target": "streaming:MAX",
+   "src": "radarr/max",
+   "t": "Series (2023) - S01E01 - [Hybrid MAX WEBDL-2160p][DV HDR10][EAC3 Atmos 5.1][x265]-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:MAX",
+   "src": "radarr/max",
+   "t": "Series.S01E01.Episode.Title.2160p.MAX.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:MAX",
+   "src": "radarr/max",
+   "t": "Series (2023) - S01E01 - [Hybrid Hbo MAX WEBDL-2160p][DV HDR10][EAC3 Atmos 5.1][x265]-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:MAX",
+   "src": "radarr/max",
+   "t": "Series.S01E01.Episode.Title.2160p.Hbo.MAX.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:MAX",
+   "src": "radarr/max",
+   "t": "Series (2023) - S01E01 - [Hybrid HMAX WEBDL-2160p][DV HDR10][EAC3 Atmos 5.1][x265]-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:MAX",
+   "src": "radarr/max",
+   "t": "Series.S01E01.Episode.Title.2160p.HMAX.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:iT",
+   "src": "radarr/it",
+   "t": "Movie Title (1993) {imdb-tt0108052} [iT] [WEBDL-1080p] [IT+EN] [AC3 5.1] [x264]-RlsGrp.mkv",
+   "match": true
+  },
+  {
+   "target": "streaming:iT",
+   "src": "radarr/it",
+   "t": "Schindler's List (1993) {imdb-tt0108052} [iT] [WEBDL-1080p] [AC3 5.1] [x264]-RlsGrp.mkv",
+   "match": true
+  },
+  {
+   "target": "streaming:iT",
+   "src": "radarr/it",
+   "t": "Movie Title (1993) {imdb-tt0108052} [WEBDL-1080p] [IT+EN] [AC3 5.1] [x264]-RlsGrp.mkv",
+   "match": false
+  },
+  {
+   "target": "streaming:iT",
+   "src": "radarr/it",
+   "t": "Movie Title (1993) {imdb-tt0108052} [WEBDL-1080p] [EN+IT] [AC3 5.1] [x264]-RlsGrp.mkv",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie 1080p MA WEB-DL DDP 5.1 H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie {imdb-tt00000000} [MA][WEBDL-1080p][EAC3 Atmos 5.1][8bit][x264]-RlsGrp.mkv",
+   "match": true
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie (2025) (2160p YKW WEB-DL H265 DV DDP Atmos 5.1 English - RlsGrp)",
+   "match": true
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS-HR.7.1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS-HRA.7.1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2012.1080p.BluRay.DTS-Hi10P.x264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS-HDChina.mkv",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS-X",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS-ES.7.1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS ES 7 1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS-HD.7.1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS HD MA 7 1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Movie.2018.BluRay.1080p.x264.DTS HD MA7 1",
+   "match": false
+  },
+  {
+   "target": "streaming:MA",
+   "src": "radarr/ma",
+   "t": "Futurama.2008.1080p.WEB-DL.DD5.1.H.264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:STAN",
+   "src": "radarr/stan",
+   "t": "Serie.S01E06.Green.2160p.STAN.WEB-DL.DDP5.1.Atmos.DV.HDR10.H.265-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:STAN",
+   "src": "radarr/stan",
+   "t": "Serie.S01E06.Green.2160p.STAN.WEB.DDP5.1.Atmos.DV.HDR10.H.265-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:STAN",
+   "src": "radarr/stan",
+   "t": "Serie.S01E06.Stan.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR10.H.265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:STAN",
+   "src": "radarr/stan",
+   "t": "Serie.S01E06.Stanley.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR10.H.265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:STAN",
+   "src": "radarr/stan",
+   "t": "Serie.S01E06.When.Stan.Went.Home.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR10.H.265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "Series 2023 S01E04 2160p CRAV WEB-DL DD5.1 HEVC-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "Series.2023.S01E04.CRAV.WEB-DL.DD5.1.HEVC-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "Series S05 2015 2160p CRAVE WEB-DL H.265 DD5.1-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "Series.S05E01.CRAVE.WEB-DL.DD.5.1.H.265-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "Movie 2021 1080p CRAV WEB-DL DD5.1 H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "Movie.2021.1080p.CRAV.WEB-DL.DD.5.1.H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "craving",
+   "match": false
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "crave",
+   "match": false
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "cravers",
+   "match": false
+  },
+  {
+   "target": "streaming:CRAV",
+   "src": "radarr/crav",
+   "t": "craves",
+   "match": false
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "radarr/itvx",
+   "t": "Movie (2023) [ITV WEBDL-1080p][AC3 5.1][x264]-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "radarr/itvx",
+   "t": "Movie.2021.720p.ITVX.WEB-DL.AAC2.0.H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "radarr/itvx",
+   "t": "Movie.2020.1080p.ITVX.HDTV.DD5.1.H.264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "radarr/itvx",
+   "t": "Movie (2019) [ITV HDTV-1080p][AAC 2.0][x264]-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:IMF",
+   "src": "radarr/imf",
+   "t": "Movie.2013.720p.IMF.WEBRip.DD5.1.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:IMF",
+   "src": "radarr/imf",
+   "t": "Movie.2013.1080p.IMF.WEBRip.DDP5.1.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:IMF",
+   "src": "radarr/imf",
+   "t": "Movie.2010.International.Cut.REPACK.1080p.IMF.WEBRip.DDP5.1.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:IMF",
+   "src": "radarr/imf",
+   "t": "Movie.2010.International.Cut.720p.IMF.WEBRip.DD5.1.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:IMF",
+   "src": "radarr/imf",
+   "t": "Filth.2013.1080p.IMF.Bluray.DDP5.1.x264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series S01-S03 720p Upscaled WEBRip AAC2 H264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series S04 1080p UPSCALED AAC 2 0 H 265-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series 2001 S01 2160p Upscale BluRay AV1 RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Band Of Brothers S01 Upscale 2160p UHD BluRay DTS-HD MA 5.1 HEVC-R&H",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series.S01.2160p.AI-REMASTER.H.264.DTS.5.1-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series.S02.1080p.BluRay.AI.Remastered.x264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series.S01.REMASTERED.2160p.UHD.BluRay.x265-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "regex:ai_upscale",
+   "src": "sonarr/upscaled",
+   "t": "Series.S01.1080p.4K.Remaster.BluRay.x264-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Serie.S01E01.720p.ITVX.WEB-DL.AAC2.0.H264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Serie (2022) S03E01 720p ITVX WEB-DL H264 SDR AAC 2.0 English-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Serie.2023.S01E02.1080p.ITVX.WEB-DL.AAC2.0.H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Serie.S01E03.Episode.3.1080p.ITV.WEB-DL.AAC2.0.H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Serie.S01E04.1080p.ITV.WEB-DL.AAC2.0.H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Serie.S01E04.720p.ITVX.WEB-DL.AAC2.0.H.264-RlsGrp",
+   "match": true
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "UCL.14.04.2015.Quarter Final.1st Leg.Atletico Madrid vs Real Madrid.Int.Eng.ITV feed.4.2.2-10Bit.HD.1080i",
+   "match": false
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "ITV.HD-Football.World.Cup.Qualifier.2022.31-03-2021.England.Vs.Poland.1080p.HDTV.x264.DTS-HD.MA-RlsGrp",
+   "match": false
+  },
+  {
+   "target": "streaming:ITVX",
+   "src": "sonarr/itvx",
+   "t": "Johnson.Vs.Corbyn.The.ITV.Debate.2019.1080p.HDTV.x264-RlsGrp",
+   "match": false
+  }
+ ]
+}

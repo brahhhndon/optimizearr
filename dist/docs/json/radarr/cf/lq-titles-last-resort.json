@@ -1,0 +1,20 @@
+{
+  "trash_id": "e0fa8493a3ccea013fe3258c84ce7547",
+  "trash_scores": {
+    "default": -25,
+    "lossless": -25
+  },
+  "name": "LQ titles (last resort)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "PiRaTeS (no WEB)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?!.*\\bweb[ ._-]?(dl|rip)?\\b).*-PiRaTeS\\b"
+      }
+    }
+  ]
+}

@@ -1,0 +1,574 @@
+"""The qBittorrent side of queue-clean (read-only connector, stall agreement, content
+blocker, private-tracker safety), structured import verdicts, new categories, grab loops, and the blocklist,
+removal-regret and torrent-folder reports. Offline. Run: python3 -m unittest discover -s tests -v"""
+import http.server, io, json, os, shutil, sys, tempfile, time, unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_features as F  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+
+
+def torrent(h, **kw):
+    t = {"hash": h, "name": f"T {h}", "state": "downloading", "progress": 0.5, "availability": 1.0, "num_seeds": 3,
+         "private": False, "tracker": "udp://t", "category": "movies", "last_activity": time.time() - 3600,
+         "amount_left": 1, "size": 8e9, "ratio": 0.1, "seeding_time": 0, "has_metadata": True,
+         "save_path": "/data/complete/movies", "content_path": f"/data/complete/movies/T {h}"}
+    t.update(kw)
+    return t
+
+
+class FakeQb:
+    """the QbitClient surface queue-clean uses, with canned answers"""
+
+    def __init__(self, torrents=(), files=None, trackers=None, prefs=None, cats=None, conn="connected", fail=False):
+        self.torrents, self.files, self.trackers = list(torrents), files or {}, trackers or {}
+        self.prefs, self.cats, self.conn, self.fail = prefs or {}, cats or {}, conn, fail
+        self.calls = []
+
+    def get(self, path, **params):
+        self.calls.append((path, params))
+        if path not in T.QB_GET_PATHS:
+            raise PermissionError(path)
+        if self.fail:
+            raise T.QbitError("connection refused")
+        return {"app/version": "v5.3.0", "transfer/info": {"connection_status": self.conn, "up_rate_limit": 0},
+                "torrents/info": self.torrents, "torrents/categories": self.cats,
+                "torrents/files": self.files.get(params.get("hash"), []),
+                "torrents/trackers": self.trackers.get(params.get("hash"), []),
+                "torrents/properties": {}}[path]
+
+    def preferences(self):
+        return self.prefs
+
+
+# ---------------------------------------------------------------- the connector is read-only and fails closed
+class QbHandler(http.server.BaseHTTPRequestHandler):
+    hits = []
+    login_ok = False
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, headers=None):
+        b = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        QbHandler.hits.append(("GET", self.path, self.headers.get("Cookie"), self.headers.get("Authorization")))
+        if self.path.startswith("/api/v2/app/preferences"):
+            return self._send(200, json.dumps({"web_ui_api_key": "SECRETKEY", "web_ui_password": "x", "up_limit": 1024,
+                                               "excluded_file_names_enabled": False}))
+        if "Cookie" not in self.headers and "Authorization" not in self.headers:
+            return self._send(403, "Forbidden")
+        if self.path.startswith("/api/v2/app/version"):
+            return self._send(200, "v5.3.0")
+        return self._send(200, "[]")
+
+    def do_POST(self):
+        QbHandler.hits.append(("POST", self.path, None, None))
+        if QbHandler.login_ok:
+            return self._send(200, "Ok.", {"Set-Cookie": "SID=abc123; HttpOnly"})
+        return self._send(200, "Fails.")
+
+
+class Connector(unittest.TestCase):
+    def setUp(self):
+        QbHandler.hits = []
+        QbHandler.login_ok = False
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QbHandler)
+        _testenv.serve(self.srv)
+        self.addCleanup(self.srv.shutdown)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def test_write_paths_are_refused_before_any_request(self):
+        qb = T.QbitClient(self.url, api_key="K")
+        for p in ("torrents/delete", "torrents/setCategory", "app/setPreferences", "torrents/add", "app/preferences"):
+            with self.assertRaises(PermissionError):
+                qb.get(p)
+        self.assertEqual(QbHandler.hits, [])
+
+    def test_preferences_keep_only_allowed_keys(self):
+        prefs = T.QbitClient(self.url, api_key="K").preferences()
+        self.assertEqual(prefs, {"up_limit": 1024, "excluded_file_names_enabled": False})
+        self.assertNotIn("SECRETKEY", json.dumps(prefs))
+
+    def test_failed_login_is_never_retried(self):
+        qb = T.QbitClient(self.url, user="u", password="wrong")
+        with self.assertRaises(T.QbitError):
+            qb.get("app/version")
+        with self.assertRaises(T.QbitError):
+            qb.get("torrents/info")
+        self.assertEqual(sum(1 for h in QbHandler.hits if h[0] == "POST"), 1)
+
+    def test_cookie_login_once_then_bearer(self):
+        QbHandler.login_ok = True
+        qb = T.QbitClient(self.url, user="u", password="p")
+        self.assertEqual(qb.get("app/version"), "v5.3.0")
+        self.assertEqual(qb.get("app/version"), "v5.3.0")
+        self.assertEqual(sum(1 for h in QbHandler.hits if h[0] == "POST"), 1)
+        self.assertEqual(QbHandler.hits[-1][2], "SID=abc123")
+        QbHandler.hits = []
+        T.QbitClient(self.url, api_key="QBKEY5ABCDEFGH").get("app/version")
+        self.assertEqual(QbHandler.hits[0][3], "Bearer QBKEY5ABCDEFGH")
+        self.assertNotIn("QBKEY5ABCDEFGH", T.redact("key QBKEY5ABCDEFGH in a log line"))
+
+
+class Snapshot(RV.Base):
+    def arrs(self):
+        return {"radarr": (self.radarr, "radarr", "6.4.4")}
+
+    def test_private_field_and_fail_closed(self):
+        self.model.c["qbit"] = {"url": "http://qb:8080"}
+        qb = FakeQb([torrent("aa", private=False, isPrivate=True), dict(torrent("bb"), private=True)])
+        snap = T.qbit_snapshot(self.model, self.arrs(), qb)
+        self.assertTrue(snap["ok"])
+        self.assertIs(snap["torrents"]["aa"]["private"], False)        # isPrivate is never trusted
+        self.assertIs(snap["torrents"]["bb"]["private"], True)
+        t = torrent("cc")
+        del t["private"]                                                # qB 4.x: properties decides
+        snap = T.qbit_snapshot(self.model, self.arrs(), FakeQb([t]))
+        self.assertIsNone(snap["torrents"]["cc"]["private"])
+        snap = T.qbit_snapshot(self.model, self.arrs(), FakeQb(fail=True))
+        self.assertFalse(snap["ok"])
+        self.assertEqual(snap["torrents"], {})
+
+    def test_qbit_4_private_lookups_are_capped(self):
+        self.model.c["qbit"] = {"url": "http://qb:8080"}
+        ts = []
+        for i in range(12):
+            t = torrent(f"{i:02x}")
+            del t["private"]                                            # qB 4.x: no private key in torrents/info
+            ts.append(t)
+        qb = FakeQb(ts)
+        qb.get = lambda path, g=qb.get, **p: {"is_private": True} if path == "torrents/properties" else g(path, **p)
+        with mock.patch.object(T, "QB_PROPS_MAX", 5):
+            snap = T.qbit_snapshot(self.model, self.arrs(), qb)
+        priv = [snap["torrents"][f"{i:02x}"]["private"] for i in range(12)]
+        self.assertEqual(priv, [True] * 5 + [None] * 7)                 # past the cap: unknown, so kept
+        old = FakeQb([dict((k, v) for k, v in torrent(f"{i:02x}").items() if k != "private") for i in range(12)])
+        T.qbit_snapshot(self.model, self.arrs(), old)                   # properties without is_private (qB < 4.5)
+        self.assertEqual(sum(1 for c in old.calls if c[0] == "torrents/properties"), 1)
+
+    def test_a_login_page_is_not_an_empty_client(self):
+        self.model.c["qbit"] = {"url": "http://qb:8080"}
+        for path in ("transfer/info", "torrents/info"):
+            qb = FakeQb([torrent("aa")])
+            qb.get = lambda p, g=qb.get, bad=path, **kw: "<html>login</html>" if p == bad else g(p, **kw)
+            snap = T.qbit_snapshot(self.model, self.arrs(), qb)
+            self.assertFalse(snap["ok"], path)
+            self.assertIn("login page", snap["why"])
+
+    def test_not_configured_means_nothing_changes(self):
+        snap = T.qbit_snapshot(self.model, self.arrs())
+        self.assertFalse(snap["configured"])
+
+    def test_url_from_the_arrs_download_client(self):
+        self.model.c["qbit"] = {}
+        self.radarr.download_clients = [{"name": "qB", "implementation": "QBittorrent", "enable": True,
+                                         "fields": [{"name": "host", "value": "10.0.0.5"}, {"name": "port", "value": 8080},
+                                                    {"name": "password", "value": "********"},
+                                                    {"name": "movieCategory", "value": "movies"}]}]
+        qb, why = T.qbit_client(self.model, T.arr_qb_clients(self.arrs()))
+        self.assertEqual(qb.base, "http://10.0.0.5:8080/api/v2/")
+        self.assertEqual(T.arr_qb_clients(self.arrs())["radarr"]["category"], "movies")
+        self.assertNotIn("password", json.dumps(T.arr_qb_clients(self.arrs())))
+
+
+# ---------------------------------------------------------------- stalls, content blocker, orphans, grab loops, private torrents in queue-clean
+class QueueClassify(RV.Base):
+    def setUp(self):
+        super().setUp()
+        self.model.c["qbit"] = {"url": "http://qb:8080"}
+        self.cfg = T.queue_clean_settings(self.model)
+
+    def run_qc(self, qb, cfg=None, strikes=None, **ctx):
+        snap = T.qbit_snapshot(self.model, {"radarr": (self.radarr, "radarr", "6.4.4")}, qb)
+        c = dict({"snap": snap}, **ctx)
+        st = strikes if strikes is not None else {}
+        rows = T.queue_clean(self.model, "radarr", self.radarr, "radarr", cfg or self.cfg, st, time.time(), c)
+        return {r["queue_id"]: r for r in rows}, st, c
+
+    def stalled(self, i, **kw):
+        return F.qrec(i, f"M.{i}.1080p.x264-G", status="warning", errorMessage="The download is stalled with no connections",
+                      downloadId=f"H{i}", **kw)
+
+    def test_firewalled_freezes_strikes(self):
+        self.radarr.queue = [self.stalled(1)]
+        rows, st, _ = self.run_qc(FakeQb([torrent("h1", state="stalledDL")], conn="firewalled"))
+        self.assertIn("strikes frozen", rows[1]["held"])
+        self.assertEqual(st["radarr:H1:stalled"]["count"], 0)
+        self.assertFalse(rows[1]["act"])
+
+    def test_unreachable_qb_freezes_and_keeps_torrents_in_client(self):
+        self.radarr.queue = [self.stalled(1), F.blocked(2, "Caution: Found executable file with extension: '.exe'",
+                                                         downloadId="H2")]
+        rows, st, _ = self.run_qc(FakeQb(fail=True))
+        self.assertIn("frozen", rows[1]["held"])
+        self.assertIn("qBittorrent not readable", rows[2]["keep_in_client"])
+        self.assertIn("removeFromClient=false", T.queue_delete_path(rows[2], self.cfg))
+
+    def test_qb_downloading_overrides_an_arr_stall(self):
+        self.radarr.queue = [self.stalled(1)]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="downloading")]))
+        self.assertEqual(rows, {})
+
+    def test_qb_stall_counts_when_the_arr_says_nothing(self):
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1")]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="metaDL")]))
+        self.assertEqual(rows[1]["category"], "stalled")
+        self.assertEqual(rows[1]["qb"]["state"], "metaDL")
+
+    def test_stall_min_days_and_ignore_above_gb(self):
+        self.radarr.queue = [self.stalled(1)]
+        cfg = dict(self.cfg, stall_min_days=2, strikes=1, min_hours=0)
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="stalledDL")]), cfg)
+        self.assertFalse(rows[1]["act"])
+        self.assertIn("stall_min_days", rows[1]["waiting"])
+        cfg = dict(self.cfg, ignore_above_gb=5, strikes=1, min_hours=0)
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="stalledDL")]), cfg)
+        self.assertIn("ignore_above_gb", rows[1]["held"])
+
+    def test_content_blocker(self):
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1"),
+                             F.qrec(2, "M.2.1080p.BluRay.REMUX-G", downloadId="H2"),
+                             F.qrec(3, "M.3.1080p.x264-G", downloadId="H3")]
+        files = {"h1": [{"name": "M.1/movie.mkv.exe", "size": 2e6}, {"name": "M.1/readme.txt", "size": 10}],
+                 "h2": [{"name": "D/BDMV/STREAM/00001.m2ts", "size": 30e9}, {"name": "D/BDMV/JAR/00000/a.jar", "size": 1e5},
+                        {"name": "D/BDMV/index.bdmv", "size": 1e3}],
+                 "h3": [{"name": "M.3/M.3.mkv", "size": 8e9}, {"name": "M.3/Codec Download Here.txt", "size": 10}]}
+        qb = FakeQb([torrent("h1"), torrent("h2"), torrent("h3")], files=files)
+        rows, _, ctx = self.run_qc(qb)
+        self.assertEqual(rows[1]["category"], "malware")
+        self.assertIn("movie.mkv.exe", rows[1]["detail"])
+        self.assertNotIn(2, rows)                                    # a full Blu-ray folder is kept
+        self.assertNotIn(3, rows)                                    # junk next to the video: report only
+        self.assertEqual(ctx["content"]["h3"][0], "junk")
+        n = len(qb.calls)
+        self.run_qc(qb, content=ctx["content"])                      # verdicts are cached: no second files call
+        self.assertEqual(sum(1 for c in qb.calls[n:] if c[0] == "torrents/files"), 0)
+
+    def test_private_malware_stays_in_the_client_but_is_blocklisted(self):
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1")]
+        qb = FakeQb([torrent("h1", private=True)], files={"h1": [{"name": "x/setup.exe", "size": 1e6}]})
+        rows, _, _ = self.run_qc(qb)
+        self.assertEqual(rows[1]["keep_in_client"], "private torrent")
+        p = T.queue_delete_path(rows[1], self.cfg, {"": False})        # Remove Failed off: blocklisting is safe
+        self.assertIn("removeFromClient=false&blocklist=true", p)
+
+    def test_seed_target_keeps_a_finished_torrent(self):
+        self.radarr.queue = [F.blocked(1, "No files found are eligible for import", downloadId="H1")]
+        self.radarr.indexers = [{"name": "PublicIdx", "fields": [{"name": "seedCriteria.seedRatio", "value": 1.0}]}]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1", progress=1, ratio=0.2)]), private_indexers={})
+        self.assertEqual(rows[1]["keep_in_client"], "below the indexer's seed target")
+
+    def test_prowlarr_private_indexer(self):
+        self.radarr.queue = [F.blocked(1, "No files found are eligible for import", downloadId="H1", indexer="PT (Prowlarr)")]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1")]), private_indexers={"PT (Prowlarr)": "private"})
+        self.assertIn("private indexer", rows[1]["keep_in_client"])
+
+    def test_new_categories(self):
+        cfg = dict(self.cfg, categories=dict(self.cfg["categories"], orphan=True, unmonitored=True))
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", movieId=None, movie=None, status="completed"),
+                             F.qrec(2, "M.2.1080p.x264-G", movie={"title": "Off", "monitored": False, "runtime": 100}),
+                             F.qrec(3, "M.3.1080p.x264-G", downloadId="H3"),
+                             F.qrec(4, "M.4.1080p.x264-G", movieId=None, movie=None, downloadId="H4")]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h3", state="missingFiles"), torrent("h4")]), cfg)
+        self.assertEqual((rows[1]["category"], rows[2]["category"], rows[3]["category"]),
+                         ("needs_you", "unmonitored", "missing_files"))
+        # a download the arr matches to no title is never removed, even with orphan on: the queue can't tell a
+        # deleted title from a renamed or manual download waiting for Import as
+        self.assertFalse(rows[1]["act"])
+        self.assertIn("never removed automatically", rows[1]["detail"])
+        self.assertNotIn(4, rows)                      # still downloading: the arr matches it when it finishes
+        self.assertTrue(rows[2]["act"])
+        self.assertIn("blocklist=false&skipRedownload=true", T.queue_delete_path(rows[2], cfg))
+
+    def test_a_pack_with_one_monitored_episode_is_kept(self):
+        recs = [F.qrec(10 + e, "Show.S01.1080p.x264-G", downloadId="PACK", seriesId=5, movieId=None, movie=None,
+                       series={"title": "Show", "runtime": 45}, episodeId=e,
+                       episode={"monitored": e == 2, "airDateUtc": "2020-01-01T00:00:00Z"}) for e in (1, 2, 3)]
+        self.assertEqual(T._orphan_or_unmonitored("sonarr", recs), (None, ""))
+        for r in recs:
+            r["episode"]["monitored"] = False
+        self.assertEqual(T._orphan_or_unmonitored("sonarr", recs)[0], "unmonitored")
+
+
+class ImportVerdicts(unittest.TestCase):
+    def test_reasons(self):
+        # the v3 API's real shape: ImportRejectionResource has Reason (= the rejection's message) and Type only
+        def V(*texts):
+            return T.import_verdict([{"rejections": [{"reason": t, "type": "permanent"}]} for t in texts])[0]
+        self.assertEqual(V("Not a Custom Format upgrade for existing movie file(s). New: [x265 Tier 6] (2700) do not "
+                           "improve on Existing: [x265 Tier 3] (4200)"), "not_upgrade")
+        self.assertEqual(V("Not a Custom Format upgrade for existing episode file(s). AfterRename: [] (0) do not "
+                           "improve on Existing: [x] (2700) even though BeforeRename: [y] (4200) did."), "needs_you")
+        self.assertEqual(V("Not an upgrade for existing movie file. Existing quality: Bluray-1080p. New Quality "
+                           "WEBDL-1080p."), "not_upgrade")
+        self.assertEqual(V("Movie file already imported at 2026-12-01 10:00:00"), "not_upgrade")
+        self.assertEqual(V("Sample"), "failed_import")
+        self.assertEqual(V("No audio tracks detected"), "failed_import")
+        self.assertEqual(V("Episode has a TBA title and recently aired"), "will_resolve")
+        self.assertEqual(V("Caution: Found executable file with extension: '.exe'"), "malware")
+        self.assertEqual(V("Caution: Found potentially dangerous file with extension: .lnk"), "malware")
+        self.assertEqual(V("Unknown Series"), "needs_you")
+        self.assertEqual(V("Not enough free space"), "needs_you")
+        # a file the arr can't place beats "not an upgrade" on another file
+        self.assertEqual(V("Not a quality revision upgrade for existing movie file(s)", "Unknown Movie"), "needs_you")
+        self.assertEqual(V("Some text no arr sends"), None)                                    # regexes decide
+        self.assertEqual(T.import_verdict([{"rejections": [{"message": "Not an upgrade"}]}])[0], None)
+
+    def test_an_enum_name_in_reason_is_still_read(self):
+        # another shape (a fork, a later API) with the enum name itself
+        def V(r):
+            return T.import_verdict([{"rejections": [{"reason": r}]}])[0]
+        self.assertEqual(V("NotCustomFormatUpgrade"), "not_upgrade")
+        self.assertEqual(V("NotCustomFormatUpgradeAfterRename"), "needs_you")
+        self.assertEqual(V("ExecutableFile"), "malware")
+
+    def test_structured_verdict_in_queue_clean(self):
+        b = RV.Base("run")
+        b.setUp()
+        self.addCleanup(b.tearDown)
+        cfg = T.queue_clean_settings(b.model)
+        b.radarr.queue = [F.blocked(1, "Not a Custom Format upgrade for existing movie file(s)", customFormatScore=900)]
+        b.radarr.manualimport = {"D1": [{"customFormatScore": 300, "rejections": [
+            {"reason": "Not a Custom Format upgrade for existing movie file(s). AfterRename: [] (0) do not improve on "
+                       "Existing: [x] (300) even though BeforeRename: [y] (900) did.", "type": "permanent"}]}]}
+        rows = T.queue_clean(b.model, "radarr", b.radarr, "radarr", cfg, {}, time.time(), {})
+        self.assertEqual(rows[0]["category"], "needs_you")
+        self.assertIn("the file scores 300, the release scored 900", rows[0]["score_gap"])
+        b.radarr.manualimport = {"D1": [{"rejections": [{"message": "x"}]}]}
+        rows = T.queue_clean(b.model, "radarr", b.radarr, "radarr", cfg, {}, time.time(), {})
+        self.assertEqual(rows[0]["category"], "not_upgrade")                        # fallback
+        rows = T.queue_clean(b.model, "radarr", b.radarr, "radarr", cfg, {}, time.time(), {"mi_budget": [0]})
+        self.assertEqual(b.radarr.manualimport_calls, 2)                            # the budget is respected
+
+
+class GrabLoops(RV.Base):
+    def hist(self):
+        now = F.utc()
+        h = []
+        for k in range(4):            # 4 grabs of one movie, none imported
+            h.append({"eventType": "grabbed", "date": now, "downloadId": f"L{k}", "movieId": 2,
+                      "movie": {"title": "Hacksaw Ridge"}, "sourceTitle": f"Hacksaw.{k}.x264-G"})
+        h.append({"eventType": "grabbed", "date": now, "downloadId": "OK", "movieId": 1, "movie": {"title": "Fast Five"}})
+        h.append({"eventType": "downloadFolderImported", "date": now, "downloadId": "OK", "movieId": 1})
+        return h
+
+    def test_loop_found_and_no_new_search(self):
+        self.radarr.history = self.hist()
+        L = T.grab_loops(self.radarr, "radarr", 7, queued=["L3"])
+        self.assertEqual(list(L), ["2"])
+        self.assertEqual((L["2"]["grabs"], L["2"]["failed"]), (4, 3))
+        cfg = T.queue_clean_settings(self.model)
+        self.radarr.queue = [F.blocked(9, "No files found are eligible for import", downloadId="L3", movieId=2)]
+        rows = T.queue_clean(self.model, "radarr", self.radarr, "radarr", cfg, {}, time.time(), {"loops_on": True})
+        self.assertIn("3 grabs without an import", rows[0]["no_research"])
+        self.assertIn("skipRedownload=true", T.queue_delete_path(rows[0], cfg))
+
+    def test_season_pack_rows_count_once(self):
+        now = F.utc()
+        self.sonarr.history = [{"eventType": "grabbed", "date": now, "downloadId": f"P{k}", "seriesId": 3,
+                                "episodeId": e, "series": {"title": "Silo"}} for k in range(2) for e in (1, 2, 3)]
+        self.assertEqual(T.grab_loops(self.sonarr, "sonarr", 7), {})               # 2 downloads, not 6 grabs
+
+    def test_alert_once(self):
+        self.radarr.history = self.hist()
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, hold_not_upgrade="")
+        self.assertIn("GRAB LOOP NEW: 1 title(s)", out)
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, hold_not_upgrade="")
+        self.assertNotIn("GRAB LOOP NEW", out)
+
+
+# ---------------------------------------------------------------- qBittorrent lint and tracker errors
+class QbReports(unittest.TestCase):
+    def test_lint(self):
+        snap = {"up_limit": 1024, "connection_status": "connected"}
+        F_ = T.qbit_lint({"excluded_file_names_enabled": False, "max_ratio_enabled": True, "max_ratio_act": 3},
+                         {"movies": {"share_limit_action": "RemoveWithContent"}}, snap,
+                         {"radarr": {"category": "movies"}, "radarr2": {"category": "movies"},
+                          "sonarr": {"category": "tv"}})
+        c = [(f["sev"], f["check"]) for f in F_]
+        self.assertIn(("danger", "qbit-category"), c)          # tv missing
+        self.assertIn(("warn", "qbit-category"), c)            # movies shared
+        self.assertEqual(c.count(("danger", "qbit-share-limit")), 2)
+        self.assertIn(("info", "qbit-excluded-files"), c)
+        self.assertIn(("info", "qbit-upload"), c)
+
+    def test_tracker_errors(self):
+        qb = FakeQb(trackers={"a": [{"url": "** [DHT] **", "status": 0}, {"url": "https://pt/announce", "status": 4,
+                                                                          "msg": "Unregistered torrent"}],
+                              "b": [{"url": "udp://x", "status": 4, "msg": "Connection timed out"},
+                                    {"url": "udp://y", "status": 2, "msg": ""}]})
+        snap = {"ok": True, "client": qb, "torrents": {"a": torrent("a", state="stalledDL"),
+                                                       "b": torrent("b", state="error")}}
+        out = T.tracker_errors(snap, {"movies"})
+        self.assertEqual([(x["hash"], x["kind"]) for x in out], [("a", "unregistered")])   # b has a working tracker
+
+
+# ---------------------------------------------------------------- torrent folders
+class TorrentAudit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "torrents", "complete", "movies")
+        os.makedirs(self.root)
+        old = time.time() - 30 * 86400
+
+        def mk(rel, size=10, age=old):
+            p = os.path.join(self.tmp, "torrents", rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as fh:
+                fh.write(b"x" * size)
+            os.utime(p, (age, age))
+            return p
+        self.owned = mk("complete/movies/Owned/owned.mkv", 100)
+        mk("complete/movies/Leftover/left.mkv", 50)
+        for d in ("Leftover", "Owned"):
+            os.utime(os.path.join(self.root, d), (old, old))
+        mk("complete/movies/Fresh.mkv", 5, time.time())
+        mk("complete/movies/Bait S01E01.exe", 7)
+        os.makedirs(os.path.join(self.tmp, "usenet", "complete"))
+        mk("../usenet/complete/never.mkv", 5)
+        self.snap = {"arr_clients": {"radarr": {"category": "movies"}}, "torrents": {
+            "o": torrent("o", progress=1, save_path="/data/complete/movies", content_path="/data/complete/movies/Owned",
+                         name="Owned")}}
+        self.pm = {"/data": os.path.join(self.tmp, "torrents")}
+
+    def test_orphans_bait_and_hardlinks(self):
+        rep = T.torrent_audit(self.snap, self.pm)
+        paths = [os.path.basename(o["path"]) for o in rep["orphans"]]
+        self.assertEqual(paths, ["Bait S01E01.exe", "Leftover"])
+        self.assertEqual([os.path.basename(b["path"]) for b in rep["bait"]], ["Bait S01E01.exe"])
+        self.assertEqual([x["name"] for x in rep["not_linked"]], ["Owned"])
+        os.link(self.owned, os.path.join(self.tmp, "lib.mkv"))
+        self.assertEqual(T.torrent_audit(self.snap, self.pm)["not_linked"], [])
+        self.assertFalse(any("usenet" in o["path"] for o in rep["orphans"] + rep["bait"]))
+
+    def test_safety_stop_on_a_wrong_path_map(self):
+        snap = dict(self.snap, torrents={})
+        rep = T.torrent_audit(snap, self.pm, roots=[self.root])
+        self.assertIsNotNone(rep["stopped"])
+        self.assertEqual(rep["orphans"], [])
+
+    def test_usenet_root_is_refused(self):
+        rep = T.torrent_audit(dict(self.snap, torrents={}), self.pm,
+                              roots=[os.path.join(self.tmp, "usenet", "complete")])
+        self.assertEqual(rep["roots"], [])
+
+    def test_command_needs_a_path_map(self):
+        m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        with redirect_stdout(io.StringIO()) as buf:
+            rc = T.cmd_torrent_audit(m, type("A", (), {"only": None})())
+        self.assertEqual(rc, 2)
+        self.assertIn("qbit.path_map", buf.getvalue())
+
+
+# ---------------------------------------------------------------- removals
+class Removals(F.QueueClean):
+    def test_blocklist_report_and_regret(self):
+        self.radarr.queue = [F.blocked(1, "Caution: Found executable file with extension: '.exe'", customFormatScore=500,
+                                       added=F.utc(hours=-5))]
+        rc, out = self.run_clean(apply=True)
+        self.assertEqual(rc, 0, out)
+        rem = T.queue_clean_removals(self.model)
+        self.assertEqual([(r["instance"], r["category"], r["score"]) for r in rem], [("radarr", "malware", 500)])
+        self.radarr.blocklist = [{"id": 1, "sourceTitle": rem[0]["release"], "indexer": "GoneIdx", "message": "x"},
+                                 {"id": 2, "sourceTitle": "Other.x264-G", "indexer": "PublicIdx",
+                                  "message": "Manually marked as failed"}]
+        self.radarr.indexers = [{"name": "PublicIdx"}]
+        rc, out = self.run_cmd(T.cmd_blocklist_report)
+        self.assertEqual(rc, 0, out)
+        with open(T.state_path(self.model, "blocklist-report.json")) as fh:
+            rep = json.load(fh)["instances"]["radarr"]
+        self.assertIn(["queue-clean: malware", 1], rep["by_reason"])
+        self.assertEqual(rep["indexer_gone"], {"GoneIdx": 1})
+        self.radarr.history = [{"eventType": "downloadFolderImported", "date": F.utc(hours=1), "movieId": 1,
+                                "sourceTitle": "Later.x264-G", "data": {"customFormatScore": "200"}}]
+        rc, out = self.run_cmd(T.cmd_removal_regret)
+        self.assertIn("REMOVAL REGRET: 1 of 1", out)
+
+
+class JournalTimeIsLocal(unittest.TestCase):
+    """journals write local time without an offset; the arr's dates are UTC. removal-regret compares them only after
+    journal_at_utc, in every zone (it compared the strings, so New York counted imports up to 5 h before a removal as
+    "later" and Tokyo missed the ones 9 h after)"""
+
+    def zone(self, tz):
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = tz
+        time.tzset()
+
+        def back():
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
+        self.addCleanup(back)
+
+    def test_local_stamps_read_as_utc(self):
+        self.zone("America/New_York")
+        self.assertEqual(T.journal_at_utc("2026-12-01T10:00:00.123456"), T.datetime.datetime(2026, 12, 1, 15, 0, 0, 123456))
+        self.zone("Asia/Tokyo")
+        self.assertEqual(T.journal_at_utc("2026-12-01T10:00:00"), T.datetime.datetime(2026, 12, 1, 1, 0, 0))
+        self.assertEqual(T.journal_at_utc("2026-12-01T10:00:00Z"), T.datetime.datetime(2026, 12, 1, 10, 0, 0))
+        self.assertEqual(T.journal_at_utc("2026-12-01T10:00:00+02:00"), T.datetime.datetime(2026, 12, 1, 8, 0, 0))
+        self.assertIsNone(T.journal_at_utc(None))
+        self.assertIsNone(T.journal_at_utc("nope"))
+
+
+# ---------------------------------------------------------------- config, page, alert
+class QueueConfig(unittest.TestCase):
+    def test_qbit_block(self):
+        c = RV.load(I.CONFIG)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        p = os.path.join(tmp, "c.json")
+        for good in ({}, {"url": "http://qb:8080", "user_env": "QU", "pass_env": "QP", "path_map": {"/data": "/x"}}):
+            I.wjson(p, dict(c, qbit=good))
+            T.Model(config_path=p, need_overlay=False)
+        for bad in ({"password": "hunter2"}, {"path_map": ["/data"]}, "http://qb"):
+            I.wjson(p, dict(c, qbit=bad))
+            with self.assertRaises(T.Abort, msg=bad):
+                T.Model(config_path=p, need_overlay=False)
+        I.wjson(p, dict(c, queue_clean={"stall_min_days": -1}))
+        with self.assertRaises(T.Abort):
+            T.queue_clean_settings(T.Model(config_path=p, need_overlay=False))
+
+
+class ServiceQueue(C.ServiceBase):
+    def test_grab_loop_alert_and_page(self):
+        svc = self.service(jobs={"queue-clean": {"every_hours": 0.5}})
+        svc.runner.lines = {"queue-clean": ["GRAB LOOP NEW: 1 title(s) grabbed 3+ times without an import: Lemon (r)",
+                                            "QUEUE CLEAN: 0 download(s) would be removed"]}
+        svc.run_job("queue-clean")
+        self.assertIn("Optimizearr: Grab loops", self.sent)
+        rep = {"at": "x", "rows": [{"title": "<i>M</i>", "category": "stalled", "qb": {"state": "stalledDL"},
+                                    "keep_in_client": "private torrent", "instance": "radarr"}],
+               "grab_loops": [{"title": "Lemon", "instance": "r", "grabs": 5, "imported": 0, "releases": ["a"]}],
+               "qbit": {"configured": True, "ok": False, "why": "refused"}, "tracker_errors": "junk"}
+        page = S.render_queue(rep, "report only", "cmd")
+        self.assertIn("Grab loops", page)
+        self.assertIn("qBittorrent was not read", page)
+        self.assertIn("stalledDL", page)
+        self.assertIn("kept in the client: private torrent", page)
+        self.assertNotIn("<i>M</i>", page)
+
+
+if __name__ == "__main__":
+    unittest.main()

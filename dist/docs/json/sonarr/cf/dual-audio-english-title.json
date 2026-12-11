@@ -1,0 +1,68 @@
+{
+  "trash_id": "ec0bce3267f00914dcb0e7a68661fb84",
+  "trash_scores": {
+    "default": -10000,
+    "keep": -10000,
+    "efficient": -10000
+  },
+  "name": "Dual audio (English title)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "English",
+      "implementation": "LanguageSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 1,
+        "exceptLanguage": false
+      }
+    },
+    {
+      "name": "No other language",
+      "implementation": "LanguageSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": 1,
+        "exceptLanguage": true
+      }
+    },
+    {
+      "name": "DUAL tag",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b\\d{3,4}p\\b.*?\\bDUAL\\b|\\bDUAL[ ._-]+(?:AUDIO|\\d{3,4}p|WEB|Blu-?Ray)\\b"
+      }
+    },
+    {
+      "name": "Not legacy x264",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 HQ",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264HQ)$"
+      }
+    },
+    {
+      "name": "Not legacy x265",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY265)$"
+      }
+    }
+  ]
+}

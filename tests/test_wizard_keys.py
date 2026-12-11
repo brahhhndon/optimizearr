@@ -1,0 +1,270 @@
+"""The first-day owner: the wizard tests a key at the address typed beside it, the done page
+lists every key still missing, a missing key is named as a Settings → Keys slot (never "export"), and fixing a key
+lets the checks run again at once. Offline: every arrtool the page would start is stubbed.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime, json, os, re, subprocess, sys, tempfile, types, unittest
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_page_routes as PR  # noqa: E402
+
+SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8")
+TYPED = "http://10.0.0.5:7878"
+
+
+class MissingKeyWords(unittest.TestCase):
+    def model(self, store=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        if store is not None:
+            with open(os.path.join(d, T.SECRETS_FILE), "w") as fh:
+                json.dump(store, fh)
+        c = {"connection": {"method": "static"},
+             "instances": {"cleantree": {"app": "radarr", "url": "http://cleantree:7878", "api_key_env": "CT_KEY"}}}
+        return types.SimpleNamespace(c=c, config_path=os.path.join(d, "instances.json"))
+
+    def test_never_export_and_names_the_keys_slot(self):
+        w = T.missing_keys_words(self.model(), [("cleantree", "CT_KEY")])
+        self.assertNotIn("xport", w)
+        self.assertIn("Settings → Keys", w)
+        self.assertIn("cleantree (CT_KEY)", w)
+        self.assertIn("No key is saved for it", S.error_fix_html("STOP: " + w, lib="cleantree"))
+
+    def test_a_key_saved_for_an_old_address_says_so(self):
+        m = self.model({"keys": {"CT_KEY": {"value": "x" * 32, "urls": ["http://old:7878"]}}})
+        w = T.missing_keys_words(m, [("cleantree", "CT_KEY")])
+        self.assertIn("old address", w)
+        self.assertIn("save it again", w)
+        self.assertIn("Save it again on Settings → Keys", S.error_fix_html(w))
+
+    def test_draft_urls_only_for_a_library_in_the_config(self):
+        c = {"instances": {"cleantree": {"app": "radarr", "url": "http://cleantree:7878"}}}
+        T.draft_urls(c, [f"cleantree={TYPED}/"])
+        self.assertEqual(c["instances"]["cleantree"]["url"], TYPED)
+        for bad in ("other=http://a:1", "cleantree=ftp://a", "cleantree=http://u:p@a:1", "cleantree"):
+            with self.assertRaises(T.Abort):
+                T.draft_urls(c, [bad])
+        self.assertEqual(S.draft_url_args({"cleantree": TYPED, "x y": TYPED}), ["--url", f"cleantree={TYPED}"])
+
+
+class WizardKeys(PR.Base):
+    def setUp(self):
+        super().setUp()
+        self.svc.cfg.setdefault("connection", {})["method"] = "static"
+        self.tests = []
+        self.rc = 0
+
+        def keys(args, *a, **k):
+            self.tests.append(args)
+            ok = self.rc == 0
+            return subprocess.CompletedProcess(args, self.rc, (
+                "  OK     radarr API key: Radarr 5.14 answered\nTEST KEY: OK RADARR_API_KEY\n" if ok else
+                f"  FAILED radarr API key: not reachable at {TYPED}\nTEST KEY: FAILED RADARR_API_KEY\n"), "")
+        self.svc.key_runner = keys
+
+    def go(self, **f):
+        return self.post(S.WIZARD_POST, dict({"step": "2"}, **f))
+
+    def store(self):
+        with open(T.secrets_path(self.svc.config_path)) as fh:
+            return json.load(fh)
+
+    def test_save_and_test_uses_the_typed_address_and_keeps_it(self):
+        code, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        self.assertEqual(code, 303)
+        self.assertTrue(h["Location"].startswith("/wizard?step=2&msg="), h["Location"])
+        _, draft = self.svc.wizard_current()
+        self.assertEqual(draft["libs"]["radarr"]["url"], TYPED)                 # the address is kept
+        self.assertEqual(self.store()["keys"]["RADARR_API_KEY"]["urls"], [TYPED])   # the key saved for it
+        args = self.tests[-1]
+        self.assertIn("test-key", args)
+        self.assertEqual(args[args.index("--url") + 1], f"radarr={TYPED}")     # tested there
+        self.assertEqual(self.svc.wizard_load()["keytest"]["radarr"], {"ok": True, "url": TYPED})
+        page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
+        self.assertIn("saved, works", page)
+        self.assertNotIn("k" * 32, page + json.dumps(self.svc.wizard_load()))
+
+    def test_a_failed_test_is_red_and_the_row_says_so(self):
+        self.rc = 1
+        code, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        self.assertIn("&error=", h["Location"])
+        page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
+        # a typed key that fails its test isn't kept: the row still asks for one
+        self.assertNotIn("saved, test failed", page)
+        self.assertIn("<span class='pill p-warn'>needed</span> <input type=password name='key~radarr'", page)
+
+    def test_next_saves_and_tests_a_typed_key(self):
+        code, _, h = self.go(go="next", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="), h["Location"])
+        self.assertEqual(len(self.tests), 1)
+
+    def test_empty_key_with_nothing_saved_asks_for_it(self):
+        code, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED})
+        self.assertIn("&error=", h["Location"])
+        self.assertEqual(self.tests, [])
+
+    def test_profiles_are_read_at_the_typed_address(self):
+        self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        seen = []
+        self.svc.profile_usage = lambda names, fresh=False, draft=None: (
+            seen.append(draft) or {"libraries": {n: {"app": "radarr", "profiles": []} for n in names}})
+        self.post(S.WIZARD_POST, {"step": "4", "go": "profiles"})
+        self.assertEqual(seen[-1].get("radarr"), TYPED)
+
+    def test_step_bar_is_amber_while_a_key_is_missing(self):
+        page = self.req("GET", "/wizard?step=3", self.ck)[1].decode()
+        self.assertIn("class=warnst", page)
+
+
+class DonePage(unittest.TestCase):
+    def test_moved_keys_are_still_needed(self):
+        rows = [{"env": "CT_KEY", "labels": ["cleantree API key"], "state": "moved"},
+                {"env": "OK_KEY", "labels": ["ok"], "state": "saved"}]
+        h = S.render_wizard_done({"jobs": {}}, {}, None, rows, ["cleantree"])
+        self.assertIn("Keys still needed", h)
+        self.assertIn("CT_KEY", h)
+        self.assertIn("saved for the old address", h)
+        self.assertNotIn("OK_KEY", h)
+
+
+class AfterKey(C.ServiceBase):
+    def test_a_good_key_reruns_what_stopped_on_it_and_clears_the_stale_failure(self):
+        svc = self.service(jobs={"fleet": {"every_hours": 6}, "audit": {"at": "05:00"}})
+        unset = "STOP: no key for radarr (RADARR_API_KEY): save it on the page's Settings → Keys"
+        for n in ("fleet", "audit", "queue-clean"):
+            svc.jobs[n] = dict(svc.jobs.get(n) or {}, rc=2, summary=unset, last=S.iso(self.clock()))
+        svc.run_now_at["fleet"] = self.clock()                    # just pressed: would wait
+        self.clock.advance(seconds=30)
+        q = svc.after_key_ok()
+        self.assertIn("fleet", q)
+        self.assertIn("audit", q)
+        self.assertNotIn("queue-clean", q)                         # a writer is never queued
+        st = svc.status()
+        self.assertTrue(st["jobs"]["queue-clean"]["key_fixed"])
+        self.assertNotIn("jobs failing", S.needs_you_html(st))
+        again = S.Service(self.cpath, runner=self.runner, clock=self.clock, notifier=lambda *a: None)
+        self.assertTrue(again.status()["jobs"]["queue-clean"]["key_fixed"])     # kept across a restart
+
+    def test_one_limit_for_run_now(self):
+        self.assertEqual(S.RUN_NOW_EVERY, S.TOOLBAR_REFRESH_EVERY)
+
+
+class StatusWords(unittest.TestCase):
+    def test_missing_key_problem_has_the_keys_button(self):
+        h = S.alert_fix_html("job fleet", "no key for radarr (RADARR_API_KEY): save it on the page's Settings → Keys")
+        self.assertIn("href='/settings?tab=keys'", h)
+        self.assertNotIn("tab=keys", S.alert_fix_html("job fleet", "timed out"))
+
+    def test_failing_jobs_said_once_with_a_link(self):
+        st = {"jobs": {"drift": {"enabled": True, "rc": 2, "last": "2026-12-10T10:00:00", "summary": "STOP: x"}},
+              "to_fix": {}, "strip": {}}
+        h = S.needs_you_html(st)
+        # said once, as its Broken now row, with a link to its log
+        self.assertEqual(h.count(" failed</b>"), 1)
+        self.assertIn("href='/system/logs?job=drift'>Its log", h)
+
+    def test_apps_tile_says_the_check_failed(self):
+        st = {"jobs": {"fleet": {"enabled": True, "rc": 2, "summary": "STOP: no key for radarr (X)"}}, "strip": {}}
+        h = S.status_tiles(st)
+        self.assertIn("check failed", h)
+        self.assertNotIn("not checked yet", h)
+
+    def test_apps_tile_names_the_check(self):
+        fl = S.fleet_summary({"instances": {"radarr": {"findings": [{"sev": "warn", "check": "backup-age",
+                                                                     "msg": "no backups"}]}}})
+        h = S.status_tiles({"jobs": {}, "strip": {}, "fleet": fl})
+        self.assertIn("radarr: old or missing backups", h)
+
+    def test_not_pushed_without_a_target(self):
+        st = {"jobs": {}, "to_fix": {}, "strip": {}, "sweep": {}, "problems": [{"key": "job fleet", "since": None, "msg": "x"}]}
+        # the note sits under Status → Broken now (the open problems are its rows)
+        self.assertIn("No notifications are set up", S.render(dict(st, notify_on=False)))
+        self.assertIn("Each open problem was pushed once", S.render(dict(st, notify_on=True)))
+
+    def test_setup_banner_links_the_steps_page(self):
+        st = {"jobs": {}, "to_fix": {}, "strip": {}, "sweep": {}, "checklist": [("config edited", False, "")]}
+        self.assertIn(f"href='{S.SETUP_STEP_PAGE['config edited']}'>", S.render(st))
+
+
+class Words(unittest.TestCase):
+    def test_plan_moves_name_the_titles(self):
+        rows = S.plan_rows({"moves": [{"title": f"CleanTree {i}", "from": "HD-1080p", "to": "HD-1080p · Lossless"}
+                                      for i in range(7)]})
+        line = [r for r in rows if "move from" in r[1]][0][1]
+        self.assertIn("CleanTree 0", line)
+        self.assertIn("and 2 more", line)
+
+    def test_language_any_in_words(self):
+        with open(os.path.join(os.path.dirname(HERE), "arrtool.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("(features.profile_language_any, so", src)
+
+    def test_apply_ok_without_the_command_line(self):
+        h = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 0,
+                                  "summary": "APPLY OK: … Next: python3 arrtool.py verify",
+                                  "verify_summary": "VERIFY PASSED - sweep unlocked"})
+        self.assertIn("Applied and checked", h)
+        self.assertNotIn("python3", h)
+        self.assertNotIn("sweep unlocked", h)
+
+    def test_naming_next_in_page_words(self):
+        w = S.page_next_words('next: rename-apply --set-format, then rename-apply --pilot "<series>"')
+        self.assertIn("step 2, Set the naming format", w)
+        self.assertNotIn("rename-apply", w)
+
+    def test_theme_save_names_the_theme(self):
+        _m, what = S.config_mutation({"section": "general", "ui_theme": "light"}, {"instances": {}})
+        self.assertEqual(what, "the theme")
+        _m, what = S.config_mutation({"section": "general", "ui_theme": "auto", "update_check_shown": "1"},
+                                     {"instances": {}})
+        self.assertEqual(what, "the theme")                                # the unchanged update check isn't named
+
+    def test_step3_has_no_lone_radio(self):
+        h = S._wiz_taste({"libs": {}}, {"cfg": {"instances": {}}})
+        self.assertNotIn("type=radio name=files", h)
+        self.assertIn("type=hidden name=files value=small", h)
+
+    def test_review_says_the_lossless_variant(self):
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json")) as fh:
+            cfg = json.load(fh)
+        draft = S.wizard_draft_from_config(cfg)
+        draft["libs"]["radarr"].update(mode="tiered", profiles=["HD-1080p"])
+        words = S.wizard_words(draft, cfg)
+        self.assertTrue(any("'HD-1080p · Lossless' copy" in w for w in words), words)
+        self.assertFalse(any("Keep' copy" in w for w in words))               # Keep moves only listed titles
+
+    def test_prowlarr_not_set_up_is_muted(self):
+        self.assertIn('startswith("no Prowlarr found")', SRC)
+        self.assertIn("Prowlarr: not set up (optional)", SRC)
+
+
+class Css(unittest.TestCase):
+    def test_no_mid_word_breaks(self):
+        self.assertIn("table.ndiff td.mut{white-space:nowrap", S.CSS)
+        self.assertIn("table.keyst td:nth-child(2) code{white-space:nowrap", S.CSS)
+        self.assertIn("table.wapps{table-layout:fixed", S.CSS)
+        self.assertIn("form.wform table:not(.cards) td{display:block}", S.CSS)   # step 2 is cards on a phone
+        self.assertIn("table.wlibs input{max-width:100%", S.CSS)
+        self.assertIn("table.wlibs.cards td{grid-template-columns:34% minmax(0,1fr)}", S.CSS)
+        self.assertIn("<table class='wlibs cards'>", SRC)
+        self.assertNotIn("rows.sort(key=lambda r: r.get(\"state\") in", SRC)       # config order kept
+
+
+class ChangesFirstUse(unittest.TestCase):
+    def test_plan_leads_and_forms_fold(self):
+        cs = {"edits": [], "describe": [], "files": [], "plan": {"rc": 2, "at": "2026-12-10T10:00:00",
+              "summary": "STOP: no key for radarr (X)"}, "apply": {}, "apply_command": None}
+        h = S.render_changes(cs, {})
+        self.assertIn("<details class=hfold><summary>Add a change</summary>", h)
+        self.assertIn("stopped on a missing key", h)
+        self.assertLess(h.index("Run plan again"), h.index("<summary>Add a change"))
+
+
+if __name__ == "__main__":
+    unittest.main()

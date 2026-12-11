@@ -1,0 +1,464 @@
+"""Apply from the page (docs/write-gates.md, "Formats and profiles"): the one write the page may start. It applies only the plan
+the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, refuses while the
+sweep runs, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
+    python3 -m unittest discover -s tests -v"""
+import json, os, sys, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_decisions as D  # noqa: E402
+import test_settings as ST  # noqa: E402
+
+
+class ApplyPage(D.HttpBase):
+    html = ST.Page.html
+    set_password = ST.Page.set_password
+
+    def start(self, token=None, **service):
+        super().start(token, **service)
+        self.svc.cfg.update(ST.cfg())
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        p = mock.patch.object(S.Handler, "_slow_wrong", staticmethod(lambda *a: None))
+        p.start()
+        self.addCleanup(p.stop)
+        self.svc.sweep["enabled"] = False
+        for p in self.runner_procs():
+            p.rc = 0
+        self.svc.sweep["proc"] = None
+        self.calls = []
+        self.rcs = {}
+        self.plan_lines = None
+
+        def run(name, args, log, should_abort=lambda: False):
+            self.calls.append((name, args))
+            if name == "plan":
+                lines = self.plan_lines
+            elif name == "verify":
+                lines = ["VERIFY PASSED" if self.rcs.get("verify", 0) == 0 else "VERIFY FAILED"]
+            else:
+                lines = [f"{name} ran", "APPLIED: 3 change(s)" if self.rcs.get(name, 0) == 0 else "STOP: changed"]
+            log.write("\n".join(lines) + "\n")
+            return self.rcs.get(name, 0), lines
+        self.svc.runner.run = run
+
+    @staticmethod
+    def read(path):
+        with open(path) as fh:
+            return fh.read()
+
+    def runner_procs(self):
+        return list(getattr(self.svc.runner, "spawned", []))
+
+    def make_plan(self, stage=True, deletes=False):
+        if stage:
+            self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
+        pf = os.path.join(self.svc.state_dir, "plan-1.json")
+        with open(pf, "w") as fh:
+            json.dump({"instances": {}}, fh)
+        self.plan_lines = ["3 change(s) planned", f"plan file: {pf}",
+                           f"apply with: arrtool.py apply {pf}" + (" --confirm-deletes" if deletes else "")]
+        self.svc.run_plan()
+        self.calls.clear()
+        return self.svc.plan_result["at"]
+
+    def apply(self, ck, plan_id, confirmed=True, **extra):
+        form = dict({"plan": plan_id}, **({"confirmed": "1"} if confirmed else {}), **extra)
+        return self.req("POST", "/changes/apply", self.html(ck), form)
+
+    def error_of(self, h):
+        self.assertIn("error=", h.get("Location", ""), h)
+        return self.svc.flash[h["Location"].split("error=")[1]]
+
+    def test_apply_keeps_the_config_it_replaces(self):
+        # the same rule as a Settings save: the old instances.json goes to state/config-backups first
+        self.start()
+        ck = self.set_password()
+        before = self.read(self.svc.config_path)
+        self.svc.stage({"kind": "decision", "key": "hevc_webdl_untouched", "enabled": True})
+        pf = os.path.join(self.svc.state_dir, "plan-1.json")
+        with open(pf, "w") as fh:
+            json.dump({"instances": {}}, fh)
+        self.plan_lines = ["1 change(s) planned", f"plan file: {pf}", f"apply with: arrtool.py apply {pf}"]
+        self.svc.run_plan()
+        self.assertIn("instances.json", self.svc.plan_result.get("promote") or [])
+        self.apply(ck, self.svc.plan_result["at"])
+        self.svc.tick()
+        ap = self.svc.apply_result
+        self.assertIn("instances.json", ap["promoted"])
+        bdir = os.path.join(self.svc.state_dir, "config-backups")
+        kept = [f for f in os.listdir(bdir) if f.startswith("instances-")]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(self.read(os.path.join(bdir, kept[0])), before)
+        self.assertNotEqual(self.read(self.svc.config_path), before)
+
+    def test_an_out_of_date_plan_has_no_apply_and_no_confirm_page(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        code, _, h = self.apply(ck, "2020-01-01T00:00:00", confirmed=False)    # a plan the page never showed
+        self.assertIn("not the plan the page showed", self.error_of(h))          # refused before its confirm page
+        self.svc.stage({"kind": "decision", "key": "hevc_webdl_untouched", "enabled": True})   # staged after the plan
+        body = self.req("GET", "/changes", ck)[1].decode()
+        self.assertNotIn("action='/changes/apply'", body)
+        self.assertIn("Run plan again", body)
+        code, _, h = self.apply(ck, pid, confirmed=False)                  # the confirm page itself refuses
+        self.assertIn("plan again", self.error_of(h))
+        self.assertNotIn("apply", self.svc.queue)
+
+    def test_needs_a_page_password(self):
+        self.start()
+        pid = self.make_plan()
+        body = self.req("GET", "/changes")[1].decode()
+        self.assertNotIn("action='/changes/apply'", body)
+        self.assertIn("Apply needs a login", body)
+        code, _, h = self.apply({}, pid)
+        self.assertIn("needs a login", self.error_of(h))
+        self.assertNotIn("apply", self.svc.queue)
+
+    def test_apply_promotes_and_verifies(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        pend = dict(self.svc.pending_files())
+        planned = self.read(self.svc.plan_result["moves"])
+        body = self.req("GET", "/changes", ck)[1].decode()
+        self.assertIn("action='/changes/apply'", body)
+        self.assertIn(f"name=plan value='{pid}'", body)
+        self.assertNotIn("type=password", body)                          # login once: no password again
+        self.assertIn("Or run it on the server", body)                   # the command is still there
+        # the first press shows a confirm page; nothing is queued until Confirm
+        code, page, _ = self.apply(ck, pid, confirmed=False)
+        self.assertEqual(code, 200)
+        self.assertIn("Apply the plan?", page.decode())
+        self.assertIn("name=confirmed value=1", page.decode())
+        self.assertNotIn("apply", self.svc.queue)
+        self.assertEqual(self.req("POST", "/changes/apply", self.origin | ck, {"plan": pid})[0], 400)   # API: no confirm
+        code, _, h = self.apply(ck, pid)
+        self.assertEqual((code, h["Location"]), (303, "/changes#apply"))
+        self.assertIn("apply", self.svc.queue)
+        self.assertIn("already waiting", self.error_of(self.apply(ck, pid)[2]))
+        self.assertIn("Applying the plan", self.req("GET", "/changes", ck)[1].decode())
+        self.svc.tick()
+        names = [n for n, _ in self.calls]
+        self.assertEqual(names, ["apply", "verify"])
+        args = self.calls[0][1]
+        self.assertEqual(args[-2:], ["apply", self.svc.plan_result["file"]])
+        self.assertNotIn("--confirm-deletes", args)
+        self.assertIn(self.svc.plan_result["moves"], args)                # the planned copy, not the live files
+        self.assertEqual(self.read(self.svc.moves_path), planned)       # promoted
+        self.assertEqual(self.svc.pending_files(), {})                    # and the staged change is done
+        self.assertTrue(pend)
+        ap = self.svc.apply_result
+        self.assertEqual((ap["rc"], ap["verify_rc"], ap["plan"]), (0, 0, pid))
+        self.assertIn("password", ap["by"])
+        body = self.req("GET", "/changes", ck)[1].decode()
+        self.assertIn("applied", body)
+        self.assertIn("Applied and checked", body)                       # in words
+        self.assertIn("Apply of the plan from", self.read(os.path.join(self.svc.state_dir, "logs", "service.log")))
+        # the state survives a restart
+        self.svc.save()
+        self.assertEqual(json.loads(self.read(self.svc.state_path))["apply"]["rc"], 0)
+
+    def test_an_applied_plan_is_not_applied_twice(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan(stage=False)                                 # live files: the command outlives it
+        self.apply(ck, pid)
+        self.svc.tick()
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        self.assertIn("applied already", self.error_of(self.apply(ck, pid)[2]))
+        self.assertIn("applied already", self.req("GET", "/changes", ck)[1].decode())
+
+    def test_only_the_plan_the_page_showed(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.assertIn("not the plan the page showed", self.error_of(self.apply(ck, "2020-01-01T00:00:00")[2]))
+        self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "sev"})   # staged change moved on since the plan
+        self.assertIn("no current plan", self.error_of(self.apply(ck, pid)[2]))
+        self.assertNotIn("apply", self.svc.queue)
+
+    def test_never_confirm_deletes(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan(deletes=True)
+        body = self.req("GET", "/changes", ck)[1].decode()
+        self.assertNotIn("action='/changes/apply'", body)
+        self.assertIn("never passes --confirm-deletes", body)
+        self.assertIn("--confirm-deletes", body)                          # the command, for the server
+        self.assertIn("--confirm-deletes", self.error_of(self.apply(ck, pid)[2]))
+        self.assertEqual(self.calls, [])
+
+    def test_unscored_deletes_need_the_tick(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        dels = {"deletes": [{"instance": "radarr", "name": "Old", "why": "gone", "scored": []}], "libraries": []}
+        with mock.patch.object(self.svc, "plan_details", return_value=dels):
+            body = self.req("GET", "/changes", ck)[1].decode()
+            self.assertIn("name=ack required", body)
+            self.assertIn("format deletes", self.error_of(self.apply(ck, pid)[2]))
+            self.assertEqual(self.apply(ck, pid, ack="on")[0], 303)
+        self.assertIn("apply", self.svc.queue)
+
+    def test_sweep_running_refuses_now_and_when_the_job_runs(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.svc.sweep["proc"] = C.FakeProc()
+        self.assertIn("upgrade search is running", self.error_of(self.apply(ck, pid)[2]))
+        self.svc.sweep["proc"] = None
+        self.assertEqual(self.apply(ck, pid)[0], 303)
+        self.svc.sweep["proc"] = C.FakeProc()                              # started while the Apply waited
+        self.svc.tick()
+        self.assertEqual(self.calls, [])
+        self.assertIn("refused", self.svc.apply_result["summary"])
+        self.assertTrue(self.svc.pending_files())
+
+    def test_queued_apply_holds_the_sweep(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        self.svc.sweep["enabled"] = True
+        with self.svc.lock:
+            self.svc._sweep_maybe_start(self.svc.clock())
+        self.assertIsNone(self.svc.sweep["proc"])
+        self.assertIn("being applied", self.svc.sweep["reason"])
+
+    def test_failed_apply_promotes_nothing(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        live = self.read(self.svc.moves_path) if os.path.exists(self.svc.moves_path) else None
+        self.rcs["apply"] = 1
+        self.apply(ck, pid)
+        self.svc.tick()
+        self.assertEqual([n for n, _ in self.calls], ["apply"])           # no verify, no copy
+        self.assertEqual(self.read(self.svc.moves_path) if os.path.exists(self.svc.moves_path) else None, live)
+        self.assertTrue(self.svc.pending_files())
+        self.assertEqual(self.svc.apply_result["rc"], 1)
+        self.assertIn("failed", self.req("GET", "/changes", ck)[1].decode())
+
+    def test_token_page_and_no_cross_origin_bearer(self):
+        self.start(token=C.TOKEN if hasattr(C, "TOKEN") else "tok-0123456789abcdef")
+        tok = self.svc.token
+        pid = self.make_plan()
+        # a bearer token works cross-origin for other actions, never for Apply
+        code = self.req("POST", "/changes/apply", {"Authorization": f"Bearer {tok}"},
+                        {"plan": pid, "confirmed": "1"})[0]
+        self.assertEqual(code, 403)
+        ck = {"Authorization": f"Bearer {tok}"}
+        self.assertEqual(self.apply(ck, pid, confirmed=False)[0], 200)        # the confirm page
+        self.assertNotIn("apply", self.svc.queue)
+        self.assertEqual(self.apply(ck, pid)[0], 303)
+        self.svc.tick()
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        self.assertIn("token", self.svc.apply_result["by"])
+
+    def test_apply_is_not_a_run_now_job(self):
+        self.assertNotIn("apply", S.RUN_NOW)
+
+    # -- external audit (#3)
+    def test_cli_sweep_lock_refuses_now_and_when_the_job_runs(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        lock = os.path.join(self.svc.state_dir, "sweep.lock")
+        with open(lock, "w") as fh:
+            fh.write(str(os.getpid()))                                     # a live process: a CLI sweep
+        self.assertIn("sweep.lock", self.error_of(self.apply(ck, pid)[2]))
+        with open(lock, "w") as fh:
+            fh.write("4194000")                                            # no such process: a stale lock
+        self.assertEqual(self.apply(ck, pid)[0], 303)
+        with open(lock, "w") as fh:
+            fh.write(str(os.getpid()))                                     # a CLI sweep started while it waited
+        self.svc.tick()
+        self.assertEqual(self.calls, [])
+        self.assertIn("sweep.lock", self.svc.apply_result["summary"])
+
+    def test_failed_promotion_is_recorded_not_a_crash(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        before = self.read(self.svc.moves_path) if os.path.exists(self.svc.moves_path) else None
+        self.apply(ck, pid)
+        real = S.shutil.copyfile
+
+        def full(src, dst, *a, **k):
+            if dst.endswith(".tmp-apply"):
+                with open(dst, "w") as fh:
+                    fh.write("{half")                                      # a partial write, then the disk is full
+                raise OSError(28, "No space left on device")
+            return real(src, dst, *a, **k)
+        with mock.patch.object(S.shutil, "copyfile", full):
+            self.svc.tick()                                                # must not raise out of tick()
+        ap = self.svc.apply_result
+        self.assertEqual(ap["rc"], 0)
+        self.assertIn("No space", ap["promote_error"])
+        self.assertEqual([n for n, _ in self.calls], ["apply", "verify"])
+        live = self.read(self.svc.moves_path) if os.path.exists(self.svc.moves_path) else None
+        self.assertEqual(live, before)                                    # the live file is whole
+        self.assertFalse(os.path.exists(self.svc.moves_path + ".tmp-apply"))
+        self.assertIn("No space", self.req("GET", "/changes", ck)[1].decode())
+
+    def test_promotion_takes_pending_then_config_write_lock(self):
+        """Apply's promotion holds pending_lock, then config_write_lock (save_config's order), so a Settings save
+        can't write instances.json while the plan's copy replaces it, and the two can't deadlock"""
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        order = []
+
+        class Rec:
+            def __init__(self, name, lk):
+                self.name, self.lk = name, lk
+
+            def acquire(self, *a, **k):
+                got = self.lk.acquire(*a, **k)
+                if got:
+                    order.append(("take", self.name))
+                return got
+
+            def release(self):
+                order.append(("give", self.name))
+                self.lk.release()
+
+            def __enter__(self):
+                self.acquire()
+                return self
+
+            def __exit__(self, *exc):
+                self.release()
+
+            def __getattr__(self, n):
+                return getattr(self.lk, n)
+        held = {}
+        real_stale = self.svc._promote_stale
+
+        def stale(pr):
+            held["at_promote"] = list(order)
+            return real_stale(pr)
+        self.svc.pending_lock = Rec("pending", self.svc.pending_lock)
+        self.svc.config_write_lock = Rec("config", self.svc.config_write_lock)
+        with mock.patch.object(self.svc, "_promote_stale", stale):
+            self.svc.tick()
+        self.assertIn("promoted", self.svc.apply_result)
+        self.assertTrue(self.svc.apply_result["promoted"])
+        seen = held["at_promote"]
+        # both held when the copies start, pending first
+        taken = [n for a, n in seen if a == "take"]
+        given = [n for a, n in seen if a == "give"]
+        for n in ("pending", "config"):
+            self.assertGreater(taken.count(n), given.count(n), (n, seen))
+        last_pending = max(i for i, x in enumerate(seen) if x == ("take", "pending"))
+        last_config = max(i for i, x in enumerate(seen) if x == ("take", "config"))
+        self.assertLess(last_pending, last_config, seen)
+
+    def test_promotion_renames_into_place(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        seen = []
+        real = S.os.replace
+        with mock.patch.object(S.os, "replace", lambda a, b: seen.append((a, b)) or real(a, b)):
+            self.svc.tick()
+        self.assertIn((self.svc.moves_path + ".tmp-apply", self.svc.moves_path), seen)
+
+    def test_hand_edit_after_the_plan_is_not_overwritten(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        d = {"schema": 1, "moves": {"HANDMADE": {"to": "t2", "shipped": []}}, "_note": "edited by hand after the plan"}
+        with open(self.svc.moves_path, "w") as fh:
+            json.dump(d, fh)
+        self.assertIn("rank-moves.json changed since the plan", self.error_of(self.apply(ck, pid)[2]))
+        self.assertNotIn("apply", self.svc.queue)
+        self.assertIn("_note", self.read(self.svc.moves_path))
+
+    def test_apply_has_a_time_limit(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.apply(ck, pid)
+
+        def slow(name, args, log, should_abort=lambda: False):
+            self.calls.append((name, args))
+            self.svc.clock.advance(minutes=121)
+            return (-15, ["apply ran"]) if should_abort() else (0, ["APPLIED"])
+        self.svc.runner.run = slow
+        self.svc.tick()
+        ap = self.svc.apply_result
+        self.assertEqual(ap["rc"], 124)
+        self.assertIn("TIMED OUT", ap["summary"])
+        self.assertEqual([n for n, _ in self.calls], ["apply"])
+        self.assertTrue(self.svc.pending_files())                         # nothing promoted
+
+    def test_healthz_while_apply_and_plan_run(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        real, seen = self.svc.runner.run, []
+
+        def run(name, args, log, should_abort=lambda: False):
+            self.svc.last_tick = S.time.monotonic() - 1000                # busy in this job, not stuck
+            seen.append((name, self.svc.healthz()))
+            return real(name, args, log, should_abort)
+        self.svc.runner.run = run
+        self.svc.job_started = S.time.monotonic() - 10 ** 6               # left from a job long ago
+        self.svc.tick()
+        self.svc.job_started = S.time.monotonic() - 10 ** 6
+        self.svc.run_plan()
+        self.assertEqual([n for n, _ in seen], ["apply", "verify", "plan"])
+        for name, (ok, why) in seen:
+            self.assertTrue(ok, (name, why))
+
+    def test_verify_after_apply_counts_as_verify(self):
+        self.start()
+        ck = self.set_password()
+        self.svc.jobs["verify"] = {"rc": 1, "summary": "VERIFY FAILED"}       # an older verify failed
+        self.svc.sweep["blocked"] = "verify failed (old)"
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        self.svc.tick()
+        self.assertEqual(self.svc.jobs["verify"]["rc"], 0)
+        self.assertTrue(self.svc.jobs["verify"]["passed"])
+        self.assertIsNone(self.svc.sweep["blocked"])
+        self.assertNotIn("no passing config check", self.svc.queue_apply_hold() or "")
+        # and a failing one blocks the sweep and opens the problem
+        self.svc.clock.advance(minutes=5)
+        self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "sev"})
+        pid = self.make_plan(stage=False)
+        self.rcs["verify"] = 1
+        self.apply(ck, pid)
+        self.svc.tick()
+        self.assertEqual(self.svc.jobs["verify"]["rc"], 1)
+        self.assertIn("verify failed", self.svc.sweep["blocked"])
+        self.assertIn("verify failed", self.svc.problems)
+
+    def test_tick_claims_apply_under_the_lock(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        seen = []
+
+        def run_apply():
+            seen.append(self.svc.running)
+            with self.assertRaises(ValueError):                           # a second Apply in the gap
+                self.svc.queue_apply(pid, "second")
+        self.svc.run_apply = run_apply
+        self.svc.tick()
+        self.assertEqual(seen, ["apply"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,3587 @@
+{
+ "schema": 1,
+ "version": "2026.12.10",
+ "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
+ "regex": {
+  "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
+  "x264": "[xh][ ._-]?264|\\bAVC\\b",
+  "x265_encode_text": "\\bx[ ._-]?265\\b",
+  "h265_text": "\\bh[ ._-]?265\\b|\\bHEVC\\b",
+  "hdr": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b",
+  "season_pack_title": "^(?!.*\\bS\\d{1,4}[ ._-]?E\\d{1,4}\\b).*\\b(?:S\\d{1,4}|Season[ ._-]?\\d{1,4})\\b",
+  "edition": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?<!-)\\bhybrid(?:\\b|\\d)",
+  "foreign": "[Ѐ-ӿ]|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b",
+  "lang3": "ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE",
+  "lang_tag": "\\b(?:GERMAN|FRENCH|TRUEFRENCH|VFF|VFQ|VF2|ITALIAN|SPANISH|LATINO|CASTELLANO|DUBLADO|PORTUGUESE|HINDI|TAMIL|TELUGU|RUSSIAN|UKRAINIAN|POLISH|CZECH|HUNGARIAN|TURKISH|DUTCH|FLEMISH|NORDIC|SWEDISH|DANISH|NORWEGIAN|FINNISH|JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE|HEBREW|ARABIC|THAI)(?=[ ._-]+(?:DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC)(?![A-Za-z]))",
+  "dual_tag": "\\b\\d{3,4}p\\b.*?\\bDUAL\\b|\\bDUAL[ ._-]+(?:AUDIO|\\d{3,4}p|WEB|Blu-?Ray)\\b",
+  "audio_description": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|\\bDVS\\b|\\bAD\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)",
+  "suspicious": "\\.(?:exe|lnk|scr|bat|cmd|msi|vbs|ps1|jar|apk|hta)$|\\b(?:password(?:ed)?[ ._-]?protected|codec[ ._-]?(?:pack[ ._-]?)?required|install[ ._-]?codec|wmv[ ._-]?codec)\\b",
+  "ai_upscale": "\\b(?:Blu-?ray|BDRip|WEB(?:[ ._-]?(?:DL|Rip))?|DVD(?:Rip)?|HDTV)[ ._-]+AI\\b|\\bAI[ ._-]?(?:upscaled?|enhanced?|remaster(?:ed)?)\\b|\\bUpscaled\\b|\\bUpscale[ ._-]?(?:UHD|\\d{3,4}p)\\b|-RW(?:\\.[a-z0-9]{2,4})?$|\\b(?:UpRez|AIUS|GuyZo|BR-GuyZo|The[ ._-]?Upscaler)\\b|\\b(?:Upscale)?Re-?graded?\\b|\\b(?:\\d{3,4}p|UHD)[ ._-]+UPS(?:UHD)?\\b|\\b[12]\\d{3}[ ._-]+UPS(?:UHD)?[ ._-]+(?:\\d{3,4}p|UHD)\\b|(?<=\\b[12]\\d{3}\\b).*\\bUPSUHD\\b|\\bUpscaled?[ ._-]?UHD\\b|(?<=\\b[12]\\d{3}\\b).*\\bUpscaled?\\b",
+  "polish_voiceover": "\\bLEKTOR\\b|\\bDUBBING[ ._-]?PL\\b|\\bPL[ ._-]?SUBS?\\b|\\bNAPISY(?:[ ._-]?PL)?\\b|\\bPL[ ._-]?DUB\\b",
+  "lang_codes": "PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN",
+  "av1": "\\bAV1\\b",
+  "vvc": "\\b(?:VVC|H[ ._-]?266)\\b",
+  "ten_bit": "\\b10[ .-]?bit\\b|\\bHi10P?\\b",
+  "pirates_nonweb": "^(?!.*\\bweb[ ._-]?(dl|rip)?\\b).*-PiRaTeS\\b",
+  "ext": "(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?",
+  "tracker_suffix": "(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?",
+  "extras": "\\b[12]\\d{3}\\b.*\\b(?<!-)(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material)?|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b"
+ },
+ "lang_code_tag_template": "(?:(?<!\\bENG[ ._-])\\b(?:{codes})\\b(?=[ ._-]+(?:\\d{{3,4}}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\\.?26[45]))|\\b(?:DLMux|BDMux|WEBMux)\\b)",
+ "dual3_template": "\\b(?:ENG[ ._+-]+(?:{l3})|(?:{l3})[ ._+-]+(?:ENG|{l3}))\\b|\\b\\d{{3,4}}p\\b.*?(?<!-)\\b(?:{l3})\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b",
+ "risky_names": [
+  "Kira",
+  "Ghost",
+  "Silence",
+  "Sartre",
+  "Prof",
+  "Panda",
+  "LION",
+  "Kappa",
+  "Natty",
+  "Bandi",
+  "YOGI",
+  "MONOLITH",
+  "ARCADE",
+  "GRiMM",
+  "HONE",
+  "INFINITY",
+  "BONE",
+  "ELiTE",
+  "RL",
+  "TRB",
+  "Erie",
+  "Frys",
+  "Nostradamus",
+  "WEM",
+  "PiRaTeS"
+ ],
+ "risky_case_sensitive": {
+  "Kira": "Kira"
+ },
+ "group_aliases": {
+  "KIRA": "(?-i:KIRA)",
+  "YTS": "YTS(\\.(MX|LT|AG))?",
+  "Pahe": "Pahe(\\.(ph|in))?",
+  "MTeam": "MTeam|MT",
+  "NoGroup": "NoGr(ou)?p",
+  "APEX": "APEX|PAXA|PEXA|XEPA",
+  "XEBEC": "XEBEC|4KBEC|CEBEX",
+  "CasStudio": "CasSt(?:udio|udi|u)?",
+  "playWEB": "play(?:WEB)?",
+  "DiMEPiECE": "DiMEPiE(?:CE)?",
+  "MGE": "MGE\\b.*"
+ },
+ "x265_tiers": {
+  "prof": {
+   "cf": "x265 Prof",
+   "names": [
+    "Prof"
+   ],
+   "source": null,
+   "rank": 8
+  },
+  "sev": {
+   "cf": "x265 SEV",
+   "names": [
+    "eSev",
+    "SEV",
+    "D0ct0rLew",
+    "Kira"
+   ],
+   "source": null,
+   "rank": 7,
+   "adopt": [
+    "x265 Sev"
+   ]
+  },
+  "sartre": {
+   "cf": "x265 Sartre",
+   "names": [
+    "Sartre"
+   ],
+   "source": "bluray",
+   "rank": 6,
+   "adopt": [
+    "x265 SARTRE"
+   ]
+  },
+  "qxr": {
+   "cf": "x265 QxR",
+   "names": [
+    "QxR",
+    "SAMPA",
+    "Silence",
+    "Ghost",
+    "t3nzin",
+    "Bluespots",
+    "r00t",
+    "Garshasp",
+    "ImE",
+    "Celdra",
+    "afm72",
+    "Bandi",
+    "FreetheFish",
+    "Kappa",
+    "Langbard",
+    "LION",
+    "Panda",
+    "MONOLITH",
+    "Natty",
+    "RCVR",
+    "RZeroX",
+    "YOGI"
+   ],
+   "source": null,
+   "rank": 5,
+   "exclude": [
+    "Tigole",
+    "UTR"
+   ]
+  },
+  "taoe": {
+   "cf": "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
+   "names": [
+    "TAoE",
+    "NAN0",
+    "SQS",
+    "Vialle",
+    "Ainz",
+    "AJJMIN",
+    "ANONAZ",
+    "ArcX",
+    "bccornfo",
+    "DNU",
+    "DrainedDay",
+    "DUHIT",
+    "Goki",
+    "HxD",
+    "jb2049",
+    "JBENT",
+    "r0b0t",
+    "Species180",
+    "TheSickle",
+    "xtrem3x",
+    "Erie",
+    "Frys",
+    "Nostradamus",
+    "WEM"
+   ],
+   "source": null,
+   "rank": 4,
+   "exclude": [
+    "UTR"
+   ],
+   "adopt": [
+    "x265 TAoE"
+   ]
+  },
+  "tigole": {
+   "cf": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)",
+   "names": [
+    "Tigole",
+    "DarQ",
+    "honeyvera",
+    "LSt",
+    "MNHD",
+    "ARCADE",
+    "HONE",
+    "YAWNTiC"
+   ],
+   "source": null,
+   "rank": 3,
+   "exclude": [
+    "UTR"
+   ],
+   "adopt": [
+    "x265 QxR Tigole"
+   ]
+  },
+  "mid": {
+   "cf": "x265 Tier 7 (dkore, GRiMM, TimeDistortion)",
+   "names": [
+    "dkore",
+    "GRiMM",
+    "TimeDistortion",
+    "jmux"
+   ],
+   "source": null,
+   "rank": 2,
+   "exclude": [
+    "UTR"
+   ]
+  },
+  "midweb": {
+   "cf": "x265 Tier 7 WEB (PiRaTeS, Sartre)",
+   "names": [
+    "PiRaTeS",
+    "Sartre"
+   ],
+   "source": "web",
+   "rank": 2,
+   "exclude": [
+    "UTR"
+   ],
+   "adopt": [
+    "x265 PiRaTeS",
+    "x265 Tier 7 WEB (PiRaTeS, SARTRE)"
+   ]
+  },
+  "trusted265": {
+   "cf": "x265 Tier 7 (HEVC by trusted WEB/x264 groups)",
+   "names": [],
+   "source": null,
+   "rank": 2,
+   "exclude": [
+    "UTR"
+   ],
+   "trusted_groups": true
+  },
+  "compact": {
+   "cf": "x265 Tier 8 compact (Edge2020, Vyndros)",
+   "names": [
+    "edge2020",
+    "bluegreeen",
+    "Chivaman",
+    "noxxus",
+    "R1GY3B",
+    "Ralphy",
+    "ToNaTo",
+    "YELLO",
+    "cXcY",
+    "OnlyWeb",
+    "Vyndros",
+    "KONTRAST"
+   ],
+   "source": null,
+   "rank": 1,
+   "exclude": [
+    "UTR"
+   ],
+   "adopt": [
+    "x265 Edge2020"
+   ]
+  },
+  "compact2": {
+   "cf": "x265 Tier 8 compact (NeoNoir, HODL, EmHD)",
+   "names": [
+    "NeoNoir",
+    "TRB",
+    "INFINITY",
+    "HODL",
+    "BONE",
+    "ELiTE",
+    "EmHD",
+    "RL",
+    "tQx",
+    "PHOCiS",
+    "YAWNiX"
+   ],
+   "source": null,
+   "rank": 1,
+   "exclude": [
+    "UTR"
+   ]
+  },
+  "megusta": {
+   "cf": "x265 MeGusta",
+   "names": [
+    "MeGusta"
+   ],
+   "source": null,
+   "rank": 1
+  },
+  "fallback": {
+   "cf": "x265 fallback",
+   "names": [
+    "UTR"
+   ],
+   "source": null,
+   "rank": 0
+  }
+ },
+ "cartoon_tiers": {
+  "prof": {
+   "cf": "x265 Prof",
+   "names": [
+    "Prof"
+   ],
+   "source": null
+  },
+  "sev": {
+   "cf": "x265 SEV",
+   "names": [
+    "eSev",
+    "SEV",
+    "D0ct0rLew",
+    "Kira"
+   ],
+   "source": null,
+   "adopt": [
+    "x265 Sev"
+   ]
+  },
+  "sartre": {
+   "cf": "x265 Sartre",
+   "names": [
+    "Sartre"
+   ],
+   "source": null,
+   "adopt": [
+    "x265 SARTRE"
+   ]
+  },
+  "edge": {
+   "cf": "x265 Edge2020",
+   "names": [
+    "edge2020"
+   ],
+   "source": null
+  },
+  "qxr": {
+   "cf": "x265 QxR",
+   "names": [
+    "QxR",
+    "SAMPA",
+    "Silence",
+    "Ghost",
+    "t3nzin",
+    "Bluespots",
+    "r00t",
+    "Garshasp",
+    "ImE",
+    "Celdra",
+    "afm72",
+    "Bandi",
+    "FreetheFish",
+    "Kappa",
+    "Langbard",
+    "LION",
+    "Panda",
+    "MONOLITH",
+    "Natty",
+    "RCVR",
+    "RZeroX",
+    "YOGI"
+   ],
+   "source": null,
+   "exclude": [
+    "Tigole",
+    "UTR"
+   ]
+  },
+  "tigole": {
+   "cf": "x265 QxR Tigole",
+   "names": [
+    "Tigole"
+   ],
+   "source": null,
+   "exclude": [
+    "UTR"
+   ]
+  },
+  "taoe": {
+   "cf": "x265 TAoE",
+   "names": [
+    "TAoE"
+   ],
+   "source": null,
+   "exclude": [
+    "UTR"
+   ]
+  }
+ },
+ "x264_groups": {
+  "br1": [
+   "ATELiER",
+   "BBQ",
+   "BMF",
+   "c0kE",
+   "Chotab",
+   "CRiSC",
+   "CtrlHD",
+   "D-Z0N3",
+   "Dariush",
+   "decibeL",
+   "DON",
+   "EbP",
+   "EDPH",
+   "Geek",
+   "LolHD",
+   "NCmt",
+   "PTer",
+   "TayTO",
+   "TDD",
+   "TnP",
+   "VietHD",
+   "ZQ",
+   "ZoroSenpai",
+   "SWTYBLZ",
+   "REBORN",
+   "SoLaR",
+   "TeamSyndicate",
+   "coffee"
+  ],
+  "br2": [
+   "EA",
+   "HiDt",
+   "HiSD",
+   "iFT",
+   "NTb",
+   "QOQ",
+   "SA89",
+   "sbR",
+   "0BSiDiAN",
+   "BV",
+   "FoRM",
+   "HiP",
+   "Skazhutin",
+   "WMING",
+   "Grym",
+   "FHC"
+  ],
+  "br3": [
+   "BHDStudio",
+   "hallowed",
+   "HiFi",
+   "HONE",
+   "LoRD",
+   "playHD",
+   "SPHD",
+   "W4NK3R"
+  ],
+  "radarr_web1": [
+   "ABBIE",
+   "AJP69",
+   "APEX",
+   "BLUTONiUM",
+   "BYNDR",
+   "CMRG",
+   "CRFW",
+   "CRUD",
+   "FLUX",
+   "GNOME",
+   "HONE",
+   "KiNGS",
+   "Kitsune",
+   "MADSKY",
+   "NOSiViD",
+   "NTb",
+   "NTG",
+   "RAWR",
+   "SiC",
+   "TEPES",
+   "TheFarm",
+   "ZoroSenpai",
+   "SWTYBLZ"
+  ],
+  "radarr_web2": [
+   "dB",
+   "Flights",
+   "MiU",
+   "monkee",
+   "MZABI",
+   "PHOENiX",
+   "playWEB",
+   "SbR",
+   "SMURF",
+   "TOMMY",
+   "XEBEC",
+   "CHORTLE",
+   "ALLEYESONME"
+  ],
+  "radarr_web3": [
+   "BLOOM",
+   "Dooky",
+   "GNOMiSSiON",
+   "NINJACENTRAL",
+   "NPMS",
+   "ROCCaT",
+   "SiGMA",
+   "SLiGNOME",
+   "SwAgLaNdEr"
+  ],
+  "sonarr_web1": [
+   "ABBiE",
+   "AJP69",
+   "APEX",
+   "CasStudio",
+   "CRFW",
+   "CtrlHD",
+   "FLUX",
+   "HONE",
+   "KiNGS",
+   "Kitsune",
+   "MADSKY",
+   "monkee",
+   "NOSiViD",
+   "NTb",
+   "NTG",
+   "QOQ",
+   "RAWR",
+   "RTN",
+   "SiC",
+   "T6D",
+   "TOMMY",
+   "ViSUM",
+   "SWTYBLZ"
+  ],
+  "sonarr_web2": [
+   "3cTWeB",
+   "BLUTONiUM",
+   "BTW",
+   "BYNDR",
+   "Chotab",
+   "Cinefeel",
+   "CiT",
+   "CMRG",
+   "Coo7",
+   "dB",
+   "DEEP",
+   "END",
+   "ETHiCS",
+   "FC",
+   "Flights",
+   "GNOME",
+   "iJP",
+   "iKA",
+   "iT00NZ",
+   "JETIX",
+   "KHN",
+   "KiMCHI",
+   "LAZY",
+   "MiU",
+   "MZABI",
+   "NPMS",
+   "NYH",
+   "orbitron",
+   "PHOENiX",
+   "playWEB",
+   "PSiG",
+   "ROCCaT",
+   "RTFM",
+   "SA89",
+   "SbR",
+   "SDCC",
+   "SIGMA",
+   "SMURF",
+   "TEPES",
+   "TVSmash",
+   "WELP",
+   "XEBEC",
+   "CHORTLE",
+   "ALLEYESONME"
+  ],
+  "sonarr_web3": [
+   "BLOOM",
+   "Dooky",
+   "DRACULA",
+   "NINJACENTRAL",
+   "SLiGNOME",
+   "SwAgLaNdEr",
+   "T4H",
+   "ViSiON"
+  ],
+  "scene": [
+   "ETHEL",
+   "EDITH",
+   "SuccessfulCrab",
+   "AccomplishedYak",
+   "CBFM",
+   "CBGB",
+   "InquisitiveHonestWeaselOfStorm",
+   "CAKES",
+   "GRACE",
+   "AMIABLE",
+   "DEFLATE",
+   "INFLATE",
+   "BAE",
+   "PFa",
+   "STRONTiUM",
+   "CRYPTIC",
+   "RUGGED",
+   "DiRT",
+   "HOTDOGWATER",
+   "OUTPOST31",
+   "CUPCAKES",
+   "PECULATE",
+   "NAISU",
+   "HTFS",
+   "WhiteHat",
+   "DOLORES",
+   "SALT",
+   "AFO",
+   "GPRS"
+  ],
+  "extra_t2": [
+   "KNiVES",
+   "WATCHABLE",
+   "FHC_CREW",
+   "Replica",
+   "SPRiNTER",
+   "GECKOS",
+   "DRONES",
+   "ROVERS",
+   "SADPANDA",
+   "iNFAMOUS",
+   "PSYCHD",
+   "SiNNERS",
+   "DEPTH",
+   "VETO",
+   "UNVEiL",
+   "CAPRiCORN",
+   "BiPOLAR",
+   "GUACAMOLE",
+   "CiNEFiLE",
+   "DiMEPiECE",
+   "ASCENDANCE",
+   "STRiFE",
+   "DIMENSION",
+   "METCON"
+  ],
+  "extra_t3": [
+   "HDMaNiAcS",
+   "IDE",
+   "de[42]",
+   "eXterminator",
+   "FIEND",
+   "ABM",
+   "IMNEWHERE",
+   "BTN",
+   "DARKFLiX",
+   "PLUTONiUM",
+   "ViETNAM",
+   "FULCRUM",
+   "KOMPOST",
+   "CRiMSON",
+   "W4F",
+   "BiOMA",
+   "KyoGo",
+   "RGB",
+   "POKE",
+   "TRB",
+   "GLHF",
+   "GGWP",
+   "GGEZ",
+   "AMRAP",
+   "KBOX",
+   "SLOT",
+   "SPWEB",
+   "SCOPE",
+   "NGP",
+   "OPUS",
+   "AGLET",
+   "SECTOR7",
+   "PiGNUS",
+   "USURY",
+   "ALLiANCE",
+   "TENEIGHTY"
+  ],
+  "asian1": [
+   "ANDY",
+   "Archie",
+   "ECLiPSE",
+   "HeavenlyOppa",
+   "iTsOK",
+   "JKCT",
+   "LoveBug",
+   "MARK",
+   "MMR",
+   "MrHulk",
+   "Phanteam",
+   "SH3LBY",
+   "SYNFM",
+   "Wendy",
+   "KOGi"
+  ],
+  "asian2": [
+   "PandaMoon"
+  ],
+  "asian3": [
+   "ADWeb",
+   "CHDWEB",
+   "HDCTV",
+   "HHWEB",
+   "OurTV",
+   "SHiNE"
+  ],
+  "demoted": [
+   "ZoroSenpai"
+  ],
+  "no_trusted265_extra": [
+   "HHWEB"
+  ]
+ },
+ "x264_tier_build": {
+  "radarr": {
+   "t1": [
+    "br1",
+    "radarr_web1",
+    "asian1"
+   ],
+   "t2": [
+    "br2",
+    "radarr_web2",
+    "scene",
+    "asian2",
+    "extra_t2"
+   ],
+   "t3": [
+    "br3",
+    "radarr_web3",
+    "extra_t3",
+    "asian3"
+   ]
+  },
+  "sonarr": {
+   "t1": [
+    "br1",
+    "sonarr_web1",
+    "asian1"
+   ],
+   "t2": [
+    "br2",
+    "sonarr_web2",
+    "scene",
+    "asian2",
+    "extra_t2"
+   ],
+   "t3": [
+    "br3",
+    "sonarr_web3",
+    "extra_t3",
+    "asian3"
+   ]
+  }
+ },
+ "x264_tier_cf": {
+  "t1": "x264 Tier 1",
+  "t2": "x264 Tier 2",
+  "t3": "x264 Tier 3"
+ },
+ "x264_tier_adopt": {
+  "t1": [
+   "HD Bluray Tier 01",
+   "WEB Tier 01"
+  ],
+  "t2": [
+   "HD Bluray Tier 02",
+   "WEB Tier 02",
+   "Scene groups"
+  ],
+  "t3": [
+   "HD Bluray Tier 03",
+   "WEB Tier 03"
+  ]
+ },
+ "lq_groups": [
+  "4K4U",
+  "VISIONPLUSHDR",
+  "Rifftrax",
+  "Scene",
+  "NoGroup",
+  "STUTTERSHIT",
+  "RU4HD",
+  "RGzsRutracker",
+  "EniaHD",
+  "ZiroMB",
+  "tarunk9c",
+  "HDHUB4U",
+  "Aisha",
+  "BeyondHD",
+  "BiTOR",
+  "BLASPHEMY",
+  "BOLS",
+  "Casius08",
+  "CLASSiCALHD",
+  "DeViSiVE",
+  "jennaortegaUHD",
+  "MAMA",
+  "MgB",
+  "NAHOM",
+  "NaNi",
+  "NiCEHEVC",
+  "Nostromo",
+  "OEPlus",
+  "seedpool",
+  "SM737",
+  "SPx",
+  "SumVision",
+  "Telly",
+  "UnKn0wn",
+  "VD0N",
+  "VisionXpert",
+  "WKS",
+  "4kHdHub",
+  "CPTN5DW",
+  "CYPHER",
+  "KiNGSMAN",
+  "LACTATO",
+  "NIMA4K",
+  "PMI",
+  "pmHD",
+  "SiGLA",
+  "alfahd",
+  "tokar86a",
+  "TvR",
+  "ViSTA",
+  "AppleTor",
+  "Luvmichelle",
+  "MagicStar",
+  "NEXT",
+  "Taengoo",
+  "unco",
+  "SPiRiT",
+  "TOSSATO",
+  "BAT",
+  "BlackBit",
+  "BNd",
+  "C.A.A",
+  "C76",
+  "Cory",
+  "EXTREME",
+  "FF",
+  "FOXX",
+  "G4RiS",
+  "GUEIRA",
+  "LCD",
+  "MGE",
+  "MLH",
+  "N3G4N",
+  "OldT",
+  "ONLYMOViE",
+  "PD",
+  "PTHome",
+  "RiPER",
+  "RK",
+  "Tars",
+  "TM",
+  "TURG",
+  "vnlls",
+  "WTV",
+  "XiQUEXiQUE",
+  "Yatogam1",
+  "YusukeFLA",
+  "ZigZag",
+  "ZNM",
+  "Will1869"
+ ],
+ "lq_soft": [
+  "YIFY",
+  "YTS",
+  "RARBG",
+  "FGT",
+  "OFT",
+  "EVO",
+  "iVy",
+  "PSA",
+  "GalaxyRG",
+  "GalaxyRG265",
+  "KIRA",
+  "3Li",
+  "LAMA",
+  "Pahe",
+  "d3g",
+  "mHD",
+  "nHD",
+  "mSD",
+  "nSD",
+  "TBS",
+  "JFF",
+  "KC",
+  "CTFOH",
+  "DepraveD",
+  "NhaNc3",
+  "SHD",
+  "ShieldBearer",
+  "TG",
+  "VIDEOHOLE",
+  "worldmkv",
+  "XLF",
+  "Zero00",
+  "iNTENSO",
+  "HiQVE",
+  "BRiNK",
+  "CHX",
+  "GHOSTS",
+  "SasukeducK",
+  "BTM",
+  "FMD",
+  "DDR",
+  "aXXo",
+  "AROMA",
+  "beAst",
+  "CHD",
+  "CHAOS",
+  "CiNE",
+  "CREATiVE24",
+  "CrEwSaDe",
+  "DNL",
+  "EPiC",
+  "EuReKA",
+  "FaNGDiNG0",
+  "FRDS",
+  "FZHD",
+  "GHD",
+  "GPTHD",
+  "HDS",
+  "HDT",
+  "HDTime",
+  "HDWinG",
+  "iPlanet",
+  "KiNGDOM",
+  "L0SERNIGHT",
+  "Leffe",
+  "Liber8",
+  "LiGaS",
+  "MarkII",
+  "MySiLU",
+  "nikt0",
+  "PATOMiEL",
+  "PRODJi",
+  "PTNK",
+  "RDN",
+  "SANTi",
+  "TIKO",
+  "WAF",
+  "WiKi",
+  "x0r",
+  "Zeus",
+  "AZAZE",
+  "BdC",
+  "CDDHD",
+  "41RGB",
+  "24xHD",
+  "C4K",
+  "BARC0DE",
+  "TEKNO3D",
+  "MTeam",
+  "AOC",
+  "BAUCKLEY",
+  "C1NEM4",
+  "CLEANUP",
+  "COLLECTiVE",
+  "DRX",
+  "FS",
+  "LUCY",
+  "Mesc",
+  "RBB",
+  "SUNSCREEN",
+  "SyncUP",
+  "126811",
+  "PrimeFix",
+  "VECTOR",
+  "ZoroSenpai",
+  "E",
+  "PublicHD",
+  "SneaKyTPB",
+  "SNEAkY"
+ ],
+ "lq_title": [
+  [
+   "1XBET",
+   "\\b(1XBET)\\b"
+  ],
+  [
+   "BEN THE MEN",
+   "\\b(BEN[ ._-]THE[ ._-]MEN)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "D3US",
+   "(-D3US|D3US-)"
+  ],
+  [
+   "EVO (no WEB)",
+   "^(?!.*\\bweb[ ._-]?(dl|rip)?\\b).*\\b(EVO)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "Feranki1980",
+   "\\b(Feranki1980)\\b"
+  ],
+  [
+   "jennaortega",
+   "(?<!-)\\b(jennaortega(UHD)?)\\b"
+  ],
+  [
+   "R&H",
+   "\\b(R&H)\\b"
+  ],
+  [
+   "READ NOTE",
+   "\\b(READ[ ._-]+NOTE)\\b"
+  ],
+  [
+   "TeeWee",
+   "\\b(TeeWee)\\b"
+  ],
+  [
+   "BiTOR (2160p)",
+   "(?=.*?(\\b2160p\\b))(?=.*?(\\bBiTOR\\b))"
+  ],
+  [
+   "CREATiVE24 title",
+   "\\b(CREATiVE24)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "POOTLED",
+   "\\b(POOTLED)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "1440p",
+   "\\b1440p\\b"
+  ],
+  [
+   "MIRCrew",
+   "\\bMIRCrew\\b"
+  ],
+  [
+   "Asiimov",
+   "\\b(Asiimov)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "RMTeam",
+   "\\bRMTeam\\b"
+  ],
+  [
+   "TURG",
+   "\\b(TURG)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "ZeroMB",
+   "\\bZeroMB\\b"
+  ],
+  [
+   "RGzsRutracker",
+   "\\b(RGzsRutracker)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "MegaPeer",
+   "\\bMegaPeer\\b"
+  ],
+  [
+   "EniaHD",
+   "\\b(EniaHD)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "XviD",
+   "\\bXviD\\b"
+  ],
+  [
+   "MP3",
+   "\\bMP3\\b"
+  ],
+  [
+   "SWESUB",
+   "\\bSWESUB\\b"
+  ],
+  [
+   "NORDiCSUBS",
+   "\\bNORDiCSUBS\\b"
+  ],
+  [
+   "ITA/HIND/UKR-ENG",
+   "\\b(ITA|HIND|UKR)[ ._-]ENG\\b"
+  ],
+  [
+   "HHWEB (no MA)",
+   "^(?!.*\\bMA\\b.*\\bWEB-?DL\\b).*\\b(HHWEB)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "SicFoI",
+   "\\b(SicFoI)\\b(?=(?:[^\\w\\[(]|_|\\[[^\\]]*\\]|\\[(?![^\\]]*\\])|\\([^)]*\\)|\\((?![^)]*\\))|\\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\\b)*$)"
+  ],
+  [
+   "CMv4",
+   "\\bCMv4\\b"
+  ]
+ ],
+ "lq_title_radarr_only": [
+  "HHWEB (no MA)"
+ ],
+ "streaming": [
+  [
+   "AMZN",
+   "\\b(amzn|amazon(hd)?)\\b",
+   null
+  ],
+  [
+   "ATVP",
+   "\\b(atvp|aptv)\\b|\\bApple[ ._-]?TV\\+",
+   null
+  ],
+  [
+   "DSNP",
+   "\\b(dsnp|dsnyp?)\\b|\\bDisney\\+|\\bdisney\\b(?=[ ._-]+web)",
+   null
+  ],
+  [
+   "HBO",
+   "\\b(hbo)(?![ ._-]max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "HMAX",
+   "\\b(hmax|hbom|hbo[ ._-]?max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "MAX",
+   "\\b((?<!hbo[ ._-])max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "HULU",
+   "\\b(hulu)\\b",
+   null
+  ],
+  [
+   "iT",
+   "\\b(it|itunes)\\b(?=[ ._\\[\\]-]+web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "MA",
+   "(?<!dts[ .-]hd[ .-])(?<!dtshd[ .-])(?<!dts[ .-]hd)(?<!dtshd)\\bma\\b(?=[ ._\\[\\]-]+(?:web|\\d{3,4}p\\b|uhd\\b))(?=.*\\bweb[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "NF",
+   "\\b(nf|netflix(u?hd)?)\\b",
+   null
+  ],
+  [
+   "PCOK",
+   "\\b(pcok|peacock)\\b",
+   null
+  ],
+  [
+   "PMTP",
+   "\\b(pmtp|Paramount[ ._-]Plus)\\b|\\bParamount\\+",
+   null
+  ],
+  [
+   "STAN",
+   "\\b(stan)\\b[ ._-]web[ ._-]?(dl|rip)?\\b",
+   null
+  ],
+  [
+   "CC",
+   "\\b(CC)\\b[ ._-]web[ ._-]?(dl|rip)?\\b",
+   "sonarr"
+  ],
+  [
+   "DCU",
+   "\\b(dcu|DC Universe)\\b",
+   "sonarr"
+  ],
+  [
+   "DSCP",
+   "\\b((dscp|dcp|disc)\\b|dscv\\+?)[ ._-]web[ ._-]?(dl|rip)?\\b",
+   "sonarr"
+  ],
+  [
+   "SHO",
+   "\\b(sho|showtime)\\b[ ._-]web[ ._-]?(dl|rip)?\\b",
+   "sonarr"
+  ],
+  [
+   "SYFY",
+   "\\b(SYFY)\\b",
+   "sonarr"
+  ],
+  [
+   "IMF",
+   "\\b(IMF)\\b(?=.*\\b(web[ ._-]?(dl|rip)))",
+   "radarr"
+  ],
+  [
+   "ATV",
+   "\\b(ATV)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "BCORE",
+   "\\b(BCORE)\\b|\\b(\\d{3,4}(p|i))\\b.*\\b(CORE)\\b(?=.*\\bweb[ ._-]?(dl|rip)\\b)",
+   "radarr"
+  ],
+  [
+   "CRiT",
+   "\\b(CRiT)\\b(?!\\.(mkv|mp4)$)(?=.*\\bweb[ ._-]?(dl|rip)\\b)",
+   "radarr"
+  ],
+  [
+   "PLAY",
+   "\\b(Play)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\[(Play)\\b|\\b(Play)\\]",
+   null
+  ],
+  [
+   "ROKU",
+   "\\b(ROKU)\\b(?=[ ._-]+web)",
+   null
+  ],
+  [
+   "FAH",
+   "\\b(FAH|FAND|FDNG)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "CRAV",
+   "\\b(crav(e)?)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(CRAV)\\b|\\b(CRAV)\\]",
+   null
+  ],
+  [
+   "STRP",
+   "\\b(STRP)\\b",
+   null
+  ],
+  [
+   "MUBI",
+   "\\b(MUBI)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   null
+  ],
+  [
+   "iP",
+   "\\b(ip|iplayer)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\[(iP)\\b|\\b(iP)\\]",
+   null
+  ],
+  [
+   "ITVX",
+   "\\b(ITVX?)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(ITVX)\\b|\\b(ITVX)\\]",
+   null
+  ],
+  [
+   "NOW",
+   "\\b(now)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]",
+   null
+  ],
+  [
+   "AUBC",
+   "\\b(AUBC)\\b",
+   null
+  ],
+  [
+   "CBC",
+   "\\b(CBC)\\b",
+   null
+  ]
+ ],
+ "streaming_tiers": {
+  "top": [
+   "AMZN",
+   "ATVP",
+   "DSNP",
+   "iT",
+   "MA"
+  ],
+  "good": [
+   "HBO",
+   "HMAX",
+   "MAX",
+   "NF",
+   "PCOK"
+  ],
+  "hulu": [
+   "HULU"
+  ],
+  "ma_1080": [
+   "MA"
+  ]
+ },
+ "_streaming_tiers_note": "The service decides WEB picture quality. top +60 / good +40 / any other known service +25 (under the 100-point upgrade gap, so service alone never triggers a re-download). Hulu (consistently weak HD; Wu-Tang: 1.24 GiB Hulu vs 2.08 GiB Disney+ per episode) -700, only on x264 releases from an x264 tier group, so a Tier 1 Hulu WEB ranks with Tier 3 and loses to a tier-group release from any other service; unknown-group Hulu releases stay at 0 instead of being rejected. Bluray vs WEB: x264 Bluray source 25 -> 75 and Large x264 Bluray source 50 -> 0, so a Bluray x264 beats a top-service WEB x264 of the same tier (by 15, Large or not), while a large Bluray release still scores exactly what it did (2450 + 75) against a protected Large or LEGACY264HQ file.",
+ "audio": [
+  [
+   "Audio lossless",
+   "\\b(TrueHD|DTS[ ._-]?HD([ ._-]?MA)?|DTS[ ._-]?X|FLAC|LPCM)\\b",
+   20,
+   false
+  ],
+  [
+   "Audio surround",
+   "\\b(DDP?|DD\\+|EAC3|E-AC-3|AC3|DTS|AAC|Opus)[ ._-]?(5|6|7)[ ._]1\\b",
+   10,
+   false
+  ],
+  [
+   "Audio stereo only",
+   "^(?!.*\\b(5|6|7)[ ._]1\\b)(?!.*\\b(TrueHD|Atmos|DTS)\\b).*\\b(DDP?|DD\\+|AAC|AC3|EAC3|FLAC|Opus|MP3)[ ._-]?2[ ._]0\\b",
+   -20,
+   true
+  ]
+ ],
+ "three_d": [
+  [
+   "3D",
+   "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh]?sbs|half[ ._-]ou)(\\b|_)"
+  ],
+  [
+   "BluRay3D",
+   "\\b(BluRay3D)\\b"
+  ],
+  [
+   "BD3D",
+   "\\b(BD3D)\\b"
+  ]
+ ],
+ "scores": {
+  "prof": 5200,
+  "sev": 4700,
+  "sartre": 4200,
+  "qxr": 3700,
+  "taoe": 3200,
+  "tigole": 2700,
+  "mid": 2200,
+  "midweb": 2200,
+  "trusted265": 2200,
+  "compact": 600,
+  "compact2": 600,
+  "t1": 1800,
+  "t2": 1450,
+  "t3": 1100,
+  "x264br": 75,
+  "fallback": 650,
+  "megusta": 650,
+  "lq": -10000,
+  "legacy264": 1950,
+  "legacy264lo": 1050,
+  "legacy265": 5600,
+  "x265br": 100,
+  "x265br_radarr": 160,
+  "lq_soft": -25,
+  "large264": 2450,
+  "large264br": -10,
+  "hdr_block": -20000,
+  "threed_block": -10000,
+  "ai_upscale": -2000,
+  "suspicious_block": -10000,
+  "foreign_block": -10000,
+  "audio_description": -10000,
+  "dual_extra": -3000,
+  "dual_english": -10000,
+  "not_original": -10000,
+  "repack": 100,
+  "streaming": 25,
+  "streaming_top": 60,
+  "streaming_good": 40,
+  "streaming_ma_1080": 10,
+  "streaming_hulu": -700,
+  "edition": 40,
+  "season_pack": 50,
+  "polish_block": -10000,
+  "lang_code_block": -10000,
+  "av1": -500,
+  "vvc": -900,
+  "hi10p_block": -10000,
+  "hevc_webdl_untouched": 2950,
+  "remux_block_new": -3000,
+  "legacy_remux": 3150,
+  "criterion": 10,
+  "legacy264hq": 2450,
+  "extras_block": -10000,
+  "edition_trap": -10000,
+  "repack2": 102,
+  "repack3": 104,
+  "obfuscated": -25,
+  "dual_extra_addon": -2000
+ },
+ "_x265br_radarr_note": "Movies only. Groups like QxR release a WEB encode first and a Bluray encode about a month later; with x265br at 100 the Bluray scored only 40-50 above a WEB file that carries a service tag (+60), under the 100-point upgrade gap, so it never replaced it. At 160 the same-tier Bluray replaces a top-service WEB file with the same audio (by 100), and Tier 7 with every bonus (160 + edition 40 + REPACK3 110 + lossless and surround audio 30) stays under the 100-point step that would replace a protected Large or LEGACY264HQ file (only Tier 6 and up do). TV keeps 100, so Bluray season packs don't re-download whole WEB seasons. Not given to the WEB-only tier (midweb): its Bluray encodes are the last-resort PiRaTeS ones.",
+ "thresholds": {
+  "minFormatScore": -1000,
+  "cutoffFormatScore": 5600,
+  "minUpgradeFormatScore": 100
+ },
+ "large264": {
+  "radarr": {
+   "min": 6,
+   "max": 1000
+  },
+  "sonarr": {
+   "min": 2.5,
+   "max": 12
+  }
+ },
+ "variants": {
+  "Keep": {
+   "fields": {
+    "upgradeAllowed": false
+   }
+  },
+  "Efficient": {
+   "scores": {
+    "x265 Tier 8 compact (Edge2020, Vyndros)": 2200,
+    "x265 Tier 8 compact (NeoNoir, HODL, EmHD)": 2200,
+    "x265 MeGusta": 2200
+   },
+   "thresholds": {
+    "cutoffFormatScore": 2200
+   }
+  },
+  "Lossless": {
+   "zero_tiers": [
+    "taoe",
+    "tigole",
+    "mid",
+    "midweb",
+    "trusted265",
+    "compact",
+    "compact2",
+    "fallback",
+    "megusta",
+    "hevc_webdl_untouched",
+    "hone_bluray"
+   ]
+  }
+ },
+ "variant_separator": " · ",
+ "legacy_labels": {
+  "legacy264": [
+   "Legacy import x264",
+   "LEGACY264"
+  ],
+  "legacy265": [
+   "Legacy import x265",
+   "LEGACY265"
+  ],
+  "legacy264lo": [
+   "Legacy import x264 (low bitrate)",
+   "LEGACY264LO"
+  ],
+  "legacy264hq": [
+   "Legacy import x264 (high bitrate)",
+   "LEGACY264HQ"
+  ]
+ },
+ "lossless_audio_re": "TrueHD|DTS[- ]?HD|DTS[-:]?X|FLAC|PCM",
+ "lo_gbh": 2.0,
+ "hq_gbh": 3.5,
+ "_hq_gbh_note": "x264 files at or above hq_gbh GB/h but under the Large x264 size get the LEGACY264HQ label (relabel-hq), scored like a Large x264 file: no x264 release replaces them (a bigger x264 is not an upgrade), Tier 6 x265 and above still do.",
+ "size_floor": {
+  "names": [
+   "HDTV-1080p",
+   "WEBDL-1080p",
+   "WEBRip-1080p",
+   "Bluray-1080p"
+  ],
+  "min": 10
+ },
+ "retired_formats": [
+  "Large x264 (Tier 1)",
+  "Large x264 (Tier 2)",
+  "Large x264 (Tier 3)",
+  "x265 Tier 6 (HONE Bluray)"
+ ],
+ "_retired_formats_note": "Formats the tool built before and no longer does. A copy left in the arr is scored 0 in every profile, so it stops counting, and is deleted like an unused format when decisions.delete_unmanaged_formats is on. The Large x264 (Tier N) formats lifted listed x264 groups to the Large x264 score; now only unknown groups get it, and listed groups keep their tier score. x265 Tier 6 (HONE Bluray) (with hevc_webdl_untouched on) is now x265 Tier 6 (HONE, not WEB-DL): HONE's WEBRip and HDTV encodes are Tier 6 too.",
+ "cleanup_delete": [
+  "AMZN",
+  "ATVP",
+  "CC",
+  "DCU",
+  "DSCP",
+  "DSNP",
+  "HBO",
+  "HMAX",
+  "HULU",
+  "Hulu",
+  "iT",
+  "MA",
+  "MAX",
+  "NF",
+  "PCOK",
+  "PMTP",
+  "SHO",
+  "STAN",
+  "SYFY",
+  "HEVC/x265",
+  "x265",
+  "Repack2",
+  "Repack3",
+  "Repack v2",
+  "Repack v3",
+  "Upscaled",
+  "Remaster",
+  "4K Remaster",
+  "IMAX",
+  "IMAX Enhanced",
+  "Special Edition",
+  "Not 1080p",
+  "1080p",
+  "720p",
+  "2160p",
+  "1080",
+  "720",
+  "2160"
+ ],
+ "_groups_note": "From 5 pages of grab history: truncated names of ranked groups now match (CasStudio as CasStu/CasStudi/CasSt, playWEB as play, DiMEPiECE); scene/WEB groups added to x264 Tier 3: POKE, TRB, GLHF, GGWP, GGEZ, AMRAP, KBOX, SLOT, SPWEB, SCOPE, NGP, OPUS, AGLET, SECTOR7, PiGNUS, USURY, ALLiANCE, TENEIGHTY; public re-uploaders to last resort: PublicHD, SneaKyTPB, SNEAkY.",
+ "edition_traps": [
+  [
+   "Sing-Along version",
+   "\\b(Sing[ ._-]?A[ ._-]?Long)\\b"
+  ],
+  [
+   "Black-and-white edition",
+   "\\b(B&W|B[ ._-]and[ ._-]W|Black[ ._-]?(?:and|&)[ ._-]?White(?:[ ._-]Edition)?|Noir[ ._-]Edition)\\b"
+  ],
+  [
+   "Sign-language edition",
+   "\\b(WiTH[ ._-]+(?:ASL|BASL|BSL)|(?:ASL|BASL|BSL)[ ._-]+(?:Edition|Version|Interpreted))\\b"
+  ]
+ ],
+ "_edition_traps_note": "blocked only where an instance sets features.edition_traps (kids, cartoon, Disney libraries). Each pattern must follow the year (movies) or the SxxEyy tag (TV), so a title word never matches. Noir counts only as 'Noir Edition': a group called Noir (-Noir.mkv) and NeoNoir never match.",
+ "_repack_note": "REPACK/PROPER +100, a second repack (REPACK2, REAL.REPACK, REAL.PROPER) +102, a third (REPACK3, REAL.REAL) +104. Each version is its own format, so a later fix of the same release ranks above an earlier one when both are offered; the 2-point steps stay under minUpgradeFormatScore, so they never trigger an upgrade on their own, and the whole bonus stack stays under every tier gap (tests/test_regex.py).",
+ "_extras_note": "an extras or bonus disc after the year blocks the release (Radarr; TV episode titles like 'Bonus' are too common for a Sonarr version). TRaSH lists Extras in its default unwanted formats.",
+ "generated_hdr_groups": [
+  "BiTOR",
+  "DepraveD",
+  "Flights",
+  "GuyZo",
+  "BR-GuyZo",
+  "SasukeducK",
+  "SumVision",
+  "tarunk9c",
+  "VD0N",
+  "VECTOR",
+  "VisionXpert"
+ ],
+ "_generated_hdr_groups_note": "groups TRaSH lists in 'Generated Dynamic HDR' (DV or HDR10+ metadata made by a tool, not the studio). hdr-audit flags 2160p files from them; trash-watch keeps the list current.",
+ "_bad_dual_note": "TRaSH's Bad Dual Groups (bad dual-audio releases) added to lq_groups as exact group names, plus Will1869. BiOMA stays ranked (a TRaSH disagreement trash-watch shows).",
+ "_streaming_note": "15 more services from TRaSH (IMF, ATV, BCORE, CRiT, PLAY, ROKU, FAH, CRAV, STRP, MUBI, iP, ITVX, NOW, AUBC, CBC), all in the +25 'any other known service' bucket. Short tokens (ATV, PLAY, FAH, MUBI, iP) count only right before WEB-DL/WEBRip.",
+ "obfuscated": [
+  [
+   "4P",
+   "-4P\\b"
+  ],
+  [
+   "4Planet",
+   "-4Planet\\b"
+  ],
+  [
+   "AsRequested",
+   "-AsRequested\\b"
+  ],
+  [
+   "BUYMORE",
+   "-BUYMORE\\b"
+  ],
+  [
+   "Chamele0n",
+   "-Chamele0n\\b"
+  ],
+  [
+   "GEROV",
+   "-GEROV\\b"
+  ],
+  [
+   "iNC0GNiTO",
+   "-iNC0GNiTO\\b"
+  ],
+  [
+   "NZBGeek",
+   "-NZBGeek\\b"
+  ],
+  [
+   "Obfuscated",
+   "-Obfuscated\\b"
+  ],
+  [
+   "postbot",
+   "-postbot\\b"
+  ],
+  [
+   "Rakuv",
+   "-Rakuv\\b"
+  ],
+  [
+   "Scrambled",
+   "(?<=\\b[12]\\d{3}\\b).*\\b(Scrambled)\\b"
+  ],
+  [
+   "WhiteRev",
+   "-WhiteRev\\b"
+  ],
+  [
+   "xpost",
+   "-xpost\\b"
+  ],
+  [
+   "WRTEAM",
+   "-WRTEAM\\b"
+  ],
+  [
+   "CAPTCHA",
+   "-CAPTCHA\\b"
+  ],
+  [
+   "_nzb",
+   "_nzb\\b"
+  ]
+ ],
+ "_lq_titles_note": "group-like LQ title entries (TURG, Asiimov, EniaHD, POOTLED, RGzsRutracker, BEN THE MEN, CREATiVE24, SicFoI, EVO, HHWEB) match only as the last word of a name, before nothing but brackets, tracker tags or an extension, so a folder or a word mid-title no longer marks a file LQ (checked against 85k grab-history names: none lost). Site and watermark tags (1XBET, MegaPeer, Feranki1980, jennaortega, R&H, READ NOTE...) still match anywhere. The blanket SicFoI block stays. AI upscale -600 -> -1000 (-2000 since the floor went to -1000: the same releases pass). MA +10 over the other top services below 2160p (Dictionarry op 431), under the 100-point upgrade gap. Usenet obfuscated re-posts (TRaSH's list) score -25 like the other last-resort formats: below a group no list knows (0), above the -1000 floor, so taken only when nothing else exists. No re-upload penalty: seeds matter more than the uploader. Corpus fixes: Apple TV+ / Disney+ / Paramount+ followed by a space now match; bare 'Disney' and 'Roku' count only right before WEB (titles like 'How Disney Built America' or 'Natsume Yuujinchou Roku' no longer do); iT matches Radarr's '[iT] [WEBDL-1080p]' file names; 'UpscaledUHD' and a plain 'Upscale' after the year are AI upscales. HINDI is no LQ title word any more: it blocked Hindi-original films; a Hindi dub of another film is 'Not original language'. 'CM4v' is named CMv4, like its regex.",
+ "packs": {
+  "_about": "Opt-in preset packs (docs/tiers.md, \"4K and anime packs\"). Off unless an instance in mode addon names one with \"pack\": \"uhd\" or \"anime\". Formats, conditions and trash_ids are TRaSH Guides' (MIT, LICENSES/TRaSH-Guides-MIT.txt), copied unchanged; scores are TRaSH's except the ones whose why starts with POLICY. Spec rows: [kind, name, value, negate, required]; a source value is a name (webdl, webrip, bluray, bluray_raw, dvd, tv) arrtool maps to each app's id.",
+  "uhd": {
+   "label": "4K: 2160p HDR / Dolby Vision / Atmos",
+   "status": "draft",
+   "apps": ["radarr", "sonarr"],
+   "source": "TRaSH-Guides/Guides@a4a5b72: docs/json/{app}/cf/*.json, profiles 'UHD Bluray + WEB' and 'Remux + WEB 2160p' (docs/json/{app}/quality-profiles), cf-groups hdr-formats-*, audio-formats",
+   "guards": ["Foreign dub (RU/UA)", "Dual audio (extra language)", "Dual audio (English title)", "Not original language", "Polish voice-over (block)", "Language code tag (not original)"],
+   "thresholds": {"minFormatScore": 0, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 25},
+   "_thresholds_why": "TRaSH: 0 / 10000 / 1. minUpgradeFormatScore 25 here: a group tier (50 apart) or a repack (25+) upgrades, audio alone (at most 20) never re-downloads a 4K file.",
+   "checks": {
+    "ladders": [["Remux Tier 01", "Remux Tier 02", "Remux Tier 03"], ["UHD Bluray Tier 01", "UHD Bluray Tier 02", "UHD Bluray Tier 03"], ["WEB Tier 01", "WEB Tier 02", "WEB Tier 03"]],
+    "exclusive": [["Remux Tier 01", "Remux Tier 02", "Remux Tier 03", "UHD Bluray Tier 01", "UHD Bluray Tier 02", "UHD Bluray Tier 03", "WEB Tier 01", "WEB Tier 02", "WEB Tier 03", "WEB Scene"], ["IMAX Enhanced", "IMAX"], ["TrueHD ATMOS", "DTS X", "DD+ ATMOS", "ATMOS (undefined)", "TrueHD", "DTS-HD MA", "DD+"], ["Repack/Proper", "Repack2", "Repack3"]],
+    "tie_breakers": [["TrueHD ATMOS", "DTS X", "DD+ ATMOS", "ATMOS (undefined)", "TrueHD", "DTS-HD MA", "DD+"], ["Repack/Proper", "Repack2", "Repack3"]],
+    "below_upgrade": ["TrueHD ATMOS", "DTS X", "DD+ ATMOS", "ATMOS (undefined)", "TrueHD", "DTS-HD MA", "DD+"],
+    "at_least_upgrade": ["Repack/Proper", "Repack2", "Repack3"],
+    "increasing": []
+   },
+   "verify": {
+    "radarr": [
+     ["{base}.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-FraMeSToR", ["Remux Tier 01", "DV Boost", "HDR", "TrueHD ATMOS"], ["DV (w/o HDR fallback)", "SDR (no WEBDL)", "WEB Tier 01"]],
+     ["{base}.2160p.AMZN.WEB-DL.DDP5.1.Atmos.DV.H.265-FLUX", ["WEB Tier 01", "DD+ ATMOS", "DV (w/o HDR fallback)"], ["HDR", "Remux Tier 01"]],
+     ["{base}.IMAX.2160p.DSNP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX", ["IMAX Enhanced", "WEB Tier 01", "DV Boost", "HDR"], ["IMAX", "DV (w/o HDR fallback)"]],
+     ["{base}.2160p.UHD.BluRay.x265.SDR.DTS-HD.MA.5.1-HiDt", ["UHD Bluray Tier 02", "SDR (no WEBDL)", "DTS-HD MA"], ["HDR", "WEB Tier 02"]],
+     ["{base}.2160p.AMZN.WEB-DL.DDP5.1.HDR10+.H.265-NTb", ["WEB Tier 01", "HDR", "HDR10+ Boost", "DD+"], ["DV Boost", "DD+ ATMOS", "SDR (no WEBDL)"]]
+    ],
+    "sonarr": [
+     ["{base}.S01E01.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX", ["WEB Tier 01", "DV Boost", "HDR", "DD+ ATMOS"], ["DV (w/o HDR fallback)"]],
+     ["{base}.S01E01.2160p.NF.WEB-DL.DDP5.1.DV.H.265-NTb", ["WEB Tier 01", "DV (w/o HDR fallback)"], ["HDR"]],
+     ["{base}.S01E01.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-FraMeSToR", ["Remux Tier 01", "DV Boost", "HDR", "TrueHD ATMOS"], ["WEB Tier 01", "SDR (no WEBDL)"]],
+     ["{base}.S01E01.2160p.BluRay.x265.SDR.DTS-HD.MA.5.1-HiDt", ["SDR (no WEBDL)", "DTS-HD MA"], ["HDR"]]
+    ]
+   },
+   "formats": [
+    {
+     "name": "Remux Tier 01",
+     "role": "tier",
+     "score": null,
+     "score_by_app": {"radarr": 1950, "sonarr": 1900},
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/remux-tier-01.json", "trash_id": {"radarr": "3a3ff47579026e76d6504ebea39390de", "sonarr": "9965a052eb87b0d10313b1cea89eb451"}, "score": {"radarr": 1950, "sonarr": 1900}},
+     "specs_by_app": {
+      "radarr": [
+       ["modifier", "Remux", 5, false, true],
+       ["group", "3L", "^(3L)$", false, false],
+       ["group", "ATELiER", "^(ATELiER)$", false, false],
+       ["group", "BiZKiT", "^(BiZKiT)$", false, false],
+       ["group", "BLURANiUM", "^(BLURANiUM)$", false, false],
+       ["group", "BMF", "^(BMF)$", false, false],
+       ["group", "CiNEPHiLES", "^(CiNEPHiLES)$", false, false],
+       ["group", "FraMeSToR", "^(FraMeSToR)$", false, false],
+       ["group", "PiRAMiDHEAD", "^(PiRAMiDHEAD)$", false, false],
+       ["group", "PmP", "^(PmP)$", false, false],
+       ["group", "WiLDCAT", "^(WiLDCAT)$", false, false],
+       ["group", "ZQ", "^(ZQ)$", false, false]
+      ],
+      "sonarr": [
+       ["source", "Remux", "bluray_raw", false, true],
+       ["group", "BLURANiUM", "^(BLURANiUM)$", false, false],
+       ["group", "BMF", "^(BMF)$", false, false],
+       ["group", "FraMeSToR", "^(FraMeSToR)$", false, false],
+       ["group", "PmP", "^(PmP)$", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Remux Tier 02",
+     "role": "tier",
+     "score": null,
+     "score_by_app": {"radarr": 1900, "sonarr": 1850},
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/remux-tier-02.json", "trash_id": {"radarr": "9f98181fe5a3fbeb0cc29340da2a468a", "sonarr": "8a1d0c3d7497e741736761a1da866a2e"}, "score": {"radarr": 1900, "sonarr": 1850}},
+     "specs_by_app": {
+      "radarr": [
+       ["modifier", "Remux", 5, false, true],
+       ["group", "NCmt", "^(NCmt)$", false, false],
+       ["group", "playBD", "^(playBD)$", false, false],
+       ["group", "SiCFoI", "^(SiCFoI)$", false, false],
+       ["group", "SURFINBIRD", "^(SURFINBIRD)$", false, false],
+       ["group", "TEPES", "^(TEPES)$", false, false]
+      ],
+      "sonarr": [
+       ["source", "Remux", "bluray_raw", false, true],
+       ["group", "12GaugeShotgun", "^(12GaugeShotgun)$", false, false],
+       ["group", "decibeL", "^(decibeL)$", false, false],
+       ["group", "EPSiLON", "^(EPSiLON)$", false, false],
+       ["group", "HiFi", "^(HiFi)$", false, false],
+       ["group", "KRaLiMaRKo", "^(KRaLiMaRKo)$", false, false],
+       ["group", "playBD", "^(playBD)$", false, false],
+       ["group", "PTer", "^(PTer)$", false, false],
+       ["group", "SiCFoI", "^(SiCFoI)$", false, false],
+       ["group", "TRiToN", "^(TRiToN)$", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Remux Tier 03",
+     "role": "tier",
+     "score": 1850,
+     "apps": ["radarr"],
+     "why": "TRaSH default (Radarr only in TRaSH)",
+     "trash": {"file": "docs/json/{app}/cf/remux-tier-03.json", "trash_id": {"radarr": "8baaf0b3142bf4d94c42a724f034e27a"}, "score": 1850},
+     "specs": [
+      ["modifier", "Remux", 5, false, true],
+      ["group", "12GaugeShotgun", "^(12GaugeShotgun)$", false, false],
+      ["group", "decibeL", "^(decibeL)$", false, false],
+      ["group", "EPSiLON", "^(EPSiLON)$", false, false],
+      ["group", "HiFi", "^(HiFi)$", false, false],
+      ["group", "iFT", "^(iFT)$", false, false],
+      ["group", "KRaLiMaRKo", "^(KRaLiMaRKo)$", false, false],
+      ["group", "NTb", "^(NTb)$", false, false],
+      ["group", "PTP", "^(PTP)$", false, false],
+      ["group", "SumVision", "^(SumVision)$", false, false],
+      ["group", "TOA", "^(TOA)$", false, false],
+      ["group", "TRiToN", "^(TRiToN)$", false, false]
+     ]
+    },
+    {
+     "name": "UHD Bluray Tier 01",
+     "role": "tier",
+     "score": 1800,
+     "apps": ["radarr"],
+     "why": "TRaSH default (Radarr only in TRaSH)",
+     "trash": {"file": "docs/json/{app}/cf/uhd-bluray-tier-01.json", "trash_id": {"radarr": "4d74ac4c4db0b64bff6ce0cffef99bf0"}, "score": 1800},
+     "specs": [
+      ["modifier", "Not REMUX", 5, true, true],
+      ["source", "Not WEBDL", "webdl", true, true],
+      ["source", "Not WEBRIP", "webrip", true, true],
+      ["resolution", "2160p", 2160, false, true],
+      ["group", "CtrlHD", "^(CtrlHD)$", false, false],
+      ["group", "MainFrame", "^(MainFrame)$", false, false],
+      ["group", "DON", "^(DON)$", false, false],
+      ["group", "W4NK3R", "^(W4NK3R)$", false, false]
+     ]
+    },
+    {
+     "name": "UHD Bluray Tier 02",
+     "role": "tier",
+     "score": 1750,
+     "apps": ["radarr"],
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/uhd-bluray-tier-02.json", "trash_id": {"radarr": "a58f517a70193f8e578056642178419d"}, "score": 1750},
+     "specs": [
+      ["modifier", "Not REMUX", 5, true, true],
+      ["source", "Not WEBDL", "webdl", true, true],
+      ["source", "Not WEBRIP", "webrip", true, true],
+      ["resolution", "2160p", 2160, false, true],
+      ["group", "HiDt", "^(HiDt)$", false, false],
+      ["group", "HQMUX", "^(HQMUX)$", false, false],
+      ["group", "RandomBytes", "^(RandomBytes)$", false, false],
+      ["group", "SoLaR", "^(SoLaR)$", false, false]
+     ]
+    },
+    {
+     "name": "UHD Bluray Tier 03",
+     "role": "tier",
+     "score": 1700,
+     "apps": ["radarr"],
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/uhd-bluray-tier-03.json", "trash_id": {"radarr": "e71939fae578037e7aed3ee219bbe7c1"}, "score": 1700},
+     "specs": [
+      ["modifier", "Not REMUX", 5, true, true],
+      ["source", "Not WEBDL", "webdl", true, true],
+      ["source", "Not WEBRIP", "webrip", true, true],
+      ["resolution", "2160p", 2160, false, true],
+      ["group", "BHDStudio", "^(BHDStudio)$", false, false],
+      ["group", "hallowed", "^(hallowed)$", false, false],
+      ["group", "HONE", "^(HONE)$", false, false],
+      ["group", "PTer", "^(PTer)$", false, false],
+      ["group", "SPHD", "^(SPHD)$", false, false],
+      ["group", "WEBDV", "^(WEBDV)$", false, false]
+     ]
+    },
+    {
+     "name": "WEB Tier 01",
+     "role": "tier",
+     "score": 1700,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/web-tier-01.json", "trash_id": {"radarr": "c20f169ef63c5f40c2def54abaf4438e", "sonarr": "e6258996055b9fbab7e9cb2f75819294"}, "score": 1700},
+     "specs_by_app": {
+      "radarr": [
+       ["group", "ABBIE", "^(ABBIE)$", false, false],
+       ["group", "AJP69", "^(AJP69)$", false, false],
+       ["group", "APEX", "^(APEX|PAXA|PEXA|XEPA)$", false, false],
+       ["group", "BLUTONiUM", "^(BLUTONiUM)$", false, false],
+       ["group", "BYNDR", "^(BYNDR)$", false, false],
+       ["group", "CMRG", "^(CMRG)$", false, false],
+       ["group", "CRFW", "^(CRFW)$", false, false],
+       ["group", "CRUD", "^(CRUD)$", false, false],
+       ["group", "FLUX", "^(FLUX)$", false, false],
+       ["group", "GNOME", "^(GNOME)$", false, false],
+       ["group", "HONE", "^(HONE)$", false, false],
+       ["group", "KiNGS", "^(KiNGS)$", false, false],
+       ["group", "Kitsune", "^(Kitsune)$", false, false],
+       ["group", "MADSKY", "^(MADSKY)$", false, false],
+       ["group", "NOSiViD", "^(NOSiViD)$", false, false],
+       ["group", "NTb", "^(NTb)$", false, false],
+       ["group", "NTG", "^(NTG)$", false, false],
+       ["group", "RAWR", "^(RAWR)$", false, false],
+       ["group", "SiC", "^(SiC)$", false, false],
+       ["group", "TEPES", "^(TEPES)$", false, false],
+       ["group", "TheFarm", "^(TheFarm)$", false, false],
+       ["group", "ZoroSenpai", "^(ZoroSenpai)$", false, false],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false]
+      ],
+      "sonarr": [
+       ["group", "ABBiE", "^(ABBiE)$", false, false],
+       ["group", "AJP69", "^(AJP69)$", false, false],
+       ["group", "APEX", "^(APEX|PAXA|PEXA|XEPA)$", false, false],
+       ["group", "CasStudio", "^(CasStudio)$", false, false],
+       ["group", "CRFW", "^(CRFW)$", false, false],
+       ["group", "CtrlHD", "^(CtrlHD)$", false, false],
+       ["group", "FLUX", "^(FLUX)$", false, false],
+       ["group", "HONE", "^(HONE)$", false, false],
+       ["group", "KiNGS", "^(KiNGS)$", false, false],
+       ["group", "Kitsune", "^(Kitsune)$", false, false],
+       ["group", "MADSKY", "^(MADSKY)$", false, false],
+       ["group", "monkee", "^(monkee)$", false, false],
+       ["group", "NOSiViD", "^(NOSiViD)$", false, false],
+       ["group", "NTb", "^(NTb)$", false, false],
+       ["group", "NTG", "^(NTG)$", false, false],
+       ["group", "QOQ", "^(QOQ)$", false, false],
+       ["group", "RAWR", "^(RAWR)$", false, false],
+       ["group", "RTN", "^(RTN)$", false, false],
+       ["group", "SiC", "^(SiC)$", false, false],
+       ["group", "T6D", "^(T6D)$", false, false],
+       ["group", "TOMMY", "^(TOMMY)$", false, false],
+       ["group", "ViSUM", "^(ViSUM)$", false, false],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false]
+      ]
+     }
+    },
+    {
+     "name": "WEB Tier 02",
+     "role": "tier",
+     "score": 1650,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/web-tier-02.json", "trash_id": {"radarr": "403816d65392c79236dcb6dd591aeda4", "sonarr": "58790d4e2fdcd9733aa7ae68ba2bb503"}, "score": 1650},
+     "specs_by_app": {
+      "radarr": [
+       ["group", "dB", "^(dB)$", false, false],
+       ["group", "Flights", "^(Flights)$", false, false],
+       ["group", "MiU", "^(MiU)$", false, false],
+       ["group", "monkee", "^(monkee)$", false, false],
+       ["group", "MZABI", "^(MZABI)$", false, false],
+       ["group", "PHOENiX", "^(PHOENiX)$", false, false],
+       ["group", "playWEB", "^(playWEB)$", false, false],
+       ["group", "SbR", "^(SbR)$", false, false],
+       ["group", "SMURF", "^(SMURF)$", false, false],
+       ["group", "TOMMY", "^(TOMMY)$", false, false],
+       ["group", "XEBEC", "^(XEBEC|4KBEC|CEBEX)$", false, false],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false]
+      ],
+      "sonarr": [
+       ["group", "3cTWeB", "^(3cTWeB)$", false, false],
+       ["group", "BLUTONiUM", "^(BLUTONiUM)$", false, false],
+       ["group", "BTW", "^(BTW)$", false, false],
+       ["group", "BYNDR", "^(BYNDR)$", false, false],
+       ["group", "Chotab", "^(Chotab)$", false, false],
+       ["group", "Cinefeel", "^(Cinefeel)$", false, false],
+       ["group", "CiT", "^(CiT)$", false, false],
+       ["group", "CMRG", "^(CMRG)$", false, false],
+       ["group", "Coo7", "^(Coo7)$", false, false],
+       ["group", "dB", "^(dB)$", false, false],
+       ["group", "DEEP", "^(DEEP)$", false, false],
+       ["group", "END", "^(END)$", false, false],
+       ["group", "ETHiCS", "^(ETHiCS)$", false, false],
+       ["group", "FC", "^(FC)$", false, false],
+       ["group", "Flights", "^(Flights)$", false, false],
+       ["group", "GNOME", "^(GNOME)$", false, false],
+       ["group", "iJP", "^(iJP)$", false, false],
+       ["group", "iKA", "^(iKA)$", false, false],
+       ["group", "iT00NZ", "^(iT00NZ)$", false, false],
+       ["group", "JETIX", "^(JETIX)$", false, false],
+       ["group", "KHN", "^(KHN)$", false, false],
+       ["group", "KiMCHI", "^(KiMCHI)$", false, false],
+       ["group", "LAZY", "^(LAZY)$", false, false],
+       ["group", "MiU", "^(MiU)$", false, false],
+       ["group", "MZABI", "^(MZABI)$", false, false],
+       ["group", "NPMS", "^(NPMS)$", false, false],
+       ["group", "NYH", "^(NYH)$", false, false],
+       ["group", "orbitron", "^(orbitron)$", false, false],
+       ["group", "PHOENiX", "^(PHOENiX)$", false, false],
+       ["group", "playWEB", "^(playWEB)$", false, false],
+       ["group", "PSiG", "^(PSiG)$", false, false],
+       ["group", "ROCCaT", "^(ROCCaT)$", false, false],
+       ["group", "RTFM", "^(RTFM)$", false, false],
+       ["group", "SA89", "^(SA89)$", false, false],
+       ["group", "SbR", "^(SbR)$", false, false],
+       ["group", "SDCC", "^(SDCC)$", false, false],
+       ["group", "SIGMA", "^(SIGMA)$", false, false],
+       ["group", "SMURF", "^(SMURF)$", false, false],
+       ["group", "SPiRiT", "^(SPiRiT)$", false, false],
+       ["group", "TEPES", "^(TEPES)$", false, false],
+       ["group", "TVSmash", "^(TVSmash)$", false, false],
+       ["group", "WELP", "^(WELP)$", false, false],
+       ["group", "XEBEC", "^(XEBEC|4KBEC|CEBEX)$", false, false],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false]
+      ]
+     }
+    },
+    {
+     "name": "WEB Tier 03",
+     "role": "tier",
+     "score": 1600,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/web-tier-03.json", "trash_id": {"radarr": "af94e0fe497124d1f9ce732069ec8c3b", "sonarr": "d84935abd3f8556dcd51d4f27e22d0a6"}, "score": 1600},
+     "specs_by_app": {
+      "radarr": [
+       ["group", "BLOOM", "^(BLOOM)$", false, false],
+       ["group", "Dooky", "^(Dooky)$", false, false],
+       ["group", "FIEND", "^(FIEND)$", false, false],
+       ["group", "GNOMiSSiON", "^(GNOMiSSiON)$", false, false],
+       ["group", "NINJACENTRAL", "^(NINJACENTRAL)$", false, false],
+       ["group", "NPMS", "^(NPMS)$", false, false],
+       ["group", "ROCCaT", "^(ROCCaT)$", false, false],
+       ["group", "SiGMA", "^(SiGMA)$", false, false],
+       ["group", "SLiGNOME", "^(SLiGNOME)$", false, false],
+       ["group", "SwAgLaNdEr", "^(SwAgLaNdEr)$", false, false],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false]
+      ],
+      "sonarr": [
+       ["group", "BLOOM", "^(BLOOM)$", false, false],
+       ["group", "Dooky", "^(Dooky)$", false, false],
+       ["group", "DRACULA", "^(DRACULA)$", false, false],
+       ["group", "NINJACENTRAL", "^(NINJACENTRAL)$", false, false],
+       ["group", "SLiGNOME", "^(SLiGNOME)$", false, false],
+       ["group", "SwAgLaNdEr", "^(SwAgLaNdEr)$", false, false],
+       ["group", "T4H", "^(T4H)$", false, false],
+       ["group", "ViSiON", "^(ViSiON)$", false, false],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false]
+      ]
+     }
+    },
+    {
+     "name": "WEB Scene",
+     "role": "tier",
+     "score": 1600,
+     "apps": ["sonarr"],
+     "why": "TRaSH default (Sonarr only in TRaSH)",
+     "trash": {"file": "docs/json/{app}/cf/web-scene.json", "trash_id": {"sonarr": "d0c516558625b04b363fa6c5c2c7cfd4"}, "score": 1600},
+     "specs": [
+      ["group", "DEFLATE", "^(DEFLATE)$", false, false],
+      ["group", "INFLATE", "^(INFLATE)$", false, false]
+     ]
+    },
+    {
+     "name": "DV Boost",
+     "role": "hdr",
+     "score": 1000,
+     "why": "TRaSH default: DV (with an HDR10/HDR10+ layer) above plain HDR, crosses group tiers on purpose",
+     "trash": {"file": "docs/json/{app}/cf/dv-boost.json", "trash_id": {"radarr": "b337d6812e06c200ec9a2d3cfa9d20a7", "sonarr": "7c3a61a9c6cb04f52f1544be6d44a026"}, "score": 1000},
+     "specs": [
+      ["title", "DV", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, false]
+     ]
+    },
+    {
+     "name": "HDR",
+     "role": "hdr",
+     "score": 500,
+     "why": "TRaSH default: any HDR (HDR10, HDR10+, DV with HDR10 fallback, HLG, PQ)",
+     "trash": {"file": "docs/json/{app}/cf/hdr.json", "trash_id": {"radarr": "493b6d1dbec3c3364c59d7607f7e3405", "sonarr": "505d871304820ba7106b693be6fe4a9e"}, "score": 500},
+     "specs": [
+      ["title", "DV With HDR10 fallback", "^(?=.*\\b(dv|dovi|dolby[ .]?v(ision)?)\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))", false, false],
+      ["title", "HDR", "\\b(HDR)\\b", false, false],
+      ["title", "HDR10", "\\b(HDR10(?![+]|P(lus)?))", false, false],
+      ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false],
+      ["title", "HLG", "\\b(HLG)\\b", false, false],
+      ["title", "PQ", "\\b(PQ)\\b", false, false],
+      ["title", "RlsGrp (Missing HDR)", "^(?=.*\\b(FraMeSToR|HQMUX|SiCFoI)\\b)(?=.*\\b(2160p)\\b)(?!.*\\b(HDR10([+]|P(lus)?)))(?!.*\\b(SDR)\\b).*", false, false]
+     ]
+    },
+    {
+     "name": "HDR10+ Boost",
+     "role": "hdr",
+     "score": 100,
+     "why": "TRaSH default: HDR10+ a little above HDR10",
+     "trash": {"file": "docs/json/{app}/cf/hdr10plus-boost.json", "trash_id": {"radarr": "caa37d0df9c348912df1fb1d88f9273a", "sonarr": "0c4b99df9206d2cfac3c05ab897dd62a"}, "score": 100},
+     "specs": [
+      ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false]
+     ]
+    },
+    {
+     "name": "DV (w/o HDR fallback)",
+     "role": "block",
+     "score": -10000,
+     "why": "TRaSH default: DV WEB releases with no HDR10 layer (profile 5) play with wrong colours on players without DV. Set 0 only if every player supports DV",
+     "trash": {"file": "docs/json/{app}/cf/dv-wo-hdr-fallback.json", "trash_id": {"radarr": "923b6abef9b17f937fab56cfcf89e1f1", "sonarr": "9b27ab6498ec0f31a3353992e19434ca"}, "score": -10000},
+     "specs_by_app": {
+      "radarr": [
+       ["title", "Dolby Vision", "\\b(dv|dovi|dolby[ .]?V(ision)?)\\b", false, true],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["group", "Not RlsGrp", "\\b(Flights)\\b", true, true],
+       ["title", "Not HDR", "\\bHDR(\\b|\\d)", true, true],
+       ["title", "Not Hulu", "\\b(hulu)\\b", true, true]
+      ],
+      "sonarr": [
+       ["title", "Dolby Vision", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, true],
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["group", "Not RlsGrp", "\\b(Flights)\\b", true, true],
+       ["title", "Not HDR", "\\bHDR(\\b|\\d)", true, true],
+       ["title", "Not Hulu", "\\b(hulu)\\b", true, true]
+      ]
+     }
+    },
+    {
+     "name": "HLG",
+     "role": "hdr",
+     "score": -500,
+     "why": "POLICY: TRaSH -10000. Here -500 cancels the +500 HDR gives HLG, so an HLG-only release ranks like SDR instead of being refused (mostly BBC/broadcast 4K, often the only 4K there is)",
+     "trash": {"file": "docs/json/{app}/cf/hlg.json", "trash_id": {"radarr": "9364dd386c9b4a1100dde8264690add7", "sonarr": "17e889ce13117940092308f48b48b45b"}, "score": -10000},
+     "specs": [
+      ["title", "HLG", "\\b(HLG)\\b", false, true],
+      ["title", "Not HDR10+", "\\bHDR10(\\+|P(lus)?\\b)", true, true],
+      ["title", "Not HDR10", "\\bHDR10(?!\\+|Plus)\\b", true, true],
+      ["title", "Not PQ", "\\b(PQ)\\b", true, true]
+     ]
+    },
+    {
+     "name": "SDR (no WEBDL)",
+     "role": "block",
+     "score": -10000,
+     "why": "TRaSH default (its 'SDR (no WEBDL)' variant, not 'SDR'): refuses 2160p SDR Bluray encodes and remuxes, still allows a 2160p SDR WEB-DL when that is all a title has",
+     "trash": {"file": "docs/json/{app}/cf/sdr-no-webdl.json", "trash_id": {"radarr": "25c12f78430a3a23413652cbd1d48d77", "sonarr": "83304f261cf516bb208c18c54c0adf97"}, "score": -10000},
+     "specs_by_app": {
+      "radarr": [
+       ["resolution", "2160p", 2160, false, true],
+       ["title", "HDR Formats", "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)", true, false],
+       ["title", "SDR", "\\bSDR\\b", false, false],
+       ["source", "Not WEBDL", "webdl", true, true],
+       ["source", "Not WEBRIP", "webrip", true, true]
+      ],
+      "sonarr": [
+       ["resolution", "2160p", 2160, false, true],
+       ["title", "HDR Formats", "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)", true, false],
+       ["title", "SDR", "\\bSDR\\b", false, false],
+       ["source", "Not WEBDL", "webdl", true, true],
+       ["source", "Not WEBRip", "webrip", true, true]
+      ]
+     }
+    },
+    {
+     "name": "Generated Dynamic HDR",
+     "role": "block",
+     "score": -10000,
+     "apps": ["radarr"],
+     "why": "TRaSH default (Radarr only in TRaSH): DV/HDR10+ metadata made by a tool, not the studio",
+     "trash": {"file": "docs/json/{app}/cf/generated-dynamic-hdr.json", "trash_id": {"radarr": "e6886871085226c3da1830830146846c"}, "score": -10000},
+     "specs": [
+      ["group", "BiTOR", "^(BiTOR)$", false, false],
+      ["group", "DepraveD", "^(DepraveD)$", false, false],
+      ["group", "Flights", "^(Flights)$", false, false],
+      ["group", "GuyZo", "^(GuyZo|BR-GuyZo)$", false, false],
+      ["group", "SasukeducK", "^(SasukeducK)$", false, false],
+      ["group", "SumVision", "^(SumVision)$", false, false],
+      ["group", "tarunk9c", "^(tarunk9c)$", false, false],
+      ["group", "VD0N", "^(VD0N)$", false, false],
+      ["group", "VECTOR", "^(VECTOR)$", false, false],
+      ["group", "VisionXpert", "^(VisionXpert)$", false, false],
+      ["title", "DV", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, false],
+      ["title", "HDR10+", "\\bHDR10(\\+|P(lus)?\\b)", false, false]
+     ]
+    },
+    {
+     "name": "IMAX Enhanced",
+     "role": "edition",
+     "score": 800,
+     "apps": ["radarr"],
+     "why": "TRaSH default (Radarr only in TRaSH)",
+     "trash": {"file": "docs/json/{app}/cf/imax-enhanced.json", "trash_id": {"radarr": "9f6cbff8cfe4ebbc1bde14c7b7bec0de"}, "score": 800},
+     "specs": [
+      ["title", "IMAX Enhanced", "^(?=.*\\b((DSNP|BC|B?CORE)\\b|Disney\\+)(?=.*\\bWEB[ ._-]?(DL|Rip)\\b))(?=.*\\b((?<!NON[ ._-])IMAX)\\b)|^(?=.*\\b(IMAX[ ._-]Enhanced)\\b)", false, true]
+     ]
+    },
+    {
+     "name": "IMAX",
+     "role": "edition",
+     "score": 800,
+     "apps": ["radarr"],
+     "why": "TRaSH default (Radarr only in TRaSH)",
+     "trash": {"file": "docs/json/{app}/cf/imax.json", "trash_id": {"radarr": "eecf3a857724171f968a66cb5719e152"}, "score": 800},
+     "specs": [
+      ["title", "IMAX", "\\b((?<!NON[ ._-])IMAX)\\b", false, true],
+      ["title", "NOT: IMAX Enhanced", "^(?=.*\\b((DSNP|BC|B?CORE)\\b|Disney\\+)(?=.*\\bWEB[ ._-]?(DL|Rip)\\b))(?=.*\\b((?<!NON[ ._-])IMAX)\\b)|^(?=.*\\b(IMAX[ ._-]Enhanced)\\b)", true, true]
+     ]
+    },
+    {
+     "name": "TrueHD ATMOS",
+     "role": "audio",
+     "score": 20,
+     "why": "POLICY: TRaSH 5000. A tie-breaker here: under the 25-point upgrade step, so audio alone never re-downloads a 4K file",
+     "trash": {"file": "docs/json/{app}/cf/truehd-atmos.json", "trash_id": {"radarr": "496f355514737f7d83bf7aa4d24f8169", "sonarr": "0d7824bb924701997f874e7ff7d4844a"}, "score": 5000},
+     "specs": [
+      ["title", "TrueHD", "True[ .-]?HD|W4NK3R|HQMUX", false, true],
+      ["title", "ATMOS", "\\b(ATMOS|CtrlHD|W4NK3R|HQMUX|DON|3L)(\\b|\\d)", false, true],
+      ["title", "Not Basic Dolby Digital", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true],
+      ["title", "Not Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", true, true],
+      ["title", "Not DTS", "\\bDTS(\\b|\\d)", true, true],
+      ["title", "Not DTS X", "\\b(dts[-_.: ]?x7?)\\b(?![-_. ]?(26[456]))", true, true],
+      ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+      ["title", "Not 5.1 Surround", "[^0-9]5[ .][0-1]\\b", true, true]
+     ]
+    },
+    {
+     "name": "DTS X",
+     "role": "audio",
+     "score": 18,
+     "why": "POLICY: TRaSH 4500",
+     "trash": {"file": "docs/json/{app}/cf/dts-x.json", "trash_id": {"radarr": "2f22d89048b01681dde8afe203bf2e95", "sonarr": "9d00418ba386a083fbf4d58235fc37ef"}, "score": 4500},
+     "specs": [
+      ["title", "DTS X", "\\b(dts[-_.: ]?x7?)\\b(?![-_. ]?(26[456]))", false, true],
+      ["title", "Not Basic DTS", "DTS[ .]?[1-9]", true, true],
+      ["title", "Not Basic Dolby Digital", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true],
+      ["title", "Not Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", true, true],
+      ["title", "Not TrueHD/ATMOS", "True[ .-]?HD|\\bATMOS(\\b|\\d)", true, true],
+      ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+      ["title", "Not AAC", "\\bAAC(\\b|\\d)", true, true],
+      ["title", "Not PCM", "\\b(l?)PCM(\\b|\\d)", true, true]
+     ]
+    },
+    {
+     "name": "DD+ ATMOS",
+     "role": "audio",
+     "score": 15,
+     "why": "POLICY: TRaSH 3000",
+     "trash": {"file": "docs/json/{app}/cf/ddplus-atmos.json", "trash_id": {"radarr": "1af239278386be2919e1bcee0bde047e", "sonarr": "4232a509ce60c4e208d13825b7c06264"}, "score": 3000},
+     "specs": [
+      ["title", "Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", false, true],
+      ["title", "ATMOS", "\\b(ATMOS|DDPA)(\\b|\\d)", false, true],
+      ["title", "Not TrueHD", "True[ .-]?HD", true, true],
+      ["title", "Not DTS", "\\bDTS(\\b|\\d)", true, true],
+      ["title", "Not Basic Dolby Digital ", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true],
+      ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+      ["title", "Not AAC", "\\bAAC(\\b|\\d)", true, true],
+      ["title", "Not PCM", "\\b(l?)PCM(\\b|\\d)", true, true]
+     ]
+    },
+    {
+     "name": "ATMOS (undefined)",
+     "role": "audio",
+     "score": 12,
+     "why": "POLICY: TRaSH 3000",
+     "trash": {"file": "docs/json/{app}/cf/atmos-undefined.json", "trash_id": {"radarr": "417804f7f2c4308c1f4c5d380d4c4475", "sonarr": "b6fbafa7942952a13e17e2b1152b539a"}, "score": 3000},
+     "specs_by_app": {
+      "radarr": [
+       ["title", "ATMOS", "\\bATMOS(\\b|\\d)", false, true],
+       ["title", "Not AAC", "\\bAAC(\\b|\\d)", true, true],
+       ["title", "Not Basic Dolby Digital ", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true],
+       ["title", "Not Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", true, true],
+       ["title", "Not DTS", "\\bDTS(\\b|\\d)", true, true],
+       ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+       ["title", "Not PCM", "\\b(l?)PCM(\\b|\\d)", true, true],
+       ["title", "Not RlsGrp (Atmos Only)", "\\b(W4NK3R|HQMUX)\\b", true, true],
+       ["title", "Not TrueHD", "True[ .-]?HD", true, true]
+      ],
+      "sonarr": [
+       ["title", "ATMOS", "\\bATMOS(\\b|\\d)", false, true],
+       ["title", "Not AAC", "\\bAAC(\\b|\\d)", true, true],
+       ["title", "Not Basic Dolby Digital ", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true],
+       ["title", "Not Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", true, true],
+       ["title", "Not DTS", "\\bDTS(\\b|\\d)", true, true],
+       ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+       ["title", "Not PCM", "\\b(l?)PCM(\\b|\\d)", true, true],
+       ["title", "Not TrueHD", "True[ .-]?HD", true, true]
+      ]
+     }
+    },
+    {
+     "name": "TrueHD",
+     "role": "audio",
+     "score": 10,
+     "why": "POLICY: TRaSH 2750",
+     "trash": {"file": "docs/json/{app}/cf/truehd.json", "trash_id": {"radarr": "3cafb66171b47f226146a0770576870f", "sonarr": "1808e4b9cee74e064dfae3f1db99dbfe"}, "score": 2750},
+     "specs": [
+      ["title", "TrueHD", "True[ .-]?HD", false, true],
+      ["title", "ATMOS", "\\bATMOS(\\b|\\d)", true, true],
+      ["title", "Not Atmos Group (non-5.1)", "^(?!.*[^0-9]5[ .][0-1]\\b).*\\b(HQMUX|W4NK3R|DON|CtrlHD|3L)\\b", true, true],
+      ["title", "Not Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", true, true],
+      ["title", "Not DTS", "\\bDTS(\\b|\\d)", true, true],
+      ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+      ["title", "Not Basic Dolby Digital", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true]
+     ]
+    },
+    {
+     "name": "DTS-HD MA",
+     "role": "audio",
+     "score": 8,
+     "why": "POLICY: TRaSH 2500",
+     "trash": {"file": "docs/json/{app}/cf/dts-hd-ma.json", "trash_id": {"radarr": "dcf3ec6938fa32445f590a4da84256cd", "sonarr": "c429417a57ea8c41d57e6990a8b0033f"}, "score": 2500},
+     "specs": [
+      ["title", "DTS-HD MA", "\\b(dts[-_. ]?(ma|hd([-_. ]?ma)?|xll))(\\b|\\d)", false, true],
+      ["title", "Not TrueHD/ATMOS", "True[ .-]?HD|\\bATMOS(\\b|\\d)", true, true],
+      ["title", "Not Dolby Digital Plus", "\\bDD[P+]|\\b(e[-_. ]?ac-?3)\\b", true, true],
+      ["title", "Not Basic Dolby Digital ", "\\bDD[^a-z+]|(?<!e-)\\b(ac-?3)\\b", true, true],
+      ["title", "Not DTS X", "\\b(dts[-_.: ]?x7?)\\b(?![-_. ]?(26[456]))", true, true],
+      ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+      ["title", "Not AAC", "\\bAAC(\\b|\\d)", true, true],
+      ["title", "Not PCM", "\\b(l?)PCM(\\b|\\d)", true, true],
+      ["title", "Not DTS-HD HRA/ES", "dts[-. ]?(es|(hd[. ]?)?(hr|hi))", true, true]
+     ]
+    },
+    {
+     "name": "DD+",
+     "role": "audio",
+     "score": 5,
+     "why": "POLICY: TRaSH 1750",
+     "trash": {"file": "docs/json/{app}/cf/ddplus.json", "trash_id": {"radarr": "185f1dd7264c4562b9022d963ac37424", "sonarr": "63487786a8b01b7f20dd2bc90dd4a477"}, "score": 1750},
+     "specs": [
+      ["title", "Dolby Digital Plus", "\\bDD[P+](?!A)|\\b(e[-_. ]?ac-?3)\\b", false, true],
+      ["title", "Not TrueHD/ATMOS", "\\b(True[ .-]?HD|ATMOS|DDPA)(\\b|\\d)", true, true],
+      ["title", "Not DTS", "\\bDTS(\\b|\\d)", true, true],
+      ["title", "Not FLAC", "\\bFLAC(\\b|\\d)", true, true],
+      ["title", "Not AAC", "\\bAAC(\\b|\\d)", true, true],
+      ["title", "Not PCM", "\\b(l?)PCM(\\b|\\d)", true, true]
+     ]
+    },
+    {
+     "name": "Repack/Proper",
+     "role": "repack",
+     "score": 25,
+     "why": "POLICY: TRaSH 5. Raised to the upgrade step so a repack replaces the broken release (minUpgradeFormatScore is 25 here, TRaSH 1)",
+     "trash": {"file": "docs/json/{app}/cf/repack-proper.json", "trash_id": {"radarr": "e7718d7a3ce595f289bfee26adc178f5", "sonarr": "ec8fa7296b64e8cd390a1600981f3923"}, "score": 5},
+     "specs": [
+      ["title", "Repack/Proper/Rerip", "\\b(Repack|Proper|Rerip)\\b", false, true],
+      ["title", "Not Higher Version Repack/Proper", "\\b((repack|proper)[23])\\b|\\bREAL\\.(REAL\\.)?(PROPER|REPACK)\\b", true, true]
+     ]
+    },
+    {
+     "name": "Repack2",
+     "role": "repack",
+     "score": 26,
+     "why": "POLICY: TRaSH 6",
+     "trash": {"file": "docs/json/{app}/cf/repack2.json", "trash_id": {"radarr": "ae43b294509409a6a13919dedd4764c4", "sonarr": "eb3d5cc0a2be0db205fb823640db6a3c"}, "score": 6},
+     "specs": [
+      ["title", "Repack/Proper 2 or REAL.PROPER/REPACK", "\\b((repack|proper)2)\\b|\\b(REAL\\.(PROPER|REPACK))\\b", false, true],
+      ["title", "Not Repack/Proper 3", "\\b((repack|proper)3)\\b|\\bREAL\\.(REAL\\.)(PROPER|REPACK)\\b", true, true]
+     ]
+    },
+    {
+     "name": "Repack3",
+     "role": "repack",
+     "score": 27,
+     "why": "POLICY: TRaSH 7",
+     "trash": {"file": "docs/json/{app}/cf/repack3.json", "trash_id": {"radarr": "5caaaa1c08c1742aa4342d8c4cc463f2", "sonarr": "44e7c4de10ae50265753082e5dc76047"}, "score": 7},
+     "specs": [
+      ["title", "Repack/Proper 3 or REAL.REAL.PROPER/REPACK", "\\b((repack|proper)3)\\b|\\b(REAL\\.REAL\\.(PROPER|REPACK))\\b", false, true]
+     ]
+    }
+   ]
+  },
+  "anime": {
+   "label": "Anime (TRaSH anime tiers: BD and web groups, versions, LQ/raws)",
+   "status": "draft",
+   "apps": ["radarr", "sonarr"],
+   "source": "TRaSH-Guides/Guides@a4a5b72: docs/json/{app}/cf/*.json, profile '[Anime] Remux-1080p' (score sets anime-radarr / anime-sonarr), cf-groups release-groups-anime, required-anime-versions, optional-anime-optional",
+   "guards": ["Foreign dub (RU/UA)", "Not original language"],
+   "_guards_why": "The dual-audio and language-code guards of the 1080p tiers would score a Japanese + English (dual audio) anime release -2000 or -10000; anime keeps only the RU/UA dub and wrong-language (GERMAN, FRENCH ...) guards.",
+   "thresholds": {"minFormatScore": -1000, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 1},
+   "_thresholds_why": "TRaSH: 100 / 10000 / 1. minFormatScore -1000 here (TRaSH 100 grabs only ranked groups), as in the 1080p tiers: an unranked release is still better than nothing, and a last-resort format (AV1 -500, v0 -51) still lets it through, while the -10000 blocks never pass. minUpgradeFormatScore 1 so a v2 replaces v1.",
+   "checks": {
+    "ladders": [["Anime BD Tier 01", "Anime BD Tier 02", "Anime BD Tier 03", "Anime BD Tier 04", "Anime BD Tier 05", "Anime BD Tier 06", "Anime BD Tier 07", "Anime BD Tier 08"], ["Anime Web Tier 01", "Anime Web Tier 02", "Anime Web Tier 03", "Anime Web Tier 04", "Anime Web Tier 05", "Anime Web Tier 06"]],
+    "exclusive": [["Anime BD Tier 01", "Anime BD Tier 02", "Anime BD Tier 03", "Anime BD Tier 04", "Anime BD Tier 05", "Anime BD Tier 06", "Anime BD Tier 07", "Anime BD Tier 08", "Anime Web Tier 01", "Anime Web Tier 02", "Anime Web Tier 03", "Anime Web Tier 04", "Anime Web Tier 05", "Anime Web Tier 06", "Remux Tier 01", "Remux Tier 02", "Remux Tier 03"], ["v0", "v1", "v2", "v3", "v4"]],
+    "tie_breakers": [["Anime Dual Audio"], ["Uncensored"], ["10bit"], ["v0", "v1", "v2", "v3", "v4"]],
+    "below_upgrade": [],
+    "at_least_upgrade": [],
+    "increasing": [["v0", "v1", "v2", "v3", "v4"]]
+   },
+   "verify": {
+    "radarr": [
+     ["{base}.1080p.BluRay.x265.10bit-FLE", ["Anime BD Tier 01", "10bit"], ["Anime Web Tier 01", "Anime LQ Groups"]],
+     ["{base}.1080p.WEB-DL.AAC2.0.H.264-SCY", ["Anime Web Tier 01"], ["Anime BD Tier 01", "10bit"]],
+     ["{base}.1080p.WEB-DL.v2.AAC2.0.H.264-SCY", ["Anime Web Tier 01", "v2"], ["v1", "v3"]],
+     ["{base}.1080p.BluRay.x265-AnimeRG", ["Anime LQ Groups"], ["Anime BD Tier 01"]],
+     ["{base}.1080p.BluRay.x264-Ohys-Raws", ["Anime Raws"], []]
+    ],
+    "sonarr": [
+     ["{base}.S01E01.1080p.BluRay.x265.10bit-FLE", ["Anime BD Tier 01", "10bit"], ["Anime Web Tier 01", "Anime LQ Groups"]],
+     ["{base}.S01E01.1080p.WEB-DL.AAC2.0.H.264-SCY", ["Anime Web Tier 01"], ["Anime BD Tier 01"]],
+     ["{base}.S01E01.v2.1080p.WEB-DL.AAC2.0.H.264-SCY", ["Anime Web Tier 01", "v2"], ["v1", "v3"]],
+     ["{base}.S01E01.1080p.WEB.x264-AnimeRG", ["Anime LQ Groups"], []],
+     ["{base}.S01E01.1080p.WEB.x264-Ohys-Raws", ["Anime Raws"], []]
+    ]
+   },
+   "formats": [
+    {
+     "name": "Anime BD Tier 01",
+     "role": "tier",
+     "score": 1400,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-01.json", "trash_id": {"radarr": "fb3ccc5d5cc8f77c9055d4cb4561dded", "sonarr": "949c16fe0a8147f50ba82cc2df9411c9"}, "score": 1400},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "DemiHuman", "\\b(DemiHuman)\\b", false, false],
+       ["title", "FLE", "\\b(FLE)\\b", false, false],
+       ["title", "Flugel", "\\b(Flugel)\\b", false, false],
+       ["title", "LYS1TH3A", "\\b(LYS1TH3A)\\b", false, false],
+       ["title", "Moxie", "\\[Moxie\\]|-Moxie\\b", false, false],
+       ["title", "sam", "\\[sam\\]|-sam\\b", false, false],
+       ["title", "smol", "\\[smol\\]|-smol\\b", false, false],
+       ["title", "SoM", "\\[SoM\\]|-SoM\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "DemiHuman", "\\b(DemiHuman)\\b", false, false],
+       ["title", "FLE", "\\b(FLE)\\b", false, false],
+       ["title", "Flugel", "\\b(Flugel)\\b", false, false],
+       ["title", "LYS1TH3A", "\\b(LYS1TH3A)\\b", false, false],
+       ["title", "Moxie", "\\[Moxie\\]|-Moxie\\b", false, false],
+       ["title", "sam", "\\[sam\\]|-sam\\b", false, false],
+       ["title", "smol", "\\[smol\\]|-smol\\b", false, false],
+       ["title", "SoM", "\\[SoM\\]|-SoM\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 02",
+     "role": "tier",
+     "score": 1300,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-02.json", "trash_id": {"radarr": "66926c8fa9312bc74ab71bf69aae4f4a", "sonarr": "ed7f1e315e000aef424a58517fa48727"}, "score": 1300},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "Aergia", "\\[Aergia\\]|-Aergia(?!-raws)\\b", false, false],
+       ["title", "Arg0", "\\b(Arg0)\\b", false, false],
+       ["title", "Arid", "\\[Arid\\]|-Arid\\b", false, false],
+       ["title", "BlackRose", "\\b(BlackRose)\\b", false, false],
+       ["title", "FateSucks", "\\b(FateSucks)\\b", false, false],
+       ["title", "hydes", "\\b(hydes)\\b", false, false],
+       ["title", "hchcsen", "\\b(hchcsen)\\b", false, false],
+       ["title", "JOHNTiTOR", "\\b(JOHNTiTOR)\\b", false, false],
+       ["title", "JySzE", "\\b(JySzE)\\b", false, false],
+       ["title", "koala", "\\[koala\\]|-koala\\b", false, false],
+       ["title", "Kulot", "\\b(Kulot)\\b", false, false],
+       ["title", "LostYears", "\\b(LostYears)\\b", false, false],
+       ["title", "Lulu", "\\[Lulu\\]|-Lulu\\b", false, false],
+       ["title", "Meakes", "\\b(Meakes)\\b", false, false],
+       ["title", "Orphan", "\\[Orphan\\]|-Orphan\\b", false, false],
+       ["title", "Vodes", "\\[Vodes\\]|(?<!Not)-Vodes\\b", false, false],
+       ["title", "WAP", "\\b(WAP)\\b", false, false],
+       ["title", "YURI", "\\[YURI\\]|-YURI\\b", false, false],
+       ["title", "ZeroBuild", "\\b(ZeroBuild)\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "Aergia", "\\[Aergia\\]|-Aergia(?!-raws)\\b", false, false],
+       ["title", "Arg0", "\\b(Arg0)\\b", false, false],
+       ["title", "Arid", "\\[Arid\\]|-Arid\\b", false, false],
+       ["title", "BlackRose", "\\b(BlackRose)\\b", false, false],
+       ["title", "FateSucks", "\\b(FateSucks)\\b", false, false],
+       ["title", "hydes", "\\b(hydes)\\b", false, false],
+       ["title", "hchcsen", "\\b(hchcsen)\\b", false, false],
+       ["title", "JOHNTiTOR", "\\b(JOHNTiTOR)\\b", false, false],
+       ["title", "JySzE", "\\b(JySzE)\\b", false, false],
+       ["title", "koala", "\\[koala\\]|-koala\\b", false, false],
+       ["title", "Kulot", "\\b(Kulot)\\b", false, false],
+       ["title", "LostYears", "\\b(LostYears)\\b", false, false],
+       ["title", "Lulu", "\\[Lulu\\]|-Lulu\\b", false, false],
+       ["title", "Meakes", "\\b(Meakes)\\b", false, false],
+       ["title", "Orphan", "\\[Orphan\\]|-Orphan\\b", false, false],
+       ["title", "Vodes", "\\[Vodes\\]|(?<!Not)-Vodes\\b", false, false],
+       ["title", "WAP", "\\b(WAP)\\b", false, false],
+       ["title", "YURI", "\\[YURI\\]|-YURI\\b", false, false],
+       ["title", "ZeroBuild", "\\b(ZeroBuild)\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 03",
+     "role": "tier",
+     "score": 1200,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-03.json", "trash_id": {"radarr": "fa857662bad28d5ff21a6e611869a0ff", "sonarr": "096e406c92baa713da4a72d88030b815"}, "score": 1200},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "ARC", "\\[ARC\\]|-ARC\\b", false, false],
+       ["title", "BBT-RMX", "\\b(BBT-RMX)\\b", false, false],
+       ["title", "cappybara", "\\[cappybara\\]|-cappybara\\b", false, false],
+       ["title", "ChucksMux", "\\b(ChucksMux)\\b", false, false],
+       ["title", "CRUCiBLE", "\\[CRUCiBLE\\]|-CRUCiBLE\\b", false, false],
+       ["title", "CUNNY", "\\b(CUNNY)\\b", false, false],
+       ["title", "Cunnysseur", "\\b(Cunnysseur)\\b", false, false],
+       ["title", "Doc", "\\[Doc\\]|-Doc\\b", false, false],
+       ["title", "fig", "\\[fig\\]|-fig\\b", false, false],
+       ["title", "Headpatter", "\\[Headpatter\\]|-Headpatter\\b", false, false],
+       ["title", "Inka-Subs", "\\b(Inka-Subs)\\b", false, false],
+       ["title", "LaCroiX", "\\b(LaCroiX)\\b", false, false],
+       ["title", "Legion", "\\[Legion\\]|-Legion\\b", false, false],
+       ["title", "Mehul", "\\[Mehul\\]|-Mehul\\b", false, false],
+       ["title", "MTBB", "\\b(MTBB)\\b", false, false],
+       ["title", "Mysteria", "\\[Mysteria\\]|-Mysteria\\b", false, false],
+       ["title", "NAN0", "(?<=remux).*\\b(NAN0)\\b", false, false],
+       ["title", "nekotan", "\\b(nekotan)\\b", false, false],
+       ["title", "Netaro", "\\b(Netaro)\\b", false, false],
+       ["title", "Noiy", "\\b(Noiy)\\b", false, false],
+       ["title", "npz", "\\b(npz)\\b", false, false],
+       ["title", "NTRX", "\\b(NTRX)\\b", false, false],
+       ["title", "Okay-Subs", "\\b(Okay-Subs)\\b", false, false],
+       ["title", "P9", "\\b(P9)\\b", false, false],
+       ["title", "PMR", "^(?=.*\\b(PMR)\\b)(?=.*\\b(Remux)\\b)", false, false],
+       ["title", "RUDY", "\\[RUDY\\]|-RUDY\\b", false, false],
+       ["title", "RaiN", "\\[RaiN\\]|-RaiN\\b", false, false],
+       ["title", "RMX", "\\b(RMX)\\b", false, false],
+       ["title", "Sekkon", "\\b(Sekkon)\\b", false, false],
+       ["title", "Serendipity", "\\[Serendipity\\]|-Serendipity\\b", false, false],
+       ["title", "sgt", "\\[sgt\\]|-sgt\\b", false, false],
+       ["title", "SubsMix", "\\b(SubsMix)\\b", false, false],
+       ["title", "Sylvar", "\\b(Sylvar)\\b", false, false],
+       ["title", "uba", "\\[uba\\]|-uba\\b", false, false],
+       ["title", "ZR", "\\b(ZR)\\b|-ZR-", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "ARC", "\\[ARC\\]|-ARC\\b", false, false],
+       ["title", "BBT-RMX", "\\b(BBT-RMX)\\b", false, false],
+       ["title", "cappybara", "\\[cappybara\\]|-cappybara\\b", false, false],
+       ["title", "ChucksMux", "\\b(ChucksMux)\\b", false, false],
+       ["title", "CRUCiBLE", "\\[CRUCiBLE\\]|-CRUCiBLE\\b", false, false],
+       ["title", "CUNNY", "\\b(CUNNY)\\b", false, false],
+       ["title", "Cunnysseur", "\\b(Cunnysseur)\\b", false, false],
+       ["title", "Doc", "\\[Doc\\]|-Doc\\b", false, false],
+       ["title", "fig", "\\[fig\\]|-fig\\b", false, false],
+       ["title", "Headpatter", "\\[Headpatter\\]|-Headpatter\\b", false, false],
+       ["title", "Inka-Subs", "\\b(Inka-Subs)\\b", false, false],
+       ["title", "LaCroiX", "\\b(LaCroiX)\\b", false, false],
+       ["title", "Legion", "\\[Legion\\]|-Legion\\b", false, false],
+       ["title", "Mehul", "\\[Mehul\\]|-Mehul\\b", false, false],
+       ["title", "MTBB", "\\b(MTBB)\\b", false, false],
+       ["title", "Mysteria", "\\[Mysteria\\]|-Mysteria\\b", false, false],
+       ["title", "NAN0", "(?<=remux).*\\b(NAN0)\\b", false, false],
+       ["title", "nekotan", "\\b(nekotan)\\b", false, false],
+       ["title", "Netaro", "\\b(Netaro)\\b", false, false],
+       ["title", "Noiy", "\\b(Noiy)\\b", false, false],
+       ["title", "npz", "\\b(npz)\\b", false, false],
+       ["title", "NTRX", "\\b(NTRX)\\b", false, false],
+       ["title", "Okay-Subs", "\\b(Okay-Subs)\\b", false, false],
+       ["title", "P9", "\\b(P9)\\b", false, false],
+       ["title", "PMR", "^(?=.*\\b(PMR)\\b)(?=.*\\b(Remux)\\b)", false, false],
+       ["title", "RUDY", "\\[RUDY\\]|-RUDY\\b", false, false],
+       ["title", "RaiN", "\\[RaiN\\]|-RaiN\\b", false, false],
+       ["title", "RMX", "\\b(RMX)\\b", false, false],
+       ["title", "Sekkon", "\\b(Sekkon)\\b", false, false],
+       ["title", "Serendipity", "\\[Serendipity\\]|-Serendipity\\b", false, false],
+       ["title", "sgt", "\\[sgt\\]|-sgt\\b", false, false],
+       ["title", "SubsMix", "\\b(SubsMix)\\b", false, false],
+       ["title", "Sylvar", "\\b(Sylvar)\\b", false, false],
+       ["title", "uba", "\\[uba\\]|-uba\\b", false, false],
+       ["title", "ZR", "\\b(ZR)\\b|-ZR-", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 04",
+     "role": "tier",
+     "score": 1100,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-04.json", "trash_id": {"radarr": "f262f1299d99b1a2263375e8fa2ddbb3", "sonarr": "30feba9da3030c5ed1e0f7d610bcadc4"}, "score": 1100},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "ABdex", "\\b(ABdex)\\b", false, false],
+       ["title", "Afro", "\\[Afro\\]|-Afro\\b", false, false],
+       ["title", "aRMX", "\\b(aRMX)\\b", false, false],
+       ["title", "BiRJU", "\\b(BiRJU)\\b", false, false],
+       ["title", "BKC", "\\b(BKC)\\b", false, false],
+       ["title", "CBT", "\\b(CBT)\\b", false, false],
+       ["title", "Chimera", "\\[Chimera\\]|-Chimera\\b", false, false],
+       ["title", "derp", "\\[derp\\]|-derp\\b", false, false],
+       ["title", "DIY", "\\[DIY\\]|-DIY\\b", false, false],
+       ["title", "EXP", "\\[EXP\\]|-EXP\\b", false, false],
+       ["title", "Foxtrot", "\\[Foxtrot\\]|-Foxtrot\\b", false, false],
+       ["title", "grimf", "\\b(grimf)\\b", false, false],
+       ["title", "IK", "\\b(IK)\\b", false, false],
+       ["title", "Iznjie Biznjie", "\\b(Iznjie[ .-]Biznjie)\\b", false, false],
+       ["title", "Kaleido-subs", "\\b(Kaleido-subs)\\b", false, false],
+       ["title", "Kametsu", "\\b(Kametsu)\\b", false, false],
+       ["title", "Kawatare", "\\[Kawatare\\]|-Kawatare\\b", false, false],
+       ["title", "KH", "\\b(KH)\\b", false, false],
+       ["title", "LazyRemux", "\\b(LazyRemux)\\b", false, false],
+       ["title", "Metal", "\\[Metal\\]|-Metal\\b", false, false],
+       ["title", "MK", "\\b(MK)\\b", false, false],
+       ["title", "neko-kBaraka", "\\b(neko-kBaraka)\\b", false, false],
+       ["title", "OZR", "\\b(OZR)\\b", false, false],
+       ["title", "Pizza", "\\[Pizza\\]|-Pizza\\b", false, false],
+       ["title", "pog42", "\\b(pog42)\\b", false, false],
+       ["title", "Quetzal", "\\b(Quetzal)\\b", false, false],
+       ["title", "Reza", "\\b(Reza)\\b", false, false],
+       ["title", "SCY", "\\b(SCY)\\b", false, false],
+       ["title", "Shimatta", "\\b(Shimatta)\\b", false, false],
+       ["title", "Smoke", "\\[Smoke\\]|-Smoke\\b", false, false],
+       ["title", "Spirale", "\\b(Spirale)\\b", false, false],
+       ["title", "UDF", "\\b(UDF)\\b", false, false],
+       ["title", "UQW", "\\b(UQW)\\b", false, false],
+       ["title", "Virtuality", "\\b(Virtuality)\\b", false, false],
+       ["title", "Vanilla", "\\[Vanilla\\]|-Vanilla\\b", false, false],
+       ["title", "VULCAN", "\\[VULCAN\\]|-VULCAN\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "ABdex", "\\b(ABdex)\\b", false, false],
+       ["title", "Afro", "\\[Afro\\]|-Afro\\b", false, false],
+       ["title", "aRMX", "\\b(aRMX)\\b", false, false],
+       ["title", "BiRJU", "\\b(BiRJU)\\b", false, false],
+       ["title", "BKC", "\\b(BKC)\\b", false, false],
+       ["title", "CBT", "\\b(CBT)\\b", false, false],
+       ["title", "Chimera", "\\[Chimera\\]|-Chimera\\b", false, false],
+       ["title", "derp", "\\[derp\\]|-derp\\b", false, false],
+       ["title", "DIY", "\\[DIY\\]|-DIY\\b", false, false],
+       ["title", "EXP", "\\[EXP\\]|-EXP\\b", false, false],
+       ["title", "Foxtrot", "\\[Foxtrot\\]|-Foxtrot\\b", false, false],
+       ["title", "grimf", "\\b(grimf)\\b", false, false],
+       ["title", "IK", "\\b(IK)\\b", false, false],
+       ["title", "Iznjie Biznjie", "\\b(Iznjie[ .-]Biznjie)\\b", false, false],
+       ["title", "Kaleido-subs", "\\b(Kaleido-subs)\\b", false, false],
+       ["title", "Kametsu", "\\b(Kametsu)\\b", false, false],
+       ["title", "Kawatare", "\\[Kawatare\\]|-Kawatare\\b", false, false],
+       ["title", "KH", "\\b(KH)\\b", false, false],
+       ["title", "LazyRemux", "\\b(LazyRemux)\\b", false, false],
+       ["title", "Metal", "\\[Metal\\]|-Metal\\b", false, false],
+       ["title", "MK", "\\b(MK)\\b", false, false],
+       ["title", "neko-kBaraka", "\\b(neko-kBaraka)\\b", false, false],
+       ["title", "OZR", "\\b(OZR)\\b", false, false],
+       ["title", "Pizza", "\\[Pizza\\]|-Pizza\\b", false, false],
+       ["title", "pog42", "\\b(pog42)\\b", false, false],
+       ["title", "Quetzal", "\\b(Quetzal)\\b", false, false],
+       ["title", "Reza", "\\b(Reza)\\b", false, false],
+       ["title", "SCY", "\\b(SCY)\\b", false, false],
+       ["title", "Shimatta", "\\b(Shimatta)\\b", false, false],
+       ["title", "Smoke", "\\[Smoke\\]|-Smoke\\b", false, false],
+       ["title", "Spirale", "\\b(Spirale)\\b", false, false],
+       ["title", "UDF", "\\b(UDF)\\b", false, false],
+       ["title", "UQW", "\\b(UQW)\\b", false, false],
+       ["title", "Virtuality", "\\b(Virtuality)\\b", false, false],
+       ["title", "Vanilla", "\\[Vanilla\\]|-Vanilla\\b", false, false],
+       ["title", "VULCAN", "\\[VULCAN\\]|-VULCAN\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 05",
+     "role": "tier",
+     "score": 1000,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-05.json", "trash_id": {"radarr": "ca864ed93c7b431150cc6748dc34875d", "sonarr": "545a76b14ddc349b8b185a6344e28b04"}, "score": 1000},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "Animorphs", "\\b(Animorphs)\\b", false, false],
+       ["title", "AOmundson", "\\b(AOmundson)\\b", false, false],
+       ["title", "ASC", "\\b(ASC)\\b", false, false],
+       ["title", "Baws", "\\b(Baws|McBalls)\\b", false, false],
+       ["title", "Beatrice", "\\[Beatrice\\]|-Beatrice(?!-raws)\\b", false, false],
+       ["title", "B00BA", "\\b(B00BA)\\b", false, false],
+       ["title", "Cait-Sidhe", "\\b(Cait-Sidhe)\\b", false, false],
+       ["title", "CsS", "\\b(CsS)\\b", false, false],
+       ["title", "CTR", "\\b(CTR)\\b", false, false],
+       ["title", "D4C", "\\b(D4C)\\b", false, false],
+       ["title", "deanzel", "\\b(deanzel)\\b", false, false],
+       ["title", "Drag", "\\[Drag\\]|-Drag\\b", false, false],
+       ["title", "eldon", "\\b(eldon)\\b", false, false],
+       ["title", "Freehold", "\\b(Freehold)\\b", false, false],
+       ["title", "GHS", "\\b(GHS)\\b", false, false],
+       ["title", "Hark0N", "\\b(Hark0N)\\b", false, false],
+       ["title", "Holomux", "\\b(Holomux)\\b", false, false],
+       ["title", "Judgement", "\\[Judgment\\]|-Judgment\\b", false, false],
+       ["title", "MC", "\\b(MC)\\b", false, false],
+       ["title", "mottoj", "\\b(mottoj)\\b", false, false],
+       ["title", "NH", "\\b(NH)\\b", false, false],
+       ["title", "NTRM", "\\b(NTRM)\\b", false, false],
+       ["title", "o7", "\\b(o7)\\b", false, false],
+       ["title", "QM", "\\b(QM)\\b", false, false],
+       ["title", "Thighs", "\\[Thighs\\]|-Thighs\\b", false, false],
+       ["title", "TTGA", "\\b(TTGA)\\b", false, false],
+       ["title", "UltraRemux", "\\b(UltraRemux)\\b", false, false],
+       ["title", "WBDP", "\\b(WBDP)\\b", false, false],
+       ["title", "WSE", "\\b(WSE)\\b", false, false],
+       ["title", "Yuki", "\\[Yuki\\]|-Yuki\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "Animorphs", "\\b(Animorphs)\\b", false, false],
+       ["title", "AOmundson", "\\b(AOmundson)\\b", false, false],
+       ["title", "ASC", "\\b(ASC)\\b", false, false],
+       ["title", "Baws", "\\b(Baws|McBalls)\\b", false, false],
+       ["title", "Beatrice", "\\[Beatrice\\]|-Beatrice(?!-raws)\\b", false, false],
+       ["title", "B00BA", "\\b(B00BA)\\b", false, false],
+       ["title", "Cait-Sidhe", "\\b(Cait-Sidhe)\\b", false, false],
+       ["title", "CsS", "\\b(CsS)\\b", false, false],
+       ["title", "CTR", "\\b(CTR)\\b", false, false],
+       ["title", "D4C", "\\b(D4C)\\b", false, false],
+       ["title", "deanzel", "\\b(deanzel)\\b", false, false],
+       ["title", "Drag", "\\[Drag\\]|-Drag\\b", false, false],
+       ["title", "eldon", "\\b(eldon)\\b", false, false],
+       ["title", "Freehold", "\\b(Freehold)\\b", false, false],
+       ["title", "GHS", "\\b(GHS)\\b", false, false],
+       ["title", "Hark0N", "\\b(Hark0N)\\b", false, false],
+       ["title", "Holomux", "\\b(Holomux)\\b", false, false],
+       ["title", "Judgement", "\\[Judgment\\]|-Judgment\\b", false, false],
+       ["title", "MC", "\\b(MC)\\b", false, false],
+       ["title", "mottoj", "\\b(mottoj)\\b", false, false],
+       ["title", "NH", "\\b(NH)\\b", false, false],
+       ["title", "NTRM", "\\b(NTRM)\\b", false, false],
+       ["title", "o7", "\\b(o7)\\b", false, false],
+       ["title", "QM", "\\b(QM)\\b", false, false],
+       ["title", "Thighs", "\\[Thighs\\]|-Thighs\\b", false, false],
+       ["title", "TTGA", "\\b(TTGA)\\b", false, false],
+       ["title", "UltraRemux", "\\b(UltraRemux)\\b", false, false],
+       ["title", "WBDP", "\\b(WBDP)\\b", false, false],
+       ["title", "WSE", "\\b(WSE)\\b", false, false],
+       ["title", "Yuki", "\\[Yuki\\]|-Yuki\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 06",
+     "role": "tier",
+     "score": 900,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-06.json", "trash_id": {"radarr": "9dce189b960fddf47891b7484ee886ca", "sonarr": "25d2afecab632b1582eaf03b63055f72"}, "score": 900},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "ANE", "\\[ANE\\]|-ANE$", false, false],
+       ["title", "Bunny-Apocalypse", "\\b(Bunny-Apocalypse)\\b", false, false],
+       ["title", "CyC", "\\b(CyC)\\b", false, false],
+       ["title", "Datte13", "\\b(Datte13)\\b", false, false],
+       ["title", "EJF", "\\b(EJF)\\b", false, false],
+       ["title", "GetItTwisted", "\\b(GetItTwisted)\\b", false, false],
+       ["title", "GSK_kun", "\\b(GSK[._-]kun)\\b", false, false],
+       ["title", "iKaos", "\\b(iKaos)\\b", false, false],
+       ["title", "karios", "\\b(karios)\\b", false, false],
+       ["title", "Pookie", "\\b(Pookie)\\b", false, false],
+       ["title", "RASETSU", "\\b(RASETSU)\\b", false, false],
+       ["title", "Starbez", "\\b(Starbez)\\b", false, false],
+       ["title", "Tsundere", "\\[Tsundere\\]|-Tsundere(?!-)\\b", false, false],
+       ["title", "Yoghurt", "\\b(Yoghurt)\\b", false, false],
+       ["title", "YURASUKA", "\\[YURASUKA\\]|-YURASUKA\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "ANE", "\\[ANE\\]|-ANE$", false, false],
+       ["title", "Bunny-Apocalypse", "\\b(Bunny-Apocalypse)\\b", false, false],
+       ["title", "CyC", "\\b(CyC)\\b", false, false],
+       ["title", "Datte13", "\\b(Datte13)\\b", false, false],
+       ["title", "EJF", "\\b(EJF)\\b", false, false],
+       ["title", "GetItTwisted", "\\b(GetItTwisted)\\b", false, false],
+       ["title", "GSK_kun", "\\b(GSK[._-]kun)\\b", false, false],
+       ["title", "iKaos", "\\b(iKaos)\\b", false, false],
+       ["title", "karios", "\\b(karios)\\b", false, false],
+       ["title", "Pookie", "\\b(Pookie)\\b", false, false],
+       ["title", "RASETSU", "\\b(RASETSU)\\b", false, false],
+       ["title", "Starbez", "\\b(Starbez)\\b", false, false],
+       ["title", "Tsundere", "\\[Tsundere\\]|-Tsundere(?!-)\\b", false, false],
+       ["title", "Yoghurt", "\\b(Yoghurt)\\b", false, false],
+       ["title", "YURASUKA", "\\[YURASUKA\\]|-YURASUKA\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 07",
+     "role": "tier",
+     "score": 800,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-07.json", "trash_id": {"radarr": "1ef101b3a82646b40e0cab7fc92cd896", "sonarr": "0329044e3d9137b08502a9f84a7e58db"}, "score": 800},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "9volt", "\\b(9volt)\\b", false, false],
+       ["title", "AC", "\\[AC\\]|-AC$", false, false],
+       ["title", "Almighty", "\\[Almighty\\]|-Almighty\\b", false, false],
+       ["title", "Asakura", "\\[Asakura\\]|-Asakura\\b", false, false],
+       ["title", "Asenshi", "\\b(Asenshi)\\b", false, false],
+       ["title", "BlurayDesuYo", "\\b(BlurayDesuYo)\\b", false, false],
+       ["title", "Bolshevik", "\\[Bolshevik\\]|-Bolshevik\\b", false, false],
+       ["title", "Brrrrrrr", "\\b(Brrrrrrr)\\b", false, false],
+       ["title", "Chihiro", "\\[Chihiro\\]|-Chihiro\\b", false, false],
+       ["title", "Commie", "\\b(Commie)\\b", false, false],
+       ["title", "Crow", "\\[Crow\\]|-Crow\\b", false, false],
+       ["title", "Dae", "\\b(Dae)\\b", false, false],
+       ["title", "Dekinai", "\\[Dekinai\\]|-Dekinai\\b", false, false],
+       ["title", "Dragon-Releases", "\\b(Dragon-Releases)\\b", false, false],
+       ["title", "DragsterPS", "\\b(DragsterPS)\\b", false, false],
+       ["title", "Exiled-Destiny", "\\b(Exiled-Destiny|E-D)\\b", false, false],
+       ["title", "FFF", "\\b(FFF)\\b", false, false],
+       ["title", "Final8", "\\b(Final8)\\b", false, false],
+       ["title", "Geonope", "\\b(Geonope)\\b", false, false],
+       ["title", "GJM", "\\b(GJM)\\b", false, false],
+       ["title", "iAHD", "\\b(iAHD)\\b", false, false],
+       ["title", "inid4c", "\\b(inid4c)\\b", false, false],
+       ["title", "Koten_Gars", "\\b(Koten[ ._-]Gars)\\b", false, false],
+       ["title", "kuchikirukia", "\\b(kuchikirukia)\\b", false, false],
+       ["title", "LCE", "\\b(LCE)\\b", false, false],
+       ["title", "NTW", "\\b(NTW)\\b", false, false],
+       ["title", "orz", "\\b(orz)\\b", false, false],
+       ["title", "RAI", "\\b(RAI)\\b", false, false],
+       ["title", "REVO", "\\b(REVO)\\b", false, false],
+       ["title", "SCP-2223", "\\b(SCP-2223)\\b", false, false],
+       ["title", "Senjou", "\\[Senjou\\]|-Senjou\\b", false, false],
+       ["title", "SEV", "\\b(SEV)\\b", false, false],
+       ["title", "THORA", "\\b(THORA)\\b", false, false],
+       ["title", "Vivid", "\\[Vivid\\]|-Vivid\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "9volt", "\\b(9volt)\\b", false, false],
+       ["title", "AC", "\\[AC\\]|-AC$", false, false],
+       ["title", "Almighty", "\\[Almighty\\]|-Almighty\\b", false, false],
+       ["title", "Asakura", "\\[Asakura\\]|-Asakura\\b", false, false],
+       ["title", "Asenshi", "\\b(Asenshi)\\b", false, false],
+       ["title", "BlurayDesuYo", "\\b(BlurayDesuYo)\\b", false, false],
+       ["title", "Bolshevik", "\\[Bolshevik\\]|-Bolshevik\\b", false, false],
+       ["title", "Brrrrrrr", "\\b(Brrrrrrr)\\b", false, false],
+       ["title", "Chihiro", "\\[Chihiro\\]|-Chihiro\\b", false, false],
+       ["title", "Commie", "\\b(Commie)\\b", false, false],
+       ["title", "Crow", "\\[Crow\\]|-Crow\\b", false, false],
+       ["title", "Dae", "\\b(Dae)\\b", false, false],
+       ["title", "Dekinai", "\\[Dekinai\\]|-Dekinai\\b", false, false],
+       ["title", "Dragon-Releases", "\\b(Dragon-Releases)\\b", false, false],
+       ["title", "DragsterPS", "\\b(DragsterPS)\\b", false, false],
+       ["title", "Exiled-Destiny", "\\b(Exiled-Destiny|E-D)\\b", false, false],
+       ["title", "FFF", "\\b(FFF)\\b", false, false],
+       ["title", "Final8", "\\b(Final8)\\b", false, false],
+       ["title", "Geonope", "\\b(Geonope)\\b", false, false],
+       ["title", "GJM", "\\b(GJM)\\b", false, false],
+       ["title", "iAHD", "\\b(iAHD)\\b", false, false],
+       ["title", "inid4c", "\\b(inid4c)\\b", false, false],
+       ["title", "Koten_Gars", "\\b(Koten[ ._-]Gars)\\b", false, false],
+       ["title", "kuchikirukia", "\\b(kuchikirukia)\\b", false, false],
+       ["title", "LCE", "\\b(LCE)\\b", false, false],
+       ["title", "NTW", "\\b(NTW)\\b", false, false],
+       ["title", "orz", "\\b(orz)\\b", false, false],
+       ["title", "RAI", "\\b(RAI)\\b", false, false],
+       ["title", "REVO", "\\b(REVO)\\b", false, false],
+       ["title", "SCP-2223", "\\b(SCP-2223)\\b", false, false],
+       ["title", "Senjou", "\\[Senjou\\]|-Senjou\\b", false, false],
+       ["title", "SEV", "\\b(SEV)\\b", false, false],
+       ["title", "THORA", "\\b(THORA)\\b", false, false],
+       ["title", "Vivid", "\\[Vivid\\]|-Vivid\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime BD Tier 08",
+     "role": "tier",
+     "score": 700,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-bd-tier-08.json", "trash_id": {"radarr": "6115ccd6640b978234cc47f2c1f2cadc", "sonarr": "c81bbfb47fed3d5a3ad027d077f889de"}, "score": 700},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "AkihitoSubs", "\\b(AkihitoSubs)\\b", false, false],
+       ["title", "Arukoru", "\\b(Arukoru)\\b", false, false],
+       ["title", "EDGE", "\\[EDGE\\]|-EDGE\\b", false, false],
+       ["title", "EMBER", "\\[EMBER\\]|-EMBER\\b", false, false],
+       ["title", "GHOST", "\\[GHOST\\]|-GHOST\\b", false, false],
+       ["title", "Judas", "\\[Judas\\]|-Judas", false, false],
+       ["title", "naiyas", "\\[naiyas\\]|-naiyas\\b", false, false],
+       ["title", "Nep_Blanc", "\\b(Nep[ ._-]Blanc)\\b", false, false],
+       ["title", "Prof", "\\[Prof\\]|-Prof\\b", false, false],
+       ["title", "Shirσ", "\\b(Shirσ)\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "Bluray", "bluray", false, false],
+       ["source", "Bluray Remux", "bluray_raw", false, false],
+       ["source", "DVD", "dvd", false, false],
+       ["title", "AkihitoSubs", "\\b(AkihitoSubs)\\b", false, false],
+       ["title", "Arukoru", "\\b(Arukoru)\\b", false, false],
+       ["title", "EDGE", "\\[EDGE\\]|-EDGE\\b", false, false],
+       ["title", "EMBER", "\\[EMBER\\]|-EMBER\\b", false, false],
+       ["title", "GHOST", "\\[GHOST\\]|-GHOST\\b", false, false],
+       ["title", "Judas", "\\[Judas\\]|-Judas", false, false],
+       ["title", "naiyas", "\\[naiyas\\]|-naiyas\\b", false, false],
+       ["title", "Nep_Blanc", "\\b(Nep[ ._-]Blanc)\\b", false, false],
+       ["title", "Prof", "\\[Prof\\]|-Prof\\b", false, false],
+       ["title", "Shirσ", "\\b(Shirσ)\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime Web Tier 01",
+     "role": "tier",
+     "score": 600,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-web-tier-01.json", "trash_id": {"radarr": "8167cffba4febfb9a6988ef24f274e7e", "sonarr": "e0014372773c8f0e1bef8824f00c7dc4"}, "score": 600},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["title", "Arg0", "\\b(Arg0)\\b", false, false],
+       ["title", "Arid", "\\[Arid\\]|-Arid\\b", false, false],
+       ["title", "Baws", "\\b(Baws)\\b", false, false],
+       ["title", "FLE", "\\b(FLE)\\b", false, false],
+       ["title", "LostYears", "\\b(LostYears)\\b", false, false],
+       ["title", "LYS1TH3A", "\\b(LYS1TH3A)\\b", false, false],
+       ["title", "McBalls", "\\b(McBalls)\\b", false, false],
+       ["title", "sam", "\\[sam\\]|-sam\\b", false, false],
+       ["title", "SCY", "\\b(SCY)\\b", false, false],
+       ["title", "Setsugen", "\\b(Setsugen)\\b", false, false],
+       ["title", "smol", "\\[smol\\]|-smol\\b", false, false],
+       ["title", "SoM", "\\[SoM\\]|-SoM\\b", false, false],
+       ["title", "Vodes", "\\[Vodes\\]|(?<!Not)-Vodes\\b", false, false],
+       ["title", "Z4ST1N", "\\b(Z4ST1N)\\b", false, false],
+       ["title", "ZeroBuild", "\\b(ZeroBuild)\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["source", "WEB", "tv", false, false],
+       ["title", "Arg0", "\\b(Arg0)\\b", false, false],
+       ["title", "Arid", "\\[Arid\\]|-Arid\\b", false, false],
+       ["title", "Baws", "\\b(Baws)\\b", false, false],
+       ["title", "FLE", "\\b(FLE)\\b", false, false],
+       ["title", "LostYears", "\\b(LostYears)\\b", false, false],
+       ["title", "LYS1TH3A", "\\b(LYS1TH3A)\\b", false, false],
+       ["title", "McBalls", "\\b(McBalls)\\b", false, false],
+       ["title", "sam", "\\[sam\\]|-sam\\b", false, false],
+       ["title", "SCY", "\\b(SCY)\\b", false, false],
+       ["title", "Setsugen", "\\b(Setsugen)\\b", false, false],
+       ["title", "smol", "\\[smol\\]|-smol\\b", false, false],
+       ["title", "SoM", "\\[SoM\\]|-SoM\\b", false, false],
+       ["title", "Vodes", "\\[Vodes\\]|(?<!Not)-Vodes\\b", false, false],
+       ["title", "Z4ST1N", "\\b(Z4ST1N)\\b", false, false],
+       ["title", "ZeroBuild", "\\b(ZeroBuild)\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime Web Tier 02",
+     "role": "tier",
+     "score": 500,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-web-tier-02.json", "trash_id": {"radarr": "8526c54e36b4962d340fce52ef030e76", "sonarr": "19180499de5ef2b84b6ec59aae444696"}, "score": 500},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["title", "0x539", "\\b(0x539)\\b", false, false],
+       ["title", "Asakura", "\\[Asakura\\]|-Asakura\\b", false, false],
+       ["title", "BlackRose", "\\b(BlackRose)\\b", false, false],
+       ["title", "Cyan", "\\[Cyan\\]|-Cyan\\b", false, false],
+       ["title", "Cytox", "\\b(Cytox)\\b", false, false],
+       ["title", "Dae", "\\[Dae\\]|-Dae\\b", false, false],
+       ["title", "Foxtrot", "\\[Foxtrot\\]|-Foxtrot\\b", false, false],
+       ["title", "Gao", "\\[Gao\\]|-Gao\\b", false, false],
+       ["title", "GSK_kun", "\\b(GSK[._-]kun)\\b", false, false],
+       ["title", "Half-Baked", "\\b(Half-Baked)\\b", false, false],
+       ["title", "HatSubs", "\\b(HatSubs)\\b", false, false],
+       ["title", "MALD", "\\b(MALD)\\b", false, false],
+       ["title", "MTBB", "\\b(MTBB)\\b", false, false],
+       ["title", "Not-Vodes", "\\[Not-Vodes\\]|-Not-Vodes\\b", false, false],
+       ["title", "Okay-Subs", "\\b(Okay-Subs)\\b", false, false],
+       ["title", "Pizza", "\\[Pizza\\]|-Pizza\\b", false, false],
+       ["title", "Reza", "\\b(Reza)\\b", false, false],
+       ["title", "Slyfox", "\\b(Slyfox)\\b", false, false],
+       ["title", "SoLCE", "\\b(SoLCE)\\b", false, false],
+       ["title", "Tenshi", "\\[tenshi\\]|-tenshi$", false, false]
+      ],
+      "sonarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["source", "WEB", "tv", false, false],
+       ["title", "0x539", "\\b(0x539)\\b", false, false],
+       ["title", "Asakura", "\\[Asakura\\]|-Asakura\\b", false, false],
+       ["title", "BlackRose", "\\b(BlackRose)\\b", false, false],
+       ["title", "Cyan", "\\[Cyan\\]|-Cyan\\b", false, false],
+       ["title", "Cytox", "\\b(Cytox)\\b", false, false],
+       ["title", "Dae", "\\[Dae\\]|-Dae\\b", false, false],
+       ["title", "Foxtrot", "\\[Foxtrot\\]|-Foxtrot\\b", false, false],
+       ["title", "Gao", "\\[Gao\\]|-Gao\\b", false, false],
+       ["title", "GSK_kun", "\\b(GSK[._-]kun)\\b", false, false],
+       ["title", "Half-Baked", "\\b(Half-Baked)\\b", false, false],
+       ["title", "HatSubs", "\\b(HatSubs)\\b", false, false],
+       ["title", "MALD", "\\b(MALD)\\b", false, false],
+       ["title", "MTBB", "\\b(MTBB)\\b", false, false],
+       ["title", "Not-Vodes", "\\[Not-Vodes\\]|-Not-Vodes\\b", false, false],
+       ["title", "Okay-Subs", "\\b(Okay-Subs)\\b", false, false],
+       ["title", "Pizza", "\\[Pizza\\]|-Pizza\\b", false, false],
+       ["title", "Reza", "\\b(Reza)\\b", false, false],
+       ["title", "Slyfox", "\\b(Slyfox)\\b", false, false],
+       ["title", "SoLCE", "\\b(SoLCE)\\b", false, false],
+       ["title", "Tenshi", "\\[tenshi\\]|-tenshi$", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime Web Tier 03",
+     "role": "tier",
+     "score": 400,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-web-tier-03.json", "trash_id": {"radarr": "de41e72708d2c856fa261094c85e965d", "sonarr": "c27f2ae6a4e82373b0f1da094e2489ad"}, "score": 400},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["title", "AnoZu", "\\b(AnoZu)\\b", false, false],
+       ["title", "Dooky", "\\b(Dooky)\\b", false, false],
+       ["title", "Kitsune", "\\[Kitsune\\]|-Kitsune\\b", false, false],
+       ["title", "SubsPlus+", "\\b(SubsPlus\\+?)\\b", false, false],
+       ["title", "ZR", "\\b(ZR)\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["source", "WEB", "tv", false, false],
+       ["title", "AnoZu", "\\b(AnoZu)\\b", false, false],
+       ["title", "Dooky", "\\b(Dooky)\\b", false, false],
+       ["title", "Kitsune", "\\[Kitsune\\]|-Kitsune\\b", false, false],
+       ["title", "SubsPlus+", "\\b(SubsPlus\\+?)\\b", false, false],
+       ["title", "ZR", "\\b(ZR)\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime Web Tier 04",
+     "role": "tier",
+     "score": 300,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-web-tier-04.json", "trash_id": {"radarr": "9edaeee9ea3bcd585da9b7c0ac3fc54f", "sonarr": "4fd5528a3a8024e6b49f9c67053ea5f3"}, "score": 300},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["title", "Erai-Raws", "\\b(Erai-raws)\\b", false, false],
+       ["title", "ToonsHub", "\\b(ToonsHub)\\b", false, false],
+       ["title", "VARYG", "\\b(VARYG)\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["source", "WEB", "tv", false, false],
+       ["title", "Erai-Raws", "\\b(Erai-raws)\\b", false, false],
+       ["title", "ToonsHub", "\\b(ToonsHub)\\b", false, false],
+       ["title", "VARYG", "\\b(VARYG)\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime Web Tier 05",
+     "role": "tier",
+     "score": 200,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-web-tier-05.json", "trash_id": {"radarr": "22d953bbe897857b517928f3652b8dd3", "sonarr": "29c2a13d091144f63307e4a8ce963a39"}, "score": 200},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["title", "BlueLobster", "\\b(BlueLobster)\\b", false, false],
+       ["title", "GST", "\\b(GST)\\b", false, false],
+       ["title", "HorribleRips", "\\b(HorribleRips)\\b", false, false],
+       ["title", "HorribleSubs", "\\b(HorribleSubs)\\b", false, false],
+       ["title", "KAN3D2M", "\\b(KAN3D2M)\\b", false, false],
+       ["title", "KiyoshiStar", "\\b(KS|KiyoshiStar)\\b", false, false],
+       ["title", "Lia", "\\[Lia\\]|-Lia\\b", false, false],
+       ["title", "NanDesuKa", "\\b(NanDesuKa)\\b", false, false],
+       ["title", "PlayWeb", "\\b(PlayWeb)\\b", false, false],
+       ["title", "SobsPlease", "\\b(SobsPlease)\\b", false, false],
+       ["title", "Some-Stuffs", "\\b(Some-Stuffs)\\b", false, false],
+       ["title", "SubsPlease", "\\b(SubsPlease)\\b", false, false],
+       ["title", "URANIME", "\\b(URANIME)\\b", false, false],
+       ["title", "ZigZag", "\\[ZigZag\\]|-ZigZab\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["source", "WEB", "tv", false, false],
+       ["title", "BlueLobster", "\\b(BlueLobster)\\b", false, false],
+       ["title", "GST", "\\b(GST)\\b", false, false],
+       ["title", "HorribleRips", "\\b(HorribleRips)\\b", false, false],
+       ["title", "HorribleSubs", "\\b(HorribleSubs)\\b", false, false],
+       ["title", "KAN3D2M", "\\b(KAN3D2M)\\b", false, false],
+       ["title", "KiyoshiStar", "\\b(KS|KiyoshiStar)\\b", false, false],
+       ["title", "Lia", "\\[Lia\\]|-Lia\\b", false, false],
+       ["title", "NanDesuKa", "\\b(NanDesuKa)\\b", false, false],
+       ["title", "PlayWeb", "\\b(PlayWeb)\\b", false, false],
+       ["title", "SobsPlease", "\\b(SobsPlease)\\b", false, false],
+       ["title", "Some-Stuffs", "\\b(Some-Stuffs)\\b", false, false],
+       ["title", "SubsPlease", "\\b(SubsPlease)\\b", false, false],
+       ["title", "URANIME", "\\b(URANIME)\\b", false, false],
+       ["title", "ZigZag", "\\[ZigZag\\]|-ZigZab\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Anime Web Tier 06",
+     "role": "tier",
+     "score": 100,
+     "why": "TRaSH anime default",
+     "trash": {"file": "docs/json/{app}/cf/anime-web-tier-06.json", "trash_id": {"radarr": "a786fbc0eae05afe3bb51aee3c83a9d4", "sonarr": "dc262f88d74c651b12e9d90b39f6c753"}, "score": 100},
+     "specs_by_app": {
+      "radarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["title", "9volt", "\\b(9volt)\\b", false, false],
+       ["title", "Asenshi", "\\b(Asenshi)\\b", false, false],
+       ["title", "Chihiro", "\\[Chihiro\\]|-Chihiro\\b", false, false],
+       ["title", "Commie", "\\b(Commie)\\b", false, false],
+       ["title", "DameDesuYo", "\\b(DameDesuYo)\\b", false, false],
+       ["title", "Doki", "\\[Doki\\]|-Doki\\b", false, false],
+       ["title", "GJM", "\\b(GJM)\\b", false, false],
+       ["title", "Kaleido", "\\b(Kaleido)\\b", false, false],
+       ["title", "Kantai", "\\[Kantai\\]|-Kantai\\b", false, false],
+       ["title", "KawaSubs", "\\b(KawaSubs)\\b", false, false],
+       ["title", "Tsundere", "\\[Tsundere\\]|-Tsundere(?!-)\\b", false, false]
+      ],
+      "sonarr": [
+       ["source", "WEBDL", "webdl", false, false],
+       ["source", "WEBRIP", "webrip", false, false],
+       ["source", "WEB", "tv", false, false],
+       ["title", "9volt", "\\b(9volt)\\b", false, false],
+       ["title", "Asenshi", "\\b(Asenshi)\\b", false, false],
+       ["title", "Chihiro", "\\[Chihiro\\]|-Chihiro\\b", false, false],
+       ["title", "Commie", "\\b(Commie)\\b", false, false],
+       ["title", "DameDesuYo", "\\b(DameDesuYo)\\b", false, false],
+       ["title", "Doki", "\\[Doki\\]|-Doki\\b", false, false],
+       ["title", "GJM", "\\b(GJM)\\b", false, false],
+       ["title", "Kaleido", "\\b(Kaleido)\\b", false, false],
+       ["title", "Kantai", "\\[Kantai\\]|-Kantai\\b", false, false],
+       ["title", "KawaSubs", "\\b(KawaSubs)\\b", false, false],
+       ["title", "Tsundere", "\\[Tsundere\\]|-Tsundere(?!-)\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Remux Tier 01",
+     "role": "tier",
+     "score": 975,
+     "why": "TRaSH anime score set (anime-radarr / anime-sonarr)",
+     "trash": {"file": "docs/json/{app}/cf/remux-tier-01.json", "trash_id": {"radarr": "3a3ff47579026e76d6504ebea39390de", "sonarr": "9965a052eb87b0d10313b1cea89eb451"}, "score": 975},
+     "specs_by_app": {
+      "radarr": [
+       ["modifier", "Remux", 5, false, true],
+       ["group", "3L", "^(3L)$", false, false],
+       ["group", "ATELiER", "^(ATELiER)$", false, false],
+       ["group", "BiZKiT", "^(BiZKiT)$", false, false],
+       ["group", "BLURANiUM", "^(BLURANiUM)$", false, false],
+       ["group", "BMF", "^(BMF)$", false, false],
+       ["group", "CiNEPHiLES", "^(CiNEPHiLES)$", false, false],
+       ["group", "FraMeSToR", "^(FraMeSToR)$", false, false],
+       ["group", "PiRAMiDHEAD", "^(PiRAMiDHEAD)$", false, false],
+       ["group", "PmP", "^(PmP)$", false, false],
+       ["group", "WiLDCAT", "^(WiLDCAT)$", false, false],
+       ["group", "ZQ", "^(ZQ)$", false, false]
+      ],
+      "sonarr": [
+       ["source", "Remux", "bluray_raw", false, true],
+       ["group", "BLURANiUM", "^(BLURANiUM)$", false, false],
+       ["group", "BMF", "^(BMF)$", false, false],
+       ["group", "FraMeSToR", "^(FraMeSToR)$", false, false],
+       ["group", "PmP", "^(PmP)$", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Remux Tier 02",
+     "role": "tier",
+     "score": 950,
+     "why": "TRaSH anime score set",
+     "trash": {"file": "docs/json/{app}/cf/remux-tier-02.json", "trash_id": {"radarr": "9f98181fe5a3fbeb0cc29340da2a468a", "sonarr": "8a1d0c3d7497e741736761a1da866a2e"}, "score": 950},
+     "specs_by_app": {
+      "radarr": [
+       ["modifier", "Remux", 5, false, true],
+       ["group", "NCmt", "^(NCmt)$", false, false],
+       ["group", "playBD", "^(playBD)$", false, false],
+       ["group", "SiCFoI", "^(SiCFoI)$", false, false],
+       ["group", "SURFINBIRD", "^(SURFINBIRD)$", false, false],
+       ["group", "TEPES", "^(TEPES)$", false, false]
+      ],
+      "sonarr": [
+       ["source", "Remux", "bluray_raw", false, true],
+       ["group", "12GaugeShotgun", "^(12GaugeShotgun)$", false, false],
+       ["group", "decibeL", "^(decibeL)$", false, false],
+       ["group", "EPSiLON", "^(EPSiLON)$", false, false],
+       ["group", "HiFi", "^(HiFi)$", false, false],
+       ["group", "KRaLiMaRKo", "^(KRaLiMaRKo)$", false, false],
+       ["group", "playBD", "^(playBD)$", false, false],
+       ["group", "PTer", "^(PTer)$", false, false],
+       ["group", "SiCFoI", "^(SiCFoI)$", false, false],
+       ["group", "TRiToN", "^(TRiToN)$", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Remux Tier 03",
+     "role": "tier",
+     "score": 925,
+     "apps": ["radarr"],
+     "why": "TRaSH anime score set (Radarr only in TRaSH)",
+     "trash": {"file": "docs/json/{app}/cf/remux-tier-03.json", "trash_id": {"radarr": "8baaf0b3142bf4d94c42a724f034e27a"}, "score": 925},
+     "specs": [
+      ["modifier", "Remux", 5, false, true],
+      ["group", "12GaugeShotgun", "^(12GaugeShotgun)$", false, false],
+      ["group", "decibeL", "^(decibeL)$", false, false],
+      ["group", "EPSiLON", "^(EPSiLON)$", false, false],
+      ["group", "HiFi", "^(HiFi)$", false, false],
+      ["group", "iFT", "^(iFT)$", false, false],
+      ["group", "KRaLiMaRKo", "^(KRaLiMaRKo)$", false, false],
+      ["group", "NTb", "^(NTb)$", false, false],
+      ["group", "PTP", "^(PTP)$", false, false],
+      ["group", "SumVision", "^(SumVision)$", false, false],
+      ["group", "TOA", "^(TOA)$", false, false],
+      ["group", "TRiToN", "^(TRiToN)$", false, false]
+     ]
+    },
+    {
+     "name": "Anime Raws",
+     "role": "block",
+     "score": -10000,
+     "why": "TRaSH default: untranslated raws",
+     "trash": {"file": "docs/json/{app}/cf/anime-raws.json", "trash_id": {"radarr": "06b6542a47037d1e33b15aa3677c2365", "sonarr": "b4a1b3d705159cdca36d71e57ca86871"}, "score": -10000},
+     "specs": [
+      ["title", "AsukaRaws", "Asuka[ ._-]?(Raws)", false, false],
+      ["title", "Beatrice-Raws", "Beatrice[ ._-]?(Raws)", false, false],
+      ["title", "Daddy-Raws", "Daddy[ ._-]?(Raws)", false, false],
+      ["title", "Fumi-Raws", "Fumi[ ._-]?(Raws)", false, false],
+      ["title", "IrizaRaws", "Iriza[ ._-]?(Raws)", false, false],
+      ["title", "Kawaiika-Raws", "Kawaiika[ ._-]?(Raws)", false, false],
+      ["title", "km", "\\[km\\]|-km\\b", false, false],
+      ["title", "Koi-Raws", "Koi[ ._-]?(Raws)", false, false],
+      ["title", "Lilith-Raws", "Lilith[ ._-]?(Raws)", false, false],
+      ["title", "LowPower-Raws", "LowPower[ ._-]?(Raws)", false, false],
+      ["title", "Moozzi2", "\\b(Moozzi2)\\b", false, false],
+      ["title", "NanakoRaws", "Nanako[ ._-]?(Raws)", false, false],
+      ["title", "NC-Raws", "NC[ ._-]?(Raws)", false, false],
+      ["title", "neko-raws", "neko[ ._-]?(raws)", false, false],
+      ["title", "New-raws", "New[ ._-]?(raws)", false, false],
+      ["title", "Ohys-Raws", "Ohys[ ._-]?(Raws)", false, false],
+      ["title", "Pandoratv-Raws", "Pandoratv[ ._-]?(Raws)", false, false],
+      ["title", "Raws-Maji", "\\b(Raws-Maji)\\b", false, false],
+      ["title", "ReinForce", "\\b(ReinForce)\\b", false, false],
+      ["title", "Scryous-Raws", "Scryous[ ._-]?(Raws)", false, false],
+      ["title", "Seicher-Raws", "Seicher[ ._-]?(Raws)", false, false],
+      ["title", "Shiniori-Raws", "Shiniori[ ._-]?(Raws)", false, false]
+     ]
+    },
+    {
+     "name": "Anime LQ Groups",
+     "role": "block",
+     "score": -10000,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/anime-lq-groups.json", "trash_id": {"radarr": "b0fdc5897f68c9a68c70c25169f77447", "sonarr": "e3515e519f3b1360cbfc17651944354c"}, "score": -10000},
+     "specs_by_app": {
+      "radarr": [
+       ["title", "$tore-Chill", "\\b(\\$tore-Chill)\\b", false, false],
+       ["title", "0neshot", "\\b(0neshot)\\b", false, false],
+       ["title", "224", "\\[224\\]|-224\\b", false, false],
+       ["title", "A-Destiny", "\\b(A-Destiny)\\b", false, false],
+       ["title", "AceAres", "\\b(AceAres)\\b", false, false],
+       ["title", "AhmadDev", "\\b(AhmadDev)\\b", false, false],
+       ["title", "Anime Chap", "\\b(Anime[ .-]?Chap)\\b", false, false],
+       ["title", "Anime Land", "\\b(Anime[ .-]?Land)\\b", false, false],
+       ["title", "Anime Time", "\\b(Anime[ .-]?Time)\\b", false, false],
+       ["title", "AnimeDynastyEN", "\\b(AnimeDynastyEN)\\b", false, false],
+       ["title", "AnimeKuro", "\\b(AnimeKuro)\\b", false, false],
+       ["title", "AnimeRG", "\\b(AnimeRG)\\b", false, false],
+       ["title", "Animesubs", "\\b(Animesubs)\\b", false, false],
+       ["title", "AnimeTR", "\\b(AnimeTR)\\b", false, false],
+       ["title", "Anitsu", "\\b(Anitsu)\\b", false, false],
+       ["title", "AniVoid", "\\b(AniVoid)\\b", false, false],
+       ["title", "ArataEnc", "\\b(ArataEnc)\\b", false, false],
+       ["title", "AREY", "\\b(AREY)\\b", false, false],
+       ["title", "Ari", "\\[Ari\\]|-Ari\\b", false, false],
+       ["title", "ASW", "\\b(ASW)\\b", false, false],
+       ["title", "BJX", "\\b(BJX)\\b", false, false],
+       ["title", "BlackLuster", "\\b(BlackLuster)\\b", false, false],
+       ["title", "bonkai77", "\\b(bonkai77)\\b", false, false],
+       ["title", "CameEsp", "\\b(CameEsp)\\b", false, false],
+       ["title", "Cat66", "\\b(Cat66)\\b", false, false],
+       ["title", "CBB", "\\b(CBB)\\b", false, false],
+       ["title", "Cerberus", "\\[Cerberus\\]|-Cerberus\\b", false, false],
+       ["title", "Cleo", "\\[Cleo\\]|-Cleo", false, false],
+       ["title", "CuaP", "\\b(CuaP)\\b", false, false],
+       ["title", "DaddySubs", "\\[Daddy(Subs)?\\]|-Daddy(Subs)?\\b", false, false],
+       ["title", "DARKFLiX", "\\b(DARKFLiX)\\b", false, false],
+       ["title", "DB", "\\[DB\\]", false, false],
+       ["title", "DBArabic", "\\b(DBArabic)\\b", false, false],
+       ["title", "Deadmau- RAWS", "\\b(Deadmau[ .-]?[ .-]?RAWS)\\b", false, false],
+       ["title", "DKB", "\\b(DKB)\\b", false, false],
+       ["title", "DP", "\\b(DP)\\b", false, false],
+       ["title", "DsunS", "\\b(DsunS)\\b", false, false],
+       ["title", "Emmid", "\\[Emmid\\]|-Emmid\\b", false, false],
+       ["title", "ExREN", "\\b(ExREN)\\b", false, false],
+       ["title", "FAV", "\\[FAV\\]|-FAV\\b", false, false],
+       ["title", "Fish", "\\b((Baked|Dead|Space)Fish)\\b", false, false],
+       ["title", "FunArts", "\\b(FunArts)\\b", false, false],
+       ["title", "GERMini", "\\b(GERMini)\\b", false, false],
+       ["title", "Hakata Ramen", "\\b(Hakata[ .-]?Ramen)\\b", false, false],
+       ["title", "Hall_of_C", "\\b(Hall_of_C)\\b", false, false],
+       ["title", "Hatsuyuki", "\\[Hatsuyuki\\]|-Hatsuyuki\\b", false, false],
+       ["title", "HAV1T", "\\b(HAV1T)\\b", false, false],
+       ["title", "HENiL", "\\b(HENiL)\\b", false, false],
+       ["title", "Hitoku", "\\[Hitoku\\]|-Hitoku\\b", false, false],
+       ["title", "HollowRoxas", "\\b(HollowRoxas)\\b", false, false],
+       ["title", "HR", "\\[HR\\]|-HR\\b", false, false],
+       ["title", "ICEBLUE", "\\b(ICEBLUE)\\b", false, false],
+       ["title", "iPUNISHER", "\\b(iPUNISHER)\\b", false, false],
+       ["title", "JacobSwaggedUp", "\\b(JacobSwaggedUp)\\b", false, false],
+       ["title", "Johnny-englishsubs", "\\b(Johnny-englishsubs)\\b", false, false],
+       ["title", "Kallango", "\\[Kallango\\]|-Kallango\\b", false, false],
+       ["title", "Kanjouteki", "\\b(Kanjouteki)\\b", false, false],
+       ["title", "KEKMASTERS", "\\b(KEKMASTERS)\\b", false, false],
+       ["title", "Kirion", "\\b(Kirion)\\b", false, false],
+       ["title", "KQRM", "\\b(KQRM)\\b", false, false],
+       ["title", "KRP", "\\b(KRP)\\b", false, false],
+       ["title", "LoliHouse", "\\b(LoliHouse)\\b", false, false],
+       ["title", "M@nI", "\\b(M@nI)\\b", false, false],
+       ["title", "mal lu zen", "\\b(mal[ .-]lu[ .-]zen)\\b", false, false],
+       ["title", "Man.K", "\\b(Man\\.K)\\b", false, false],
+       ["title", "Maximus", "\\[Maximus\\]|-Maximus\\b", false, false],
+       ["title", "MD", "\\[MD\\]|-MD\\b", false, false],
+       ["title", "mdcx", "\\b(mdcx)\\b", false, false],
+       ["title", "Metaljerk", "\\b(Metaljerk)\\b", false, false],
+       ["title", "MGD", "\\b(MGD)\\b", false, false],
+       ["title", "MiniFreeza", "\\b(MiniFreeza)\\b", false, false],
+       ["title", "MiniMTBB", "\\b(MiniMTBB)\\b", false, false],
+       ["title", "MinisCuba", "\\b(MinisCuba)\\b", false, false],
+       ["title", "MiniTheatre", "\\b(MiniTheatre)\\b", false, false],
+       ["title", "Mites", "\\b(Mites)\\b", false, false],
+       ["title", "Modders Bay", "\\b(Modders[ .-]?Bay)\\b", false, false],
+       ["title", "Mr. Deadpool", "\\b(Mr\\.Deadpool)\\b", false, false],
+       ["title", "NemDiggers", "\\b(NemDiggers)\\b", false, false],
+       ["title", "neoHEVC", "\\b(neoHEVC)\\b", false, false],
+       ["title", "Nokou", "\\b(Nokou)\\b", false, false],
+       ["title", "NoobSubs", "\\b(N[eo][wo]b[ ._-]?Subs)\\b", false, false],
+       ["title", "NS", "\\b(NS)\\b", false, false],
+       ["title", "Nyanpasu", "\\b(Nyanpasu)\\b", false, false],
+       ["title", "OldCastle", "\\b(OldCastle)\\b", false, false],
+       ["title", "Pantsu", "\\[Pantsu\\]|-Pantsu\\b", false, false],
+       ["title", "Pao", "\\[Pao\\]|-Pao\\b", false, false],
+       ["title", "phazer11", "\\b(phazer11)\\b", false, false],
+       ["title", "Pixel", "\\[Pixel\\]|-Pixel\\b", false, false],
+       ["title", "Plex Friendly", "\\b(Plex[ .-]?Friendly)\\b", false, false],
+       ["title", "PnPSubs", "\\b(PnPSubs)\\b", false, false],
+       ["title", "Polarwindz", "\\b(Polarwindz)\\b", false, false],
+       ["title", "Project-gxs", "\\b(Project-gxs)\\b", false, false],
+       ["title", "PuyaSubs", "\\b(PuyaSubs)\\b", false, false],
+       ["title", "QaS", "\\b(QAS)\\b", false, false],
+       ["title", "QCE", "\\b(QCE)\\b", false, false],
+       ["title", "Rando235", "\\b(Rando235)\\b", false, false],
+       ["title", "Ranger", "\\[Ranger\\]|-Ranger\\b", false, false],
+       ["title", "Rapta", "\\[Rapta\\]|-Rapta\\b", false, false],
+       ["title", "Raw Files", "\\b(M2TS|BDMV|BDVD)\\b", false, false],
+       ["title", "Raze", "\\[Raze\\]|-Raze\\b", false, false],
+       ["title", "Reaktor", "\\b(Reaktor)\\b", false, false],
+       ["title", "RightShiftBy2", "\\b(RightShiftBy2)\\b", false, false],
+       ["title", "Rip Time", "\\b(Rip[ .-]?Time)\\b", false, false],
+       ["title", "SAD", "\\[SAD\\]|-SAD\\b", false, false],
+       ["title", "Salieri", "\\b(Salieri)\\b", false, false],
+       ["title", "Samir755", "\\b(Samir755)\\b", false, false],
+       ["title", "SanKyuu", "\\b(SanKyuu)\\b", false, false],
+       ["title", "SEiN", "\\[SEiN\\]|-SEiN\\b", false, false],
+       ["title", "sekkusu&ok", "\\b(sekkusu&ok)\\b", false, false],
+       ["title", "SHFS", "\\b(SHFS)\\b", false, false],
+       ["title", "shincaps", "\\b(shincaps)\\b", false, false],
+       ["title", "SLAX", "\\b(SLAX)\\b", false, false],
+       ["title", "Sokudo", "\\[Sokudo\\]|-Sokudo\\b", false, false],
+       ["title", "SRW", "\\b(SRW)\\b", false, false],
+       ["title", "SSA", "\\b(SSA)\\b", false, false],
+       ["title", "StrayGods", "\\b(StrayGods)\\b", false, false],
+       ["title", "Suki Desu", "\\[Suki[ .-]?Desu\\]|-Suki[ .-]?Desu\\b", false, false],
+       ["title", "TeamTurquoize", "\\b(TeamTurquoize)\\b", false, false],
+       ["title", "Tenrai Sensei", "\\b(Tenrai[ .-]?Sensei)\\b", false, false],
+       ["title", "TnF", "\\b(TnF)\\b", false, false],
+       ["title", "TOPKEK", "\\b(TOPKEK)\\b", false, false],
+       ["title", "Trix", "\\[Trix\\]|-Trix\\b", false, false],
+       ["title", "U3-Web", "\\b(U3-Web)\\b", false, false],
+       ["title", "UNBIASED", "\\[UNBIASED\\]|-UNBIASED\\b", false, false],
+       ["title", "uP", "\\[uP\\]", false, false],
+       ["title", "USD", "\\[USD\\]|-USD\\b", false, false],
+       ["title", "Valenciano", "\\b(Valenciano)\\b", false, false],
+       ["title", "VipapkStudios", "\\b(VipapkStudios)\\b", false, false],
+       ["title", "Wardevil", "\\[Wardevil\\]|-Wardevil\\b", false, false],
+       ["title", "WtF Anime", "\\b(WtF[ ._-]?Anime)\\b", false, false],
+       ["title", "xiao-av1", "\\b(xiao-av1)\\b", false, false],
+       ["title", "Yabai_Desu_NeRandomRemux", "\\b(Yabai_Desu_NeRandomRemux)\\b", false, false],
+       ["title", "YakuboEncodes", "\\b(YakuboEncodes)\\b", false, false],
+       ["title", "youshikibi", "\\b(youshikibi)\\b", false, false],
+       ["title", "YuiSubs", "\\b(YuiSubs)\\b", false, false],
+       ["title", "Yun", "\\[Yun\\]|-Yun\\b", false, false],
+       ["title", "zza", "\\[zza\\]|-zza\\b", false, false]
+      ],
+      "sonarr": [
+       ["title", "$tore-Chill", "\\b(\\$tore-Chill)\\b", false, false],
+       ["title", "0neshot", "\\b(0neshot)\\b", false, false],
+       ["title", "224", "\\[224\\]|-224\\b", false, false],
+       ["title", "A-Destiny", "\\b(A-Destiny)\\b", false, false],
+       ["title", "AceAres", "\\b(AceAres)\\b", false, false],
+       ["title", "AhmadDev", "\\b(AhmadDev)\\b", false, false],
+       ["title", "Anime Chap", "\\b(Anime[ .-]?Chap)\\b", false, false],
+       ["title", "Anime Land", "\\b(Anime[ .-]?Land)\\b", false, false],
+       ["title", "Anime Time", "\\b(Anime[ .-]?Time)\\b", false, false],
+       ["title", "AnimeDynastyEN", "\\b(AnimeDynastyEN)\\b", false, false],
+       ["title", "AnimeKuro", "\\b(AnimeKuro)\\b", false, false],
+       ["title", "AnimeRG", "\\b(AnimeRG)\\b", false, false],
+       ["title", "Animesubs", "\\b(Animesubs)\\b", false, false],
+       ["title", "AnimeTR", "\\b(AnimeTR)\\b", false, false],
+       ["title", "Anitsu", "\\b(Anitsu)\\b", false, false],
+       ["title", "AniVoid", "\\b(AniVoid)\\b", false, false],
+       ["title", "ArataEnc", "\\b(ArataEnc)\\b", false, false],
+       ["title", "AREY", "\\b(AREY)\\b", false, false],
+       ["title", "Ari", "^\\[Ari\\]|-Ari$", false, false],
+       ["title", "ASW", "\\b(ASW)\\b", false, false],
+       ["title", "BJX", "\\b(BJX)\\b", false, false],
+       ["title", "BlackLuster", "\\b(BlackLuster)\\b", false, false],
+       ["title", "bonkai77", "\\b(bonkai77)\\b", false, false],
+       ["title", "CameEsp", "\\b(CameEsp)\\b", false, false],
+       ["title", "Cat66", "\\b(Cat66)\\b", false, false],
+       ["title", "CBB", "\\b(CBB)\\b", false, false],
+       ["title", "Cerberus", "\\[Cerberus\\]|-Cerberus\\b", false, false],
+       ["title", "Cleo", "\\[Cleo\\]|-Cleo", false, false],
+       ["title", "CuaP", "\\b(CuaP)\\b", false, false],
+       ["title", "DaddySubs", "\\[Daddy(Subs)?\\]|-Daddy(Subs)?$", false, false],
+       ["title", "DARKFLiX", "\\b(DARKFLiX)\\b", false, false],
+       ["title", "DB", "\\[DB\\]", false, false],
+       ["title", "DBArabic", "\\b(DBArabic)\\b", false, false],
+       ["title", "Deadmau- RAWS", "\\b(Deadmau[ .-]?[ .-]?RAWS)\\b", false, false],
+       ["title", "DKB", "\\b(DKB)\\b", false, false],
+       ["title", "DP", "\\b(DP)\\b", false, false],
+       ["title", "DsunS", "\\b(DsunS)\\b", false, false],
+       ["title", "Emmid", "\\[Emmid\\]|-Emmid\\b", false, false],
+       ["title", "ExREN", "\\b(ExREN)\\b", false, false],
+       ["title", "FAV", "\\[FAV\\]|-FAV\\b", false, false],
+       ["title", "Fish", "\\b((Baked|Dead|Space)Fish)\\b", false, false],
+       ["title", "FunArts", "\\b(FunArts)\\b", false, false],
+       ["title", "GERMini", "\\b(GERMini)\\b", false, false],
+       ["title", "Hakata Ramen", "\\b(Hakata[ .-]?Ramen)\\b", false, false],
+       ["title", "Hall_of_C", "\\b(Hall_of_C)\\b", false, false],
+       ["title", "Hatsuyuki", "\\[Hatsuyuki\\]|-Hatsuyuki\\b", false, false],
+       ["title", "HAV1T", "\\b(HAV1T)\\b", false, false],
+       ["title", "HENiL", "\\b(HENiL)\\b", false, false],
+       ["title", "Hitoku", "\\[Hitoku\\]|-Hitoku\\b", false, false],
+       ["title", "HollowRoxas", "\\b(HollowRoxas)\\b", false, false],
+       ["title", "HR", "\\[HR\\]|-HR\\b", false, false],
+       ["title", "ICEBLUE", "\\b(ICEBLUE)\\b", false, false],
+       ["title", "iPUNISHER", "\\b(iPUNISHER)\\b", false, false],
+       ["title", "JacobSwaggedUp", "\\b(JacobSwaggedUp)\\b", false, false],
+       ["title", "Johnny-englishsubs", "\\b(Johnny-englishsubs)\\b", false, false],
+       ["title", "Kallango", "\\[Kallango\\]|-Kallango\\b", false, false],
+       ["title", "Kanjouteki", "\\b(Kanjouteki)\\b", false, false],
+       ["title", "KEKMASTERS", "\\b(KEKMASTERS)\\b", false, false],
+       ["title", "Kirion", "\\b(Kirion)\\b", false, false],
+       ["title", "KQRM", "\\b(KQRM)\\b", false, false],
+       ["title", "KRP", "\\b(KRP)\\b", false, false],
+       ["title", "LoliHouse", "\\b(LoliHouse)\\b", false, false],
+       ["title", "M@nI", "\\b(M@nI)\\b", false, false],
+       ["title", "mal lu zen", "\\b(mal[ .-]lu[ .-]zen)\\b", false, false],
+       ["title", "Man.K", "\\b(Man\\.K)\\b", false, false],
+       ["title", "Maximus", "\\[Maximus\\]|-Maximus\\b", false, false],
+       ["title", "MD", "\\[MD\\]|-MD\\b", false, false],
+       ["title", "mdcx", "\\b(mdcx)\\b", false, false],
+       ["title", "Metaljerk", "\\b(Metaljerk)\\b", false, false],
+       ["title", "MGD", "\\b(MGD)\\b", false, false],
+       ["title", "MiniFreeza", "\\b(MiniFreeza)\\b", false, false],
+       ["title", "MiniMTBB", "\\b(MiniMTBB)\\b", false, false],
+       ["title", "MinisCuba", "\\b(MinisCuba)\\b", false, false],
+       ["title", "MiniTheatre", "\\b(MiniTheatre)\\b", false, false],
+       ["title", "Mites", "\\[Mites\\]|-Mites$", false, false],
+       ["title", "Modders Bay", "\\b(Modders[ .-]?Bay)\\b", false, false],
+       ["title", "Mr. Deadpool", "\\b(Mr\\.Deadpool)\\b", false, false],
+       ["title", "NemDiggers", "\\b(NemDiggers)\\b", false, false],
+       ["title", "neoHEVC", "\\b(neoHEVC)\\b", false, false],
+       ["title", "Nokou", "\\b(Nokou)\\b", false, false],
+       ["title", "NoobSubs", "\\b(N[eo][wo]b[ ._-]?Subs)\\b", false, false],
+       ["title", "NS", "\\b(NS)\\b", false, false],
+       ["title", "Nyanpasu", "\\b(Nyanpasu)\\b", false, false],
+       ["title", "OldCastle", "\\b(OldCastle)\\b", false, false],
+       ["title", "Pantsu", "\\[Pantsu\\]|-Pantsu\\b", false, false],
+       ["title", "Pao", "\\[Pao\\]|-Pao\\b", false, false],
+       ["title", "phazer11", "\\b(phazer11)\\b", false, false],
+       ["title", "Pixel", "\\[Pixel\\]|-Pixel\\b", false, false],
+       ["title", "Plex Friendly", "\\b(Plex[ .-]?Friendly)\\b", false, false],
+       ["title", "PnPSubs", "\\b(PnPSubs)\\b", false, false],
+       ["title", "Polarwindz", "\\b(Polarwindz)\\b", false, false],
+       ["title", "Project-gxs", "\\b(Project-gxs)\\b", false, false],
+       ["title", "PuyaSubs", "\\b(PuyaSubs)\\b", false, false],
+       ["title", "QaS", "\\b(QAS)\\b", false, false],
+       ["title", "QCE", "\\b(QCE)\\b", false, false],
+       ["title", "Rando235", "\\b(Rando235)\\b", false, false],
+       ["title", "Ranger", "\\[Ranger\\]|-Ranger\\b", false, false],
+       ["title", "Rapta", "\\[Rapta\\]|-Rapta\\b", false, false],
+       ["title", "Raw Files", "\\b(M2TS|BDMV|BDVD)\\b", false, false],
+       ["title", "Raze", "\\[Raze\\]|-Raze\\b", false, false],
+       ["title", "Reaktor", "\\b(Reaktor)\\b", false, false],
+       ["title", "RightShiftBy2", "\\b(RightShiftBy2)\\b", false, false],
+       ["title", "Rip Time", "\\b(Rip[ .-]?Time)\\b", false, false],
+       ["title", "SAD", "\\[SAD\\]|-SAD$", false, false],
+       ["title", "Salieri", "\\b(Salieri)\\b", false, false],
+       ["title", "Samir755", "\\b(Samir755)\\b", false, false],
+       ["title", "SanKyuu", "\\b(SanKyuu)\\b", false, false],
+       ["title", "SEiN", "\\[SEiN\\]|-SEiN\\b", false, false],
+       ["title", "sekkusu&ok", "\\b(sekkusu&ok)\\b", false, false],
+       ["title", "SHFS", "\\b(SHFS)\\b", false, false],
+       ["title", "shincaps", "\\b(shincaps)\\b", false, false],
+       ["title", "SLAX", "\\b(SLAX)\\b", false, false],
+       ["title", "Sokudo", "\\[Sokudo\\]|-Sokudo\\b", false, false],
+       ["title", "SRW", "\\b(SRW)\\b", false, false],
+       ["title", "SSA", "\\b(SSA)\\b", false, false],
+       ["title", "StrayGods", "\\b(StrayGods)\\b", false, false],
+       ["title", "Suki Desu", "\\[Suki[ .-]?Desu\\]|-Suki[ .-]?Desu\\b", false, false],
+       ["title", "TeamTurquoize", "\\b(TeamTurquoize)\\b", false, false],
+       ["title", "Tenrai Sensei", "\\b(Tenrai[ .-]?Sensei)\\b", false, false],
+       ["title", "TnF", "\\b(TnF)\\b", false, false],
+       ["title", "TOPKEK", "\\b(TOPKEK)\\b", false, false],
+       ["title", "Trix", "\\[Trix\\]|-Trix\\b", false, false],
+       ["title", "U3-Web", "\\b(U3-Web)\\b", false, false],
+       ["title", "UNBIASED", "\\[UNBIASED\\]|-UNBIASED\\b", false, false],
+       ["title", "uP", "\\[uP\\]", false, false],
+       ["title", "USD", "\\[USD\\]|-USD\\b", false, false],
+       ["title", "Valenciano", "\\b(Valenciano)\\b", false, false],
+       ["title", "VipapkStudios", "\\b(VipapkStudios)\\b", false, false],
+       ["title", "Wardevil", "\\[Wardevil\\]|-Wardevil\\b", false, false],
+       ["title", "WtF Anime", "\\b(WtF[ ._-]?Anime)\\b", false, false],
+       ["title", "xiao-av1", "\\b(xiao-av1)\\b", false, false],
+       ["title", "Yabai_Desu_NeRandomRemux", "\\b(Yabai_Desu_NeRandomRemux)\\b", false, false],
+       ["title", "YakuboEncodes", "\\b(YakuboEncodes)\\b", false, false],
+       ["title", "youshikibi", "\\b(youshikibi)\\b", false, false],
+       ["title", "YuiSubs", "\\b(YuiSubs)\\b", false, false],
+       ["title", "Yun", "\\[Yun\\]|-Yun\\b", false, false],
+       ["title", "zza", "\\[zza\\]|-zza\\b", false, false]
+      ]
+     }
+    },
+    {
+     "name": "Dubs Only",
+     "role": "block",
+     "score": -10000,
+     "why": "TRaSH default: English dub without the Japanese track",
+     "trash": {"file": "docs/json/{app}/cf/dubs-only.json", "trash_id": {"radarr": "b23eae459cc960816f2d6ba84af45055", "sonarr": "9c14d194486c4014d422adc64092d794"}, "score": -10000},
+     "specs": [
+      ["title", "Dubbed", "^(?!.*(Dual|Multi)[-_. ]?Audio).*((?<!multi-)\\b(dub(bed)?)\\b|(funi|eng(lish)?)_?dub)", false, false],
+      ["title", "Golumpa", "\\b(Golumpa)\\b", false, false],
+      ["title", "KaiDubs (Not Dual Audio)", "^(?!.*(dual[ ._-]?audio|[([]dual[])]|(JA|ZH|KO)\\+EN|EN\\+(JA|ZH|KO))).*\\b(KaiDubs)\\b", false, false],
+      ["title", "KamiFS", "\\b(KamiFS)\\b", false, false],
+      ["title", "KS (Not Dual Audio)", "^(?!.*(dual[ ._-]?audio|[([]dual[])]|(JA|ZH|KO)\\+EN|EN\\+(JA|ZH|KO))).*\\bKS\\b", false, false],
+      ["title", "torenter69", "\\b(torenter69)\\b", false, false],
+      ["title", "Yameii", "\\[Yameii\\]|-Yameii\\b", false, false]
+     ]
+    },
+    {
+     "name": "AV1",
+     "role": "penalty",
+     "score": -500,
+     "why": "POLICY: TRaSH -10000. This repo's AV1 rule everywhere else: last resort, not refused",
+     "trash": {"file": "docs/json/{app}/cf/av1.json", "trash_id": {"radarr": "cae4ca30163749b891686f95532519bd", "sonarr": "15a05bc7c1a36e2b57fd628f8977e2fc"}, "score": -10000},
+     "specs": [
+      ["title", "AV1", "\\bAV1\\b", false, true]
+     ]
+    },
+    {
+     "name": "v0",
+     "role": "version",
+     "score": -51,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/v0.json", "trash_id": {"radarr": "c259005cbaeb5ab44c06eddb4751e70c", "sonarr": "d2d7b8a9d39413da5f44054080e028a3"}, "score": -51},
+     "specs": [
+      ["title", "v0", "(\\b|\\d)(v0)\\b", false, true]
+     ]
+    },
+    {
+     "name": "v1",
+     "role": "version",
+     "score": 1,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/v1.json", "trash_id": {"radarr": "5f400539421b8fcf71d51e6384434573", "sonarr": "273bd326df95955e1b6c26527d1df89b"}, "score": 1},
+     "specs": [
+      ["title", "v1", "(\\b|\\d)(v1)\\b", false, true]
+     ]
+    },
+    {
+     "name": "v2",
+     "role": "version",
+     "score": 2,
+     "why": "TRaSH default: v2 and REPACK/PROPER replace v1",
+     "trash": {"file": "docs/json/{app}/cf/v2.json", "trash_id": {"radarr": "3df5e6dfef4b09bb6002f732bed5b774", "sonarr": "228b8ee9aa0a609463efca874524a6b8"}, "score": 2},
+     "specs": [
+      ["title", "v2", "(\\b|\\d)(v2)\\b|\\b(Repack|Proper|Rerip)\\b", false, true],
+      ["title", "Not Higher Versions", "(\\b|\\d)(v[3-4])\\b|\\b((repack|proper)[23])\\b|\\bREAL\\.(REAL\\.)?(PROPER|REPACK)\\b", true, true]
+     ]
+    },
+    {
+     "name": "v3",
+     "role": "version",
+     "score": 3,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/v3.json", "trash_id": {"radarr": "db92c27ba606996b146b57fbe6d09186", "sonarr": "0e5833d3af2cc5fa96a0c29cd4477feb"}, "score": 3},
+     "specs": [
+      ["title", "v3", "(\\b|\\d)(v3)\\b|\\b((repack|proper)2)\\b|\\b(REAL\\.(PROPER|REPACK))\\b", false, true],
+      ["title", "Not Higher Versions", "(\\b|\\d)(v[4])\\b|\\b((repack|proper)3)\\b|\\bREAL\\.(REAL\\.)(PROPER|REPACK)\\b", true, true]
+     ]
+    },
+    {
+     "name": "v4",
+     "role": "version",
+     "score": 4,
+     "why": "TRaSH default",
+     "trash": {"file": "docs/json/{app}/cf/v4.json", "trash_id": {"radarr": "d4e5e842fad129a3c097bdb2d20d31a0", "sonarr": "4fc15eeb8f2f9a749f918217d4234ad8"}, "score": 4},
+     "specs": [
+      ["title", "v4", "(\\b|\\d)(v4)\\b|\\b((repack|proper)3)\\b|\\b(REAL\\.REAL\\.(PROPER|REPACK))\\b", false, true]
+     ]
+    },
+    {
+     "name": "Anime Dual Audio",
+     "role": "bonus",
+     "score": 10,
+     "why": "POLICY: TRaSH 0 (optional). 10 = TRaSH's 'prefer within the same tier'; 101 lifts it one tier, 2000 over every tier",
+     "trash": {"file": "docs/json/{app}/cf/anime-dual-audio.json", "trash_id": {"radarr": "4a3b087eea2ce012fcc1ce319259a3be", "sonarr": "418f50b10f1907201b6cfdf881f467b7"}, "score": 0},
+     "specs": [
+      ["title", "Dual Audio", "dual[ ._-]?(audio)|[([]dual[])]|\\b(JA|ZH|KO)(?= ?\\+ ?.*?\\b(EN))|\\b(EN)(?= ?\\+ ?.*?\\b(JA|ZH|KO))|\\b(Japanese|Chinese|Korean) ?[ ._\\+&-] ?\\b(English)|\\b(English) ?[ ._\\+&-] ?\\b(Japanese|Chinese|Korean)|\\b(\\d{3,4}(p|i)|4K|U(ltra)?HD)\\b.*\\b(DUAL)\\b(?!.*\\(|\\))", false, true],
+      ["title", "Not Single Language Only", "\\[(JA|ZH|KO)\\]", true, true],
+      ["language", "Japanese Language", 8, false, false, {"exceptLanguage": false}],
+      ["language", "Chinese Language", 10, false, false, {"exceptLanguage": false}],
+      ["language", "Korean Language", 21, false, false, {"exceptLanguage": false}]
+     ]
+    },
+    {
+     "name": "Uncensored",
+     "role": "bonus",
+     "score": 10,
+     "why": "POLICY: TRaSH 0 (optional). 10 = TRaSH's 'prefer within the same tier'; 101 lifts it one tier",
+     "trash": {"file": "docs/json/{app}/cf/uncensored.json", "trash_id": {"radarr": "064af5f084a0a24458cc8ecd3220f93f", "sonarr": "026d5aadd1a6b4e550b134cb6c72b3ca"}, "score": 0},
+     "specs": [
+      ["title", "Uncensored", "\\b(Uncut|Unrated|Uncensored|AT[-_. ]?X)\\b", false, true]
+     ]
+    },
+    {
+     "name": "10bit",
+     "role": "bonus",
+     "score": 1,
+     "why": "POLICY: TRaSH 0 (optional). A 1-point nudge only. Note: the 1080p tiers block x264 Hi10P; anime 10-bit (Hi10P included) is normal and is NOT blocked here",
+     "trash": {"file": "docs/json/{app}/cf/10bit.json", "trash_id": {"radarr": "a5d148168c4506b55cf53984107c396e", "sonarr": "b2550eb333d27b75833e25b8c2557b38"}, "score": 0},
+     "specs": [
+      ["title", "10bit", "10[.-]?bit", false, false],
+      ["title", "hi10p", "hi10p", false, false]
+     ]
+    }
+   ]
+  }
+ }
+}

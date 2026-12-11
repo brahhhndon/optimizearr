@@ -1,0 +1,21 @@
+{
+  "trash_id": "36af43e89153cf17701122865b757298",
+  "trash_scores": {
+    "default": 5600,
+    "keep": 5600,
+    "efficient": 5600
+  },
+  "name": "Legacy import x265",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "LEGACY265",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LEGACY265)$"
+      }
+    }
+  ]
+}

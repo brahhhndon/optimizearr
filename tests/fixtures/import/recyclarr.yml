@@ -1,0 +1,57 @@
+# Recyclarr v8/v9 config (made-up values; shape from recyclarr.dev)
+radarr:
+  movies:
+    base_url: !secret radarr_url
+    api_key: !secret radarr_apikey
+    delete_old_custom_formats: true
+    quality_definition:
+      type: movie
+      preferred_ratio: 0.5
+    media_naming:
+      folder: default
+      movie:
+        rename: true
+        standard: standard
+    quality_profiles:
+      - name: HD-1080p
+        reset_unmatched_scores:
+          enabled: true
+          except_patterns: ["^My "]
+        upgrade:
+          allowed: true
+          until_quality: Bluray-1080p
+          until_score: 10000
+        min_format_score: 0
+        quality_sort: top
+        qualities:
+          - name: Bluray-1080p
+          - name: WEB 1080p
+            qualities: [WEBDL-1080p, WEBRip-1080p]
+          - name: HDTV-1080p
+            enabled: false
+      - trash_id: d1d67249d3890e49bc12e275d989a7e9   # HD Bluray + WEB
+        name: Made Up Template Copy
+    custom_formats:
+      - trash_ids:
+          - b6832f586342ef70d9c128d40c07b872   # Bad Dual Groups
+          - 00000000000000000000000000000000   # not a real id
+        assign_scores_to:
+          - name: HD-1080p
+            score: -10000
+sonarr:
+  series:
+    base_url: !secret sonarr_url
+    api_key: !secret sonarr_apikey
+    quality_definition:
+      type: series
+      qualities:
+        - name: WEBDL-1080p
+          min: 3
+          preferred: 40
+          max: 60
+        - name: Bluray-1080p
+          min: 4
+          max: unlimited
+    custom_format_groups:
+      add:
+        - trash_id: 0000aaaa

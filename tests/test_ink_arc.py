@@ -1,0 +1,232 @@
+"""Ink & Arc, part 1: the palette as tokens (and only tokens), its contrast in both themes, the CSP, the style
+attributes the page writes, the bundled-font plumbing, the ladder ramp, the all-clear card and the empty states"""
+import os
+import re
+import tempfile
+import unittest
+from unittest import mock
+
+import _testenv  # noqa: F401
+import service as S
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+
+
+def lum(h):
+    h = h.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def ratio(a, b):
+    x, y = sorted((lum(a), lum(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+def mix(a, b, p):
+    """color-mix(in srgb, a p%, b)"""
+    a, b = a.lstrip("#"), b.lstrip("#")
+    a = "".join(c * 2 for c in a) if len(a) == 3 else a
+    b = "".join(c * 2 for c in b) if len(b) == 3 else b
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * p + int(b[i:i + 2], 16) * (1 - p)):02x}" for i in (0, 2, 4))
+
+
+def root_block(theme):
+    css = S.CSS
+    if theme == "dark":
+        body = css[css.index(":root{") + 6:]
+    else:
+        body = css[css.index("html[data-theme=light]{") + len("html[data-theme=light]{"):]
+    return body[:body.index("}")]
+
+
+def tokens(theme):
+    """the theme's tokens with var() references followed (light = the dark ones overridden by the light block)"""
+    raw = dict(re.findall(r"--([a-z0-9-]+):([^;}]+)", re.sub(r"/\*.*?\*/", "", root_block("dark"), flags=re.S)))
+    if theme == "light":
+        raw.update(re.findall(r"--([a-z0-9-]+):([^;}]+)", re.sub(r"/\*.*?\*/", "", root_block("light"), flags=re.S)))
+    out = {}
+    for k, v in raw.items():
+        v = v.strip()
+        for _ in range(5):
+            m = re.fullmatch(r"var\(--([a-z0-9-]+)\)", v)
+            if not m:
+                break
+            v = raw[m.group(1)].strip()
+        out[k] = v
+    return out
+
+
+class Palette(unittest.TestCase):
+    def test_the_review_tokens(self):
+        d = tokens("dark")
+        for k, v in {"bg": "#0e1319", "side": "#0a0e13", "head": "#0a0e13", "surf": "#151c24", "surf2": "#1c2530",
+                     "line": "#253040", "line2": "#33414f", "inb": "#5b6b7c", "text": "#c5d0db", "hi": "#eef3f8",
+                     "mut": "#8d9bab", "link": "#93b4ff", "focus": "#93b4ff", "accent": "#2ec478", "sky": "#38bdf8",
+                     "amber": "#f59e0b", "x264": "#e8a33a", "ok": "#34d399", "warn": "#fbbf24", "bad": "#f87171",
+                     "other": "#64748b", "ink": "#04130b", "t1": "#2ec478", "t2": "#2bc59a", "t3": "#2fc2bb",
+                     "t4": "#38bdf8", "t5": "#5aa9f5", "t6": "#7a97f0"}.items():
+            self.assertEqual(d[k], v, k)
+        lt = tokens("light")
+        for k, v in {"text": "#2b3643", "hi": "#0d1620", "mut": "#5b6878", "link": "#2456c8", "accent": "#0c7446",
+                     "ok": "#0f7f4b", "warn": "#a15c00", "bad": "#c2312f", "sky": "#0572a8", "side": "#10171f",
+                     "head": "#10171f"}.items():
+            self.assertEqual(lt[k], v, k)
+
+    def test_text_on_surfaces_passes_aa(self):
+        for theme in ("dark", "light"):
+            t = tokens(theme)
+            for fg in ("text", "hi", "mut", "link", "accent", "ok", "warn", "bad", "sky", "x264"):
+                for bg in ("surf", "surf2", "bg"):
+                    self.assertGreaterEqual(ratio(t[fg], t[bg]), 4.5, (theme, fg, bg))
+
+    def test_outlines_and_marks_pass_3_to_1(self):
+        for theme in ("dark", "light"):
+            t = tokens(theme)
+            for fg in ("inb", "btnb", "accent", "focus", "other"):
+                self.assertGreaterEqual(ratio(t[fg], t["surf"]), 3, (theme, fg))
+            for rung in ("t1", "t2", "t3", "t4", "t5", "t6", "x1", "x2", "x3"):
+                self.assertGreaterEqual(ratio(t[rung], t["surf"]), 3, (theme, rung))
+
+    def test_text_on_fills(self):
+        """primary, danger and amber buttons and the solid badges: ink text on the dark theme's bright fills, white
+        on the light theme's darker ones"""
+        for theme in ("dark", "light"):
+            t = tokens(theme)
+            for fill in ("accent", "bad", "amber", "sky"):
+                self.assertGreaterEqual(ratio(t["onfill"], t[fill]), 4.5, (theme, fill))
+
+    def test_status_pills_read_on_their_tint(self):
+        """dark: the state colour on a 15% tint; light: a 10% tint and the text 85% state colour, 15% --hi"""
+        self.assertIn("background:color-mix(in srgb,var(--c) 15%,transparent)", S.CSS)
+        self.assertIn(":where(html[data-theme=light]) .content .pill:not(.zz){background:color-mix(in srgb,var(--c) 10%,"
+                      "transparent);color:color-mix(in srgb,var(--c) 85%,var(--hi))}", S.CSS)
+        d, lt = tokens("dark"), tokens("light")
+        for c in ("ok", "warn", "bad", "sky", "mut", "violet", "x264", "accent"):
+            self.assertGreaterEqual(ratio(d[c], mix(d[c], d["surf"], .15)), 4.5, ("dark", c))
+            self.assertGreaterEqual(ratio(mix(lt[c], lt["hi"], .85), mix(lt[c], lt["surf"], .10)), 4.5, ("light", c))
+
+    def test_the_ink_band_is_the_same_in_both_themes(self):
+        d, lt = tokens("dark"), tokens("light")
+        for k in ("sidetext", "sidehi", "sidemut", "sideacc", "sidefocus", "sok", "swarn", "sbad", "ssky"):
+            self.assertEqual(d[k], lt[k], k)
+            for theme in (d, lt):
+                for bg in ("side", "sideact", "sideline"):
+                    self.assertGreaterEqual(ratio(theme[k], theme[bg]), 4.5, (k, bg))
+        self.assertIn("<meta name=theme-color content='#10171f'>", S.THEME_COLOR["light"])
+        self.assertIn("content='#0a0e13'", S.THEME_COLOR["dark"])
+
+    def test_no_colour_outside_the_token_blocks(self):
+        """a colour lives in :root (or the light theme's :root) and nowhere else, so a new rule can only pick a
+        token (VI3)"""
+        css = re.sub(r"/\*.*?\*/", "", S.CSS, flags=re.S)
+        css = re.sub(r"@media \(prefers-color-scheme:light\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+        bad = []
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if re.search(r"(^|,)\s*(:root|html\[data-theme=\w+\])\s*$", sel.strip()) or "data-theme=light]" in sel:
+                continue
+            bad += [(sel.strip()[-50:], h) for h in re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", body)]
+        self.assertEqual(bad, [])
+
+    def test_no_group_colours_in_the_sidebar(self):
+        self.assertNotRegex(S.CSS, r"nav \.grp\.g\d\{--gc")
+        self.assertIn("nav .grp{--gc:var(--line2);--gt:var(--sidehi)}", S.CSS)
+
+    def test_one_focus_ring(self):
+        self.assertIn(":focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid "
+                      "var(--focus)", S.CSS)
+        self.assertNotRegex(S.CSS, r"0 0 8px (rgba|color-mix)")    # the old focus glow
+        self.assertIn("input:focus,select:focus,textarea:focus{border-color:var(--focus);box-shadow:none}", S.CSS)
+
+    def test_reduced_motion_turns_it_all_off(self):
+        self.assertIn("@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;"
+                      "transition:none!important}}", S.CSS)
+        self.assertIn("@media (prefers-reduced-motion:no-preference){", S.CSS)
+
+
+class Csp(unittest.TestCase):
+    def test_pinned(self):
+        self.assertEqual(S.CSP, "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
+                                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        self.assertNotIn("script-src", S.CSP)
+
+    def test_style_attributes_hold_only_tokens_and_ui_urls(self):
+        """every style= the page writes: --name:number, var(--token) or url(/ui/…), so no request value ever reaches
+        a style attribute (a {placeholder} stands for a number or an escaped /ui/ icon name)"""
+        allowed = re.compile(r"(--[a-z0-9-]+:(\{[^{}]+\}|[0-9.]+|var\(--[a-z0-9-]+\)|url\(/ui/(\{[^{}]+\}|[a-z0-9-]+)\.svg\)))"
+                             r"(;(--[a-z0-9-]+:(\{[^{}]+\}|[0-9.]+|var\(--[a-z0-9-]+\))))*\Z")
+        found = re.findall(r"style='([^']*)'", SRC)
+        self.assertGreater(len(found), 10)
+        bad = [v for v in found if not allowed.match(v)]
+        self.assertEqual(bad, [])
+        self.assertNotRegex(SRC, r'style="')
+
+
+class Font(unittest.TestCase):
+    def test_no_file_no_face_and_404(self):
+        if os.path.isfile(S.FONT_FILE):
+            self.skipTest("a font is bundled")
+        self.assertNotIn("@font-face", S.CSS)
+        self.assertIsNone(S.font_bytes())
+        self.assertIn("system-ui", S.CSS)                       # the fallback stack is always there
+
+    def test_a_bundled_file_is_served(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "font.woff2")
+            with open(p, "wb") as fh:
+                fh.write(b"wOF2test")
+            with mock.patch.object(S, "FONT_FILE", p), mock.patch.dict(S._FONT_CACHE, clear=True):
+                self.assertEqual(S.font_bytes(), b"wOF2test")
+        self.assertIn('if path == "/ui/font.woff2":', SRC)
+        self.assertIn('"font/woff2"', SRC)
+
+    def test_the_image_copies_the_folder(self):
+        df = _testenv.read(os.path.join(os.path.dirname(HERE), "Dockerfile"))
+        self.assertIn("COPY fonts/ ./fonts/", df)
+
+
+class Ladder(unittest.TestCase):
+    def test_every_score_has_a_known_token(self):
+        import json
+        data = json.loads(_testenv.read(os.path.join(os.path.dirname(HERE), "data", "tiers.json")))
+        root = tokens("dark")
+        for k in data["scores"]:
+            tok = S.ladder_token(k)
+            self.assertIn(tok, root, k)
+        self.assertEqual(S.ladder_token("prof"), "t1")
+        self.assertEqual(S.ladder_token("T1"), "x1")
+        self.assertEqual(S.ladder_token("lq"), "tbad")
+        self.assertEqual(S.ladder_token("no-such"), "tunk")
+        self.assertEqual(S.ladder_token(None), "tunk")
+
+
+class AllClear(unittest.TestCase):
+    def test_card(self):
+        h = S.all_clear("The queue is clean.", "Nothing stuck.")
+        self.assertIn("<section class='ok allclear' role=status><svg class=ac", h)
+        self.assertIn("<b class=ach>The queue is clean.</b><p>Nothing stuck.</p>", h)
+        self.assertIn("<b class=ach>&lt;x&gt;</b>", S.all_clear("<x>"))
+
+    def test_status_all_good_and_apply_verified(self):
+        h = S.needs_you_html({"to_fix": {}, "jobs": {}})
+        self.assertIn("<section class='needs hero ok allclear' role=status><svg class=ac", h)
+        self.assertIn("<b>All good.</b>", h)
+        a = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 0,
+                                  "summary": "3 changes", "verify_summary": "ok"})
+        self.assertIn("<div class=allclear role=status><svg class=ac", a)
+        self.assertIn("Applied and checked", a)
+        f = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 1})
+        self.assertNotIn("allclear", f)
+
+    def test_empty_state_has_the_pages_icon(self):
+        h = S.empty_state("No search report yet", "It fills in later.", back="/search")
+        self.assertRegex(h, r"<section class=empty><span class=eic style='--ic:url\(/ui/[a-z-]+\.svg\)' aria-hidden=true>")
+        self.assertIn("--ic:url(/ui/clock.svg)", S.empty_state("x", "y", back="/no-such-page"))
+
+
+if __name__ == "__main__":
+    unittest.main()

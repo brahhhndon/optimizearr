@@ -1,0 +1,392 @@
+# Ranks (tiers)
+
+The ladder ranks **encoders, not sources**: at 1080p a careful x265 encode beats a generic x264 encode of the same
+Bluray at about a third of the size. Ranks are at least 500 points apart and all the bonuses together add up to
+less, so a bigger, worse release can never "upgrade" a better one; the tests check that for both apps. To see how a
+change would score your own files before you make it, use **What if**, and to see why a release scored what it did,
+**Explain** ([why-not.md](why-not.md)). The upgrade search's x264 lane is what turns these ranks into smaller files
+([upgrade-search.md](upgrade-search.md)); when a grab looks wrong, [diagnostics.md](diagnostics.md#why-did-it-grab-that).
+
+This page lists every rank and every score, and why each sits where it does. The page and these docs call them
+ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
+[Changing the ranks on your server](#changing-the-ranks-on-your-server) below.
+
+Data version 2026.12.10. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
+([Fixing a rank or regex in this repo](#fixing-a-rank-or-regex-in-this-repo-contributors), CONTRIBUTING.md).
+
+**Numbering.** x265 tiers are numbered 1 to 8 and x264 tiers 1 to 3. "Tier 6" on its own always means x265 Tier 6;
+the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format names keep the word Tier (`x265 Tier 5`,
+`x264 Tier 2`); everywhere else the page says rank.
+
+## Principles
+
+1. **Encoder over source.** At 1080p, a good x265 encode from a careful encoder beats a generic x264 encode of the same Bluray, at a third of the size. So the ladder ranks *encoders*.
+2. **Tiers are far apart; bonuses are small.** Tiers are at least 500 points apart, and all the small bonuses together (edition, streaming service, repack, Bluray source, lossless and surround audio, Criterion, season pack) add up to less. So a bonus never lifts a release into the tier above, a Large x264 release over x265 Tier 6, or an x265 Tier 7 release far enough to replace a Large or `LEGACY264HQ` file. The tests check this for both apps (`tests/test_regex.py`).
+3. **Keep what's already good.** Large x264 (2450) sits above x265 Tier 7, so a 12 GB encode from a group the lists don't know isn't swapped for a mid-tier 2 GB x265. Listed x264 groups keep their tier score. The Lossless profile variant goes further.
+4. **Block, don't just lower.** Wrong-language dubs, 3D, Hi10P x264 and known-bad groups get −10000 (HDR/DV on 1080p −20000), so they are never grabbed. The language guards assume an English library: `features.language_guards: false` turns them off for one that isn't (docs/FAQ.md).
+5. **Files must carry codec and group in their names.** Otherwise files can't be scored like releases. See diagnostics.md.
+6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
+
+## x265 ladder
+
+| Tier key | Format | Score | Groups | Source rule | x265 tier |
+|---|---|---:|---|---|---:|
+| `prof` | x265 Prof | 5200 | Prof | any | 1 |
+| `sev` | x265 SEV | 4700 | eSev, SEV, D0ct0rLew, Kira | any | 2 |
+| `sartre` | x265 Sartre | 4200 | Sartre | bluray | 3 |
+| `qxr` | x265 QxR | 3700 | QxR, SAMPA, Silence, Ghost, t3nzin, Bluespots, r00t, Garshasp, ImE, Celdra, afm72, Bandi, FreetheFish, Kappa, Langbard, LION, Panda, MONOLITH, Natty, RCVR, RZeroX, YOGI | any | 4 |
+| `taoe` | x265 Tier 5 (TAoE, NAN0, SQS, Vialle) | 3200 | TAoE, NAN0, SQS, Vialle, Ainz, AJJMIN, ANONAZ, ArcX, bccornfo, DNU, DrainedDay, DUHIT, Goki, HxD, jb2049, JBENT, r0b0t, Species180, TheSickle, xtrem3x, Erie, Frys, Nostradamus, WEM | any | 5 |
+| `tigole` | x265 Tier 6 (Tigole, DarQ, LSt, HONE) | 2700 | Tigole, DarQ, honeyvera, LSt, MNHD, ARCADE, HONE, YAWNTiC | any | 6 |
+| `mid` | x265 Tier 7 (dkore, GRiMM, TimeDistortion) | 2200 | dkore, GRiMM, TimeDistortion, jmux | any | 7 |
+| `midweb` | x265 Tier 7 WEB (PiRaTeS, Sartre) | 2200 | PiRaTeS, Sartre | web | 7 |
+| `trusted265` | x265 Tier 7 (HEVC by trusted WEB/x264 groups) | 2200 | (trusted x264/WEB groups releasing HEVC) | any | 7 |
+| `compact` | x265 Tier 8 compact (Edge2020, Vyndros) | 600 | edge2020, bluegreeen, Chivaman, noxxus, R1GY3B, Ralphy, ToNaTo, YELLO, cXcY, OnlyWeb, Vyndros, KONTRAST | any | 8 |
+| `compact2` | x265 Tier 8 compact (NeoNoir, HODL, EmHD) | 600 | NeoNoir, TRB, INFINITY, HODL, BONE, ELiTE, EmHD, RL, tQx, PHOCiS, YAWNiX | any | 8 |
+| `megusta` | x265 MeGusta | 650 | MeGusta | any | - |
+| `fallback` | x265 fallback | 650 | UTR | any | - |
+
+`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient variant raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200).
+
+## x264 tiers
+
+<!-- gen:x264-tiers -->
+| Tier | Score | Built from |
+|---|---:|---|
+| x264 Tier 1 | 1800 | ATELiER, BBQ, BMF, c0kE, Chotab, CRiSC, CtrlHD, D-Z0N3, Dariush, decibeL, DON, EbP, EDPH, Geek, LolHD, NCmt, PTer, TayTO, TDD, TnP, VietHD, ZQ, SWTYBLZ, REBORN, SoLaR, TeamSyndicate, coffee, ABBIE, AJP69, APEX, BLUTONiUM, BYNDR, CMRG, CRFW, CRUD, FLUX, GNOME, HONE, KiNGS, Kitsune, MADSKY, NOSiViD, NTb, NTG, RAWR, SiC, TEPES, TheFarm, ANDY, Archie, ECLiPSE, HeavenlyOppa, iTsOK, JKCT, LoveBug, MARK, MMR, MrHulk, Phanteam, SH3LBY, SYNFM, Wendy, KOGi |
+| x264 Tier 2 | 1450 | EA, HiDt, HiSD, iFT, QOQ, SA89, sbR, 0BSiDiAN, BV, FoRM, HiP, Skazhutin, WMING, Grym, FHC, dB, Flights, MiU, monkee, MZABI, PHOENiX, playWEB, SMURF, TOMMY, XEBEC, CHORTLE, ALLEYESONME, ETHEL, EDITH, SuccessfulCrab, AccomplishedYak, CBFM, CBGB, InquisitiveHonestWeaselOfStorm, CAKES, GRACE, AMIABLE, DEFLATE, INFLATE, BAE, PFa, STRONTiUM, CRYPTIC, RUGGED, DiRT, HOTDOGWATER, OUTPOST31, CUPCAKES, PECULATE, NAISU, HTFS, WhiteHat, DOLORES, SALT, AFO, GPRS, PandaMoon, KNiVES, WATCHABLE, FHC_CREW, Replica, SPRiNTER, GECKOS, DRONES, ROVERS, SADPANDA, iNFAMOUS, PSYCHD, SiNNERS, DEPTH, VETO, UNVEiL, CAPRiCORN, BiPOLAR, GUACAMOLE, CiNEFiLE, DiMEPiECE, ASCENDANCE, STRiFE, DIMENSION, METCON |
+| x264 Tier 3 | 1100 | BHDStudio, hallowed, HiFi, LoRD, playHD, SPHD, W4NK3R, BLOOM, Dooky, GNOMiSSiON, NINJACENTRAL, NPMS, ROCCaT, SiGMA, SLiGNOME, SwAgLaNdEr, HDMaNiAcS, IDE, de[42], eXterminator, FIEND, ABM, IMNEWHERE, BTN, DARKFLiX, PLUTONiUM, ViETNAM, FULCRUM, KOMPOST, CRiMSON, W4F, BiOMA, KyoGo, RGB, POKE, TRB, GLHF, GGWP, GGEZ, AMRAP, KBOX, SLOT, SPWEB, SCOPE, NGP, OPUS, AGLET, SECTOR7, PiGNUS, USURY, ALLiANCE, TENEIGHTY, ADWeb, CHDWEB, HDCTV, HHWEB, OurTV, SHiNE |
+<!-- /gen:x264-tiers -->
+
+Sonarr uses its own WEB lists (`sonarr_web1-3`) in place of the Radarr ones.
+
+A group is in one x264 tier, whatever the source: the first list that names it wins, so a group TRaSH ranks higher for WEB than for Bluray (HONE, NTb, QOQ) scores its WEB tier on its Bluray x264 encodes too. TRaSH keeps separate Bluray and WEB tiers; one x264 tier format per group keeps the format count, the overlay and `what-if` simple, and those groups' Bluray x264 encodes are rare next to their WEB releases.
+
+**Large x264** scores 2450: any 1080p x264 release from a group not listed above, larger than 6 GiB for movies, or larger than 2.5 GiB and up to 12 GiB per episode on Sonarr (packs and remuxes excluded). Listed groups keep their tier score, so the size rule only rescues unknown-but-big encodes (an 8.9 GiB FLUX WEB-DL is x264 Tier 1, not 2450). Before data version 2026.12.08 a listed group's big release scored 2450 too, through `Large x264 (Tier 1)` to `(Tier 3)`; those formats are retired (`retired_formats`): a copy left in the arr is scored 0 and deleted like any unused format when `decisions.delete_unmanaged_formats` is on.
+
+## Penalties and blocks
+
+| Key | Score |
+|---|---:|
+| `lq` | -10000 |
+| `lq_soft` | -25 |
+| `obfuscated` | -25 |
+| `hdr_block` | -20000 |
+| `threed_block` | -10000 |
+| `ai_upscale` | -2000 |
+| `suspicious_block` | -10000 |
+| `extras_block` | -10000 |
+| `edition_trap` | -10000 |
+| `foreign_block` | -10000 |
+| `audio_description` | -10000 |
+| `dual_extra` | -3000 |
+| `dual_extra_addon` | -2000 |
+| `dual_english` | -10000 |
+| `not_original` | -10000 |
+| `polish_block` | -10000 |
+| `lang_code_block` | -10000 |
+| `av1` | -500 |
+| `vvc` | -900 |
+| `hi10p_block` | -10000 |
+| `remux_block_new` | -3000 |
+
+<!-- gen:lq-groups -->
+LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, RU4HD, RGzsRutracker, EniaHD, ZiroMB, tarunk9c, HDHUB4U, Aisha, BeyondHD, BiTOR, BLASPHEMY, BOLS, Casius08, CLASSiCALHD, DeViSiVE, jennaortegaUHD, MAMA, MgB, NAHOM, NaNi, NiCEHEVC, Nostromo, OEPlus, seedpool, SM737, SPx, SumVision, Telly, UnKn0wn, VD0N, VisionXpert, WKS, 4kHdHub, CPTN5DW, CYPHER, KiNGSMAN, LACTATO, NIMA4K, PMI, pmHD, SiGLA, alfahd, tokar86a, TvR, ViSTA, AppleTor, Luvmichelle, MagicStar, NEXT, Taengoo, unco, SPiRiT, TOSSATO, BAT, BlackBit, BNd, C.A.A, C76, Cory, EXTREME, FF, FOXX, G4RiS, GUEIRA, LCD, MGE, MLH, N3G4N, OldT, ONLYMOViE, PD, PTHome, RiPER, RK, Tars, TM, TURG, vnlls, WTV, XiQUEXiQUE, Yatogam1, YusukeFLA, ZigZag, ZNM, Will1869.
+<!-- /gen:lq-groups -->
+
+## Bonuses (tie-breakers only)
+
+| Key | Score | Notes |
+|---|---:|---|
+| `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
+| `x265br_radarr` | 160 | x265 Bluray source, movies only: a same-tier Bluray encode replaces the WEB encode the group released a month earlier (by 100 against a top-service WEB with the same audio). Not given to the WEB-only tier (`midweb`): its Bluray encodes are the last-resort PiRaTeS ones |
+| `x264br` | 75 | x264 Bluray source: beats a top-service WEB of the same tier by 15 |
+| `large264br` | -10 | On a Large x264 Bluray release, on top of `x264br`: 2450 + 65, so with every other bonus it still stays under Tier 6, and still beats a top-service Large WEB release by 5 |
+| `streaming_top` | 60 | AMZN, ATVP, DSNP, iT, MA |
+| `streaming_good` | 40 | HBO, HMAX, MAX, NF, PCOK |
+| `streaming_ma_1080` | +10 | MA (Movies Anywhere) below 2160p, on top of `streaming_top`: it breaks a tie with AMZN and the other top services, never more (under the 100-point upgrade gap) |
+| `streaming` | 25 | any other known service |
+| `streaming_hulu` | −700 | Hulu, only on x264 releases from an x264 tier group: a Tier 1 Hulu WEB ranks with Tier 3, is still grabbed when nothing else exists, and upgrades when a better source appears. Unknown-group Hulu releases stay at 0 |
+| `repack` | 100 | |
+| `repack2` | 102 | REPACK2 / PROPER2 / REAL.REPACK / REAL.PROPER: beats a first repack |
+| `repack3` | 104 | REPACK3 / PROPER3 / REAL.REAL |
+| `edition` | 40 | |
+| `season_pack` | 50 | |
+| `criterion` | 10 | Scores a `Criterion Collection` format of your own, if the library has one |
+
+Audio formats (`audio` in the data, scores per format): `Audio lossless` +20 (TrueHD, DTS-HD MA, DTS:X, FLAC, LPCM; a DD+ Atmos track is lossy and doesn't count), `Audio surround` +10 (a 5.1 or 7.1 lossy track), `Audio stereo only` -20 (movies only: a 2.0 track and nothing better; a last resort, not refused).
+
+Service bonuses stay under the 100-point upgrade gap, so the service alone never triggers a re-download.
+
+With every bonus at once (two audio tracks, an edition, a third repack, Criterion, a season pack) a release still stays under the tier above, a Large x264 release under Tier 6, and a Tier 7 release under the step that would replace a Large x264 file; `verify` checks the same on your own scores (`score_overrides`).
+
+## Profile thresholds
+
+Radarr and Sonarr stop upgrading at `cutoffFormatScore` 5600, above every tier (the legacy x265 label's score), so a file keeps upgrading until it reaches the best tier on offer; nothing upgrades past a Prof encode. `minFormatScore` -1000, `minUpgradeFormatScore` 100.
+
+The floor is -1000, not 0, so a last resort stays a last resort: a release from a group no list knows scores 0, and AV1 (-500), VVC (-900), a stereo-only movie (-20) or a last-resort group (-25) ranks below the same release from such a group, but is still taken when nothing else exists, even with every other last-resort penalty on top (VVC, stereo, a last-resort group and an obfuscated name: -995). The blocks (-10000 and lower) never get near it. The graded penalties are set 1000 lower to keep the line they had at a 0 floor: `ai_upscale` -2000 and `dual_extra` -3000 pass only on a group scoring at least 1000 or 2000 (as -1000 and -2000 did), and `remux_block_new` -3000 with `legacy_remux` 3150 leaves a legacy remux file where it was. An add-on library keeps its own `minFormatScore`, so its `Dual audio (extra language)` gets `dual_extra_addon` (-2000).
+
+## Size floors
+
+With the `size_floor` feature, minimum sizes for HDTV-1080p, WEBDL-1080p, WEBRip-1080p, Bluray-1080p are raised to 10 MB/min where they are lower. By default the tool never lowers a floor (Radarr ships Bluray-1080p at 25). The `size_floor_exact` decision sets every listed quality to exactly the floor, lowering stricter ones; leave it off unless you want small x265 Bluray encodes.
+
+## Legacy labels
+
+Files imported before you had tiers carry no group. `relabel-lo`, `label-imports` and `label-fragments` write a group label so they score as `LEGACY264`, `LEGACY264LO` or `LEGACY265`:
+
+- `LEGACY264` scores 1950.
+- `LEGACY264LO` scores 1050. It's for files under 2.0 GB per hour.
+- `LEGACY265` scores 5600, so it's never replaced.
+- `LEGACY264` or `LEGACY265` remux files score 3150 (`legacy_remux`), against the −3000 every remux gets (`remux_block_new`), on a Radarr library with `"remux": "replace"`: kept until a new release replaces them, while new remux releases are blocked (`remux_block_new`).
+- `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour) that are under the Large x264 size, when the instance sets `features.hq_label`. No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
+
+`label-fragments` also catches files whose "group" is really a fragment of the episode title (e.g. `-Stabilized`): in tiered libraries x264 files get `LEGACY264`, in ladder libraries (cartoons) the group is cleared.
+
+`repair-imports` fixes recent imports that lost their release group (the group is stored but missing from the file name, or the reverse) and renames them. The upgrade search runs it after every batch.
+
+## 4K and anime packs (opt-in)
+
+> Every score below is a policy choice. Nothing here runs unless a library names a
+> pack; the 1080p tiers above are unchanged.
+
+The tiers above are a 1080p SDR, x265-first ladder: they block HDR/DV and skip 2160p. A 4K or anime library can still be
+managed through the same `plan` -> `apply` -> `verify` with a **pack**: a set of TRaSH Guides formats and scores in
+`data/tiers.json` under `packs`. A library selects one in its instance config:
+
+```json
+"radarr-4k": {"app": "radarr", "mode": "addon", "pack": "uhd", "url": "...", "api_key_env": "RADARR4K_API_KEY",
+              "features": {"language_blocks": true}}
+```
+
+Templates: `radarr-4k-pack` and `sonarr-anime` in `config/examples/extra-libraries.json`.
+
+How a pack library behaves:
+
+- **Mode `addon` only** (config load stops otherwise). The library keeps its own quality profiles, qualities and any
+  format the tool didn't build; nothing of yours is deleted or rewritten. The tool creates the pack's formats (or
+  takes over a format with the same name, such as one Recyclarr made from TRaSH: the conditions are TRaSH's, so the plan
+  usually shows only score changes), sets their scores and the pack's thresholds in every scored profile (or the ones in
+  `score_profiles`).
+- **Don't run two writers.** If Recyclarr, Configarr or Notifiarr also syncs this library's formats, turn that off for
+  the pack's formats first, or the two will undo each other (`drift` shows it).
+- **Change a score per library** by format name (on a pack library; a tiered library uses the score keys above): `"score_overrides": {"DV (w/o HDR fallback)": 0}`. Thresholds:
+  `"thresholds": {"minFormatScore": 100}`. An override you set skips the ordering checks for that ladder (your call),
+  never the "a block stays a block" check.
+- **Language guards.** The pack lists which of the 1080p language guards it keeps (`guards`). `uhd` keeps all of them
+  (the dual-audio and language-code blocks only with `features.language_blocks`). `anime` keeps only `Foreign dub
+  (RU/UA)` and `Not original language`: the dual-audio guard would score a Japanese + English release -2000.
+- **`verify`** runs the pack's own parser titles (`packs.<pack>.verify`) through the arr's `/parse`, on top of the guard
+  cases, and checks the pack's promises (`packs.<pack>.checks`, see below) on the live profiles. Pack formats are not
+  x265 tiers: the upgrade search, `what-if` and the mis-scored-file reports don't rank by them.
+- **Sources.** Formats, conditions, regexes and `trash_id`s are copied unchanged from TRaSH-Guides/Guides at commit
+  `a4a5b72` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
+  TRaSH `trash_id` per app and TRaSH's score. `tools/generate.py` also writes the pack formats to
+  `dist/packs/<pack>/docs/json/<app>/cf/`. Those generated files carry their own `trash_id`, named after the pack (md5 of `arr-tiers:<app>:pack:<pack>:<name>`), not TRaSH's: a pack's `Repack/Proper` or `Remux Tier 01` differs from the main set's or another pack's format of that name, so two definitions never share an id.
+
+Checks each pack makes (`checks` in its data; `verify` fails if one breaks):
+
+- `ladders`: adjacent group tiers are at least `minUpgradeFormatScore` apart (a one-tier step upgrades), and the
+  tie-breakers together (`tie_breakers`: the largest of each group) stay under every gap.
+- `exclusive`: groups of formats only one of which can match a title; with the other positive formats they give the
+  best possible bonus stack, which must stay below `-score` of every `block` format (a blocked release never reaches
+  `minFormatScore`).
+- `below_upgrade`: these alone never trigger a re-download. `at_least_upgrade`: these alone always do.
+- `increasing`: each step at least `minUpgradeFormatScore` (anime versions v0 < v1 < ... < v4).
+
+### `uhd`: 2160p HDR / Dolby Vision / Atmos
+
+Based on TRaSH's `UHD Bluray + WEB` and `Remux + WEB 2160p` profiles (`docs/json/<app>/quality-profiles/`) with the
+`hdr-formats-*` and `audio-formats` format groups. Thresholds: `minFormatScore` 0, `cutoffFormatScore` 10000 (both as
+TRaSH), `minUpgradeFormatScore` **25** (TRaSH 1).
+
+Order of preference: **picture format first** (DV with an HDR10/HDR10+ layer +1500, HDR10+ +600, HDR10/HLG-with-HDR10
++500), **then release group** (tiers 50 apart, within one quality: Remux, UHD Bluray encode and WEB rank first by the
+profile's quality order, not by these scores), **then audio and repacks** as tie-breakers.
+
+- **Dolby Vision.** `DV Boost` +1000 on any DV; `HDR` +500 also matches DV *with* an HDR10 fallback. `DV (w/o HDR
+  fallback)` -10000 refuses a DV WEB release with no HDR10 layer (profile 5, wrong colours on a player without DV);
+  Hulu (whose DV WEB keeps HDR10) and Flights are excepted, as in TRaSH. `DV (Disk)` (FraMeSToR DV remuxes) is not
+  included.
+- **HDR10+ / HDR10 / HLG / PQ.** `HDR` +500 for any of them, `HDR10+ Boost` +100 on top. `HLG` matches HLG without
+  HDR10/HDR10+/PQ.
+- **SDR at 2160p.** `SDR (no WEBDL)` -10000 refuses SDR UHD Bluray encodes and remuxes but allows an SDR 2160p WEB-DL
+  (TRaSH's alternative `SDR` would refuse those too).
+- **IMAX Enhanced** +800, plain **IMAX** +800 (Radarr only; TRaSH has no Sonarr version).
+- **Remux vs WEB-DL tiers.** TRaSH's Remux Tier 01-03 (Sonarr 01-02), UHD Bluray Tier 01-03 (Radarr only) and WEB
+  Tier 01-03 (+ Sonarr `WEB Scene`), unchanged.
+- **Audio** (TrueHD Atmos, DTS:X, DD+ Atmos, Atmos, TrueHD, DTS-HD MA, DD+): TRaSH scores these 1750-5000, which
+  outranks the group tiers and every HDR format. Here they are 5-20: they pick the better track between otherwise equal
+  releases and never re-download a 4K file on their own.
+
+Not included (TRaSH has them, add them by hand if you want them): `DV (Disk)`, `FLAC`/`PCM`/`DTS`/`AAC`/`DD`/`DTS-ES`/
+`DTS-HD HRA`, streaming-service boosts, `x265 (no HDR/DV)` (a 1080p rule), the TRaSH unwanted set (`BR-DISK`, `LQ`,
+`Upscaled`, `3D`, `Extras`: keep the library's own if it has them).
+
+**Where this differs from the repo's 1080p policy.** x265-first doesn't apply: virtually every 2160p release is HEVC,
+and the 1080p encoder ladder (Prof, Sev, QxR, ...) mostly doesn't release 4K, so the pack ranks TRaSH's source groups
+instead. HDR/DV, which the 1080p tiers block at -20000, is the point of a 4K library.
+
+Scores:
+
+| Format | Radarr | Sonarr | TRaSH | TRaSH file | Why |
+|---|---:|---:|---:|---|---|
+| Remux Tier 01 | 1950 | 1900 | 1950/1900 | `remux-tier-01.json` | TRaSH default |
+| Remux Tier 02 | 1900 | 1850 | 1900/1850 | `remux-tier-02.json` | TRaSH default |
+| Remux Tier 03 | 1850 | - | 1850 | `remux-tier-03.json` | TRaSH default (Radarr only in TRaSH) |
+| UHD Bluray Tier 01 | 1800 | - | 1800 | `uhd-bluray-tier-01.json` | TRaSH default (Radarr only in TRaSH) |
+| UHD Bluray Tier 02 | 1750 | - | 1750 | `uhd-bluray-tier-02.json` | TRaSH default |
+| UHD Bluray Tier 03 | 1700 | - | 1700 | `uhd-bluray-tier-03.json` | TRaSH default |
+| WEB Tier 01 | 1700 | 1700 | 1700 | `web-tier-01.json` | TRaSH default |
+| WEB Tier 02 | 1650 | 1650 | 1650 | `web-tier-02.json` | TRaSH default |
+| WEB Tier 03 | 1600 | 1600 | 1600 | `web-tier-03.json` | TRaSH default |
+| WEB Scene | - | 1600 | 1600 | `web-scene.json` | TRaSH default (Sonarr only in TRaSH) |
+| DV Boost | 1000 | 1000 | 1000 | `dv-boost.json` | TRaSH default: DV (with an HDR10/HDR10+ layer) above plain HDR, crosses group tiers on purpose |
+| HDR | 500 | 500 | 500 | `hdr.json` | TRaSH default: any HDR (HDR10, HDR10+, DV with HDR10 fallback, HLG, PQ) |
+| HDR10+ Boost | 100 | 100 | 100 | `hdr10plus-boost.json` | TRaSH default: HDR10+ a little above HDR10 |
+| DV (w/o HDR fallback) | -10000 | -10000 | -10000 | `dv-wo-hdr-fallback.json` | TRaSH default: DV WEB releases with no HDR10 layer (profile 5) play with wrong colours on players without DV. Set 0 only if every player supports DV |
+| HLG | -500 | -500 | -10000 | `hlg.json` | POLICY: TRaSH -10000. Here -500 cancels the +500 HDR gives HLG, so an HLG-only release ranks like SDR instead of being refused (mostly BBC/broadcast 4K, often the only 4K there is) |
+| SDR (no WEBDL) | -10000 | -10000 | -10000 | `sdr-no-webdl.json` | TRaSH default (its 'SDR (no WEBDL)' variant, not 'SDR'): refuses 2160p SDR Bluray encodes and remuxes, still allows a 2160p SDR WEB-DL when that is all a title has |
+| Generated Dynamic HDR | -10000 | - | -10000 | `generated-dynamic-hdr.json` | TRaSH default (Radarr only in TRaSH): DV/HDR10+ metadata made by a tool, not the studio |
+| IMAX Enhanced | 800 | - | 800 | `imax-enhanced.json` | TRaSH default (Radarr only in TRaSH) |
+| IMAX | 800 | - | 800 | `imax.json` | TRaSH default (Radarr only in TRaSH) |
+| TrueHD ATMOS | 20 | 20 | 5000 | `truehd-atmos.json` | POLICY: TRaSH 5000. A tie-breaker here: under the 25-point upgrade step, so audio alone never re-downloads a 4K file |
+| DTS X | 18 | 18 | 4500 | `dts-x.json` | POLICY: TRaSH 4500 |
+| DD+ ATMOS | 15 | 15 | 3000 | `ddplus-atmos.json` | POLICY: TRaSH 3000 |
+| ATMOS (undefined) | 12 | 12 | 3000 | `atmos-undefined.json` | POLICY: TRaSH 3000 |
+| TrueHD | 10 | 10 | 2750 | `truehd.json` | POLICY: TRaSH 2750 |
+| DTS-HD MA | 8 | 8 | 2500 | `dts-hd-ma.json` | POLICY: TRaSH 2500 |
+| DD+ | 5 | 5 | 1750 | `ddplus.json` | POLICY: TRaSH 1750 |
+| Repack/Proper | 25 | 25 | 5 | `repack-proper.json` | POLICY: TRaSH 5. Raised to the upgrade step so a repack replaces the broken release (minUpgradeFormatScore is 25 here, TRaSH 1) |
+| Repack2 | 26 | 26 | 6 | `repack2.json` | POLICY: TRaSH 6 |
+| Repack3 | 27 | 27 | 7 | `repack3.json` | POLICY: TRaSH 7 |
+
+### `anime`: TRaSH anime tiers
+
+Based on TRaSH's `[Anime] Remux-1080p` profile (`docs/json/<app>/quality-profiles/anime-remux-1080p.json`, score sets
+`anime-radarr` / `anime-sonarr`) and the format groups `release-groups-anime`, `required-anime-versions` and
+`optional-anime-optional`. TRaSH ranks groups by SeaDex's "best release". Thresholds: `minFormatScore` **-1000** (TRaSH
+100), `cutoffFormatScore` 10000, `minUpgradeFormatScore` 1 (both as TRaSH). In Sonarr set the series type to Anime and
+merge the qualities as TRaSH's guide describes; the pack doesn't touch qualities.
+
+- **BD and web tiers by group:** Anime BD Tier 01-08 (1400 down to 700, BD/DVD/remux sources) and Anime Web Tier 01-06
+  (600 down to 100), 100 apart, unchanged. Remux Tier 01-03 with TRaSH's anime scores (975/950/925).
+- **v2+ repacks:** `v0` -51, `v1`..`v4` +1..+4; `v2` also matches REPACK/PROPER, `v3` REPACK2, `v4` REPACK3. With
+  `minUpgradeFormatScore` 1 a v2 replaces the v1.
+- **Blocks:** `Anime Raws` and `Anime LQ Groups` (TRaSH's LQ anime groups) -10000, `Dubs Only` -10000 (an English dub
+  without the Japanese track).
+- **Dual Audio, Uncensored, 10-bit:** TRaSH scores them 0 (optional). Here `Anime Dual Audio` +10 and `Uncensored` +10
+  (TRaSH's own "prefer within the same tier"; 101 would lift one tier, 2000 over every tier), `10bit` +1 (a nudge).
+  Their sum with v4 (25) stays under the 100-point tier gap. Dual Audio also needs the arr to parse Japanese, Chinese or
+  Korean audio from the release.
+- **AV1** -500 (TRaSH -10000): this repo's AV1 rule elsewhere, a last resort, not refused (the -1000 floor lets an AV1 web release through when nothing else exists).
+
+**Where this differs from the repo's 1080p policy.** The 1080p tiers block x264 Hi10P (10-bit) and score dual-language
+releases -3000; anime 10-bit (Hi10P included) is normal and dual audio (Japanese + English) is preferred, so neither
+1080p rule applies here. Groups are ranked as TRaSH ranks them, not by codec: x265 is not preferred over x264.
+
+Scores:
+
+| Format | Radarr | Sonarr | TRaSH | TRaSH file | Why |
+|---|---:|---:|---:|---|---|
+| Anime BD Tier 01 | 1400 | 1400 | 1400 | `anime-bd-tier-01.json` | TRaSH anime default |
+| Anime BD Tier 02 | 1300 | 1300 | 1300 | `anime-bd-tier-02.json` | TRaSH anime default |
+| Anime BD Tier 03 | 1200 | 1200 | 1200 | `anime-bd-tier-03.json` | TRaSH anime default |
+| Anime BD Tier 04 | 1100 | 1100 | 1100 | `anime-bd-tier-04.json` | TRaSH anime default |
+| Anime BD Tier 05 | 1000 | 1000 | 1000 | `anime-bd-tier-05.json` | TRaSH anime default |
+| Anime BD Tier 06 | 900 | 900 | 900 | `anime-bd-tier-06.json` | TRaSH anime default |
+| Anime BD Tier 07 | 800 | 800 | 800 | `anime-bd-tier-07.json` | TRaSH anime default |
+| Anime BD Tier 08 | 700 | 700 | 700 | `anime-bd-tier-08.json` | TRaSH anime default |
+| Anime Web Tier 01 | 600 | 600 | 600 | `anime-web-tier-01.json` | TRaSH anime default |
+| Anime Web Tier 02 | 500 | 500 | 500 | `anime-web-tier-02.json` | TRaSH anime default |
+| Anime Web Tier 03 | 400 | 400 | 400 | `anime-web-tier-03.json` | TRaSH anime default |
+| Anime Web Tier 04 | 300 | 300 | 300 | `anime-web-tier-04.json` | TRaSH anime default |
+| Anime Web Tier 05 | 200 | 200 | 200 | `anime-web-tier-05.json` | TRaSH anime default |
+| Anime Web Tier 06 | 100 | 100 | 100 | `anime-web-tier-06.json` | TRaSH anime default |
+| Remux Tier 01 | 975 | 975 | 975 | `remux-tier-01.json` | TRaSH anime score set (anime-radarr / anime-sonarr) |
+| Remux Tier 02 | 950 | 950 | 950 | `remux-tier-02.json` | TRaSH anime score set |
+| Remux Tier 03 | 925 | - | 925 | `remux-tier-03.json` | TRaSH anime score set (Radarr only in TRaSH) |
+| Anime Raws | -10000 | -10000 | -10000 | `anime-raws.json` | TRaSH default: untranslated raws |
+| Anime LQ Groups | -10000 | -10000 | -10000 | `anime-lq-groups.json` | TRaSH default |
+| Dubs Only | -10000 | -10000 | -10000 | `dubs-only.json` | TRaSH default: English dub without the Japanese track |
+| AV1 | -500 | -500 | -10000 | `av1.json` | POLICY: TRaSH -10000. This repo's AV1 rule everywhere else: last resort, not refused |
+| v0 | -51 | -51 | -51 | `v0.json` | TRaSH default |
+| v1 | 1 | 1 | 1 | `v1.json` | TRaSH default |
+| v2 | 2 | 2 | 2 | `v2.json` | TRaSH default: v2 and REPACK/PROPER replace v1 |
+| v3 | 3 | 3 | 3 | `v3.json` | TRaSH default |
+| v4 | 4 | 4 | 4 | `v4.json` | TRaSH default |
+| Anime Dual Audio | 10 | 10 | 0 | `anime-dual-audio.json` | POLICY: TRaSH 0 (optional). 10 = TRaSH's 'prefer within the same tier'; 101 lifts it one tier, 2000 over every tier |
+| Uncensored | 10 | 10 | 0 | `uncensored.json` | POLICY: TRaSH 0 (optional). 10 = TRaSH's 'prefer within the same tier'; 101 lifts it one tier |
+| 10bit | 1 | 1 | 0 | `10bit.json` | POLICY: TRaSH 0 (optional). A 1-point nudge only. Note: the 1080p tiers block x264 Hi10P; anime 10-bit (Hi10P included) is normal and is NOT blocked here |
+
+### Before you turn a pack on
+
+1. Pick the pack per library (`uhd` for a 4K Radarr/Sonarr, `anime` for an anime one), and turn off any other tool
+   syncing that library's formats.
+2. `uhd`: does every player in the house play Dolby Vision? If yes, set `DV (w/o HDR fallback)` to 0. If some can't
+   tone-map HLG, set `HLG` to -10000 (TRaSH's default).
+3. `uhd`: audio as tie-breakers (5-20) vs TRaSH's 1750-5000, and `minUpgradeFormatScore` 25 vs TRaSH's 1. TRaSH's
+   numbers would re-download for audio alone and rank a lossless-audio WEB over a better group.
+4. `uhd`: repacks +25/+26/+27 (TRaSH 5/6/7), raised so a repack still upgrades under the 25-point step.
+5. `uhd`: `SDR (no WEBDL)` (allows SDR 2160p WEB-DL) vs TRaSH's stricter `SDR`.
+6. `anime`: `minFormatScore` -1000 (takes unranked groups and AV1 as a last resort) vs TRaSH's 100.
+7. `anime`: Dual Audio +10, Uncensored +10, 10bit +1 (TRaSH 0), and AV1 -500 (TRaSH -10000).
+8. Run `plan` and read it: on a library that already has TRaSH formats with these names, the plan lists score and
+   threshold changes in every scored profile; `apply`, then `verify`.
+
+## Changing the ranks on your server
+
+The shipped ranks are one person's taste: x265 first, smallest good file. You can change them for your own server
+in three ways. They are not the same, and which one you use is your call:
+
+| Way | Where it is kept | Later releases' rank and regex fixes |
+|---|---|---|
+| **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
+| **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
+| **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage as low quality** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+
+The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)
+and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the pack's format names). An unknown key
+stops the config from loading and lists the valid ones, and `verify` fails if a change lets a blocked release through
+or lets a bonus alone trigger a re-download.
+
+After a rank move, **Ranks → Rank ladder → Ranks in use** lists each of your moves with the image's rank for
+that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this
+version's rank** to take a move out through Changes to apply. Each Apply that changes `rank-moves.json` keeps the
+old copy too: Settings → General → Config backups → Rank moves copies → **Roll back…** puts one back (a confirm lists
+each group whose rank changes; then plan and Apply so the arrs get the old scores). The file looks like this:
+
+```json
+{"schema": 1, "moves": {"NTb": {"to": "t3", "shipped": ["x264 list br1"]}, "SomeGroup": {"to": "none", "shipped": ["lq_groups"]}}}
+```
+
+`to` is a rank (an x265 tier key, `t1` to `t3`, `lq`, or `none` to take the group out of every list); `shipped` is
+where the image's data had the group when you moved it. Every command loads `data/tiers.json` and lays the moves on
+top (`arrtool.load_tier_data`; `--rank-moves FILE` names another file). A move to a rank a later version no longer
+has is left out and said, never a stop. `tools/generate.py` exports the shipped ranks only.
+
+**An old full copy.** Before rank-moves.json, a rank move saved a full copy of the tier data as `/config/tiers.json`,
+used in place of the image's. That copy is still read until you convert it: Changes to apply shows **Your rank moves
+are in an old full copy** with **Stage the conversion**, which stages one move per group the copy ranks differently
+from the image (each marked *from your old tiers copy*) and lists any difference no single move makes (a group in a
+WEB or scene list: the image's rank applies to it). When the copy's data version differs from the image's, a
+difference can also be a rank an older version shipped: remove those lines before you Apply. Staging any rank move
+while the copy is in use stages the conversion with it. On Apply, rank-moves.json goes live and the old copy is kept
+as `state/config-backups/tiers-<date-time>.json` and no longer read. To undo the conversion, copy that file back to
+`/config/tiers.json` and remove `/config/rank-moves.json`.
+
+## Fixing a rank or regex in this repo (contributors)
+
+To fix a real tier or regex bug in this repo, follow CONTRIBUTING.md, "Fixing a tier or regex": a fixture case first,
+then the change in `data/tiers.json`, then the generated files and the tests. Then run `arrtool.py plan`, `apply` and
+`verify` on your server.
+
+Per-server tweaks (`score_overrides`, `bonus`, `tier_names`) belong in your `config/instances.json`, not here.
+
+## Suggested ranks
+
+For a release group none of your ranks or lists place, the tool suggests one from what the TRaSH and Dictionarry
+checks last read (`trash-watch`, `dict-watch`): TRaSH first, Dictionarry as the second opinion. TRaSH's LQ and bad
+dual-audio lists and Dictionarry's Banned lists suggest **low quality**; TRaSH's HD Bluray / WEB Tier 0N and
+Dictionarry's "Quality Tier N" (N 1 to 3) suggest **x264 Tier N** (the best one listed). No x265 rank is ever
+suggested: the guides' x265 lists don't follow this ladder's order. The suggestion shows on To fix's new-group rows
+("suggested: x264 Tier 2 (TRaSH)") and under **Suggested ranks** on the Rank ladder page, each with a Stage button
+(the usual `/changes/move`, so it is a rank move as above); `groups-report` prints it too. Nothing is moved until you stage it and Apply.

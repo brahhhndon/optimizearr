@@ -1,0 +1,21 @@
+{
+  "trash_id": "bb06baba3fba871d3f2ee8a105fc832b",
+  "trash_scores": {
+    "default": 104,
+    "keep": 104,
+    "efficient": 104
+  },
+  "name": "Repack v3",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Repack v3",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\\b"
+      }
+    }
+  ]
+}

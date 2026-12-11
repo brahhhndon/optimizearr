@@ -1,0 +1,30 @@
+{
+  "trash_id": "adffeec0c39a5d5b44bae40201731c2c",
+  "trash_scores": {
+    "default": 75,
+    "keep": 75,
+    "efficient": 75
+  },
+  "name": "x264 Bluray source",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "BLURAY",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 6
+      }
+    },
+    {
+      "name": "Not x265",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+      }
+    }
+  ]
+}

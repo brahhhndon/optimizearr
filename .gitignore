@@ -1,0 +1,24 @@
+# your own settings stay local: everything in config/ except what ships (the service also writes pending/,
+# rank-moves.json, secrets.json and .tmp files there when run from a clone)
+config/*
+!config/*.example.json
+!config/examples/
+!config/schema/
+.env
+*.key
+# runtime state, plans, backups, journals
+arrtool-state/
+state/
+__pycache__/
+*.pyc
+
+# local notes, never committed
+private/
+.claude/
+
+# regression corpus from sources without a license file: fetched locally by tools/import_corpus.py, never committed
+tests/corpus/local/
+
+# keys saved on the status page's Settings (service.py writes it next to the config)
+secrets.json
+.DS_Store

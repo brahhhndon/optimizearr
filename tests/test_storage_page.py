@@ -1,0 +1,437 @@
+"""The Storage page and its extras: the quarantine browser and Empty expired…
+(a destructive write: off by default, a danger confirm with a tick box checked by the page and arrtool, capped, every
+file re-checked right before its unlink, journaled, never outside a dated quarantine folder, never Usenet), integrity
+coverage per library, the space-hogs explorer and copies side by side (read-only; the existing Stage: Prefer smaller and
+Delete the file… buttons). Offline, in temp folders. Run: python3 -m unittest discover -s tests -v"""
+import argparse, datetime, errno, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_safe_commands as SC  # noqa: E402
+import test_storage_audit as SA  # noqa: E402
+
+TODAY = datetime.date(2026, 12, 8)
+QD = ".optimizearr-quarantine"
+
+
+def touch(p, data="x" * 64):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as fh:
+        fh.write(data)
+    return p
+
+
+class Conf(unittest.TestCase):
+    def test_defaults_and_checks(self):
+        c = T.quarantine_conf({})
+        self.assertFalse(c["cleanup_enabled"])                          # off by default
+        self.assertEqual(c["expire_days"], 30)
+        self.assertEqual(T.quarantine_conf({"quarantine": {"expire_days": 2}})["expire_days"], 7)   # never under 7
+        self.assertFalse(T.quarantine_conf_errors({"quarantine": {"cleanup_enabled": False, "expire_days": 7}}))
+        for bad in ({"expire_days": 6}, {"expire_days": 5000}, {"expire_days": True}, {"expire_days": "30"},
+                    {"cleanup_enabled": 1}, {"cleanup_enabled": "yes"}):
+            self.assertTrue(T.quarantine_conf_errors({"quarantine": bad}), bad)
+
+    def test_it_is_a_danger_action_and_never_a_job(self):
+        self.assertIn("quarantine-expire", T.DANGER_ACTIONS)
+        self.assertIn("quarantine-expire", T.PREVIEW_ACTIONS)
+        self.assertIn("quarantine-expire", S.CLIENT_UNDERSTOOD)
+        for lst in (S.RUN_NOW, S.JOB_ARGS, S.WEBHOOK_JOBS, S.JOB_ORDER):
+            self.assertNotIn("quarantine-expire", lst)
+        self.assertFalse(any("quarantine" in " ".join(a) for a in S.JOB_ARGS.values()))
+
+
+class Expire(unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "data")
+        self.q = os.path.join(self.root, QD)
+        self.old = touch(os.path.join(self.q, "20261101", "movies", "Old (2001)", "old.mkv"))
+        self.old2 = touch(os.path.join(self.q, "20261101", "movies", "Other", "other.mkv"))
+        self.young = touch(os.path.join(self.q, "20261205", "tv", "y.mkv"))
+        self.outside = touch(os.path.join(self.root, "movies", "Keep (2020)", "keep.mkv"))
+        self.m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.m.c.update(storage={"path_map": {"/data": self.root}},
+                        quarantine={"cleanup_enabled": True, "max_per_confirm": 2})
+        self.m.state_dir = os.path.join(self.tmp, "state")
+        self.jpath = os.path.join(self.m.state_dir, "journals", "actions-20261208.jsonl")
+        self.out = []
+
+    def act(self, ids, understood=False):
+        args = argparse.Namespace(do="quarantine-expire", target=",".join(ids), preview=False, understood=understood)
+        return T.act_quarantine(self.m, args, self.jpath, lambda **r: self.out.append(r))
+
+    def go(self, ids, preview=False, understood=False):
+        args = argparse.Namespace(do="quarantine-expire", target=",".join(ids), preview=preview, understood=understood)
+        return T.act_quarantine_expire(self.m, args, self.jpath, lambda **r: self.out.append(r), today=TODAY)
+
+    def ids(self, *ps):
+        return [T.quarantine_id(p) for p in ps]
+
+    def journal(self):
+        with open(self.jpath) as fh:
+            return [json.loads(x) for x in fh]
+
+    def test_inventory(self):
+        os.makedirs(os.path.join(self.q, "notadate"))
+        os.makedirs(os.path.join(self.q, "20261399"))                          # not a real date
+        os.symlink(os.path.join(self.root, "movies"), os.path.join(self.q, "20261001"))   # a symlinked day folder
+        inv = T.quarantine_inventory([self.root], (), TODAY, 30)
+        self.assertEqual([(f["day"], f["age_days"], f["expired"], f["files"]) for f in inv],
+                         [("20261101", 37, True, 2), ("20261205", 3, False, 1)])
+        self.assertEqual(inv[0]["bytes"], 128)
+        self.assertEqual(sorted(r["rel"] for r in inv[0]["rows"]),
+                         ["movies/Old (2001)/old.mkv", "movies/Other/other.mkv"])
+        self.assertFalse(any(self.outside == r["path"] for f in inv for r in f["rows"]))
+        few = T.quarantine_inventory([self.root], (), TODAY, 30, list_max=1)
+        self.assertFalse(few[0]["listed_all"])
+        self.assertEqual(few[0]["files"], 2)                                    # counted even when not listed
+
+    def test_refusals(self):
+        why = lambda p, **kw: T.quarantine_expire_refusal(p, [self.root], kw.get("forbid", ()), TODAY, 30)[2]  # noqa
+        self.assertEqual(why(self.old), "")
+        self.assertIn("not past", why(self.young))
+        self.assertIn("never deleted", why(self.outside))                       # outside the quarantine
+        self.assertIn("never deleted", why(touch(os.path.join(self.q, "loose.mkv"))))        # not in a dated folder
+        self.assertIn("never deleted", why(touch(os.path.join(self.q, "2026x101", "a.mkv"))))
+        self.assertIn("absolute", why("movies/x.mkv"))
+        self.assertIn("never deleted", why(os.path.join(self.q, "20261101", "..", "..", "movies", "Keep (2020)",
+                                                        "keep.mkv")))
+        os.symlink(self.outside, os.path.join(self.q, "20261101", "link.mkv"))
+        self.assertIn("symlink", why(os.path.join(self.q, "20261101", "link.mkv")))
+        os.symlink(os.path.join(self.root, "movies"), os.path.join(self.q, "20261101", "dirlink"))
+        self.assertIn("symlink", why(os.path.join(self.q, "20261101", "dirlink", "Keep (2020)", "keep.mkv")))
+        for sub in ("usenet/complete", "Usenet/Incomplete"):
+            self.assertIn("Usenet", why(touch(os.path.join(self.q, "20261101", sub, "u.mkv"))))
+        sab = os.path.join(self.root, "sabdl")
+        self.assertIn("Usenet", why(touch(os.path.join(sab, QD, "20261101", "s.mkv")), forbid=[sab]))
+        os.makedirs(os.path.join(self.q, "20261101", "folder.mkv"))
+        self.assertIn("not a file", why(os.path.join(self.q, "20261101", "folder.mkv")))
+
+    def test_off_by_default(self):
+        self.m.c["quarantine"].pop("cleanup_enabled")
+        with self.assertRaises(T.Abort):
+            self.go(self.ids(self.old), understood=True)
+        self.m.c["quarantine"]["enabled"] = True                               # the move switch doesn't turn it on
+        with self.assertRaises(T.Abort):
+            self.go(self.ids(self.old), understood=True)
+        self.assertTrue(os.path.exists(self.old))
+
+    def test_no_media_roots_deletes_nothing(self):
+        self.m.c.pop("storage")
+        self.m.c["quarantine"].pop("roots", None)
+        with self.assertRaisesRegex(T.Abort, "no media roots"):
+            self.go(self.ids(self.old), understood=True)
+        self.assertTrue(os.path.exists(self.old))
+
+    def refuse(self, paths):
+        real = T.quarantine_expire_refusal
+        return mock.patch.object(T, "quarantine_expire_refusal", lambda p, *a, **k: (
+            (None, None, "changed since") if p in paths else real(p, *a, **k)))
+
+    def test_a_refused_row_is_kept_and_the_others_go(self):
+        with self.refuse({self.old2}):
+            self.go(self.ids(self.old, self.old2), understood=True)
+        self.assertFalse(os.path.exists(self.old))
+        self.assertTrue(os.path.exists(self.old2))
+        self.assertIn("1 refused", self.out[-1]["message"])
+
+    def test_every_row_refused_deletes_nothing(self):
+        with self.refuse({self.old, self.old2}):
+            with self.assertRaisesRegex(T.Abort, "none of them may be deleted"):
+                self.go(self.ids(self.old, self.old2), understood=True)
+        self.assertTrue(os.path.exists(self.old) and os.path.exists(self.old2))
+        self.assertFalse(os.path.exists(self.jpath))
+
+    def test_an_unlink_error_is_journaled_and_the_file_kept(self):
+        def fail(path, st):
+            raise OSError(errno.EACCES, "Permission denied")
+        with mock.patch.object(T, "_unlink_checked", fail):
+            self.go(self.ids(self.old), understood=True)
+        self.assertTrue(os.path.exists(self.old))
+        self.assertEqual([r["phase"] for r in self.journal()], ["attempt", "error"])
+        self.assertIn("not deleted", self.out[-1]["message"])
+
+    def test_preview_tick_box_delete_journal_and_empty_folders(self):
+        self.go(self.ids(self.old), preview=True)
+        p = self.out[-1]["preview"]
+        self.assertEqual((p["rows"][0]["ok"], p["rows"][0]["day"], p["expire_days"]), (True, "20261101", 30))
+        self.assertTrue(os.path.exists(self.old))                              # a preview deletes nothing
+        with self.assertRaises(T.Abort):                                       # the danger confirm's tick box
+            self.go(self.ids(self.old))
+        self.assertTrue(os.path.exists(self.old))
+        self.go(self.ids(self.old), understood=True)
+        self.assertFalse(os.path.exists(self.old))
+        self.assertFalse(os.path.exists(os.path.dirname(self.old)))            # its empty folder went too
+        self.assertTrue(os.path.exists(self.old2))                             # the day folder still holds one
+        self.assertTrue(os.path.isdir(os.path.join(self.q, "20261101")))
+        j = self.journal()
+        self.assertEqual([r["phase"] for r in j], ["attempt", "ok"])
+        self.assertEqual((j[0]["quarantine_delete"]["path"], j[0]["quarantine_delete"]["size"]), (self.old, 64))
+        self.assertIn("Deleted 1 expired file", self.out[-1]["message"])
+        self.go(self.ids(self.old2), understood=True)
+        self.assertFalse(os.path.exists(os.path.join(self.q, "20261101")))     # the day folder, now empty, went
+        self.assertTrue(os.path.isdir(self.q))                                 # never above it
+        self.assertTrue(os.path.exists(self.young) and os.path.exists(self.outside))
+
+    def test_only_expired_ids_from_the_quarantine_and_the_cap(self):
+        for ids in (self.ids(self.young), self.ids(self.outside), ["0123456789abcdef"], ["/etc/passwd"],
+                    [self.old], self.ids(self.old, self.old)):
+            with self.assertRaises(T.Abort, msg=ids):
+                self.go(ids, understood=True)
+        third = touch(os.path.join(self.q, "20261001", "c.mkv"))
+        with self.assertRaises(T.Abort):                                       # cap 2
+            self.go(self.ids(self.old, self.old2, third), understood=True)
+        self.assertTrue(all(os.path.exists(p) for p in (self.old, self.old2, third, self.young, self.outside)))
+        self.m.c["quarantine"]["max_per_confirm"] = 500                        # past the hard max: capped at 100
+        self.assertEqual(T.quarantine_conf(self.m)["max_per_confirm"], T.QUARANTINE_HARD_MAX)
+
+    def test_each_file_is_checked_again_right_before_its_unlink(self):
+        calls = []
+        real = T.quarantine_expire_refusal
+
+        def spy(path, *a, **kw):
+            calls.append(path)
+            return real(path, *a, **kw)
+        with mock.patch.object(T, "quarantine_expire_refusal", spy):
+            self.go(self.ids(self.old), understood=True)
+        self.assertEqual(calls, [self.old, self.old])                          # at the confirm and right before
+        # a file swapped after the check is left alone (another inode): _unlink_checked refuses it
+        st = os.lstat(self.old2)
+        os.remove(self.old2)
+        touch(self.old2, "new")
+        with self.assertRaises(OSError):
+            T._unlink_checked(self.old2, st)
+        self.assertTrue(os.path.exists(self.old2))
+
+    def test_a_refusal_at_send_time_is_reported_and_journals_nothing(self):
+        real = T.quarantine_expire_refusal
+        n = []
+
+        def second_time_refuses(path, *a, **kw):
+            n.append(path)
+            return real(path, *a, **kw) if len(n) == 1 else (None, None, "a folder on its path is a symlink")
+        with mock.patch.object(T, "quarantine_expire_refusal", second_time_refuses):
+            self.go(self.ids(self.old), understood=True)
+        self.assertTrue(os.path.exists(self.old))
+        self.assertIn("not deleted", self.out[-1]["message"])
+        self.assertFalse(os.path.exists(self.jpath))
+
+    def test_cmd_act_dispatch(self):
+        with self.assertRaises(T.Abort):                                       # through act_quarantine, off switch
+            self.m.c["quarantine"]["cleanup_enabled"] = False
+            self.act(self.ids(self.old), understood=True)
+        self.assertTrue(os.path.exists(self.old))
+
+
+class Rows(unittest.TestCase):
+    def test_file_row_hours_and_fields(self):
+        it = {"id": 3, "title": "Film", "year": 2020, "tmdbId": 77, "runtime": 120}
+        f = {"id": 9, "size": 9e9, "path": "/data/movies/Film/f.mkv", "customFormatScore": -150,
+             "quality": {"quality": {"name": "Bluray-1080p", "resolution": 1080}},
+             "mediaInfo": {"videoCodec": "x264", "runTime": "1:30:00", "audioCodec": "DTS", "audioChannels": 5.1,
+                           "videoDynamicRangeType": "HDR10", "resolution": "1920x1080"}}
+        r = T.storage_file_row("radarr", "radarr", it, f)
+        self.assertEqual((r["hours"], r["codec"], r["score"], r["tmdb"], r["hdr"], r["audio"], r["res"]),
+                         (1.5, "x264", -150, 77, "HDR10", "DTS 5.1", "1920x1080"))
+        f2 = dict(f, mediaInfo={})
+        self.assertEqual(T.storage_file_row("radarr", "radarr", it, f2)["hours"], 2.0)          # the runtime
+        dur = {"/host/movies/Film/f.mkv": 5400.0}
+        self.assertEqual(T.storage_file_row("radarr", "radarr", it, f2, dur, {"/data": "/host"})["hours"], 1.5)
+
+    def test_integrity_coverage_per_library(self):
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        paths = [touch(os.path.join(tmp, "m", f"{i}.mkv")) for i in range(3)]
+        os.utime(paths[2], (1_000_000, 1_000_000))          # the oldest: probed last (new imports go first)
+        per = {"a": {"app": "radarr", "files": [({"id": 1}, {"id": 1, "path": "/d/m/0.mkv"}),
+                                                ({"id": 2}, {"id": 2, "path": "/d/m/1.mkv"})]},
+               "b": {"app": "radarr", "files": [({"id": 3}, {"id": 3, "path": "/d/m/2.mkv"})]}}
+
+        def run(args, **kw):
+            return subprocess.CompletedProcess(args, 0, '{"format": {"duration": "60"}}', "")
+        rep, cache = T.integrity_scan(per, {"/d": tmp}, {}, "ffprobe", dict(T.INTEGRITY_DEFAULTS, files_per_run=2),
+                                      run=run)
+        self.assertEqual(rep["per_library"], {"a": {"files": 2, "checked": 2}, "b": {"files": 1, "checked": 0}})
+        rep, cache = T.integrity_scan(per, {"/d": tmp}, cache, "ffprobe", dict(T.INTEGRITY_DEFAULTS), run=run)
+        self.assertEqual(rep["per_library"]["b"], {"files": 1, "checked": 1})
+        self.assertEqual(len(paths), 3)
+
+
+class AuditWritesTheFileList(SA.StorageBase):
+    def test_storage_files(self):
+        self.audit()
+        d = T.read_storage_files(self.model.state_dir)
+        libs = {r["lib"] for r in d["files"]}
+        self.assertIn("radarr-4k", libs)                                       # protected libraries are read too
+        r4 = next(r for r in d["files"] if r["lib"] == "radarr-4k")
+        self.assertEqual((r4["title"], r4["size"], r4["tmdb"], r4["codec"]), ("Fast Five", 40e9, 51497, "x265"))
+        self.assertTrue(all(set(r) >= {"lib", "app", "item", "file", "size", "hours", "path"} for r in d["files"]))
+
+
+def row(lib, app, item, file, title, size, codec="x264", hours=2.0, **kw):
+    return dict({"lib": lib, "app": app, "item": item, "file": file, "title": title, "year": 2020, "season": None,
+                 "tmdb": kw.pop("tmdb", None), "tvdb": None, "size": size, "hours": hours, "codec": codec,
+                 "video": codec, "res": "1920x1080", "hdr": "", "audio": "AC3 6", "score": 10, "quality": "Bluray-1080p",
+                 "path": f"/data/{lib}/{title}/{title}.mkv"}, **kw)
+
+
+class Page(SC.Page):
+    def files(self, rows):
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        m = argparse.Namespace(state_dir=self.svc.state_dir)
+        with mock.patch.object(T, "state_path", lambda model, *p: os.path.join(model.state_dir, *p)):
+            T.write_storage_files(m, rows)
+
+    def get(self, url, ck=None):
+        code, body, _ = self.req("GET", url, ck)
+        self.assertEqual(code, 200, url)
+        return body.decode()
+
+    def test_nav_icon_intro_and_empty_states(self):
+        self.start()
+        self.assertIn(("/storage", "Storage"), S.NAV)
+        self.assertIn(S.nav_icon("/storage"), S.UI_ICONS)
+        self.assertIn("Storage", S.PAGE_INTRO)
+        self.assertIn("Storage", S.PAGE_TOOLS)
+        for v, empty in (("hogs", "No file list yet"), ("copies", "No file list yet"),
+                         ("integrity", "No integrity scan yet")):
+            self.assertIn(empty, self.get(f"/storage?view={v}"), v)       # the empty state, not the intro's "yet"
+        self.assertIn("no quarantine", self.get("/storage?view=quarantine").lower())
+        self.assertIn("Space hogs", self.get("/storage?view=<script>"))             # an unknown view: the default
+
+    def test_hogs_sorts_filters_and_stage_as_efficient(self):
+        self.start()
+        self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "tv": {"app": "sonarr", "mode": "tiered"}}
+        self.files([row("kr", "radarr", 1, 11, "Big", 40e9, hours=2.0), row("kr", "radarr", 2, 12, "Small", 2e9),
+                    row("kr", "radarr", 3, 13, "Dense <b>", 30e9, hours=1.0, codec="x265"),
+                    row("tv", "sonarr", 4, 14, "Show", 5e9, hours=0)])
+        with mock.patch.object(S.Service, "overlay_choices", lambda svc: {"kr": ["Keep", "Efficient"]}):
+            page = self.get("/storage")
+        self.assertLess(page.index(">Big (2020)<"), page.index("Dense &lt;b&gt;"))       # largest first, escaped
+        self.assertLess(page.index("Dense &lt;b&gt;"), page.index(">Small (2020)<"))
+        self.assertNotIn("Dense <b>", page)
+        self.assertIn("Stage: Efficient (prefer smaller)", page)
+        self.assertNotIn("Stage: Keep this copy", page)                                   # Efficient only here
+        self.assertIn("href='/title?lib=kr&amp;id=1'", page)
+        page = self.get("/storage?view=hogs&show=gbh")
+        self.assertLess(page.index("Dense"), page.index(">Big (2020)<"))                 # 30 GB/h before 20 GB/h
+        self.assertNotIn("Show (2020)", page)                   # no run time: not ranked by GB/h
+        page = self.get("/storage?view=hogs&show=holdouts")
+        self.assertNotIn("Dense", page)                                           # x265 isn't a holdout
+        page = self.get("/storage?view=hogs&lib=tv")
+        self.assertNotIn(">Big (2020)<", page)
+        page = self.get("/storage?view=hogs&sort=title&dir=asc")
+        self.assertLess(page.index(">Big (2020)<"), page.index(">Small (2020)<"))
+
+    def test_copies_side_by_side_with_the_existing_delete(self):
+        self.start()
+        self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "kr4k": {"app": "radarr", "mode": "protect"}}
+        self.files([row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77),
+                    row("kr4k", "radarr", 5, 51, "Film", 40e9, codec="x265", tmdb=77, hdr="DV HDR10", res="3840x2160"),
+                    row("other", "radarr", 6, 61, "Film", 1e9, tmdb=77),
+                    row("kr", "radarr", 2, 12, "Alone", 3e9, tmdb=78)])
+        ck = self.set_password()
+        page = self.get("/storage?view=copies", ck)
+        self.assertIn("1 title", page)
+        self.assertNotIn("Alone", page)
+        self.assertIn("DV HDR10", page)
+        self.assertIn("3840x2160", page)
+        self.assertEqual(page.count("value='delete-file'"), 2)                     # not for a library outside config
+        self.assertIn("name='do' value='delete-file'", page)
+        self.assertIn("name='after' value='unmonitor'", page)
+        self.assertIn("name=back value='/storage?view=copies'", page)
+        self.assertEqual(S.act_back("/storage?view=copies&lib=kr"), "/storage?view=copies&lib=kr")
+        self.assertEqual(S.act_back("/storage?view=copies\n"), "/fix")
+        self.assertEqual(S.act_back("/storage?view=x"), "/fix")
+        self.assertIn("1 title", self.get("/storage?view=copies&lib=kr4k", ck))
+        self.files([row("kr", "radarr", 2, 12, "Alone", 3e9, tmdb=78)])
+        self.assertIn("No title has files in two libraries", self.get("/storage?view=copies", ck))
+
+    def test_integrity_coverage(self):
+        self.start()
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.svc.state_dir, "integrity-scan.json"),
+                {"at": "2026-12-08T02:15:00", "files": 4, "scanned": 1, "cached": 2, "left": 1, "failures": [],
+                 "unchecked": [], "per_library": {"kr": {"files": 3, "checked": 3}, "tv": {"files": 1, "checked": 0}}})
+        page = self.get("/storage?view=integrity")
+        self.assertIn("100%", page)
+        self.assertIn("0%", page)
+        self.assertIn("75%", page)                                                 # 3 of 4 overall
+        I.wjson(os.path.join(self.svc.state_dir, "integrity-scan.json"),
+                {"at": "2026-12-08T02:15:00", "files": 4, "scanned": 1, "cached": 1, "left": 2, "failures": []})
+        self.assertIn("2 of 4 library files checked", self.get("/storage?view=integrity"))
+
+    def quarantine_root(self, conf):
+        root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        old = touch(os.path.join(root, QD, "20200101", "movies", "a.mkv"))
+        young = touch(os.path.join(root, QD, "20991231", "movies", "b.mkv"))
+        self.svc.cfg["quarantine"] = dict(conf, roots=[root])
+        return root, old, young
+
+    def test_quarantine_view_and_empty_expired_confirm(self):
+        self.start()
+        root, old, young = self.quarantine_root({})
+        page = self.get("/storage?view=quarantine")
+        self.assertIn("2020-01-01", page)
+        self.assertIn("expired", page)
+        self.assertIn("movies/a.mkv", page)
+        self.assertIn("<details>", page)                                         # the files are folded
+        self.assertNotIn("quarantine-expire", page)                              # off: no button
+        self.assertIn("cleanup_enabled", page)
+        self.svc.cfg["quarantine"]["cleanup_enabled"] = True
+        ck = self.set_password()
+        page = self.get("/storage?view=quarantine", ck)
+        self.assertIn("value='quarantine-expire'", page)
+        self.assertIn(f"value='{T.quarantine_id(old)}'", page)                    # only the expired file
+        self.assertNotIn(T.quarantine_id(young), page)
+        ran = []
+
+        def run(args, timeout):
+            ran.append(args)
+            out = {"ok": True, "preview": {"do": "quarantine-expire", "expire_days": 30, "rows": [
+                {"id": T.quarantine_id(old), "path": old, "day": "20200101", "age_days": 2533, "size": 64, "links": 1,
+                 "ok": True, "why": ""}]}} if "--preview" in args else {"ok": True, "message": "Deleted 1 expired file"}
+            return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
+        self.svc.act_runner = run
+        form = {"do": "quarantine-expire", "target": T.quarantine_id(old), "back": "/storage?view=quarantine"}
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("can&#x27;t be undone", page.replace("can't", "can&#x27;t"))
+        self.assertIn("dlg-bad", page)                                             # the red danger confirm
+        self.assertIn("name=understood value=1 required", page)
+        self.assertIn(S._e(T.QUARANTINE_EXPIRE_UNDERSTOOD), page)
+        self.assertEqual(ran[-1][-4:], ["act", "--do=quarantine-expire", f"--target={T.quarantine_id(old)}",
+                                        "--preview"])
+        n = len(ran)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))          # no tick: refused
+        self.assertIn("error=", h["Location"])
+        self.assertEqual(len(ran), n)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.assertTrue(h["Location"].startswith("/storage?view=quarantine&msg="))
+        self.assertEqual(ran[-1][-4:], ["act", "--do=quarantine-expire", f"--target={T.quarantine_id(old)}",
+                                        "--understood"])
+        for bad in ({"do": "quarantine-expire", "target": old}, {"do": "quarantine-expire", "target": ""},
+                    {"do": "quarantine-expire", "target": ",".join(["0123456789abcdef"] * 2)},
+                    {"do": "quarantine-expire", "target": ",".join(f"{i:016x}" for i in range(21))}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.svc.act_args(bad)
+        self.svc.cfg["quarantine"]["cleanup_enabled"] = False
+        with self.assertRaises(ValueError):
+            self.svc.act_args(form)
+        self.assertTrue(os.path.exists(old) and os.path.exists(young))            # the page itself deletes nothing
+
+    def test_fix_storage_tab_links_here(self):
+        self.start()
+        self.assertIn("href='/storage?view=quarantine'", self.get("/fix?tab=storage"))
+
+
+if __name__ == "__main__":
+    unittest.main()

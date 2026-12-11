@@ -1,0 +1,4 @@
+{"radarr": {"hunt_missing_movies": 1, "hunt_upgrade_movies": 1, "sleep_duration": 600, "hourly_cap": 5},
+ "sonarr": {"hunt_missing_items": 1, "hunt_upgrade_items": 2, "sleep_duration": 600},
+ "lidarr": {"hunt_missing_items": 1},
+ "general": {"stateful_management_hours": 168, "api_timeout": 120}}

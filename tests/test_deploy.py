@@ -1,0 +1,310 @@
+"""deploy/: the Helm chart and the plain manifests stay locked down, agree with each other, and match the image."""
+import json, os, re, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+
+CHART = os.path.join(ROOT, "deploy", "helm", "optimizearr")
+PLAIN = os.path.join(ROOT, "deploy", "kubernetes", "optimizearr.yaml")
+
+
+def read(*p):
+    with open(os.path.join(*p), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def top_keys(text):
+    """the top-level keys of a simple YAML file (values.yaml): stdlib only, no YAML parser"""
+    return {m.group(1) for m in re.finditer(r"^([A-Za-z][A-Za-z0-9]*):", text, re.M)}
+
+
+class DeployTests(unittest.TestCase):
+    def setUp(self):
+        self.dep = read(CHART, "templates", "deployment.yaml")
+        self.values = read(CHART, "values.yaml")
+        self.plain = read(PLAIN)
+
+    def test_chart_app_version_is_the_tool_version(self):
+        self.assertIn(f'appVersion: "{T.VERSION}"', read(CHART, "Chart.yaml"))
+        self.assertIn(f"image: ghcr.io/brahhhndon/optimizearr:v{T.VERSION}", self.plain)
+        self.assertIn("repository: ghcr.io/brahhhndon/optimizearr", self.values)
+
+    def test_both_are_locked_down(self):
+        for name, text in (("chart", self.dep), ("manifests", self.plain)):
+            for want in ("runAsNonRoot: true", "readOnlyRootFilesystem: true", "allowPrivilegeEscalation: false",
+                         'drop: ["ALL"]', "type: RuntimeDefault", "automountServiceAccountToken: false",
+                         "replicas: 1", "type: Recreate", "terminationGracePeriodSeconds: 70",
+                         "mountPath: /config", "mountPath: /tmp", "path: /healthz", "containerPort: 8484",
+                         '"--config", "/config/instances.json"'):
+                self.assertIn(want, text, f"{name}: {want}")
+            self.assertNotIn("privileged: true", text)
+            self.assertNotIn("hostNetwork", text)
+            self.assertEqual(text.count("path: /healthz"), 3, name)     # startup, liveness, readiness
+            # liveness (and startup) never fail on a config edit that can't be read: that would crash-loop the pod
+            # nor readiness: a NotReady pod leaves its Services, taking the page that shows the error (and the
+            # Cloudflare cache) offline with it
+            self.assertEqual(text.count("path: /healthz?live=1"), 3, name)
+            ready = text.split("readinessProbe:")[1].split("\n")
+            self.assertIn("path: /healthz?live=1", ready[2])
+        # the image's own HEALTHCHECK is a liveness check too: an autoheal container restarting on a bad config
+        # edit would stop at start and crash-loop the same way
+        self.assertIn("/healthz?live=1'", read(ROOT, "Dockerfile"))
+
+    def test_plain_manifests_match_chart_defaults(self):
+        for key in ("runAsUser", "runAsGroup", "fsGroup"):
+            self.assertIn(f"{key}: 1000", self.values)
+            self.assertIn(f"{key}: 1000", self.plain)
+        self.assertIn("size: 1Gi", self.values)
+        self.assertIn("storage: 1Gi", self.plain)
+        self.assertEqual(self.plain.count("\n---\n"), 2)                # PVC, Deployment, Service
+        for kind in ("PersistentVolumeClaim", "Deployment", "Service"):
+            self.assertIn(f"kind: {kind}\n", self.plain)
+
+    def test_every_value_the_templates_use_exists(self):
+        keys = top_keys(self.values)
+        used = set()
+        for f in os.listdir(os.path.join(CHART, "templates")):
+            used |= set(re.findall(r"\.Values\.([A-Za-z]+)", read(CHART, "templates", f)))
+        self.assertEqual(used - keys, set())
+        self.assertEqual(keys - used, set(), "values.yaml keys no template reads")
+
+    def test_no_secret_in_values_and_risky_parts_off(self):
+        self.assertNotRegex(self.values, r"(?i)api_?key\s*:\s*\S|token\s*:\s*\S|password\s*:\s*\S")
+        self.assertRegex(self.values, r"(?m)^ingress:\n  enabled: false$")
+        self.assertRegex(self.values, r"(?m)^media:\n  enabled: false$")
+        self.assertRegex(self.values, r"(?m)^  readOnly: true$")
+        self.assertRegex(self.values, r"(?m)^  cfcache: false$")
+        self.assertIn("helm.sh/resource-policy: keep", read(CHART, "templates", "pvc.yaml"))
+
+    def test_one_set_of_assistant_rules(self):
+        # no CLAUDE.md, so Claude Code reads AGENTS.md like every other assistant; CONTRIBUTING points there
+        self.assertFalse(os.path.lexists(os.path.join(ROOT, "CLAUDE.md")))
+        self.assertIn("Working on the code", read(ROOT, "CONTRIBUTING.md"))
+        self.assertNotIn('AGENTS.md, "Apply from the page"', read(ROOT, "service.py"))
+
+    def test_one_version_for_the_image(self):
+        import cfcache
+        self.assertEqual(cfcache.VERSION, T.VERSION)
+        self.assertGreaterEqual(tuple(map(int, T.VERSION.split("."))), (1, 0, 0))   # public versions count from 1.0.0
+        self.assertRegex(read(CHART, "Chart.yaml"), r"(?m)^version: \d+\.\d+\.\d+$")
+
+    def test_no_version_release_while_private(self):
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        gate, inspect = wf.find("github.event.repository.private"), wf.find("imagetools inspect")
+        self.assertTrue(0 < gate < inspect)          # checked before :v<ver> and the release are added
+
+    def test_a_missing_release_is_made_even_when_the_tag_exists(self):
+        """a run that pushed :v<ver> but failed to create its release: the next run makes the release (About's
+        update check reads releases/latest), without moving the tag"""
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        self.assertIn('echo "release=true"', wf)
+        self.assertIn("if: steps.meta.outputs.release == 'true'", wf)
+        self.assertNotIn("if: steps.meta.outputs.new == 'true'", wf)
+        rel = wf.split("echo \"release=true\"")[0].rsplit("\n", 2)[-2]
+        self.assertIn("private", rel)                 # never for a private repo
+        self.assertIn('gh release view "v${VER}"', wf)  # the step re-checks: one release only
+
+    def test_values_schema_covers_every_value(self):
+        """values.schema.json refuses a misspelt key; every top-level and nested key of values.yaml must be in it,
+        or the chart's own defaults would fail to install"""
+        schema = json.loads(read(CHART, "values.schema.json"))
+        self.assertFalse(schema.get("additionalProperties", True))
+        props = schema["properties"]
+        parent = None
+        for line in self.values.splitlines():
+            m = re.match(r"^(\s*)([A-Za-z][\w]*):", line)
+            if not m or line.lstrip().startswith("#"):
+                continue
+            if not m.group(1):
+                parent = m.group(2)
+                self.assertIn(parent, props, parent)
+            elif len(m.group(1)) == 2 and parent in props and "properties" in props[parent]:
+                self.assertIn(m.group(2), props[parent]["properties"], f"{parent}.{m.group(2)}")
+
+    def test_ci_checkout_keeps_no_token_and_helm_is_pinned(self):
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        self.assertEqual(wf.count("actions/checkout@"), wf.count("persist-credentials: false"))
+        self.assertRegex(wf, r"setup-helm@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+version: v\d+\.\d+\.\d+")
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        """a moved tag can't change what runs: every uses: is a full commit SHA, with its version beside it"""
+        for path in (os.path.join(ROOT, ".github", "workflows", f) for f in os.listdir(
+                os.path.join(ROOT, ".github", "workflows")) if f.endswith((".yml", ".yaml"))):
+            for line in read(path).splitlines():
+                if "uses:" in line:
+                    self.assertRegex(line, r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line)
+
+    def test_seed_init_container_has_resources(self):
+        """a namespace LimitRange or an admission policy can require them on every container, init ones too"""
+        init = self.dep.split("initContainers:")[1].split("containers:")[0]
+        self.assertIn("resources:", init)
+        self.assertIn("limits:", init)
+
+    def test_publish_runs_one_at_a_time_after_every_check(self):
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        image = wf.split("\n  image:\n")[1]
+        self.assertIn("needs: [test, helm]", image)
+        self.assertIn("group: image-${{ github.ref }}", image)
+        self.assertIn("cancel-in-progress: false", image)
+        jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
+        for name, body in jobs:
+            self.assertIn("timeout-minutes:", body, name)       # never GitHub's 6-hour default
+
+    def test_old_chart_names_can_be_kept(self):
+        helpers = read(CHART, "templates", "_helpers.tpl")
+        self.assertIn(".Values.nameOverride", helpers)
+        self.assertIn(".Values.fullnameOverride", helpers)
+        self.assertNotIn("app.kubernetes.io/name: {{ .Chart.Name }}", helpers)   # the selector follows nameOverride
+
+    def test_seed_never_overwrites(self):
+        self.assertIn("[ -e /config/instances.json ] || cp", self.dep)
+
+    def test_dockerignore_keeps_what_the_image_copies(self):
+        rules = [ln.strip() for ln in read(ROOT, ".dockerignore").splitlines() if ln.strip() and ln[0] != "#"]
+        for want in ("secrets.json", "private/", ".git/", "config/*", "!config/instances.example.json",
+                     "!config/overlay.example.json"):
+            self.assertIn(want, rules)
+        srcs = []
+        for ln in read(ROOT, "Dockerfile").splitlines():
+            if ln.startswith("COPY "):
+                srcs += ln.split()[1:-1]
+        dirs = {r.rstrip("/") for r in rules if r.endswith("/") and not r.startswith("**")}
+        for src in srcs:
+            self.assertNotIn(src.split("/")[0], dirs, src)
+            if src.startswith("config/"):
+                self.assertIn("!" + src, rules)
+
+    def test_cfcache_service_is_always_cluster_ip(self):
+        t = read(CHART, "templates", "service.yaml")
+        main, extra = t.split("---", 1)
+        self.assertNotIn("cfcachePort", main)
+        self.assertNotIn("name: cfcache", main)
+        self.assertIn("type: ClusterIP", extra)
+        self.assertNotIn(".Values.service.type", extra)
+
+    def test_templates_balance(self):
+        for f in os.listdir(os.path.join(CHART, "templates")):
+            t = read(CHART, "templates", f)
+            opens = len(re.findall(r"\{\{-?\s*(?:if|with|range|define)\b", t))
+            ends = len(re.findall(r"\{\{-?\s*end\s*-?\}\}", t))
+            self.assertEqual(opens, ends, f)
+            self.assertEqual(t.count("{{"), t.count("}}"), f)
+            self.assertNotIn("\t", t, f)
+
+    def test_docs_and_image_agree(self):
+        doc = read(ROOT, "docs", "kubernetes.md")
+        for want in ("allowed_hosts", "static", "LAN", "existingSecret", "imagePullSecrets", "dist/profilarr"):
+            self.assertIn(want, doc)
+        df = read(ROOT, "Dockerfile")
+        self.assertIn("EXPOSE 8484 8191", df)
+        self.assertIn("VOLUME /config", df)
+        self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', read(ROOT, "service.py"))   # why /tmp is an emptyDir
+
+
+class DockerSocketNote(unittest.TestCase):
+    def test_a_socket_beside_the_mover_flag_is_named(self):
+        import socket, tempfile
+        d = tempfile.mkdtemp(dir="/tmp")             # a short path: AF_UNIX names are limited to ~100 bytes
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        m = type("M", (), {"c": {"connection": {"mover_pid": os.path.join(d, "mover.pid")}}})()
+        self.assertEqual(T.docker_socket_note(m), "")
+        s = socket.socket(socket.AF_UNIX)
+        self.addCleanup(s.close)
+        s.bind(os.path.join(d, "docker.sock"))
+        note = T.docker_socket_note(m)
+        self.assertIn("docker.sock", note)
+        self.assertIn("could control Docker", note)
+        e = socket.socket(socket.AF_UNIX)
+        self.addCleanup(e.close)
+        e.bind(os.path.join(d, "emhttpd.socket"))
+        os.chmod(os.path.join(d, "emhttpd.socket"), 0o666)
+        note = T.docker_socket_note(m)
+        self.assertIn("emhttpd.socket", note)
+        self.assertIn("management daemon", note)          # one this tool's user can write to is named as such
+        m.c["connection"] = {}
+        self.assertEqual(T.docker_socket_note(m), "")
+
+    def test_template_and_install_doc_say_so(self):
+        xml = read(ROOT, "unraid", "optimizearr.xml")
+        for doc in (xml, read(ROOT, "docs", "install.md")):
+            self.assertIn("docker.sock", doc)
+            self.assertIn("emhttpd.socket", doc)
+        # the template ships the /var/run mount empty: the owner adds it knowing what it exposes
+        import re
+        m = re.search(r'<Config Name="Host /var/run[^>]*>([^<]*)</Config>|<Config Name="Host /var/run[^>]*/>', xml)
+        self.assertTrue(m)
+        self.assertIn('Default=""', m.group(0))
+        self.assertEqual((m.group(1) or "").strip(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Entrypoint(unittest.TestCase):
+    """docker-entrypoint.sh runs as root before dropping to PUID: it re-owns only the service's own paths, each when
+    its own owner differs, and never follows a link the service (which owns /config) could have planted. Run on a
+    temp tree with stand-in chown/stat/id that log what would happen, so no root is needed."""
+
+    def run_entrypoint(self, owner="1:1"):
+        import shutil, subprocess, tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cfg, out, bin_ = os.path.join(tmp, "config"), os.path.join(tmp, "outside"), os.path.join(tmp, "bin")
+        for d in (cfg, out, bin_, os.path.join(cfg, "pending", "sub"), os.path.join(out, "media")):
+            os.makedirs(d, exist_ok=True)
+        with open(os.path.join(out, "entrypoint.sh"), "w") as fh:
+            fh.write("x")
+        os.symlink(os.path.join(out, "media"), os.path.join(cfg, "state"))            # state -> the media mount
+        os.symlink(os.path.join(out, "entrypoint.sh"), os.path.join(cfg, "tiers.json"))
+        os.symlink(os.path.join(out, "entrypoint.sh"), os.path.join(cfg, "secrets.json"))
+        with open(os.path.join(cfg, "instances.json"), "w") as fh:
+            fh.write("{}")
+        log = os.path.join(tmp, "chown.log")
+        for name, body in (("chown", f'echo "$@" >> "{log}"'), ("stat", f'echo "{owner}"'), ("id", "echo 1000")):
+            p = os.path.join(bin_, name)
+            with open(p, "w") as fh:
+                fh.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(p, 0o755)
+        env = dict(os.environ, PATH=bin_ + os.pathsep + os.environ.get("PATH", ""), PUID="99", PGID="100",
+                   _OPTIMIZEARR_ENTRYPOINT_TEST=cfg)
+        r = subprocess.run(["sh", os.path.join(ROOT, "docker-entrypoint.sh")], env=env, capture_output=True,
+                           text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = read(log).splitlines() if os.path.exists(log) else []
+        return cfg, out, calls
+
+    def test_links_are_never_followed(self):
+        cfg, out, calls = self.run_entrypoint()
+        joined = "\n".join(calls)
+        self.assertNotIn(out, joined)                                   # nothing outside /config
+        for link in ("state", "tiers.json", "secrets.json"):
+            self.assertNotIn(os.path.join(cfg, link), joined)          # a link is skipped, not chowned
+        self.assertTrue(all(c.startswith("-h") for c in calls), calls)  # every chown changes a link itself
+        self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
+        self.assertIn(f"-h 99:100 {os.path.join(cfg, 'instances.json')}", calls)
+
+    def test_puid_and_pgid_must_be_numbers(self):
+        """a name made su-exec fail after the chowns, and the container restart-looped with no hint why"""
+        import shutil, subprocess, tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for puid, pgid in (("abc", "100"), ("99", "users"), ("9 9", "100"), ("-1", "100")):
+            env = dict(os.environ, PUID=puid, PGID=pgid, _OPTIMIZEARR_ENTRYPOINT_TEST=os.path.join(tmp, "c"))
+            r = subprocess.run(["sh", os.path.join(ROOT, "docker-entrypoint.sh")], env=env, capture_output=True,
+                               text=True, timeout=30)
+            self.assertEqual(r.returncode, 64, (puid, pgid, r.stderr))
+            self.assertIn("must be numbers", r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "c")))   # stopped before touching anything
+
+    def test_each_path_is_checked_on_its_own(self):
+        _, _, calls = self.run_entrypoint(owner="99:100")
+        self.assertFalse([c for c in calls if c.startswith("-hR")], calls)   # nothing differs: no recursive chown
+        src = read(ROOT, "docker-entrypoint.sh")
+        for p in ("state", "pending", "secrets.json"):
+            self.assertIn(f'owner_differs "$C/{p}"', src)
+        self.assertNotIn("chown -R", src)

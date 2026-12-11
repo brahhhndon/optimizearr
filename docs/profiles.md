@@ -1,0 +1,174 @@
+# Quality, delay and release profiles
+
+A quality profile's cutoff, a delay profile's wait, a quality size someone changed in the arr's UI: these settings
+decide what gets grabbed as much as the scores do, and nothing usually checks them. Hand a library's quality profile,
+delay profiles, Sonarr's release profiles and quality sizes to Optimizearr and they get what custom formats already
+have: a plan you read, an apply that reads back what it wrote, and `verify` and `drift` that flag a setting changed
+behind its back.
+
+It is **opt in** per library. By default the tool manages custom formats, their scores, the score thresholds,
+naming, the size floor, the variant profiles (Standard / Efficient / Lossless / Keep) and one profile setting: it
+turns **Upgrades Allowed** on for the profiles a Managed library scores (a scored profile with upgrades off never
+upgrades; Keep copies stay off, and `upgrade_allowed: false` below keeps one off). It leaves a profile's cutoff,
+qualities and language, your delay profiles and Sonarr's release profiles alone. A library without
+these blocks is planned, applied and verified exactly as before. They are your settings, not this repo's: an
+assistant may propose values and explain them, you write them into the config (or stage them on the Profiles page).
+
+They go through the same plan → apply → verify as everything else: `plan` lists each change, `apply` writes it,
+reads it back and re-plans (must be empty), `verify` and `drift` fail when the live setting differs. Changes to apply
+shows them in the plan summary and its Apply writes them under the same rules. Read only libraries refuse the keys at
+load (they would never be written), and the version gate checks `/qualityprofile`, `/delayprofile` and
+`/releaseprofile` before the first write.
+
+Only the keys you write are managed. Every other field stays as the arr sent it (including Sonarr 5's per-quality
+sizes inside a profile). Nothing is deleted: a delay or release profile the config doesn't name is left as it is and
+listed as a `note:` in the plan.
+
+## quality_profiles
+
+Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow
+it, and a variant's own rule wins: Keep keeps upgrades off whatever `upgrade_allowed` says.
+
+```json
+"quality_profiles": {
+  "1080p": {
+    "qualities": [
+      {"name": "WEB 1080p", "qualities": ["WEBDL-1080p", "WEBRip-1080p"]},
+      "Bluray-1080p",
+      "HDTV-1080p"
+    ],
+    "cutoff": "WEB 1080p",
+    "upgrade_allowed": true,
+    "language": "Original"
+  }
+}
+```
+
+The example config turns `features.profile_language_any` on for Radarr. Take that line out (or leave `language` out
+here) before you paste this, or the config won't load.
+
+- `qualities`: the allowed qualities, **highest first** (as the UI shows them). A string is one quality; an object is
+  a group. Every quality the profile has stays in it: the ones you don't list keep their order below, not allowed. A
+  live group with the same name keeps its id; a group you don't mention whose qualities you don't list stays as it
+  is (not allowed). Names are the arr's own (`WEBDL-1080p`, `Bluray-2160p`, `Remux-1080p` …); a name the profile
+  doesn't have stops the plan. When you set `qualities`, the tool's own quality merges (`merge_qualities`,
+  `remux: replace`) and its BR-DISK rule stay out of that profile: your layout wins.
+- `cutoff`: the quality or group to upgrade until (the UI's "Upgrade Until"; `cutoff` in the API). It must be an
+  allowed top-level entry. The custom-format "upgrade until" score stays with the tool's `thresholds`. If you change
+  `qualities` and the old cutoff isn't allowed any more, the plan stops and asks for `cutoff`.
+- `upgrade_allowed`: true or false. Without it, the plan turns **Upgrades Allowed** on for every profile a
+  managed (tiered) library names in `score_profiles`, and their Lossless and Efficient copies, as a
+  `PROFILE` line (`Upgrades Allowed: off -> on`): a scored profile with upgrades off never upgrades, and the
+  upgrade search skips its titles. Keep copies stay off; add-on and read-only libraries are never changed.
+  Set `upgrade_allowed: false` to keep a profile's upgrades off; your value wins.
+- `language` (Radarr only; Sonarr 4+ profiles have none): `"Any"`, `"Original"` or `{"id": N, "name": "..."}` with
+  the id from `/api/v3/language`. Not together with `features.profile_language_any`.
+
+A declared profile that carries no format scores gets these settings only, never scores.
+
+## delay_profiles
+
+A list, matched to the arr's delay profiles by their **tags** (`[]` is the default profile). A tag name that doesn't
+exist stops the plan (create it in Settings → Tags first). An entry whose tags match no profile is created.
+
+```json
+"delay_profiles": [
+  {"tags": [], "preferred_protocol": "usenet", "usenet_delay": 0, "torrent_delay": 60,
+   "bypass_if_highest_quality": true, "bypass_if_above_score": true, "minimum_score": 3700},
+  {"tags": ["anime"], "preferred_protocol": "torrent", "torrent_delay": 0}
+]
+```
+
+Keys: `enable_usenet`, `enable_torrent`, `preferred_protocol` (`usenet` / `torrent`), `usenet_delay` and
+`torrent_delay` (minutes), `bypass_if_highest_quality`, `bypass_if_above_score` and `minimum_score` (bypass the delay
+when a release scores at least that much). Usenet and torrent can't both be off. The profiles' order is not changed.
+
+## release_profiles (Sonarr only)
+
+A list matched by **name**. A name that two release profiles share stops the plan. One that doesn't exist is created
+(it needs a required or ignored term).
+
+```json
+"release_profiles": [
+  {"name": "No upscales", "enabled": true, "ignored": ["/\\bupscaled?\\b/i"], "indexer": null, "tags": []}
+]
+```
+
+Keys: `enabled`, `required` and `ignored` (lists of terms; `/regex/` works as in Sonarr), `indexer` (an indexer's
+name, `null` for any) and `tags` (names). Only the indexer's id and name are read; its settings are never kept.
+
+**TRaSH recommends custom formats over release profiles** for anything that scores or ranks releases: a release
+profile only accepts or rejects. Use one for a hard must / must-not term, and keep preferences in custom formats.
+
+## quality_sizes
+
+```json
+"quality_sizes": {
+  "WEBDL-1080p": {"min": 8, "preferred": 40, "max": 120},
+  "Remux-2160p": {"max": null}
+}
+```
+
+Per quality, in MB per minute as the arr's Settings › Quality sliders show them: `min`, `preferred` and `max`, any
+of them (a key you leave out stays as the arr has it). `null` is "no limit" for `preferred` and `max`; `min` is
+always a number (0 for none). Values run from 0 to 2000 on Radarr and 0 to 1000 on Sonarr, and must stay in order
+(min ≤ preferred ≤ max, after the change too). Name a quality exactly as the arr does; one it doesn't have stops the
+plan. Plan lists each change as `QUALITY SIZE ...`.
+
+- **Radarr and Sonarr 4** keep sizes in Settings › Quality: the plan writes those definitions.
+- **Sonarr 5** keeps them in each quality profile, so the same entry is written into every profile that has the
+  quality (base and variant profiles alike), never through the old definitions endpoint (the version gate refuses
+  that one on Sonarr 5).
+- **The size floor** (`features.size_floor`, 10 MB/min for the 1080p WEB/HDTV/Bluray qualities) leaves a quality
+  whose `min` you declare alone: your value wins, and plan says so in a `note:` when it is under the floor.
+
+The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
+GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only
+libraries have no form).
+
+## Templates from TRaSH and Dictionarry
+
+The **Templates** page (Profiles → Templates) lists the TRaSH Guides' and Dictionarry's ready-made quality profiles,
+read weekly by the `profile-templates` job (off until you turn it on; Run now works). Each one is shown as the
+`quality_profiles` entry it becomes: allowed qualities highest first, Upgrade Until, upgrades on or off and, on Radarr,
+`Any` or `Original` language (Dictionarry's Sonarr quality names, such as `Bluray-1080p Remux`, are mapped for you).
+**Stage** puts it into the pending instances.json for one library's base profile; plan, read and Apply it on Changes to apply
+like any entry above. A quality name your arr doesn't have stops the plan.
+
+What a template doesn't carry over: its **format scores** and score thresholds (this tool's own formats and
+`thresholds` keep deciding which release wins), and any language other than Any or Original. A template whose
+Upgrade Until isn't one of its allowed entries can't be staged. A library with `features.profile_language_any` keeps
+that, and the template's language is left out. The entry records where it came from in `_template`. A template that
+changed since the job's last run is marked **changed**.
+
+## TRaSH custom formats and size presets
+
+The Templates page's **Custom formats** and **Quality sizes** views list TRaSH Guides' non-tier formats (HDR, audio,
+streaming services, language), their cf-groups, and their quality-size presets. They come from
+`data/trash-formats.json`, a copy made from a reviewed TRaSH commit by `tools/vendor_trash.py` (never fetched while
+the tool runs; NOTICE names the commit). No job is needed.
+
+- **Stage** (one format) puts it into one Managed or Language guards only library's `custom_formats` with the score you type (0
+  marks matching releases without changing which wins; TRaSH's score is shown beside it). **Stage the group** stages
+  the group's required and default formats at score 0. Positive scores count in the bonus stack the tier gap must
+  stay above, so Changes refuses one that would cross it.
+- Formats TRaSH's `conflicts.json` lists together (SDR and SDR (no WEBDL), for one) are never staged into the same
+  library; a same-named format the library keeps with `keep_formats` counts too.
+- A format whose regex only .NET understands (a variable-length look-behind) is listed but can't be staged.
+- A **size preset** stages every one of its qualities into the library's `quality_sizes` (a quality the library
+  doesn't have is left out and named).
+
+Each entry records its TRaSH id in `_trash_id` and its source in `_template`. Plan, read and Apply on Changes to apply.
+
+## Backups, restore and stale plans
+
+Backups (`backup`, and the one `apply` takes first) now hold the delay profiles, tags and, on Sonarr, the release
+profiles. They always held the quality definitions (and on Sonarr 5 the profiles with their sizes), so
+`quality_sizes` comes back the same way. `restore DIR --apply --understood` writes back each one that differs, and creates one deleted since; one made since the
+backup is left in place and listed (a restore deletes no profile). Profile settings come back with the profiles.
+
+The plan's fingerprint covers the delay and release profiles and the quality sizes too: edit one by hand between `plan` and `apply` and
+`apply` refuses the plan. Re-plan.
+
+Scores themselves, and why each rank sits where it does: [tiers.md](tiers.md). Live profiles next to the config on
+the page: [status-page.md](status-page.md#ranks-and-profiles). Undoing an apply: [safety.md](safety.md#backups-and-restore).

@@ -1,0 +1,19 @@
+Optimizearr is starting.
+
+  kubectl port-forward svc/{{ include "optimizearr.fullname" . }} 8484:{{ .Values.service.port }}
+  open http://127.0.0.1:8484
+
+{{- if not .Values.existingSecret }}
+
+No existingSecret is set, so RADARR_API_KEY and SONARR_API_KEY are missing. Create a Secret and upgrade:
+  kubectl create secret generic optimizearr-keys --from-literal=RADARR_API_KEY=... --from-literal=SONARR_API_KEY=...
+  helm upgrade {{ .Release.Name }} <chart> --reuse-values --set existingSecret=optimizearr-keys
+{{- end }}
+
+First start writes /config/instances.json from the example ("connection": {"method": "static"}). Set the Radarr
+and Sonarr urls as this pod reaches them (e.g. http://radarr.media.svc:7878), then set a page password on Settings.
+{{- if .Values.ingress.enabled }}
+
+Add "{{ .Values.ingress.host }}" to service.allowed_hosts in the config, or the page answers 421.
+Keep this ingress on your LAN: the page has no login until you set one.
+{{- end }}

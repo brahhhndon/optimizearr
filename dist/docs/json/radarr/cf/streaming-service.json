@@ -1,0 +1,182 @@
+{
+  "trash_id": "4bd934eaa4559efa22c58d06d7ee7785",
+  "trash_scores": {
+    "default": 25,
+    "lossless": 25
+  },
+  "name": "Streaming service",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "PMTP",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(pmtp|Paramount[ ._-]Plus)\\b|\\bParamount\\+"
+      }
+    },
+    {
+      "name": "STAN",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(stan)\\b[ ._-]web[ ._-]?(dl|rip)?\\b"
+      }
+    },
+    {
+      "name": "IMF",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(IMF)\\b(?=.*\\b(web[ ._-]?(dl|rip)))"
+      }
+    },
+    {
+      "name": "ATV",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(ATV)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)"
+      }
+    },
+    {
+      "name": "BCORE",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(BCORE)\\b|\\b(\\d{3,4}(p|i))\\b.*\\b(CORE)\\b(?=.*\\bweb[ ._-]?(dl|rip)\\b)"
+      }
+    },
+    {
+      "name": "CRiT",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(CRiT)\\b(?!\\.(mkv|mp4)$)(?=.*\\bweb[ ._-]?(dl|rip)\\b)"
+      }
+    },
+    {
+      "name": "PLAY",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(Play)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\[(Play)\\b|\\b(Play)\\]"
+      }
+    },
+    {
+      "name": "ROKU",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(ROKU)\\b(?=[ ._-]+web)"
+      }
+    },
+    {
+      "name": "FAH",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(FAH|FAND|FDNG)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)"
+      }
+    },
+    {
+      "name": "CRAV",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(crav(e)?)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(CRAV)\\b|\\b(CRAV)\\]"
+      }
+    },
+    {
+      "name": "STRP",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(STRP)\\b"
+      }
+    },
+    {
+      "name": "MUBI",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(MUBI)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)"
+      }
+    },
+    {
+      "name": "iP",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(ip|iplayer)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\[(iP)\\b|\\b(iP)\\]"
+      }
+    },
+    {
+      "name": "ITVX",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(ITVX?)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(ITVX)\\b|\\b(ITVX)\\]"
+      }
+    },
+    {
+      "name": "NOW",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(now)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]"
+      }
+    },
+    {
+      "name": "AUBC",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(AUBC)\\b"
+      }
+    },
+    {
+      "name": "CBC",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(CBC)\\b"
+      }
+    },
+    {
+      "name": "WEBDL",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": 7
+      }
+    },
+    {
+      "name": "WEBRIP",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": 8
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "trash_id": "1b1c8707845b1d2330d75b533f771268",
+  "trash_scores": {
+    "default": 10,
+    "keep": 10,
+    "efficient": 10
+  },
+  "name": "Streaming service: MA (below 2160p)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "MA",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(?<!dts[ .-]hd[ .-])(?<!dtshd[ .-])(?<!dts[ .-]hd)(?<!dtshd)\\bma\\b(?=[ ._\\[\\]-]+(?:web|\\d{3,4}p\\b|uhd\\b))(?=.*\\bweb[ ._-]?(dl|rip)\\b)"
+      }
+    },
+    {
+      "name": "WEBDL",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": 3
+      }
+    },
+    {
+      "name": "WEBRIP",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": 4
+      }
+    },
+    {
+      "name": "Not 2160p",
+      "implementation": "ResolutionSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": 2160
+      }
+    }
+  ]
+}

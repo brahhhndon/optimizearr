@@ -1,0 +1,214 @@
+"""Status says each thing once, and the sidebar, tabs and headings use the same words: the
+verdict line and its chips, tiles that don't stretch, Setup on one line, the short Recent upgrades, the folded safety
+checks, the audit's age, the About chip, page headings, toolbars and the header. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import os, re, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+
+
+def status(**kw):
+    st = {"jobs": {}, "sweep": {"enabled": True, "state": "running", "reason": "", "searches": [],
+                                "stop_requested": False, "waiting_on": None, "waiting_since": None},
+          "guards": [], "audit": None, "groups": None, "versions": {"tool": "1.0.0", "data_version": "x"},
+          "to_fix": {}, "pending_changes": 0}
+    st.update(kw)
+    return st
+
+
+class Verdict(unittest.TestCase):
+    def test_all_good(self):
+        h = S.needs_you_html(status(sweep_day={"grabs": 5, "searches": 40}, strip={"saved_gb_30d": 350.8}))
+        self.assertIn("<section class='needs hero ok allclear' role=status><svg class=ac", h)      # S3
+        self.assertIn("<div class=hmain><p class=verdict><b>All good.</b>", h)
+        self.assertIn("5 grabs in 24 h · 350.8 GB saved in 30 days", h)
+        self.assertNotIn("class=chips", h)
+        self.assertIn("Nothing is waiting for you.", S.needs_you_html(status()))
+
+    def test_one_ordered_list(self):
+        # Problems (the sidebar badge's number), then To decide (To fix's
+        # Suggestions and Storage ideas, the same counts), then one Plan and apply step
+        h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "newgroups": 2, "hdr": 3}, pending_changes=1))
+        self.assertIn("<section class='needs hero warn haslist'>", h)
+        self.assertIn("<b><em>3</em> problems</b> <span class=vsub>· 5 to decide · 1 change staged", h)
+        self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
+        self.assertIn("<a href='/fix?area=queue'>Downloads waiting for you</a> <b class=tn>2</b>", h)
+        self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
+                      "<span class=nw><span class=dl>4K HDR</span> <span class=dn>3</span></span><span class=sr>, </span>"
+                      "<span class=nw><span class=dl>New release groups to place</span> <span class=dn>2</span></span>"
+                      "</span>", h)
+        # problems first, the staged changes last, named for what they do (never "press Apply" for a caretaker)
+        self.assertLess(h.index("Problems"), h.index("To decide"))
+        self.assertLess(h.index("To decide"), h.index("Plan and apply"))
+        ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
+        self.assertIn("<b><em>3</em> to decide</b> <span class=vsub>Nothing is broken.", ideas)
+        self.assertIn("The owner's step", h)
+        one = S.needs_you_html(status(pending_changes=1))
+        self.assertIn("<section class='needs hero info haslist'>", one)
+        self.assertIn("<b><em>1 change</em> staged</b>", one)
+        self.assertNotIn("All good", one)
+        self.assertNotIn("class=gauge", one)                          # no x265 share known: no gauge
+
+    def test_the_hero_gauge_is_the_x265_share(self):
+        h = S.needs_you_html(status(pending_changes=1, strip={"x265_pct": 75.0}))
+        self.assertRegex(h, r"</div><svg class='gauge' viewBox='0 0 120 120' width=150 height=150 role=img "
+                            r"aria-label='75% x265 share'>")
+        self.assertIn("stroke-dasharray='75 100'", h)
+        self.assertNotIn("x265 share", S.status_tiles(status(strip={"x265_pct": 75.0})))   # said once
+
+    def test_said_once(self):
+        st = status(to_fix={"queue": 2}, pending_changes=2, strip={"queue_needs_you": 2})
+        page = S.render(st)
+        tiles = S.status_tiles(st)
+        for gone in (">Problems<", ">Changes to apply<", ">Downloads waiting<"):
+            self.assertNotIn(gone, tiles)
+        self.assertNotIn("<section class=bad>", page)                      # the old problems strip
+        self.assertNotIn("Unknown release groups", page)                   # a chip now, on To fix
+        self.assertEqual(page.count("class='needs hero"), 1)
+
+
+class Tiles(unittest.TestCase):
+    def test_apps_warning_is_short_with_the_message_on_hover(self):
+        msg = "Propers and Repacks is 'preferAndUpgrade' while a Repack/Proper format carries a score"
+        st = status(fleet={"rows": [{"instance": "sonarr-anime", "health_errors": [], "danger": 0, "warn": 1,
+                                     "warn_msgs": [msg]}], "unreachable": []})
+        h = S.status_tiles(st)
+        self.assertIn("<span>sonarr-anime: 1 warning</span>", h)
+        self.assertIn(S._e('sonarr-anime: ' + msg) + "'", h)                    # the message is the hover text
+        # two lines at most, never the whole row stretched; six tiles fit a laptop row; the value takes its colour
+        self.assertIn("a.tile span:last-child{display:-webkit-box;-webkit-line-clamp:2", S.CSS)
+        self.assertIn("minmax(170px,1fr)", S.CSS)
+        self.assertIn("a.tile.ok b{color:var(--ok)}", S.CSS)
+
+    def test_stop_requested_says_stopping(self):
+        st = status()
+        st["sweep"]["stop_requested"] = True
+        self.assertIn("<b>stopping</b><span>after this batch</span>", S.status_tiles(st))
+        page = S.render_search(None, st=st)                                  # its own page: Upgrade search
+        self.assertIn("starts again after the next nightly config check passes · <a href='/settings?tab=schedule#job-sweep'>Schedule</a>", page)
+        self.assertIn("<span class='pill p-find'>stopping</span>", page)
+
+
+class Sections(unittest.TestCase):
+    def test_setup_is_one_line_with_hide(self):
+        page = S.render(status(checklist=[("page password", True), ("config edited", False)]))
+        # the next step's own page, and Setup beside it
+        self.assertIn("<section class='warn setup1'><div class=s1top><span><b>Setup 1 of 2:</b> next, <a href='/settings?tab=libraries'>Tell "
+                      "it about your libraries →</a> <a class=mut href='/setup'>all steps</a>", page)
+        self.assertIn(f"action='{S.SETUP_HIDE_POST}'><button class=small title='Hidden, it comes back", page)
+        # it sits right under the tiles, before the upgrade search
+        self.assertLess(page.index("class=tiles"), page.index("setup1"))
+        self.assertNotIn("id=sweep", page)                                   # the search's block: /search
+
+    def test_recent_upgrades_shows_five(self):
+        rows = [{"title": f"T{i}", "instance": "radarr", "date": "2026-12-04T08:00:00Z", "codec": "x265"}
+                for i in range(12)]
+        h = S.render_recent_upgrades(rows, "2026-12-04T12:00:00", limit=5)
+        self.assertEqual(h.count("<tr>") - 1, 5)
+        self.assertIn("7 more · <a href='/upgrades'>All upgrades →</a>", h)
+        self.assertIn("<section id=recent>", h)
+        self.assertIn("#recent tr:nth-child(n+5){display:none}", S.CSS)      # 3 rows on a phone
+        self.assertEqual(S.render_recent_upgrades(rows).count("<tr>") - 1, 12)   # Upgrades-style callers: all
+
+    def test_safety_checks_one_line_when_all_ok(self):
+        guards = [{"guard": "cache", "state": "ok", "detail": "41% used"},
+                  {"guard": "queue", "state": "ok", "detail": "9/25"}]
+        h = S.render_safety(guards, {})
+        self.assertIn("<details><summary><b>Safety checks:</b> <span class=ok>2 of 2 OK</span>", h)
+        self.assertIn("<th>waits when</th>", h)
+        self.assertIn("the cache is filling up", h)
+        guards[1]["state"] = "wait"
+        h = S.render_safety(guards, {})
+        self.assertIn("<h2>Safety checks</h2>", h)
+        self.assertNotIn("<details>", h)
+
+    def test_audit_line(self):
+        a = {"file": "audit-20261209-040712.md", "libraries": {
+            "radarr": {"misscored": 11, "titles": 4, "protected": False},
+            "radarr-4k": {"misscored": None, "titles": None, "protected": True}}}
+        h = S.render_status_audit(a)
+        self.assertNotIn(">audit-20261209", h)                             # its age, the file name on hover
+        self.assertIn("<time title='2026-12-09 04:07'>", h)
+        self.assertIn("radarr-4k <span class=mut>(read only: not checked)</span>", h)
+        self.assertIn(">11 mis-scored files</a>", h)
+        self.assertNotIn("codec mix on Trends", h)                         # it shows on Trends itself
+        self.assertIn("No audit yet", S.render_status_audit(None))
+        self.assertIn("Run the audit now", S.render_status_audit(None, {"run_now": True}))
+
+    def test_sweep_progress_bar_and_pace(self):
+        h = S.sweep_progress_html({"targets": 147, "done": 101, "remaining": 46}, {"searches": 48})
+        self.assertIn("<span class=dbar role=img aria-label='69% searched'>", h)
+        self.assertIn("about 23 h left at this pace", h)
+
+
+class Labels(unittest.TestCase):
+    def test_headings_match_the_sidebar(self):
+        self.assertIn("<h1>Changes to apply</h1>", S.page("Changes", ""))
+        self.assertIn("<title>Changes to apply · Optimizearr</title>", S.page("Changes", ""))
+        self.assertIn("<h1>Mis-scored files</h1>", S.page("Mismatches", ""))
+        self.assertIn("<h1>Ranks</h1>", S.page("TRaSH lists", ""))
+        self.assertIn("<title>TRaSH compare · Optimizearr</title>", S.page("TRaSH lists", ""))
+        self.assertIn("<h1>Upgrades</h1>", S.page("Search", ""))
+        self.assertIn(">Weekly report</a>", S.hub_tabs("Trends"))
+        self.assertIn("aria-label='Tasks and logs pages'", S.hub_tabs("Tasks"))
+        self.assertIn("<a href='/system/tasks'>Tasks and logs</a>", S.nav_html())
+        homes = [u for _, _, tabs in S.HUB_TABS for u, _ in tabs if u == "/explain"]
+        self.assertEqual(homes, ["/explain"])                                # one home: a tab of Ranks
+        self.assertNotIn("/explain", {u for u, _ in S.NAV})
+
+    def test_about_chip_sits_by_the_heading(self):
+        p = S.page("To fix", "")
+        self.assertRegex(p, r"<div class=toolbar><h1>To fix</h1><details class=intro><summary><b>About this page"
+                            r"</b></summary><div class=aboutp><p class=lead>")
+        self.assertNotIn("class=intro", S.page("About", ""))
+        self.assertNotIn("class=intro", S.page("Help", ""))
+        self.assertIn("class=intro", S.page("Naming fix", ""))
+
+    def test_header_footer_and_toolbars(self):
+        p = S.page("Status", "")
+        self.assertNotIn("href='/system/tasks' title='Tasks'", p)          # Tasks is in the sidebar
+        self.assertIn("placeholder='Find a title or paste a release name'", p)
+        self.assertIn(f"<span class=ver>Optimizearr {S.arrtool.VERSION} · <a href='/system/about'>About</a>", p)
+        self.assertIn("href='/activity?kind=overnight'", p)
+        self.assertNotIn("Settings", S.PAGE_TOOLS)
+        self.assertIn(".toolbar .tb form.tba>button{color:var(--link)}", S.CSS)
+        self.assertIn("min-width:72px", S.CSS)
+        self.assertIn("clock", S.UI_ICONS)
+
+    def test_sweep_pill_is_still_and_opens_its_section(self):
+        h = S.running_html("upgrade search")
+        self.assertIn("href='/search#sweep'", h)
+        self.assertNotIn("runbar", h)
+        self.assertIn("runbar", S.running_html("verify"))
+
+    def test_to_fix_hides_empty_tabs(self):
+        h = S.render_fix([])
+        self.assertIn("href='/fix?tab=problems'", h)                       # its all-clear
+        self.assertNotIn("href='/fix?tab=storage'", h)
+        self.assertNotIn(f"href='/fix?tab={S.FIX_NEW_TAB}'", h)
+
+    def test_find_hides_pages_with_nothing(self):
+        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0))
+        self.assertNotIn("On other pages", h)
+        self.assertNotIn("<h2>To fix", h)
+        self.assertIn("Not on Queue, To fix.", h)
+        self.assertIn("Why hasn't <b>Dune</b>", h)
+
+
+class Sidebar(unittest.TestCase):
+    def test_labels_stay_on_one_line(self):
+        self.assertIn("nav .links a{white-space:nowrap}", S.CSS)
+        self.assertIn("nav summary.gp{font-size:14px;font-weight:500}", S.CSS)
+        self.assertIn("content:'Close ✕'", S.CSS)                         # the phone menu says Close when open
+
+    def test_apps_badge_counts_warnings(self):
+        nav = S.nav_html("/", 0, {"/apps": (2, "warn")})
+        self.assertRegex(nav, r"Apps <span class='n warn' title='2 things to look at on Apps'>")
+
+
+if __name__ == "__main__":
+    unittest.main()

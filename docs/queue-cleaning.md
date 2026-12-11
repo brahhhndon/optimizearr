@@ -1,0 +1,106 @@
+# Queue cleaning
+
+Downloads get stuck: a torrent with no seeders, a fake that turns out to be an `.exe`, a release the arr won't import
+because it isn't an upgrade. The arr leaves them in the queue, and while they sit there the title isn't searched
+again. Queue cleaning (the `queue-clean` job) finds them, and once you allow it, removes them and lets the arr search
+again. It replaces Cleanuparr and Decluttarr. Every setting is in
+[commands.md](commands.md#the-download-queue-and-clients); this page is the order to turn it on and what you will see.
+
+## What it looks for
+
+| Category | What it means | On by default | Removed |
+|---|---|:---:|---|
+| malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list) | yes | at once |
+| fake | grabbed before the episode aired, or far too small | yes | after strikes |
+| not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
+| failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
+| stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
+| missing files | the download client lost the files | yes | after strikes |
+| slow | still downloading far too slowly or for too long | no | after strikes |
+| stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6) | no | after strikes |
+| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24) | no | after strikes |
+| unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
+| worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
+| orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
+| needs you | a manual import the arr is waiting for | always listed | never: **Import…** or **Force import…** on the Queue page |
+| early | claims a WEB or Blu-ray source more than a week before the movie has one | always listed | never |
+| will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
+
+"After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6); progress
+starts the count again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
+for `unpack_wait_hours` (24).
+
+## What it never removes
+
+- **Usenet data.** A Usenet download is only taken off the arr's queue; SABnzbd or NZBGet keeps its files, and it is
+  never blocklisted.
+- **Cross-seeds.** A torrent that shares files with another torrent (same path, one inside the other, or hardlinked)
+  stays in the client; only the arr's queue record goes. The same when the client can't be read
+  ([download-clients.md](download-clients.md#cross-seeds)).
+- **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
+  tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
+  goal stay seeding.
+- **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (then only its queued
+  downloads may go).
+- **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
+  that library (the safety stop, a high alert).
+- **"Not an upgrade" while your formats differ from the config.** While the last **Check for edits** (`drift`) found
+  the live formats differ from your config, queue cleaning still lists "not an upgrade" downloads but removes none:
+  their scores may be your hand edits, not ours.
+
+A torrent it does remove is taken out of its torrent client with its files while **Removing torrents from the client** is on
+(the default; `queue_clean.remove_from_client`). The switch is on the Queue cleaning rules card: **Turn off…** is one
+plain save, and turning it back on is a red confirm with a tick box, since files are deleted from then on.
+
+## Turning it on
+
+1. **Check the rules.** It already runs with the defaults above. To change them: **Settings → Rules → Queue cleaning
+   rules** (or a `queue_clean` block in the config; see below). With a download client set up
+   ([download-clients.md](download-clients.md)), the stall rules ask the torrent client too.
+2. **Answer the private-tracker question.** With a torrent client set up, the Queue page and Setup ask which trackers
+   are private, suggesting the indexer names it sees. Their torrents then keep seeding after a removal.
+3. **Watch the report for a week.** The job runs every 30 minutes and only reports: the **Queue** page lists every
+   download it flags, why, and how many strikes it has. Check it doesn't flag something you want.
+4. **Remove by hand, if you like.** **Remove the N flagged downloads…** on the Queue page checks the queue again and
+   removes the ones it still flags, after a danger confirm (at most 25 a press). It needs a page password and a
+   `queue_clean` block in the config (saving Settings → Rules → Queue cleaning rules writes one), and it is hidden
+   while the job removes on its own.
+5. **Let it remove on its own.** On **Settings → Schedule**, tick *remove downloads its rules allow* under queue
+   cleaning (a danger confirm; in the config, `service.jobs.queue-clean.apply: true`). That is your standing yes: from then
+   on each run removes what it flags, journals every removal, and blocklists and searches again where that makes
+   sense.
+
+## The settings most people change
+
+```json
+"queue_clean": {
+  "strikes": 3,
+  "min_hours": 6,
+  "max_removals": 25,
+  "keep_in_client_indexers": ["MyPrivateTracker"],
+  "categories": {"slow": false},
+  "ignore": {"trackers": [], "categories": ["manual"], "tags": ["keep"]},
+  "quiet_hours": "23:00-07:00"
+}
+```
+
+- `strikes` / `min_hours`: how sure it must be before a stalled or failed download goes. `strikes` may be per category
+  (`{"default": 3, "stalled": 5}`), and `strike_rules` sets strikes and hours per private or public tracker and per
+  new download or upgrade.
+- `keep_in_client_indexers`: private trackers whose torrents keep seeding.
+- `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
+  are off by default).
+- `ignore` / `ignore_clients`: torrents (by tracker, category or tag) or whole download clients it never touches.
+- `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count).
+
+## Looping titles
+
+A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Looping titles**
+on To fix, with what took each grab out of the queue, what the arr said while it waited, and one hint. After that many
+grabs a removal no longer searches again, so the same title isn't grabbed over and over.
+
+## Coming from Cleanuparr or Decluttarr
+
+Settings → **Import settings** reads a Cleanuparr or Decluttarr file and stages the matching `queue_clean` settings
+(strikes per category, stall and slow rules, ignored clients, trackers and tags). See [import.md](import.md). Run one
+queue cleaner, not two: two cleaners removing the same download make grab loops hard to read.

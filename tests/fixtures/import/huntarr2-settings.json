@@ -1,0 +1,10 @@
+{
+  "batchSize": 6,
+  "cooldownPeriod": "72h",
+  "searchWindowStart": "22:00",
+  "searchWindowEnd": "06:00",
+  "searchInterval": "1h",
+  "searchLimit": 40,
+  "enabled": true,
+  "searchMissing": true
+}

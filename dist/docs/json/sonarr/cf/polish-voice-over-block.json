@@ -1,0 +1,57 @@
+{
+  "trash_id": "bce101a4b3de9de3b7ba862cdd06bbf7",
+  "trash_scores": {
+    "default": -10000,
+    "keep": -10000,
+    "efficient": -10000
+  },
+  "name": "Polish voice-over (block)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Lektor / PLSUB / Dubbing PL",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\bLEKTOR\\b|\\bDUBBING[ ._-]?PL\\b|\\bPL[ ._-]?SUBS?\\b|\\bNAPISY(?:[ ._-]?PL)?\\b|\\bPL[ ._-]?DUB\\b"
+      }
+    },
+    {
+      "name": "Not legacy x264",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 HQ",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264HQ)$"
+      }
+    },
+    {
+      "name": "Not legacy x265",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY265)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 LO",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264LO)$"
+      }
+    }
+  ]
+}

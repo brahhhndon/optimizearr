@@ -1,0 +1,132 @@
+"""detect-deletions: a scheduled job, off by default, that compares each arr's file
+counts with its last run (and reads MissingFromDisk from the arr's history) and sends only the arr's own
+RefreshMovie / RefreshSeries, at most max_per_run a run, journaled. It never deletes anything. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import json, os, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import ls_fakes as F  # noqa: E402
+
+ONLY = ["radarr", "sonarr"]
+
+
+class Detect(F.LsBase):
+    def run_dd(self, refresh=True):
+        return self.run_cmd(T.cmd_detect_deletions, only=ONLY, refresh=refresh)
+
+    def report(self):
+        with open(os.path.join(self.cfg["state_dir"], T.DETECT_DELETIONS_REPORT)) as fh:
+            return json.load(fh)
+
+    def writes(self):
+        return [c for f in (self.radarr, self.sonarr) for c in f.calls if c[0] != "GET"]
+
+    def test_first_run_only_records(self):
+        rc, _, out = self.run_dd()
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.writes(), [])
+        self.assertIn("first run: file counts recorded", out)
+        self.assertTrue(os.path.exists(os.path.join(self.cfg["state_dir"], T.DETECT_DELETIONS_STATE)))
+
+    def test_a_drop_sends_only_refresh_and_journals(self):
+        self.run_dd()
+        self.radarr.items[1]["hasFile"] = False                                  # Bravo's file went missing
+        self.sonarr.items[0]["statistics"]["episodeFileCount"] = 2               # Show One lost one
+        rc, _, out = self.run_dd()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.radarr.commands, [{"name": "RefreshMovie", "movieIds": [2]}])
+        self.assertEqual(self.sonarr.commands, [{"name": "RefreshSeries", "seriesId": 1}])
+        self.assertEqual(self.writes(), [("POST", "/command"), ("POST", "/command")])
+        self.assertIn("Nothing is deleted", out)
+        rows = self.journal()
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok", "attempt", "ok"])
+        self.assertNotIn(F.ARR_KEY, json.dumps(rows))
+        rep = self.report()
+        self.assertEqual([x["title"] for x in rep["instances"]["radarr"]["refreshed"]], ["Bravo"])
+        # the new count is the snapshot now: nothing again next run
+        self.run_dd()
+        self.assertEqual(len(self.radarr.commands), 1)
+
+    def test_dry_run_sends_nothing_and_keeps_no_snapshot(self):
+        self.run_dd()
+        self.radarr.items[1]["hasFile"] = False
+        rc, _, out = self.run_dd(refresh=False)
+        self.assertIn("would refresh Bravo", out)
+        self.assertEqual(self.writes(), [])
+        rc, _, out = self.run_dd()                                               # the real run still sees it
+        self.assertEqual(self.radarr.commands, [{"name": "RefreshMovie", "movieIds": [2]}])
+
+    def test_missing_from_disk_history(self):
+        self.run_dd()
+        self.radarr.history = [{"id": 1, "eventType": "movieFileDeleted", "movieId": 3,
+                                "data": {"reason": "MissingFromDisk"}},
+                               {"id": 2, "eventType": "movieFileDeleted", "movieId": 4, "data": {"reason": "Upgrade"}}]
+        self.run_dd()
+        self.assertEqual(self.radarr.commands, [{"name": "RefreshMovie", "movieIds": [3]}])
+
+    def test_missing_from_disk_over_the_cap_or_failed_is_refreshed_later(self):
+        # the history window moves on after a run, and the file count never dropped: the titles that waited (cap)
+        # or whose Refresh failed are carried over, not lost
+        self.cfg["detect_deletions"] = {"max_per_run": 1}
+        self.write_cfg()
+        self.run_dd()
+        self.radarr.history = [{"id": i, "eventType": "movieFileDeleted", "movieId": i,
+                                "data": {"reason": "MissingFromDisk"}} for i in (3, 4)]
+        self.run_dd()
+        self.assertEqual(len(self.radarr.commands), 1)
+        self.radarr.history = []                                                 # out of the next window
+        self.run_dd()
+        self.assertEqual(sorted(c["movieIds"][0] for c in self.radarr.commands), [3, 4])
+        self.run_dd()
+        self.assertEqual(len(self.radarr.commands), 2)                           # and only once
+
+    def test_cap_and_the_rest_wait(self):
+        self.cfg["detect_deletions"] = {"max_per_run": 2}
+        self.write_cfg()
+        self.run_dd()
+        for it in self.radarr.items:
+            it["hasFile"] = False
+        rc, _, out = self.run_dd()
+        self.assertEqual(len(self.radarr.commands), 2)
+        self.assertIn("2 more wait for the next run", out)
+        self.run_dd()
+        self.assertEqual(len(self.radarr.commands), 4)
+        self.run_dd()
+        self.assertEqual(len(self.radarr.commands), 4)
+        self.assertEqual(T.detect_deletions_conf(self.model())["max_per_run"], 2)
+        self.cfg["detect_deletions"] = {}
+        self.write_cfg()
+        self.assertEqual(T.detect_deletions_conf(self.model())["max_per_run"], 20)
+
+    def test_unmonitored_titles_are_left_alone(self):
+        self.run_dd()
+        self.radarr.items[0].update(hasFile=False, monitored=False)
+        self.run_dd()
+        self.assertEqual(self.radarr.commands, [])
+
+
+class Service(unittest.TestCase):
+    def test_off_by_default_run_now_allowed_and_refresh_only(self):
+        self.assertFalse(S.DEFAULTS["jobs"]["detect-deletions"]["enabled"])
+        self.assertIn("detect-deletions", S.RUN_NOW)
+        self.assertEqual(S.JOB_ARGS["detect-deletions"], ["detect-deletions", "--refresh"])
+        self.assertNotIn("--apply", S.JOB_ARGS["detect-deletions"])
+
+    def test_page_section(self):
+        rep = {"at": "2026-12-08T03:00:00", "mode": "refresh", "max_per_run": 20, "instances": {
+            "radarr": {"refreshed": [{"id": 2, "title": "<Bravo>", "why": "1 → 0 file(s)"}], "pending": 3,
+                       "first": False, "error": None}}}
+        html = S.render_detect_deletions(rep)
+        self.assertIn("id=detect-deletions", html)
+        self.assertIn("&lt;Bravo&gt;", html)
+        self.assertNotIn("<Bravo>", html)
+        self.assertNotIn("<script", html.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

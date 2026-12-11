@@ -1,0 +1,11 @@
+{
+ "_about": "intended disagreements with the regression corpus: key (target|sha1 of the name, 12 hex) -> reason. Keys, not names, so nothing from an unlicensed source is copied here. tests/test_corpus.py prints the key of a new one.",
+ "streaming:iP|13336746fd12": "Dictionarry's BBC iPlayer tests are copies of its Apple TV tests (APTV names marked as matches); its own pattern \\b(iP)\\b fails them too",
+ "streaming:iP|83f99acc29e2": "Dictionarry's BBC iPlayer tests are copies of its Apple TV tests (APTV names marked as matches); its own pattern \\b(iP)\\b fails them too",
+ "streaming:iP|89e6305ded0d": "Dictionarry's BBC iPlayer tests are copies of its Apple TV tests (an Apple TV+ name marked as a match); its own pattern fails it too",
+ "regex:x264|c51331edbd81": "the name says x264 outright; Dictionarry's own x264 pattern matches it too, so its 'no match' label is a slip",
+ "list:lq_title|5cf7234ec9af": "PiRaTeS outside WEB is a last-resort format here (+25, 'LQ titles (last resort)'), not an LQ block",
+ "list:lq_title|dcf2af9d8585": "PiRaTeS outside WEB is a last-resort format here (+25, 'LQ titles (last resort)'), not an LQ block",
+ "list:lq_title|c2f79d2008ac": "PiRaTeS outside WEB is a last-resort format here (+25, 'LQ titles (last resort)'), not an LQ block",
+ "streaming:MA|87dacf41b6a4": "no MA tag in the name: TRaSH's MA format also lists a group (YKW); services here are scored by their tag only"
+}

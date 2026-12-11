@@ -1,0 +1,21 @@
+{
+  "trash_id": "71397a0dc8bc9e4020844272aea0085d",
+  "trash_scores": {
+    "default": -500,
+    "keep": -500,
+    "efficient": -500
+  },
+  "name": "Codec: AV1 (last resort)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "AV1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\bAV1\\b"
+      }
+    }
+  ]
+}

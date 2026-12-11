@@ -1,0 +1,116 @@
+# The upgrade search
+
+Radarr and Sonarr only look for a better release when a new one shows up in an RSS feed. Titles you already have, or
+that were released before you added them, are never searched again unless something asks. The upgrade search (the
+`sweep` job) asks: a few titles at a time, all day, and only while it is safe to. It replaces Huntarr, Houndarr,
+Rangarr and Upgradinatorr. Every setting is in [commands.md](commands.md#the-upgrade-search-sweep); this page is the
+order to turn it on and the settings most people change.
+
+## What it searches
+
+Four lanes, each with its own number of searches a day (`sweep.lanes`):
+
+| Lane | What is in it | Default a day |
+|---|---|---:|
+| `x264` | x264 files an x265 rank would replace | no lane cap |
+| `cf_score` | x265 files well below the best rank their profile can reach (at least `cf_score_min_gain`, 500, to gain), biggest gain first | 5 |
+| `cutoff` | the arr's own Cutoff Unmet list (e.g. 720p in a 1080p profile) | 2 |
+| `missing` | monitored, released, no file | 2 |
+
+**Pace.** Every `sweep.pause` seconds (900, so every 15 minutes) it searches up to `sweep.batch` titles (5), taken
+from the lanes until each lane's daily share is used. With the defaults that is at most 20 an hour. The x264 lane has
+no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back.
+
+With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
+last. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
+recently waits. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
+the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
+couldn't replace its file). The plan turns it on for the profiles a Managed library scores; Keep copies stay off on
+purpose.
+
+## When it waits
+
+The search waits (and says why on **Upgrade search**) while any safety check holds:
+
+- **queue:** the download queue holds more than `sweep.max_queue` (25) downloads;
+- **cache, mover, parity** (Unraid): the download pool is over `max_cache_pct` (75) full, the mover runs, or a
+  parity check runs;
+- **disk:** a root folder or the download pool is nearly full (`root_free_margin_gb`, `pool_margin_gb`);
+- **the arrs and indexers:** a health error, a backup or update running, many searches already queued, half or more
+  of a library's indexers backing off, Prowlarr near its query limit, Cloudflare backing off
+  ([cloudflare.md](cloudflare.md));
+- **your limits:** `quiet_hours`, `max_searches_per_hour`, `max_searches_per_day`.
+
+With a static connection (not Unraid) the cache, mover and parity checks don't run, because they read the Unraid
+host; every other check above still does, plus any `sweep.disk_guards` you add.
+
+## Turning it on
+
+1. **Pass Check config first.** The upgrade search starts only after **Check config** (`verify`) passes for the
+   config in use. Press it on **Status**, or let **Apply…** run it for you; with nothing to apply (every library Read
+   only) it passes at once. A failed nightly check stops the search again until one passes.
+2. **Check the safety checks.** **Upgrades → Upgrade search** lists each one; on Unraid, cache, mover and parity must
+   say OK. If one says it can't be read, `doctor` says what to mount. In the container the template mounts the pool
+   and `connection.cache_pool` is its path inside (`/host/cache`).
+   - *No parity (a pools-only server):* add `"parity"` to `sweep.skip_guards`.
+   - *SSH connection:* set `sweep.cache_pool` to the download pool's path on the server (e.g. `"/mnt/downloads"`;
+     `doctor` lists the pools).
+   - *Not Unraid:* the cache, mover and parity checks show n/a; every other check above runs. Add `sweep.disk_guards`
+     for a free-space floor on a path you choose.
+3. **See what it would do.** **Upgrades → Upgrade search** shows the lanes, what is waiting and each safety check,
+   with the search still off (from the daily `search-report`; **Run now** refreshes it). For a full dry run from a
+   terminal: `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json sweep
+   --preview` (`-u` is your PUID:PGID; on the command line, `python3 arrtool.py sweep --preview`). It searches nothing
+   and saves nothing.
+4. **Turn it on** on **Settings → Schedule** (Upgrade search; a danger confirm, because it writes on its own), or set `service.jobs.sweep.enabled: true`.
+   Watch it for a week: **Upgrade search** shows its last searches, **Upgrades** what came in and what it saved, and
+   **Trends** the backlog shrinking ([trends.md](trends.md)).
+
+**Stop upgrade search** (on Upgrade search) ends it after the current batch. It starts again after the next nightly
+**Check config** passes, so it is a pause until tomorrow. To turn it off, untick it on **Settings → Schedule**.
+Nothing it already grabbed is undone.
+
+## The settings most people change
+
+```json
+"sweep": {
+  "batch": 5,
+  "pause": 900,
+  "lanes": {"x264": 10, "cf_score": 5, "cutoff": 2, "missing": 2},
+  "max_searches_per_hour": 20,
+  "quiet_hours": "23:00-07:00",
+  "exclude_tags": ["no-upgrade"],
+  "release_grace_days": 7
+}
+```
+
+- `batch` / `pause`: titles per batch (5) and seconds between batches (900). A bigger batch or a shorter pause
+  searches more an hour; the caps below still hold.
+- `lanes`: searches a day per lane (`null` = no lane cap, `0` = lane off). **Upgrades** hints at a change once a lane
+  has 50 searches.
+- `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers.
+  **Upgrade search → Caps** shows each beside what it counted.
+- `quiet_hours`: no searches inside this window.
+- `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
+- `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
+  the opposite: searches a title released in the last day again every few hours.
+
+## Why hasn't this title upgraded?
+
+Type the title into **Why hasn't this title upgraded?** on **Upgrade search** (or run `arrtool.py why-not --title
+NAME`). It shows the lane the title is in, or the rule that keeps it out (Keep this copy, upgrades off, not
+monitored, not released yet, too small a gain), what holds it now, its last searches, the releases the arr rejected,
+and the verdict. It searches nothing. More, with What if and the naming trap: [why-not.md](why-not.md).
+
+**Skip in upgrade search** (7, 30, 90 days or for good; on title pages, To fix and Upgrade search) rests one title, or
+a whole series with **Skip the whole series**. **Stop skipping** ends the rest.
+
+## Coming from another upgrade searcher
+
+Settings → **Import settings** reads Huntarr 6.x (`radarr.json` / `sonarr.json`, or `huntarr.db` for Huntarr 9), Huntarr2 (`huntarr2.db`),
+NewtArr, NeutArr, Rangarr and Upgradinatorr files and stages the matching `sweep` settings: items per cycle become
+`lanes`, sleep becomes `pause`, tags become `exclude_tags`, Rangarr's active hours become `quiet_hours` (turned around).
+Check `batch` afterwards: if the old tool searched more items per cycle, raise it
+([import.md](import.md#warnings-worth-reading)). Houndarr has no importer: copy its settings by hand
+([switching.md](switching.md#houndarr)). Run one upgrade searcher, not two: turn the old one off before you turn this
+one on.

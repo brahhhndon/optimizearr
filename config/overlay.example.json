@@ -1,0 +1,14 @@
+{
+ "schema": 1,
+ "_about": "Per-title choices, all optional: without this file every title gets its library's base profile. Copy to config/overlay.json when you want one. Keyed by title + year; run 'arrtool.py overlay-pin --apply' to add tvdbId/tmdbId so entries survive renames. The lists start empty; entries look like the ones in _example.",
+ "_example": {"sonarr": {"variants": {
+  "Keep": [{"title": "A Show You Never Want Upgraded", "year": 2005, "tvdbId": null}],
+  "Efficient": [{"title": "A Sitcom Where Small Files Are Fine", "year": 1999, "tvdbId": null}]
+ }}},
+ "instances": {
+  "sonarr": {"variants": {
+   "Keep": [],
+   "Efficient": []
+  }}
+ }
+}

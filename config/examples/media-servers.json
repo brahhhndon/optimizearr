@@ -1,0 +1,37 @@
+{
+ "_about": "Jellyfin and Emby. Copy the blocks you need into config/instances.json. The API key never goes here: set it in the variable api_key_env names (JELLYFIN_API_KEY / EMBY_API_KEY), or save it on the page under Settings > Keys. Create the key in Jellyfin: Dashboard > API Keys; in Emby: Settings > Advanced > API Keys. Never copy it out of the server's own files.",
+ "jellyfin": {
+  "url": "http://jellyfin:8096",
+  "api_key_env": "JELLYFIN_API_KEY",
+  "sections": {"Movies": ["radarr"], "Shows": ["sonarr"]},
+  "path_map": {"/media": "/data/media"},
+  "_path_map_why": "Jellyfin's paths -> the arrs' paths, when the two containers mount the media at different places.",
+  "watch_history": true,
+  "_watch_history_why": "Each user's played state, read from Jellyfin itself (no Jellystat). Feeds watch-audit, Leaving Soon and media-check's watched check. Only hashed keys and counts are cached. false turns it off.",
+  "_user": "Optional: the user a single item's full record is read as (default: the first administrator)."
+ },
+ "emby": {
+  "url": "http://emby:8096",
+  "api_key_env": "EMBY_API_KEY",
+  "sections": ["Movies", "TV Shows"],
+  "_sections_why": "A list of library names (or ids) maps each to every Radarr/Sonarr whose root folders it covers; the dict form above names them."
+ },
+ "leaving_soon": {
+  "enabled": false,
+  "collection": "Leaving Soon",
+  "grace_days": 14,
+  "libraries": {
+   "radarr": {"section": "Movies", "server": "jellyfin", "watched_more_than_days": 365,
+              "never_played_added_more_than_days": 180, "min_age_days": 90}
+  },
+  "_why": "\"server\" picks Plex (the default), Jellyfin or Emby per library. Jellyfin's and Emby's collections are server-wide: one collection per server."
+ },
+ "service": {
+  "jobs": {
+   "media-check": {"at": "06:55", "weekday": "sun"},
+   "media-snapshot": {"enabled": false, "at": "01:40"},
+   "media-addedat": {"enabled": false, "every_hours": 1},
+   "_why": "media-snapshot and media-addedat write nothing until you set enabled to true (media-addedat writes DateCreated back after upgrades). Run media-addedat --days 10 by hand first and read its dry run."
+  }
+ }
+}

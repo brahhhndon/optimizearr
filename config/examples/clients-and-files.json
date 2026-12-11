@@ -1,0 +1,70 @@
+{
+ "_about": "qBittorrent writes, the quarantine move and the ffprobe integrity scan. All off by default. Copy the blocks you want into config/instances.json. Deletes and removals here are page buttons that ask first, never a schedule; the scheduled qBittorrent jobs (qbit-tag, qbit-signals, qbit-category, space-pause, mover-pause) only tag, move a category or stop and start torrents, and each is off until you turn it on.",
+ "qbit_writes": {
+  "enabled": false,
+  "_enabled_why": "Needs the qbit block. Turns on the To fix buttons under 'qBittorrent: torrents to tidy': Remove done seeding, Remove unregistered (each with or without files), Skip unwanted files, Tag by tracker, Tag obsolete, Recheck and Undo.",
+  "max_per_confirm": 20,
+  "_max_per_confirm_why": "torrents one confirm may change (hard max 100)",
+  "skip_patterns": [
+   "*sample*",
+   "*.nfo",
+   "*.exe",
+   "*.txt",
+   "*screens*",
+   "*screenshot*"
+  ],
+  "_skip_patterns_why": "Skip unwanted files sets these files' priority to 0 (do not download). A video file over 150 MB is never skipped, and never every file of a torrent.",
+  "obsolete_tag": "obsolete",
+  "tracker_tag_prefix": "",
+  "seed_goal_and": [],
+  "_seed_goal_and_why": "tracker hosts (or \"private\" for every private torrent) whose hit-and-run rules need both the ratio and the seeding time met before a torrent counts as done seeding",
+  "signals": {"dead_tag": "dead", "nohl_tag": "noHL", "tracker_error_tag": "issue", "checks": 3, "nohl_min_hours": 24,
+              "nohl_exclude_tags": [], "nohl_categories": []},
+  "_signals_why": "qbit-signals tags dead, not-hardlinked and tracker-error torrents (tags only; report only until service.jobs.qbit-signals.apply). \"\" leaves a signal out.",
+  "space_pause": {"enabled": false, "pause_below_gb": 50, "resume_above_gb": 100, "max_per_run": 200},
+  "_space_pause_why": "space-pause stops downloading torrents below pause_below_gb free and starts exactly those again above resume_above_gb. Off until this, a torrent client's buttons (qbit_writes.enabled, or writes in the Transmission, Deluge or rTorrent block) and Settings > Schedule > Pause downloads when space is low are all on. Optional \"path\": the download folder as this tool sees it (else qBittorrent's own free space).",
+  "category_moves": {"enabled": false, "rules": [{"from": "radarr", "to": "radarr-seeding"}], "min_hours": 1},
+  "_category_moves_why": "qbit-category moves finished, imported torrents from one category to another (never a cross-seed, never one an arr still queues; the category, or Deluge's or rTorrent's label, must exist; Transmission has none). Report only until this, a torrent client's buttons (qbit_writes.enabled, or writes in the Transmission, Deluge or rTorrent block) and service.jobs.qbit-category.apply.",
+  "mover_pause": {"enabled": false, "cache_map": {}, "lead_minutes": 20, "max_per_run": 300, "max_pause_hours": 8},
+  "_mover_pause_why": "Unraid only: mover-pause stops the seeding torrents on the cache lead_minutes before the mover runs and starts exactly those again once it is done (at most max_per_run a run, never held longer than max_pause_hours). Off until this, a torrent client's buttons (qbit_writes.enabled, or writes in the Transmission, Deluge or rTorrent block) and its job on Settings > Schedule are all on. See docs/download-clients.md#mover-pause-unraid.",
+  "_files_why": "Remove with files deletes the payload only when no other torrent shares it (cross-seed) and none of its files has another hardlink (an imported copy); otherwise only the torrent is removed. Its confirm needs a tick box."
+ },
+ "quarantine": {
+  "enabled": false,
+  "_enabled_why": "Turns on Quarantine... for untracked library files (storage-audit) and orphaned torrent-folder files (torrent-audit). It moves the file (a rename on the same disk, never a copy or delete) into <root>/.optimizearr-quarantine/<YYYYMMDD>/; Undo moves it back. Needs the media mounted read-write: in the Unraid template set the 'Media share' (/host/media) Access Mode to Read/Write.",
+  "max_per_confirm": 20,
+  "roots": null,
+  "_roots_why": "the folders (as this container sees them) a file may be quarantined from; null: storage.path_map's and the torrent clients' path_map folders. Folders with a usenet path component, and the sab and nzbget path_map folders, are always refused.",
+  "cleanup_enabled": false,
+  "_cleanup_enabled_why": "Turns on Empty expired... on Storage -> Quarantine: it PERMANENTLY deletes quarantined files whose dated folder is older than expire_days (a danger confirm with a tick box, at most max_per_confirm files a press, each file checked again right before; no undo). Never scheduled.",
+  "expire_days": 30,
+  "_expire_days_why": "days a file stays in the quarantine before Empty expired... may delete it (7 to 3650)"
+ },
+ "integrity_scan": {
+  "files_per_run": 200,
+  "timeout": 60,
+  "count_packets_every": 0,
+  "decode_seconds": 0,
+  "replace_corrupt": false,
+  "_replace_corrupt_why": "true makes Replace file... on To fix's Files that won't play one danger confirm that checks the scan's finding again right before it deletes the file through the arr, then searches for it. Off by default; refused on Read only libraries and for files in Usenet folders. The undo is the arr's Recycle Bin; the search can't be taken back.",
+  "_decode_seconds_why": "also decode the first and last N seconds of each clean file with ffmpeg (0: off). Slower; catches files cut short.",
+  "_why": "integrity-scan (service.jobs.integrity-scan, off by default; Run now works) ffprobes this many not-yet-checked library files a run, read-only, and remembers each by path, size and mtime. count_packets_every N: one file in N also has its packets counted (slower, reads the whole file). Needs storage.path_map."
+ },
+ "sweep": {
+  "quiet_hours": "01:00-07:00",
+  "_quiet_hours_why": "HH:MM-HH:MM local time; a typo is a config error"
+ },
+ "unpackerr": {
+  "url": "http://unpackerr:5656",
+  "max_wait_hours": 72,
+  "_why": "Read-only: its web server with metrics on (webserver.metrics = true), or log_path: its log file. queue-clean then keeps waiting on a download while Unpackerr still has work, up to max_wait_hours (72)."
+ },
+ "cross_seed": {
+  "url": "http://cross-seed:2468",
+  "api_key_env": "CROSS_SEED_API_KEY",
+  "config_path": "/cross-seed/config.js",
+  "trigger_after_upgrade": false,
+  "max_per_hour": 10,
+  "_why": "doctor reads only linkType and linkDirs from config_path. trigger_after_upgrade (off; the owner turns it on) asks cross-seed to search each torrent the upgrade search brought in: POST /api/webhook {infoHash}, at most max_per_hour."
+ }
+}

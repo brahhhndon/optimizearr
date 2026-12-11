@@ -1,0 +1,19 @@
+{
+  "trash_id": "306a5132a3156d0b82661f7209c80bcc",
+  "trash_scores": {
+    "default": 1
+  },
+  "name": "v1",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "v1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(\\b|\\d)(v1)\\b"
+      }
+    }
+  ]
+}

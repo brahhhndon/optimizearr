@@ -1,0 +1,5 @@
+{"instances": [{"name": "Default", "api_url": "http://radarr:7878", "api_key": "made-up-0000", "enabled": true},
+               {"name": "Second", "api_url": "http://radarr2:7878", "api_key": "made-up-1111", "enabled": false}],
+ "hunt_missing_movies": 2, "hunt_upgrade_movies": 1, "sleep_duration": 1800,
+ "monitored_only": true, "skip_future_releases": true, "hourly_cap": 20, "search_order": "random",
+ "exempt_tags": ["no-hunt"], "max_download_queue_size": 15, "min_free_space_gb": 50, "upgrade_tag": "upgradinatorr"}

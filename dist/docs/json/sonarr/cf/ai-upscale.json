@@ -1,0 +1,21 @@
+{
+  "trash_id": "db36e4aca9883d8088d6d9f64e1b8315",
+  "trash_scores": {
+    "default": -2000,
+    "keep": -2000,
+    "efficient": -2000
+  },
+  "name": "AI upscale",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "AI",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(?:Blu-?ray|BDRip|WEB(?:[ ._-]?(?:DL|Rip))?|DVD(?:Rip)?|HDTV)[ ._-]+AI\\b|\\bAI[ ._-]?(?:upscaled?|enhanced?|remaster(?:ed)?)\\b|\\bUpscaled\\b|\\bUpscale[ ._-]?(?:UHD|\\d{3,4}p)\\b|-RW(?:\\.[a-z0-9]{2,4})?$|\\b(?:UpRez|AIUS|GuyZo|BR-GuyZo|The[ ._-]?Upscaler)\\b|\\b(?:Upscale)?Re-?graded?\\b|\\b(?:\\d{3,4}p|UHD)[ ._-]+UPS(?:UHD)?\\b|\\b[12]\\d{3}[ ._-]+UPS(?:UHD)?[ ._-]+(?:\\d{3,4}p|UHD)\\b|(?<=\\b[12]\\d{3}\\b).*\\bUPSUHD\\b|\\bUpscaled?[ ._-]?UHD\\b|(?<=\\b[12]\\d{3}\\b).*\\bUpscaled?\\b"
+      }
+    }
+  ]
+}

@@ -1,0 +1,600 @@
+"""The page's safe commands: search, refresh, Interactive Search + Grab, Bazarr subtitle
+search and SABnzbd resume, allowed on protect-mode libraries too, nothing else. Offline: the arr client's gate, the
+act command against fakes, and the page's /act route with a fake runner.
+Run: python3 -m unittest discover -s tests -v"""
+import io, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_decisions as D  # noqa: E402
+
+PW = "correct horse battery"
+
+
+def client(app="radarr", protect=True, safe=True):
+    c = T.Client("http://arr/api/v3", "k", app, "lib", protect, retry_waits=[])
+    c.safe_actions = safe
+    c.sent = []
+    c._send = lambda m, p, d: c.sent.append((m, p, json.loads(d) if d else None)) or {}
+    return c
+
+
+class Gate(unittest.TestCase):
+    def test_protected_library_takes_only_the_safe_shapes(self):
+        c = client()
+        c.post("/command", {"name": "MoviesSearch", "movieIds": [12]})
+        c.post("/command", {"name": "RefreshMovie", "movieIds": [12]})
+        with self.assertRaises(T.Abort):            # a grab only of the one release cmd_act was given
+            c.post("/release", {"guid": "https://indexer/x?id=1", "indexerId": 3})
+        c.release_grab = {"guid": "https://indexer/x?id=1", "indexerId": 3}
+        with self.assertRaises(T.Abort):
+            c.post("/release", {"guid": "https://indexer/x?id=2", "indexerId": 3})
+        c.post("/release", {"guid": "https://indexer/x?id=1", "indexerId": 3})
+        self.assertEqual(len(c.sent), 3)
+        for m, p, b in (("POST", "/command", {"name": "MoviesSearch", "movieIds": [1, 2]}),       # one title only
+                        ("POST", "/command", {"name": "MoviesSearch", "movieIds": [1], "x": 1}),
+                        ("POST", "/command", {"name": "RenameFiles", "movieId": 1, "files": [1]}),
+                        ("POST", "/command", {"name": "MissingMoviesSearch"}),
+                        ("POST", "/command", {"name": "MoviesSearch", "movieIds": [True]}),
+                        ("POST", "/release", {"guid": "g", "indexerId": 1, "movieId": 4}),
+                        ("POST", "/release", {"guid": "", "indexerId": 1}),
+                        ("PUT", "/movie/1", {"id": 1}), ("DELETE", "/movie/1", None),
+                        ("POST", "/command", {"name": "SeriesSearch", "seriesId": 1})):             # Sonarr's, not Radarr's
+            with self.assertRaises(T.Abort, msg=(m, p, b)):
+                c._req(m, p, b)
+        self.assertEqual(len([x for x in c.sent if x[0] != "GET"]), 3)      # the gate may read; nothing more is sent
+
+    def test_sonarr_shapes_and_the_safe_client_refuses_other_writes_on_any_library(self):
+        c = client("sonarr", protect=False)
+        c.post("/command", {"name": "SeasonSearch", "seriesId": 4, "seasonNumber": 2})
+        c.post("/command", {"name": "RefreshSeries", "seriesId": 4})
+        with self.assertRaises(T.Abort):
+            c.put("/qualityprofile/1", {"id": 1})                    # not protected, but this client is the page's
+        with self.assertRaises(T.Abort):
+            c.post("/command", {"name": "EpisodeSearch", "episodeIds": [1, 2, 3]})
+        self.assertEqual(len(c.sent), 2)
+
+    def test_without_the_flag_protect_still_blocks_a_search(self):
+        c = client(safe=False)
+        with self.assertRaises(T.Abort):
+            c.post("/command", {"name": "MoviesSearch", "movieIds": [12]})
+        self.assertEqual(c.sent, [])
+
+    def test_bodies(self):
+        self.assertEqual(T.safe_command_body("radarr", "search", 5), {"name": "MoviesSearch", "movieIds": [5]})
+        self.assertEqual(T.safe_command_body("sonarr", "search", 5, 2),
+                         {"name": "SeasonSearch", "seriesId": 5, "seasonNumber": 2})
+        self.assertEqual(T.safe_command_body("sonarr", "refresh", 5), {"name": "RefreshSeries", "seriesId": 5})
+        self.assertIsNone(T.safe_command_body("radarr", "delete", 5))
+        for app in ("radarr", "sonarr"):
+            for do in ("search", "refresh"):
+                b = T.safe_command_body(app, do, 7, 1 if app == "sonarr" else None)
+                self.assertTrue(client(app)._safe_write("POST", "/command", b), b)
+
+
+class FakeModel:
+    def __init__(self, c, state_dir):
+        self.c, self.state_dir = c, state_dir
+
+    def inst(self, n):
+        return self.c["instances"].get(n)
+
+
+def act_args_defaults():
+    """the confirmed commands' arguments, off"""
+    return dict(queue=None, blocklist=False, file=None, after=None)
+
+
+def act_args(**kw):
+    a = dict(do="search", instance="kr", item=12, season=None, title="Parasite", guid=None, indexer=None, release=None,
+             **act_args_defaults())
+    a.update(kw)
+    return type("A", (), a)()
+
+
+class Act(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.model = FakeModel({"instances": {"kr": {"app": "radarr", "mode": "protect"},
+                                              "tv": {"app": "sonarr", "mode": "tiered"}},
+                                "bazarr": [{"name": "bazarr-korean", "url": "http://bz:6768", "api_key_env": "BZ_KEY",
+                                            "instances": ["kr"]}],
+                                "sab": {"url": "http://sab:8080", "api_key_env": "SAB_KEY"}}, self.tmp)
+
+    def run_act(self, clients=None, **kw):
+        out = io.StringIO()
+        with mock.patch.object(T, "connect", lambda model, only=None, **k: clients or {}), \
+                mock.patch.object(sys, "stdout", out):
+            T.cmd_act(self.model, act_args(**kw))
+        return json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def journal(self):
+        d = os.path.join(self.tmp, "journals")
+        rows = []
+        for f in os.listdir(d):
+            self.assertTrue(f.startswith("actions-"))
+            with open(os.path.join(d, f)) as fh:
+                rows += [json.loads(x) for x in fh]
+        return rows
+
+    def test_search_on_a_protected_library_is_sent_and_journaled(self):
+        c = client(safe=False)
+        res = self.run_act({"kr": (c, "radarr", "5.0")})
+        self.assertTrue(res["ok"])
+        self.assertEqual(c.sent, [("POST", "/command", {"name": "MoviesSearch", "movieIds": [12]})])
+        rows = self.journal()
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok"])
+        self.assertEqual(rows[0]["what"], "Search: Parasite")
+
+    def test_releases_and_grab(self):
+        c = client(safe=False)
+        rel = [{"guid": "g1", "indexerId": 2, "title": "Parasite.2019.KOREAN.1080p", "customFormatScore": 50,
+                "languages": [{"name": "Korean"}], "size": 8e9, "rejected": False, "quality": {"quality": {"name": "x"}}},
+               {"guid": "g2", "indexerId": 2, "title": "Parasite.2019.MULTI", "customFormatScore": 900, "rejected": True,
+                "rejections": ["Not an upgrade"]}]
+        c._send = lambda m, p, d: c.sent.append((m, p, d)) or (rel if m == "GET" else {})
+        res = self.run_act({"kr": (c, "radarr", "5.0")}, do="releases")
+        self.assertEqual([r["guid"] for r in res["releases"]], ["g1", "g2"])        # not rejected first
+        self.assertEqual(res["releases"][0]["languages"], ["Korean"])
+        self.assertEqual(c.sent[0][:2], ("GET", "/release?movieId=12"))
+        self.run_act({"kr": (c, "radarr", "5.0")}, do="grab", guid="g1", indexer=2, release="Parasite.2019.KOREAN")
+        self.assertEqual(c.sent[-1][:2], ("POST", "/release"))
+        self.assertEqual(json.loads(c.sent[-1][2]), {"guid": "g1", "indexerId": 2})
+        self.assertIn("Grab for Parasite: Parasite.2019.KOREAN", self.journal()[-1]["what"])
+        # a guid is often a download link with an indexer key or passkey in it: never journaled
+        key = "https://prowlarr:9696/12/download?apikey=0123456789abcdef0123456789abcdef&link=abc"
+        self.run_act({"kr": (c, "radarr", "5.0")}, do="grab", guid=key, indexer=2, release="Parasite.2019.KOREAN")
+        self.assertEqual(json.loads(c.sent[-1][2])["guid"], key)                      # sent to the arr as is
+        rows = self.journal()
+        self.assertTrue(rows and all("0123456789abcdef" not in json.dumps(r) and "g1" not in json.dumps(r.get("body"))
+                                     for r in rows if "Grab" in r.get("what", "")))
+        self.assertTrue(any((r.get("body") or {}).get("indexerId") == 2 for r in rows))
+        with self.assertRaises(T.Abort):
+            self.run_act({"tv": (client("sonarr"), "sonarr", "4.0")}, do="releases", instance="tv")  # needs a season
+
+    def test_library_not_in_the_config_is_refused(self):
+        with self.assertRaises(T.Abort):
+            self.run_act(instance="radarr-4k")
+
+    def test_bazarr_and_sab(self):
+        seen = []
+
+        class R:
+            def __init__(self, body): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return self.body
+
+        def opener(req, timeout=None):
+            seen.append((req.get_method(), req.full_url, dict(req.header_items())))
+            return R(b'{"status": true}' if "mode=resume" in req.full_url else b"")
+        with mock.patch.dict(os.environ, {"BZ_KEY": "bazarr-secret-123456", "SAB_KEY": "sab-secret-123456"}), \
+                mock.patch.object(T._SIDE_OPENER, "open", opener):
+            self.run_act(do="subs")
+            self.run_act(do="sab-resume", instance=None, item=None)
+        self.assertEqual(seen[0][0], "PATCH")
+        self.assertEqual(seen[0][1], "http://bz:6768/api/movies?radarrid=12&action=search-missing")
+        self.assertEqual(seen[0][2].get("X-api-key"), "bazarr-secret-123456")
+        self.assertEqual(seen[1][0], "GET")
+        self.assertIn("mode=resume", seen[1][1])
+        text = json.dumps(self.journal())
+        self.assertNotIn("secret", text)                          # the SAB key rides in the URL, never the journal
+        self.assertIn("Search subtitles: Parasite", text)
+        with self.assertRaises(T.Abort):
+            self.run_act(do="subs", instance="tv")                  # no Bazarr follows it
+
+    def test_sab_refusal_with_http_200_is_an_error(self):
+        # SABnzbd says no (a wrong key) with HTTP 200 and status false: journaled as an error, not ok
+        class R:
+            def __init__(self, body): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return self.body
+        for body in (b'{"status": false, "error": "API Key Incorrect"}', b"<html>login</html>"):
+            with mock.patch.dict(os.environ, {"SAB_KEY": "sab-secret-123456"}), \
+                    mock.patch.object(T._SIDE_OPENER, "open", lambda req, timeout=None: R(body)), \
+                    self.assertRaisesRegex(T.Abort, "SABnzbd refused the resume"):
+                self.run_act(do="sab-resume", instance=None, item=None)
+        phases = [r["phase"] for r in self.journal() if "SABnzbd" in r.get("what", "")]
+        self.assertEqual(phases, ["attempt", "error", "attempt", "error"])
+        self.assertNotIn("sab-secret", json.dumps(self.journal()))
+
+    def test_side_action_takes_only_its_fixed_calls(self):
+        j = T.Journal(os.path.join(self.tmp, "j.jsonl"))
+        conf = {"url": "http://bz", "api_key_env": "BZ_KEY"}
+        for path, params in (("/api/movies", {"radarrid": 1, "action": "sync"}),
+                             ("/api/system", {"action": "shutdown"}),
+                             ("/api/movies", {"radarrid": 1, "action": "search-missing", "x": 1})):
+            with self.assertRaises(T.Abort):
+                T.side_action("Bazarr", conf, "X-API-KEY", None, path, params, j, "bz")
+        with self.assertRaises(T.Abort):
+            T.side_action("SABnzbd", conf, None, "apikey", "/api", {"mode": "shutdown", "output": "json"}, j, "sab")
+
+
+class Page(D.HttpBase):
+    def html(self, extra=None):
+        return dict(self.origin, Accept="text/html", **(extra or {}))
+
+    def set_password(self):
+        code, _, h = self.req("POST", "/settings/password", self.html(),
+                              {"code": self.svc.setup_code(), "new": PW, "again": PW})
+        self.assertEqual(code, 303)
+        return {"Cookie": h["Set-Cookie"].split(";")[0]}
+
+    def fake_runner(self, out=None, rc=0):
+        self.ran = []
+
+        def run(args, timeout):
+            self.ran.append(args)
+            return subprocess.CompletedProcess(args, rc, json.dumps(out or {"ok": True, "message": "kr: searching Parasite"})
+                                               + "\n", "" if rc == 0 else "\nSTOP: no Bazarr follows kr\n")
+        self.svc.act_runner = run
+
+    def start(self, token=None, **service):
+        super().start(token, **service)
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        p = mock.patch.object(S.Handler, "_slow_wrong", staticmethod(lambda *a: None))
+        p.start()
+        self.addCleanup(p.stop)
+        self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "protect"}}
+        self.fake_runner()
+
+    def test_needs_a_password_same_origin_and_the_login(self):
+        self.start()
+        form = {"do": "search", "instance": "kr", "item": "12", "back": "/fix?area=dubbed"}
+        code, _, h = self.req("POST", "/act", self.html(), form)
+        self.assertEqual(code, 303)
+        self.assertIn("error=", h["Location"])                          # no page password yet
+        self.assertEqual(self.ran, [])
+        ck = self.set_password()
+        self.assertEqual(self.req("POST", "/act", self.origin, form)[0], 401)        # not logged in
+        self.assertEqual(self.ran, [])
+        self.assertEqual(self.req("POST", "/act", {"Accept": "text/html"} | ck, form)[0], 403)   # cross-site
+        code, _, h = self.req("POST", "/act", self.html(ck), form)
+        self.assertEqual((code, h["Location"].split("&")[0]), (303, "/fix?area=dubbed"))
+        self.assertIn("&msg=", h["Location"])
+        args = self.ran[0]
+        self.assertEqual(args[-4:], ["act", "--do=search", "--instance=kr", "--item=12"])
+        page = self.req("GET", h["Location"], ck)[1].decode()
+        self.assertIn("kr: searching Parasite", page)
+        self.assertEqual(self.req("POST", "/act", self.html(ck), form)[0], 303)       # again at once: refused
+        self.assertEqual(len(self.ran), 1)
+
+    def test_refusals(self):
+        self.start()
+        ck = self.set_password()
+        for form in ({"do": "delete", "instance": "kr", "item": "1"},
+                     {"do": "search", "instance": "radarr-4k", "item": "1"},
+                     {"do": "search", "instance": "kr", "item": "1; rm"},
+                     {"do": "search", "instance": "kr", "item": "1", "title": "a\nb"},
+                     {"do": "grab", "instance": "kr", "item": "1"},
+                     {"do": "sab-resume"}):
+            self.assertEqual(self.req("POST", "/act", self.origin | ck, form)[0], 400, form)
+        self.assertEqual(self.ran, [])
+        code, _, h = self.req("POST", "/act", self.html(ck), {"do": "search", "instance": "kr", "item": "1",
+                                                             "back": "https://evil/"})
+        self.assertTrue(h["Location"].startswith("/fix?"))              # only a To fix page may be the way back
+        self.fake_runner(rc=2)
+        code, body, _ = self.req("POST", "/act", self.origin | ck, {"do": "subs", "instance": "kr", "item": "3"})
+        self.assertEqual((code, body.decode().strip()), (400, "no Bazarr follows kr"))
+
+    def test_interactive_search_page_has_grab_buttons(self):
+        self.start()
+        ck = self.set_password()
+        self.fake_runner({"ok": True, "total": 2, "releases": [
+            {"guid": "g'1", "indexerId": 2, "title": "Parasite.2019.KOREAN.1080p", "languages": ["Korean"],
+             "size": 8e9, "age": 4, "score": 50, "rejected": False, "formats": ["x265"], "protocol": "usenet"},
+            {"guid": "g2", "indexerId": 2, "title": "Parasite.MULTI", "rejected": True, "rejections": ["Not an upgrade"]}]})
+        code, body, _ = self.req("POST", "/act", self.html(ck), {"do": "releases", "instance": "kr", "item": "12",
+                                                                 "title": "Parasite", "back": "/fix?area=dubbed"})
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("Parasite.2019.KOREAN.1080p", page)
+        self.assertIn("value='g&#x27;1'", page)                        # escaped into the form
+        self.assertIn(">Grab anyway<", page)
+        self.assertIn("Not an upgrade", page)
+
+
+class Render(unittest.TestCase):
+    def tearDown(self):
+        S.PAGE_AUTH_FN = lambda: None
+
+    def item(self):
+        return {"id": "dubbed:kr:12", "area": "dubbed", "library": "kr", "what": "Parasite", "detail": "", "fix": "x",
+                "cmd": None, "link": None, "overlay": None, "ignored": False,
+                "acts": [{"do": "releases", "instance": "kr", "item": "12", "title": "Parasite",
+                          "label": "Interactive Search"}]}
+
+    def test_buttons_are_off_without_a_password(self):
+        page = S.render_fix([self.item()], "dubbed")
+        self.assertIn("disabled title='Set a page password", page)
+        S.PAGE_AUTH_FN = lambda: "password"
+        page = S.render_fix([self.item()], "dubbed")
+        self.assertIn("action='/act'", page)
+        self.assertRegex(page, r"name=back value='/fix\?area=dubbed#r-fix-[A-Za-z0-9_-]+'")   # back to the row
+
+    def test_history_shows_commands_and_they_have_no_undo(self):
+        rows = [{"journal": "actions-20261207.jsonl", "at": "2026-12-07T10:00:01", "instance": "kr", "method": "POST",
+                 "path": "/command", "phase": p, "error": "", "what": "Search: Parasite"} for p in ("attempt", "ok")]
+        ev = S.history_events(rows, [], [], [])
+        self.assertEqual([(e["kind"], e["what"]) for e in ev], [("command", "kr: Search: Parasite")])
+        self.assertIsNone(S.journal_undo("actions-20261207.jsonl", "/x"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Confirmed(unittest.TestCase):
+    """the commands the page asks about first: monitor, queue removal, one file's delete"""
+    def arr(self, app="radarr", records=None):
+        c = client(app)
+        recs = records or {}
+
+        def send(m, p, d):
+            c.sent.append((m, p, json.loads(d) if d else None))
+            return json.loads(json.dumps(recs.get(p))) if m == "GET" else {}
+        c._send = send
+        return c
+
+    def writes(self, c):
+        return [x for x in c.sent if x[0] != "GET"]
+
+    def test_monitor_change_only(self):
+        movie = {"id": 5, "title": "X", "monitored": True, "qualityProfileId": 4, "path": "/m/X"}
+        c = self.arr(records={"/movie/5": movie})
+        with self.assertRaises(T.Abort):            # only the one title cmd_act checked (monitor_target)
+            T.set_monitored(c, "radarr", 5, False, None, "kr", "X")
+        c.monitor_target = "/movie/6"
+        with self.assertRaises(T.Abort):
+            T.set_monitored(c, "radarr", 5, False, None, "kr", "X")
+        c.monitor_target = "/movie/5"
+        msg = T.set_monitored(c, "radarr", 5, False, None, "kr", "X")
+        self.assertIn("unmonitored", msg)
+        self.assertEqual(self.writes(c)[0][2]["monitored"], False)
+        for bad in (dict(movie, monitored=False, qualityProfileId=1), dict(movie, monitored=False, path="/x"),
+                    dict(movie, id=6), {"id": 5, "monitored": False}):
+            with self.assertRaises(T.Abort, msg=bad):
+                c.put("/movie/5", bad)
+        self.assertEqual(len(self.writes(c)), 1)
+
+    def act(self, clients, **kw):
+        a = Act()
+        a.setUp()
+        self.addCleanup(a.doCleanups)
+        return a.run_act(clients, **kw)
+
+    def test_cmd_act_binds_the_monitor_to_its_own_title(self):
+        movie = {"id": 5, "title": "X", "monitored": True, "qualityProfileId": 4, "path": "/m/X"}
+        c = self.arr(records={"/movie/5": movie})
+        res = self.act({"kr": (c, "radarr", "5.0")}, do="unmonitor", item=5)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual([(m, p) for m, p, _ in self.writes(c)], [("PUT", "/movie/5")])
+        self.assertEqual(c.monitor_target, "/movie/5")
+        # the arr answers with another title for that id: nothing is sent
+        c = self.arr(records={"/movie/5": dict(movie, id=6)})
+        with self.assertRaises(T.Abort):
+            self.act({"kr": (c, "radarr", "5.0")}, do="unmonitor", item=5)
+        self.assertEqual(self.writes(c), [])
+
+    def test_cmd_act_flips_only_the_season_asked(self):
+        series = {"id": 9, "title": "S", "monitored": True,
+                  "seasons": [{"seasonNumber": 1, "monitored": True}, {"seasonNumber": 2, "monitored": True}]}
+        c = self.arr("sonarr", {"/series/9": series})
+        res = self.act({"tv": (c, "sonarr", "4.0")}, do="unmonitor", instance="tv", item=9, season=2)
+        self.assertTrue(res["ok"], res)
+        sent = self.writes(c)
+        self.assertEqual([(m, p) for m, p, _ in sent], [("PUT", "/series/9")])
+        self.assertEqual([x["monitored"] for x in sent[0][2]["seasons"]], [True, False])
+        self.assertTrue(sent[0][2]["monitored"])
+
+    def test_season_monitor(self):
+        series = {"id": 9, "title": "S", "monitored": True, "statistics": {"x": 1},
+                  "seasons": [{"seasonNumber": 1, "monitored": True}, {"seasonNumber": 2, "monitored": True}]}
+        c = self.arr("sonarr", {"/series/9": series})
+        c.monitor_target = "/series/9"
+        T.set_monitored(c, "sonarr", 9, False, 2, "tv", "S")
+        sent = self.writes(c)[0][2]
+        self.assertEqual([s["monitored"] for s in sent["seasons"]], [True, False])
+        # a season's flag stays a true/false
+        odd = json.loads(json.dumps(series))
+        odd.pop("statistics")
+        for v in ("false", None, 0):
+            odd["seasons"][1]["monitored"] = v
+            with self.assertRaises(T.Abort, msg=v):
+                c.put("/series/9", odd)
+        with self.assertRaises(T.Abort):
+            T.set_monitored(c, "sonarr", 9, False, 7, "tv", "S")             # no such season
+
+    def test_queue_removal_keeps_usenet_in_its_client(self):
+        c = self.arr(records={"/queue/details": [{"id": 3, "protocol": "usenet"}, {"id": 4, "protocol": "torrent"}]})
+        tail = "&skipRedownload=false&changeCategory=false"
+        with self.assertRaises(T.Abort):            # only the one removal cmd_act checked (queue_remove)
+            c.delete("/queue/3?removeFromClient=false&blocklist=false" + tail)
+        c.queue_remove = "/queue/3?removeFromClient=false&blocklist=false" + tail
+        c.delete("/queue/3?removeFromClient=false&blocklist=false" + tail)
+        for bad in ("/queue/3?removeFromClient=true&blocklist=false" + tail,
+                    "/queue/3?removeFromClient=false&blocklist=true" + tail,
+                    "/queue/4?removeFromClient=true&blocklist=true&skipRedownload=true&changeCategory=false"):
+            c.queue_remove = bad
+            with self.assertRaises(T.Abort, msg=bad):
+                c.delete(bad)
+        c.queue_remove = "/queue/4?removeFromClient=true&blocklist=true" + tail
+        with self.assertRaises(T.Abort):            # another download than the one checked
+            c.delete("/queue/3?removeFromClient=false&blocklist=false" + tail)
+        c.delete("/queue/4?removeFromClient=true&blocklist=true" + tail)
+        self.assertEqual(len(self.writes(c)), 2)
+
+    def test_only_the_named_file_may_be_deleted(self):
+        c = self.arr()
+        with self.assertRaises(T.Abort):
+            c.delete("/moviefile/7")
+        c.delete_file = "/moviefile/7"
+        c.delete("/moviefile/7")
+        for bad in ("/moviefile/8", "/movie/5?deleteFiles=true", "/moviefile/bulk"):
+            with self.assertRaises(T.Abort):
+                c.delete(bad)
+        self.assertEqual(self.writes(c), [("DELETE", "/moviefile/7", None)])
+
+
+class ActConfirmed(Act):
+    def test_delete_file_then_search_or_unmonitor(self):
+        recs = {"/moviefile/7": {"id": 7, "movieId": 12, "relativePath": "Parasite.mkv"},
+                "/movie/12": {"id": 12, "title": "Parasite", "monitored": True},
+                "/config/mediamanagement": {"recycleBin": "/data/.recycle"}}
+        c = client(safe=False)
+        c._send = lambda m, p, d: c.sent.append((m, p, json.loads(d) if d else None)) or \
+            (json.loads(json.dumps(recs.get(p))) if m == "GET" else {})
+        self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="search")
+        w = [x for x in c.sent if x[0] != "GET"]
+        self.assertEqual(w, [("DELETE", "/moviefile/7", None),
+                             ("POST", "/command", {"name": "MoviesSearch", "movieIds": [12]})])
+        c.sent.clear()
+        self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="unmonitor")
+        self.assertEqual([x[:2] for x in c.sent if x[0] != "GET"], [("DELETE", "/moviefile/7"), ("PUT", "/movie/12")])
+        with self.assertRaises(T.Abort):                                   # another title's file
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, item=99, after="search")
+        self.assertIn("Delete file, then search: Parasite: Parasite.mkv", json.dumps(self.journal()))
+
+    def test_delete_file_with_no_recycle_bin_needs_the_tick(self):
+        recs = {"/moviefile/7": {"id": 7, "movieId": 12, "relativePath": "Parasite.mkv"},
+                "/movie/12": {"id": 12, "title": "Parasite", "monitored": True},
+                "/config/mediamanagement": {"recycleBin": ""}}
+        c = client(safe=False)
+        c._send = lambda m, p, d: c.sent.append((m, p, json.loads(d) if d else None)) or \
+            (json.loads(json.dumps(recs.get(p))) if m == "GET" else {})
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="search")
+        self.assertIn("no Recycle Bin", str(cm.exception))
+        self.assertEqual([x for x in c.sent if x[0] != "GET"], [])
+        self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="search", understood=True)
+        self.assertIn(("DELETE", "/moviefile/7", None), c.sent)
+
+    def test_queue_remove_checks_the_title(self):
+        c = client(safe=False)
+        rec = {"id": 3, "movieId": 12, "protocol": "usenet", "title": "Parasite.NZB"}
+        recs = {"/queue/details?movieId=12": [rec], "/queue/details": [rec]}
+        c._send = lambda m, p, d: c.sent.append((m, p, d)) or (recs.get(p) if m == "GET" else {})
+        res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, blocklist=True)
+        self.assertIn("stays in SABnzbd", res["message"])
+        self.assertEqual([x[1] for x in c.sent if x[0] == "DELETE"],
+                         ["/queue/3?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false"])
+        with self.assertRaises(T.Abort):
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, item=13)
+
+
+class PageConfirm(Page):
+    def test_confirm_page_first_then_the_command(self):
+        self.start()
+        ck = self.set_password()
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
+                "title": "Parasite", "path": "Parasite.mkv", "back": "/fix?area=import"}
+        code, body, _ = self.req("POST", "/act", self.html(ck), form)
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("Replace Parasite's file? The arr deletes it, then searches for a new copy.", page)
+        self.assertIn("name=confirmed value=1", page)
+        self.assertIn("class='danger'", page)
+        # only the read-only preview ran (the space the delete really frees), never the delete itself
+        self.assertTrue(all(a[-1] == "--preview" for a in self.ran), self.ran)
+        self.assertNotIn("name=blocklist", page)                         # the preview found no torrent grab
+        self.ran.clear()
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
+        self.assertEqual(code, 303)
+        self.assertEqual(self.ran[-1][-7:], ["act", "--do=delete-file", "--instance=kr", "--item=12",
+                                            "--title=Parasite", "--file=7", "--after=search"])
+        self.assertEqual(self.req("POST", "/act", self.origin | ck, dict(form, after="everything"))[0], 400)
+
+    def test_delete_file_confirm_with_the_blocklist_box_and_no_recycle_bin(self):
+        self.start()
+        ck = self.set_password()
+        self.fake_runner({"ok": True, "preview": {"blocklist": {"ok": True, "release": "CleanTree.2020.1080p", "indexer":
+                                                                "idx"}, "recycle": "", "freed_words": "Frees 1.0 GB."}})
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
+                "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("name=blocklist", page)                              # the preview found the torrent grab
+        self.assertIn("CleanTree.2020.1080p", page)
+        self.assertIn("gone for good", page)                               # no Recycle Bin: said in red
+        self.assertIn("Frees 1.0 GB.", page)
+        self.assertNotIn("name=blocklist value=1 checked", page)           # the request's own blocklist=1 is dropped
+        self.assertTrue(all("--preview" in a for a in self.ran), self.ran)
+
+    def queue_report(self, protocol):
+        with open(os.path.join(self.svc.state_dir, "queue-clean.json"), "w") as fh:
+            json.dump({"rows": [{"instance": "kr", "queue_id": 7, "downloadId": "abc", "title": "CleanTree",
+                                 "category": "needs_you", "detail": "no files found", "protocol": protocol}]}, fh)
+
+    def test_queue_remove_confirm_names_what_goes(self):
+        self.start()
+        ck = self.set_password()
+        self.fake_runner()
+        form = {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree",
+                "back": "/queue"}
+        self.queue_report("torrent")
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("no files found", page)                              # why the report flagged it
+        self.assertIn(S.QUEUE_REMOVE_LABEL["torrent"], page)
+        self.queue_report("usenet")
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn(S.QUEUE_REMOVE_LABEL["usenet"], page)
+        self.assertNotIn(S.QUEUE_REMOVE_LABEL["torrent"], page)
+        self.assertEqual(self.ran, [])                                     # the confirm pages sent nothing
+
+    def test_import_shows_the_dry_run_and_never_on_protect(self):
+        self.start()
+        ck = self.set_password()
+        self.svc.cfg["instances"]["rad"] = {"app": "radarr", "mode": "tiered"}
+        self.fake_runner()
+        self.svc.act_runner = lambda args, t: (self.ran.append(args), subprocess.CompletedProcess(
+            args, 0, "  IMPORT Parasite.mkv (8.0 GB, Bluray-1080p)\n1 file(s) would be imported as Parasite.\n", ""))[1]
+        form = {"do": "import", "instance": "rad", "download": "SABnzbd_nzo_abc", "title": "Parasite",
+                "back": "/queue"}
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("IMPORT Parasite.mkv", page)
+        self.assertNotIn("--apply", self.ran[-1])
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
+        self.assertEqual((code, h["Location"].split("?")[0]), (303, "/queue"))
+        self.assertIn("--apply", self.ran[-1])
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, instance="kr"))
+        self.assertIn("error=", h["Location"])                              # kr is protected
+
+
+class Buttons(unittest.TestCase):
+    def test_queue_buttons(self):
+        libs = {"kr": {"app": "radarr", "mode": "protect"}, "rad": {"app": "radarr", "mode": "tiered"}}
+        r = {"instance": "rad", "category": "needs_you", "downloadId": "abc", "movieId": 4, "queue_id": 9,
+             "protocol": "torrent", "title": "T"}
+        self.assertEqual([a["label"] for a in S.queue_acts(r, libs)], ["Import…", "Remove…", "Remove and blocklist…"])
+        self.assertEqual([a["label"] for a in S.queue_acts(dict(r, instance="kr", protocol="usenet"), libs)],
+                         ["Remove…"])
+        self.assertEqual(S.queue_acts(dict(r, instance="other"), libs), [])
+        self.assertEqual(S.queue_acts(dict(r, removed=True), libs), [])
+
+    def test_why_not_buttons(self):
+        libs = {"tv": {"app": "sonarr", "mode": "protect"}}
+        t = {"instance": "tv", "id": 3, "title": "S", "monitored": False, "targets": [{"season": 2}, {"season": 1}]}
+        self.assertEqual([a["label"] for a in S.why_not_acts(t, libs)],
+                         ["Search now", "Interactive Search season 1", "Interactive Search season 2", "Rescan files", "Monitor…"])
+        self.assertEqual(S.why_not_acts(dict(t, instance="x"), libs), [])
+
+    def test_back_is_checked(self):
+        self.assertEqual(S.act_back("/why-not?title=Parasite%20%282019%29"), "/why-not?title=Parasite%20%282019%29")
+        for bad in ("https://evil", "/why-not?title=a\r\nSet-Cookie:x", "//evil", "/settings"):
+            self.assertEqual(S.act_back(bad), "/fix")
+
+
+class PlexWriteGate(unittest.TestCase):
+    def test_plex_write_refuses_anything_but_the_collection_shapes(self):
+        pc = T.PlexClient.__new__(T.PlexClient)
+        pc._open = lambda *a, **k: (_ for _ in ()).throw(AssertionError("sent"))
+        for m, p in (("PUT", "/library/sections/1/all"), ("DELETE", "/library/metadata/5"),
+                     ("POST", "/library/collections/3/items"), ("DELETE", "/library/collections/3")):
+            with self.assertRaises(RuntimeError):
+                pc.write(m, p)

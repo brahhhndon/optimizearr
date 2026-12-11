@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>optimizearr</Name>
+  <Repository>ghcr.io/brahhhndon/optimizearr:latest</Repository>
+  <Registry>https://github.com/brahhhndon/optimizearr/pkgs/container/optimizearr</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/brahhhndon/optimizearr/issues</Support>
+  <Project>https://github.com/brahhhndon/optimizearr</Project>
+  <ReadMe>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/README.md</ReadMe>
+  <Overview>One container beside Radarr and Sonarr (v4+) for the jobs that usually take several: custom-format tiers that stop "upgrades" from replacing good encodes with worse ones, an upgrade search that waits for parity checks, the mover, full disks and indexer limits, queue cleaning, torrent tidying (qBittorrent, Transmission, Deluge, rTorrent), Leaving Soon for Plex, Jellyfin and Emby, and an integrity scan.
+
+Nothing changes until you press a button or apply a plan you have read: every library starts read only, the setup wizard never writes to an arr, and every write has a confirm page and a journal.
+
+Open the WebUI (port 8484) and follow the setup wizard. Set a password on its Settings page first (the one-time setup code is in the container's log): until then anyone on your LAN can read the page. Keep it on your LAN; don't publish it, its webhooks or port 8191 through a tunnel.
+
+Optional: a Cloudflare cookie cache on port 8191 for Prowlarr. The upgrade search's mover check needs the /var/run mount, which is empty by default; see its description.</Overview>
+  <Category>MediaApp:Video Tools:Utilities</Category>
+  <ExtraSearchTerms>radarr sonarr arr custom formats tiers x265 hevc upgrade queue cleaner qbittorrent transmission deluge rtorrent leaving soon recyclarr huntarr cleanuparr decluttarr qbit_manage maintainerr</ExtraSearchTerms>
+  <WebUI>http://[IP]:[PORT:8484]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/brahhhndon/unraid-templates/main/templates/optimizearr.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png</Icon>
+  <License>MIT</License>
+  <Screenshot>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/docs/screenshots/status.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/docs/screenshots/upgrades-hero.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/docs/screenshots/queue.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/docs/screenshots/fix.png</Screenshot>
+  <ExtraParams>--stop-timeout=70</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Requires>Radarr and/or Sonarr v4 or newer, reachable from this container. The parity check reads /proc/mdstat (Unraid's array); on a pools-only server add "parity" to sweep.skip_guards.</Requires>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/optimizearr" Mode="rw" Description="instances.json, overlay.json, state (plans, backups, journals, verified.json, sweep state) and logs" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/optimizearr</Config>
+  <Config Name="Appdata (read-only)" Target="/host/appdata" Default="/mnt/user/appdata" Mode="ro" Description="Read each Radarr/Sonarr config.xml (local connection only). Set connection.appdata to /host/appdata." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata</Config>
+  <Config Name="Host /var/run (read-only)" Target="/host/run" Default="" Mode="ro" Description="Empty by default. Only for the upgrade search's mover check and mover-pause: set it to /var/run and connection.mover_pid to /host/run/mover.pid. That folder also holds Unraid's control sockets, and read-only does not stop a socket connect: emhttpd.socket (Unraid's management daemon) is writable by every user, so this container's own user could send it commands, and a root shell in the container could use docker.sock. Without it, add &quot;mover&quot; to sweep.skip_guards (docs/install.md, The /var/run mount)." Type="Path" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Download cache pool (read-only)" Target="/host/cache" Default="/mnt/cache" Mode="ro" Description="Cache-fullness guard (compared with sweep.max_cache_pct). Set connection.cache_pool to /host/cache." Type="Path" Display="always" Required="false" Mask="false">/mnt/cache</Config>
+  <Config Name="Status page" Target="8484" Default="8484" Mode="tcp" Description="Status page and /api/status" Type="Port" Display="always" Required="true" Mask="false">8484</Config>
+  <Config Name="Cloudflare cache (optional)" Target="8191" Default="" Mode="tcp" Description="Only with &quot;cloudflare&quot;: {&quot;proxy&quot;: true}: Prowlarr's FlareSolverr proxy points here instead of at Byparr/FlareSolverr. On the same custom network Prowlarr can use http://optimizearr:8191 and this port can stay unmapped." Type="Port" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="TZ" Target="TZ" Default="" Mode="" Description="Optional: your time zone, e.g. America/New_York, for job times (verify 03:30, audit 04:00, ...) and quiet hours. Blank: Unraid passes its own" Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="ARR_HOST" Target="ARR_HOST" Default="" Mode="" Description="Optional: your server's LAN IP. On the first start (no config yet) it fills in connection.host in the config it writes; later, edit the config instead" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="RADARR_API_KEY" Target="RADARR_API_KEY" Default="" Mode="" Description="Static connection only; leave blank with the local method (keys are read from config.xml)" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="SONARR_API_KEY" Target="SONARR_API_KEY" Default="" Mode="" Description="Static connection only; leave blank with the local method" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="OPTIMIZEARR_TOKEN" Target="OPTIMIZEARR_TOKEN" Default="" Mode="" Description="Optional page token. Blank: the page asks you to set a password on its Settings page before keys can be saved there. Set one or the other before putting the page behind a reverse proxy" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="PLEX_TOKEN" Target="PLEX_TOKEN" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for plex-check and plex-snapshot (read-only) and plex-addedat (sets a locked date added on items an arr upgraded, in the plex.sections libraries). Also needs a plex block in instances.json" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <!-- Quarantine (quarantine.enabled, off by default) moves untracked files into .optimizearr-quarantine
+       and needs Mode="rw" on this mount. The default stays "ro": every other job only reads. -->
+  <Config Name="Media share (read-only)" Target="/host/media" Default="" Mode="ro" Description="Optional, for storage-audit's folder checks (untracked files, files on disk twice, recycle bins), torrent-audit and integrity-scan (ffprobe). Set storage.path_map to map the arrs' path to /host/media. Read-only by default: nothing is deleted or moved, and Usenet folders are never walked. Only the Quarantine button (quarantine.enabled, off by default) moves files: if you turn it on, set Access Mode to Read/Write here." Type="Path" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SEERR_API_KEY" Target="SEERR_API_KEY" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for requests-audit (read-only). Seerr/Overseerr/Jellyseerr: Settings, General, API Key. Also needs a seerr block in instances.json" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="BAZARR_API_KEY" Target="BAZARR_API_KEY" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for sub-audit (read-only). Bazarr: Settings, General, API key. Also needs a bazarr block in instances.json; a second Bazarr gets its own variable, named by its api_key_env" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="SAB_API_KEY" Target="SAB_API_KEY" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for usenet-audit and the SABnzbd sweep guard (read-only). Also needs a sab block in instances.json" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="TAUTULLI_API_KEY" Target="TAUTULLI_API_KEY" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for watch-history ordering of sweeps and watch-audit (read-only). Also needs a tautulli block in instances.json" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="JELLYFIN_API_KEY" Target="JELLYFIN_API_KEY" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for the Jellyfin checks, watch history and Leaving Soon. Jellyfin: Dashboard, API Keys. Also needs a jellyfin block in instances.json (config/examples/media-servers.json)" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="EMBY_API_KEY" Target="EMBY_API_KEY" Default="" Mode="" Description="Optional (or save it on the page's Settings instead), for the Emby checks, watch history and Leaving Soon. Emby: Settings, Advanced, API Keys. Also needs an emby block in instances.json (config/examples/media-servers.json)" Type="Variable" Display="advanced" Required="false" Mask="true"/>
+</Container>

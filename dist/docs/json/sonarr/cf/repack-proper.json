@@ -1,0 +1,39 @@
+{
+  "trash_id": "dd35ebd5bf2fd84ff6f26382f79aab32",
+  "trash_scores": {
+    "default": 100,
+    "keep": 100,
+    "efficient": 100
+  },
+  "name": "Repack/Proper",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Repack",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?!.*(?:\\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\\b|\\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\\b)).*\\b(Repack)\\b"
+      }
+    },
+    {
+      "name": "Proper",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?!.*(?:\\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\\b|\\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\\b)).*\\b(Proper)\\b"
+      }
+    },
+    {
+      "name": "Rerip",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?!.*(?:\\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\\b|\\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\\b)).*\\b(Rerip)\\b"
+      }
+    }
+  ]
+}

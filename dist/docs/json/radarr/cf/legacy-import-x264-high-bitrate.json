@@ -1,0 +1,20 @@
+{
+  "trash_id": "6a43b453328dfc6a4084dbfb199845fc",
+  "trash_scores": {
+    "default": 2450,
+    "lossless": 2450
+  },
+  "name": "Legacy import x264 (high bitrate)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "LEGACY264HQ",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LEGACY264HQ)$"
+      }
+    }
+  ]
+}

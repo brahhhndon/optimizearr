@@ -1,0 +1,231 @@
+# Recyclarr snippet for sonarr. Recyclarr reads custom-format definitions from a guide repository;
+# add this repo's dist/ as a custom guide source (see docs/FAQ.md), then merge this under
+# sonarr.<instance>. Scores are written explicitly, so no score set name is needed.
+custom_formats:
+  - trash_ids: [eba1df75004a1c2b20cbf5150d9a3f5e]  # x265 Prof
+    assign_scores_to:
+      - name: 1080p
+        score: 5200
+  - trash_ids: [9833ea1b295676fe7adfc05ebc2088ae]  # x265 SEV
+    assign_scores_to:
+      - name: 1080p
+        score: 4700
+  - trash_ids: [414c71c493011c6226f3a7182259024a]  # x265 Sartre
+    assign_scores_to:
+      - name: 1080p
+        score: 4200
+  - trash_ids: [e2acacfb8ee71b53903e7fbda6dd0598]  # x265 QxR
+    assign_scores_to:
+      - name: 1080p
+        score: 3700
+  - trash_ids: [46b8064db4c6c35f43df9984cc9c5b46]  # x265 Tier 5 (TAoE, NAN0, SQS, Vialle)
+    assign_scores_to:
+      - name: 1080p
+        score: 3200
+  - trash_ids: [80b29ab6ca6e119549fa5029ae653e17]  # x265 Tier 6 (Tigole, DarQ, LSt, HONE)
+    assign_scores_to:
+      - name: 1080p
+        score: 2700
+  - trash_ids: [557a9be80b64cbc8f1fb92352daec730]  # x265 Tier 7 (dkore, GRiMM, TimeDistortion)
+    assign_scores_to:
+      - name: 1080p
+        score: 2200
+  - trash_ids: [b5ef3a7ecee12b71f3c49f90b3db2d8a]  # x265 Tier 7 WEB (PiRaTeS, Sartre)
+    assign_scores_to:
+      - name: 1080p
+        score: 2200
+  - trash_ids: [5ac5d2d6b8c2a891a5548936b3976394]  # x265 Tier 7 (HEVC by trusted WEB/x264 groups)
+    assign_scores_to:
+      - name: 1080p
+        score: 2200
+  - trash_ids: [833a3946528bca2d8063e7d33963919d]  # x265 Tier 8 compact (Edge2020, Vyndros)
+    assign_scores_to:
+      - name: 1080p
+        score: 600
+  - trash_ids: [e5ea4cd4e1397463bfac87955f068e58]  # x265 Tier 8 compact (NeoNoir, HODL, EmHD)
+    assign_scores_to:
+      - name: 1080p
+        score: 600
+  - trash_ids: [5dc44cf83fa96b19b7effbfd31cc7e29]  # x265 fallback
+    assign_scores_to:
+      - name: 1080p
+        score: 650
+  - trash_ids: [591479b4e3d004aa7796c5f4a11c848f]  # x265 MeGusta
+    assign_scores_to:
+      - name: 1080p
+        score: 650
+  - trash_ids: [11ae99484ed401bf3521b24080426ab2]  # x264 Tier 1
+    assign_scores_to:
+      - name: 1080p
+        score: 1800
+  - trash_ids: [e62a0545bf9c5a32cf7b59c221c7d496]  # x264 Tier 2
+    assign_scores_to:
+      - name: 1080p
+        score: 1450
+  - trash_ids: [f275bd7b562e4b8a5015b49585b4dc82]  # x264 Tier 3
+    assign_scores_to:
+      - name: 1080p
+        score: 1100
+  - trash_ids: [e31d3a6e1b2d24be29830bbb74106340]  # Large x264 (legacy import)
+    assign_scores_to:
+      - name: 1080p
+        score: 500
+  - trash_ids: [e6e7b4546b1b115a12aec01a7cea89c8]  # Large x264 Bluray source
+    assign_scores_to:
+      - name: 1080p
+        score: -10
+  - trash_ids: [8e7e0f960411305e35a7944cd77e49cc]  # Large x264 (other group)
+    assign_scores_to:
+      - name: 1080p
+        score: 2450
+  - trash_ids: [adffeec0c39a5d5b44bae40201731c2c]  # x264 Bluray source
+    assign_scores_to:
+      - name: 1080p
+        score: 75
+  - trash_ids: [766047f682f1b05f6bec8a4447603138]  # x265 Bluray source
+    assign_scores_to:
+      - name: 1080p
+        score: 100
+  - trash_ids: [57a06bad34e22b1e8cc261c576b098e8]  # x265 Bluray source (trusted group)
+    assign_scores_to:
+      - name: 1080p
+        score: 100
+  - trash_ids: [3ea5b0b68b8cc2b5b3c70c94c03969e6]  # Legacy import x264
+    assign_scores_to:
+      - name: 1080p
+        score: 1950
+  - trash_ids: [36af43e89153cf17701122865b757298]  # Legacy import x265
+    assign_scores_to:
+      - name: 1080p
+        score: 5600
+  - trash_ids: [b27bb7f0d34e71f1ff073a6ab45bb274]  # Legacy import x264 (low bitrate)
+    assign_scores_to:
+      - name: 1080p
+        score: 1050
+  - trash_ids: [ec4cc9bef9f96a583d93be86cd4b417b]  # LQ
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [79ab8ee9d1e408992cffda26a9e0968a]  # LQ groups (last resort)
+    assign_scores_to:
+      - name: 1080p
+        score: -25
+  - trash_ids: [533ea472fec5447e2163209ae13b9db9]  # LQ titles (last resort)
+    assign_scores_to:
+      - name: 1080p
+        score: -25
+  - trash_ids: [298487a3bd649ad75ec2f95967622eec]  # Obfuscated re-post (last resort)
+    assign_scores_to:
+      - name: 1080p
+        score: -25
+  - trash_ids: [a3436ded65b7b2c6697ebdd5abf20c10]  # LQ (Release Title)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [4c8d9a9c5db7f67bed46485c35a5404e]  # HDR/DV (block)
+    assign_scores_to:
+      - name: 1080p
+        score: -20000
+  - trash_ids: [9e4a471c0c573610f17c77573db396a9]  # Audio lossless
+    assign_scores_to:
+      - name: 1080p
+        score: 20
+  - trash_ids: [0e02d41bbf345e139d121e0d6f8f4548]  # Audio surround
+    assign_scores_to:
+      - name: 1080p
+        score: 10
+  - trash_ids: [db36e4aca9883d8088d6d9f64e1b8315]  # AI upscale
+    assign_scores_to:
+      - name: 1080p
+        score: -2000
+  - trash_ids: [3c8143a8135fe0fa6e72ce2eb8724631]  # Suspicious release (block)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [e521827a86677125bf5444d3fb03abc7]  # Foreign dub (RU/UA)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [e947e55633e3d06747aeba9b31354b32]  # Audio description
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [2cf701e8df41eb5c61a82d575ea88a71]  # Dual audio (extra language)
+    assign_scores_to:
+      - name: 1080p
+        score: -3000
+  - trash_ids: [ec0bce3267f00914dcb0e7a68661fb84]  # Dual audio (English title)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [99de726caeb297f4281ceb62b3a77ec6]  # Not original language
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [dd35ebd5bf2fd84ff6f26382f79aab32]  # Repack/Proper
+    assign_scores_to:
+      - name: 1080p
+        score: 100
+  - trash_ids: [c72968dc96062b511af9901006a67fe4]  # Repack v2
+    assign_scores_to:
+      - name: 1080p
+        score: 102
+  - trash_ids: [bb06baba3fba871d3f2ee8a105fc832b]  # Repack v3
+    assign_scores_to:
+      - name: 1080p
+        score: 104
+  - trash_ids: [df677fa5999f98232de15177bea92987]  # Streaming service (top)
+    assign_scores_to:
+      - name: 1080p
+        score: 60
+  - trash_ids: [4ba70afb30cc03c6f6b15a987d5ac929]  # Streaming service (good)
+    assign_scores_to:
+      - name: 1080p
+        score: 40
+  - trash_ids: [1b1c8707845b1d2330d75b533f771268]  # Streaming service: MA (below 2160p)
+    assign_scores_to:
+      - name: 1080p
+        score: 10
+  - trash_ids: [cfc07aebfe08b2c805b5dbd2c70400ca]  # Streaming service
+    assign_scores_to:
+      - name: 1080p
+        score: 25
+  - trash_ids: [aae9b7e434f127083d5dc6d1da4a1979]  # Streaming service: Hulu (penalty)
+    assign_scores_to:
+      - name: 1080p
+        score: -700
+  - trash_ids: [c5d83c2986958581eec94c25006b4091]  # Preferred edition
+    assign_scores_to:
+      - name: 1080p
+        score: 40
+  - trash_ids: [1901743c27c12996477fa1020fb9c392]  # Season pack (prefer)
+    assign_scores_to:
+      - name: 1080p
+        score: 50
+  - trash_ids: [bce101a4b3de9de3b7ba862cdd06bbf7]  # Polish voice-over (block)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [08527ac404e57884cf42f87fdbf76f92]  # Language code tag (not original)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+  - trash_ids: [71397a0dc8bc9e4020844272aea0085d]  # Codec: AV1 (last resort)
+    assign_scores_to:
+      - name: 1080p
+        score: -500
+  - trash_ids: [bc665f5647667dfba4d8ac3ed99a1e84]  # Codec: VVC (last resort)
+    assign_scores_to:
+      - name: 1080p
+        score: -900
+  - trash_ids: [284a27396bd7bf62eb6f3e98942df94f]  # x264 10-bit / Hi10P (block)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
+quality_profiles:
+  - name: 1080p
+    min_format_score: -1000
+    min_upgrade_format_score: 100
+    upgrade:
+      allowed: true
+      until_score: 5600

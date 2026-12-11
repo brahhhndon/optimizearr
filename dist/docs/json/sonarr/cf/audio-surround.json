@@ -1,0 +1,21 @@
+{
+  "trash_id": "0e02d41bbf345e139d121e0d6f8f4548",
+  "trash_scores": {
+    "default": 10,
+    "keep": 10,
+    "efficient": 10
+  },
+  "name": "Audio surround",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Audio surround",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(DDP?|DD\\+|EAC3|E-AC-3|AC3|DTS|AAC|Opus)[ ._-]?(5|6|7)[ ._]1\\b"
+      }
+    }
+  ]
+}

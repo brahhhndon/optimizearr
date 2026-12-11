@@ -1,0 +1,169 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "optimizearr.fullname" . }}
+  labels:
+    {{- include "optimizearr.labels" . | nindent 4 }}
+spec:
+  replicas: 1                      # one scheduler: two pods would run every job twice
+  strategy:
+    type: Recreate                 # a ReadWriteOnce /config can't be shared by the old and new pod
+  selector:
+    matchLabels:
+      {{- include "optimizearr.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "optimizearr.selector" . | nindent 8 }}
+      {{- if .Values.seedConfig }}
+      annotations:
+        checksum/seed: {{ .Values.seedConfig | toString | sha256sum }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # a sweep stops at the end of its batch on SIGTERM and needs up to 60 s for it
+      terminationGracePeriodSeconds: 70
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.securityContext.runAsUser }}
+        runAsGroup: {{ .Values.securityContext.runAsGroup }}
+        fsGroup: {{ .Values.securityContext.fsGroup }}
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.seedConfig }}
+      initContainers:
+        - name: seed-config
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "[ -e /config/instances.json ] || cp /seed/instances.json /config/instances.json"]
+          resources:      # a one-line copy; set, so a namespace LimitRange or policy that requires them accepts the pod
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: seed
+              mountPath: /seed
+              readOnly: true
+      {{- end }}
+      containers:
+        - name: optimizearr
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--config", "/config/instances.json", "--port", "8484"]
+          env:
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            - name: HOME
+              value: /config
+            {{- range $k, $v := .Values.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          {{- if .Values.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8484
+            {{- if .Values.service.cfcache }}
+            - name: cfcache
+              containerPort: 8191
+            {{- end }}
+          # /healthz fails when the scheduler stops ticking; the kubelet's Host header is the pod IP, which the
+          # page's Host check accepts. Liveness asks /healthz?live=1, which a config edit that can't be read doesn't
+          # fail: the service keeps the last good config, and a restart would only crash-loop on the bad file.
+          # Readiness asks the same: a failing readiness takes the pod out of its Services, so the page that shows
+          # the config error (and Settings, to fix it) and the Cloudflare cache would go dark with it.
+          startupProbe:
+            httpGet:
+              path: /healthz?live=1
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /healthz?live=1
+              port: http
+            periodSeconds: 60
+            timeoutSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz?live=1
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.media.enabled }}
+            - name: media
+              mountPath: {{ .Values.media.mountPath | default "/host/media" }}
+              readOnly: {{ .Values.media.readOnly }}
+            {{- end }}
+      volumes:
+        - name: config
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (include "optimizearr.fullname" .) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- if .Values.seedConfig }}
+        - name: seed
+          configMap:
+            name: {{ include "optimizearr.fullname" . }}-seed
+        {{- end }}
+        {{- if .Values.media.enabled }}
+        - name: media
+          {{- if .Values.media.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.media.existingClaim }}
+            readOnly: {{ .Values.media.readOnly }}
+          {{- else if .Values.media.hostPath }}
+          hostPath:
+            path: {{ .Values.media.hostPath }}
+            type: Directory
+          {{- else }}
+          {{- fail "media.enabled needs media.existingClaim or media.hostPath" }}
+          {{- end }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

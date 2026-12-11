@@ -1,0 +1,255 @@
+# FAQ
+
+Questions about fit and switching. For what Optimizearr does that its alternatives don't, start with the README's
+"What it replaces" table, or the side-by-side matrix in [compare.md](compare.md).
+
+## Switching from other tools
+
+### Do I need Optimizearr itself, or can I use Recyclarr/Configarr?
+
+For the formats and scores alone, either works. `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the gated sweep exist only in arrtool. You can mix them: let arrtool own the formats it manages and leave everything else to your other tool. Don't let two tools manage the *same* format, or they will fight. `drift` will show it.
+
+### How do I point Recyclarr at this repo?
+
+Recyclarr reads custom-format JSON from a guide repository. This repo's `dist/` uses the same layout (`docs/json/<app>/cf/*.json`).
+
+1. Add the repo as an extra (custom) guide source in Recyclarr's settings. The option name differs between versions, so check the Recyclarr docs for your version.
+2. Paste `dist/recyclarr/<app>.yml` into your config.
+
+If your version can't add sources, use Configarr, which takes the definitions inline.
+
+### I use Profilarr.
+
+`tools/generate.py` writes `dist/profilarr/`, a Profilarr v2 database. Copy it into a repository of its own and add that in Profilarr ([install.md](install.md#only-the-formats-recyclarr-configarr-or-profilarr)). As with Recyclarr, don't let Profilarr and arrtool manage the same format. There is no import: Profilarr's profiles live in its own database. Keep Profilarr for the formats Optimizearr doesn't manage, list them in `keep_formats`, and stop Profilarr syncing the profiles you put in `score_profiles` ([switching.md](switching.md#profilarr)).
+
+### I use Cleanuparr, Decluttarr or Swaparr.
+
+`queue-clean` does the same job: it sorts stuck downloads (malware, fake, not an upgrade, failed import, stalled, slow, needs you) and removes them with strikes, minimum ages and a safety stop per run. It is report-only until you turn it on, never deletes Usenet files, and keeps cross-seeded torrents in the client. Run one queue cleaner, not two: [switching.md](switching.md) has the order for each tool. See also [commands.md](commands.md) and [download-clients.md](download-clients.md).
+
+### I use TRaSH Guides with Recyclarr (or Configarr, Profilarr or Notifiarr). How do I switch?
+
+Nothing changes until you apply a plan, so start by looking:
+
+1. Install it. Every library starts in `protect` mode (read-only).
+2. Run `doctor`, `audit` and `plan` (or open **Changes to apply** on the page). The plan lists every format it would create,
+   adopt by name, change or delete, and every profile score it would set. `FORMAT DELETES` names each existing format
+   it would remove. Those go only when you pass `apply --confirm-deletes` on the command line after reading them; the
+   page won't apply such a plan.
+3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
+   writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
+4. Take a backup of the arrs (`arrtool.py backup`; `apply` also saves one), then apply for that one library.
+
+Settings → Import settings can read your `recyclarr.yml` or Configarr `config.yml` first, for the profiles and sizes
+([switching.md](switching.md#recyclarr--configarr)).
+
+Your TRaSH formats that Optimizearr doesn't manage stay as they are, at the score you gave them. To keep using
+Recyclarr for some formats, list them in `keep_formats` so the plan never touches them. To have Optimizearr manage a
+format of your own instead, write it in the library's `custom_formats` (name, score, and conditions in the arr's
+export shape; see below). Going back is a `restore` of
+the first `pre-apply` backup ([install.md](install.md#undoing-and-uninstalling)).
+
+### Migrating from Huntarr?
+
+Huntarr's repository was taken down in February 2026, after a public security review reported that its settings
+endpoint gave out the stored arr API keys without a login. If you ran it, rotate the API key of every arr it held (Settings → General → Security → API Key in each arr), then save the new
+keys on Optimizearr's Settings → Keys, and remove the Huntarr container.
+
+Its settings come over with Settings → Import settings → Huntarr (`radarr.json` / `sonarr.json` from 6.x, NewtArr or
+NeutArr, or `huntarr.db` from 9.x). Keys in those files are dropped while they are read. The steps are in
+[switching.md](switching.md#huntarr-newtarr-neutarr). Huntarr2 comes over the same way: Settings → Import
+settings → Huntarr with its `huntarr2.db` ([switching.md](switching.md#huntarr2)).
+
+The upgrade search (`sweep`) does Huntarr's job: missing and cutoff-unmet titles, a few each run, watched titles
+first. It stays off until `verify` passes. Turn it on with Settings → Schedule after the plan is applied and
+`VERIFY PASSED` shows. Its pause guards (queue, disk, mover, parity, indexer limits) are listed on the status page.
+Run one upgrade search, not two.
+
+### Can I use only the upgrade search, and keep Recyclarr or Profilarr for formats?
+
+Yes. Leave those libraries in `"mode": "protect"` (Optimizearr then writes no format, profile or setting there) and
+list them in `sweep.protected_libraries`:
+
+```json
+"sweep": {"protected_libraries": ["radarr", "sonarr"]}
+```
+
+The sweep then searches their Missing and Cutoff Unmet lists with the arr's own search, scored by the formats you
+already have, under the same safety checks (queue, disk, mover, parity, indexer limits, daily caps). It sends only search
+commands there: no refresh, no grab, no change of any kind. The x264 and cf_score lanes stay off, because they rank
+files by this tool's ranks. `verify` has nothing to check on a Read only library, so with every library Read only
+it passes at once and the upgrade search can be turned on from Settings → Schedule.
+
+### How does it compare with the tools it replaces?
+
+Each of these does one job, and most do that job with more options than Optimizearr. What Optimizearr adds is one
+config, one login and one page for all of them, jobs that know about each other (the upgrade search waits while the
+queue is full; the queue cleaner never removes what a cross-seed still needs), and the same safety rules everywhere:
+report-only until you turn a job on, and deleting a library file only as a capped button you press. It covers
+Radarr and Sonarr only. Where another tool is the better fit, the table says so (read from each project's README on
+2026-12-11):
+
+| Tool | Where it's better than Optimizearr |
+|---|---|
+| **Houndarr** | A web UI only for searching, for more arr types (Lidarr, Readarr, Whisparr), with time windows per instance, a random or chronological order, and keys encrypted at rest. |
+| **Huntarr** | Gone (see [Migrating from Huntarr?](#migrating-from-huntarr) above). |
+| **NewtArr**, **NeutArr** | Lidarr, Readarr and Whisparr too. |
+| **Huntarr2** | Sonarr, Radarr, Lidarr and Whisparr, with pacing that speeds up for big backlogs, search windows and an hourly cap. |
+| **Rangarr** | Small and quiet: one YAML file, no UI, for Radarr, Sonarr, Lidarr, Readarr and Whisparr, staggered across instances, with a season-pack ratio and a dry run. |
+| **Upgradinatorr** | A small script that searches N titles a run and tags them, with nothing else to run. |
+| **Nudgarr** | A web UI only for searching, with auto-exclusion of titles that never import and Apprise alerts. |
+| **Cleanuparr** | More download clients (µTorrent) and arr types, a download cleaner that removes torrents by seed time on a schedule, orphaned-file moves, and malware lists refreshed from the internet. |
+| **Decluttarr** | More arr types (Lidarr, Readarr, Whisparr) and message patterns of your own. |
+| **Swaparr** | Tiny: one container per arr, set with a few environment variables. |
+| **qBitrr** | One process for qBittorrent and the arrs: per-tracker seeding limits, Lidarr and Readarr, its own web UI. |
+| **qbit_manage** | Share-limit groups (lowering limits and removing at them), categories from save paths, orphaned-file and recycle-bin clean-up on a schedule, Notifiarr and Apprise. |
+| **Recyclarr**, **Configarr** | TRaSH Guides as written: every format group, any resolution, TRaSH's naming and ready templates. Recyclarr has a web UI with a sync preview; Configarr adds Lidarr, Readarr and Whisparr (experimental). |
+| **Profilarr** | A web UI for profiles and formats from Dictionarry, TRaSH or your own database, any resolution, with upgrade searches, bulk renames, a scoring simulation and OIDC sign-in. |
+| **Maintainerr** | A rule builder with AND/OR groups over many apps, poster overlays, community rules, more actions, and deletes it runs for you. |
+| **Janitorr** | Symlinked "leaving soon" folders for Jellyfin and Emby, scheduled deletes by age and a free-space ladder, and watch dates from Jellystat or Streamystats. |
+| **Checkrr** | Magic-number and MIME checks besides ffprobe, a hash cache for fast repeat scans, Lidarr, and it deletes and re-requests a bad file by itself. |
+| **Notifiarr** | Server and service monitoring, dozens of integrations, and TRaSH format sync (Patron only). |
+| **Byparr**, **FlareSolverr** | They solve the Cloudflare challenge; Optimizearr only caches the cookies (port 8191, [cloudflare.md](cloudflare.md)). |
+
+What Optimizearr does instead, row by row: [compare.md](compare.md). How to switch, tool by tool, and what each
+importer maps: [switching.md](switching.md) and [import.md](import.md). An import drops every key and password in the
+other tool's file and never shows or keeps one. Whatever you switch, use the same order: import, check the report,
+turn the old tool's job off, and only then turn Optimizearr's on. Two tools on one job fight. Keep qbit_manage for
+share limits and orphan clean-up only, and don't let both remove torrents.
+
+### Does it replace Tdarr or Unmanic?
+
+For 1080p x264 files, often: the upgrade search's x264 lane fetches an x265 encode from a careful group instead of
+re-encoding your file, so it costs no CPU or GPU time, and the new file is imported (and hardlinked) like any other
+download; a file re-encoded in place stops being a hardlink of the torrent you seed, so the disk holds both. Run
+**Estimate** (`simulate`) first to see roughly how many GB it could free ([trends.md](trends.md)). It can't help with
+a title no good group has encoded in x265, with 4K or remuxes you want shrunk, or with audio. Keep Tdarr for those,
+and point it away from files you are still seeding.
+
+### Does it help with Cloudflare-protected indexers?
+
+Only alongside a solver (Byparr or FlareSolverr). Its cookie cache sits between Prowlarr and the solver, so each site
+is solved once and its cookies reused, instead of a fresh browser for every search: [cloudflare.md](cloudflare.md).
+
+## Using it
+
+### Where did my disk space go?
+
+**Storage** lists the biggest files and the most GB per hour, the same title kept twice, files stored twice instead of
+hardlinked (with the reason), and video files no arr knows: [storage.md](storage.md).
+
+### How do I know it's working?
+
+**Trends** shows the x265 share rising and the upgrade backlog shrinking with an ETA; **Upgrades** the space each
+import saved; the weekly report sums up the week: [trends.md](trends.md). Everything it wrote is on the Activity log
+([safety.md](safety.md)).
+
+## On purpose
+
+### What doesn't it do, on purpose?
+
+These are design choices, not missing features:
+
+- **No scheduled deletes of library files.** Deleting a library file or a quarantined file is a button you press,
+  behind a confirm page, capped per press. The one scheduled removal is queue cleaning once you set its `apply`: it
+  removes stuck downloads, and a public torrent's files unless you turn **Removing torrents from the client** off
+  (never Usenet data, a private torrent or a cross-seed's shared files). Other scheduled jobs only tag, pause or start
+  torrents, move a category, put a date back, fix a file's quality label or name, keep the Leaving Soon collection,
+  send a Refresh or search, and each one is off until you turn it on.
+- **Nothing applied from the network on its own.** The tiers and malware patterns ship in the image and change by
+  a reviewed release. `trash-watch` and `dict-watch` only report upstream changes; TRaSH profile templates are only
+  staged for you to read and apply.
+- **No Usenet deletes or blocklisting.** `usenet/complete` and `incomplete` are never touched, and a Usenet download is
+  never blocklisted, because the arr's Remove Failed would then delete it.
+- **Read-only for Lidarr, Readarr and Whisparr.** Lidarr's queue can be cleaned only if you list it in
+  `queue_clean.protected_libraries`. The torrent buttons work in qBittorrent, Transmission, Deluge and rTorrent, as far
+  as each client's API allows ([each client](download-clients.md#the-torrent-buttons-in-each-client)); other torrent
+  clients aren't read.
+- **No poster overlays or countdown badges.** Kometa can draw them on the Leaving Soon collection.
+- **No JavaScript on the page,** so no drag and drop and no live updates.
+- **No cloud relay or chat bot.** Alerts go only to the targets you configure.
+- **No cross-seed injection.** It keeps cross-seeds safe; run cross-seed itself for that. With
+  `cross_seed.trigger_after_upgrade` on, it asks your cross-seed to search after an upgrade it caused (one info
+  hash at a time, capped per hour).
+
+## Ranks and formats
+
+### How do I change the ranks?
+
+The shipped tiers are one person's taste in encoders: x265 first, smallest good file. Change them for your own server, not in `data/tiers.json`. Per library, set `score_overrides` in `config/instances.json`. On a tiered library the keys are the score keys of `data/tiers.json` `scores` (listed in [tiers.md](tiers.md)), not format names: `"score_overrides": {"tigole": 2900, "av1": -750}`. On a 4K or anime pack library they are the pack's format names (`{"DV (w/o HDR fallback)": 0}`) and the language-guard keys. An unknown key stops the config from loading and lists the keys that work, and `verify` fails if an override breaks a block, lets a tie-breaker re-download on its own or lifts an x264 format to Tier 6; to move a group to another rank, open the page's **What if** (or run `arrtool.py what-if --move GROUP=TIER`) to see how your files and recent grabs would score, then stage the move there; it goes live only through **Run plan → Apply** on **Changes to apply**. The Keep, Efficient and Lossless variants change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real regex bug is fixed as CONTRIBUTING.md, "Fixing a tier or regex", says.
+
+### Can I add a format of my own?
+
+Yes, on a tiered or add-on library, with `custom_formats` in `config/instances.json`. Paste the conditions from the
+arr's own **Export** of a format, and give one score (set in every profile the library scores):
+
+```json
+"custom_formats": [{"name": "My IMAX", "score": 20, "specifications": [
+  {"name": "IMAX", "implementation": "ReleaseTitleSpecification", "negate": false, "required": true,
+   "fields": [{"name": "value", "value": "\\bIMAX\\b"}]}]}]
+```
+
+`plan` shows it being created (or updated, if a format of that name is already there), `apply` writes it and `verify`
+checks its score. Keep scores small: together your formats count as one more bonus, and `verify` fails if they could
+lift a release over the next rank. Taking one out of the config never deletes it from the arr.
+
+### What is `trash_scores`?
+
+These are named score sets: `default`, plus one per profile variant (`lossless`, `keep`, `efficient`). Tools that read TRaSH JSON can pick a set by name. The Recyclarr snippet writes explicit scores, so it doesn't depend on that.
+
+### HolyArrs?
+
+HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: it answers `/system/status` as Radarr or Sonarr, but it names itself there and doesn't apply formats the same way, so `doctor` says "HolyArrs is not supported" and every write is refused (reads still work), whatever `allow_untested_arr_versions` says. You can still import the generated CF JSON into it by hand. Long group regexes are split into conditions of 900 characters or fewer where the meaning allows it: OR-able positive conditions, and negated required ones. The one that can't be split, the required `Group` condition of `x265 Bluray source`, is 774 characters for Radarr and 782 for Sonarr today, under the limit, so nothing is split there. The largest format is Sonarr's `Streaming service: Hulu (penalty)` with 233 conditions. `generate.py` warns when a format has more than 240 conditions (some importers reject one near 250) or a regex is over 1000 characters; today's dist has neither. If your tool rejects a format, split it into one format per tier with the same score.
+
+## 4K, anime and other libraries
+
+### 4K, Dolby Vision, HDR?
+
+The 1080p tiers are for 1080p SDR. They block HDR/DV at 1080p and never touch 2160p. Keep 4K in its own instance: Read only (`"mode": "protect"`), or `"mode": "addon"` with the opt-in `"pack": "uhd"` (TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
+
+### Can I keep two versions of one title, such as 4K and 1080p, or theatrical and extended?
+
+Not in one Radarr or Sonarr: each keeps one file per movie or episode. It is the most-voted feature request in both
+apps, and it belongs to the arrs, so Optimizearr doesn't try to work around it. What works today is a second
+instance beside the first (a sibling): a `radarr-4k` next to `radarr`, each with its own root folder, download
+category and quality profiles. Seerr can send 4K requests to the 4K one.
+
+Optimizearr then keeps the two apart and in step:
+
+- **Add the sibling as its own library.** `config/examples/extra-libraries.json` has ready entries: `protect`
+  (read-only), rename-only (`"rename": true`), or `"mode": "addon"` with `"pack": "uhd"` for TRaSH's 4K formats. The
+  1080p tiers never touch a 4K library. For a second 1080p cut (extended editions), copy the main library's entry and
+  give it its own name, URL and key variable.
+- **Apps** compares each library with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K) in the settings
+  matrix and flags settings that differ between siblings. With the pair named in the `fleet` block's `pairs`, it
+  lists titles that have a 4K file but no 1080p one, and the reverse.
+- **Storage → Copies side by side** (`storage-audit`) lists every title kept in two libraries, with quality, codec,
+  HDR, audio, size and score in columns. 4K copies next to 1080p ones are listed apart, as expected; any other copy
+  is one to look at, and **Delete this copy…** there removes one copy through its arr (asks first).
+- The upgrade search and the queue cleaner treat each instance as its own library, with its own safety checks and caps.
+
+Keep, Efficient and Lossless are per-title policies for the one file a library keeps, not extra copies.
+
+### Anime?
+
+The 1080p tiers aren't tuned for it. Use a separate instance with `"mode": "addon"` and the opt-in `"pack": "anime"` (TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), or TRaSH's anime profiles with the instance marked `protect` here.
+
+### My library is mostly non-English, or I want dual-audio releases.
+
+Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual audio (extra language)` (-3000),
+`Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. Set
+`"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
+any copy already in the arr 0 (kept, not deleted). `Audio description` and the other blocks stay.
+
+### Sonarr v5?
+
+Set `decisions.season_pack_release_types` to `[3, 4]` so multi-season packs get the season-pack bonus. `doctor` warns when it sees v5 with `[3]`. A Sonarr 4 library in the same config is built without the 4 (Sonarr 4 has no multi-season release type and would refuse the format). Reads and writes work on v5 (tested live). Quality sizes live in each profile there, and the tool writes them per profile. See [sonarr-v5.md](sonarr-v5.md).
+
+### My TV/player can't pass through TrueHD or DTS-HD.
+
+That's a playback question. The policy still values lossless audio for the future, and the server transcodes in the meantime. If you never want lossless audio, don't enable the Lossless variant.
+
+## Help
+
+### Can a friend's AI run this for me?
+
+Yes. That's what AGENTS.md is for. It audits read-only first, shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.

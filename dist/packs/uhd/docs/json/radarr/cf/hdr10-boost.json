@@ -1,0 +1,19 @@
+{
+  "trash_id": "066f626597640a2ebcd653c13a23750c",
+  "trash_scores": {
+    "default": 100
+  },
+  "name": "HDR10+ Boost",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "HDR10+",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(HDR10(?=[+]|P(lus)?))"
+      }
+    }
+  ]
+}

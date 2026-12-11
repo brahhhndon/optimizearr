@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>Unraid templates by brahhhndon.
+
+**Optimizearr** sits beside Radarr and Sonarr and does the jobs that usually take several side containers: custom-format tiers that stop bad "upgrades", a guarded upgrade search that waits for parity, the mover and full disks, queue cleaning, torrent tidying (qBittorrent, Transmission, Deluge, rTorrent) and Leaving Soon for Plex, Jellyfin and Emby. Nothing changes until you press a button or apply a plan you have read.
+
+Support: the [Support] thread on the Unraid forums. Bugs and feature requests: GitHub issues. Security reports: GitHub's private reporting.</Profile>
+  <Icon>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png</Icon>
+  <WebPage>https://github.com/brahhhndon/optimizearr</WebPage>
+  <Forum>https://github.com/brahhhndon/optimizearr/issues</Forum>
+  <DonateLink>https://github.com/sponsors/brahhhndon</DonateLink>
+  <DonateText>Support Optimizearr</DonateText>
+</CommunityApplications>

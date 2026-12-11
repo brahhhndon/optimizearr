@@ -1,0 +1,11 @@
+{{- if .Values.seedConfig }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "optimizearr.fullname" . }}-seed
+  labels:
+    {{- include "optimizearr.labels" . | nindent 4 }}
+data:
+  instances.json: |
+    {{- .Values.seedConfig | toString | nindent 4 }}
+{{- end }}

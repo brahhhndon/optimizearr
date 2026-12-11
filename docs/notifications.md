@@ -1,0 +1,119 @@
+# Notifications
+
+A server you don't watch fails quietly: a config check that stopped the upgrade search a week ago, a queue that
+filled up, a disk that will be full on Thursday. Optimizearr tells you when something needs you, and keeps quiet
+about the rest. A real problem is pushed at once and reminded twice; when its check passes again you get one
+"resolved" push. Smaller news waits for one daily digest, and the weekly report puts the week on one page. It
+pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, Telegram, Pushover, Gotify, Apprise
+(and through it Matrix, email and the rest) and plain webhooks.
+
+**On this page:** [Your first target](#your-first-target) · [Targets](#targets) · [Levels](#levels) · [Quiet hours, digest and the weekly report](#quiet-hours-digest-and-the-weekly-report) ·
+[Leaving Soon for the household](#leaving-soon-for-the-household) · [Delivery log and mutes](#delivery-log-and-mutes)
+
+Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
+the weekly report would send now, built the same way and sent nowhere), or in the config's `notify` block.
+
+## Your first target
+
+1. **Settings → Notifications → Add a notification target**: pick the type (ntfy, Discord, …) and a variable name
+   for its URL, e.g. `NTFY_URL`, then **Add target…**.
+2. **Settings → Keys**: paste the URL into that variable's row and press **Save and test**.
+3. **Send test** on the target. The **Delivery log** shows the HTTP status.
+4. Optional: set **Quiet hours** and the **digest** time; tick *include titles and details* only for a private topic
+   (titles are sent).
+
+## Targets
+
+Each target names a *variable* for its URL (`url_env`) rather than holding the URL, so it never sits in the config.
+Save the value on **Settings → Keys** (the row appears once the target is added), or set the variable on the
+container (Unraid: *Add another Path, Port, Variable → Variable*); a container variable wins. `url_file` reads it from
+a file instead. The URL is hidden in every log and page. Tokens (`token_env`, `user_env`) work the same way.
+
+A target gets only the kind of alert and its name ("A problem needs you: Config check failed. Details are on the status page."), the weekly headline (numbers only) and the digest's counts, unless you set `"details": true`. With details on, movie titles and group names are sent to that service. `min_level` (`low` by default, or `high`) picks what it receives. The daily digest counts as `low`; a resolved message goes to every target its problem was sent to, whatever that target's `min_level` (a `high` target that got the problem gets its resolved message), and to no target that never got the problem (one added while it was open, or one that doesn't take that kind). With `base_url` set, Telegram, Slack, Apprise, Discord and webhook messages end with an "Open:" link to the status page.
+
+```json
+"notify": {
+  "base_url": "http://192.168.1.10:8484",
+  "quiet_hours": "23:00-07:00",
+  "digest_at": "08:00",
+  "targets": [
+    {"type": "ntfy", "url_env": "NTFY_URL", "token_env": "NTFY_TOKEN", "details": true},
+    {"type": "discord", "url_env": "DISCORD_WEBHOOK", "min_level": "high"},
+    {"type": "ntfy", "url_env": "NTFY_HOUSEHOLD_URL", "only": ["leaving soon"], "details": true}
+  ]
+}
+```
+
+Every type, with its fields:
+
+- **ntfy:** sends the `Title`, `Priority` (4 for high, 2 for the rest), `Tags` and, with `base_url`, `Click` headers. `token_env` adds `Authorization: Bearer` for an access-controlled topic.
+- **gotify:** `url_env` holds the Gotify server's address; `token_env` the application token, sent as the
+  `X-Gotify-Key` header (never in the URL). Priority 8 for high, 4 for low, 2 for resolved; with `base_url` a click
+  opens the page.
+- **pushover:** no URL (Pushover's own API). `token_env` holds the application token and `user_env` your user or
+  group key. Priority 1 for high and -1 for the rest (never 2, which retries until acknowledged); cut at 1024
+  characters.
+- **telegram:** no URL. `token_env` holds the bot token (from @BotFather) and `chat_id` is the chat, group (starting
+  with `-`) or `@channel` to post in. Plain text, so nothing in a release name formats or links, and no link
+  previews. The bot token sits in Telegram's URL, so that URL is treated as a secret too.
+- **slack:** `url_env` holds an incoming-webhook URL. `&`, `<` and `>` are escaped, so nothing in a release name can
+  mention a channel or a person or make a link; links don't unfurl.
+- **apprise:** the way to reach Matrix, email and the other services [Apprise](https://github.com/caronc/apprise) supports: run the [Apprise API](https://github.com/caronc/apprise-api) container and add it as a target. It posts `{title, body, type, format}` to the Apprise API. Point `url_env` at `http://apprise:8000/notify/<key>` for a saved config. For the stateless `http://apprise:8000/notify`, set `urls_env` to the variable holding the Apprise URLs.
+- **discord:** a webhook URL. Mentions are switched off, and messages are cut at 2000 characters. With
+  `"embeds": true` (or the Discord tick box when adding it) each alert is one embed: its side bar red, green or blue by
+  severity, its title linking to the page when `notify.base_url` is set. Text only: no thumbnail, image or icon, so
+  Discord fetches nothing.
+- **webhook:** posts `{title, body, level, key, link}` as JSON; `url_env` or `url_file` holds its address.
+
+Older configs may have `notify.ntfy_url`; it still works, as a private topic that gets the full text.
+
+## Levels
+
+| Level | What | Push |
+|---|---|---|
+| high | verify failed, queue-clean safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "resolved" push when the check passes again |
+| low | new release groups, upgrade loops, grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure, a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; held for the digest in quiet hours |
+| digest | edits made in the arr since the last apply (**Check for edits**, `drift`), and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
+
+Each service's priority for high and low is in its bullet under [Targets](#targets).
+
+`notify.levels` moves a kind, for example `{"drift found": "low", "new release groups": "digest"}`. Verify, the safety stop, the config alert and the state-not-writable alert stay high.
+
+## Quiet hours, digest and the weekly report
+
+- **Quiet hours** (`notify.quiet_hours`, e.g. `"23:00-07:00"`; Settings → Notifications): low alerts and "resolved"
+  pushes raised inside the window wait for the digest. High alerts still push at once: a problem that needs you
+  doesn't wait for morning. (The upgrade search has quiet hours of its own, `sweep.quiet_hours`.)
+- **Daily digest** (`notify.digest_at`, 08:00): one push with what waited (digest-level alerts, quiet-hours ones)
+  and every problem still open past its last reminder. It is not sent inside quiet hours, and nothing is sent when
+  there is nothing to say.
+- **Weekly report** (`notify.weekly_at`, `"Sun 09:00"`): one low push with the week's headline (the x265 share and its
+  change over 4 weeks, upgrades, problems, things to decide) and what needs you, linking to **Trends → Weekly report**
+  when `notify.base_url` is set. See [trends.md](trends.md#weekly-report).
+
+## Leaving Soon for the household
+
+A household target, `"only": ["leaving soon"]` ("Leaving Soon only" on Settings → Notifications), gets Leaving Soon's
+lines only (titles entering the collection, nearing their deadline, or to stage as Efficient), sent when the job runs,
+with their titles: point it at a topic the household reads. It gets no other alert and no digest.
+
+**Per-requester notice (opt in).** A target with `"requester": "alice"` (Settings → Notifications, "For one requester
+only"; a Seerr user name) gets only that person's Leaving Soon notice: when a title they requested in Seerr enters
+the collection or reaches a warning, one push lists which titles and when they leave. No other target and not the
+digest gets it, and that target gets nothing else. It needs the `seerr` block; the log names the requester by a hash,
+never by name. More in [leaving-soon.md](leaving-soon.md#notifications).
+
+## Delivery log and mutes
+
+Settings → Notifications keeps a **Delivery log** of the last 200 pushes (`state/notify-log.jsonl`): when, the kind of
+target (ntfy, discord, apprise, webhook, gotify, pushover, telegram, slack; never its URL, topic or token), the alert key, its level and the HTTP status or the
+kind of error (never the error's text, which can carry the URL). Send test is logged too.
+
+Each row has **Mute…** for its alert key: 1 day, 7 days, 30 days or until unmuted, after a confirm page. A muted key's
+pushes (its reminders and its "resolved" push included) are written to the log as `muted` and not sent; other keys are
+not affected, and the status page still shows the problem. Mutes are kept in `state/notify-mutes.json`; **Unmute…**
+under Muted alerts ends one. Verify failed, the queue-clean safety stop, config unreadable and state not writable always push
+and can't be muted.
+
+The same alerts feed dashboards: `/api/summary` and `/metrics` carry the open problems and the disk forecast
+([dashboards.md](dashboards.md), [integrations.md](integrations.md#prometheus-and-grafana)).

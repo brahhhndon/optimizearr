@@ -1,0 +1,11 @@
+**What this changes**, for someone using the page or the commands:
+
+
+**Checklist**
+- [ ] `python3 -m unittest discover -s tests` passes
+- [ ] New behaviour has tests (a tier or regex fix has a case in `tests/fixtures.json`)
+- [ ] Generated files are current (`python3 tools/generate.py`, `python3 tools/gen_schemas.py`, `python3 tools/gen_docs.py`)
+- [ ] A new or changed write has its gate, confirm page and journal entry (docs/write-gates.md)
+- [ ] Python 3.9 standard library only; no JavaScript on the page
+- [ ] A line in `CHANGELOG.md`
+- [ ] No keys, host names, IP addresses or library lists anywhere in the change

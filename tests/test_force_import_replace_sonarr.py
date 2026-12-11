@@ -1,0 +1,197 @@
+"""Force import for Sonarr (series and episodes from the arr's own match, never
+another series) and Replace corrupt file for Sonarr (DELETE /episodefile then SeasonSearch), the arr path in a Usenet
+folder, a size mismatch, and a delete whose search then fails. Offline: fake arrs, temp state.
+Run: python3 -m unittest discover -s tests -v"""
+import json, os, sys, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import test_torrent_signals as BT  # noqa: E402
+import test_replace_corrupt as BR  # noqa: E402
+
+
+class FakeSonarrCli(BT.FakeArrCli):
+    """a Sonarr for Force import: series 4, its episodes 10 and 11, a torrent download"""
+
+    def __init__(self, series_id=4, episodes=None, rejections=None, size=2e9, **kw):
+        kw.setdefault("protocol", "torrent")
+        super().__init__(rejections=rejections, size=size, **kw)
+        self.app = "sonarr"
+        self.rec = {"id": 7, "seriesId": 4, "downloadId": "ABCDEF0123", "protocol": kw["protocol"],
+                    "downloadClient": "qBittorrent", "title": "Show.S01E01E02.1080p.WEB.x265-GRP"}
+        eps = episodes if episodes is not None else [{"id": 10, "seasonNumber": 1, "episodeNumber": 1},
+                                                     {"id": 11, "seasonNumber": 1, "episodeNumber": 2}]
+        it = self.items[0]
+        it.pop("movie")
+        it.update(path="/data/torrents/Show/show.s01e01e02.mkv", relativePath="show.s01e01e02.mkv",
+                  folderName="Show", series={"id": series_id}, episodes=eps)
+
+
+class ForceImportSonarr(BT.ForceImport):
+    def act(self, cli, **kw):
+        import argparse
+        a = argparse.Namespace(instance="sonarr", queue=7, item=4, preview=False, understood=False, key=None)
+        for k, v in kw.items():
+            setattr(a, k, v)
+        got = []
+        T.act_force_import(self.model, a, cli, "sonarr", "Show", os.path.join(self.tmp, "j.jsonl"),
+                           lambda **o: got.append(o))
+        return got[0] if got else None
+
+    # the Radarr-only tests of the parent class don't apply here
+    test_usenet_refused_unless_remove_completed_is_known_off = None
+    test_torrent_needs_tick_and_key = None
+    test_refusals = None
+    test_body_gate_copy_only = None
+
+    def test_imports_the_queue_series_episodes_in_copy_mode(self):
+        cli = FakeSonarrCli()
+        p = self.act(cli, preview=True)["preview"]
+        self.assertEqual([(f["file"], f["episodes"]) for f in p["files"]], [("show.s01e01e02.mkv", "S01E01, S01E02")])
+        self.assertEqual(cli.posts, [])
+        self.act(cli, understood=True, key=p["key"])
+        self.assertEqual(len(cli.posts), 1)
+        path, body = cli.posts[0]
+        self.assertEqual(path, "/command")
+        self.assertEqual(body["importMode"], "copy")
+        self.assertEqual(body["name"], "ManualImport")
+        f = body["files"][0]
+        self.assertEqual((f["seriesId"], f["episodeIds"], f["releaseType"], f["downloadId"]),
+                         (4, [10, 11], "singleEpisode", "ABCDEF0123"))
+        self.assertNotIn("movieId", f)
+        self.assertTrue(T.force_import_body_ok("sonarr", body))
+        real = T.Client("http://s", "k", "sonarr", "sonarr", False)
+        real.force_import = body
+        self.assertTrue(real._force_import_ok(body))
+
+    def test_another_series_or_no_episodes_is_refused(self):
+        for cli in (FakeSonarrCli(series_id=5), FakeSonarrCli(episodes=[])):
+            with self.assertRaises(T.Abort) as e:
+                self.act(cli, preview=True)
+            self.assertIn("another series than the queue's", str(e.exception))
+            self.assertEqual(cli.posts, [])
+
+    def test_item_level_refusals(self):
+        rec = {"seriesId": 4}
+        it = FakeSonarrCli().items[0]
+        f, why = T.force_import_item(dict(it, series={"id": 9}), "sonarr", rec)
+        self.assertIsNone(f)
+        self.assertIn("another series", why)
+        f, why = T.force_import_item(dict(it, rejections=[], size=400e6), "sonarr", rec)
+        self.assertIsNone(f)
+        self.assertIn("nothing blocks it", why)
+        f, why = T.force_import_item(it, "sonarr", rec)
+        self.assertEqual(f["episodeIds"], [10, 11])
+
+    def test_body_gate_needs_episode_ids(self):
+        f = {"path": "/d/s.mkv", "folderName": "", "downloadId": "X", "quality": {}, "languages": [],
+             "releaseGroup": "", "indexerFlags": 0, "seriesId": 4, "episodeIds": [10], "releaseType": "singleEpisode"}
+        ok = {"name": "ManualImport", "importMode": "copy", "files": [f]}
+        self.assertTrue(T.force_import_body_ok("sonarr", ok))
+        no_eps = {k: v for k, v in f.items() if k != "episodeIds"}
+        for bad in (no_eps, dict(f, episodeIds=[]), dict(f, episodeIds=["10"]), dict(f, seriesId=None),
+                    dict(f, movieId=1)):
+            self.assertFalse(T.force_import_body_ok("sonarr", dict(ok, files=[bad])), bad)
+        self.assertFalse(T.force_import_body_ok("radarr", ok))      # a Sonarr body is never a Radarr one
+
+
+class ReplaceCorruptSonarr(BR.ReplaceCorrupt):
+    """the Radarr fixture of test_replace_corrupt, turned into a Sonarr library with series 12, episode file 7"""
+
+    def setUp(self):
+        super().setUp()
+        self.c["instances"]["rad"]["app"] = "sonarr"
+        self.lp_sonarr()
+        self.recs = {"/episodefile/7": {"id": 7, "seriesId": 12, "seasonNumber": 2,
+                                        "path": "/data/movies/CleanTree (2020)/CleanTree.mkv",
+                                        "relativePath": "CleanTree.mkv", "size": 1000},
+                     "/series/12": {"id": 12, "title": "CleanTree", "path": "/data/movies/CleanTree (2020)"},
+                     "/config/mediamanagement": {"recycleBin": ""}}
+
+    def lp_sonarr(self):
+        with open(os.path.join(self.state, "integrity-scan.json")) as fh:
+            rep = json.load(fh)
+        for r in rep["failures"]:
+            r["app"] = "sonarr"
+        with open(os.path.join(self.state, "integrity-scan.json"), "w") as fh:
+            json.dump(rep, fh)
+
+    def run_act(self, cli, **kw):
+        out = __import__("io").StringIO()
+        with mock.patch.object(T, "connect", lambda model, only=None, **k: {"rad": (cli, "sonarr", "4.0")}), \
+                mock.patch.object(sys, "stdout", out):
+            T.cmd_act(self.model, BR.args(**kw))
+        return json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def refused(self, why, **kw):
+        c = BR.fake_client("sonarr", self.recs)
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act(c, **kw)
+        self.assertIn(why, str(cm.exception))
+        self.assertEqual(self.writes(c), [])
+
+    # Radarr-shaped tests of the parent class are run there; these are the Sonarr ones
+    test_deletes_then_searches_and_journals_both_steps = None
+    test_preview_reads_only = None
+    test_refusals = None
+    test_usenet_file_is_never_replaced = None
+    test_arr_file_must_be_the_probed_one = None
+    test_gate_allows_the_one_delete_then_the_one_search = None
+
+    def test_deletes_episode_file_then_searches_its_season(self):
+        c = BR.fake_client("sonarr", self.recs)
+        res = self.run_act(c)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.writes(c), [("DELETE", "/episodefile/7", None),
+                                          ("POST", "/command", {"name": "SeasonSearch", "seriesId": 12,
+                                                                "seasonNumber": 2})])
+        self.assertIn("of season 2", res["message"])
+        self.assertIn("gone for good", res["message"])
+
+    def test_no_season_refused_before_any_write(self):
+        del self.recs["/episodefile/7"]["seasonNumber"]
+        self.refused("no season number")
+
+    def test_size_differs_refused(self):
+        self.recs["/episodefile/7"]["size"] = 999
+        self.refused("lists another size")
+
+    def test_arr_path_in_usenet_folder_refused(self):
+        self.recs["/episodefile/7"]["path"] = "/data/usenet/complete/CleanTree.mkv"
+        self.refused("no usable path for that file (or it is in a Usenet folder)")
+
+    def test_movie_file_path_never_for_sonarr(self):
+        c = BR.fake_client("sonarr", self.recs)
+        c.safe_actions = True
+        c.replace_corrupt = {"delete": "/moviefile/7", "search": {"name": "SeasonSearch", "seriesId": 12,
+                                                                   "seasonNumber": 2}, "step": 0}
+        with self.assertRaises(T.Abort):
+            c.delete("/moviefile/7")
+        self.assertEqual(self.writes(c), [])
+
+    def test_deleted_but_search_failed(self):
+        c = BR.fake_client("sonarr", self.recs)
+        orig = c._send
+
+        def send(m, p, d):
+            if m == "POST":
+                c.sent.append((m, p, json.loads(d) if d else None))
+                raise RuntimeError("HTTP 500 from the arr")
+            return orig(m, p, d)
+        c._send = send
+        res = self.run_act(c)
+        self.assertIs(res["ok"], False)
+        self.assertIn("the search was not sent", res["message"])
+        self.assertIn("search for it from its page", res["message"])
+        self.assertEqual([x[:2] for x in self.writes(c)], [("DELETE", "/episodefile/7"), ("POST", "/command")])
+        phases = [(r.get("method"), r.get("phase")) for r in self.journal()]
+        self.assertIn(("DELETE", "ok"), phases)
+        self.assertIn(("POST", "error"), phases)
+
+
+if __name__ == "__main__":
+    unittest.main()

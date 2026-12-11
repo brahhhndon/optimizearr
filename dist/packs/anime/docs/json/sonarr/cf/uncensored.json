@@ -1,0 +1,19 @@
+{
+  "trash_id": "8e327381cddb03714c3f80388c06be7e",
+  "trash_scores": {
+    "default": 10
+  },
+  "name": "Uncensored",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Uncensored",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(Uncut|Unrated|Uncensored|AT[-_. ]?X)\\b"
+      }
+    }
+  ]
+}

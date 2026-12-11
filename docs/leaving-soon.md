@@ -1,0 +1,274 @@
+# Leaving Soon
+
+Clear out what nobody watches without surprising anyone. Titles that match your rules (not played in a year, never
+played since they were added, the disk filling up, …) go into a **Leaving Soon** collection in Plex, Jellyfin or
+Emby for a grace period, so the household can see them and watch or request them; a household notification channel
+can tell them ([notifications.md](notifications.md#leaving-soon-for-the-household)). A title watched or requested in
+the meantime comes back out. When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
+`apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr, with every check `apply` already makes.
+
+**Nothing is deleted on its own, on any path.** Not a file, not a title in an arr, not a Plex item, not the
+collection. Unmonitoring only stops Radarr/Sonarr from searching for and upgrading the title; the file stays where it
+is. The one delete is the page's **Delete ticked…** button (below, off until you turn it on), after a danger confirm
+page; it is never scheduled.
+
+## Setup
+
+On the page: the **Plex** (or Jellyfin, Emby) card on **Settings → Integrations**, then **Settings → Rules → Leaving
+Soon rules**. The steps below are the same settings in the config file.
+
+1. The `plex` block, with the Plex library in `plex.sections` (the only libraries this tool may change). For
+   Jellyfin or Emby instead, a `jellyfin` or `emby` block and `"server": "jellyfin"` (or `"emby"`) on the library in
+   `leaving_soon.libraries`. Their collections are server-wide, so there is one Leaving Soon collection per server.
+2. Optional: `tautulli` for watch history (all users). Without it, Plex's own `lastViewedAt` is used, which only
+   counts the account the token belongs to. With it, both are used (the later play wins).
+3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
+4. A `leaving_soon` block (see `config/instances.example.json`):
+
+```json
+"leaving_soon": {
+  "enabled": false,
+  "collection": "Leaving Soon",
+  "grace_days": 14,
+  "warn_days": 3,
+  "unmonitor": true,
+  "libraries": {
+    "radarr": {"section": "Movies", "watched_more_than_days": 730, "never_played_added_more_than_days": 365,
+               "min_age_days": 180, "exclude_played_within_days": 90, "not_requested_within_days": 180,
+               "keep_requested_by": ["alice"], "max_per_run": 20}
+  }
+}
+```
+
+5. Leave `enabled` at `false` at first. Run `python3 arrtool.py leaving-soon` (read-only) or open the **Leaving Soon**
+   page, and check who would enter and why. Then set `enabled` to `true` and turn on the job on Settings → Schedule.
+   `enabled` is a writer switch: from then on the job fills the collection, and the next plan offers the titles past
+   their grace period for unmonitoring.
+
+On the page, each title has **Keep this copy**: it holds the title out of Leaving Soon now and stages it as a Keep
+this copy entry on Changes to apply (plan and Apply make it stay). A library that takes no Keep entry (no Keep
+profile) shows **Hold out (this run only)** instead, which keeps the title off the list only for now.
+
+## Rules
+
+A title is picked when **a rule matches**:
+
+- `watched_more_than_days`: its last play (Tautulli or Plex) is longer ago than this, or
+- `never_played_added_more_than_days`: no play in the watch history read (the longest rule window, at least
+  `tautulli.days`), and it has been in the library longer than this, or
+- `tag_schedules` (below): it carries an arr tag with its own schedule and has been in the library longer than it,
+
+and **no exclusion holds**:
+
+- it is in Keep this copy (the overlay's `Keep` variant list, or a Keep profile)
+- the library is Read only (`mode: protect`): such a library can't be listed at all
+- it is not monitored, or has no file, or isn't in the Plex library
+- it was added less than `min_age_days` ago
+- it was played in the last `exclude_played_within_days`
+- it was requested in Seerr in the last `not_requested_within_days`, or by anyone in `keep_requested_by` (Seerr
+  display name, user name, Plex user name or email; any time)
+
+At most `max_per_run` titles enter per run (20 when a library doesn't set it), oldest activity first (or `order_by`, below); the rest wait
+for the next run, and the page and report give only their number. A source a rule
+needs (Tautulli, Seerr, Plex, the arr) that can't be read stops the run with nothing changed.
+
+## Commands
+
+```bash
+python3 arrtool.py leaving-soon                      # read-only: what would enter and leave, and why
+python3 arrtool.py leaving-soon --apply              # sync the Plex collection (journaled)
+python3 arrtool.py leaving-soon --undo JOURNAL       # what an undo would change
+python3 arrtool.py leaving-soon --undo JOURNAL --apply
+python3 arrtool.py plan                              # lists UNMONITOR for titles past their deadline
+python3 arrtool.py apply <plan file>
+```
+
+`--apply` adds new candidates and takes out titles that no longer match (watched, requested, put in Keep, unmonitored
+or gone since). It only ever takes out titles it put in: one you added by hand stays. A title you take out of the
+collection in Plex is held out for 30 days or until that library's rules change; so is one an undo took out.
+`<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
+its own libraries); the grace deadline is that date plus `grace_days`. If that file can't be read, every Leaving Soon
+run (and Keep, and plan's unmonitor step) stops until it is restored or moved aside: it is never taken as empty, which
+would drop your Keep holds. A collection must be a regular one: a smart
+collection by the same name is refused.
+
+## The unmonitor step
+
+`plan` offers a title for unmonitoring only when:
+
+- it is still in the collection by the state file, and its deadline has passed
+- the last good collection sync is under 48 hours old (it re-checked the rules); otherwise plan prints a note to run
+  `leaving-soon --apply` first
+- it is still monitored, has the same tmdb/tvdb id, and isn't in Keep now
+- `leaving_soon.unmonitor` is true
+
+`apply` keeps every refusal it has (stale plan, changed tool/config, Read only library, upgrade search lock, version gate) and
+re-derives the list: a planned unmonitor that plan wouldn't offer now (watched since, back in Keep, hand-added to
+the plan file) is left out. The write is `PUT /movie/editor` (or `/series/editor`) with the ids and
+`"monitored": false` only, read back afterwards. The next collection sync then takes the title out of the collection.
+
+## Delete after the grace period
+
+Off until `leaving_soon.delete.enabled` is true (the config, or the **Turn delete on…** button, which saves it after a
+confirm page). The page's **Past the grace period** section lists the titles whose grace period is over, with size and
+path, and why any can't be deleted. Tick some, press **Delete ticked…**; the confirm page has a red banner, each title
+with its size and path, the total, each arr's Recycle Bin (`GET /config/mediamanagement`), and a required tick box
+"I understand the files are deleted". When an arr has no recycle bin a second one is required: "no recycle bin: this
+can't be undone".
+
+Each title is checked when the confirm page is built and again in arrtool right before its delete (the record read
+again, its tags read again): still a candidate by the rules, past its grace period, not played since it entered, not
+in Keep or tagged with a keep tag, not held, not one you added, and not on a Read only library unless
+`allow_protected` is true. A title that fails is skipped with the reason; the others go on.
+
+| Library | Call |
+|---|---|
+| Radarr | `DELETE /api/v3/movie/<id>?deleteFiles=true&addImportExclusion=<add_import_exclusion>` |
+| Sonarr | `DELETE /api/v3/series/<id>?deleteFiles=true&addImportListExclusion=<add_import_exclusion>` |
+| Sonarr, `per_season` | those seasons unmonitored first (`PUT /api/v3/series/<id>`), then `DELETE /api/v3/episodefile/<id>` for each of their files |
+
+| Key (`leaving_soon.delete`) | Default | |
+|---|---|---|
+| `enabled` | `false` | shows the tick boxes and the button |
+| `max_per_batch` | `10` | titles per confirm; never over 50 |
+| `allow_protected` | `false` | also titles on a Read only library |
+| `add_import_exclusion` | `false` | the arr's import (list) exclusion on the delete |
+
+Each delete is journaled before it is sent and again with its outcome in `journals/actions-*.jsonl` (title, ids, path,
+size, recycle bin; never a key or the arr's record), and shows on the Activity log. There is no undo here: restore from the
+arr's Recycle Bin. The arr client allows only these exact paths, and only the ones this run named.
+
+**Clear in Seerr.** The confirm page has "also clear its request in Seerr" (on when a `seerr` block is set): each of the
+title's requests (`DELETE /api/v1/request/<id>`), then its media entry (`DELETE /api/v1/media/<id>`, Seerr's Clear
+Data), so it can be requested again. A season delete keeps the request. A title Leaving Soon only unmonitored has
+**Clear in Seerr…** (one title, its own confirm page, no arr call).
+
+## More rules
+
+Per library, each optional and read-only:
+
+- `disk_tiers`: `[[5, 15], [10, 30], [20, 60]]` means below 5 % free on the disk under the library's root folders (the
+  arr's `/rootfolder` and `/diskspace`) the day rules become 15 days, below 10 % 30 days, below 20 % 60 days; never
+  longer than the rule itself. Unknown free space: the normal rules.
+- `keep_tags` (default `["keep"]`): an arr tag with one of these names (any case) keeps a title out. `[]` turns it off.
+- `skip_favorites`: a movie or series any Jellyfin/Emby user marked a favorite (a season or episode counts for its
+  series) stays out. Plex watchlists are not read; the page says so.
+- `skip_requested_days` / `skip_requesters`: other names for `not_requested_within_days` / `keep_requested_by`.
+- `per_season` (Sonarr): each season with files is judged on its own (its newest episode file's date added, the
+  season's own last play in Plex or Jellyfin/Emby; a Tautulli play counts for every season; specials never). The
+  unmonitor and the delete touch only the seasons that match.
+- `skip_watchlisted`: a title on any user's watchlist in Seerr stays out (Seerr's own watchlist, and the plex.tv
+  watchlist Seerr reads for a Plex user). Every user's watchlist is read through the Seerr API
+  (`GET /api/v1/user`, then `GET /api/v1/user/<id>/watchlist`, every page); if any one can't be read, the run stops
+  with nothing changed. Which user listed a title is never kept. A title without a TMDB id stays out (it can't be
+  checked).
+- `keep_until_requester_watched`: a title requested in Seerr stays out until one of its requesters (Seerr display name,
+  user name or Plex user name) has a finished play of it in Tautulli.
+- `require_all_users_watched`: `"all"` (every Tautulli user with a play in the history window) or a list of user names
+  as Tautulli shows them. The title stays out until each of them has a finished play of it. A play older than the
+  window counts as unknown, so the title stays out. Both per-user rules need the `tautulli` block and a Plex library;
+  the names are compared hashed, in memory, and never written.
+- `sonarr_status`: `ended`, `continuing` or `any` (default). A series whose status Sonarr doesn't give stays out.
+- `keep_franchise_watched_days` (Radarr): a movie stays out while another movie of its Radarr collection (the same
+  `collection.tmdbId`) was played in the last N days.
+- `min_size_gb`: only titles at least this big on disk. A title whose size is unknown stays out.
+- `order_by`: the order titles enter in when more match than may enter: `activity` (oldest play or add first, the
+  default), `size` (largest first) or `gbh` (most GB per hour of video first; Radarr's `runtime`, or Sonarr's episode
+  `runtime` times its episode files; a title without a runtime goes last).
+- `free_target_gb` or `free_target_percent`: pick only enough titles to reach this much free space on the disk under
+  the library's root folders (the arr's `/diskspace`), counting what is free now and what is already in the
+  collection. Still capped by `max_per_run`. It only chooses which titles enter; nothing is freed until the grace
+  period, the unmonitor and your delete. Free space unknown, or already at the target: no title enters, with a note.
+
+- `tag_schedules`: `{"7d": 7, "30d": 30}` maps an arr tag (any case) to days: a title with that tag is picked once
+  it has been in the library longer (date added; a season's newest file with `per_season`), whatever the play rules
+  say. The shortest schedule of its tags counts. It only adds candidates: every exclusion above still wins. A library
+  may have only `tag_schedules` as its rule.
+- `keep_latest_episodes` (Sonarr, needs `per_season`): the seasons that hold the series' newest N episode files
+  (by season number) never leave. Seasons are what leave, so a season with one of them stays whole.
+- `favorites_users` (with `skip_favorites`): only these Jellyfin/Emby users' favorites keep a title out (names
+  compared in memory, never written).
+
+Fixed title properties, each optional; each only **keeps titles out** unless they match, and a fact that can't be
+read keeps the title out:
+
+| Key | A title stays a candidate only when |
+|---|---|
+| `rating_below` / `rating_above` | its rating is below / above the number. Radarr: `rating_source` `tmdb` (default), `imdb`, `trakt`, `metacritic` or `rottenTomatoes` (the last two count to 100); Sonarr: its one rating. No votes: unknown |
+| `genres_in` / `genres_not_in` | it has one of / none of these arr genres |
+| `labels_in` / `labels_not_in` | it has one of / none of these Plex labels (Plex only) |
+| `resolution_in` | every file is one of `2160p`, `1440p`, `1080p`, `720p`, `576p`, `480p`, `360p` |
+| `video_codec_in` | every file's codec is one of `h264`, `hevc`, `av1`, `vc1`, `mpeg2`, `mpeg4`, `vp9` (`x264`, `x265` are read as h264, hevc) |
+| `skip_in_playlists` | it is on no video playlist of the Plex token's account (an episode counts for its show; smart playlists are not read) (Plex only) |
+| `skip_in_collections` | it is in no other Plex collection (`true`), or none of the named ones (Plex only) |
+
+The page's rows show which rule put each title there (`watched_more_than_days`, `tag_schedules: 7d`, `per season:
+...`), and **Rules per library** lists each library's rules, marking the ones that put titles in.
+
+Top-level, also optional:
+
+- `warn_days` may be a list, e.g. `[7, 3, 1]`: each title's deadline is announced once at each.
+- `efficient_first: {"enabled": true, "second_grace_days": 30}`: a title past `grace_days` is first offered for
+  staging as **Efficient** (the Leaving Soon page marks it "stage as Efficient"; tick it and press **Stage selected:
+  Efficient**, then apply the plan on Changes to apply). Nothing is staged on its own. Only after `second_grace_days` more with
+  still no play does plan offer the unmonitor and the page offer the delete. The grace period is never shortened:
+  the final deadline is `grace_days` + `second_grace_days`. Keep titles and Read only libraries never enter at all.
+- `plex_promote: {"home": false, "shared_home": false, "recommended": false}`: pin the Leaving Soon collection to
+  your Home, your Friends' Home, and/or Recommended in each Plex library. See "Plex promotion" below.
+
+`leaving-soon --title NAME` (read-only) shows, for each title whose name is NAME (or contains it), every check in
+order and the one that keeps it out, with its Leaving Soon dates. Each title's page gives the command to paste.
+
+## Notifications
+
+The container's `leaving-soon` job (off until `service.jobs.leaving-soon.enabled` is true; daily at 02:45) puts two
+lines in the daily digest: titles that entered the collection, and titles whose deadline is within `warn_days`
+(said once per title, or once per threshold with a list). With `efficient_first`, a third line lists titles past
+the first grace period. A notification target with `"only": ["leaving soon"]` (Settings → Notifications, "Leaving Soon
+only") is a household target: it gets these Leaving Soon lines when the job runs, and nothing else. 
+
+**Per-requester notice (opt in).** A notification target with `"requester": "alice"` (Settings → Notifications,
+"For one requester only"; a Seerr display name, user name, Plex user name or email) gets only that person's notice:
+when the job's run puts a title they requested in Seerr into the collection, or it reaches a warning, one push lists
+how many and which titles, and when they leave. No other target and not the digest gets it, and that target gets
+nothing else. Needs the `seerr` block; the job prints the line under the name's hash, never the name. The **Leaving Soon** page (Media server) lists the titles with their reason and grace deadline,
+the last run's adds and removals, and the dry-run commands. There is no Run now for the job (it writes to Plex).
+
+## Plex API
+
+The collection calls are the ones python-plexapi makes (`plexapi/collection.py`, `plexapi/library.py`,
+`plexapi/server.py`, https://github.com/pkkid/python-plexapi):
+
+| what | request | python-plexapi |
+|---|---|---|
+| list collections | `GET /library/sections/<id>/all?type=18` | `LibrarySection.collections()` (search with libtype `collection`) |
+| members | `GET /library/collections/<id>/children` | `Collection.items()` |
+| create | `POST /library/collections?uri=…&type=1\|2&title=…&smart=0&sectionId=<id>` | `Collection._create` |
+| add | `PUT /library/collections/<id>/items?uri=…` | `Collection.addItems` |
+| take out | `DELETE /library/collections/<id>/items/<item id>` | `Collection.removeItems` |
+| machine id for `uri` | `GET /` (`machineIdentifier`) | `PlexServer._uriRoot()` |
+
+### Plex promotion
+
+`plex_promote` makes one more call, the one python-plexapi's `ManagedHub` and Maintainerr use:
+`POST /hubs/sections/<library id>/manage?metadataItemId=<collection id>&promotedToRecommended=0|1&promotedToOwnHome=0|1&promotedToSharedHome=0|1`.
+**Unverified:** this tool's author has not run it against a live Plex server, and it may need Plex Pass. The code
+allows exactly that path, those four parameters with 0/1 flags, and only the id of the collection this tool found by
+its name (never a smart one). It is sent only when the wanted flags differ from the last ones sent, journaled before
+and after; the last flags are in `leaving-soon-promote.json`. `leaving-soon --undo JOURNAL --apply` sends the same
+call with every flag 0, and later runs leave it unpinned until you change `plex_promote`. Jellyfin and Emby are not
+promoted (a note says so).
+
+`uri` is `server://<machineIdentifier>/com.plexapp.plugins.library/library/metadata/<ratingKey>`. The "take out"
+DELETE removes the item from the collection only; the item, its metadata and its files stay. The code refuses any
+other write path, and a redirected Plex write is refused (`_PlexRedirect`). Every write is journaled before it is sent
+and again with its outcome. An undo never deletes the collection a run created; delete an empty one in Plex if you
+like.
+
+## See also
+
+- [integrations.md](integrations.md#plex) and [integrations.md](integrations.md#seerr): the Plex, Jellyfin, Emby,
+  Tautulli and Seerr blocks Leaving Soon reads.
+- [notifications.md](notifications.md): the household target and the per-requester notice.
+- [safety.md](safety.md#every-undo): **Undo this run…** and what the delete can and can't take back.
+- [storage.md](storage.md) and [trends.md](trends.md#disk-forecast): the other ways to free space, and when the disk fills.

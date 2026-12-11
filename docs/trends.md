@@ -1,0 +1,76 @@
+# Trends and reports
+
+A tool that works slowly in the background is hard to trust: is the upgrade search getting anywhere, or just
+spending indexer hits? Optimizearr keeps score. **Trends** tracks each library's x265 share, its mis-scored files and
+the upgrade backlog with a burn-down and an ETA, and free space with a forecast of the day each disk fills.
+**Upgrades** measures what each import really saved, from the arr's own history. The **Weekly report** puts the week
+on one page and on your phone. Before any of it, **Estimate** works out from your own files what the plan could save.
+
+**On this page:** [Before you apply: Estimate](#before-you-apply-estimate) · [Trends](#trends) ·
+[Disk forecast](#disk-forecast) · [Space saved](#space-saved) · [Weekly report](#weekly-report) ·
+[Indexers](#indexers) · [On a dashboard](#on-a-dashboard)
+
+## Before you apply: Estimate
+
+**Changes to apply → Estimate** (`arrtool.py simulate`) takes the x264 files an x265 encode would replace and works
+out roughly how many GB that frees, from the median file sizes in your own library. It reads the last audit's
+snapshot, calls no API and changes nothing. With fewer than 5 files on either side it says "unknown" rather than
+guess, and the page labels every number an estimate.
+
+## Trends
+
+**Trends** (`/trends`, Library in the sidebar) draws a line per library from each nightly audit (kept in
+`state/history/`, up to 90 days; Read only libraries aren't drawn, and the page says "Not checked" for them):
+
+- **x265 share,** with the codec mix: the number that should rise as the upgrade search works.
+- **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
+  should fall to near zero after the naming fix.
+- **Cutoff unmet,** with a burn-down: "412 → 371 in 14 days, about 19 weeks at this rate". The ETA is the last 14
+  days' pace, so it moves as the search speeds up or a batch of new titles arrives.
+- **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
+- **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.
+
+## Disk forecast
+
+From the free-space points of each library (several libraries on one share are forecast once), a straight line
+gives the days until the disk is full at the current rate. It needs at least three audits over two days, and says
+nothing while free space isn't shrinking. When the 30-day rate puts a disk under `notify.disk_days` (14) days from
+full, that is a high alert ([notifications.md](notifications.md#levels)). The levers that free space are gathered in
+[storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
+([leaving-soon.md](leaving-soon.md)).
+
+## Space saved
+
+The upgrade report pairs every import with the file it replaced and takes both sizes from the arr's history, so
+"saved" is measured, not estimated.
+
+- **Upgrades** (Library) has a line per library: space saved by upgrades in 7 and 30 days. Upgrades that made a
+  file bigger (lossless audio, a larger encode) are counted apart and shown in amber, with a **File grew** filter,
+  and the total can go negative. A strip shows the GB saved by imports the upgrade search earned. **Every import**
+  lists each import with its own size change, with CSV and JSON.
+- **Status** has a **Space saved** tile (30 days).
+
+## Weekly report
+
+**Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago, the
+backlog and its trend, what needs you on To fix (and how much is new this week), and what the jobs did: titles the
+upgrade search searched, upgrades imported, space saved in 7 days, the last queue clean-up, storage and watch-history
+findings, the best and worst indexer by share of grabs imported. Links at the bottom go to the week before and the
+week after; each week is kept in `state/reports/`.
+
+It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
+`notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.
+
+## Indexers
+
+**Indexers** (System, the weekly `scorecard`) follows every grab of the last 30 days to its import, failure or
+queue-clean removal: per indexer and per release group, the share imported, hours to import, the x265 share and
+removals by cause, with suggested Prowlarr priorities. When queue cleaning keeps removing one release group's
+downloads as fake or malware, that group shows on To fix with **Stage as low quality**. Nothing is changed in Prowlarr unless you press a button
+([status-page.md](status-page.md#system)).
+
+## On a dashboard
+
+The same numbers are in `/api/summary` (`x265_pct`, `saved_gb_30d`, each library's `days_left`) and `/metrics`
+(`optimizearr_space_saved_30d_bytes`, `optimizearr_disk_days_left`) for Home Assistant, Homepage or Grafana:
+[dashboards.md](dashboards.md).

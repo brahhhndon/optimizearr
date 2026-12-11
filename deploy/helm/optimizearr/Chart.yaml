@@ -1,0 +1,11 @@
+apiVersion: v2
+name: optimizearr
+description: Quality tiers, upgrade sweeps and a status page for Radarr and Sonarr
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://github.com/brahhhndon/optimizearr
+sources:
+  - https://github.com/brahhhndon/optimizearr
+icon: https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png
+keywords: [radarr, sonarr, arr, custom-formats]

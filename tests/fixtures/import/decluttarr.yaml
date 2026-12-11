@@ -1,0 +1,52 @@
+# Decluttarr config.yaml (made-up values, comments left out; shape from its documented example)
+general:
+  log_level: INFO
+  test_run: true
+  timer: 10
+
+job_defaults:
+  max_strikes: 3
+  min_days_between_searches: 7
+  max_concurrent_searches: 3
+
+jobs:
+  remove_bad_files:
+  remove_done_seeding:
+  remove_failed_downloads:
+  remove_failed_imports:
+    message_patterns:
+      - "Not a Custom Format upgrade for existing*"
+      - "Not an upgrade for existing*"
+      - "*Found potentially dangerous file with extension*"
+      - "Invalid video file*"
+      - "No files found are eligible for import*"
+      - "One or more episodes expected in this release were not imported or missing from the release"
+  remove_metadata_missing:
+  remove_missing_files:
+  remove_orphans:
+  remove_slow:
+  remove_stalled:
+  remove_unmonitored:
+  search_unmet_cutoff:
+  search_missing:
+
+instances:
+  sonarr:
+    - base_url: "http://sonarr:8989"
+      api_key: "xxxx"
+  radarr:
+    - base_url: "http://radarr:7878"
+      api_key: "xxxx"
+  readarr:
+    - base_url: "http://readarr:8787"
+      api_key: "xxxx"
+  lidarr:
+    - base_url: "http://lidarr:8686"
+      api_key: "xxxx"
+  whisparr:
+    - base_url: "http://whisparr:6969"
+      api_key: "xxxx"
+
+download_clients:
+  qbittorrent:
+    - base_url: "http://qbittorrent:8080"

@@ -1,0 +1,2 @@
+# the harness writes generated test passwords, payloads and client state here
+.state/

@@ -1,0 +1,145 @@
+# Tests, then the container image: ghcr.io/<owner>/optimizearr:latest, :<short sha> and :v<VERSION> (arrtool.py),
+# on every push to main. A version tag is pushed once, and only once the repository is public: a later build with the
+# same VERSION does not move it.
+# Built for linux/amd64 and linux/arm64. The package starts out private; see docs/install.md "The image" to make it
+# public or log in on the server.
+name: image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest Python the project supports (AGENTS.md) and the one the image runs
+        python: ["3.9", "3.12"]
+    # the official image: setup-python has no 3.9 build for the newest Ubuntu runners
+    container: python:${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - run: python3 --version && python3 -m unittest discover -s tests -v
+
+  # pull requests: build the image for both platforms without pushing, so a Dockerfile or COPY mistake shows up
+  # before main
+  image-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+
+  helm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.19.0             # pinned: a new Helm release changes lint and template only by a reviewed commit
+      - run: helm lint deploy/helm/optimizearr
+      - name: render the defaults and every optional part
+        run: |
+          helm template t deploy/helm/optimizearr > /dev/null
+          helm template t deploy/helm/optimizearr --set existingSecret=k --set-file seedConfig=config/instances.example.json \
+            --set media.enabled=true --set media.existingClaim=media --set service.cfcache=true \
+            --set ingress.enabled=true --set imagePullSecrets[0].name=ghcr-pull > /dev/null
+          ! helm template t deploy/helm/optimizearr --set media.enabled=true > /dev/null 2>&1
+      - name: 8191 stays inside the cluster whatever service.type is
+        run: |
+          out=$(helm template t deploy/helm/optimizearr --set service.type=LoadBalancer --set service.cfcache=true)
+          echo "$out" | python3 -c "import sys; d=sys.stdin.read().split('---'); s=[x for x in d if 'kind: Service' in x]; lb=[x for x in s if 'LoadBalancer' in x]; assert len(s) == 2 and len(lb) == 1 and '8191' not in lb[0] and 'cfcache' not in lb[0], d"
+
+  image:
+    needs: [test, helm]
+    # main only: a manual run from another branch must not push :latest
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # two merges close together: the second publish waits for the first, so an older commit never ends up as :latest
+    # after a newer one, and the second never races the first to create the same version's release
+    concurrency:
+      group: image-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write          # the GitHub release for a new version (About's update check reads the latest one)
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name and tags
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          img="ghcr.io/${owner}/optimizearr"
+          ver=$(python3 -c "import re; print(re.search(r'^VERSION = \"([0-9]+\.[0-9]+\.[0-9]+)\"', open('arrtool.py').read(), re.M).group(1))")
+          tags="${img}:latest,${img}:${GITHUB_SHA::7}"
+          if [ "${{ github.event.repository.private }}" = "true" ]; then
+            echo "the repository is private: no :v${ver} tag or release until it is public (versions count from the first public one)"
+          # published = its GitHub release exists or the registry has the tag; the release check alone keeps a
+          # registry hiccup (an auth or network error reads like "not found") from moving a published tag
+          elif gh release view "v${ver}" >/dev/null 2>&1 || docker buildx imagetools inspect "${img}:v${ver}" >/dev/null 2>&1; then
+            echo "v${ver} is already published: not moved (bump VERSION in arrtool.py for a new one)"
+          else
+            tags="${tags},${img}:v${ver}"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          # the release on its own: a run that pushed :v<ver> but failed to create the release (an API error) would
+          # otherwise never make it, since the tag now exists. The release step's own check keeps it to one.
+          if [ "${{ github.event.repository.private }}" != "true" ] && ! gh release view "v${ver}" >/dev/null 2>&1; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          # amd64 and arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon, ARM k3s nodes)
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+      - name: GitHub release for a new version
+        if: steps.meta.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          gh release view "v${VER}" >/dev/null 2>&1 || gh release create "v${VER}" --target "${GITHUB_SHA}" \
+            --title "v${VER}" --notes "Image: ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/optimizearr:v${VER}. What changed: CHANGELOG.md."

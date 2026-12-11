@@ -1,0 +1,197 @@
+"""integrity-scan: ffprobe each library file once, read-only, files_per_run at a time,
+cached by path + size + mtime; failures land in To fix "Files that fail to decode" with the existing Delete the file
+and search button. Off by default, Run now allowed. A missing ffprobe is said plainly and nothing runs. Offline: a fake
+ffprobe script on PATH, real (sparse) files in a temp folder. Run: python3 -m unittest discover -s tests -v"""
+import json, os, stat, subprocess, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_safe_commands as SC  # noqa: E402
+import test_storage_audit as SA  # noqa: E402
+
+ROOT = os.path.dirname(HERE)
+FAKE = """#!/bin/sh
+for a; do p="$a"; done
+echo "$p" >> "$FAKE_FFPROBE_LOG"
+case "$p" in
+  *Hacksaw*) echo "Invalid data found when processing input" >&2; exit 1;;
+  *Barbershop*) echo '{"format": {"duration": "0.000"}}'; exit 0;;
+  *Glitch*) echo '{"format": {"duration": "60.0"}}'; echo "[h264] error while decoding MB 3 4" >&2; exit 0;;
+esac
+echo '{"format": {"duration": "5400.1"}}'
+"""
+
+
+class Scan(SA.StorageBase):
+    def setUp(self):
+        super().setUp()
+        T.host_guards = lambda model, sw: []                        # no Unraid here: no parity check running
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        self.log = os.path.join(self.tmp, "ffprobe.log")
+        self._env = {k: os.environ.get(k) for k in ("PATH", "FAKE_FFPROBE_LOG")}
+        os.environ["FAKE_FFPROBE_LOG"] = self.log
+        os.environ["PATH"] = self.bin + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        super().tearDown()
+
+    def install(self):
+        p = os.path.join(self.bin, "ffprobe")
+        with open(p, "w") as fh:
+            # the log's path is written into the script: ffprobe runs with a minimal environment (no other variable)
+            fh.write(FAKE.replace('"$FAKE_FFPROBE_LOG"', "'" + self.log.replace("'", "") + "'"))
+        os.chmod(p, os.stat(p).st_mode | stat.S_IEXEC)
+
+    def calls(self):
+        try:
+            with open(self.log) as fh:
+                return [x for x in fh.read().splitlines() if x]
+        except OSError:
+            return []
+
+    def scan(self):
+        rc, out = self.run_cmd(T.cmd_integrity_scan)
+        with open(os.path.join(self.model.state_dir, "integrity-scan.json")) as fh:
+            return rc, out, json.load(fh)
+
+    def test_missing_ffprobe_does_nothing(self):
+        rc, out, rep = self.scan()
+        self.assertEqual(rc, 0, out)                 # a scheduled run isn't a failure
+        self.assertEqual(rep["skipped"], "ffprobe not installed")
+        self.assertIn("ffprobe not installed", out)
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, T.INTEGRITY_CACHE)))
+
+    def test_failures_cache_and_budget(self):
+        self.install()
+        n_files = len(self.radarr.files) + len(self.sonarr.files)
+        before = SA.tree(self.md)
+        rc, out, rep = self.scan()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(SA.tree(self.md), before)                     # read-only
+        kinds = {x["title"]: x["kind"] for x in rep["failures"]}
+        self.assertEqual(kinds, {"Barbershop": "zero_duration"})
+        # an ffprobe that couldn't open it is "couldn't check", not a failure
+        self.assertEqual({x["title"]: x["kind"] for x in rep["unchecked"]}, {"Hacksaw Ridge": "probe_failed"})
+        f = next(x for x in rep["unchecked"] if x["title"] == "Hacksaw Ridge")
+        self.assertEqual((f["instance"], f["app"]), ("radarr", "radarr"))
+        self.assertTrue(f["item"] and f["file"] and f["path"].startswith(self.md))
+        self.assertIn("Invalid data", f["error"])
+        self.assertIn("INTEGRITY SCAN:", out)
+        self.assertIn("Read-only: nothing was changed.", out)
+        probed = len(self.calls())
+        self.assertGreaterEqual(probed, n_files)
+        # second run: everything cached but the unchecked one, which is tried again; failures kept
+        rc, out, rep = self.scan()
+        self.assertEqual(len(self.calls()), probed + 1)
+        self.assertEqual(rep["scanned"], 1)
+        self.assertEqual(len(rep["failures"]), 1)
+        # a changed file (size) is probed again
+        mv = next(m for m in self.radarr.items if m["title"] == "Fast Five")
+        fp = os.path.join(self.md, f"media/movies/Fast Five ({mv['year']})/Fast Five ({mv['year']}).mkv")
+        SA.mk(fp, 3 * SA.MB)
+        rc, out, rep = self.scan()
+        self.assertEqual(rep["scanned"], 2)
+        self.assertIn(fp, self.calls()[-2:])
+
+    def test_files_per_run(self):
+        self.install()
+        self.model.c["integrity_scan"] = {"files_per_run": 2}
+        rc, out, rep = self.scan()
+        self.assertEqual(rep["scanned"], 2)
+        self.assertEqual(len(self.calls()), 2)
+        self.assertGreater(rep["left"], 0)
+        rc, out, rep = self.scan()
+        self.assertEqual(len(self.calls()), 4)                         # the next two, not the first two again
+        c = self.calls()               # the next two, not the first two again (an unchecked one is tried again)
+        self.assertEqual([x for x in set(c) if c.count(x) > 1 and "Hacksaw" not in x], [])
+
+    def test_needs_path_map(self):
+        self.install()
+        del self.model.c["storage"]
+        rc, out, rep = self.scan()
+        self.assertEqual(rc, 2)
+        self.assertEqual(rep["skipped"], "no storage.path_map")
+        self.assertEqual(self.calls(), [])
+
+
+class Probe(unittest.TestCase):
+    def fake(self, rc=0, out="", err=""):
+        return lambda args, **kw: subprocess.CompletedProcess(args, rc, out, err)
+
+    def test_kinds(self):
+        ok = T.ffprobe_file("ffprobe", "/x.mkv", 60, run=self.fake(out='{"format": {"duration": "12.5"}}'))
+        self.assertEqual((ok["ok"], ok["duration"]), (True, 12.5))
+        self.assertEqual(T.ffprobe_file("ffprobe", "/x", 60, run=self.fake(1, err="moov atom not found"))["kind"],
+                         "probe_failed")
+        self.assertEqual(T.ffprobe_file("ffprobe", "/x", 60, run=self.fake(out="{}"))["kind"], "zero_duration")
+        self.assertEqual(T.ffprobe_file("ffprobe", "/x", 60, run=self.fake(
+            out='{"format": {"duration": "9"}}', err="error while decoding"))["kind"], "decode_errors")
+
+        def slow(args, **kw):
+            raise subprocess.TimeoutExpired(args, kw.get("timeout"))
+        self.assertEqual(T.ffprobe_file("ffprobe", "/x", 5, run=slow)["kind"], "timeout")
+        seen = []
+        T.ffprobe_file("ffprobe", "/x.mkv", 60, run=lambda a, **kw: seen.append(a) or self.fake()(a))
+        self.assertEqual(seen[0], ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries",
+                                   "format=duration", "-show_streams", "-of", "json", "/x.mkv"])                              # an argv list, no shell
+
+    def test_config_checked(self):
+        self.assertEqual(T.integrity_conf_errors({}), [])
+        self.assertTrue(T.integrity_conf_errors({"integrity_scan": {"files_per_run": 0}}))
+        self.assertTrue(T.integrity_conf_errors({"integrity_scan": {"apply": True}}))
+        self.assertEqual(T.INTEGRITY_DEFAULTS["files_per_run"], 200)
+
+
+class Job(unittest.TestCase):
+    def test_off_by_default_run_now_read_only(self):
+        self.assertFalse(S.DEFAULTS["jobs"]["integrity-scan"]["enabled"])
+        self.assertIn("integrity-scan", S.RUN_NOW)
+        self.assertEqual(S.JOB_ARGS["integrity-scan"], ["integrity-scan"])
+        self.assertNotIn("--apply", S.JOB_ARGS["integrity-scan"])
+
+    def test_image_has_ffmpeg(self):
+        with open(os.path.join(ROOT, "Dockerfile")) as fh:
+            self.assertRegex(fh.read(), r"apk add [^\n]*\bffmpeg\b")
+        with open(os.path.join(ROOT, "AGENTS.md")) as fh:
+            self.assertIn("ffprobe", fh.read())
+
+
+class ToFix(SC.Page):
+    def test_decode_rows_get_delete_and_search(self):
+        self.start()
+        rep = {"failures": [{"instance": "kr", "item": 12, "file": 7, "app": "radarr", "title": "Parasite",
+                             "year": 2019, "path": "/host/media/media/movies/Parasite (2019)/Parasite.mkv",
+                             "kind": "decode_errors", "error": "moov atom not found <b>"},
+                            {"instance": "elsewhere", "item": 3, "file": 4, "app": "radarr", "title": "Other",
+                             "path": "/x/Other.mkv", "kind": "zero_duration", "error": "slow"}]}
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.svc.state_dir, "integrity-scan.json"), rep)
+        items = [i for i in self.svc.fix_items() if i["area"] == "decode"]
+        self.assertEqual(len(items), 2)
+        kr = next(i for i in items if i.get("instance") == "kr" or "Parasite" in str(i))
+        acts = kr["acts"]
+        self.assertEqual([a["do"] for a in acts], ["delete-file", "refresh"])
+        self.assertEqual((acts[0]["file"], acts[0]["after"], acts[0]["item"]), ("7", "search", "12"))
+        other = next(i for i in items if i is not kr)
+        self.assertFalse(other.get("acts"))                              # not a configured library: no button
+        self.assertEqual(S.FIX_TAB_OF["decode"], "problems")
+        code, body, _ = self.req("GET", "/fix?area=decode", self.html())
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("Files that won&#x27;t play (integrity scan)", page)
+        self.assertNotIn("not found <b>", page)                          # escaped
+
+
+if __name__ == "__main__":
+    unittest.main()

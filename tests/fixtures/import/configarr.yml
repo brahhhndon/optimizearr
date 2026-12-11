@@ -1,0 +1,26 @@
+# Configarr config.yml (made-up values; shape from configarr.de)
+trashGuideUrl: https://example.invalid/guides
+customFormatDefinitions:
+  - trash_id: example-in-config-cf
+    trash_scores:
+      default: -10000
+    name: MadeUpFormat
+    specifications: []
+radarr:
+  instance1:
+    base_url: http://radarr:7878
+    api_key: !env RADARR_API_KEY
+    delete_unmanaged_custom_formats:
+      enabled: true
+    quality_profiles:
+      - name: Any
+        upgrade:
+          allowed: false
+          until_quality: WEBDL-1080p
+        qualities:
+          - name: WEBDL-1080p
+          - name: HDTV-1080p
+lidarr:
+  instance1:
+    base_url: http://lidarr:8686
+    api_key: !secret LIDARR_API_KEY

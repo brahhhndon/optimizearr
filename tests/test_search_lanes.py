@@ -1,0 +1,356 @@
+"""Search lanes, snooze, preview/probe, near misses, quiet hours, recent-grab and
+availability skips, the Prowlarr budget, the /indexerstatus 404 fallback, bonus-only upgrades, the tier-gap invariant,
+and the search/load reports. Offline. Run: python3 -m unittest discover -s tests -v"""
+import datetime, json, os, sys, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_features as F  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+
+SW = {"skip_keep": True, "skip_specials": True}
+
+
+def rel(title, score, approved=True, rejections=()):
+    return {"title": title, "customFormatScore": score, "approved": approved, "guid": title, "indexerId": 1,
+            "rejections": list(rejections)}
+
+
+class FakeProwlarr:
+    def __init__(self, indexers, day, hour=None, fail=False):
+        self.indexers, self.day, self.hour, self.fail = indexers, day, hour or {}, fail
+        self.calls = []
+
+    def get(self, path):
+        self.calls.append(path)
+        if self.fail:
+            raise OSError("connection refused")
+        if path == "/indexer":
+            return self.indexers
+        if path.startswith("/indexerstats"):
+            start = T._utc(path.split("=", 1)[1])
+            hourly = (datetime.datetime.utcnow() - start).total_seconds() < 7200
+            return {"indexers": self.hour if hourly else self.day}
+        raise KeyError(path)
+
+
+def pix(i, name, limit=None, unit=0):
+    f = [{"name": "baseSettings.queryLimit", "value": limit}, {"name": "baseSettings.limitsUnit", "value": unit}]
+    return {"id": i, "name": name, "enable": True, "fields": f}
+
+
+# ---------------------------------------------------------------- lanes
+class Lanes(RV.Base):
+    def test_defaults_and_overrides(self):
+        self.assertEqual(T.sweep_lanes({}), T.SWEEP_LANES_DEFAULT)
+        L = T.sweep_lanes({"lanes": {"missing": 0, "cutoff": 7, "_about": "x"}})
+        self.assertEqual((L["missing"], L["cutoff"], L["x264"]), (0, 7, None))
+        self.assertNotIn("_about", L)
+
+    def test_plan_one_lane_per_title_in_lane_order(self):
+        self.radarr.wanted_cutoff_records = [{"id": 1, "title": "Fast Five", "qualityProfileId": 1}]
+        self.radarr.wanted_missing_records = [
+            {"id": 7, "title": "Soon", "isAvailable": False},
+            {"id": 8, "title": "Old", "isAvailable": True, "lastSearchTime": "2026-01-01T00:00:00Z"},
+            {"id": 9, "title": "Older", "isAvailable": True, "lastSearchTime": "2025-01-01T00:00:00Z"}]
+        plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW), {}, {})
+        self.assertEqual(list(plan), list(T.LANE_ORDER))
+        x264 = [r["title"] for r in plan["x264"]]
+        self.assertIn("Fast Five", x264)
+        self.assertNotIn("Fast Five", [r["title"] for r in plan["cutoff"]])        # deduped into x264
+        self.assertEqual([r["title"] for r in plan["missing"]], ["Older", "Old"])  # not released: skipped; oldest first
+
+    def test_lane_at_zero_is_off(self):
+        self.radarr.wanted_missing_records = [{"id": 9, "title": "Older", "isAvailable": True}]
+        plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW, lanes={"missing": 0}), {}, {})
+        self.assertNotIn("missing", plan)
+
+    def test_interleave_round_robin(self):
+        plan = {"a": [{"skip": "", "k": 1}, {"skip": "", "k": 2}, {"skip": "x", "k": 3}], "b": [{"skip": "", "k": 4}]}
+        self.assertEqual([r["k"] for r in T.interleave(plan)], [1, 4, 2])
+
+    def test_no_upgrade_profile_skipped(self):
+        for p in self.radarr.profiles:
+            p["upgradeAllowed"] = False
+        rows = T.sweep_targets(self.model, {"radarr": self.clients["radarr"]}, dict(SW))
+        self.assertEqual(rows, [])
+        self.radarr.wanted_cutoff_records = [{"id": 1, "title": "Fast Five", "qualityProfileId": 1}]
+        self.assertEqual(T.wanted_targets(self.model, {"radarr": self.clients["radarr"]}, dict(SW), "cutoff"), [])
+
+    def test_radarr_cf_score_reads_bulk_file_scores(self):
+        R = T.Builder(self.model, "radarr").build()
+        tiers = set(R["tier_cf"].values())
+        for p in self.radarr.profiles:
+            for fi in p["formatItems"]:
+                if fi["name"] == "x265 Prof":
+                    fi["score"] = 5200
+        self.assertTrue(any(fi["name"] in tiers for fi in self.radarr.profiles[1]["formatItems"]))
+        f = next(f for f in self.radarr.files if f["movieId"] == 2)                # Hacksaw Ridge, x265
+        f["customFormatScore"] = 600
+        rows = T.sweep_targets(self.model, {"radarr": self.clients["radarr"]}, dict(SW))
+        cf = [r for r in rows if r["lane"] == "cf_score"]
+        self.assertEqual([r["title"] for r in cf], ["Hacksaw Ridge"], rows)
+        self.assertEqual(cf[0]["gain"], 4600)
+        f["customFormatScore"] = 5000                                              # under cf_score_min_gain
+        rows = T.sweep_targets(self.model, {"radarr": self.clients["radarr"]}, dict(SW))
+        self.assertFalse([r for r in rows if r["lane"] == "cf_score"])
+
+    def test_sonarr_wanted_grouped_by_season(self):
+        self.sonarr.wanted_missing_records = [
+            {"id": 101, "seriesId": 2, "seasonNumber": 1, "series": {"title": "Example Sitcom"}},
+            {"id": 102, "seriesId": 2, "seasonNumber": 1, "series": {"title": "Example Sitcom"}},
+            {"id": 103, "seriesId": 2, "seasonNumber": 0, "series": {"title": "Example Sitcom"}}]
+        rows = T.wanted_targets(self.model, {"sonarr": self.clients["sonarr"]}, dict(SW), "missing")
+        self.assertEqual([(r["season"], r["episodes"]) for r in rows], [(1, [101, 102])])      # specials skipped
+        T.search_target(self.model, self.sonarr, "sonarr", rows[0], {})
+        self.assertEqual(self.sonarr.commands[-1], {"name": "EpisodeSearch", "episodeIds": [101, 102]})
+
+
+# ---------------------------------------------------------------- snooze
+class Snooze(RV.Base):
+    def test_three_empty_searches_then_doubling_and_reset(self):
+        meta, t0 = {}, 1_000_000
+        k = "radarr:2:"
+        sw = {"snooze_after": 3, "snooze_days": 7, "snooze_max_days": 90}
+        for i in range(1, 5):
+            meta[k] = dict(meta.get(k) or {}, lane="x264", last=t0, pending=t0)
+            T.settle_snoozes(meta, {}, sw, now_ts=t0 + 7200, grabbed=set())
+            self.assertEqual(meta[k]["streak"], i)
+            self.assertIsNone(meta[k]["pending"])
+        self.assertEqual(round((meta[k]["next"] - t0 - 7200) / 86400), 14)       # 3rd: 7 d, 4th: 14 d
+        meta[k].update(pending=t0)
+        T.settle_snoozes(meta, {}, sw, now_ts=t0 + 7200, grabbed={("radarr", 2, None)})
+        self.assertEqual((meta[k]["streak"], meta[k]["next"]), (0, 0))
+
+    def test_pending_under_an_hour_waits(self):
+        meta = {"radarr:2:": {"pending": 1000}}
+        self.assertEqual(T.settle_snoozes(meta, {}, {}, now_ts=2000, grabbed=set()), 0)
+
+    def test_data_change_wakes_everything(self):
+        p = T.state_path(self.model, "sweep-meta.json")
+        T.write_json_atomic(p, {"_data_sha": "old", "radarr:2:": {"streak": 5, "next": time.time() + 9e5}})
+        m = T.load_meta(self.model)
+        self.assertEqual((m["radarr:2:"]["streak"], m["radarr:2:"]["next"]), (0, 0))
+
+    def test_snoozed_and_recent_grab_are_skipped(self):
+        meta = {"radarr:1:": {"next": time.time() + 86400, "streak": 3}}
+        plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW), meta, {},
+                            recent={("radarr", 3, "")})
+        why = {r["title"]: r["skip"] for r in plan["x264"]}
+        self.assertIn("resting until", why["Fast Five"])
+        self.assertIn("grabbed in the last", why["Barbershop"])
+
+    def test_recent_grabs_from_history(self):
+        self.radarr.history = [{"eventType": "grabbed", "date": F.utc(), "movieId": 3}]
+        self.assertEqual(T.recent_grabs({"radarr": self.clients["radarr"]}, 3), {("radarr", 3, "")})
+        self.assertEqual(T.recent_grabs({"radarr": self.clients["radarr"]}, 0), set())
+
+
+# ---------------------------------------------------------------- preview / probe, near misses
+class PreviewProbe(RV.Base):
+    def test_preview_writes_nothing_to_the_arr(self):
+        rc, out = self.run_cmd(T.cmd_sweep, apply=False, preview=5, probe=None, batch=None, pause=None)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("== x264:", out)
+        self.assertIn("guards now:", out)
+        self.assertEqual(self.radarr.commands + self.sonarr.commands, [])
+        self.assertEqual(getattr(self.radarr, "release_calls", 0), 0)
+        self.assertFalse(os.path.exists(T.state_path(self.model, "sweep-meta.json")))
+
+    def test_probe_never_grabs_and_counts(self):
+        self.radarr.releases = [rel("Fast.Five.2011.1080p.BluRay.x265-Tigole", 2700),
+                                rel("Fast.Five.2011.1080p.BluRay.x265-Prof", 5200, False,
+                                    ["Not an upgrade for existing movie file"])]
+        posts = []
+        orig = self.radarr.post
+        self.radarr.post = lambda path, body: posts.append(path) or orig(path, body)
+        rc, out = self.run_cmd(T.cmd_sweep, apply=False, preview=None, probe=1, batch=None, pause=None, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("nothing was grabbed", out)
+        self.assertIn("would upgrade", out)
+        self.assertEqual(posts, [])
+        state = T.load_json(T.state_path(self.model, "sweep-state.json"), "x")
+        self.assertEqual(len([k for k in state if not k.startswith("_")]), 1)            # counts like a search
+        near = T.load_json(T.state_path(self.model, "near-misses.json"), "x")
+        (v,) = near.values()
+        self.assertEqual(v["top"][0]["score"], 5200)
+        self.assertIn("Not an upgrade", v["reasons"][0][0])
+
+    def test_near_misses_below_min_rank_ignored(self):
+        store = {}
+        n = T.note_near_misses(store, "k", [rel("Movie.2020.1080p.WEB.x264-NTb", 100, False, ["x"])], self.model, 1)
+        self.assertEqual((n, store), ([], {}))
+
+
+# ---------------------------------------------------------------- quiet hours, budget, guard fallback
+class Guards(RV.Base):
+    def test_quiet_hours(self):
+        at = lambda h, m=0: datetime.datetime(2026, 12, 5, h, m)
+        self.assertTrue(T.in_quiet_hours("23:00-07:00", at(2)))
+        self.assertTrue(T.in_quiet_hours("23:00-07:00", at(23, 30)))
+        self.assertFalse(T.in_quiet_hours("23:00-07:00", at(7)))
+        self.assertTrue(T.in_quiet_hours("09:00-17:00", at(12)))
+        self.assertFalse(T.in_quiet_hours("bogus", at(12)))
+        orig = T.in_quiet_hours
+        T.in_quiet_hours = lambda spec, when=None: True
+        try:
+            self.assertIn("quiet hours", T.sweep_guards(self.model, {}, dict(self.model.c["sweep"],
+                                                                              quiet_hours="00:00-23:59")))
+        finally:
+            T.in_quiet_hours = orig
+
+    def test_prowlarr_budget_stops_at_share(self):
+        p = FakeProwlarr([pix(1, "Limited", 100), pix(2, "Free")],
+                         [{"indexerId": 1, "numberOfQueries": 70, "numberOfRssQueries": 15},
+                          {"indexerId": 2, "numberOfQueries": 900, "numberOfFailedQueries": 300}])
+        b = T.prowlarr_budget(p, 0.8)
+        self.assertIn("Limited has used 85 of its 100", b["wait"])
+        self.assertEqual({i["name"]: i["failed_share"] for i in b["indexers"]}["Free"], 0.33)
+        self.assertIsNone(T.prowlarr_budget(p, 0.9)["wait"])
+
+    def test_prowlarr_hourly_limit_uses_last_hour(self):
+        p = FakeProwlarr([pix(1, "Hourly", 10, unit=1)], [{"indexerId": 1, "numberOfQueries": 500}],
+                         hour=[{"indexerId": 1, "numberOfQueries": 2}])
+        b = T.prowlarr_budget(p, 0.8)
+        self.assertIsNone(b["wait"])
+        self.assertEqual(b["indexers"][0]["unit"], "hour")
+
+    def test_prowlarr_budget_fails_closed(self):
+        self.assertIn("not read", T.prowlarr_budget(FakeProwlarr([], [], fail=True))["wait"])
+
+    def test_budget_guard_off_and_non_client(self):
+        self.model._pcli = object()
+        self.assertIsNone(T.budget_guard(self.model, {}))                  # not a real Prowlarr client
+        self.assertIsNone(T.budget_guard(self.model, {"prowlarr_budget": False}))
+
+    def test_indexerstatus_404_falls_back_to_health(self):
+        self.radarr.indexers = [{"id": 1, "name": "A", "enableAutomaticSearch": True},
+                                {"id": 2, "name": "B", "enableAutomaticSearch": True}]
+        orig = self.radarr.get
+
+        def get(path):
+            if path == "/indexerstatus":
+                raise OSError("HTTP 404 Not Found")
+            return orig(path)
+        self.radarr.get = get
+        self.radarr.health = [{"source": "IndexerStatusCheck", "message": "Indexers unavailable due to failures: A"}]
+        self.assertIn("1 of 2 indexers unavailable", T.indexer_guard({"radarr": self.clients["radarr"]}))
+        self.radarr.health = []
+        self.assertIsNone(T.indexer_guard({"radarr": self.clients["radarr"]}))
+        self.radarr.health = [{"source": "IndexerSearchCheck", "message": "All search-capable indexers are "
+                                                                         "temporarily unavailable"}]
+        self.assertIn("2 of 2", T.indexer_guard({"radarr": self.clients["radarr"]}))
+
+    def test_other_indexerstatus_errors_hold(self):
+        self.radarr.indexers = [{"id": 1, "name": "A", "enableAutomaticSearch": True}]
+        orig = self.radarr.get
+        self.radarr.get = lambda p: (_ for _ in ()).throw(OSError("HTTP 500")) if p == "/indexerstatus" else orig(p)
+        self.assertIn("cannot read", T.indexer_guard({"radarr": self.clients["radarr"]}))
+
+    def test_deleted_file_is_refreshed_not_searched(self):
+        self.model.c["sweep"]["library_path_map"] = {"/movies": os.path.join(self.tmp, "nowhere")}
+        self.applied()
+        self.sonarr.naming = dict({"id": 1}, **T.naming_target(self.model, "sonarr", {}))
+        for f in self.radarr.files:
+            f["path"] = f"/movies/{f['id']}.mkv"
+        rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1, preview=None,
+                               probe=None, only=["radarr"])
+        self.assertIn("file gone, refreshed instead", out)
+        names = {c["name"] for c in self.radarr.commands}
+        self.assertIn("RefreshMovie", names)
+        self.assertNotIn("MoviesSearch", names)
+
+    def applied(self):
+        from test_sweep_and_apply import SweepLock
+        SweepLock.applied(self)
+
+    verified = property(lambda self: os.path.join(self.model.state_dir, "verified.json"))
+
+
+# ---------------------------------------------------------------- bonus-only, invariant
+class Invariant(RV.Base):
+    def test_shipped_tiers_pass(self):
+        for n in ("radarr", "sonarr"):
+            R = T.Builder(self.model, n).build()
+            fails = T.invariants(self.model, n, R, [], [])
+            self.assertFalse([f for f in fails if "minUpgradeFormatScore" in f], fails)
+
+    def test_step_at_or_above_a_tier_gap_fails(self):
+        R = T.Builder(self.model, "radarr").build()
+        R["thresholds"] = dict(R["thresholds"], minUpgradeFormatScore=500)
+        fails = T.invariants(self.model, "radarr", R, [], [])
+        self.assertTrue([f for f in fails if "minUpgradeFormatScore 500 is not below the tier gap" in f], fails)
+
+
+class BonusOnly(RV.Base):
+    def test_same_group_score_rise_is_bonus_only(self):
+        now = F.utc()
+        tier = [{"name": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"}]
+        old, new = "Fast.Five.2011.1080p.BluRay.x265-Tigole", "Fast.Five.2011.1080p.BluRay.HDR.x265-Tigole"
+        self.radarr.history = [
+            {"eventType": "movieFileDeleted", "date": now, "movieId": 1, "sourceTitle": old,
+             "data": {"reason": "Upgrade"}, "customFormatScore": 2700, "customFormats": tier},
+            {"eventType": "downloadFolderImported", "date": now, "movieId": 1, "sourceTitle": new,
+             "customFormatScore": 2900, "customFormats": tier, "data": {}}]
+        rows, _ = T.upgrade_ledger(self.model, "radarr", self.radarr, "radarr", 30)
+        self.assertEqual([(r["change"], r.get("bonus_only")) for r in rows], [("up", True)], rows)
+        self.radarr.history[1]["sourceTitle"] = "Fast.Five.2011.1080p.BluRay.x265-DarQ"     # another group
+        rows, _ = T.upgrade_ledger(self.model, "radarr", self.radarr, "radarr", 30)
+        self.assertFalse(rows[0].get("bonus_only"))
+
+
+# ---------------------------------------------------------------- reports
+class Reports(RV.Base):
+    def test_search_report_give_up_list(self):
+        T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), {
+            "_data_sha": self.model.tool_info()["data_sha"],
+            "radarr:1:": {"lane": "x264", "streak": 6, "next": time.time() + 86400, "last": time.time()},
+            "radarr:2:": {"lane": "cf_score", "streak": 1, "next": 0, "last": time.time() - 2 * 86400}})
+        T.write_json_atomic(T.state_path(self.model, "near-misses.json"), {
+            "radarr:1:": {"reasons": [["Not an upgrade", 3]], "top": []}})
+        self.model._pcli = None
+        rc, out = self.run_cmd(T.cmd_search_report)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("GIVE UP? radarr:1: [x264] 6 empty searches; rejected for: Not an upgrade", out)
+        self.assertIn("SEARCH REPORT: 1 snoozed, 1 to give up on", out)
+        rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
+        self.assertEqual(rep["lanes"]["x264"]["today"], 1)
+        self.assertEqual(rep["lanes"]["cf_score"]["today"], 0)
+
+    def test_load_report_flags_idle_library(self):
+        self.radarr.config_indexer = {"rssSyncInterval": 60}
+        self.radarr.indexers = [{"id": 1, "name": "A", "enableRss": True}, {"id": 2, "name": "B", "enableRss": True}]
+        self.radarr.history = []
+        rc, out = self.run_cmd(T.cmd_load_report, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("~48 calls/day", out)
+        self.assertIn("idle: set Settings", out)
+        rep = T.load_json(T.state_path(self.model, "load-report.json"), "x")
+        self.assertTrue(rep["instances"]["radarr"]["idle"])
+
+
+class SearchPage(unittest.TestCase):
+    def test_render_and_sanitise(self):
+        rep = S.clean_report("search", {
+            "at": "x", "lanes": {"x264": {"per_day": None, "today": 4}, "missing": {"per_day": 0, "today": 0}},
+            "snoozed": [{"key": "r:1:"}], "give_up": [{"key": "<b>r:1:</b>", "lane": "x264", "streak": 6,
+                                                       "near": [["Not an upgrade", 2]]}, "junk"],
+            "near_miss_reasons": [["720p is not wanted", 9], "junk"],
+            "budget": {"wait": "Limited has used 85 of its 100 queries per day",
+                       "indexers": [{"name": "Limited", "used": 85, "limit": 100, "unit": "day", "failed_share": 0.3}]}})
+        page = S.render_search(rep)
+        for want in ("no cap", "off", "Give up? <span class=mut>1", "Not an upgrade", "720p is not wanted",
+                     "The upgrade search waits", "30%"):
+            self.assertIn(want, page)
+        self.assertNotIn("<b>r:1:</b>", page)
+        self.assertIn("No search report yet", S.render_search(None))
+        self.assertEqual(S.clean_report("search", {"lanes": "x", "budget": 3})["lanes"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

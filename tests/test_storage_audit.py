@@ -1,0 +1,425 @@
+"""storage-audit: duplicates across instances, space by codec and variant, and the read-only file-system checks
+(untracked files, missing hardlinks, recycle bins). Offline: MemArr fakes and real small files in a temp folder.
+Run: python3 -m unittest discover -s tests -v"""
+import copy, io, json, os, sys, time, unittest
+from contextlib import redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+
+MB = 1000 * 1000
+DAY = 86400
+
+
+def mk(path, size, mtime=None, sparse=True):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        if sparse:
+            fh.truncate(size)              # sparse: a "60 MB" file costs nothing on disk
+        else:
+            fh.write(b"x" * size)
+    if mtime:
+        os.utime(path, (mtime, mtime))
+    return path
+
+
+def tree(root):
+    out = []
+    for d, dirs, files in os.walk(root):
+        for f in files:
+            p = os.path.join(d, f)
+            st = os.lstat(p)
+            out.append((p, st.st_size, st.st_mtime, st.st_nlink))
+    return sorted(out)
+
+
+class StorageBase(RV.Base):
+    """the integration fixture (radarr, sonarr, radarr-archive) plus a radarr-4k, with real files under a temp
+    'data' folder that the arrs call /data"""
+
+    def setUp(self):
+        RV.Base.setUp(self)
+        self.md = os.path.join(self.tmp, "data")
+        lib = "/data/media/movies"
+        for mv, tmdb in zip(self.radarr.items, (51497, 324786, 20283)):
+            mv["tmdbId"] = tmdb
+            mv["path"] = f"{lib}/{mv['title']} ({mv['year']})"
+        for f in self.radarr.files:
+            mv = next(m for m in self.radarr.items if m["id"] == f["movieId"])
+            f["relativePath"] = f"{mv['title']} ({mv['year']}).mkv"
+            f["path"] = f"{mv['path']}/{f['relativePath']}"
+            mk(os.path.join(self.md, f["path"][len("/data/"):]), 2 * MB)
+        self.radarr.rootfolder = [{"path": lib}]
+        for s, tvdb in zip(self.sonarr.items, (1001, 1002, 1003)):
+            s["tvdbId"] = tvdb
+            s["path"] = f"/data/media/tv/{s['title']}"
+        for f in self.sonarr.files:
+            s = next(x for x in self.sonarr.items if x["id"] == f["seriesId"])
+            f["path"] = f"{s['path']}/{f['relativePath']}"
+            mk(os.path.join(self.md, f["path"][len("/data/"):]), 1 * MB)
+        self.sonarr.rootfolder = [{"path": "/data/media/tv"}]
+        # radarr-4k: Fast Five again (expected), protected
+        self.r4k = T.MemArr("radarr", [], [], [], version="6.4.4",
+                            items=[{"id": 1, "title": "Fast Five", "year": 2011, "tmdbId": 51497, "qualityProfileId": 1,
+                                    "path": "/data/media/movies-4k/Fast Five (2011)"}],
+                            files=[{"id": 1, "movieId": 1, "size": 40e9, "mediaInfo": I.mi("x265", "TrueHD"),
+                                    "path": "/data/media/movies-4k/Fast Five (2011)/Fast Five (2011).mkv"}])
+        self.clients["radarr-4k"] = (self.r4k, "radarr", "6.4.4")
+        self.model.c["storage"] = {"path_map": {"/data": self.md}}
+        self._host_guards = T.host_guards
+
+    def tearDown(self):
+        T.host_guards = self._host_guards
+        RV.Base.tearDown(self)
+
+    def audit(self):
+        rc, out = self.run_cmd(T.cmd_storage_audit)
+        with open(os.path.join(self.model.state_dir, "storage-audit.json")) as fh:
+            return rc, out, json.load(fh)
+
+
+class Duplicates(StorageBase):
+    def test_4k_copy_is_not_a_duplicate(self):
+        rc, out, rep = self.audit()
+        self.assertEqual(rep["duplicates"], [])
+        self.assertEqual([(c["title"], sorted(x["instance"] for x in c["copies"])) for c in rep["copies_4k"]],
+                         [("Fast Five", ["radarr", "radarr-4k"])])
+        self.assertEqual(rep["copies_4k"][0]["gb_4k"], 40.0)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("4K COPIES (1, expected)", out)
+
+    def test_same_movie_in_two_hd_libraries_is_a_duplicate(self):
+        # radarr-archive is protected: read anyway
+        self.disney.items = [{"id": 9, "title": "Hacksaw Ridge", "year": 2016, "tmdbId": 324786, "qualityProfileId": 1,
+                              "path": "/data/media/archive/Hacksaw Ridge (2016)"}]
+        self.disney.files = [{"id": 90, "movieId": 9, "size": 5e9, "mediaInfo": I.mi("x264", "AC3"),
+                              "path": "/data/media/archive/Hacksaw Ridge (2016)/Hacksaw Ridge (2016).mkv"}]
+        # a movie with no file in the second library uses no disk: not a duplicate
+        self.disney.items.append({"id": 10, "title": "Barbershop", "year": 2002, "tmdbId": 20283, "qualityProfileId": 1})
+        rc, out, rep = self.audit()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(len(rep["duplicates"]), 1)
+        d = rep["duplicates"][0]
+        self.assertEqual((d["title"], d["id"]), ("Hacksaw Ridge", 324786))
+        self.assertEqual({c["instance"]: c["gb"] for c in d["copies"]}, {"radarr": 9.0, "radarr-archive": 5.0})
+        self.assertTrue(all(c["path"] for c in d["copies"]))
+        self.assertIn("DUPLICATES (1)", out)
+
+    def test_same_series_by_tvdb(self):
+        self.sonarr4 = T.MemArr("sonarr", [], [], [], version="4.0.20",
+                                items=[{"id": 5, "title": "Example Keep Show", "year": 2002, "tvdbId": 1001,
+                                        "qualityProfileId": 1, "path": "/x/Example Keep Show"}],
+                                files=[{"id": 50, "seriesId": 5, "size": 2e9, "relativePath": "a.mkv"}])
+        self.clients["sonarr-kids"] = (self.sonarr4, "sonarr", "4.0.20")
+        rc, out, rep = self.audit()
+        self.assertEqual([(d["app"], d["id"]) for d in rep["duplicates"]], [("sonarr", 1001)])
+        self.assertEqual(rc, 1)
+
+
+class Space(StorageBase):
+    def test_by_codec_and_variant(self):
+        rc, out, rep = self.audit()
+        r = rep["space"]["radarr"]
+        self.assertEqual(r["files"], 3)
+        self.assertEqual(r["gb"], 25.0)
+        self.assertEqual(r["by_codec"], {"x264": 16.0, "x265": 9.0})
+        # Hacksaw Ridge sits in profile 2, "1080p · Lossless"
+        self.assertEqual(r["by_variant"], {"Standard": 16.0, "Lossless": 9.0})
+        self.assertEqual(rep["space"]["sonarr"]["gb"], 4.2)
+        self.assertIn("radarr-4k", rep["space"])            # protected libraries are read too
+        self.assertIn("by codec:   x264 16.0 GB, x265 9.0 GB", out)
+
+    def test_without_a_storage_block_nothing_is_walked(self):
+        del self.model.c["storage"]
+        calls = []
+        real = os.scandir
+        os.scandir = lambda p=".": calls.append(p) or real(p)
+        try:
+            rc, out, rep = self.audit()
+        finally:
+            os.scandir = real
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(rep["fs"]["ran"])
+        self.assertIn("no storage block", out)
+        self.assertFalse([c for c in calls if str(c).startswith(self.md)])
+
+
+class FileSystem(StorageBase):
+    def setUp(self):
+        StorageBase.setUp(self)
+        movies = os.path.join(self.md, "media", "movies")
+        self.old = time.time() - 40 * DAY
+        self.stray = mk(os.path.join(movies, "Stray (1999)", "Stray.1999.1080p.mkv"), 60 * MB, self.old)
+        mk(os.path.join(movies, "Small (2000)", "small.mkv"), 10 * MB)                      # under 50 MB
+        mk(os.path.join(movies, "Fast Five (2011)", "Sample", "fast.five.sample.mkv"), 80 * MB)   # sample folder
+        mk(os.path.join(movies, "Fast Five (2011)", "Extras", "Making Of.mkv"), 80 * MB)        # extras folder
+        mk(os.path.join(movies, "Fast Five (2011)", "Fast Five-trailer.mkv"), 80 * MB)          # Plex local trailer
+        mk(os.path.join(movies, "Stray (1999)", "Stray.nfo"), 60 * MB)                        # not video
+        # the Usenet folders, also under a library root: never walked
+        for root in (self.md, movies):
+            for sub in ("complete", "incomplete"):
+                mk(os.path.join(root, "usenet", sub, "movies", "Big.Download.mkv"), 900 * MB)
+        mk(os.path.join(movies, "complete", "Other.mkv"), 900 * MB)
+
+    def test_untracked_and_the_usenet_folders_are_never_walked(self):
+        before = tree(self.md)
+        listed, stated = [], []
+        real_scandir, real_lstat, real_stat = os.scandir, os.lstat, os.stat
+        os.scandir = lambda p=".": listed.append(str(p)) or real_scandir(p)
+        os.lstat = lambda p, *a, **k: stated.append(str(p)) or real_lstat(p, *a, **k)
+        os.stat = lambda p, *a, **k: stated.append(str(p)) or real_stat(p, *a, **k)
+        try:
+            rc, out, rep = self.audit()
+        finally:
+            os.scandir, os.lstat, os.stat = real_scandir, real_lstat, real_stat
+        self.assertEqual(rc, 1, out)
+        un = rep["fs"]["untracked"]
+        self.assertEqual([os.path.basename(x["path"]) for x in un], ["Stray.1999.1080p.mkv"])
+        self.assertEqual(un[0]["instances"], ["radarr"])
+        self.assertEqual(un[0]["age_days"], 40)
+        self.assertEqual(un[0]["gb"], 0.06)
+        touched = [p for p in listed + stated if "usenet" in p.split(os.sep) or os.sep + "complete" in p
+                   or os.sep + "incomplete" in p]
+        self.assertEqual(touched, [])
+        self.assertTrue(listed)                    # the library was walked
+        self.assertEqual(tree(self.md), before)    # nothing deleted, moved, renamed or touched
+        self.assertEqual([w for c in self.clients.values() for w in c[0].writes], [])
+        self.assertIn("UNTRACKED", out)
+        self.assertIn("nothing was deleted, moved or renamed", out)
+
+    def test_a_root_inside_the_usenet_folders_is_refused(self):
+        self.radarr.rootfolder = [{"path": "/data/usenet/complete"}]
+        self.sonarr.rootfolder = []
+        listed = []
+        real = os.scandir
+        os.scandir = lambda p=".": listed.append(str(p)) or real(p)
+        try:
+            rc, out, rep = self.audit()
+        finally:
+            os.scandir = real
+        self.assertFalse([p for p in listed if "usenet" in p])
+        self.assertIn("inside the Usenet folders: never walked", out)
+        self.assertEqual(rep["fs"]["untracked"], [])
+
+    def test_sab_path_map_targets_are_never_walked(self):
+        dl = os.path.join(self.md, "downloads")
+        mk(os.path.join(dl, "complete", "x.mkv"), 900 * MB)
+        self.radarr.rootfolder = [{"path": "/data"}]
+        self.sonarr.rootfolder = []
+        self.model.c["sab"] = {"url": "http://sab:8080", "api_key_env": "SAB_API_KEY",
+                               "path_map": {"/downloads": dl}}
+        rc, out, rep = self.audit()
+        self.assertFalse([x for x in rep["fs"]["untracked"] if x["path"].startswith(dl)])
+
+    def test_untracked_skipped_when_a_library_is_not_read(self):
+        def boom(path):
+            raise RuntimeError("HTTP 500")
+        self.disney.get = boom
+        rc, out, rep = self.audit()
+        self.assertEqual(rep["fs"]["untracked"], [])
+        self.assertIn("radarr-archive not read", out)
+
+    def test_wrong_path_map_reports_nothing(self):
+        for i in range(12):
+            mk(os.path.join(self.md, "media", "movies", f"M{i}", f"m{i}.mkv"), 60 * MB)
+        for f in self.radarr.files:
+            f["path"] = f["path"].replace("/data/", "/elsewhere/")
+        rc, out, rep = self.audit()
+        self.assertEqual(rep["fs"]["untracked"], [])
+        self.assertIn("storage.path_map is probably wrong", out)
+
+    def test_not_hardlinked(self):
+        tor = os.path.join(self.md, "torrents", "movies")
+        f = self.radarr.files[0]                             # Fast Five, 2 MB on disk here
+        f["sceneName"] = "Fast.Five.2011.1080p.BluRay.x264-LEGACY264"
+        lib = os.path.join(self.md, f["path"][len("/data/"):])
+        mk(os.path.join(tor, f["sceneName"], f["sceneName"] + ".mkv"), 2 * MB)
+        # Hacksaw Ridge: the torrent copy is a hardlink of the library file: fine
+        h = self.radarr.files[1]
+        hl = os.path.join(self.md, h["path"][len("/data/"):])
+        os.makedirs(os.path.join(tor, "Hacksaw"))
+        os.link(hl, os.path.join(tor, "Hacksaw", os.path.basename(hl)))
+        # same size, different name: not counted
+        mk(os.path.join(tor, "Unrelated.mkv"), 2 * MB)
+        self.model.c["storage"]["torrent_roots"] = [os.path.join(self.md, "torrents")]
+        rc, out, rep = self.audit()
+        nl = rep["fs"]["not_linked"]
+        self.assertEqual([x["path"] for x in nl], [lib])
+        self.assertEqual(nl[0]["instance"], "radarr")
+        self.assertEqual(rep["fs"]["not_linked_count"], 1)
+        self.assertEqual(rc, 1)
+        self.assertIn("NO HARDLINK", out)
+
+    def test_qbit_path_map_is_the_default_torrent_root(self):
+        tor = os.path.join(self.md, "torrents")
+        f = self.radarr.files[2]
+        mk(os.path.join(tor, os.path.basename(f["path"])), 2 * MB)
+        self.model.c["qbit"] = {"url": "http://qb:8080", "path_map": {"/data": tor}}
+        rc, out, rep = self.audit()
+        self.assertEqual([os.path.basename(x["torrent"]) for x in rep["fs"]["not_linked"]],
+                         [os.path.basename(f["path"])])
+
+    def test_a_torrent_root_holding_the_library_never_matches_a_file_to_itself(self):
+        # qBittorrent mounted on the whole share: the library is under the torrent root
+        self.model.c["qbit"] = {"url": "http://qb:8080", "path_map": {"/data": self.md}}
+        rc, out, rep = self.audit()
+        self.assertEqual(rep["fs"]["not_linked"], [], rep["fs"]["not_linked"])
+
+    def test_qbit_torrent_roots_come_before_its_path_map(self):
+        tor = os.path.join(self.md, "torrents")
+        f = self.radarr.files[2]
+        mk(os.path.join(tor, os.path.basename(f["path"])), 2 * MB)
+        self.model.c["qbit"] = {"url": "http://qb:8080", "path_map": {"/data": self.md}, "torrent_roots": [tor]}
+        rc, out, rep = self.audit()
+        self.assertEqual([os.path.basename(x["torrent"]) for x in rep["fs"]["not_linked"]],
+                         [os.path.basename(f["path"])])
+
+    def test_torrent_walk_prunes_complete_and_incomplete(self):
+        tor = os.path.join(self.md, "downloads")
+        mk(os.path.join(tor, "complete", "x.mkv"), 2 * MB)
+        mk(os.path.join(tor, "incomplete", "y.mkv"), 2 * MB)
+        self.model.c["storage"]["torrent_roots"] = [tor]
+        seen = []
+        real = T.os.scandir
+
+        def spy(path):
+            seen.append(str(path))
+            return real(path)
+        T.os.scandir = spy
+        try:
+            self.audit()
+        finally:
+            T.os.scandir = real
+        self.assertFalse([p for p in seen if os.sep + "complete" in p or os.sep + "incomplete" in p], seen)
+
+    def test_recycle_bin(self):
+        rb = os.path.join(self.md, "recycle", "radarr")
+        mk(os.path.join(rb, "Old (2001)", "old.mkv"), 3 * MB, time.time() - 30 * DAY, sparse=False)
+        mk(os.path.join(rb, "new.mkv"), 1 * MB, sparse=False)
+        mk(os.path.join(rb, "usenet", "complete", "nope.mkv"), 900 * MB)
+        self.radarr.mm["recycleBin"] = "/data/recycle/radarr"
+        self.sonarr.mm["recycleBin"] = "/nowhere/recycle"
+        rc, out, rep = self.audit()
+        b = rep["fs"]["recycle_bins"]["radarr"]
+        self.assertEqual((b["files"], b["gb"], b["oldest_days"]), (2, 0.0, 30))
+        self.assertIn("not in storage.path_map", rep["fs"]["recycle_bins"]["sonarr"]["note"])
+        self.assertTrue(os.path.exists(os.path.join(rb, "new.mkv")))      # never emptied
+        self.assertIn("RECYCLE BIN radarr: 0.0 GB in 2 file(s), oldest 30 d", out)
+
+    def test_parity_check_skips_every_walk(self):
+        T.host_guards = lambda model, sw: [{"guard": "parity", "state": "wait", "detail": "parity check 12%"}]
+        listed = []
+        real = os.scandir
+        os.scandir = lambda p=".": listed.append(str(p)) or real(p)
+        try:
+            rc, out, rep = self.audit()
+        finally:
+            os.scandir = real
+        self.assertFalse(rep["fs"]["ran"])
+        self.assertIn("parity check running", rep["fs"]["skipped"])
+        self.assertFalse([p for p in listed if p.startswith(self.md)])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("parity check running: no folder was walked", out)
+
+    def test_a_parity_guard_that_errors_counts_as_running(self):
+        def boom(model, sw):
+            raise OSError("ssh failed")
+        T.host_guards = boom
+        rc, out, rep = self.audit()
+        self.assertFalse(rep["fs"]["ran"])
+
+    def test_unreadable_parity_says_unknown_not_running(self):
+        T.host_guards = lambda model, sw: [{"guard": "parity", "state": "wait",
+                                            "detail": "cannot read parity state (/proc/mdstat): no mdResyncPos line"}]
+        rc, out, rep = self.audit()
+        self.assertFalse(rep["fs"]["ran"])
+        self.assertIn("parity state unknown", rep["fs"]["skipped"])
+        self.assertNotIn("parity check running", out)
+
+    def test_skip_guards_turns_a_guard_off(self):
+        # a server with no Unraid parity: the owner lists it in sweep.skip_guards, and the walk runs
+        self.model.c["connection"] = {"method": "local", "cache_pool": "/nonexistent", "mover_pid": None,
+                                      "mdstat": "/nonexistent/mdstat"}
+        sw = {"skip_guards": ["parity", "mover"]}
+        g = {x["guard"]: x for x in T.host_guards(self.model, sw)}
+        self.assertEqual((g["parity"]["state"], g["mover"]["state"]), ("n/a", "n/a"))
+        self.assertEqual(g["cache"]["state"], "wait")                  # not listed: still fails closed
+        self.model.c["sweep"] = sw
+        self.assertEqual(T.storage_parity_running(self.model), "")
+
+    def test_max_files_stops_the_walk(self):
+        self.model.c["storage"]["max_files"] = 2
+        rc, out, rep = self.audit()
+        self.assertEqual(rep["fs"]["files_seen"], 2)
+        self.assertIn("max_files", rep["fs"]["stopped"])
+        self.assertIn("STOPPED WALKING", out)
+
+
+class Walker(unittest.TestCase):
+    def test_nzbget_folders_are_forbidden_like_sabs(self):
+        c = {"sab": {"path_map": {"/complete": "/data/sab/done", "_why": "x"}},
+             "nzbget": {"path_map": {"/downloads": "/data/nzbget/completed"}}}
+        self.assertEqual(T.usenet_client_dirs(c), ["/data/sab/done", "/data/nzbget/completed"])
+        self.assertEqual(T.quarantine_forbid(c), ["/data/sab/done", "/data/nzbget/completed"])
+        self.assertTrue(T.usenet_forbidden("/data/nzbget/completed/Movie (2020)/m.mkv", T.usenet_client_dirs(c)))
+
+    def test_usenet_forbidden(self):
+        self.assertTrue(T.usenet_forbidden("/mnt/user/data/usenet/complete/x"))
+        self.assertTrue(T.usenet_forbidden("/m/Usenet"))
+        self.assertTrue(T.usenet_forbidden("/dl/complete/x", ["/dl"]))
+        self.assertFalse(T.usenet_forbidden("/dl2/complete/x", ["/dl"]))
+        self.assertFalse(T.usenet_forbidden("/mnt/user/data/media/movies/Usenet Story (2020)"))
+
+
+class Config(unittest.TestCase):
+    def setUp(self):
+        import tempfile, shutil
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        with open(I.CONFIG) as fh:
+            self.base = json.load(fh)
+
+    def load(self, storage):
+        c = copy.deepcopy(self.base)
+        c["storage"] = storage
+        p = os.path.join(self.tmp, "c.json")
+        I.wjson(p, c)
+        return T.Model(config_path=p, need_overlay=False)
+
+    def test_good_block_loads(self):
+        m = self.load({"path_map": {"/data": "/host/media"}, "torrent_roots": ["/host/torrents"],
+                       "video_ext": [".mkv", "mp4"], "max_files": 1000, "_why": "comment"})
+        self.assertEqual(T._storage_conf(m)["video_ext"], (".mkv", ".mp4"))
+
+    def test_bad_blocks_stop_the_run(self):
+        for bad in ({"path_map": {"/a": "/b"}, "max_file": 3}, {}, {"path_map": {}}, {"path_map": {"/a": 1}},
+                    {"path_map": {"/a": "/b"}, "torrent_roots": "/t"}, {"path_map": {"/a": "/b"}, "max_files": 0},
+                    {"path_map": {"/a": "/b"}, "max_files": True}, {"path_map": {"/a": "/b"}, "video_ext": []},
+                    ["/a"]):
+            with self.assertRaises(T.Abort, msg=bad):
+                self.load(bad)
+
+    def test_main_exits_2_on_a_config_problem(self):
+        c = copy.deepcopy(self.base)
+        c["storage"] = {"path_map": {"/a": "/b"}, "nope": 1}
+        p = os.path.join(self.tmp, "c.json")
+        I.wjson(p, c)
+        import contextlib
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(T.main(["--config", p, "storage-audit"]), 2)
+        self.assertIn("unknown storage key", err.getvalue())
+
+    def test_example_block_is_valid(self):
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json")) as fh:
+            ex = json.load(fh)["_storage_example"]
+        m = self.load({k: v for k, v in ex.items()})
+        self.assertTrue(T._storage_conf(m)["path_map"])
+
+
+if __name__ == "__main__":
+    unittest.main()

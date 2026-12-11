@@ -1,0 +1,58 @@
+{
+  "trash_id": "99de726caeb297f4281ceb62b3a77ec6",
+  "trash_scores": {
+    "default": -10000,
+    "keep": -10000,
+    "efficient": -10000
+  },
+  "name": "Not original language",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Language",
+      "implementation": "LanguageSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": -2,
+        "exceptLanguage": true
+      }
+    },
+    {
+      "name": "Language tag",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b(?:GERMAN|FRENCH|TRUEFRENCH|VFF|VFQ|VF2|ITALIAN|SPANISH|LATINO|CASTELLANO|DUBLADO|PORTUGUESE|HINDI|TAMIL|TELUGU|RUSSIAN|UKRAINIAN|POLISH|CZECH|HUNGARIAN|TURKISH|DUTCH|FLEMISH|NORDIC|SWEDISH|DANISH|NORWEGIAN|FINNISH|JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE|HEBREW|ARABIC|THAI)(?=[ ._-]+(?:DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC)(?![A-Za-z]))"
+      }
+    },
+    {
+      "name": "Not legacy x264",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 HQ",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264HQ)$"
+      }
+    },
+    {
+      "name": "Not legacy x265",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY265)$"
+      }
+    }
+  ]
+}

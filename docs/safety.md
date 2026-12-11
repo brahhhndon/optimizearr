@@ -1,0 +1,129 @@
+# Safety and undo
+
+A tool that writes to Radarr, Sonarr, your torrent client and your media server can do a lot of damage in one bad night. So
+Optimizearr starts read-only: nothing writes on a schedule until you turn that job on, and nothing else writes until
+you press a button. A button that changes something shows a confirm page first, saying what it will do and how to
+undo it (the one-click commands for one title, such as a search, are the exception). Every write is journaled before
+it is sent, and the **Activity log** lists them all in words. Most changes can be undone from the page; this page lists which can't, and why.
+
+This is the user's guide. The full list of writes, each with its gate in code, is
+[write-gates.md](write-gates.md), written for contributors and reviewers.
+
+**On this page:** [What is off until you turn it on](#what-is-off-until-you-turn-it-on) ·
+[How a write is gated](#how-a-write-is-gated) · [The Activity log and the journal](#the-activity-log-and-the-journal) ·
+[Every undo](#every-undo) · [Backups and restore](#backups-and-restore)
+
+## What is off until you turn it on
+
+- **Every library starts Read only** (`protect`). A library you never listed counts as Read only too. Nothing is
+  written there by plan and apply or by a scheduled job unless you opt in (a rename-only library,
+  `queue_clean.protected_libraries`, searches in `sweep.protected_libraries`). The page's one-title buttons (Search,
+  Grab, Monitor, Remove…, Replace file…, Delete this copy…) and the Apps fixes work on every library, Read only
+  included, each behind its own confirm page where it changes something.
+- **Every job that writes on its own is off:** the upgrade search (once on, it also puts back the release group on
+  fresh imports that lost it and renames them, unless `sweep.repair_imports` is false), fixing broken imports (repair-imports), keeping
+  Plex's (or Jellyfin's, Emby's) date added after an upgrade (plex-addedat, media-addedat), Leaving Soon, refreshing
+  the arr after a file you deleted (detect-deletions), and pausing torrents for the mover or when space runs low
+  (mover-pause, space-pause). The cross-seed request after an upgrade (`cross_seed.trigger_after_upgrade`) is off too.
+  Turning one on (Settings → Schedule) is a red confirm page that says what it will do unattended. Queue cleaning
+  runs from the start but only reports until you tick its *remove* box on the same page
+  (`service.jobs.queue-clean.apply`). The torrent tag, signal and category jobs are off; once turned on they also
+  only report until you tick their *apply* box, and they need the torrent client's buttons on (Settings → Integrations →
+  qBittorrent → **Turn qBittorrent buttons on…**, `qbit_writes.enabled`; Transmission, Deluge and rTorrent each have
+  the same switch on their card, `writes` in their block, off by default).
+- **Queue cleaning's removals take a torrent's files.** Once its *remove* is ticked, a removed torrent leaves
+  its client with its files: **Removing torrents from the client** is **on by default** (Settings → Rules → Queue
+  cleaning rules, `queue_clean.remove_from_client`). **Turn off…** there is one save and leaves removed torrents in
+  the client; turning it back on is a red confirm. It never deletes Usenet data, a private or cross-seeded torrent,
+  or one below its seed target.
+- **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
+  ticked…**, the torrent clients' removals. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
+  and **Delete this copy…** for one library file, a queue item's **Remove…**) need only the page login. Each shows a
+  confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin.
+- **Nothing reaches an app without a page password.** Until you set one, the page can't apply, restore, save the
+  config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
+  every page, stage changes, run read-only jobs, hide rows and stop the upgrade search, so set a password first and
+  keep the page on your LAN.
+- **The upgrade search waits for proof.** It starts only after **Check config** (`verify`) passes for the exact config
+  in use, and every apply locks it again until the next pass.
+
+## How a write is gated
+
+- **Plans, not surprises.** Formats, scores, profiles and naming change only through plan → apply. `apply` refuses a
+  plan that is out of date, backs up first, reads every change back and fails unless a fresh plan comes back empty.
+- **One fixed shape per write.** Each write the tool can send (a monitor flag, a tag, one torrent's share limits) is
+  an exact call checked in code; anything else is refused.
+- **Confirm pages.** Every button that changes something shows a confirm page first, except the one-click commands
+  for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
+  The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. It
+  says what will change and its undo, or says "none" plainly.
+- **Caps and re-checks.** Bulk buttons are capped per press (20 by default for quarantine and the torrent buttons), and each
+  item is checked again right before it is sent. Queue cleaning removes nothing from a library where one run would
+  remove more than `queue_clean.max_removals` (25).
+- **Things it never does:** delete or blocklist a Usenet download (the arr's Remove Failed would then delete its
+  data); delete a torrent's files when another torrent or a hardlink shares them (it removes the torrent and keeps
+  the files); take a cross-seeded download out of its client when cleaning the queue; or change a login or
+  credential in another app.
+- **Newer arr versions:** writes to a Radarr or Sonarr major version newer than the one tested are refused until an
+  update, or until you list it in `decisions.allow_untested_arr_versions` (your call;
+  [diagnostics.md](diagnostics.md)). HolyArrs, Readarr and Whisparr stay read-only whatever that list says, and so
+  does Lidarr, apart from the queue cleaning you allow in `queue_clean.protected_libraries`.
+
+## The Activity log and the journal
+
+Every write is journaled **before** it is sent: an *attempt* line, then *ok*, *error* or *unknown* (sent, but no
+answer). Each line holds ids, names, the fields changed and their values before and after, never a full record, a
+key, a cookie or a password. Plan and apply journal to `journal.jsonl` beside their backup; the page's buttons to
+`journals/actions-*.jsonl`.
+
+**Activity log** (System, `/activity`) shows every write, webhook call, backup and config save as one list in words,
+with title links, a type filter and an **Overnight** filter (20:00–08:00, with job runs and imports) for "what did it
+do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
+
+Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the
+nightly audit; the newest backup of each library is always kept).
+
+## Every undo
+
+| What changed | Undo |
+|---|---|
+| An apply (formats, scores, profiles, sizes, naming, settings) | **Changes to apply → Undo an apply → Restore…** the pre-apply backup, or `restore DIR` ([below](#backups-and-restore)) |
+| A restore | **Restore…** the pre-restore backup it took first |
+| A Settings save, an import | **Settings → General → Config backups → Roll back…** (each save keeps the old file; a redacted **Diff** first) |
+| A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ranks → Rank ladder → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |
+| A staged change not applied yet | **Unstage**, or **Discard staged changes…** |
+| A plex-addedat, media-addedat or Leaving Soon run | **Undo this run…** (Media servers, Leaving Soon, or the Activity log for each run): a dry run on a red confirm page, then each item read again before it is put back |
+| An Apps fix button (disable an indexer, set a priority, a setting) | **Apps → Changed from this page → Undo…** (7 days) writes the old value back |
+| Monitor / Unmonitor | The other button |
+| A quarantine move (and Remove with files into the quarantine) | **To fix → Storage ideas → Move back…** ([storage.md](storage.md#quarantine)) |
+| Torrent tags (qBittorrent, Transmission's labels), skipped files, seed without limit, a category move (qBittorrent, Deluge, rTorrent) | **Undo** on To fix → Storage ideas (removes only the tags it added; old priorities, limits and category back; Deluge's skipped-files Undo only while the torrent is unfinished) |
+| Torrents mover-pause or space-pause stopped | They start again on their own; To fix → Storage ideas has a button to start them now |
+| Relabelled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
+| **Delete this copy…**, **Replace file…**, Leaving Soon's **Delete ticked…** | The arr's Recycle Bin, if it has one set (the confirm page says when there is none) |
+| A blocklist entry | **Unblock…** on Queue |
+
+**No undo**, and the confirm page says so: a search (the arr may grab something), a removed queue item or torrent (a
+torrent's files can come back if they went to the quarantine), a rename (rename back in the arr), **Empty
+expired…**, deleting a dead Prowlarr indexer, and an undo itself (run the job
+again instead).
+
+## Backups and restore
+
+- **Pre-apply backups:** `apply` saves each library's formats, profiles, quality sizes, delay and release profiles,
+  naming and media-management settings to `<state_dir>/pre-apply-<stamp>/` before it writes, and prints the
+  `restore` command if anything goes wrong.
+- **`backup` job:** the same snapshot on a schedule (weekly, off until you turn it on), or **Take a backup now** on
+  **Undo an apply**. GETs only.
+- **Undo an apply** (`/backups`) lists these backups with a per-library diff of any two (or one against live).
+  **Restore…** (one backup, one library; never a Read only library or while the upgrade search runs) shows the
+  restore's dry run on a red confirm page, takes a pre-restore backup, then restores. From a terminal:
+  `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
+  backup is left and listed.
+- **The arrs' own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens
+  each arr's newest backup zip and checks its database on a temporary copy, so you find out a backup is broken
+  before you need it.
+- **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`
+  (`secrets.json` is never rolled back).
+
+Going back completely is in [install.md](install.md#undoing-and-uninstalling). How keys are kept and what leaves
+your server: [SECURITY.md](../SECURITY.md).

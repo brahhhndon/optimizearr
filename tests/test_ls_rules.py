@@ -1,0 +1,248 @@
+"""Leaving Soon's extra library rules (read-only, optional): disk_tiers, keep_tags, skip_favorites
+(Jellyfin/Emby), skip_requested_days / skip_requesters (Seerr), per_season. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import os, sys, unittest
+from unittest import mock  # noqa: F401  (unittest.mock below)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import ls_fakes as F  # noqa: E402
+
+NOW, DAY = F.NOW, F.DAY
+LIB = {"watched_more_than_days": 365, "never_played_added_more_than_days": 400}
+
+
+def plex_row(rk, last=None, added=None):
+    return {"rk": rk, "last": last, "played": bool(last), "added": added or NOW - 900 * DAY}
+
+
+class Judge(F.LsBase):
+    def judge(self, app, it, plex, lib=None, extra=None, seerr=None):
+        return T.ls_judge(self.model(), app, app, it, {1: "1080p"}, dict(lib or LIB), plex, {}, seerr, NOW, 400,
+                          extra)
+
+
+class DiskTiers(Judge):
+    TIERS = [[5, 15], [10, 30], [20, 60]]
+
+    def test_the_tightest_tier_that_applies(self):
+        lib = dict(LIB, disk_tiers=self.TIERS)
+        for pct, want in ((3, 15), (7, 30), (15, 60), (25, 365), (None, 365)):
+            notes = []
+            self.assertEqual(T.ls_disk_tier_lib(lib, pct, notes)["watched_more_than_days"], want, pct)
+        notes = []
+        T.ls_disk_tier_lib(lib, 7, notes)
+        self.assertIn("7% free is below 10%", notes[0])
+        # never longer than the library's own rule
+        self.assertEqual(T.ls_disk_tier_lib(dict(lib, watched_more_than_days=10), 3, [])["watched_more_than_days"], 10)
+
+    def test_free_space_from_the_arr(self):
+        self.radarr.roots = [{"path": "/data/movies"}]
+        self.radarr.disks = [{"path": "/", "totalSpace": 100, "freeSpace": 90},
+                             {"path": "/data", "totalSpace": 1000, "freeSpace": 70}]
+        cli = F.FakeClient(self.radarr, "radarr")
+        self.assertEqual(T.ls_free_pct(cli), 7.0)                               # the longest matching disk
+        lib, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", None, None, {},
+                                        dict(LIB, disk_tiers=self.TIERS), NOW, items=[])
+        self.assertEqual(lib["watched_more_than_days"], 30)
+        self.assertEqual(extra["free_pct"], 7.0)
+        # a title played 100 d ago now matches; it didn't under the 365-day rule
+        it = F.movie(1, "Alpha", 101)
+        plex = {"tmdb:101": plex_row("11", last=NOW - 100 * DAY)}
+        self.assertFalse(self.judge("radarr", it, plex)[0])
+        self.assertTrue(self.judge("radarr", it, plex, lib=lib, extra=extra)[0])
+        self.radarr.disks = []
+        lib, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", None, None, {},
+                                        dict(LIB, disk_tiers=self.TIERS), NOW, items=[])
+        self.assertEqual(lib["watched_more_than_days"], 365)
+        self.assertIn("free space unknown", extra["notes"][0])
+
+
+class KeepTags(Judge):
+    def test_default_keep_and_custom_tags(self):
+        self.radarr.tags = [{"id": 1, "label": "Keep"}, {"id": 2, "label": "kids"}, {"id": 3, "label": "forever"}]
+        cli = F.FakeClient(self.radarr, "radarr")
+        plex = {"tmdb:101": plex_row("11", last=NOW - 800 * DAY)}
+        for lib, tags, ok in (({}, [1], False), ({}, [2], True), ({"keep_tags": ["forever"]}, [3], False),
+                              ({"keep_tags": ["forever"]}, [1], True), ({"keep_tags": []}, [1], True)):
+            it = F.movie(1, "Alpha", 101, tags=tags)
+            lib2, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", None, None, {}, dict(LIB, **lib),
+                                             NOW, items=[it])
+            res = self.judge("radarr", it, plex, lib=lib2, extra=extra)
+            self.assertEqual(res[0], ok, (lib, tags, res))
+            if not ok:
+                self.assertIn("tagged", res[1])
+
+    def test_tags_are_read_only_when_a_title_has_tags(self):
+        cli = F.FakeClient(self.radarr, "radarr")
+        T.ls_compute_extra(self.model(), "radarr", cli, "radarr", None, None, {}, dict(LIB), NOW,
+                           items=[F.movie(1, "Alpha", 101)])
+        self.assertNotIn(("GET", "/tag"), self.radarr.calls)
+
+
+class FakeMs(T.MediaServerClient):
+    def __init__(self, favs):
+        self.favs = favs
+
+    def users(self):
+        return [{"Id": "u1"}, {"Id": "u2"}]
+
+    def user_items(self, uid, **q):
+        return self.favs.get(uid, [])
+
+
+class Favorites(Judge):
+    def test_jellyfin_emby_favorites(self):
+        ms = FakeMs({"u1": [{"Id": "m1", "Type": "Movie", "UserData": {"IsFavorite": True}}],
+                     "u2": [{"Id": "e9", "Type": "Episode", "SeriesId": "s5", "UserData": {"IsFavorite": True}},
+                            {"Id": "m2", "Type": "Movie", "UserData": {"IsFavorite": False}}]})
+        self.assertEqual(T.ms_favorites(ms, {"type": "movie", "key": "lib"}), {"m1", "e9"})
+        self.assertEqual(T.ms_favorites(ms, {"type": "show", "key": "lib"}), {"m1", "s5"})
+        cli = F.FakeClient(self.radarr, "radarr")
+        lib, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", ms, {"type": "movie", "key": "lib"}, {},
+                                        dict(LIB, skip_favorites=True), NOW, items=[])
+        self.assertEqual(extra["favorites"], {"m1", "e9"})
+        it = F.movie(1, "Alpha", 101)
+        self.assertEqual(self.judge("radarr", it, {"tmdb:101": plex_row("m1", last=NOW - 800 * DAY)},
+                                    extra=extra)[1], "a user's favorite")
+        self.assertTrue(self.judge("radarr", it, {"tmdb:101": plex_row("m3", last=NOW - 800 * DAY)}, extra=extra)[0])
+
+    def test_plex_gets_a_note(self):
+        cli = F.FakeClient(self.radarr, "radarr")
+        _, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", object(), None, {},
+                                      dict(LIB, skip_favorites=True), NOW, items=[])
+        self.assertNotIn("favorites", extra)
+        self.assertIn("Jellyfin/Emby favorites only", extra["notes"][0])
+
+
+class SeerrRules(Judge):
+    def test_aliases_and_the_judge(self):
+        lib = T.ls_lib_aliases(dict(LIB, skip_requested_days=30, skip_requesters=["Kid"]))
+        self.assertEqual(lib["not_requested_within_days"], 30)
+        self.assertIn("Kid", lib["keep_requested_by"])
+        # the existing names win when both are set
+        self.assertEqual(T.ls_lib_aliases({"skip_requested_days": 30, "not_requested_within_days": 9})
+                         ["not_requested_within_days"], 9)
+        it = F.movie(1, "Alpha", 101)
+        plex = {"tmdb:101": plex_row("11", last=NOW - 800 * DAY)}
+        seerr = {"movie": {101: {"last": NOW - 10 * DAY, "by": {"kid"}}}}
+        with unittest.mock.patch.object(T, "_ls_seerr", lambda s, app, it: (s or {}).get("movie", {}).get(
+                it.get("tmdbId"))):
+            self.assertIn("requested by kid", self.judge("radarr", it, plex, lib=lib, seerr=seerr)[1])
+            lib2 = T.ls_lib_aliases(dict(LIB, skip_requested_days=30))
+            self.assertIn("requested in Seerr 10 d ago", self.judge("radarr", it, plex, lib=lib2, seerr=seerr)[1])
+            self.assertTrue(self.judge("radarr", it, plex, lib=dict(LIB), seerr=seerr)[0])
+
+
+class ConfErrors(unittest.TestCase):
+    def errs(self, lib=None, **top):
+        c = {"instances": {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}},
+             "leaving_soon": {"enabled": True, "libraries": {"radarr": lib or {}}}}
+        c.update(top)
+        return " ".join(T.ls_feature_conf_errors(c))
+
+    def test_shapes(self):
+        self.assertEqual(self.errs({"disk_tiers": [[5, 15], [10, 30]], "keep_tags": ["keep"], "skip_favorites": True}),
+                         "")
+        self.assertIn("disk_tiers", self.errs({"disk_tiers": [[150, 15]]}))
+        self.assertIn("disk_tiers", self.errs({"disk_tiers": [5, 15]}))
+        self.assertIn("keep_tags", self.errs({"keep_tags": "keep"}))
+        self.assertIn("skip_favorites", self.errs({"skip_favorites": "yes"}))
+        self.assertIn("per_season is for a Sonarr", self.errs({"per_season": True}))
+        self.assertIn("no seerr block", self.errs({"skip_requesters": ["x"]}))
+        self.assertIn("skip_requested_days", self.errs({"skip_requested_days": -1}))
+        self.assertIn("unknown leaving_soon.delete", " ".join(T.ls_feature_conf_errors(
+            {"leaving_soon": {"delete": {"enabeld": True}}})))
+        self.assertIn("unknown detect_deletions", self.errs(detect_deletions={"every": 1}))
+        self.assertIn("max_per_run", self.errs(detect_deletions={"max_per_run": 0}))
+        self.assertEqual(self.errs(detect_deletions={"max_per_run": 5}), "")
+
+
+class PerSeason(Judge):
+    def show(self, s1_mon=True):
+        return F.series(1, "Show One", 501, {0: (1, True), 1: (2, s1_mon), 2: (1, True)})
+
+    def extra(self, data):
+        return {"season_data": lambda it, p: data, "_seasons": {}, "_last": {}}
+
+    def test_each_season_on_its_own(self):
+        data = {0: {"added": NOW - 900 * DAY}, 1: {"added": NOW - 900 * DAY, "last": NOW - 800 * DAY, "played": True},
+                2: {"added": NOW - 900 * DAY, "last": NOW - 10 * DAY, "played": True}}
+        ex = self.extra(data)
+        plex = {"tvdb:501": plex_row("51", last=NOW - 10 * DAY)}              # the show-level play is replaced
+        ok, why, _ = self.judge("sonarr", self.show(), plex, extra=ex)
+        self.assertTrue(ok, why)
+        self.assertEqual(ex["_seasons"]["tvdb:501"], [1])                     # never season 0, not the played S2
+        self.assertIn("S1 last played", why)
+        # an unmonitored matching season: not offered (unless the delete asks, ignore_monitored)
+        ex = self.extra(data)
+        self.assertEqual(self.judge("sonarr", self.show(False), plex, extra=ex)[1], "not monitored")
+        ex = dict(self.extra(data), ignore_monitored=True)
+        self.assertTrue(self.judge("sonarr", self.show(False), plex, extra=ex)[0])
+        # a never-played season added long ago matches by never_played_added_more_than_days
+        ex = self.extra({1: {"added": NOW - 500 * DAY}, 2: {"added": NOW - 10 * DAY}})
+        ok, why, _ = self.judge("sonarr", self.show(), {"tvdb:501": plex_row("51")}, extra=ex)
+        self.assertTrue(ok, why)
+        self.assertEqual(ex["_seasons"]["tvdb:501"], [1])
+
+    def test_season_data_from_sonarr_and_plex(self):
+        class Pc:
+            def get(self, path, **q):
+                assert path == "/library/metadata/51/children", path
+                return {"Metadata": [{"index": 1, "lastViewedAt": NOW - 800 * DAY},
+                                     {"index": 2, "viewedLeafCount": 0}]}
+        d = T.ls_season_data(F.FakeClient(self.sonarr, "sonarr"), Pc(), self.sonarr.items[0], {"rk": "51"})
+        self.assertEqual(d[1]["last"], NOW - 800 * DAY)
+        self.assertTrue(d[1]["played"])
+        self.assertFalse(d[2]["played"])
+        self.assertTrue(d[1]["added"] and d[2]["added"])
+
+    def test_unmonitor_only_those_seasons(self):
+        cli = F.FakeClient(self.sonarr, "sonarr")
+        cli.safe_actions = False
+        cur = {1: self.sonarr.items[0]}
+        T.execute_unmonitor_seasons(cli, cur, [{"id": 1, "title": "Show One", "seasons": [1]}], lambda *a: None)
+        s = self.sonarr.items[0]
+        self.assertTrue(s["monitored"])
+        self.assertEqual({x["seasonNumber"]: x["monitored"] for x in s["seasons"]}, {1: False, 2: True})
+        self.assertEqual([c for c in self.sonarr.calls if c[0] == "PUT"], [("PUT", "/series/1")])
+
+    def test_seasons_never_widen(self):
+        e = {"seasons": [1]}
+        T.ls_stay_seasons(e, {"seasons": [1, 2]})
+        self.assertEqual(e["seasons"], [1])
+        self.assertEqual(T.ls_unmonitor_now({"id": 1, "seasons": [1, 2]}, {1: {"seasons": [2]}}),
+                         {"id": 1, "seasons": [2]})
+        self.assertIsNone(T.ls_unmonitor_now({"id": 1, "seasons": [1]}, {1: {"seasons": [2]}}))
+
+
+class Example(unittest.TestCase):
+    def test_the_example_config_is_valid(self):
+        import json, tempfile
+        import service as S
+        root = os.path.dirname(HERE)
+        with open(os.path.join(root, "config", "examples", "leaving-soon-delete.json")) as fh:
+            ex = json.load(fh)
+        with open(os.path.join(root, "config", "instances.example.json")) as fh:
+            base = json.load(fh)
+        base["leaving_soon"], base["detect_deletions"] = ex["leaving_soon"], ex["detect_deletions"]
+        base["plex"] = {"url": "http://plex.invalid", "sections": ["Movies", "TV Shows"]}
+        base["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
+        self.assertEqual(T.ls_feature_conf_errors(base), [])
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump(base, fh)
+        self.addCleanup(os.unlink, fh.name)
+        m = T.Model(config_path=fh.name, need_overlay=False)
+        conf = T.leaving_soon_conf(m)
+        self.assertFalse(conf["delete"]["enabled"])
+        self.assertEqual(conf["delete"]["max_per_batch"], 10)
+        self.assertEqual(conf["libraries"]["radarr"]["not_requested_within_days"], 60)
+        self.assertEqual(T.detect_deletions_conf(m)["max_per_run"], 20)
+        self.assertEqual(ex["service"]["jobs"]["detect-deletions"], S.DEFAULTS["jobs"]["detect-deletions"])
+
+
+if __name__ == "__main__":
+    unittest.main()

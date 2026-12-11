@@ -1,0 +1,282 @@
+"""Offline fixture tests: every custom format built from data/tiers.json against real-world titles and file names.
+Run from the tool folder:  python3 -m unittest discover -s tests -v"""
+import json, os, re, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+
+CONFIG = os.environ.get("ARRTOOL_TEST_CONFIG", os.path.join(ROOT, "tests", "fixtures", "instances.test.json"))
+OVERLAY = os.environ.get("ARRTOOL_TEST_OVERLAY", os.path.join(ROOT, "config", "overlay.example.json"))
+INST = {"radarr": os.environ.get("ARRTOOL_TEST_RADARR", "radarr"),
+        "sonarr": os.environ.get("ARRTOOL_TEST_SONARR", "sonarr")}
+
+
+class FixtureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+        with open(os.path.join(HERE, "fixtures.json")) as fh:
+            cls.fx = json.load(fh)
+
+    def run_app(self, app):
+        R = T.Builder(self.model, INST[app]).build()
+        cfs = list(R["cfs"].values())
+        names = set(R["cfs"])
+        fails = []
+        for case in self.fx[app]:
+            ctx = dict(case.get("ctx", {}))
+            got = T.evaluate(cfs, case["t"], app, **ctx)
+            for m in case.get("must", []):
+                self.assertIn(m, names, f"fixture names unknown format '{m}'")
+                if m not in got:
+                    fails.append(f"MISSING {m!r} for {case['t']!r} (got {sorted(got)})")
+            for m in case.get("not", []):
+                if m in got:
+                    fails.append(f"UNEXPECTED {m!r} for {case['t']!r}")
+            tiers = got & set(R["tier_cf"].values())
+            if len(tiers) > 1:
+                fails.append(f"MORE THAN ONE x265 TIER {sorted(tiers)} for {case['t']!r}")
+        self.assertFalse(fails, "\n" + "\n".join(fails))
+
+    def test_radarr(self):
+        self.run_app("radarr")
+
+    def test_sonarr(self):
+        self.run_app("sonarr")
+
+    def test_regexes_compile_python_and_dotnet_safe(self):
+        """every pattern compiles; no Python-only syntax that .NET rejects"""
+        dotnet_only = set()
+        for app in ("radarr", "sonarr"):
+            R = T.Builder(self.model, INST[app]).build()
+            for cf in R["cfs"].values():
+                for s in cf["specifications"]:
+                    v = T.sval(s)
+                    if not isinstance(v, str):
+                        continue
+                    try:
+                        re.compile(v, re.I)
+                    except re.error as e:
+                        # .NET allows variable-width look-behind (TRaSH's streaming 'MA' tag); Python does not
+                        self.assertIn("look-behind", str(e), f"{cf['name']} / {s['name']}: {e}")
+                        dotnet_only.add(s["name"])
+                    self.assertNotIn("(?P<", v, f"{cf['name']}: named groups are Python-only")
+                    self.assertNotIn("\\Z", v, f"{cf['name']}: use $ not \\Z")
+        self.assertLessEqual(dotnet_only, {"MA"}, f"unexpected .NET-only patterns: {dotnet_only}")
+
+    def test_title_regexes_do_not_backtrack_exponentially(self):
+        """audit #10: '[]' or '()' runs after a group-like LQ title name took 2^n steps (24 pairs ~ seconds per regex)"""
+        import time
+        d = self.model.d
+        rxs = [rx for _, rx in d["lq_title"] + d.get("obfuscated", [])]
+        tails = ["[]" * 24 + "x", "()" * 24 + "x", "[(" * 24 + "x", "])" * 24 + "x", " ." * 24 + "x", ".mkv" * 24 + "x"]
+        for rx in rxs:
+            c = re.compile(rx, re.I)
+            for tail in tails:
+                t = time.perf_counter()
+                c.search("Movie 2019 1080p WEB-DL BEN THE MEN EVO TURG HHWEB SicFoI EniaHD " + tail)
+                self.assertLess(time.perf_counter() - t, 0.25, f"{rx} on {tail[:8]}...")
+
+    def tiebreakers(self, app, bluray, season_pack=False):
+        """every positive tie-breaker one release can carry at once, per app and source: edition, the highest repack,
+        the source bonus, lossless and surround audio (two audio tracks), the Criterion Collection and, for a season
+        pack (Sonarr), the season-pack bonus"""
+        R = T.Builder(self.model, INST[app]).build()
+        S, d = R["scores"], self.model.d
+        audio = {n: v for n, rx, v, only in d["audio"] if v > 0 and (not only or app == "radarr")}
+        repack = max(S[n] for n in ("Repack/Proper", "Repack v2", "Repack v3"))
+        src = S["x265 Bluray source"] if bluray else \
+            S["Streaming service (top)"] + S.get("Streaming service: MA (below 2160p)", 0)
+        lossless = audio.get("Audio lossless", 0) if bluray else 0         # WEB releases carry no lossless audio
+        extra = S.get("Criterion Collection", 0) + (S.get("Season pack (prefer)", 0) if season_pack else 0)
+        return R, S, S["Preferred edition"] + repack + src + lossless + audio.get("Audio surround", 0) + extra
+
+    def test_the_stack_counts_every_bonus(self):
+        """the stack the two tests below use holds the Criterion and season-pack bonuses (they were left out, and
+        with them two 'never' claims failed)"""
+        _, S, plain = self.tiebreakers("sonarr", True)
+        _, _, pack = self.tiebreakers("sonarr", True, season_pack=True)
+        self.assertEqual(pack - plain, S["Season pack (prefer)"])
+        self.assertGreater(S["Criterion Collection"], 0)
+
+    def test_tier_gap_exceeds_tiebreakers(self):
+        """docs/tiers.md principle 2: the whole stack of small bonuses never lifts a release over the tier above"""
+        for app in ("radarr", "sonarr"):
+            for bluray in (True, False):
+                R, S, stack = self.tiebreakers(app, bluray, season_pack=True)
+                tier = {t: S[cf] for t, cf in R["tier_cf"].items()}
+                lad = ["prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid"]
+                for a, b in zip(lad, lad[1:]):
+                    self.assertGreaterEqual(tier[a] - tier[b], 500, (app, a, b))
+                    self.assertLess(tier[b] + stack, tier[a], (app, bluray, a, b, stack))
+
+    def test_large_x264_sits_between_tier_7_and_tier_6(self):
+        """a Large x264 release with every bonus stays under Tier 6; Tier 7 with every bonus never upgrades a
+        protected Large or LEGACY264HQ file (only Tier 6 and up do, docs/tiers.md 'Legacy labels')"""
+        for app in ("radarr", "sonarr"):
+            R, S, _ = self.tiebreakers(app, True)
+            tier = {t: S[cf] for t, cf in R["tier_cf"].items()}
+            step = R["thresholds"]["minUpgradeFormatScore"]
+            large = S["Large x264 (other group)"]
+            for bluray in (True, False):
+                _, _, stack = self.tiebreakers(app, bluray)          # Large x264 is never a season pack
+                _, _, tstack = self.tiebreakers(app, bluray, season_pack=True)
+                x264 = (S["x264 Bluray source"] + S["Large x264 Bluray source"] - S["x265 Bluray source"] if bluray else 0)
+                self.assertLess(large + stack + x264, tier["tigole"], (app, bluray))
+                for t in ("mid", "midweb", "trusted265"):
+                    self.assertLess(tier[t] + tstack, large + step, (app, t, bluray))
+                    self.assertLess(tier[t] + tstack, self.model.d["scores"]["legacy264hq"] + step, (app, t, bluray))
+
+    def test_one_x265_tier_per_title(self):
+        """a title that names two tiers' groups ("... TAoE QxR", "dkore [Prof]") scores as one tier, never both"""
+        for app in ("radarr", "sonarr"):
+            b = T.Builder(self.model, INST[app])
+            R = b.build()
+            cfs = list(R["cfs"].values())
+            tier_cfs = set(R["tier_cf"].values())
+            names = {t: b.tier_names_of(t) for t in R["tier_cf"] if t not in ("trusted265", "fallback", "hone_bluray")}
+            fails = []
+            for t1, n1 in names.items():
+                for t2, n2 in names.items():
+                    if t1 == t2:
+                        continue
+                    for a in n1[:4]:
+                        for c in n2[:4]:
+                            for title in (f"Movie (2019) (1080p BluRay x265 10bit AAC 5.1 {a}) [{c}]",
+                                          f"Movie (2019) (1080p BluRay x265 SDR DDP 5.1 English - {a} {c})",
+                                          f"Movie (2019) (1080p WEBRip x265 10bit AAC 5.1 {a}) [{c}]"):
+                                got = T.evaluate(cfs, title, app) & tier_cfs
+                                if len(got) > 1:
+                                    fails.append(f"{title}: {sorted(got)}")
+            self.assertFalse(fails, "\n".join(fails[:20]))
+
+    def test_one_x265_tier_with_a_trusted_group_or_utr(self):
+        """the trusted-HEVC tier (matched by release group) and the UTR fallback join the one-tier rule: "... Tigole)-NTb"
+        is Tier 6 alone, a lower tier's encoder or the QxR tag under a trusted group is Tier 7 alone, and a UTR
+        re-upload of any tier's encode (MeGusta's too) is one tier, season pack or not"""
+        for app in ("radarr", "sonarr"):
+            b = T.Builder(self.model, INST[app])
+            R = b.build()
+            cfs = list(R["cfs"].values())
+            tier_cfs = set(R["tier_cf"].values())
+            lad = [t for t in b.ladder() if t not in ("fallback", "trusted265", "hone_bluray")]
+            trusted = b.trusted265_groups()
+            self.assertTrue(trusted, app)
+            fails = []
+            for t in lad:
+                for a in b.tier_names_of(t)[:3]:
+                    for g in trusted[:3] + ["UTR"]:
+                        for title in (f"Movie (2019) (1080p BluRay x265 10bit AAC 5.1 {a})-{g}",
+                                      f"Movie.2019.1080p.WEB-DL.DDP5.1.x265.{a}-{g}",
+                                      f"Show.S01.1080p.WEB-DL.DDP5.1.x265-{a}-{g}",
+                                      f"Show.S01E01.1080p.WEB-DL.DDP5.1.x265-{a}-{g}"):
+                            got = T.evaluate(cfs, title, app) & tier_cfs
+                            if len(got) > 1:
+                                fails.append(f"{app} {title}: {sorted(got)}")
+            self.assertFalse(fails, "\n".join(fails[:20]))
+        b = T.Builder(self.model, INST["radarr"])
+        R = b.build()
+        got = T.evaluate(list(R["cfs"].values()), "Movie.2019.1080p.BluRay.x265.Tigole-NTb", "radarr")
+        self.assertEqual(got & set(R["tier_cf"].values()), {R["tier_cf"]["tigole"]})
+
+    def test_last_resort_formats_stay_above_the_floor(self):
+        """README / docs/tiers.md: AV1, VVC, stereo audio and the last-resort groups are taken when nothing else is,
+        never refused; the blocks stay refused"""
+        for app in ("radarr", "sonarr"):
+            R = T.Builder(self.model, INST[app]).build()
+            S, floor = R["scores"], R["thresholds"]["minFormatScore"]
+            last = ["Codec: AV1 (last resort)", "Codec: VVC (last resort)", "LQ groups (last resort)",
+                    "LQ titles (last resort)", "Obfuscated re-post (last resort)"] + \
+                (["Audio stereo only"] if app == "radarr" else [])
+            for n in last:
+                self.assertLess(S[n], 0, n)                       # below an unknown group's 0
+                self.assertGreaterEqual(S[n], floor, n)           # but still taken
+            # a codec last resort with every other last-resort penalty one release can carry (stereo audio, a
+            # last-resort group, an obfuscated name) is still taken: VVC at -1000 was refused by any second one
+            others = sum(S[n] for n in last if not n.startswith("Codec:"))
+            for n in ("Codec: AV1 (last resort)", "Codec: VVC (last resort)"):
+                self.assertGreaterEqual(S[n] + others, floor, (app, n, others))
+            for n, v in S.items():
+                if v <= -10000:
+                    self.assertLess(v + 5600, floor, n)           # a block never passes, whatever else matches
+            # the graded penalties keep the line they had at a 0 floor: X + penalty >= floor iff X + old >= 0
+            for n, old in (("AI upscale", -1000), ("Dual audio (extra language)", -2000)):
+                self.assertEqual(S[n] - floor, old, n)
+
+
+class UntouchedHevcDecision(unittest.TestCase):
+    """decisions.hevc_webdl_untouched on: a trusted group's untouched H.265 WEB-DL is its own tier, and every title
+    still scores as one x265 tier at most, none of them as nothing"""
+    @classmethod
+    def setUpClass(cls):
+        cls.model = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+        cls.model.c["decisions"]["hevc_webdl_untouched"]["enabled"] = True
+
+    def tiers_of(self, app, title):
+        R = T.Builder(self.model, INST[app]).build()
+        return T.evaluate(list(R["cfs"].values()), title, app) & set(R["tier_cf"].values())
+
+    def test_each_title_scores_one_tier(self):
+        want = {"X.2020.1080p.WEBRip.x265-HONE": "x265 Tier 6 (HONE, not WEB-DL)",
+                "X.2020.1080p.BluRay.x265-HONE": "x265 Tier 6 (HONE, not WEB-DL)",
+                "X.2020.1080p.WEB-DL.H.265-HONE": "HEVC WEB-DL (untouched)",
+                "X.2020.1080p.AMZN.WEB-DL.H.265-FLUX": "HEVC WEB-DL (untouched)",
+                "X.2020.1080p.WEB.H265-FLUX": "HEVC WEB-DL (untouched)",
+                "X.2020.1080p.WEB-DL.x265-FLUX": "x265 Tier 7 (HEVC by trusted WEB/x264 groups)",
+                "X.2020.1080p.AMZN.WEBRip.x265-FLUX": "x265 Tier 7 (HEVC by trusted WEB/x264 groups)",
+                "X (2020) (1080p WEB-DL H.265 Tigole)-NTb": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"}
+        for app in ("radarr", "sonarr"):
+            for title, cf in want.items():
+                t = title.replace("2020", "S01E01") if app == "sonarr" else title
+                self.assertEqual(self.tiers_of(app, t), {cf}, (app, t))
+
+    def test_one_tier_with_a_trusted_group(self):
+        """every tier name under every trusted group, WEB-DL H.265 / WEB-DL x265 / Bluray: never two tiers"""
+        fails = []
+        for app in ("radarr", "sonarr"):
+            b = T.Builder(self.model, INST[app])
+            R = b.build()
+            cfs, tier_cfs = list(R["cfs"].values()), set(R["tier_cf"].values())
+            for t in [t for t in b.ladder() if t not in ("fallback", "trusted265")]:
+                for a in b.tier_names_of(t)[:3]:
+                    for g in b.trusted265_groups()[:3] + ["FLUX", "HONE"]:
+                        for title in (f"Movie (2019) (1080p WEB-DL H.265 {a})-{g}",
+                                      f"Movie.2019.1080p.WEB-DL.DDP5.1.x265.{a}-{g}",
+                                      f"Movie (2019) (1080p BluRay x265 10bit AAC 5.1 {a})-{g}"):
+                            got = T.evaluate(cfs, title, app) & tier_cfs
+                            if len(got) > 1:
+                                fails.append(f"{app} {title}: {sorted(got)}")
+        self.assertFalse(fails, "\n".join(fails[:20]))
+
+
+class EfficientCompact(unittest.TestCase):
+    """Efficient scores both compact tiers at its cutoff, so a compact x265 file is
+    kept there instead of being replaced by x264"""
+    def test_both_compact_tiers_reach_the_cutoff(self):
+        with open(os.path.join(ROOT, "data", "tiers.json")) as fh:
+            d = json.load(fh)
+        eff = d["variants"]["Efficient"]
+        for t in ("compact", "compact2"):
+            self.assertEqual(eff["scores"].get(d["x265_tiers"][t]["cf"]), eff["thresholds"]["cutoffFormatScore"], t)
+
+
+
+class LosslessZeroesEveryLowerTier(unittest.TestCase):
+    """Lossless keeps the top x265 tiers and zeroes the rest; a tier left out of zero_tiers (MeGusta was) would keep
+    its score and outrank every zeroed tier above it"""
+    def test_every_tier_at_or_below_tier_5_is_zeroed(self):
+        with open(os.path.join(ROOT, "data", "tiers.json")) as fh:
+            d = json.load(fh)
+        zero = set(d["variants"]["Lossless"]["zero_tiers"])
+        top = d["scores"]["taoe"]
+        for t in d["x265_tiers"]:
+            if t in d["scores"] and d["scores"][t] <= top:
+                self.assertIn(t, zero, t)
+
+if __name__ == "__main__":
+    unittest.main()
+

@@ -1,0 +1,53 @@
+{
+ "_about": "Leaving Soon's delete after the grace period, its extra library rules, and detect-deletions. Copy the blocks you need into config/instances.json. Everything here is off or read-only until you turn it on. The delete only ever runs from the Leaving Soon page's button, after a danger confirm page; it is never scheduled.",
+ "leaving_soon": {
+  "enabled": false,
+  "_enabled_why": "Turn Leaving Soon on (true) once its plex (or jellyfin/emby) block is set; skip_requested_days and skip_requesters also need the seerr block.",
+  "grace_days": 14,
+  "warn_days": [7, 3, 1],
+  "efficient_first": {"enabled": false, "second_grace_days": 30},
+  "plex_promote": {"home": false, "shared_home": false, "recommended": false},
+  "_more_why": "warn_days: a list announces each deadline once at each threshold. efficient_first: past grace_days, the page offers to stage a title as Efficient (you press it); the unmonitor and the delete wait second_grace_days more with still no play. plex_promote: pins the collection to your Home, Friends' Home and/or Recommended (Plex only; the endpoint is unverified and may need Plex Pass; undo with leaving-soon --undo).",
+  "delete": {
+   "enabled": false,
+   "max_per_batch": 10,
+   "allow_protected": false,
+   "add_import_exclusion": false,
+   "_why": "enabled: shows the tick boxes and Delete ticked... under 'Past the grace period' (Settings can turn it on or off). max_per_batch: titles per confirm (at most 50). allow_protected: also offer titles on a protected library. add_import_exclusion: Radarr's addImportExclusion / Sonarr's addImportListExclusion on the delete, so a list doesn't add the title back."
+  },
+  "libraries": {
+   "radarr": {
+    "section": "Movies",
+    "watched_more_than_days": 365,
+    "never_played_added_more_than_days": 180,
+    "disk_tiers": [[5, 15], [10, 30], [20, 60]],
+    "keep_tags": ["keep"],
+    "skip_favorites": true,
+    "skip_requested_days": 60,
+    "skip_requesters": [],
+    "order_by": "gbh",
+    "min_size_gb": 2,
+    "keep_franchise_watched_days": 90,
+    "_more_why": "order_by: activity (default), size or gbh (GB per hour of video). min_size_gb: only titles at least this big. keep_franchise_watched_days: a movie stays out while another movie of its Radarr collection was played this recently. Also: skip_watchlisted (any Seerr user's watchlist), keep_until_requester_watched and require_all_users_watched (\"all\" or Tautulli user names; both need tautulli), free_target_gb or free_target_percent (pick only enough titles to reach that free space).",
+    "_why": "disk_tiers: below X % free on the disk under the library's root folders (the arr's /diskspace), the day rules become Y days (the tightest tier that applies; never longer than the rule itself). keep_tags: an arr tag (any case) that keeps a title out (default [\"keep\"]; [] turns it off). skip_favorites: any Jellyfin/Emby user's favorite stays out (Plex watchlists are not read). skip_requested_days / skip_requesters: other names for not_requested_within_days / keep_requested_by (Seerr user names, e.g. [\"alex\"]; both need the seerr block)."
+   },
+   "sonarr": {
+    "section": "TV Shows",
+    "watched_more_than_days": 365,
+    "per_season": true,
+    "sonarr_status": "ended",
+    "_more_why": "sonarr_status: ended, continuing or any (default); a series whose status is unknown stays out.",
+    "_why": "per_season: each season is judged on its own (its newest episode file's date added, the season's own last play); the unmonitor and the delete then touch only those seasons. Specials (season 0) never."
+   }
+  }
+ },
+ "detect_deletions": {
+  "max_per_run": 20,
+  "_why": "Titles whose file count dropped since the last run (or MissingFromDisk in the arr's history) get the arr's own RefreshMovie / RefreshSeries, at most max_per_run a run; never a delete. The job is off until you turn it on (Settings > Schedule, or below). The first run only records the counts."
+ },
+ "service": {
+  "jobs": {
+   "detect-deletions": {"enabled": false, "every_hours": 6}
+  }
+ }
+}

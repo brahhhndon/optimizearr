@@ -1,0 +1,233 @@
+# Dashboards: Home Assistant, Homepage and Homarr
+
+Optimizearr has no dashboard plugin to install. Every dashboard below reads the same small JSON file,
+`/api/summary`, and `/healthz` for "is it alive". Both are reads: polling them never calls Radarr or Sonarr, because
+the service answers from files its jobs already wrote. Uptime Kuma, Prometheus and Grafana are in
+[integrations.md](integrations.md).
+
+The examples use `http://192.168.1.10:8484`; put your server's address there.
+
+## Before you start
+
+- **Keep it on your LAN.** Each dashboard here fetches the numbers from its own server, not from your browser, so the
+  dashboard needs to reach Optimizearr on the LAN and nothing more. Never publish Optimizearr's page, or a port
+  forward to it, so a dashboard elsewhere can reach it. If your dashboard is published through a tunnel, the
+  dashboard is what is public; Optimizearr stays behind it.
+- **Use the IP address, or name the host.** The page answers only to its IP address and the host names in
+  `service.allowed_hosts`; any other name gets a 421. A dashboard that calls it by a Docker name, such as
+  `http://optimizearr:8484`, needs that name in the list:
+
+  ```json
+  "service": {"allowed_hosts": ["optimizearr"]}
+  ```
+
+- **Give the dashboard a viewer token, not your password.** Once the page has a login (a password, or
+  `OPTIMIZEARR_TOKEN`), `/api/summary` needs a token too, unless you set `"token_for": "post"`. Make one on
+  **Settings → Login → Read-only viewer → Make a token…** (it needs a page password or `OPTIMIZEARR_TOKEN` first). It
+  is shown once, when it is made; only its hash is kept. Send it as `Authorization: Bearer <viewer token>` (or in an
+  `X-Optimizearr-Token` header). A viewer token reads pages, `/api/*` and `/metrics`; it never opens Settings, and
+  every POST it sends gets 403, so a dashboard that leaks it can't change anything. **Rotate…** on the same tab makes
+  a new one and the old one stops at once. `/healthz` never needs a token.
+- **Polling is cheap.** Every answer carries an `ETag`, so a client that sends `If-None-Match` gets a 304 with no body
+  while nothing changed. The numbers move after a job runs, not every second: once every 1 to 5 minutes is plenty.
+
+## What `/api/summary` returns
+
+One flat JSON object. A number is `null` until the job that feeds it has run once.
+
+| Field | Type | What it is |
+|---|---|---|
+| `ok` | true / false | verify passed in the last 48 hours and no job is failing |
+| `verify_age_h` | number or null | hours since the last verify passed |
+| `sweep_state` | text | the upgrade search: `off`, `running`, `waiting`, `paused`, `stopping`, `stopped` or `error` |
+| `searches_today` | number | searches the upgrade search sent in the last 24 hours (the name is kept for old dashboards) |
+| `misscored` | number | files that score differently from their release (the libraries the audit scores; Read only ones aren't counted) |
+| `queue_needs_you` | number | downloads waiting for you to import them |
+| `upgrades_7d` | number | upgrades imported in the last 7 days |
+| `saved_gb_30d` | number or null | GB upgrades freed in 30 days (negative when they grew the library) |
+| `x265_pct` | number or null | share of files that are x265, in percent |
+| `cutoff_unmet` | number | titles below their profile's cutoff |
+| `open_alerts` | number | alerts sent in the last 24 hours |
+| `open_problems` | list of text | high alerts not resolved yet, by name |
+| `to_fix` | number | rows on **To fix** (ignored ones left out) |
+| `to_fix_by_area` | object | the same, per area (`problem`, `queue`, `misscored`, `import` …); an area with nothing in it may be missing |
+| `failing_jobs` | list of text | jobs whose last run failed |
+| `libraries` | list | per library: `name`, `x265_pct`, `misscored`, `cutoff_unmet`, `files`, `free_gb`, `free_bytes`, `days_left` (days until the disk is full at the last 30 days' rate; null while it isn't filling) |
+| `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
+
+Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
+`not_checked` lists them (as `/api/weekly`'s does). Titles and release groups are never in it. Library names are.
+
+## Home Assistant
+
+Home Assistant's [RESTful integration](https://www.home-assistant.io/integrations/rest/) reads the whole file once
+per poll and makes as many sensors from it as you like. Put the token in `secrets.yaml`, with the word `Bearer` in
+front:
+
+```yaml
+# secrets.yaml
+optimizearr_auth: "Bearer <viewer token>"
+```
+
+```yaml
+# configuration.yaml
+rest:
+  - resource: http://192.168.1.10:8484/api/summary
+    scan_interval: 300
+    timeout: 15
+    headers:
+      Authorization: !secret optimizearr_auth
+    binary_sensor:
+      - name: Optimizearr problem
+        unique_id: optimizearr_problem
+        device_class: problem                      # on = something needs you
+        value_template: "{{ not value_json.ok }}"
+    sensor:
+      - name: Optimizearr to fix
+        unique_id: optimizearr_to_fix
+        value_template: "{{ value_json.to_fix }}"
+        state_class: measurement
+        json_attributes:
+          - to_fix_by_area
+          - open_problems
+          - failing_jobs
+      - name: Optimizearr needs you
+        unique_id: optimizearr_queue_needs_you
+        value_template: "{{ value_json.queue_needs_you }}"
+        state_class: measurement
+      - name: Optimizearr upgrades this week
+        unique_id: optimizearr_upgrades_7d
+        value_template: "{{ value_json.upgrades_7d }}"
+        state_class: measurement
+      - name: Optimizearr x265 share
+        unique_id: optimizearr_x265_pct
+        value_template: "{{ value_json.x265_pct }}"
+        availability: "{{ value_json.x265_pct is not none }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+      - name: Optimizearr upgrade search
+        unique_id: optimizearr_sweep_state
+        value_template: "{{ value_json.sweep_state }}"
+```
+
+Restart Home Assistant (or reload the RESTful entities from Developer tools → YAML). If the sensors stay
+unavailable, open the URL in a browser on the same LAN first: a 401 means the token is missing or wrong (check the
+`Bearer ` prefix in `secrets.yaml`), a 421 means the host name isn't in `service.allowed_hosts`.
+
+**One library's disk.** Pick a library by the name it has in your config (`movies` here is a made-up name) and read
+its row:
+
+```yaml
+      - name: Optimizearr movies days left
+        unique_id: optimizearr_movies_days_left
+        value_template: >-
+          {{ (value_json.libraries | selectattr('name', 'eq', 'movies') | map(attribute='days_left') | first) }}
+        availability: >-
+          {{ (value_json.libraries | selectattr('name', 'eq', 'movies') | map(attribute='days_left') | first) is not none }}
+        unit_of_measurement: d
+```
+
+**An alert when it stays unhappy.** The binary sensor is on while verify is stale or a job keeps failing; the page and
+its own alerts already tell you why, so this only nudges:
+
+```yaml
+automation:
+  - alias: Optimizearr needs a look
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.optimizearr_problem
+        to: "on"
+        for: "02:00:00"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Optimizearr needs a look: {{ state_attr('sensor.optimizearr_to_fix', 'open_problems') }}"
+```
+
+**Is it alive at all?** When the page doesn't answer, every sensor above turns unavailable, which an automation can
+watch too. For a separate up or down check, use Uptime Kuma on `/healthz` ([integrations.md](integrations.md#uptime-kuma)).
+
+## Homepage
+
+Homepage's [Custom API widget](https://gethomepage.dev/widgets/services/customapi/) fetches the summary through
+Homepage's own server, so the token never reaches a browser. The icon is the app's own: the container serves it at
+`/icon.png`, with no login.
+
+```yaml
+# services.yaml
+- Media:
+    - Optimizearr:
+        href: http://192.168.1.10:8484
+        icon: http://192.168.1.10:8484/icon.png
+        description: Formats, upgrades, queue
+        siteMonitor: http://192.168.1.10:8484/healthz
+        widget:
+          type: customapi
+          url: http://192.168.1.10:8484/api/summary
+          refreshInterval: 120000
+          headers:
+            Authorization: Bearer <viewer token>
+          mappings:
+            - field: to_fix
+              label: To fix
+              format: number
+            - field: queue_needs_you
+              label: Needs you
+              format: number
+            - field: upgrades_7d
+              label: Upgrades (7d)
+              format: number
+            - field: x265_pct
+              label: x265
+              format: percent
+```
+
+A block widget shows at most four fields. Other useful ones: `misscored`, `cutoff_unmet`, `searches_today`,
+`saved_gb_30d` (with `suffix: GB`) and `sweep_state` (`format: text`).
+
+**One row per library** (a second service entry, or replace the mappings above):
+
+```yaml
+        widget:
+          type: customapi
+          url: http://192.168.1.10:8484/api/summary
+          refreshInterval: 300000
+          headers:
+            Authorization: Bearer <viewer token>
+          display: dynamic-list
+          mappings:
+            items: libraries
+            name: name
+            label: x265_pct
+            format: percent
+```
+
+Use `label: free_gb` (with `format: number`) for free space instead, or `label: days_left` for the disk forecast.
+
+**Homepage reads Docker labels too.** On a Compose host the commented `homepage.*` labels in
+`docker-compose.example.yml` add the tile without editing `services.yaml`; the widget still needs the block above.
+
+## Homarr
+
+Homarr has built-in integrations for Radarr, Sonarr and their friends, but not for Optimizearr, and its integration
+list is code in Homarr itself. Two things work without it:
+
+- **An app tile with a status dot.** Add an app with the URL `http://192.168.1.10:8484` and the icon
+  `http://192.168.1.10:8484/icon.png`, and turn on its ping (status) check. If your Homarr asks for a separate ping
+  URL, use `http://192.168.1.10:8484/healthz`: it needs no token, and it answers 200 only while the scheduler is
+  alive and the config reads. Homarr calls it from its own server, so the same host-name rule applies.
+- **The numbers, in a Homarr version with Custom Widgets.** Homarr's Custom Widgets read any JSON API from Homarr's
+  server and keep credentials on the server. Point an API source at `http://192.168.1.10:8484/api/summary`, store the
+  header `Authorization: Bearer <viewer token>` as that source's credential, and show the fields from the table
+  above (`to_fix`, `queue_needs_you`, `upgrades_7d`, `x265_pct`). The editor's details change between Homarr
+  versions; follow [Homarr's Custom Widgets guide](https://homarr.dev/docs/management/custom-widgets) for yours.
+
+**Iframes won't show the page.** Optimizearr tells browsers never to show it inside another site's frame
+(`frame-ancestors 'none'` and `X-Frame-Options: DENY`), so a page that frames it can't trick you into pressing one of
+its buttons. That also stops Homarr's, Organizr's or Heimdall's iframe widgets. Link to the page instead.
+
+## Something else
+
+Any dashboard that can read JSON over HTTP with a header works the same way: `GET /api/summary` with
+`Authorization: Bearer <viewer token>`, from the dashboard's server, on the LAN. For a plain up or down check use
+`/healthz` (no token); for history and graphs use `/metrics` with Prometheus ([integrations.md](integrations.md)).

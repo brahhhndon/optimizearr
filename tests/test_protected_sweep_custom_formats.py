@@ -1,0 +1,388 @@
+"""Group 6 modes: the upgrade search on protected libraries (sweep.protected_libraries), user-defined custom formats
+and the day-one simulator. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import copy, json, os, sys, tempfile, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_container as C  # noqa: E402
+import service as S  # noqa: E402
+
+
+def movie(i, **kw):
+    return dict({"id": i, "title": f"Plain Title {i}", "isAvailable": True, "tags": [], "tmdbId": 100 + i,
+                 "qualityProfileId": 1, "monitored": True}, **kw)
+
+
+def config_with(**changes):
+    with open(I.CONFIG) as fh:
+        c = json.load(fh)
+    for k, v in changes.items():
+        c[k] = v
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "instances.json")
+    with open(p, "w") as fh:
+        json.dump(c, fh)
+    return p
+
+
+class SweepSearchShapes(unittest.TestCase):
+    """a protected library's client may send the sweep's search commands, in their exact shapes, and nothing else"""
+
+    def cli(self, app="radarr", on=True):
+        c = _testenv.offline_client("http://127.0.0.1:9", "k", app, "radarr-archive", True)
+        c.sweep_search = on
+        return c
+
+    def test_radarr_one_movie_only(self):
+        c = self.cli()
+        self.assertTrue(c._sweep_search_write("POST", "/command", {"name": "MoviesSearch", "movieIds": [4]}))
+        for body in ({"name": "MoviesSearch", "movieIds": [4, 5]}, {"name": "MoviesSearch", "movieIds": ["4"]},
+                     {"name": "MoviesSearch", "movieIds": [True]}, {"name": "RefreshMovie", "movieIds": [4]},
+                     {"name": "MoviesSearch", "movieIds": [4], "extra": 1}, {"name": "MissingMoviesSearch"}):
+            self.assertFalse(c._sweep_search_write("POST", "/command", body), body)
+        self.assertFalse(c._sweep_search_write("PUT", "/qualityprofile/1", {"id": 1}))
+        self.assertFalse(c._sweep_search_write("POST", "/release", {"guid": "x", "indexerId": 1}))
+
+    def test_sonarr_episode_and_season(self):
+        c = self.cli("sonarr")
+        self.assertTrue(c._sweep_search_write("POST", "/command", {"name": "EpisodeSearch", "episodeIds": [1, 2]}))
+        self.assertTrue(c._sweep_search_write("POST", "/command",
+                                              {"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 1}))
+        self.assertFalse(c._sweep_search_write("POST", "/command", {"name": "EpisodeSearch", "episodeIds": [1, 2, 3]}))
+        self.assertFalse(c._sweep_search_write("POST", "/command", {"name": "SeriesSearch", "seriesId": 3}))
+        self.assertFalse(c._sweep_search_write("POST", "/command", {"name": "MoviesSearch", "movieIds": [4]}))
+
+    def test_off_refuses_and_the_request_is_blocked(self):
+        c = self.cli(on=False)
+        self.assertFalse(c._sweep_search_write("POST", "/command", {"name": "MoviesSearch", "movieIds": [4]}))
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            c.post("/command", {"name": "MoviesSearch", "movieIds": [4]})
+
+    def test_on_still_blocks_every_other_write(self):
+        c = self.cli()
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            c.put("/qualityprofile/1", {"id": 1})
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            c.post("/command", {"name": "RefreshMovie", "movieIds": [4]})
+
+
+class ProtectedConfig(unittest.TestCase):
+    def test_a_managed_library_is_refused(self):
+        p = config_with(sweep={"protected_libraries": ["radarr"]})
+        with self.assertRaisesRegex(T.Abort, "managed already"):
+            T.Model(config_path=p, need_overlay=False)
+
+    def test_not_a_list_is_refused(self):
+        p = config_with(sweep={"protected_libraries": "radarr-archive"})
+        with self.assertRaisesRegex(T.Abort, "list of library names"):
+            T.Model(config_path=p, need_overlay=False)
+
+    def test_protect_and_unlisted_names_load(self):
+        p = config_with(sweep={"protected_libraries": ["radarr-archive", "radarr-other"]})
+        m = T.Model(config_path=p, need_overlay=False)
+        self.assertEqual(T.sweep_protected(m), {"radarr-archive", "radarr-other"})
+
+
+class ProtectedSweep(RV.Base):
+    def setUp(self):
+        super().setUp()
+        self.disney.wanted_missing_records = [movie(7), movie(8, isAvailable=False)]
+
+    def rows(self, listed):
+        sw = {"protected_libraries": ["radarr-archive"]} if listed else {}
+        with RV_quiet():
+            return T.wanted_targets(self.model, {"radarr-archive": self.clients["radarr-archive"]}, sw, "missing")
+
+    def test_unlisted_protected_library_gets_nothing(self):
+        self.assertEqual(self.rows(False), [])
+
+    def test_listed_library_gets_released_missing_titles(self):
+        self.assertEqual([r["id"] for r in self.rows(True)], [7])
+
+    def test_listed_library_gets_no_format_lanes(self):
+        self.model.c["sweep"] = {"protected_libraries": ["radarr-archive"]}
+        self.disney.items = [movie(7)]
+        with RV_quiet():
+            rows = T.sweep_targets(self.model, {"radarr-archive": self.clients["radarr-archive"]},
+                                   self.model.c["sweep"])
+        self.assertEqual(rows, [])
+
+    def test_sweep_searches_it_without_a_verify(self):
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, protected_libraries=["radarr-archive"])
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
+        rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1,
+                               only=["radarr-archive"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn({"name": "MoviesSearch", "movieIds": [7]}, self.disney.commands)
+        self.assertEqual([w for w in self.disney.writes if w != ("POST", "/command")], [])
+        self.assertIn("protected libraries searched", out)
+
+    def test_managed_libraries_still_need_verify(self):
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, protected_libraries=["radarr-archive"])
+        self.radarr.wanted_missing_records = [movie(3)]
+        with self.assertRaisesRegex(T.Abort, "verified state"):
+            self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1,
+                         only=["radarr", "radarr-archive"])
+        self.assertEqual(self.disney.commands, [])
+
+    def test_unlisted_protected_library_search_is_refused(self):
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            T.connect(self.model)["radarr-archive"][0].post("/command", {"name": "MoviesSearch", "movieIds": [7]})
+        self.assertEqual(self.disney.commands, [])
+
+
+class SearchOnlyVerify(RV.Base):
+    def test_all_protected_with_the_list_passes(self):
+        for ic in self.model.c["instances"].values():
+            ic["mode"] = "protect"
+        self.model.c["sweep"] = {"protected_libraries": ["radarr-archive"]}
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        with open(os.path.join(self.model.state_dir, "verified.json")) as fh:
+            self.assertEqual(json.load(fh)["instances"], [])
+
+    def test_all_protected_without_the_list_still_fails(self):
+        for ic in self.model.c["instances"].values():
+            ic["mode"] = "protect"
+        self.model.c["sweep"] = {}
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+
+
+MINE = {"name": "My IMAX", "score": 20, "specifications": [
+    {"name": "IMAX", "implementation": "ReleaseTitleSpecification", "negate": False, "required": True,
+     "fields": [{"name": "value", "value": "\\bIMAX\\b"}]}]}
+
+
+class CustomFormatConfig(unittest.TestCase):
+    def errs(self, cfs):
+        return T.custom_format_errors(cfs)
+
+    def test_good_entry_passes(self):
+        self.assertEqual(self.errs([MINE]), [])
+        d = copy.deepcopy(MINE)
+        d["specifications"][0]["fields"] = {"value": "x"}          # the dict shape is accepted too
+        self.assertEqual(self.errs([d]), [])
+
+    def test_strict_shapes(self):
+        bad = []
+        for change in ({"score": "20"}, {"score": 20.5}, {"score": True}, {"score": 99999}, {"name": " pad"},
+                       {"name": ""}, {"extra": 1}, {"specifications": []},
+                       {"includeCustomFormatWhenRenaming": "yes"}):
+            bad.append(dict(MINE, **change))
+        for sp_change in ({"implementation": "ScriptSpecification"}, {"negate": "no"}, {"fields": []},
+                          {"fields": [{"name": "value", "value": "(unclosed"}]}, {"oops": 1},
+                          {"fields": [{"name": "value", "value": {"x": 1}}]}):
+            d = copy.deepcopy(MINE)
+            d["specifications"][0].update(sp_change)
+            bad.append(d)
+        for b in bad:
+            self.assertTrue(self.errs([b]), b)
+        self.assertTrue(self.errs([MINE, dict(MINE, name="my imax")]))     # twice, by case
+        self.assertTrue(self.errs(MINE))                                     # not a list
+
+    def test_config_refuses_protect_and_bad_entries(self):
+        with open(I.CONFIG) as fh:
+            c = json.load(fh)
+        c["instances"]["radarr-archive"]["custom_formats"] = [MINE]
+        p = config_with(instances=c["instances"])
+        with self.assertRaisesRegex(T.Abort, "tiered or addon"):
+            T.Model(config_path=p, need_overlay=False)
+        del c["instances"]["radarr-archive"]["custom_formats"]
+        c["instances"]["radarr"]["custom_formats"] = [dict(MINE, score="x")]
+        p = config_with(instances=c["instances"])
+        with self.assertRaisesRegex(T.Abort, "custom_formats"):
+            T.Model(config_path=p, need_overlay=False)
+
+    def test_a_name_the_tool_builds_is_refused(self):
+        m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        m.c["instances"]["radarr"]["custom_formats"] = [dict(MINE, name="Criterion Collection")]
+        with self.assertRaisesRegex(T.Abort, "builds"):
+            T.Builder(m, "radarr").build()
+
+
+class CustomFormatPlan(RV.Base):
+    def setUp(self):
+        super().setUp()
+        self.model.c["instances"]["radarr"]["custom_formats"] = [copy.deepcopy(MINE)]
+
+    def scores(self):
+        return {p["name"]: next((fi["score"] for fi in p["formatItems"] if fi["name"] == "My IMAX"), None)
+                for p in self.radarr.profiles}
+
+    def apply_and_verify(self):
+        path, plan, out = self.plan()
+        created = [c["name"] for c in plan["instances"]["radarr"]["ops"]["cf_create"]]
+        self.assertIn("My IMAX", created)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+
+    def test_created_scored_and_verified(self):
+        self.apply_and_verify()
+        cf = next(c for c in self.radarr.cfs if c["name"] == "My IMAX")
+        self.assertEqual(T.sval(cf["specifications"][0]), "\\bIMAX\\b")
+        self.assertIn(20, self.scores().values())
+
+    def test_verify_catches_a_changed_score(self):
+        self.apply_and_verify()
+        for p in self.radarr.profiles:
+            for fi in p["formatItems"]:
+                if fi["name"] == "My IMAX" and fi["score"] == 20:
+                    fi["score"] = 0
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("live differs from desired", out)
+
+    def test_taken_out_of_the_config_is_never_deleted(self):
+        self.apply_and_verify()
+        self.model.c["instances"]["radarr"]["custom_formats"] = []
+        self.model.c.setdefault("decisions", {})["delete_unmanaged_formats"] = True
+        path, plan, out = self.plan()
+        self.assertNotIn("My IMAX", [c["name"] for c in plan["instances"]["radarr"]["ops"]["cf_delete"]])
+
+    def test_counts_in_the_bonus_stack(self):
+        R = T.Builder(self.model, "radarr").build()
+        base = T.bonus_stack(dict(R, user_cfs=[]))
+        self.assertEqual(T.bonus_stack(R), base + 20)
+        self.model.c["instances"]["radarr"]["custom_formats"] = [dict(MINE, score=600)]
+        R = T.Builder(self.model, "radarr").build()
+        self.assertTrue(any("bonus stack" in f for f in T.tiered_score_invariants(self.model, "radarr", R)))
+
+
+
+def snap_file(i, name, group, size_gb, codec, profile="HD-1080p"):
+    return {"item": i, "title": f"Plain Title {i}", "year": 2010, "season": None, "name": name, "scene": True,
+            "group": group, "size": int(size_gb * 1e9), "res": 1080, "codec": codec, "monitored": True,
+            "profile": profile}
+
+
+class Simulate(RV.Base):
+    def write(self, files):
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        T.write_snapshot(self.model, "snapshot-files.json.gz", {"radarr": {"app": "radarr", "files": files}})
+
+    def library(self, n264=6, n265=6):
+        fs = [snap_file(i, f"Plain.Title.{i}.2010.1080p.BluRay.x264-DON", "DON", 10, "x264") for i in range(n264)]
+        fs += [snap_file(100 + i, f"Plain.Title.{100 + i}.2010.1080p.BluRay.x265-Prof", "Prof", 4, "x265")
+               for i in range(n265)]
+        return fs
+
+    def test_no_snapshot_says_so(self):
+        r = T.day_one_estimate(self.model)
+        self.assertEqual(r["instances"], {})
+        self.assertTrue(any("run audit" in n for n in r["notes"]))
+        self.assertEqual(r["label"], "ESTIMATE")
+
+    def test_mix_lanes_and_estimate(self):
+        self.write(self.library())
+        r = T.day_one_estimate(self.model)["instances"]["radarr"]
+        mix = {m["tier"]: m["files"] for m in r["mix"]}
+        self.assertEqual(mix.get("x265 Prof"), 6)
+        self.assertEqual(sum(mix.values()), 12)
+        x = r["lanes"]["x264"]
+        self.assertEqual(x["files"], 6)
+        self.assertEqual(x["size_gb"], 60.0)
+        self.assertEqual(x["est_saved_gb"], 36.0)            # 60 GB * (1 - 4/10), from the owner's own medians
+        self.assertIsNone(r["lanes"]["missing"]["files"])
+
+    def test_too_few_files_is_unknown(self):
+        self.write(self.library(n265=2))
+        r = T.day_one_estimate(self.model)["instances"]["radarr"]
+        self.assertEqual(r["lanes"]["x264"]["files"], 6)
+        self.assertIsNone(r["lanes"]["x264"]["est_saved_gb"])
+
+    def test_keep_titles_are_not_candidates(self):
+        fs = self.library()
+        for f in fs[:6]:
+            f["profile"] = "HD-1080p" + T.SEP + "Keep"
+        self.write(fs)
+        self.assertEqual(T.day_one_estimate(self.model)["instances"]["radarr"]["lanes"]["x264"]["files"], 0)
+
+    def test_corrupt_snapshot_is_a_note(self):
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        with open(os.path.join(self.model.state_dir, "snapshot-files.json.gz"), "wb") as fh:
+            fh.write(b"not gzip")
+        r = T.day_one_estimate(self.model)
+        self.assertTrue(any("unreadable" in n for n in r["notes"]))
+
+    def test_stale_plan_moves_are_left_out(self):
+        self.write(self.library())
+        path, plan, out = self.plan()
+        plan["desired_hash"] = "other"
+        with open(path, "w") as fh:
+            json.dump(plan, fh)
+        r = T.day_one_estimate(self.model)
+        self.assertIsNone(r["plan"])
+        self.assertTrue(any("another config" in n for n in r["notes"]))
+
+    def test_command_prints_the_estimate_label_and_calls_nothing(self):
+        self.write(self.library())
+        before = (list(self.radarr.writes), list(getattr(self.radarr, "commands", [])))
+        rc, out = self.run_cmd(T.cmd_simulate, plan=None, json=False)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ESTIMATE", out)
+        self.assertIn("est. saved ~36.0 GB", out)
+        self.assertEqual((list(self.radarr.writes), list(getattr(self.radarr, "commands", []))), before)
+
+
+
+class SimulatePage(C.ServiceBase):
+    def test_changes_shows_the_estimate_before_the_first_apply(self):
+        import gzip
+        svc = self.service()
+        model = svc.load_model()
+        inst = next(n for n, c in model.c["instances"].items() if c.get("mode") == "tiered")
+        files = [snap_file(i, f"Plain.Title.{i}.2010.1080p.BluRay.x264-DON", "DON", 10, "x264") for i in range(6)]
+        files += [snap_file(100 + i, f"Plain.Title.{100 + i}.2010.1080p.BluRay.x265-Prof", "Prof", 4, "x265")
+                  for i in range(6)]
+        os.makedirs(svc.state_dir, exist_ok=True)
+        with gzip.open(os.path.join(svc.state_dir, "snapshot-files.json.gz"), "wb") as fh:
+            fh.write(json.dumps({"at": "2026-12-09T10:00:00", "instances": {
+                inst: {"app": model.c["instances"][inst]["app"], "files": files}}}).encode())
+        ops = {k: [] for k in ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update",
+                               "profile_delete", "moves", "notes")}
+        pf = os.path.join(self.tmp, "plan.json")
+        I.wjson(pf, {"desired_hash": T.desired_hash(model), "instances": {inst: {"ops": ops}}})
+        svc.plan_result = {"at": "2026-12-09T10:00:00", "rc": 0, "file": pf, "edits": svc.pending_edits(),
+                           "config": svc.config_path, "data": svc.data_path, "promote": []}
+        self.assertEqual(svc.changes_status()["simulate"], {"pending": True})   # never made on a page load
+        svc.compute_simulate()                                             # the plan job makes it
+        cs = svc.changes_status()
+        self.assertTrue(cs["first_apply"])
+        self.assertIn(inst, cs["simulate"]["instances"])
+        html = S.render_changes(cs, svc.change_choices(), "")
+        self.assertIn("<details open><summary><b>Estimate</b>", html)
+        self.assertIn("ESTIMATE, not a promise", html)
+        self.assertNotIn("<script", html)
+
+    def test_escaped_and_failed_estimates(self):
+        html = S.render_simulate({"error": "<b>x</b>"}, True)
+        self.assertIn("&lt;b&gt;x", html)
+        self.assertEqual(S.render_simulate(None), "")
+        html = S.render_simulate({"notes": [], "instances": {"<i>": {"mix": [{"tier": "<t>", "files": 1,
+                                                                               "median_gb": 1}], "lanes": {}}}})
+        self.assertIn("&lt;i&gt;", html)
+        self.assertIn("&lt;t&gt;", html)
+
+
+class RV_quiet:
+    def __enter__(self):
+        import io
+        from contextlib import redirect_stdout
+        self._r = redirect_stdout(io.StringIO())
+        self._r.__enter__()
+
+    def __exit__(self, *a):
+        return self._r.__exit__(*a)
+
+
+if __name__ == "__main__":
+    unittest.main()

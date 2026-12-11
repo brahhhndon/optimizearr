@@ -1,0 +1,499 @@
+{
+ "schema": 1,
+ "_about": "Copy to config/instances.json and edit the url of each instance. Most people need only these two. API keys come from environment variables, never from this file. Any Radarr/Sonarr not listed here is never touched. More library types (rename-only 4K, a kids/cartoon ladder, a read-only library, a 4K TV library that only gets the language guards) are in config/examples/extra-libraries.json.",
+ "connection": {
+  "method": "static"
+ },
+ "state_dir": "~/arrtool-state",
+ "notify": {
+  "ntfy_url": null,
+  "base_url": "",
+  "_base_url_why": "e.g. \"http://192.168.1.10:8484\": pushes link to the status page.",
+  "quiet_hours": "",
+  "digest_at": "08:00",
+  "weekly_at": "Sun 09:00",
+  "disk_days": 14,
+  "levels": {},
+  "_levels_why": "High alerts push at once and say when they're resolved, low ones push quietly, digest ones wait for the daily digest (as do low ones in quiet_hours). Override a kind: {\"drift found\": \"low\"}. Verify, the safety stop and the config alert always push.",
+  "targets": [],
+  "_targets_why": "More places to push: [{\"type\": \"discord\", \"url_env\": \"DISCORD_WEBHOOK\", \"min_level\": \"high\"}]. Types: ntfy (token_env), apprise (urls_env for its stateless API), discord, webhook. URLs come from url_env or url_file, never this file. Only the kind of alert is sent unless \"details\": true. See docs/integrations.md."
+ },
+ "service": {
+  "_about": "Only read by service.py (the container). Times are local to TZ. The sweep starts off; turn it on after VERIFY PASSED shows on the status page.",
+  "port": 8484,
+  "allowed_hosts": [],
+  "retention": {"audits_days": 60, "plans_days": 30, "journals_days": 180, "backups_keep": 20},
+  "_retention_why": "After each nightly audit, older state files go (logged). The newest backup of every library is always kept. false turns it off.",
+  "_allowed_hosts_why": "Open the page by the server's IP address, or list the host names you use (e.g. \"tower.local\"). Requests for any other name are refused: that stops a web page from reading this LAN page through DNS rebinding. connection.host and localhost are always allowed.",
+  "_token_for_why": "Once the page has a login (a password set on Settings, or OPTIMIZEARR_TOKEN), every page and API needs it. Add \"token_for\": \"post\" to keep the pages readable by anyone on your network and protect only the actions. /healthz is always open. Behind an HTTPS reverse proxy, add \"secure_cookies\": true.",
+  "jobs": {
+   "verify": {
+    "at": "03:30"
+   },
+   "drift": {
+    "every_hours": 6
+   },
+   "fleet": {
+    "every_hours": 6
+   },
+   "audit": {
+    "at": "04:00"
+   },
+   "groups-report": {
+    "at": "04:30"
+   },
+   "sweep": {
+    "enabled": false
+   },
+   "repair-imports": {
+    "enabled": false,
+    "every_hours": 1
+   },
+   "queue-clean": {
+    "every_hours": 0.5,
+    "apply": false
+   },
+   "upgrade-report": {
+    "at": "05:00"
+   },
+   "import-check": {
+    "at": "05:15"
+   },
+   "trash-watch": {
+    "at": "05:30"
+   },
+   "dict-watch": {
+    "at": "05:35"
+   },
+   "search-report": {
+    "at": "05:45"
+   },
+   "hdr-audit": {
+    "at": "06:00",
+    "weekday": "sun"
+   },
+   "group-audit": {
+    "at": "06:15",
+    "weekday": "sun"
+   },
+   "scorecard": {
+    "at": "06:30",
+    "weekday": "sun"
+   }
+  }
+ },
+ "decisions": {
+  "_about": "Every change that is your call. Defaults are the conservative option.",
+  "hevc_webdl_untouched": {
+   "enabled": false,
+   "score": 2950,
+   "_why": "Own tier for untouched streaming H.265 WEB-DL (HONE/FLUX/NTb H.265). 2950 sits between Tier 6 and Tier 5 so later encoder packs still replace weekly episodes. A title naming an x265 encoder stays that encoder's tier; HONE's other sources stay Tier 6, and a trusted group's WEB-DL titled x265 (an encode) stays Tier 7."
+  },
+  "require_x264_text": {
+   "enabled": false,
+   "_why": "x264 formats require x264|h264|AVC in the name instead of 'not x265'. Correct, but files whose names carry no codec lose their x264 tier until renamed. Turn on after the naming fix."
+  },
+  "qxr_low_bitrate_penalty": {
+   "enabled": false,
+   "score": -250,
+   "_why": "Experimental sub-tier inside QxR for low-bitrate members. Small samples; compare encodes before enabling."
+  },
+  "delete_unmanaged_formats": {
+   "enabled": false,
+   "_why": "Off = plan never deletes a format it didn't build; it lists them as notes. On = it deletes formats scored 0 in every profile and old copies of formats it replaces ('1080p', 'NF', 'IMAX'), the latter only when their conditions look like the old format. Any format named in an instance's keep_formats list is never deleted."
+  },
+  "size_floor_exact": {
+   "enabled": false,
+   "_why": "Off = the 1080p size floor only raises minimums. On = every listed 1080p quality is set to exactly the floor, which LOWERS a stricter minimum (Radarr ships Bluray-1080p at 25 MB/min) so small x265 Bluray encodes are allowed."
+  },
+  "season_pack_release_types": [
+   3
+  ],
+  "_season_pack_note": "Sonarr v5 adds release type 4 (multi-season pack). Set [3, 4] only on v5; v4 rejects 4. doctor warns.",
+  "sweep_min_tier": null,
+  "allow_untested_arr_versions": [],
+  "_allow_untested_arr_versions_why": "Writes are refused on an arr major newer than this tool was tested on (Radarr 7, Sonarr 5); doctor says so. List one to allow it anyway, e.g. [\"radarr 8\"]. On Sonarr 5 the tool sets quality sizes inside each profile and never calls /qualitydefinition/update (on v5 it overwrites every profile); see docs/sonarr-v5.md.",
+  "naming": {
+   "sonarr_episode": "{Series Title} - S{season:00}E{episode:00} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+   "sonarr_daily": "{Series Title} - {Air-Date} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+   "sonarr_anime": "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+   "radarr_movie": "{Movie Title} ({Release Year}) {edition-{Edition Tags}} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+   "preset": "none",
+   "_why": "Codec + group in every file name so custom formats score files the way they score releases; audio, HDR type and (anime) the absolute number as TRaSH's naming guide, never its {Custom Formats} token. Applied only by rename-apply --set-format (or the Naming fix page).",
+   "_preset_why": "Folder names for new titles with your media server's id, as TRaSH's naming guide: plex ({tmdb-…} / {tvdb-…}), jellyfin ([tmdbid-…] / [tvdbid-…]), emby ([tmdb-…] / [tvdb-…]), or none (the arr's folder format stays). Existing folders are not moved. radarr_folder / sonarr_series_folder set one by hand."
+  },
+  "recycle_bin": {
+   "manage": false,
+   "path_template": "/data/recycle/{instance}/",
+   "cleanup_days": 3
+  }
+ },
+ "sweep": {
+  "batch": 5,
+  "pause": 900,
+  "max_queue": 25,
+  "max_cache_pct": 75,
+  "_cache_pool_why": "Only for an ssh-discovery connection (the CLI reaching Unraid over SSH): set cache_pool to the download pool as that SSH session sees it, e.g. /mnt/cache. There is no default: unset, the cache guard waits and doctor lists your pools. In the container (local) it is connection.cache_pool instead; a static connection has no cache guard.",
+  "skip_guards": [],
+  "_skip_guards_why": "Guards this server has no use for, from [\"cache\", \"mover\", \"parity\"]: a host with no cache pool, no Unraid mover or no Unraid parity lists them here, or the sweep waits on them for ever. A guard that is configured but can't be read still holds the sweep.",
+  "disk_guards": [],
+  "_disk_guards_why": "Optional, any connection method: [{\"path\": \"/data\", \"max_pct\": 90}] waits while a disk this tool can see is fuller than max_pct (default max_cache_pct). A path that can't be read waits too.",
+  "skip_specials": true,
+  "skip_keep": true,
+  "tv_requires_naming_fix": true,
+  "recheck_days": 30,
+  "max_searches_per_day": 0,
+  "_max_searches_per_day_why": "0 = no cap. The sweep also waits while half or more of a library's indexers are backing off (indexer_guard, indexer_backoff_share).",
+  "max_searches_per_hour": 0,
+  "_max_searches_per_hour_why": "0 = no cap. A hard cap per rolling hour, on top of batch and pause (20 is a polite value for public indexers).",
+  "cutoff_season_search": false,
+  "_cutoff_season_search_why": "Sonarr's cutoff lane: true sends one season search per season even for 1 or 2 episodes (fewer, larger indexer queries); false searches 1-2 episodes one by one.",
+  "_recent_release_retry_why": "Off unless set: {\"hours\": 24, \"every_hours\": 2, \"max_per_day\": 20} searches a missing title released in the last 24 h again every 2 h (not yet on the indexers), at most 20 such retries a day.",
+  "_lane_exclude_tags_why": "Optional: {\"cutoff\": [\"no-upgrade\"]} leaves titles with that tag out of one lane only (x264, cf_score, cutoff, missing); exclude_tags leaves them out of all.",
+  "health_guard": true,
+  "command_guard": true,
+  "max_queued_searches": 10,
+  "wait_on_queue_errors": false,
+  "_guards_why": "The sweep waits while an arr has a download-client, root-folder, mount, import or indexer-search health error, runs a backup/housekeeping/update, or has more than max_queued_searches searches queued. wait_on_queue_errors also waits while the queue shows errors.",
+  "lanes": {"x264": null, "cf_score": 5, "cutoff": 2, "missing": 2},
+  "_lanes_why": "Searches per day for each lane (null = no lane cap, 0 = off). x264: x264 files an x265 tier would replace. cf_score: x265 files scoring cf_score_min_gain or more below the best tier their profile reaches (and seasons fragmented across 3+ groups). cutoff and missing: what the arr's own Wanted lists hold. A title is in one lane only.",
+  "cf_score_min_gain": 500,
+  "quiet_hours": "",
+  "_quiet_hours_why": "e.g. \"01:00-07:00\" (local time): no searches inside the window.",
+  "skip_recent_grab_days": 3,
+  "yield_days": 3,
+  "pool_margin_gb": 50,
+  "root_free_margin_gb": 10,
+  "_pool_margin_gb_why": "the sweep waits when the queued downloads still to come plus its next batch would leave less than this free on sweep.cache_pool (pool_guard: false turns it off).",
+  "_yield_days_why": "the Upgrades page credits the sweep with an import that follows its search within this many days.",
+  "snooze_after": 3,
+  "snooze_days": 7,
+  "snooze_max_days": 90,
+  "_snooze_why": "After snooze_after searches that grabbed nothing, a title rests snooze_days, doubling each time up to snooze_max_days. A grab, or a change to the tier data, wakes it. search-report lists titles searched snooze_after+2 times with nothing found.",
+  "prowlarr_budget": true,
+  "budget_stop_share": 0.8,
+  "_prowlarr_budget_why": "The sweep waits while any Prowlarr indexer with a query limit has used budget_stop_share of it (per day or per hour, as set in Prowlarr). It fails closed: Prowlarr unreadable means wait. false turns it off.",
+  "cloudflare_guard": true,
+  "_cloudflare_guard_why": "With the Cloudflare cache on: the sweep waits while it is backing off any site after failed Cloudflare solves. false turns it off.",
+  "library_path_map": {},
+  "_library_path_map_why": "Optional {\"/movies\": \"/host/movies\"}: maps the arr's file paths to paths this tool can see. A target whose file is gone gets a Refresh instead of a search."
+ },
+ "queue_clean": {
+  "_about": "queue-clean (the queue-clean job; removals only once service.jobs.queue-clean.apply is true, or with --apply). Usenet downloads are only taken off the queue: their files in the download client are never deleted.",
+  "strikes": 3,
+  "min_hours": 6,
+  "slow_days": 0,
+  "remove_from_client": true,
+  "keep_in_client_indexers": [],
+  "_keep_in_client_indexers_why": "indexer names (as Radarr/Sonarr show them) whose torrents keep seeding: private trackers with ratio rules",
+  "max_removals": 25,
+  "protected_libraries": [],
+  "lidarr": true,
+  "_lidarr_why": "also report Lidarr's queue (found by the local or SSH connection). Removing anything there needs its name in protected_libraries, e.g. [\"lidarr\"].",
+  "_protected_libraries_why": "protected or unlisted libraries (4K, music, kids…) whose queue may still be cleaned. Only DELETE of one queued download is allowed there; their formats and profiles stay read-only.",
+  "reset_on_progress": true,
+  "stall_min_days": 0,
+  "ignore_above_gb": 0,
+  "content_blocker": true,
+  "manualimport_max": 10,
+  "grab_loop_days": 7,
+  "grab_loop_max": 3,
+  "_v2_why": "With a qbit block: a stall counts only when qBittorrent agrees, strikes freeze while it is firewalled, disconnected or unreadable, stall_min_days also needs that long since its last activity, ignore_above_gb never strikes big packs, and the content blocker treats an executable inside a torrent as malware. Private torrents (qBittorrent's flag, or Prowlarr's privacy) and finished ones below the indexer's seed target stay in the client. After grab_loop_max grabs without an import, a removal stops searching again. unmonitored starts off; orphan stays in the list for old configs but removes nothing (a finished download the arr matches to no title is needs-you: the queue can't tell a deleted title from an unmatched one); missing_files (the client lost the files) needs strikes.",
+  "categories": {
+   "malware": true,
+   "fake": true,
+   "not_upgrade": true,
+   "failed_import": true,
+   "stalled": true,
+   "slow": false,
+   "policy": false,
+   "orphan": false,
+   "unmonitored": false,
+   "missing_files": true,
+   "metadata_stuck": false,
+   "low_availability": false
+  },
+  "metadata_stuck_hours": 6,
+  "low_availability_hours": 24,
+  "_new_rules_why": "metadata_stuck: a magnet with no metadata for metadata_stuck_hours (off: it counts as stalled, as before). low_availability: under one full copy among peers for low_availability_hours; listed on the Queue page while off, removed only once true. \"deleted\" in categories is the same as orphan.",
+  "ignore": {"trackers": [], "categories": [], "tags": []},
+  "_ignore_why": "torrents held out of every rule: tracker host parts (e.g. \"privatehd.example\"), qBittorrent categories, tags",
+  "ignore_clients": [],
+  "_ignore_clients_why": "the arr's download-client names (Settings > Download Clients) whose downloads are never removed, Usenet ones too",
+  "quiet_hours": "",
+  "_quiet_hours_why": "\"HH:MM-HH:MM\": the scheduled run removes nothing inside this window (strikes still count)",
+  "strike_rules": [],
+  "_strike_rules_example": "first match wins, e.g. [{\"name\": \"private upgrades\", \"privacy\": \"private\", \"applies_to\": \"upgrade\", \"categories\": [\"stalled\", \"slow\"], \"strikes\": 8, \"min_hours\": 48}]; privacy private|public|any (unknown counts as private), applies_to new|upgrade|any",
+  "_strikes_per_category": "strikes may also be {\"default\": 3, \"stalled\": 5, \"slow\": 6}",
+  "_malware_patterns": "file-name patterns the content blocker also treats as malware: data/malware-patterns.json, pinned in the repo, never fetched",
+  "extra_malware_patterns": [],
+  "_extra_malware_patterns_why": "your own, as regexes matched against a file's whole base name, case-insensitive (e.g. \"setup.*\\\\.exe\"); up to 100, checked when the config loads"
+ },
+ "fleet": {
+  "_about": "fleet / doctor --fleet: read-only checks on every arr. All optional.",
+  "file_loss_alarm": 20,
+  "failing_hours": 6,
+  "slow_indexer_ms": 3000,
+  "indexer_window_days": 30,
+  "failing_indexer_share": 0.2,
+  "_indexer_why": "Prowlarr indexer health in scorecard and fleet: SLOW over slow_indexer_ms average response, FAILING at failing_indexer_share failed queries or more. fleet looks back indexer_window_days; scorecard uses its --days",
+  "skip": [],
+  "baseline": {},
+  "pairs": {},
+  "_pairs_why": "{\"radarr-4k\": \"radarr\"}: 4K library -> its 1080p library, for the coverage table. Empty: paired by name (a name with 4k and the same name without).",
+  "_baseline_why": "{\"radarr\": {\"rssSyncInterval\": 30}}: compare siblings with these values instead of the majority"
+ },
+ "import_check": {
+  "languages": ["English"],
+  "_languages_why": "import-check flags a file with no audio track in the title's original language or one of these, and one whose first track is in neither (players start with it). Unknown codes (und) are never flagged."
+ },
+ "trash_watch": {
+  "acknowledged": [],
+  "_acknowledged_why": "Group names (or \"kind:group\" keys) whose disagreement with TRaSH is deliberate: they stop showing and alerting. x265 groups TRaSH lists as LQ are acknowledged already."
+ },
+ "prowlarr": {
+  "_about": "Only for a static connection; local and ssh-discovery find Prowlarr's config.xml. The key comes from the environment variable.",
+  "url": null,
+  "api_key_env": "PROWLARR_API_KEY"
+ },
+ "cloudflare": {
+  "_about": "Optional, only if some Prowlarr indexers need a Cloudflare solver (Byparr or FlareSolverr). proxy true runs a cookie cache in this container on port 8191: point Prowlarr's FlareSolverr proxy at http://<this container>:8191 instead of at the solver. It reuses solved cookies, runs one solve per site at a time, and backs a site off after repeated failures; the sweep waits during a backoff. Off: nothing listens and nothing else is needed. See docs/cloudflare.md.",
+  "proxy": false,
+  "solver_url": "http://byparr:8191",
+  "port": 8191,
+  "cache_ttl_minutes": 120,
+  "max_concurrent_solves": 1,
+  "failure_threshold": 2,
+  "backoff_minutes": 10,
+  "backoff_max_minutes": 120,
+  "fail_closed": true,
+  "_fail_closed_why": "The cache's stats unreadable means the sweep waits (like the Prowlarr budget); false lets it go on. Changes here need a container restart."
+ },
+ "_qbit_example": {
+  "_about": "Rename to \"qbit\" to let queue-clean, fleet and torrent-audit read qBittorrent (never write). url defaults to the arrs' qBittorrent download client. Login: api_key_env (qB 5.2+), or user_env and pass_env; none if qBittorrent trusts this address. A failed login is never retried.",
+  "url": "http://qbittorrent:8080",
+  "api_key_env": "QBIT_API_KEY",
+  "path_map": {
+   "/data": "/host/torrents"
+  },
+  "_path_map_why": "torrent-audit only: the folder qBittorrent calls /data, as this tool sees it (mount it read-only). The Usenet folders are never walked."
+ },
+ "_plex_example": {
+  "_about": "Rename to \"plex\" for plex-check (read-only) and plex-snapshot / plex-addedat. The token comes from the variable token_env names (default PLEX_TOKEN): copy it from Plex Web (an item's Get Info → View XML, the X-Plex-Token in the address), never from Plex's Preferences.xml. path_map: the folder Plex calls /media, as the arrs call it. sections: the only Plex libraries plex-addedat may change, by name or id; as an object it also names the instances that feed each one, e.g. {\"Movies\": [\"radarr\"], \"TV Shows\": [\"sonarr\"]} (a list, or null for a section, means: the instances whose root folders the library covers). A name two Plex libraries share must be given by id.",
+  "url": "http://192.168.1.10:32400",
+  "token_env": "PLEX_TOKEN",
+  "path_map": {
+   "/media": "/data/media"
+  },
+  "min_age_hours": 24,
+  "sections": [
+   "Movies",
+   "TV Shows"
+  ]
+ },
+ "_tautulli_example": {
+  "_about": "Rename to \"tautulli\" to let the sweep search recently watched titles first (Tautulli → Settings → Web Interface → API key, in the variable api_key_env names). days: how much history to read; recent_days: what counts as recently watched.",
+  "url": "http://192.168.1.10:8181",
+  "api_key_env": "TAUTULLI_API_KEY",
+  "days": 365,
+  "recent_days": 90
+ },
+ "_watch_audit_example": {
+  "_about": "Rename to \"watch_audit\" to tune watch-audit (needs the tautulli block; these are the defaults). Suggestions only, nothing is changed. unwatched_days: Efficient is suggested for titles not watched this long (also the history window, if longer than tautulli.days); min_gbh: only titles above this many GB per hour; efficient_gbh: the size an Efficient copy is estimated at, for the GB reclaimable; rewatch_plays: Keep is suggested from this many plays.",
+  "unwatched_days": 730,
+  "min_gbh": 4,
+  "efficient_gbh": 1.5,
+  "rewatch_plays": 3
+ },
+ "_bazarr_example": {
+  "_about": "Rename to \"bazarr\" so sub-audit counts the external subtitles Bazarr downloaded and reports Bazarr's health and throttled providers (Bazarr → Settings → General → API key, in the variable api_key_env names). instances: the arr libraries this Bazarr serves. Several Bazarrs: a list of these blocks, each with a name.",
+  "name": "bazarr",
+  "url": "http://192.168.1.10:6767",
+  "api_key_env": "BAZARR_API_KEY",
+  "instances": ["radarr", "sonarr"]
+ },
+ "_sub_audit_example": {
+  "_about": "Rename to \"sub_audit\" to choose the languages you watch in (default: import_check.languages, else English). A file whose audio is in none of them needs a subtitle in one of them. instances: per-library languages; skip_instances: libraries not to check.",
+  "languages": ["English"],
+  "instances": {}
+ },
+ "_seerr_example": {
+  "_about": "Rename to \"seerr\" for requests-audit: why each open request isn't in Plex yet. Seerr, Overseerr and Jellyseerr all work (Settings → General → API Key, in the variable api_key_env names). days: how far back to look.",
+  "url": "http://192.168.1.10:5055",
+  "api_key_env": "SEERR_API_KEY",
+  "days": 60
+ },
+ "leaving_soon": {
+  "_about": "Leaving Soon (off until enabled is true; see docs/leaving-soon.md). Titles your rules pick go into a Plex collection (collection) for grace_days; after that, plan offers to unmonitor them in Radarr/Sonarr and apply writes it. Nothing is deleted on its own: deleting after the grace period is a page button that stays off unless leaving_soon.delete.enabled is true (config/examples/leaving-soon-delete.json). Needs the plex block, and each section must be one plex.sections lists; watch history comes from Tautulli when the tautulli block is set, plus Plex's own last-viewed date. A title is picked when a rule matches (watched_more_than_days: last played longer ago; never_played_added_more_than_days: no play in the history and in the library longer) and no exclusion holds: Keep (overlay list or Keep profile), not monitored, no file, added under min_age_days ago, played within exclude_played_within_days, requested in Seerr within not_requested_within_days, or requested by anyone in keep_requested_by (Seerr user names; both need the seerr block). max_per_run: at most this many titles enter per run. warn_days: the digest says this many days before a deadline. A protected library can't be listed. The scheduled job (service.jobs.leaving-soon) is off until you turn it on.",
+  "enabled": false,
+  "collection": "Leaving Soon",
+  "grace_days": 14,
+  "warn_days": 3,
+  "unmonitor": true,
+  "delete": {"enabled": false},
+  "libraries": {
+   "radarr": {
+    "section": "Movies",
+    "watched_more_than_days": 730,
+    "never_played_added_more_than_days": 365,
+    "min_age_days": 180,
+    "exclude_played_within_days": 90,
+    "not_requested_within_days": 180,
+    "keep_requested_by": [],
+    "max_per_run": 20
+   },
+   "sonarr": {
+    "section": "TV Shows",
+    "watched_more_than_days": 730,
+    "never_played_added_more_than_days": 365,
+    "min_age_days": 365,
+    "exclude_played_within_days": 120,
+    "max_per_run": 10
+   }
+  }
+ },
+ "_sab_example": {
+  "_about": "Rename to \"sab\" for usenet-audit (SABnzbd paused, failing, stuck in post-processing, completed but never imported) and a sweep guard that waits while SABnzbd is paused (sweep.sab_guard false turns it off). Read-only: GET requests only, and nothing in the usenet folders is ever removed. path_map (optional): SABnzbd's paths to the same folders here, mounted read-only.",
+  "url": "http://192.168.1.10:8080",
+  "api_key_env": "SAB_API_KEY",
+  "days": 7,
+  "stuck_hours": 6,
+  "path_map": {"/downloads": "/data/usenet"}
+ },
+ "_transmission_example": {
+  "_about": "Rename to \"transmission\" to let queue-clean, queue-review and torrent-audit read Transmission beside (or instead of) qBittorrent. Read only: torrent-get, session-get and session-stats. Its buttons and jobs stay off until \"writes\": true (the card's Turn Transmission buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. Login: user_env and pass_env name the variables that hold the RPC user and password (leave them out if Transmission asks for none). path_map: Transmission's download folder as this tool sees it, mounted read-only; without it a torrent never leaves the client, because a cross-seed can't be ruled out.",
+  "url": "http://transmission:9091",
+  "user_env": "TRANSMISSION_USER",
+  "pass_env": "TRANSMISSION_PASS",
+  "path_map": {"/downloads": "/host/torrents"}
+ },
+ "_deluge_example": {
+  "_about": "Rename to \"deluge\" for Deluge's Web UI (read only: auth.login, web.update_ui, core.get_torrent_status, core.get_config_values and the like). Its buttons and jobs stay off until \"writes\": true (the card's Turn Deluge buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. pass_env names the variable with the Web UI password. The Web UI must already be connected to its daemon; this tool never connects it.",
+  "url": "http://deluge:8112",
+  "pass_env": "DELUGE_PASS",
+  "path_map": {"/downloads": "/host/torrents"}
+ },
+ "_rtorrent_example": {
+  "_about": "Rename to \"rtorrent\" for rTorrent's XML-RPC: the web server's /RPC2 address (ruTorrent's, with user_env/pass_env for its login), or scgi://host:port straight to rTorrent (no login). Read only: d.multicall2, f.multicall and t.multicall with getters only. Its buttons and jobs stay off until \"writes\": true (the card's Turn rTorrent buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. rTorrent keeps no seeding time, so an indexer seed-time target keeps its torrents in the client.",
+  "url": "http://rutorrent:80/RPC2",
+  "user_env": "RUTORRENT_USER",
+  "pass_env": "RUTORRENT_PASS",
+  "path_map": {"/downloads": "/host/torrents"}
+ },
+ "_nzbget_example": {
+  "_about": "Rename to \"nzbget\" for usenet-audit and the sweep's pause guard with NZBGet (beside or instead of SABnzbd). Read-only: version, status, listgroups and history; never config (it returns NZBGet's passwords). user_env/pass_env: the variables with NZBGet's ControlUsername and ControlPassword.",
+  "url": "http://nzbget:6789",
+  "user_env": "NZBGET_USER",
+  "pass_env": "NZBGET_PASS",
+  "days": 7,
+  "stuck_hours": 6,
+  "path_map": {"/downloads": "/data/usenet"}
+ },
+ "_storage_example": {
+  "_about": "Rename to \"storage\" so storage-audit also checks the folders (read-only; without this block it only reads the arrs: duplicates across libraries and space by codec and variant). path_map: the arrs' paths to the same folders here, mounted read-only. It lists video files under each root folder that no arr tracks (50 MB and up, sample and extras folders left out), library files with one link while a torrent of the same name and size exists (torrent_roots, default: qbit.path_map's folders), and each recycle bin's size. Nothing is ever deleted, moved or renamed, the Usenet folders are never walked, nothing is walked during a parity check, and the walk stops after max_files files.",
+  "path_map": {
+   "/data": "/host/media"
+  },
+  "torrent_roots": ["/host/media/torrents"],
+  "video_ext": [".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts"],
+  "max_files": 500000
+ },
+ "ladders": {
+  "standard": [
+   "prof",
+   "sev",
+   "sartre",
+   "qxr",
+   "taoe",
+   "tigole",
+   "mid",
+   "midweb",
+   "trusted265",
+   "compact",
+   "compact2",
+   "fallback"
+  ],
+  "tv": [
+   "prof",
+   "sev",
+   "sartre",
+   "qxr",
+   "taoe",
+   "tigole",
+   "mid",
+   "midweb",
+   "trusted265",
+   "compact",
+   "compact2",
+   "fallback",
+   "megusta"
+  ]
+ },
+ "instances": {
+  "radarr": {
+   "app": "radarr",
+   "mode": "tiered",
+   "ladder": "standard",
+   "primary": true,
+   "_primary_why": "Your main Movies/TV library: the naming fix (rename-apply --set-format) covers primary libraries unless you name others, and verify reports their size-guard check.",
+   "url": "http://radarr:7878",
+   "api_key_env": "RADARR_API_KEY",
+   "score_profiles": [],
+   "_score_profiles_why": "The quality profile(s) your titles use, e.g. [\"HD-1080p\"]. A fresh Radarr/Sonarr has no profile with format scores yet, so nothing would use the formats: doctor and plan list the profiles when this is empty and none is scored. A profile that already carries scores is scored without being listed.",
+   "features": {
+    "variants": [
+     "Lossless"
+    ],
+    "language_guards": true,
+    "language_blocks": true,
+    "lo_label": true,
+    "codec_rules": true,
+    "size_floor": true,
+    "profile_language_any": true,
+    "hq_label": true
+   }
+  },
+  "sonarr": {
+   "app": "sonarr",
+   "mode": "tiered",
+   "ladder": "tv",
+   "primary": true,
+   "fallback_season_pack": true,
+   "url": "http://sonarr:8989",
+   "api_key_env": "SONARR_API_KEY",
+   "score_profiles": [],
+   "_score_profiles_why": "As for radarr, e.g. [\"HD-1080p\"].",
+   "_profiles_why": "Optional and off: rename any of the three keys below (drop the leading _) to have plan / apply / verify manage them; see docs/profiles.md. They are your settings: only the keys you write are changed, everything else stays as Sonarr has it, and a delay or release profile you don't list is never touched or deleted. Variants follow their base profile (Keep keeps upgrades off). TRaSH recommends custom formats over release profiles for scoring; release_profiles is for hard must/must-not terms.",
+   "_quality_profiles_example": {
+    "1080p": {
+     "qualities": [
+      {"name": "WEB 1080p", "qualities": ["WEBDL-1080p", "WEBRip-1080p"]},
+      "Bluray-1080p",
+      "HDTV-1080p"
+     ],
+     "cutoff": "WEB 1080p",
+     "upgrade_allowed": true
+    }
+   },
+   "_delay_profiles_example": [
+    {"tags": [], "preferred_protocol": "usenet", "usenet_delay": 0, "torrent_delay": 60,
+     "bypass_if_highest_quality": true, "bypass_if_above_score": true, "minimum_score": 3700}
+   ],
+   "_release_profiles_example": [
+    {"name": "No upscales", "enabled": true, "ignored": ["/\\bupscaled?\\b/i"], "indexer": null, "tags": []}
+   ],
+   "features": {
+    "variants": [
+     "Keep",
+     "Efficient"
+    ],
+    "season_pack_bonus": true,
+    "language_guards": true,
+    "language_blocks": true,
+    "lo_label": true,
+    "codec_rules": true,
+    "size_floor": true
+   }
+  }
+ }
+}

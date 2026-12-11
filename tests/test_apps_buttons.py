@@ -1,0 +1,646 @@
+"""Apps fix buttons: Prowlarr retest / disable / priority / sync / delete (no definition,
+disabled), arr retest, Reject Blocklisted Torrent Hashes, delay profile protocol, Propers and Episode Title Required.
+Each one is a confirmed command: a preview read (before -> after), one write the client's gate allows by exact shape,
+a read back, a journal without secrets, Undo with the old value. Plus the exact Open links, the "what it means"
+column and Stop checking. Offline fakes only. Run: python3 -m unittest discover -s tests -v"""
+import copy, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_safe_commands as SC  # noqa: E402
+import test_settings_config as SCF  # noqa: E402
+
+APIKEY = "sekr1t-indexer-apikey-0123456789"
+COOKIE = "uid=12345; pass=cookie-sekr1t-abcdef"
+
+
+def indexer(i, name, enable=True, protocol="torrent", priority=25, reject=False):
+    return {"id": i, "name": name, "enable": enable, "protocol": protocol, "priority": priority,
+            "implementation": "Cardigann", "definitionName": name.lower().split(" ")[0], "enableRss": True, "tags": [],
+            "fields": [{"name": "baseUrl", "value": "https://site.example/"},
+                       {"name": "apiKey", "value": APIKEY, "privacy": "apiKey"},
+                       {"name": "cookie", "value": COOKIE, "privacy": "password"},
+                       {"name": T.REJECT_BLOCKLISTED_FIELD, "value": reject}]}
+
+
+class FakeApp(T.Client):
+    """an app with records in memory: GET answers copies, PUT/DELETE change them, POST tests and commands"""
+    def __init__(self, app="prowlarr", name="prowlarr", protect=True, records=None, health=None, fail_test=()):
+        super().__init__("http://app/api/v1" if app == "prowlarr" else "http://app/api/v3", "k", app, name, protect,
+                         retry_waits=[])
+        self.records = records or {}
+        self.health = health or []
+        self.fail_test = set(fail_test)
+        self.sent = []
+
+    def _send(self, method, path, data):
+        body = json.loads(data) if data else None
+        if method != "GET":
+            self.sent.append((method, path, body))
+        if method == "GET":
+            if path == "/indexer":
+                return [copy.deepcopy(v) for k, v in sorted(self.records.items()) if k.startswith("/indexer/")
+                        and k != "/indexer/schema"]
+            if path == "/health":
+                return copy.deepcopy(self.health)
+            if path == "/system/status":
+                return {"version": getattr(self, "status_version", "2.1.5.5216")}
+            if path == "/config/mediamanagement":
+                return copy.deepcopy(self.records["/config/mediamanagement/1"])
+            if path in self.records:
+                return copy.deepcopy(self.records[path])
+            raise RuntimeError(f"GET {path}: HTTP 404 ")
+        if method == "PUT":
+            self.records[path.split("?")[0]] = body
+            return body
+        if method == "DELETE":
+            self.records.pop(path)
+            return None
+        if path == "/indexer/testall":
+            res = [{"id": v["id"], "isValid": v["id"] not in self.fail_test, "validationFailures": []}
+                   for k, v in self.records.items() if k.startswith("/indexer/") and isinstance(v, dict) and v.get("enable")]
+            if any(not r["isValid"] for r in res):
+                raise RuntimeError(f"POST {path}: HTTP 400 {json.dumps(res)}")
+            return res
+        if path == "/indexer/test":
+            if body.get("id") in self.fail_test:
+                raise RuntimeError(f"POST {path}: HTTP 400 [{{\"propertyName\": \"apiKey\", \"errorMessage\": "
+                                   f"\"Unable to connect\", \"attemptedValue\": \"{APIKEY}\"}}]")
+            return None
+        return {"id": 1, "name": (body or {}).get("name")}
+
+
+class Gate(unittest.TestCase):
+    """the client allows exactly the shape act_fix named and nothing else"""
+    def app(self, **kw):
+        c = FakeApp(records={"/indexer/5": indexer(5, "Slow")}, **kw)
+        c.safe_actions = True
+        return c
+
+    def test_one_field_only(self):
+        c = self.app()
+        c.fix_writes = [{"kind": "field", "method": "PUT", "path": "/indexer/5", "read": "/indexer/5",
+                         "field": "enable", "value": False}]
+        rec = c.get("/indexer/5")
+        bad = [dict(rec, enable=False, priority=50),                                   # a second field
+               dict(rec, enable=0),                                                    # wrong type
+               dict(rec, enable=True),                                                 # not the button's value
+               dict(T.fix_set(rec, "enable", False), fields=rec["fields"][:2]),        # fields cut
+               dict(T.fix_set(rec, "enable", False), extra=1)]
+        for b in bad:
+            with self.assertRaises(T.Abort, msg=b):
+                c.put("/indexer/5", b)
+        with self.assertRaises(T.Abort):
+            c.put("/indexer/6", dict(T.fix_set(rec, "enable", False), id=6))              # another path
+        with self.assertRaises(T.Abort):
+            c.delete("/indexer/5")
+        with self.assertRaises(T.Abort):
+            c.post("/command", {"name": "ApplicationIndexerSync"})
+        self.assertEqual(c.sent, [])
+        c.put("/indexer/5", T.fix_set(rec, "enable", False))
+        self.assertEqual(len(c.sent), 1)
+
+    def test_nested_field(self):
+        c = self.app()
+        f = "fields." + T.REJECT_BLOCKLISTED_FIELD
+        c.fix_writes = [{"kind": "field", "method": "PUT", "path": "/indexer/5", "read": "/indexer/5", "field": f,
+                         "value": True}]
+        rec = c.get("/indexer/5")
+        other = copy.deepcopy(rec)
+        other["fields"][1]["value"] = "changed-key"
+        with self.assertRaises(T.Abort):
+            c.put("/indexer/5", T.fix_set(other, f, True))                            # the key changed too
+        c.put("/indexer/5", T.fix_set(rec, f, True))
+        self.assertEqual(len(c.sent), 1)
+
+    def test_post_shapes_and_delete_check(self):
+        c = self.app()
+        c.fix_writes = [{"kind": "post", "method": "POST", "path": "/command", "body": {"name": "ApplicationIndexerSync"}}]
+        with self.assertRaises(T.Abort):
+            c.post("/command", {"name": "ApplicationIndexerSync", "x": 1})
+        with self.assertRaises(T.Abort):
+            c.post("/command", {"name": "RssSync"})
+        c.post("/command", {"name": "ApplicationIndexerSync"})
+        c.fix_writes = [{"kind": "delete", "method": "DELETE", "path": "/indexer/5", "check": lambda cl: False}]
+        with self.assertRaises(T.Abort):
+            c.delete("/indexer/5")
+        c.fix_writes = [{"kind": "test", "method": "POST", "path": "/indexer/test", "read": "/indexer/5"}]
+        with self.assertRaises(T.Abort):
+            c.post("/indexer/test", dict(c.get("/indexer/5"), priority=1))           # not the record as it is
+        c.post("/indexer/test", c.get("/indexer/5"))
+        self.assertEqual([x[1] for x in c.sent], ["/command", "/indexer/test"])
+
+    def test_without_the_flag_nothing(self):
+        c = self.app()
+        c.safe_actions = False
+        c.fix_writes = [{"kind": "post", "method": "POST", "path": "/command", "body": {"name": "ApplicationIndexerSync"}}]
+        with self.assertRaises(T.Abort):                                              # protect mode blocks it
+            c.post("/command", {"name": "ApplicationIndexerSync"})
+
+    def test_value_parsing(self):
+        self.assertIs(T.fix_value("indexer-disable", ""), False)
+        self.assertIs(T.fix_value("indexer-disable", "true"), True)
+        self.assertEqual(T.fix_value("indexer-priority", "7"), 7)
+        for do, v in (("indexer-priority", "51"), ("indexer-priority", "0"), ("indexer-disable", "1"),
+                      ("mm-propers", "always"), ("delay-protocol", "both")):
+            with self.assertRaises(T.Abort, msg=(do, v)):
+                T.fix_value(do, v)
+
+
+class FakeModel(SC.FakeModel):
+    def protected(self, n):
+        return (self.inst(n) or {}).get("mode") == "protect"
+
+
+def args(**kw):
+    a = dict(do="indexer-disable", instance=None, item=None, season=None, title=None, target=None, value=None,
+             understood=False, preview=False)
+    a.update(kw)
+    return type("A", (), a)()
+
+
+class ActFix(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.model = FakeModel({"instances": {"rad": {"app": "radarr", "mode": "protect"},
+                                              "tv": {"app": "sonarr", "mode": "tiered"}}}, self.tmp)
+        self.prowlarr = FakeApp(records={"/indexer/5": indexer(5, "Slow"), "/indexer/7": indexer(7, "Old", False),
+                                         "/indexer/schema": [{"implementation": "Cardigann", "definitionName": "slow"},
+                                                             {"implementation": "Newznab", "definitionName": None}]},
+                                health=[{"source": "IndexerNoDefinitionCheck", "type": "warning",
+                                         "message": "Indexers have no definition and will not work: Old. Please "
+                                                    "remove and (or) re-add to Prowlarr"}], fail_test={5})
+        self.rad = FakeApp("radarr", "rad", True, {
+            "/indexer/3": indexer(3, "A (Prowlarr)"), "/indexer/4": indexer(4, "B (Prowlarr)"),
+            "/indexer/9": indexer(9, "Nzb", protocol="usenet"),
+            "/delayprofile/1": {"id": 1, "preferredProtocol": "usenet", "enableUsenet": True, "enableTorrent": True,
+                                "tags": [], "order": 2147483647},
+            "/downloadclient": [{"id": 1, "protocol": "torrent", "enable": True},
+                                {"id": 2, "protocol": "usenet", "enable": False}],
+            "/config/mediamanagement/1": {"id": 1, "downloadPropersAndRepacks": "preferAndUpgrade",
+                                          "recycleBin": "/r"}})
+        self.tv = FakeApp("sonarr", "tv", False, {"/config/mediamanagement/1": {
+            "id": 1, "episodeTitleRequired": "always", "downloadPropersAndRepacks": "doNotPrefer"}})
+
+    def run_act(self, **kw):
+        out = io.StringIO()
+        clients = {"rad": (self.rad, "radarr", "5.0"), "tv": (self.tv, "sonarr", "4.0")}
+        with mock.patch.object(T, "connect", lambda model, only=None, **k: {n: clients[n] for n in only}), \
+                mock.patch.object(T, "prowlarr_client", lambda model, disc: (self.prowlarr, "prowlarr")), \
+                mock.patch.object(T, "discover", lambda model: {}), mock.patch.object(sys, "stdout", out):
+            T.cmd_act(self.model, args(**kw))
+        self.out = out.getvalue()
+        self.assertNotIn(APIKEY, self.out)
+        self.assertNotIn(COOKIE, self.out)
+        return json.loads(self.out.strip().splitlines()[-1])
+
+    def journal(self):
+        d = os.path.join(self.tmp, "journals")
+        if not os.path.isdir(d):
+            return []
+        text = ""
+        for f in os.listdir(d):
+            with open(os.path.join(d, f)) as fh:
+                text += fh.read()
+        self.assertNotIn(APIKEY, text)
+        self.assertNotIn(COOKIE, text)
+        self.assertNotIn("fields", text.replace("fields.", ""))          # never a record
+        return [json.loads(x) for x in text.splitlines()]
+
+    def test_disable_preview_then_write_then_undo(self):
+        p = self.run_act(target="5", preview=True)["preview"]
+        self.assertEqual(p["rows"], [{"id": 5, "name": "Slow", "setting": "Enabled", "before": True, "after": False}])
+        self.assertEqual(self.prowlarr.sent, [])
+        self.assertEqual(self.journal(), [])
+        res = self.run_act(target="5")
+        self.assertIn("now off", res["message"])
+        self.assertIs(self.prowlarr.records["/indexer/5"]["enable"], False)
+        self.assertEqual(self.prowlarr.records["/indexer/5"]["fields"][1]["value"], APIKEY)   # nothing else changed
+        rows = self.journal()
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok"])
+        self.assertEqual(rows[1]["fix"], {"do": "indexer-disable", "instance": "", "target": 5, "name": "Slow",
+                                          "field": "enable", "before": True, "after": False})
+        self.assertIsNone(rows[0]["body"])
+        res = self.run_act(target="5", value="true")                                   # Undo
+        self.assertIs(self.prowlarr.records["/indexer/5"]["enable"], True)
+        with self.assertRaises(T.Abort):
+            self.run_act(target="5", value="true")                                     # already: nothing to change
+
+    def test_priority_on_a_protected_prowlarr(self):
+        self.assertTrue(self.prowlarr.protect)
+        self.run_act(do="indexer-priority", target="5")
+        self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 50)
+        self.run_act(do="indexer-priority", target="5", value="25")
+        self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 25)
+
+    def test_retest_and_sync(self):
+        res = self.run_act(do="prowlarr-retest", target="5")
+        self.assertIn("still fails", res["message"])
+        self.assertIn("Unable to connect", res["message"])
+        res = self.run_act(do="prowlarr-retest", target="all")
+        self.assertIn("failing Slow", res["message"])
+        self.assertEqual(self.run_act(do="prowlarr-sync")["message"], "Prowlarr is syncing its indexers to the apps")
+        self.assertEqual([(m, p) for m, p, _ in self.prowlarr.sent],
+                         [("POST", "/indexer/test"), ("POST", "/indexer/testall"), ("POST", "/command")])
+        self.assertEqual(self.prowlarr.sent[-1][2], {"name": "ApplicationIndexerSync"})
+        self.journal()                                          # no key in it, though the test echoed one
+        res = self.run_act(do="arr-retest", instance="rad")
+        self.assertIn("3 passed", res["message"])
+        self.assertEqual(self.rad.sent, [("POST", "/indexer/testall", None)])
+
+    def test_delete_only_without_definition_and_ticked(self):
+        with self.assertRaises(T.Abort):
+            self.run_act(do="indexer-delete", target="5", understood=True)                # enabled, has a definition
+        self.prowlarr.records["/indexer/5"]["enable"] = False
+        with self.assertRaises(T.Abort):
+            self.run_act(do="indexer-delete", target="5", understood=True)                # still has a definition
+        p = self.run_act(do="indexer-delete", target="7", preview=True)["preview"]
+        self.assertTrue(p["danger"])
+        with self.assertRaises(T.Abort):
+            self.run_act(do="indexer-delete", target="7")                                  # not ticked
+        self.assertEqual(self.prowlarr.sent, [])
+        res = self.run_act(do="indexer-delete", target="7", understood=True)
+        self.assertEqual(res["message"], "Prowlarr deleted Old")
+        self.assertEqual(self.prowlarr.sent, [("DELETE", "/indexer/7", None)])
+        fx = [r for r in self.journal() if r["phase"] == "ok"][0]["fix"]
+        self.assertEqual(fx, {"do": "indexer-delete", "target": 7, "name": "Old", "implementation": "Cardigann"})
+
+    def test_an_enabled_indexer_without_definition_is_deleted_too(self):
+        # Prowlarr can't read or save an indexer whose definition is gone (GET/PUT /indexer/{id} answer 404), so it
+        # can't be disabled first: the delete needs only the health check and the schema
+        self.prowlarr.records["/indexer/7"]["enable"] = True
+        p = self.run_act(do="indexer-delete", target="7", preview=True)["preview"]
+        self.assertIn("enabled, no definition", p["rows"][0]["before"])
+        self.run_act(do="indexer-delete", target="7", understood=True)
+        self.assertEqual(self.prowlarr.sent, [("DELETE", "/indexer/7", None)])
+
+    def test_reject_blocklisted_on_several_indexers_of_a_protected_library(self):
+        p = self.run_act(do="indexer-reject-blocklisted", instance="rad", target="3,4", preview=True)["preview"]
+        self.assertEqual([(r["name"], r["before"], r["after"]) for r in p["rows"]],
+                         [("A (Prowlarr)", False, True), ("B (Prowlarr)", False, True)])
+        self.run_act(do="indexer-reject-blocklisted", instance="rad", target="3,4")
+        for i in (3, 4):
+            self.assertIs(T.fix_get(self.rad.records[f"/indexer/{i}"], "fields." + T.REJECT_BLOCKLISTED_FIELD)[1], True)
+        with self.assertRaises(T.Abort):
+            self.run_act(do="indexer-reject-blocklisted", instance="rad", target="9")       # usenet
+        self.run_act(do="indexer-reject-blocklisted", instance="rad", target="4", value="false")   # Undo one
+        self.assertIs(T.fix_get(self.rad.records["/indexer/4"], "fields." + T.REJECT_BLOCKLISTED_FIELD)[1], False)
+
+    def test_delay_protocol_either_way_by_the_clients_and_undo_needs_the_journal(self):
+        # usenet-only arr: the fix moves a torrent-preferring profile to usenet (no journal needed: a client has it)
+        self.rad.records["/delayprofile/1"]["preferredProtocol"] = "torrent"
+        self.rad.records["/downloadclient"] = [{"id": 1, "protocol": "torrent", "enable": False},
+                                               {"id": 2, "protocol": "usenet", "enable": True}]
+        p = self.run_act(do="delay-protocol", instance="rad", target="1", value="usenet", preview=True)["preview"]
+        self.assertEqual((p["rows"][0]["before"], p["rows"][0]["after"]), ("torrent", "usenet"))
+        self.run_act(do="delay-protocol", instance="rad", target="1", value="usenet")
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "usenet")
+        # back to torrent (no torrent client): only as the Undo of the change this tool journaled
+        self.run_act(do="delay-protocol", instance="rad", target="1", value="torrent")
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+        # a protocol with no client and no journaled change behind it: refused, nothing sent
+        self.rad.records["/delayprofile/2"] = {"id": 2, "preferredProtocol": "usenet", "enableUsenet": True,
+                                               "enableTorrent": True, "tags": [1], "order": 1}
+        self.rad.records["/downloadclient"] = [{"id": 2, "protocol": "usenet", "enable": True}]
+        sent = len(self.rad.sent)
+        self.rad.records["/delayprofile/2"]["preferredProtocol"] = "usenet"
+        with self.assertRaises(T.Abort):
+            self.run_act(do="delay-protocol", instance="rad", target="2", value="torrent")
+        self.assertEqual(len(self.rad.sent), sent)
+
+    def test_delay_and_media_management(self):
+        self.run_act(do="delay-protocol", instance="rad", target="1")
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+        self.run_act(do="mm-propers", instance="rad")
+        self.assertEqual(self.rad.sent[-1][1], "/config/mediamanagement/1")
+        self.assertEqual(self.rad.records["/config/mediamanagement/1"]["downloadPropersAndRepacks"], "doNotPrefer")
+        with self.assertRaises(T.Abort):
+            self.run_act(do="mm-episode-title", instance="rad")                       # a Sonarr setting
+        self.run_act(do="mm-episode-title", instance="tv")
+        self.assertEqual(self.tv.records["/config/mediamanagement/1"]["episodeTitleRequired"], "bulkSeasonReleases")
+        self.run_act(do="mm-episode-title", instance="tv", value="always")
+        self.assertEqual(self.tv.records["/config/mediamanagement/1"]["episodeTitleRequired"], "always")
+
+    def test_read_back_mismatch_is_an_error(self):
+        orig = self.prowlarr._send
+
+        def lazy(method, path, data):                    # the app accepts the PUT and keeps the old value
+            if method == "PUT":
+                self.prowlarr.sent.append((method, path, None))
+                return None
+            return orig(method, path, data)
+        self.prowlarr._send = lazy
+        with self.assertRaises(T.Abort):
+            self.run_act(target="5")
+        self.assertEqual([r["phase"] for r in self.journal()], ["attempt", "ok", "error"])
+
+    def test_library_not_in_the_config(self):
+        with self.assertRaises(T.Abort):
+            self.run_act(do="mm-propers", instance="lidarr")
+
+
+class Page(SC.Page):
+    def preview_runner(self, preview):
+        self.ran = []
+
+        def run(args, timeout):
+            self.ran.append(args)
+            # what arrtool's act prints: its own output is redacted (act_print); the page's process holds no key
+            out = {"ok": True, "preview": preview} if "--preview" in args else \
+                {"ok": True, "message": "done [redacted]"}
+            return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
+        self.svc.act_runner = run
+
+    def test_confirm_shows_before_after_then_runs(self):
+        self.start()
+        ck = self.set_password()
+        self.preview_runner({"title": "Change Enabled in Prowlarr?", "rows": [
+            {"id": 5, "name": "Slow", "setting": "Enabled", "before": True, "after": False}], "note": "Only this."})
+        form = {"do": "indexer-disable", "target": "5", "back": "/apps#prowlarr"}
+        code, body, _ = self.req("POST", "/act", self.html(ck), form)
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("Change Enabled in Prowlarr?", page)
+        self.assertRegex(page, r"data-label='now' class=mut><div class=v>on</div></td><td role=cell data-label='after'>"
+                               r"<div class=v><b>off</b></div>")
+        self.assertIn("--preview", self.ran[0])
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
+        self.assertEqual(code, 303)
+        self.assertTrue(h["Location"].startswith("/apps?msg="), h["Location"])
+        self.assertTrue(h["Location"].endswith("#msg"))                  # lands on the result
+        self.assertEqual(self.ran[-1][-3:], ["act", "--do=indexer-disable", "--target=5"])
+        flash = self.req("GET", h["Location"].split("#")[0], ck)[1].decode()
+        self.assertIn("done [redacted]", flash)
+
+    def test_delete_needs_the_tick_box(self):
+        self.start()
+        ck = self.set_password()
+        self.preview_runner({"title": "Delete Old from Prowlarr?", "danger": True, "rows": [
+            {"name": "Old", "setting": "indexer", "before": "Cardigann, disabled, no definition", "after": "deleted"}]})
+        form = {"do": "indexer-delete", "target": "7", "back": "/apps#prowlarr"}
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("This can't be undone.", page)
+        self.assertIn("it can't be added back because Prowlarr no longer has its definition", page)
+        self.assertIn("name=understood value=1 required", page)
+        self.assertIn("I understand this can&#x27;t be undone", page)
+        self.assertIn("class='danger'", page)
+        self.assertNotIn("type=hidden name='understood'", page)
+        n = len(self.ran)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
+        self.assertIn("error=", h["Location"])
+        self.assertEqual(len(self.ran), n)                                   # refused: nothing ran
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.assertIn("msg=", h["Location"])
+        self.assertEqual(self.ran[-1][-4:], ["act", "--do=indexer-delete", "--target=7", "--understood"])
+
+    def test_refusals(self):
+        self.start()
+        ck = self.set_password()
+        self.svc.cfg["instances"]["lid"] = {"app": "lidarr", "mode": "protect"}
+        for form in ({"do": "mm-propers", "instance": "lid"}, {"do": "mm-propers", "instance": "nope"},
+                     {"do": "mm-episode-title", "instance": "kr"}, {"do": "indexer-disable", "target": "1,2"},
+                     {"do": "indexer-disable", "target": "x"}, {"do": "indexer-priority", "target": "1", "value": "99"},
+                     {"do": "prowlarr-sync", "target": "3"}, {"do": "arr-retest", "instance": "kr", "value": "true"}):
+            self.assertEqual(self.req("POST", "/act", self.origin | ck, dict(form, confirmed="1"))[0], 400, form)
+        self.assertEqual(self.ran, [])
+
+
+def fleet_rep():
+    F = T.finding
+    return {"at": "2026-12-07T10:00:00", "unreachable": ["_archive-radarr"], "instances": {
+        "rad": {"app": "radarr", "version": "5.1", "ui": "http://rad:7878", "protected": True,
+                "health": [{"source": "IndexerStatusCheck", "type": "warning", "message": "Indexers unavailable: A"},
+                           {"source": "AllowedHostsCheck", "type": "error", "message": "host refused"}],
+                "findings": [F("warn", "indexer-blocklist", "off on 2", "x", ref={"indexers": [3, 4]}),
+                             F("warn", "propers", "Propers", "x", ref={"value": "preferAndUpgrade"}),
+                             F("info", "delay-profile", "delay profile 1 prefers usenet", "x",
+                               ref={"delay": 1, "protocol": "usenet", "to": "torrent"}),
+                             F("warn", "cutoff-score", "profile 'HD': cutoff", "x", ref={"profile": 2}),
+                             F("info", "unmapped-folders", "3 folders", "x"),
+                             F("danger", "file-loss", "9 deleted", "x"), F("info", "mystery", "?", "x")]},
+        "lid": {"app": "lidarr", "read_only": True, "ui": "http://lid:8686", "findings": [],
+                "health": [{"source": "IndexerStatusCheck", "type": "warning", "message": "m"}]}},
+        "prowlarr": {"name": "prowlarr", "ui": "http://pr:9696", "health": [
+            {"source": "IndexerLongTermStatusCheck", "type": "error", "message": "m"}], "findings": [
+            F("info", "prowlarr-definition", "Old has no definition (disabled)", "x", ref={"indexer": 7, "enable": False}),
+            F("info", "indexer-slow", "Slow answers", "x", ref={"indexer": 8, "enable": True, "priority": 25}),
+            F("warn", "prowlarr-tags", "tags", "x"), F("warn", "prowlarr-missing", "rad lacks", "x")]}}
+
+
+class Render(unittest.TestCase):
+    def setUp(self):
+        S.PAGE_AUTH_FN = lambda: "pw"
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        self.libs = {"rad": {"app": "radarr", "mode": "protect"}, "_archive-radarr": {"app": "radarr", "mode": "tiered"}}
+
+    def test_no_definition_offers_delete_never_disable(self):
+        for enable in (True, False):
+            acts = S.fleet_acts("prowlarr", "prowlarr", {"key": "prowlarr-definition",
+                                                         "ref": {"indexer": 7, "enable": enable}})
+            self.assertEqual([a["do"] for a in acts], ["indexer-delete"], enable)
+
+    def section(self, h, sid):
+        """one library's block (div.fleetlib, inside Radarr and Sonarr) or one section, by its id"""
+        i = h.index(f"id={sid}") if f"id={sid}" in h else h.index(f"id='{sid}'")
+        ends = [j for j in (h.find("<div class=fleetlib", i + 1), h.find("</section>", i)) if j > 0]
+        return h[i:min(ends)]
+
+    def test_buttons_links_and_read_only(self):
+        h = S.render_fleet(S.clean_report("fleet", fleet_rep()), None, self.libs)
+        rad = self.section(h, "'i-rad'")
+        for do in ("arr-retest", "indexer-reject-blocklisted", "mm-propers", "delay-protocol"):
+            self.assertIn(f"name='do' value='{do}'", rad)
+        self.assertIn("name='target' value='3,4'", rad)
+        self.assertRegex(rad, r"name=back value='/apps#r-f-apps-i-rad-[A-Za-z0-9_-]+'")   # back to the finding's row
+        self.assertIn("Retest indexers…", rad)
+        for url in ("http://rad:7878/settings/general", "http://rad:7878/add/import",
+                    "http://rad:7878/activity/history", "http://rad:7878/settings/profiles"):
+            self.assertIn(f"href='{url}' target=_blank rel='noopener noreferrer'", rad)
+        self.assertIn("Not a button: this library is read only", rad)
+        lid = self.section(h, "'i-lid'")
+        self.assertNotIn("action='/act'", lid)                            # read-only: never a button
+        self.assertIn("http://lid:8686/settings/indexers", lid)
+        pr = self.section(h, "prowlarr")
+        for do in ("prowlarr-retest", "indexer-delete", "indexer-priority", "indexer-disable", "prowlarr-sync"):
+            self.assertIn(f"name='do' value='{do}'", pr)
+        self.assertIn("http://pr:9696/settings/applications", pr)
+        self.assertIn("class='danger'", pr)                               # Delete… looks dangerous
+        self.assertIn("value='stop_checking'", h)
+
+    def test_library_names_link_only_to_blocks_on_the_page(self):
+        rep = fleet_rep()
+        rep["instances"]["calm"] = {"app": "sonarr", "version": "4.0", "ui": "http://calm:8989", "health": [],
+                                    "findings": []}
+        h = S.render_fleet(S.clean_report("fleet", rep), None, self.libs)
+        for n in re.findall(r"href='#(i-[^']+)'", h):
+            self.assertIn(f"id='{n}'", h)
+        self.assertNotIn("href='#i-calm'", h)                              # nothing to show: plain text
+        self.assertIn("<div class=v><span class='adot ok' aria-hidden=true></span>calm</div>", h)
+
+    def test_viewer_back_link_lands_on_its_section(self):
+        self.assertIn("href='/settings?tab=login#viewer'", S.render_viewer_token("t"))
+        self.assertNotIn("/settings#webhooks", _testenv.read(S.__file__))      # /settings opens Login with no password
+
+    def test_unknown_library_gets_no_button_and_bad_ui_no_link(self):
+        rep = fleet_rep()
+        rep["instances"]["rad"]["ui"] = "javascript:alert(1)"
+        h = S.render_fleet(S.clean_report("fleet", rep), None, {})
+        self.assertNotIn("javascript:", h)
+        self.assertNotIn("value='arr-retest'", h)
+        self.assertNotIn("value='stop_checking'", h)
+
+    def test_what_it_means_column_order_and_alignment(self):
+        h = S.render_fleet(S.clean_report("fleet", fleet_rep()), None, self.libs)
+        heads = re.findall(r"<tr><th><span class=sr>severity</span></th><th>check</th><th>what it means</th><th>finding</th><th>fix</th></tr>", h)
+        self.assertGreaterEqual(len(heads), 3)
+        self.assertEqual(h.count("<col class=c-sev><col class=c-chk><col class=c-mean><col><col class=c-fix>"),
+                         h.count("<div class=ftab>"))
+        self.assertIn(S._e(S.CHECK_MEANS["indexer-blocklist"]), h)
+        self.assertIn(S._e(S.CHECK_MEANS["IndexerStatusCheck"]), h)
+        row = re.search(r"<div class=v>mystery</div></td><td data-label='what it means'><div class=v>(.*?)</div>", h)
+        self.assertEqual(row.group(1), "")                                 # unknown check: empty
+        self.assertIn("data-label='what it means'", h)                    # a phone card labels every cell
+        self.assertIn("data-label='fix'", h)
+        self.assertIn("data-label='finding'", h)
+
+    def test_every_open_path_is_known_and_every_check_has_words(self):
+        for kind, m in S.OPEN_PATHS.items():
+            for k, p in m.items():
+                self.assertTrue(p.startswith("/"), (kind, k))
+                self.assertIn(p, S.OPEN_WORDS, (kind, k))
+        for src in S.HEALTH_WORDS:
+            self.assertIn(src, S.CHECK_MEANS, src)
+            self.assertTrue(S.open_path("arr", src) or S.open_path("prowlarr", src), src)
+        self.assertEqual(S.open_url("http://p:9696/", "prowlarr", "prowlarr-tags"), "http://p:9696/settings/applications")
+        self.assertEqual(S.open_url("ftp://x", "arr", "propers"), "")
+
+    def test_recent_with_undo(self):
+        rec = [{"at": "2026-12-07T10:00", "what": "Prowlarr: Slow: Enabled on → off",
+                "undo": {"do": "indexer-disable", "target": "8", "value": "true", "label": "Undo…"}},
+               {"at": "2026-12-07T09:00", "what": "Prowlarr: delete Old", "undo": None, "why": "can't be undone"}]
+        h = S.render_fleet(S.clean_report("fleet", fleet_rep()), None, self.libs, rec)
+        sec = self.section(h, "changed")
+        self.assertIn("name='value' value='true'", sec)
+        self.assertIn("can&#x27;t be undone", sec)
+
+    def test_back_with_fragment(self):
+        self.assertEqual(S.back_with("/apps#i-rad", "msg", "ab"), "/apps?msg=ab#i-rad")
+        self.assertEqual(S.act_back("/apps#i-rad"), "/apps#i-rad")
+        self.assertEqual(S.act_back("/apps#i-<x>"), "/fix")
+
+    def test_to_fix_health_means_and_lq_stage(self):
+        i = {"id": "health:rad:h:X", "area": "health", "library": "rad", "what": "IndexerStatusCheck", "detail": "d",
+             "fix": "f", "cmd": None, "link": "/apps", "overlay": None, "ignored": False,
+             "means": S.CHECK_MEANS["IndexerStatusCheck"], "arr_path": "/settings/indexers"}
+        h = S.render_fix([i], "health", arrs={"rad": {"ui": "http://rad:7878", "app": "radarr"}})
+        self.assertIn("What it means: " + S._e(S.CHECK_MEANS["IndexerStatusCheck"]), h)
+        self.assertIn("http://rad:7878/settings/indexers", h)
+        lq = {"id": "lqcand:-:grp", "area": "lqcand", "library": None, "what": "GRP", "detail": "", "fix": "f",
+              "cmd": None, "link": "/indexers", "overlay": None, "ignored": False,
+              "stage": {"action": "/changes/move", "fields": {"group": "GRP", "tier": "lq"},
+                        "label": "Stage as low quality"}}
+        h = S.render_fix([lq], "lqcand")
+        self.assertIn("action='/changes/move'", h)
+        self.assertIn(">Stage as low quality<", h)
+
+
+class RecentFromJournal(unittest.TestCase):
+    def test_latest_change_gets_the_undo(self):
+        svc = type("Svc", (), {})()
+        svc.state_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, svc.state_dir, True)
+        svc.clock = lambda: __import__("datetime").datetime(2026, 12, 7, 12, 0)
+        d = os.path.join(svc.state_dir, "journals")
+        os.makedirs(d)
+        fx = lambda before, after, at: {"at": at, "phase": "ok", "what": "w", "fix": {  # noqa: E731
+            "do": "indexer-priority", "instance": "", "target": 5, "name": "Slow", "field": "priority",
+            "before": before, "after": after}}
+        with open(os.path.join(d, "actions-20261207.jsonl"), "w") as fh:
+            for r in (fx(25, 50, "2026-12-07T10:00:00"), fx(50, 30, "2026-12-07T11:00:00"),
+                      {"at": "2026-12-07T11:30:00", "phase": "attempt", "fix": {"do": "indexer-disable"}}):
+                fh.write(json.dumps(r) + "\n")
+        out = S.Service.fix_recent(svc)
+        self.assertEqual(out[0]["undo"], {"do": "indexer-priority", "target": "5", "value": "50", "label": "Undo…"})
+        self.assertIsNone(out[1]["undo"])
+        self.assertEqual(out[1]["why"], "changed again since")
+
+
+class StopChecking(SCF.Base):
+    def add_archive(self):
+        cfg = self.file()
+        arch = dict(cfg["instances"]["radarr"], mode="protect", url="http://old:7878")
+        for k in ("ladder", "features", "primary"):
+            arch.pop(k, None)
+        cfg["instances"]["_archive-radarr"] = arch
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(cfg, fh)
+        self.svc.cfg = cfg
+        with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
+            json.dump({"at": "x", "instances": {}, "unreachable": ["_archive-radarr"]}, fh)
+        return cfg
+
+    def test_stop_then_undo(self):
+        before = self.add_archive()
+        form = {"section": "stop_checking", "instance": "_archive-radarr"}
+        page = self.req("POST", "/settings/config", self.html(self.ck), form)[1].decode()
+        self.assertIn("Stop checking _archive-radarr?", page)
+        self.assertIn("name=understood value=1 required", page)
+        self.assertIn("class='danger'", page)
+        code, _, h = self.save(form)                                         # confirmed, not ticked
+        self.assertIn("error=", h["Location"])
+        self.assertIn("_archive-radarr", self.file()["instances"])
+        code, _, h = self.save(dict(form, understood="1"))
+        self.assertEqual(code, 303)
+        self.assertTrue(h["Location"].startswith("/apps?msg="), h["Location"])
+        self.assertNotIn("_archive-radarr", self.file()["instances"])
+        recent = self.svc.fix_recent()
+        u = recent[0]["undo"]
+        self.assertEqual((u["section"], u["instance"]), ("stop_checking_undo", "_archive-radarr"))
+        self.assertTrue(os.path.exists(os.path.join(self.svc.state_dir, "config-backups", u["backup"])))
+        fleet = self.req("GET", "/apps", self.ck)[1].decode()
+        self.assertIn(u["backup"], fleet)
+        code, _, h = self.save({"section": "stop_checking_undo", "instance": "_archive-radarr", "backup": u["backup"]})
+        self.assertEqual(code, 303)
+        self.assertIn("msg=", h["Location"])
+        self.assertEqual(self.file(), before)
+
+    def test_only_unreachable_archive(self):
+        self.add_archive()
+        for n in ("radarr", "nope"):
+            code, _, h = self.save({"section": "stop_checking", "instance": n, "understood": "1"})
+            self.assertIn("error=", h["Location"])
+        self.assertIn("radarr", self.file()["instances"])
+
+    def test_undo_refused_when_the_config_changed_since(self):
+        self.add_archive()
+        self.save({"section": "stop_checking", "instance": "_archive-radarr", "understood": "1"})
+        u = self.svc.fix_recent()[0]["undo"]
+        cfg = self.file()
+        cfg["instances"]["radarr"]["url"] = "http://radarr2:7878"
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(cfg, fh)
+        code, _, h = self.save({"section": "stop_checking_undo", "instance": "_archive-radarr", "backup": u["backup"]})
+        self.assertIn("error=", h["Location"])
+        self.assertNotIn("_archive-radarr", self.file()["instances"])
+
+
+
+class ArchivedFlag(unittest.TestCase):
+    def test_flag_or_old_prefix(self):
+        libs = {"radarr-old": {"app": "radarr", "archived": True}, "_archive-x": {"app": "radarr"},
+                "radarr": {"app": "radarr"}}
+        down = list(libs)
+        self.assertTrue(S.stop_checking_ok("radarr-old", libs, down))
+        self.assertTrue(S.stop_checking_ok("_archive-x", libs, down))
+        self.assertFalse(S.stop_checking_ok("radarr", libs, down))
+        self.assertFalse(S.stop_checking_ok("radarr-old", libs, []))          # reachable: no button
+
+
+if __name__ == "__main__":
+    unittest.main()

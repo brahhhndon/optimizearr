@@ -1,0 +1,1117 @@
+# Write gates: every write this tool can make
+
+This is the full list of writes, for people checking the tool's safety and for contributors and AI assistants
+changing its code. To *use* Optimizearr you don't need it: each button's confirm page says what it will do and how to
+undo it, [safety.md](safety.md) is the plain-words version (what is off by default, the Activity log, every undo),
+and [status-page.md](status-page.md) describes every button.
+
+AGENTS.md holds the core rules. This file lists every write, where its gate lives in code, what confirms it, how it
+is journaled and how it is undone. It is binding in the same way: never widen a gate, never add a shape, app or path
+to one, and never skip its confirm page or tick box.
+
+The rules that hold for every row (AGENTS.md, "Page writes"):
+
+- **The owner presses every button.** An agent never presses a page button, submits a page form, or calls `/act`,
+  `/changes/apply`, the config save or any other page POST for the owner; never ticks a tick box; never sets a setting that
+  turns a writer on (`enabled`, `apply`, `allow_protected`, `add_import_exclusion`, ...).
+- Page writes need a page password or token set, the login, and a same-origin POST (no bearer token). A bearer token
+  is accepted only for Run now, Stop the sweep, and To fix's and setup's Hide; never for Apply, a page command,
+  Settings (password, keys, config), an import, or any Changes POST (stage, unstage, Discard, Run plan). They are
+  rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess, so keys never enter the
+  service process.
+- Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
+  and before/after values, never a full record (records carry keys, cookies and passwords), a key or a cookie.
+- No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
+
+## Formats and profiles: plan → apply → verify
+
+- `arrtool.py plan` / `apply` / `verify` is the only path for custom formats, scores, quality profiles, delay and
+  release profiles, quality sizes and Leaving Soon's **UNMONITOR** rows. Naming has a second path: `rename-apply
+  --set-format` (CLI writers, below). `apply` refuses a stale, changed or hand-edited plan, protect mode and a held
+  sweep lock. An instance's `custom_formats` (formats the owner writes in the arr's JSON shape, on a tiered or add-on
+  library) go the same way: the config check refuses an unknown key, a condition type outside a fixed list, a regex
+  that doesn't compile, a score outside ±10000 and a name the tool builds itself; `plan` lists each create or update
+  (a same-named format in the arr is updated to the config's conditions), `verify` fails while a score differs, and
+  their positive scores count in the bonus stack the tier gap must stay above. Nothing deletes one: taken out of the
+  config it stays in the arr with its last score, under the normal rule for formats the tool doesn't build.
+  A scored profile's `PUT /qualityprofile/<id>` also carries `upgradeAllowed: true` for the profiles a tiered
+  library names in `score_profiles` (not Keep copies, not where `quality_profiles` sets `upgrade_allowed`), shown
+  in the plan as `Upgrades Allowed: off -> on`; `verify` and `drift` count it like any other profile field.
+  Undo: set the profile back in the arr, or `upgrade_allowed: false` in `quality_profiles` and plan → apply.
+  Besides formats and profiles, `apply` sends exactly what the plan lists:
+  - `PUT /config/mediamanagement/<id>`: the arr's own record with only the `mediamanagement` keys the plan's
+    `SETTINGS` line names changed;
+  - `DELETE /qualityprofile/<id>` for each profile `delete_profiles` names that still exists (the arr refuses one in
+    use, and apply keeps going and says so);
+  - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
+    planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
+  - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
+  
+  Its journal (`<backup>/journal.jsonl`, attempt → ok / error / unknown) keeps each body as a summary (ids, name,
+  plain values, list lengths), never a full record. Undo is `restore <backup> --apply --understood` from the pre-apply backup,
+  which holds the full records.
+- **Apply from the page** applies exactly the plan file whose summary the page rendered, by the id the page gave it,
+  never a path from the request. It must:
+  - need the login (a session, as the arr apps: no second password prompt; Log out ends every session, on every
+    browser) and show a confirm page on every Apply that says what it
+    will do;
+  - refuse when no password or token is set, since the page is then open to anyone on the LAN;
+  - never pass `--confirm-deletes`: a plan with a `FORMAT DELETES` block shows the CLI command instead;
+  - refuse while the sweep is running or its lock is held;
+  - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
+  - record who-and-when in the job log and show apply's output and the verify result on the page.
+- **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
+  - Changes to apply: rank moves, score overrides, decisions. A rank move (What if, Suggested ranks, TRaSH compare,
+    Dictionarry, Stage as low quality, all `/changes/move`) stages only the move into the pending `rank-moves.json`
+    (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
+    copies it to `/config/rank-moves.json` (the old file kept in `state/config-backups/`), and arrtool lays it on the
+    shipped `data/tiers.json` whenever it loads. **Stage the conversion** (`POST /changes/convert-tiers`, no fields)
+    stages an old full copy `/config/tiers.json` as rank moves, one line per group, worked out from that file and the
+    shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
+    rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
+    is no longer read; until then it stays the tier data in use. Undo: stage the move back, or copy the kept file back
+    to `/config/tiers.json` and remove `/config/rank-moves.json`. No arr is called.
+  - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
+    `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
+    and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
+    entry out of the config (never a delete in the arr). No direct profile write from the page.
+  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep or Efficient into the pending
+    `overlay.json`; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
+    raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
+    tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
+    stages exactly as above (same cap, same checks).
+  - Stage as low quality on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Profiles hub
+    (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
+    that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
+    `/changes/move` checks; nothing else is written.
+  - **TRaSH "I disagree on purpose"** (`POST /changes/ack`, `key`, `on=1`) stages adding
+    one `kind:group` key to `trash_watch.acknowledged` in the pending `instances.json`; **Un-acknowledge** (`on=0`,
+    TRaSH compare's Acknowledged view) stages taking one out. The key is checked against the last trash-watch
+    report (adding: a row it lists, not yet acknowledged) or the live config's list (taking out); never free text.
+    Plan → Apply writes it like any staged change; it changes only this tool's config, never an arr.
+  - **Templates page**: `POST /changes/template` stages one TRaSH or Dictionarry quality-profile
+    template as a `quality_profiles` entry, through the same `_profile_edit` and model check as the Profiles page.
+    The form names the template by id only; its value is read again from `profile-templates.json` and only
+    `QP_KEYS` are kept (scores never). Unusable templates, the wrong app, variants and protected libraries are
+    refused. The `profile-templates` job that fills the report only fetches public files and writes nothing else.
+  - **TRaSH formats and size presets** (Templates page, no new write): `POST /changes/trash-format` stages one
+    format (by TRaSH id, with the owner's score, -10000 to 10000) or a cf-group's required and default formats (score
+    0) into one Managed or Language guards only library's `custom_formats`; `POST /changes/trash-sizes` stages one preset's
+    qualities into `quality_sizes` through `_profile_edit`. Conditions come only from the vendored
+    `data/trash-formats.json` (never the request, never the network); protected and Ladder libraries, unknown ids,
+    formats the config check can't compile and a set `conflicts.json` names are refused; the model check then runs
+    as for any staged change.
+  - **Settings → Import settings** (`POST /settings/import`, then `POST /settings/import/stage`): the
+    upload (multipart, 1 MiB, 8 MiB for a database) goes to `arrtool.py import --from TOOL -
+    --json` on its stdin and is never written to disk; arrtool drops key, password, token, user name and address fields
+    while it reads (snake_case or camelCase, any case; a secret word anywhere in the name), and a setting it can't
+    map keeps only a number or yes/no, never a string. Only the proposal is kept (`state/import-proposal.json`, with a random id). **Stage these** names
+    that id and the ticked parts; it stages one `kind: import` change in the pending `instances.json`, limited to
+    the `sweep`, `queue_clean`, `qbit_writes`, `quarantine` and `leaving_soon` blocks and to `quality_profiles`,
+    `quality_sizes` and `keep_formats` on libraries that are not protected. A writer switch (`enabled`, `apply`,
+    `delete`, `protected_libraries`, `allow_protected`, `cleanup_enabled`, `add_import_exclusion`, `change_category`,
+    ...; `IMPORT_NEVER`) anywhere in it is refused, and the model check runs as for every staged change. Plan → Apply writes it; no arr is called.
+  - **Quality sizes**: the Profiles page's sizes form (`POST /changes/profile`, section `sizes`) stages
+    one `quality_sizes` entry (a quality name and min / preferred / max in MB per minute) through the same
+    `_profile_edit` and model check. Protected libraries are refused; Stop managing only takes the entry out of the
+    config.
+- **Quality sizes** (`quality_sizes`, opt in per library): plan lists each change (`QUALITY SIZE ...`);
+  apply writes, reads every value back and re-plans to empty; verify and drift fail on a difference. Radarr and
+  Sonarr 4: `PUT /qualitydefinition/update`. Sonarr 5 keeps sizes in the profiles, so there it is a
+  `PUT /qualityprofile/<id>` per profile and the version gate refuses `/qualitydefinition/update` before the first
+  write. A quality the arr doesn't have, or sizes that would end out of order, stop the plan. Protected libraries
+  refuse the key when the config loads. The pre-apply backup holds the definitions (and the profiles), and restore
+  writes them back. No schedule writes it: only the owner's apply.
+
+## The page's own config (Settings)
+
+- A config save (Schedule, Notifications, General, Integrations, Rules, **Turn on and run now…**, **Turn delete on…**,
+  **Turn quarantine on…**) shows a confirm page first, is refused while a staged change sets one of the same keys
+  (`Service._staged_clash`; any other save goes ahead and the staged files are made again from the new config, the
+  last plan marked out of date), must pass `service_config` and the arrtool model check before anything is written,
+  keeps the old file in `state/config-backups/`, and never touches an arr. A library's Mode on Settings → Libraries:
+  **managed → Read only** is saved at once as this same save (backup, model check; the plan has nothing to do for a
+  read-only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
+  staging it again if the save is refused); **Read only → Managed** is not saved there: it is staged on Changes to
+  apply (`kind: "mode"`) and planned and applied with the rest (the first-start config and the setup wizard still save
+  it).
+- **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
+  confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
+  **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
+- **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
+  `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
+- **Integrations** reads only the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
+  it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
+  `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
+  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade` and `integrity_scan.replace_corrupt` keep
+  their own buttons and danger confirms. Keys are never fields, only the names of the variables that hold them.
+  The Prowlarr card (optional, also the wizard's step 5) holds only its address and `api_key_env`; the wizard, which
+  sends only the address, names `PROWLARR_API_KEY`. The Transmission, Deluge and rTorrent cards hold only the keys
+  `DL_CLIENT_KEYS` allows and run arrtool's own block check (`dl_client_conf_errors`) before the confirm page. None
+  of their fields turns a writer on: each card's one writer switch (`transmission.writes`, `deluge.writes`,
+  `rtorrent.writes`, below) is its own danger confirm, shown once the card is set up.
+- **Integrations → qBittorrent: Turn qBittorrent buttons on…** (`qbit_writes.enabled`), **Integrations →
+  Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
+  `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
+  rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) are the
+  `writer_switch` save (`writer_switch_mutation`, `PAGE_SWITCHES`): it sets only
+  that one key, through the same config save (confirm, staged-clash check, model check, backup). Turning one **on**
+  (off to on, as the tool reads it, `page_switch_on`) is a red danger confirm that says what becomes possible (the
+  client's buttons, each behind its own confirm, and the torrent jobs already set to write that start at
+  their next run; or that queue cleaning deletes removed torrents' files, only torrents nothing else uses, never
+  Usenet data), with a tick box (`understood`) the service checks; **Turn off…** is one plain save. Undo: Turn
+  off; files already deleted stay deleted. Roll back… counts them like every writer switch (`writers_turned_on`).
+- **Schedule** turns the scheduled writers on (`SCHEDULE_WRITERS`: the sweep, `repair-imports`, `plex-addedat`,
+  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`) and sets `service.jobs.queue-clean.apply`
+  (the "remove downloads its rules allow" tick). Turning on `queue-clean`, `qbit-tag`, `qbit-signals` or
+  `qbit-category` while its `apply` is already true counts the same (it writes from the next run), on Schedule and
+  in Roll back… (`writers_turned_on`). A save that turns any of them **on** shows a red danger confirm
+  naming each one and what it does, with a tick box (`understood`); the service refuses the save without it
+  (`schedule_turning_on`). Turning one off is an ordinary save. The upgrade search turns on (Schedule, or Setup's
+  **Turn on**, `sweep_on`) only once the config check has passed (`Service.verify_ok`); arrtool's `sweep` refuses
+  without `verified.json` as well. Undo: untick and save.
+- Notification URLs and keys never go into the config: they are saved as keys (`secrets.json`, 0600).
+- **Turn on and run now…** saves `service.jobs.<job>` and then calls Run now, only where `turn_on_ok`
+  allows it: jobs in `RUN_NOW`, with no `--apply`, not in `TURN_ON_NEVER` or `CONFIG_HELD_WRITERS` (never
+  queue-clean, the sweep, apply, repair-imports, plex-addedat, media-addedat, leaving-soon or detect-deletions).
+- **Stop checking** (danger confirm, below) takes a library the last fleet run could not reach and that is
+  marked `"archived": true` (or named `_archive…`) out of this tool's config through the same save (`save_config`); its **Put it back…** restores that one backup while nothing else in the config changed.
+- **Libraries → Add one by hand / Remove a library…** (`instance_add`, `instance_remove`) are the same config save. Add writes
+  one Radarr or Sonarr entry in `mode: "protect"` (a name `INSTANCE_NAME_RX` allows, no `..`, not taken; an http(s)
+  address; with a static connection a key variable `_ENV_NAME` allows, never a key). Remove takes one entry out and is
+  refused for the last library or while another block still names it; its confirm page says what stops. Neither
+  contacts the arr. Undo: Remove (or Add) again, or Config backups → Roll back.
+- **General → Connection** (`connection`) is the same config save: it sets `connection.method` to `static` or
+  `local` and, for local, `appdata` (a full path, no `..`) and `host` (`_HOST_RX`); every other key of the block (the
+  guard paths) is kept. No key is a field. Undo: save the old values again, or Config backups → Roll back.
+- **Libraries → Start the jobs** (`start_jobs`) is the same config save: it removes the first start's `_seeded_by`
+  line and nothing else (refused when it is gone). Libraries stay in their modes and no writer switch changes. Undo:
+  Config backups → Roll back.
+- **Key fields in the integration cards and the wizard** are not a new write: each is its own form posting to the
+  Keys gate (`/settings/key`, `env` and `value` only), which saves only a variable the config already uses.
+- **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
+  (`instance_add`, `general`, `integration`, `job_on` for a read-only job only), each checked by `config_mutation`,
+  applied together in one `save_config` behind one confirm page, refused while a change is staged. No writer
+  switch, plan apply or arr call; the draft (`state/wizard-draft.json`) holds no key. "No private trackers" is the
+  Setup note (state only). Undo: Config backups → Roll back.
+- **Config backups → Roll back…** (`POST /settings/rollback`, `config_rollback`)
+  puts one file from `state/config-backups/` back as `instances.json`. Only a name the list gives
+  (`instances-YYYYmmdd-HHMMSS.json`, a regular file in that folder; never a path from the request). The backup must
+  pass `service_config` and the arrtool model check (before the confirm page and again in `save_config`); refused
+  while a change is staged (it leaves `/config/pending/` alone, and says so). It goes through `save_config`: the current
+  file is backed up first and replaced in one step. Journaled in the actions journal (attempt → ok / error, the
+  backup's name and the copy it kept), so the Activity log shows it. Undo: roll back to the copy it kept. Never `secrets.json`
+  and never overlay.json. The **Diff** beside each backup is read-only (a GET) and redacted the support bundle's way
+  (`Scrubber.config`: keys, passwords, tokens, URL paths and host names hidden). Its confirm lists every change in
+  the page's words (`rollback_words`, `config_change_words`) above the diff, and when a mode, ladder, score
+  override, decision, custom format or library changes it says in red that until a plan and Apply on Changes the
+  nightly config check fails and the upgrade search waits. A mode it sets takes effect at once, read only → managed too.
+- **Config backups → Rank moves copies → Roll back…** (`POST /settings/rollback-moves`, `moves_rollback`) puts one
+  `rank-moves.json` copy that Apply kept (`_keep_config_copy`) back as
+  `rank-moves.json`. Only a name the list gives (`rank-moves-YYYYmmdd-HHMMSS.json`, `MOVES_BACKUP_RX`, a regular
+  file in `state/config-backups/`; never a path from the request). The copy must pass `check_rank_moves` and the live
+  config must load in the arrtool model with it (`moves_model_check`), before the confirm page and again under the
+  write lock; refused while a change is staged. Confirm page: each group whose rank changes, in words, and the red
+  note that the arrs keep the applied scores until a plan and Apply. The current file is kept in
+  `state/config-backups/` first (`rank-moves-…`), the copy's text is written in one atomic step under
+  `pending_lock` and `config_write_lock`, and the actions journal records it (attempt → ok / error / nothing
+  changed, the copy's name and the copy it kept). Never an arr, `instances.json`, overlay.json or `secrets.json`.
+  Undo: roll back to the copy it kept.
+- **Safe mode** (the config was refused at start, `Service.safe_mode`) is not a write: it holds every other
+  one. The page takes only `SAFE_MODE_POSTS` (login, logout, the first password, Roll back… with its usual confirm
+  pages, and Discard); every other POST gets 503, webhooks 503, Run now refuses, tick runs no job, the upgrade search
+  and Cloudflare cache don't start, the Runner is `SafeModeRunner` (refuses every arrtool run) and page commands
+  refuse, and service.json isn't written. Once the file loads, `restart_service` execs the service again on it.
+- **Notifications → Mute… / Unmute…** (`POST /settings/notify-mute`) writes only
+  `state/notify-mutes.json`: an alert key the delivery log lists, for 1, 7 or 30 days or until unmuted, after a confirm
+  page. Never through a GET. A muted push is logged as `muted` and not sent. The keys in `ALWAYS_PUSH` (verify failed,
+  queue clean safety stop, config unreadable, state not writable) can't be muted. The delivery log (`state/notify-log.jsonl`, the last
+  200) holds the time, the target's kind, the key, the level and an HTTP status or error kind: never a URL, topic or
+  error text.
+- **Notifications → Send test** (`POST /settings/notify-test`, `index` only) sends one test push to the one target the
+  config lists at that index, now; it writes nothing but the delivery log. Undo: none needed.
+- **Keys → Test** (`POST /settings/test`) runs `arrtool.py test-key` for a variable the config uses: one read per
+  service, no write. With `client` instead (Integrations → Transmission, Deluge or rTorrent → **Test the
+  connection**; only those three kinds, only once the block has an address) it runs `arrtool.py test-client KIND`:
+  one allowlisted version read through the client's read-only class. Undo: none needed.
+- **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
+  danger confirm (`confirmed=1`); only a name already saved there. Undo: save the key again on Keys.
+- **Status → Hide** on the Setup line (`POST /status/hide-setup`, no fields) writes only the page's own
+  `state/setup-banner.json` (the setup progress it was hidden at). It comes back when a step is done or undone.
+
+## Jobs, Run now and webhooks
+
+- Scheduled writers: the sweep (and its quality repair, only with `sweep.repair_quality`), `repair-imports`,
+  `plex-addedat`, `media-addedat`, `leaving-soon`,
+  `detect-deletions` and `mover-pause` (all off until the owner turns them on; `mover-pause` also needs a torrent
+  client's switch and `qbit_writes.mover_pause.enabled`), `queue-clean`, which stays report-only until the
+  owner sets `service.jobs.queue-clean.apply` (their standing approval of the rules in `queue_clean`), and
+  `qbit-tag`, off and report-only until `service.jobs.qbit-tag.apply` and a torrent client's switch are both on;
+  `qbit-signals` the same with `service.jobs.qbit-signals.apply`; `qbit-category` the same with
+  `service.jobs.qbit-category.apply` and `qbit_writes.category_moves.enabled` too; `space-pause` (off until a
+  torrent client's switch, `qbit_writes.space_pause.enabled` and `service.jobs.space-pause.enabled`). A torrent
+  client's switch is any one of `qbit_writes.enabled` (qBittorrent), `transmission.writes`, `deluge.writes` and
+  `rtorrent.writes` (`qbit_writes_conf(...)["any"]`); each job writes only to the clients whose switch is on.
+  `apply` is taken by queue-clean, qbit-tag, qbit-signals and qbit-category only (`APPLY_JOBS`); the service adds
+  `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`), never `JOB_ARGS`.
+- **Run now** takes only the jobs in `RUN_NOW` in service.py, a fixed list in code that a test checks. Adding a
+  read-only job is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
+  folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
+  `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
+  and Run now refuses it while it is off.
+- The page may also stop the sweep after its batch (it resumes after the next nightly verify passes, never from a
+  page button), hide a To fix row (Ignore, or **Hide selected for 30 days** on
+  up to 200 ticked rows at `/fix/ignore-bulk`, from each To fix section's own bar: only the service's own state) and queue a `plan`.
+- **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
+  Emby). The secret in the path
+  is their only login, and the only reason they skip the page login and the same-origin check.
+  - A webhook only queues jobs from `WEBHOOK_JOBS`, a fixed list in code: read-only jobs, and the scheduled writers
+    (`repair-imports`, `plex-addedat`, `media-addedat`: `WEBHOOK_WRITERS`) only when the owner has already turned
+    them on. Jellyfin and Emby events queue only `media-check`, `media-addedat` (when on) and `watch-audit`. `queue-clean` removes only
+    with the owner's own `apply: true`. Never add `apply`, `plan`, the sweep or a new write to that list.
+  - A burst queues each job at most once (settle delay plus a minimum gap per job); each source is rate-limited; a
+    wrong or unknown secret goes through the same flood gate as a wrong login (`_source_check`: at most
+    `SOURCE_INFLIGHT` checks at once per source, each wrong answer held a second by `Handler._slow_wrong`; 429 when
+    the source is `FLOODED`) and gets 404.
+  - Bodies are capped (64 KiB), parsed as JSON, never logged, stored or put into a command: only the event name
+    from a fixed list and validated integer ids are kept.
+  - Secrets are made, rotated and removed by the owner on Settings, shown once, and only their hash is saved in
+    `secrets.json`. An agent never makes, reads or shares a webhook URL.
+  - LAN only: never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse
+    proxy. The service refuses
+    calls with proxy or browser headers.
+
+## Safe commands (one click) and confirmed commands
+
+`POST /act`, `arrtool.py act`. The list is fixed in code: `SAFE_ACTIONS`, `SAFE_COMMAND_SHAPES`, `CONFIRM_ACTIONS`,
+`Client._safe_write` (a Grab only of the one release `release_grab` holds), `Client._confirmed_write` (a monitor
+change only on the one title `monitor_target` names, compared field by field, exactly one field changing, every
+season's flag a true/false; the one file `delete_file` names; the one `POST /history/failed/<id>`, no body, that
+`history_failed` names; only the one queue removal `queue_remove` holds, which
+also checks the protocol; the one blocklist entry `unblock` names; the one `RenameFiles` body `rename_cmd` holds, set
+only where `rename_ok`; the one add body `add_title` holds, through `Client._add_title_write`), `Client._grab_write` (the one `queue_grab` path), `side_action`'s fixed calls,
+`PlexClient.put`'s two exact shapes, `MediaServerClient.write_refusal`, `Client._fix_write`, and in service.py `PAGE_ACTS`,
+`CONFIRM_ACTS` and `Service.act_args`. A client with `safe_actions` set refuses every other write, on any library.
+`release_grab`, `monitor_target`, `queue_remove`, `delete_file`, `history_failed`, `unblock`, `rename_cmd`,
+`add_title` and `queue_grab` are set
+by `cmd_act` alone (`add_title` by its `act_add_title`), right after it checked that one item (and `monitor_target` by `ls-delete` for the series whose
+seasons it unmonitors), so another page client (a fix button, Leaving Soon's delete, detect-deletions) can't send
+them.
+These may act on any library in the config, protect mode included, unless noted.
+
+**One click**:
+- search one title (or one season); refresh one title; Interactive Search (the arr's release list for one title or
+  season) and Grab one release from it; Bazarr's "search missing subtitles" for one title; resume SABnzbd. Grab's
+  release guid reaches arrtool on stdin (`act --do=grab --guid-stdin`), never in the argument list other processes
+  can read; arrtool checks it as it checks `--guid` (one line, at most `SAFE_GUID_MAX`, no control characters).
+- **episode search** and **episode releases** (`POST /command {"name": "EpisodeSearch", "episodeIds": [one id]}`,
+  `GET /release?episodeId=`; the episode is checked to be the series' own).
+- **queue Grab now** (`POST /queue/grab/<id>` for one item the arr lists as `delay` or `pending`, checked to be the
+  title's in the arr's `/queue/details?movieId=` / `?seriesId=` list, since Radarr and Sonarr have no
+  `GET /queue/<id>`; `Client.queue_grab` allows only that exact path).
+- **Resume NZBGet** (JSON-RPC `resumedownload` through `side_action`, the user and password from the variables
+  `nzbget.user_env` / `pass_env` name).
+- **Refresh in Plex** for one item (`PUT /library/metadata/<ratingKey>/refresh`, only in a section `plex.sections`
+  lists).
+- **Leaving Soon Keep** (no arr or Plex call: holds the title out in Leaving Soon's own state and stages it as Keep in
+  pending overlay.json; the hold ends once the title is in Keep).
+- **Skip in upgrade search** (snooze: 7, 30, 90 days or for good) and **Stop skipping** (unsnooze) one upgrade-search target (only `sweep-meta.json`; refused
+  while a sweep holds its lock). The sweep takes its lock before it reads `sweep-meta.json`, so a snooze is never
+  written over. Keep and Skip in upgrade search journal attempt, then ok or error once the state file is saved.
+- **Skip the whole series** (7, 30, 90 days or for good) and **Stop skipping the series** on a Sonarr series' title
+  page (`act --do=snooze-series` / `unsnooze-series`, `sweep_snooze_series`): exactly one
+  key, `<library>:<seriesId>:*`, in `sweep-meta.json`, never an arr call; Sonarr only, no season. Its own gate in
+  service (`_act_args`: a Sonarr library, no season, days one of `SNOOZE_DAYS`) and in arrtool; refused while a
+  sweep holds its lock; journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
+  wins); each season's own skip is left as it is, so Stop skipping the series wakes only the series key. Undo: Stop
+  skipping the series.
+- An unreadable `sweep-meta.json` or `leaving-soon-state.json` stops every run that would use it (the sweep, a
+  Skip in upgrade search, leaving-soon, ls-keep, plan's unmonitor step); it is never taken as empty and written back, which would lose
+  the owner's snoozes and Keep holds. Restore it or move it aside to start fresh.
+
+**After a confirm page** (`CONFIRM_ACTS`):
+- monitor or unmonitor one title or season (compared field by field with the arr's record, exactly one field
+  changing).
+- remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
+  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md.
+- **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
+  again (Replace file…) or unmonitor the title (Delete this copy…). arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
+  - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
+    shown only when `blocklist_release_check` (read-only, run for the confirm page) finds in the arr's history the
+    import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
+    never shown, for a Usenet grab (protocol 1, or a SABnzbd/NZBGet download id), a grab or import not in history, a
+    file whose history names more than one download, a release already marked failed, or `--after unmonitor`. The
+    one write is `POST /history/failed/<grab's history id>` with no body (`Client.history_failed`, set by `cmd_act`
+    after re-checking it all right before the send), journaled first, after the file delete and before the search;
+    at most one per confirm; never automatic, scheduled, from a webhook or Run now. Radarr's and Sonarr's
+    `MarkAsFailed(id)` publish the failure with no tracked download, so the download client and its files are not
+    touched. Undo: the only undo is removing the entry from the arr's Activity → Blocklist (the page's Unblock). Like
+    Replace file… and Delete this copy…, it is allowed on a protected library.
+- Manual Import one needs-you download (`import-as --apply`, copy mode, its dry run on the confirm page; a Usenet
+  download only when its download client in the arr is known to have Remove Completed off, checked by the page and
+  again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library).
+- **Force import…** (`act --do=force-import`), on the Queue page for a download the
+  queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
+  matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (reads only): each
+  file, its quality, size, episodes and what blocked it, and the files left out. The one write is `POST /command`
+  `{"name": "ManualImport", "importMode": "copy", "files": [...]}` with the arr's own match only (the queue record's
+  movie, or its series and the episodes the arr matched: never another title, that is `import`), each entry exactly
+  `FORCE_IMPORT_ENTRY_KEYS`, one download id, at most `FORCE_IMPORT_MAX` (20) files (`force_import_body_ok`),
+  held in `Client.force_import` by `act_force_import` alone and checked again in `Client._force_import_ok`. Copy
+  mode: the arr hardlinks or copies; the download is never moved or deleted. Refused: a protected library (in the
+  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), and a Usenet
+  download unless its download client in the arr is known to have Remove Completed off (on, unknown or unreadable:
+  the arr could delete the job's files after the import; AGENTS.md: Usenet downloads). A danger confirm with a tick
+  box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
+  would import changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
+  the file in the arr).
+- **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
+  Unblock or Unblock and search…).
+- **Rename one title** or one season: the arr's `GET /rename` preview shown old → new, then `RenameFiles` with
+  exactly those file ids, re-checked against a fresh preview; refused on a protected library unless it has
+  `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
+  ticked title's preview on one confirm page, then sends each title's single Rename through the same `act` checks,
+  rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
+- **Refresh in Jellyfin/Emby…** for one item (`ms-refresh`): see Jellyfin and Emby below.
+- **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
+  page sends the folder's id, never a path). The confirm page is `--preview` (reads only): the arr's root folder that
+  holds the folder, the arr's own `GET /movie/lookup?term=` / `/series/lookup?term=` of the folder's name (an id in
+  the name, such as `{tmdb-603}`, is looked up as `tmdb:603`), and its quality profiles; the owner picks the match,
+  the profile and monitored or not. The one write is `POST /movie` or `POST /series` with exactly the fields in
+  `ADD_TITLE_FIELDS` (`add_title_body_ok`: `addOptions.searchForMovie`, or `searchForMissingEpisodes` and
+  `searchForCutoffUnmetEpisodes`, false; Sonarr's `monitor` all or none; the path inside the root folder), built from
+  a fresh lookup of the picked id and held in `Client.add_title`. Refused on a protected library (in the client too),
+  for a folder under the Usenet folders (a `usenet` component or `sab`/`nzbget.path_map`), a folder no root folder of
+  that library holds, a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
+  without the seasons list). Undo: by hand: remove the title in the arr and don't tick Delete files.
+- **Put the date back…** for one Plex item (plex-addedat's plan and rules for that item, journaled in a
+  `plex-addedat-*.jsonl` journal so `plex-addedat --undo` covers it) or one Jellyfin/Emby item (`ms-fix-date`).
+
+Never add a delete of a title or more than one file, a profile, format, tag, path or settings change (beyond the Apps
+fix buttons), a bulk search, monitor change, rename or unblock, a Usenet blocklist or client delete, or another app
+to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent, quarantine) and in
+Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), each with its own cap and confirm. They have no undo apart from the date fixes, Stop skipping and the Apps fix buttons.
+
+## Apps fix buttons
+
+On the Apps page, for Prowlarr and any Radarr/Sonarr in the config, protected libraries included, never Lidarr,
+Readarr or Whisparr. All are `CONFIRM_ACTS` with a `--preview` read that the confirm page shows as the exact before →
+after. A field change sends the record the app has now (read just before) with only the named field changed;
+`Client._fix_write` reads it again and refuses any body where another field, or another entry of `fields`, differs,
+or the value isn't the button's (`FIX_FIELD_ACTIONS`). Journaled in `journals/actions-*.jsonl` with the record's id
+and name, the field, before and after, then read back. Undo (Apps → Changed from this page) is the same action with
+the old value (`--value`), accepted only when it is the before of the newest journaled change to that record and field.
+
+- `prowlarr-retest`: `POST /api/v1/indexer/test` with exactly the indexer's record as Prowlarr has it now, or
+  `POST /api/v1/indexer/testall` (no body).
+- `arr-retest`: `POST /api/v3/indexer/testall` (no body) in one arr.
+- `prowlarr-sync`: `POST /api/v1/command` with exactly `{"name": "ApplicationIndexerSync"}`.
+- `indexer-disable`: `PUT /api/v1/indexer/{id}`, `enable` false (Undo: true).
+- `indexer-priority`: `PUT /api/v1/indexer/{id}`, `priority` 50 (Undo: the old 1..50). Also on the Indexers page
+  (`/indexers`), as **Set it to 50 (lowest)…** on a row whose suggested priority is lower than its current one (a higher
+  number) and that isn't at 50 yet; the Prowlarr id comes from the same scorecard report's `indexer_health` rows.
+- Also on the Indexers page: each flagged row of **Prowlarr: indexer health** (`/indexers#health`, FAILING, SLOW,
+  ZERO-YIELD or backed off) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
+  indexer), **Lower its priority…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
+  `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
+  from a request.
+- `indexer-reject-blocklisted`: `PUT /api/v3/indexer/{id}` in one arr, for each torrent indexer the
+  indexer-blocklist finding lists (at most 20), the `rejectBlocklistedTorrentHashesWhileGrabbing` entry of `fields`
+  on (Undo: off, one indexer).
+- `delay-protocol`: `PUT /api/v3/delayprofile/{id}`, `preferredProtocol` to the protocol that has a client.
+- `mm-propers`: `PUT /api/v3/config/mediamanagement/{id}`, `downloadPropersAndRepacks` = `doNotPrefer`.
+- `mm-episode-title` (Sonarr): `PUT /api/v3/config/mediamanagement/{id}`, `episodeTitleRequired` =
+  `bulkSeasonReleases`.
+- Not a button: a profile's cutoff score (`cutoff-score`): the row explains and links to Changes.
+
+## Danger confirms
+
+A red banner, `button.danger`, and a required tick box that the service and arrtool both check (without
+`understood=1` nothing runs):
+
+- `indexer-delete`: `DELETE /api/v1/indexer/{id}` only for an indexer Prowlarr's IndexerNoDefinitionCheck lists,
+  and whose definition is absent from `/indexer/schema` (both read again inside the gate), enabled or not: Prowlarr
+  answers 404 to reading or saving such an indexer, so it can't be disabled first; journaled with name,
+  implementation and id only; no undo.
+- **Stop checking** (above).
+- **Restore…** and the Naming fix's batch rename (below).
+- qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
+  Seerr…** (below).
+- Settings → Integrations / Rules turning qBittorrent's buttons or removing torrents from the client on
+  (`writer_switch`, above).
+- Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
+  `apply` is true), Queue's **Remove the N flagged
+  downloads…**, **Undo this run…**, To fix's **Relabel…**, Changes to apply's **Discard staged changes…**, Keys' **Remove…** and
+  a webhook's **Remove…** / **Rotate…** (each described in its own section).
+
+## Restore and rename from the page
+
+Each is an arrtool command with a fixed argument list, queued as the `page-write` job: one at a time, never while
+the upgrade search runs or holds its lock file (rename-plan excepted: it only reads), never while a plan or Apply runs,
+and the sweep pauses while it waits or runs. A page login is required. Never in `RUN_NOW`, a schedule, Turn on, or a
+webhook. Each step is checked when the button is pressed and again when it runs; the result (exit code, summary, last
+40 lines, redacted) is on the page and in `logs/page-write.log`. A failure raises a low alert.
+
+- **Undo an apply → Restore…** (`POST /backups/restore`, one backup, one library): the backup name must match
+  `BACKUP_DIR_RX` and be one the page lists; the library must be in that backup, in the config, not `mode: protect`,
+  and the same app as the backup's snapshot. The confirm page shows `restore <dir> --only <library>` (the dry run,
+  reads only) with a red banner and a required tick box; the service checks `understood=1` and arrtool checks
+  `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
+  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. Its confirm says the config still
+  asks for that Apply's changes (rank-moves.json, instances.json) and points to Settings → General → Config backups,
+  where both copies the Apply kept roll back. Undo: the page links **Restore…** for the pre-restore backup that run
+  took.
+- **Mis-scored files → Naming fix** (`POST /naming/act`):
+  - `rename-plan` (reads only; no confirm).
+  - **Set the format…**: a confirm page with each library's naming change (folder formats apart, "new titles
+    only"), then `rename-apply --set-format --apply`. Undo: the pre-apply backup, or the old format in the arr.
+  - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
+    request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
+  - **I checked the pilot**: a required tick box; it records the pilot's naming hash in
+    `state/rename-pilot-checked.json`. No arr write.
+  - **Rename the next batch…**: 10, 25 or 50 titles (the cap per confirm); a danger confirm with a tick box; only the
+    libraries whose pilot was ticked under the current naming hash (`--only`), and arrtool checks its own pilot
+    record again. `rename-apply --affected --limit N --only <libraries> --apply --understood`: arrtool refuses a
+    batch (`--limit` with `--affected --apply`) without `--understood` or with a size other than 10, 25 or 50, before
+    any read. No undo by button.
+
+## Leaving Soon
+
+- **Collection** (`leaving-soon --apply`): adds titles to, and takes titles it added out of, one regular collection
+  (`leaving_soon.collection`, default "Leaving Soon"), and nothing else. Plex: `PlexClient.write` and
+  `ls_plex_write` both allow only `_LS_WRITES` (create, add, take out), and `ls_plex_write_refusal` checks the
+  parameters exactly: a new collection is `{uri (one item), type, title, smart=0, sectionId}`; an add is `{uri}` for one
+  item and a removal has no parameters, both only on a collection `ls_find_collection` found by the configured name
+  (never a smart one). Jellyfin/Emby: `POST /Collections?Name=&Ids=`,
+  `POST`/`DELETE /Collections/<id>/Items?Ids=<one>`. Each journaled, a redirected write refused. It never deletes a
+  media-server item or the collection, never touches an item the owner put in (status "owner": never taken out,
+  never unmonitored), holds out a title the owner took out, and skips a provider id two items share ("ambiguous").
+  Show the owner the dry run first; the job (`service.jobs.leaving-soon.enabled`) and `leaving_soon.enabled` are
+  the owner's to turn on. Jellyfin/Emby collections apply to libraries with `"server": "jellyfin"` or `"emby"`. Undo is
+  `leaving-soon --undo JOURNAL --apply`.
+- **Promote** (`leaving_soon.plex_promote`, off by default: every flag false): pins the Leaving Soon collection to
+  Home, Friends' Home and/or Recommended. The one call is `POST /hubs/sections/<id>/manage` (in `_LS_WRITES` as
+  `_LS_PROMOTE_PATH`); `ls_plex_write_refusal` allows exactly `{metadataItemId, promotedToRecommended,
+  promotedToOwnHome, promotedToSharedHome}`, the id only of a collection `ls_find_collection` found by the configured
+  name (never smart), the flags only 0 or 1. Sent by `leaving-soon --apply` only when the wanted flags differ from the
+  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). Undo: `leaving-soon
+  --undo JOURNAL --apply` sends the same call with every flag 0 and holds it until `plex_promote` changes. Plex only.
+  The endpoint is unverified against a live server and may need Plex Pass; the docs say so.
+- **Unmonitor** after the grace period goes only through plan → apply (**UNMONITOR** rows). Never unmonitor by any
+  other path, never add an unmonitor to a plan file by hand (apply drops it), and never shorten `grace_days` or lift
+  an exclusion (Keep, recent plays or requests, `keep_requested_by`, protected libraries) for the owner. A
+  `per_season` row keeps its seasons; apply refuses a row whose seasons the current offer no longer has, so an
+  unmonitor never widens to the whole series.
+- **Delete ticked…**: only from "Past the grace period", after a danger confirm with "I understand the
+  files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
+  `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
+  `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
+  `--preview`.
+  - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
+    read again; still a candidate, past grace, not played since it entered (its last play read again from the media
+    server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
+    unmonitored it, not on a protected library unless `allow_protected`.
+  - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
+    or is outside the arr's root folders.
+  - Per season, the seasons are unmonitored before their files are deleted.
+  - One title's error is reported and the batch goes on; never widen that to skip a refusal.
+  - `Client._ls_delete_write` allows only `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<bool>`,
+    `DELETE /series/<id>?deleteFiles=true&addImportListExclusion=<bool>` and `DELETE /episodefile/<id>`, each path
+    once and only the ones that run named. Never reuse the gate for anything else.
+  - Journal rows: title, ids, path, size, recycle bin. No undo: the result points at the arr's Recycle Bin.
+- **Per-requester notice** (opt in: a notify target with `"requester"`, a Seerr user name). The leaving-soon job's
+  `--apply` prints, for each requester named on a target, the titles they requested that entered the collection or
+  reached a warning (`LEAVING SOON FOR <hash>`: counts and titles only, the name hashed); the service pushes it only
+  to that requester's target(s) (`target_takes`), never to another target or the digest. A message, not an arr or
+  Seerr write; Seerr is read only.
+- **Seerr request clear**: "also clear its request in Seerr" on the delete's confirm page (starts
+  unticked) and **Clear in Seerr…** for a title Leaving Soon unmonitored (its own required tick box; refused for a
+  title taken per season). `seerr_write` allows only `DELETE /api/v1/request/<id>` and `DELETE /api/v1/media/<id>`
+  (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr is otherwise
+  read-only.
+- The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
+  `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
+  `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,
+  `keep_latest_episodes`, `favorites_users` and the fixed properties `rating_below`, `rating_above`, `genres_in`,
+  `genres_not_in`, `labels_in`, `labels_not_in`, `resolution_in`, `video_codec_in`, `skip_in_playlists`,
+  `skip_in_collections`) only narrow, order or time what Leaving Soon picks; `tag_schedules` only adds candidates, as
+  the two play rules do, and every exclusion still wins; each reads (Seerr, Tautulli, the arr) and fails closed. `efficient_first`
+  only lengthens the time to the deadline (`grace_days` + `second_grace_days`) and marks titles to stage as Efficient
+  on the page; the owner stages them, and the job never writes the overlay or the config. `leaving-soon --title` is
+  read-only.
+
+## Media servers
+
+- **Plex and Tautulli** are read-only except, in the sections `plex.sections` lists:
+  - `plex-addedat --apply` sets a locked "date added" on items an arr upgraded, and nothing else (external-id match
+    only, never later than Plex's date, the field locked and read back). Show the dry run first; the job stays off
+    until the owner turns it on. Undo: **Undo this run…** on Media servers → Plex (below), or `plex-addedat --undo JOURNAL --apply`.
+  - `PlexClient.put`: `/library/sections/<n>/all` with exactly `{type, id, addedAt.value, addedAt.locked}` for one
+    item (the date; `plex_put_refusal`), and `/library/metadata/<n>/refresh` with no parameters.
+  - The Leaving Soon collection (above).
+- **Jellyfin and Emby** are read-only (`MediaServerClient`: GETs, a redirect refused) with exactly three
+  writes that `MediaServerClient.write_refusal` lets through, in the libraries `<server>.sections` lists:
+  - **Refresh one item** (`ms-refresh`, To fix and the media page, after a confirm page): `POST /Items/<id>/Refresh`
+    with no body and exactly `MS_REFRESH_PARAMS` (Jellyfin: `metadataRefreshMode=Default&imageRefreshMode=Default&
+    replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
+    for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a
+    library `<server>.sections` lists. Journaled (attempt → ok / error / unknown), rate-limited like every page
+    command. Undo: none, it only rescans. (Emby's parameter names are from its API docs, not checked on a live Emby.)
+  - **One item's DateCreated** (`media-addedat --apply`, and `ms-fix-date`): `POST /Items/<id>` with the item's own
+    full DTO read just before, only `DateCreated` changed, never later than now, matched by provider ids only (never
+    a title; an id two items share is skipped), journaled and read back: every other field must read back
+    unchanged, or the run stops. Show the dry run first; `media-snapshot` and `media-addedat` stay off until the
+    owner turns them on (`service.jobs.<name>.enabled`). Undo: **Undo this run…** (below), or
+    `media-addedat --undo JOURNAL --apply`.
+  - The Leaving Soon collection (above).
+  - Watch history comes from the server's own per-user played state: cached as hashed keys and counts only (no
+    titles, no user names) and never sent anywhere. `watch_history: false` turns it off.
+
+### Undo a media-server run (the page's "Undo this run…")
+
+The undo of the three media-server writers above, from the page instead of a shell. It adds no new write shape: each
+item goes back through the same gate its run used (`plex_put_refusal`, `MediaServerClient.write_refusal`, the
+Leaving Soon collection calls), journaled as an undo (`…-undo-…` journal).
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Undo this run… | Media servers → Plex (newest run), Activity log (each `plex-addedat-*` journal) | `/undo/run` `journal=` | `plex-addedat --undo <journal> --page` (dry run), then `… --page --apply --understood` |
+| Undo this run… | Media servers → Jellyfin / Emby (newest run), Activity log | `/undo/run` `journal=` | `media-addedat --server=<kind> --undo <journal> --page`, then `… --apply --understood` |
+| Undo this run… | Leaving Soon (newest run), Activity log | `/undo/run` `journal=` | `leaving-soon --undo <journal> --page`, then `… --apply --understood` |
+
+- Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, while that
+  job is running, cross-origin, and for a viewer.
+- `journal` is a file name, never a path: it must match one of the three run-journal patterns (an undo's own
+  journal never does) and be in the service's own journals folder, which the service lists itself.
+- The first press runs the undo's dry run (reads only) and shows every item it would put back (title, what, now →
+  after) on a **danger confirm** (red banner) with the tick box *I read the list: undo these changes*. The service
+  refuses without it, and arrtool refuses `--undo --page --apply` without `--understood` before it reads anything.
+  The plain CLI `--undo JOURNAL --apply` is unchanged.
+- Right before each change the item is read again; one that changed since (by hand, or the server) is left alone.
+  The items put back are held (the jobs leave them until the title changes again).
+- Undo of the undo: none by button. The undo's journal is on the Activity log; run the job again to redo a title's
+  date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
+- Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
+  folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
+  - The key comes from `api_key_env` (`JELLYFIN_API_KEY` / `EMBY_API_KEY`) or a Settings key slot; Jellyfin's goes
+    in `Authorization: MediaBrowser ... Token="..."`, Emby's in `X-Emby-Token`, both redacted.
+  - **Now playing**: `now-playing` reads `GET /Sessions` through `MediaServerClient` (GET only) for the
+    Status strip and the playback warnings on the Delete, Rename, Fix date and Leaving Soon delete confirms. Only
+    titles and a count of people are kept: never user names, devices or addresses.
+- **Read-only audits**: sub-audit's Bazarr findings (low subtitle scores, language-profile drift) read
+  only `/api/movies`, `/api/episodes`, their history and `/api/system/languages/profiles`; Bazarr's
+  `/api/system/settings` (it holds provider passwords) is never read. `hygiene-audit` reads `/tag/detail`,
+  `/importlist` (cut to id, name, enabled and tags at once, so list credentials never reach a report) and the
+  library; it never deletes a tag or a list. `lidarr-report` reads Lidarr's `/qualityprofile`, `/qualitydefinition`,
+  `/metadataprofile`, `/artist` and the `/wanted/missing` and `/wanted/cutoff` totals. `arr-settings` reads `/downloadclient`, `/indexer`, `/importlist`,
+  `/notification`, `/rootfolder`, `/remotepathmapping` and `/config/host` and keeps no secret: private or
+  secret-named fields become `(set)` / `(empty)`, URLs keep scheme, host and port only, the host block is a fixed
+  key list (tests check every secret in a fake arr stays out of the snapshot).
+
+### Relabel files from To fix (the page's "Relabel…")
+
+To fix → **Release group stored wrong** (`area=group`, from group-audit): files whose name ends in a group the tier
+data knows while the arr stored another (or none, or a codec-prefixed one like `10bit-GROUP`). Formats score the
+stored group, so these score as the wrong group.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Relabel… | To fix, each "Release group stored wrong" row of a library that isn't protected | `/relabel/run` `row=` | `relabel-files --library=L --stored=S --found=F --page --max=200` (dry run), then `… --apply --understood` |
+
+- Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
+  and for a viewer.
+- `row` is the To fix row's id. The service maps it to (library, stored, found) from the group-audit report it read
+  itself, only for a Radarr/Sonarr library in the config that isn't protected; library, stored and found never come
+  from the request. Stored and found must match `RELABEL_STORED_RX` / `RELABEL_GROUP_RX` (ending in `\Z`); arrtool
+  checks them again, and that found is a group in the tier data.
+- The first press runs the dry run (reads only) and shows each file (title, file, stored → new group), counted, on a
+  **danger confirm** with the tick box *I read the list: change the stored release group of these files*. The
+  service refuses without it, and arrtool refuses `relabel-files --apply` without `--understood` before it reads
+  anything.
+- At most 200 files a confirm (`RELABEL_MAX`; arrtool caps `--max` at the same); the rest are counted, for another
+  press.
+- The write is `write_label`'s: the file record read again right before, only `releaseGroup` changed, only while it
+  is still the stored group the dry run saw (else left alone), journaled first (`journals/labels-….jsonl`: id,
+  `releaseGroup` before and after). Protect mode is refused (rename-only libraries too: `relabel-groups` stays the
+  one group write those take).
+- Undo: no button. The result names the journal; `undo-labels JOURNAL --apply` puts back each group still as this
+  left it.
+
+## Download clients
+
+- **Read-only:** SABnzbd and NZBGet, and the reader classes of Transmission, Deluge and rTorrent
+  (`TransmissionClient`, `DelugeClient`, `RTorrentClient`: an allowlist of read methods, checked before a byte is
+  sent). "Resume SABnzbd" and "Resume NZBGet" go through `side_action`, not the client classes. Don't add write
+  methods to a reader, don't call Deluge's `web.connect` for the owner, and never read a client's own config file
+  for a password (NZBGet's `config` method included).
+- **Transmission, Deluge and rTorrent writes**. Each client's buttons are off until its
+  own switch: `transmission.writes`, `deluge.writes`, `rtorrent.writes` (Settings → Integrations → that client's card →
+  **Turn Transmission buttons on…** etc., the `writer_switch` danger confirm below; a config without the key reads
+  as off, so a config written before behaves exactly as before). All other `qbit_writes` keys (`max_per_confirm`,
+  seed goals, `unregistered_*`, `signals`, `category_moves`, `mover_pause`, `space_pause`,
+  `remove_files_to_quarantine`, ...) are the one policy for every torrent client; the jobs and buttons are the same
+  ones, with the same confirm pages, caps, checks at send time, journal and Undo, and act on a torrent only when its
+  own client's switch is on (`qbit_writes_conf(...)["kinds"]`). A torrent in two clients at once (`also_in`) is never
+  written. Each client has its own writer class and its own exact shapes, checked in `write()` before the journal's
+  attempt row (`TransmissionWriter` + `TR_WRITE_SHAPES` / `tr_write_refusal`, `DelugeWriter` + `DE_WRITE_SHAPES` /
+  `de_write_refusal`, `RTorrentWriter` + `RT_WRITE_SHAPES` / `rt_write_refusal`). The operation is named in
+  qBittorrent's words and turned into these calls only (`native()`); anything else raises before a byte is sent. The
+  cap counts torrents per press, not calls (Deluge and rTorrent send one call a torrent), hard max 100.
+  - **Transmission** (RPC, `ids` a list of 40-hex hashes): `torrent-remove` (`ids`, `delete-local-data` a bool),
+    `torrent-stop` / `torrent-start` (`ids`; mover-pause and space-pause alone), `torrent-verify` (one id),
+    `torrent-set` with one id and exactly one of: `labels` (Tag by tracker, Tag obsolete, signal tags and their Undo:
+    the torrent's labels read again right before the send, only the one tag added or taken off, never its first
+    label, which the arrs use as its category; a torrent with no label is refused, since a tag would become its
+    category), `files-unwanted` / `files-wanted` (file indexes; Skip unwanted files changes only wanted files, which
+    Undo makes wanted again), or `seedRatioMode` + `seedIdleMode` (0 global, 1 own, 2 unlimited) with
+    `seedRatioLimit` / `seedIdleLimit` only for mode 1 (Seed without limit: 2 / 2; Undo the modes and limits before).
+    No categories, so no category moves. Remove with files is `delete-local-data: true`.
+  - **Deluge** (Web UI JSON-RPC): `core.remove_torrent` (one hash, `remove_data` a bool), `core.pause_torrent` /
+    `core.resume_torrent` (a list of hashes; the pause jobs alone), `core.force_recheck` (one hash),
+    `core.set_torrent_options` (one hash, exactly `{stop_at_ratio: false}`, `{stop_at_ratio: true, stop_ratio: n}`,
+    or `{file_priorities: [...]}`, the whole list read again right before the send with only the chosen files
+    changed, each 0-7; a skipped file of a finished torrent is never wanted again: Deluge 2.2 then marks it
+    unfinished without queueing it, and any later removal fails half-way and breaks every read until the daemon
+    restarts, so that Undo is refused and says so), `label.set_torrent` (one hash, a label that exists, read again
+    right before; never created). Seed without limit is `stop_at_ratio: false` (Deluge has no per-torrent time limit; `remove_at_ratio`
+    is never sent); Undo sets the old ratio back. A category move to a label refuses one whose label options move
+    completed files or stop / remove at a ratio (`label_move_block`). No tags.
+  - **rTorrent** (XML-RPC, upper-case hashes): `d.erase` (the torrent only: rTorrent can't delete files; right before
+    each one the reader reads that torrent's `d.custom5` (ruTorrent's "delete data") and `method.get ""
+    event.download.erased`, those two read shapes exactly, and refuses unless the flag is empty or 0 and every
+    handler is `cat=`, `ui.unfocus_download=`, `d.delete_tied=` or ruTorrent's history plugin (`rt_erase_refusal`): an
+    `execute=rm,...` recipe, ruTorrent's erasedata plugin or an unknown handler refuses, so a Remove can't delete a
+    cross-seeded payload, and on the quarantine route the erase, checked the same way, can't delete the files before
+    they are moved; the confirm page runs the same check, so a row it would refuse says why before the press), `d.stop`
+    then `d.close` (ruTorrent's Stop) and `d.start` (the pause jobs alone), `d.check_hash`, `d.custom1.set` (an existing
+    label only: a form some torrent stores now is written as is, else the label as most torrents with it store it,
+    ruTorrent's URL-encoded or the arrs' plain; so Undo writes the old stored value back exactly), `f.priority.set` (`HASH:fN`, 0-2) followed by
+    `d.update_priorities`. Remove with files: with quarantine on, the torrent is erased and its files moved into the
+    quarantine (the same checks and Move back… as above); with quarantine off the button removes the torrent only and
+    says so. No tags, no per-torrent seed limits, so no Tag by tracker, Tag obsolete, signal tags or Seed without
+    limit.
+  - A write that takes several calls (rTorrent's stop of many torrents, its file priorities, Deluge's remove of
+    several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
+    `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the
+    torrents that changed (`TorrentPartialError`).
+  - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown), `app` the client's kind, the
+    operation and the calls sent (hashes, labels, file indexes, limits), the same `qbit_summary` plus `client`; never
+    a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client,
+    and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
+    says so). Remove Completed is read from the arrs' download clients of the torrent's own kind
+    (`arrs_remove_completed(..., kinds=)`), and the seed goal by the rule the arrs use for that client
+    (`arr_seed_limit_reached`, each from Radarr's source: qBittorrent's HasReachedSeedLimit; Transmission's
+    HasReachedSeedLimit, where a session idle limit that is on counts once stopped and a torrent's own idle limit
+    compares total seeding time; Deluge's stop_at_ratio and stop_ratio; rTorrent's is the arr's own cached indexer
+    settings, so a finished rTorrent torrent always counts as "can't tell"), read from that client's own limits
+    (`seed_prefs`); "can't tell" keeps it seeding. A client that can't be read when mover-pause or space-pause runs
+    keeps its held torrents held (the run says so and alerts) while the others are started, and nothing is stopped
+    that run. A torrent in two clients keeps every client's paths in the snapshot (`snap["copies"]`), so the
+    cross-seed and quarantine checks see each copy's files as in use.
+- **qBittorrent writes** (off until `qbit_writes.enabled`). `QbitWriter` POSTs exactly these shapes and
+  refuses everything else (`QB_WRITE_SHAPES`, `qbit_write_refusal`): `torrents/delete` (`hashes`, `deleteFiles`),
+  `torrents/filePrio` (one `hash`, file `id`s, `priority`), `torrents/addTags` and `torrents/removeTags` (`hashes`,
+  `tags`), `torrents/recheck` (`hashes`), `torrents/setShareLimits` (one `hashes`, `ratioLimit`, `seedingTimeLimit`,
+  `inactiveSeedingTimeLimit`, plus `shareLimitAction` on qB 5.2+ and `shareLimitsMode` on 5.3+, each one of
+  qBittorrent's enum names; limits -2, -1 or a plain number), for `mover-pause` and `space-pause` alone
+  `torrents/stop` / `torrents/start` (qB 5, WebAPI 2.11+) or `torrents/pause` / `torrents/resume` (4.x) (`hashes`
+  only; a `QbitWriter` not built with `pause_ok` refuses them), and for `qbit-category` and its Undo alone
+  `torrents/setCategory` (`hashes`, one existing `category`, never none; a `QbitWriter` not built with `category_ok`
+  refuses it).
+  - Done seeding means the torrent's ratio or seeding-time goal is met (both, for a tracker in
+    `qbit_writes.seed_goal_and`). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
+    arr (the grab's history names the indexer); with no such settings it is never done. Re-checked at send time.
+  - Page buttons only, each behind a confirm page: removing torrents done seeding (**Remove N torrents…**, **Remove
+    with files: N torrents…**) and unregistered ones (**Remove…**, **Remove with files…**), Skip unwanted files, Tag
+    by tracker, Tag obsolete, Recheck, Seed without limit, and Undo (restores file priorities and share limits,
+    removes the tags it added; a removed torrent can't come back). Skip unwanted files changes only files at priority 1, 6 or 7, the values its Undo can
+    write back exactly.
+  - At most `qbit_writes.max_per_confirm` torrents a confirm (default 20, hard max 100).
+  - The same Remove… and Remove with files… (`qbit-remove-done`, `qbit-remove-done-files`) also show on To fix
+    **stored twice** rows (storage-audit's `not_linked`), for the done-seeding torrents (from torrent-audit's report)
+    whose name is a folder or file of that row's torrent-copy paths. No new shape: the same `/act` gate, its confirm
+    and arrtool's checks at send time. With `qbit_writes` off, or no matching torrent, the row links to
+    `/fix?area=torrents` instead.
+  - Journaled: hash, name, category, tracker host, size; never the cookie or password.
+  - `deleteFiles=true` only when the payload is not cross-seeded, none of its files has another hardlink, and it sits
+    inside a known torrent download folder (qBittorrent's save paths, `torrent_roots`), not in or above an arr root
+    folder, is no file an arr lists, has no symlink on or in it, and is in no Usenet or `sab`/`nzbget` `path_map` folder.
+    Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
+    torrent only. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
+  - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
+    `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
+    `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each
+    payload file with the Quarantine's own move (`quarantine_move`: link + unlink, same file system, never a copy or
+    a delete) into `<root>/.optimizearr-quarantine/<YYYYMMDD>/...`. Before the send every file must pass
+    `quarantine_row` against every other torrent and every arr file (`quarantine_references`, which fails closed;
+    the torrents being removed don't count as using their own files); a file that can't go (a symlink, outside
+    `quarantine.roots`, another file system, Usenet, unread) keeps all of that torrent's files, never a delete
+    instead. Each file is checked again right before its move. Journaled twice: the `torrents/delete` (attempt → ok)
+    and each move as a `quarantine` row under one `qr…` batch id. The confirm says so in its red banner; the tick box
+    is the same. Undo: To fix → Storage ideas → Move back… (`quarantine-undo --target qr…`) moves the files back; the
+    torrent can't come back (add it again in qBittorrent). Empty expired… deletes them after `quarantine.expire_days`.
+  - Removing an unregistered torrent waits `unregistered_wait_hours` from first seen and holds a tracker whose share of
+    unregistered torrents passes `unregistered_outage_share`; both re-checked at send time.
+  - **Seed without limit** (`qbit-unlimit-seed`): sets a torrent's ratio and
+    seeding-time limits to -1 (none), and the inactive-seeding limit too (left on -2 under a short global inactive
+    limit, the arr's `HasReachedInactiveSeedingTimeLimit` still trips), one torrent a `torrents/setShareLimits`, so
+    a private tracker's minimum seeding is met. It only raises: -1 is never below any limit, -2 is never sent on the
+    way there, and the share-limit action and the share mode are sent back exactly as qBittorrent reports
+    them (qB 5.2 requires the action and 5.3 the mode, and resets a missing or unknown one to Default; an unknown
+    value is refused). Refused for a torrent already without both limits, or on qBittorrent before 4.6. Journaled
+    with the limits before. To fix lists private torrents a limit will stop before their goal is met. Undo puts the
+    old ratio, seeding-time and inactive limits back (the one place -2 is sent), only while the torrent still has
+    the -1 / -1 this set, every Radarr, Sonarr, Readarr and Lidarr found is known to have Remove Completed off (`arrs_remove_completed`;
+    unknown refuses), and the old limits would not put it at its seed goal now (`qb_seed_limit_reached`; unknown
+    refuses): an arr removes a stopped torrent at its goal with its files. Otherwise Undo leaves it and says why.
+  - **Scheduled tracker tags** (`qbit-tag`): the one scheduled `torrents/addTags`. It
+    runs Tag by tracker's own check (`qbit_check("qbit-tag-tracker")`: the tracker's host only, never a URL or
+    passkey, only a torrent missing its tag), newest first, at most `qbit_writes.max_per_confirm` a run, and
+    journals each as `qbit-tag-tracker` under one batch, so To fix offers Undo for every run. It never removes a tag:
+    Tag obsolete stays a page button. Off (`service.jobs.qbit-tag.enabled`), report-only until
+    `service.jobs.qbit-tag.apply` and its client's switch are both true, held while the config can't be read; never
+    in `RUN_NOW`, `CATCH_UP_JOBS`, `WEBHOOK_JOBS` or Turn on and run now.
+  - **Signal tags** (`qbit-signals`): the same `torrents/addTags` shape as Tag by tracker,
+    journaled as `qbit-tag-signal` under one batch (To fix offers Undo: `removeTags`). Three signals, each a tag in
+    `qbit_writes.signals` (`""` leaves it out): dead (stalled with no seeders and no full copy, or the tracker says
+    unregistered; not while most of a tracker's torrents say so at once), tracker error (no tracker works; never
+    for qBittorrent 5's "unreachable", most often a short outage, nor while most of a tracker's torrents fail at once), each
+    only after `checks` (3) runs in a row; and noHL (finished at least `nohl_min_hours` ago, no file with a link
+    outside the torrent folders, `_outside_link`; unreadable files are skipped; `nohl_exclude_tags`,
+    `nohl_categories`). Newest first, at most `qbit_writes.max_per_confirm` a run. It never removes a tag, a torrent
+    or a file. Off (`service.jobs.qbit-signals.enabled`), report-only until `service.jobs.qbit-signals.apply` and
+    its client's switch are both true; never in `RUN_NOW`, `CATCH_UP_JOBS`, `WEBHOOK_JOBS` or Turn on and run now.
+  - **Category moves** (`qbit-category`, `qbit_writes.category_moves`): a finished torrent
+    whose category is a rule's `from` (and tracker, when the rule lists `trackers`) goes to the rule's `to` with
+    `torrents/setCategory`, one torrent a write, at most `qbit_writes.max_per_confirm` a run, journaled as
+    `qbit-category-move` (the old and new category) under one batch. Refused: a torrent an arr still has in its
+    queue (or any queue unread), one not finished or finished under `min_hours` ago, a category qBittorrent doesn't
+    have (never created), and anything `category_move_block` refuses (its payload shared or not known to be unshared,
+    Automatic Torrent Management on while the new category saves elsewhere, anything unread): a cross-seed keeps its
+    category. The torrent is read again right before its send. A new category can bring that category's share
+    limits (qB 5.2+). Report-only until `qbit_writes.category_moves.enabled`, its client's switch and
+    `service.jobs.qbit-category.apply`. Undo (To fix): the old category back, only while the torrent still has the
+    one this set and `category_move_block` allows the old one.
+  - **Space pause** (`space-pause`, `qbit_writes.space_pause`): a scheduled write like
+    mover-pause, off until its client's switch, `qbit_writes.space_pause.enabled` and
+    `service.jobs.space-pause.enabled`. Free space is `statvfs` of `path` (as this tool sees it) or qBittorrent's own
+    `server_state.free_space_on_disk`; unreadable: nothing is stopped. Below `pause_below_gb` it stops torrents
+    downloading now (`downloading`, `stalledDL`, `metaDL`, `queuedDL`; never forced, finished or seeding ones, never
+    one saved under `usenet`), at most `max_per_run` (hard max 1000). Each hash is written to
+    `state/space-pause.json` before the send and journaled. Above `resume_above_gb` (which must be higher), or once
+    its switch `qbit_writes.space_pause.enabled` is off while the job still runs, it starts the recorded hashes
+    qBittorrent still shows as stopped, and only those. A start that fails, or is held because its client's switch
+    went off, is a high alert. SABnzbd and NZBGet are never touched. Turning the job itself off
+    (`service.jobs.space-pause.enabled`) leaves the torrents it stopped stopped. Undo: To fix → Storage ideas → **Start them
+    now (space-pause)…** (`qbit-space-resume`, `act_space_resume`, a plain confirm page with its `--preview` list; only while
+    its client's switch is on): under space-pause's own lock it starts only the hashes `state/space-pause.json` holds that
+    qBittorrent shows as stopped (`pausedDL`, `stoppedDL`), through the same `torrents/start` / `torrents/resume`
+    shape (`QbitWriter(..., pause_ok="space")`), journaled under one batch; one gone or started by hand is dropped.
+    Or start them in qBittorrent.
+  - Never on a schedule, in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`, except `mover-pause`, `space-pause`, `qbit-tag`,
+    `qbit-signals` and `qbit-category`. Don't add other qBittorrent endpoints.
+  - **Mover pause** (`mover-pause`, the one scheduled qBittorrent write): off until
+    its client's switch, `qbit_writes.mover_pause.enabled` and `service.jobs.mover-pause.enabled` are all on. Each
+    run reads the Unraid mover's schedule (`qbit_writes.mover_pause.schedule`, else `shareMoverSchedule` from
+    share.cfg over SSH or the read-only file `connection.share_cfg`; unreadable: it stops nothing) and the mover
+    guard. Within `lead_minutes` before a scheduled start, the mover idle, it stops only torrents seeding now
+    (`uploading`, `stalledUP`, fully downloaded) whose payload maps through `cache_map` to a path that exists on the
+    cache pool, at most `max_per_run` (hard max 1000), never one under `usenet`. A torrent past its seed goal (the
+    arrs' own rule, `qb_seed_limit_reached`: ratio, seeding time, inactive seeding time, each its own or the global
+    one) or whose goal can't be read stays seeding unless every Radarr, Sonarr, Readarr and Lidarr found is known
+    to have Remove Completed off on its qBittorrent clients (`arrs_remove_completed`, reads only): an arr removes a stopped
+    torrent past its goal, files and all. The run says how many it left seeding. Each hash is written to
+    `state/mover-pause.json` before the send and journaled (attempt → ok / error / unknown). Once the mover is idle
+    after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
+    qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped. A start that fails, or
+    is held because its client's switch went off, is a high alert. Without `--apply` it prints what it would do.
+    Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → qBittorrent: torrents
+    to tidy → **Start them now (mover-pause)…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
+    now.
+- **Queue removal** (`queue-review --apply`, `queue-clean --apply`, the page's Remove…): after the owner has seen the
+  list (run without `--apply` first: it re-checks the queue). One queue-clean runs at a time (`queue-clean.lock`); a
+  run without `--apply` counts strikes too, so its list shows what would go. The rules `metadata_stuck` (a magnet with no
+  metadata after `metadata_stuck_hours`) and `low_availability` (under one full copy for `low_availability_hours`) are
+  off by default; `low_availability` is reported first and while off never takes the category
+  from another rule. Their strikes freeze, like stalled ones, while the client is unreadable, firewalled or
+  disconnected. `deleted` is the existing `orphan` rule; it removes nothing: the queue can't tell a title deleted
+  from the arr from a download it never matched (a renamed release, a manual download waiting for Import as), so
+  a finished download matched to no title is listed as needs-you and never removed. `queue_clean.ignore` (trackers, categories, tags) holds
+  matching torrents out of every rule. `queue_clean.strikes` may be a number or per category. The malware patterns
+  come from the pinned `data/malware-patterns.json`: never fetch a list from the network; change it only by a
+  reviewed commit. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
+  strikes (and hours) a download needs, by torrent privacy (unknown counts as private; Usenet matches only `any`)
+  and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
+  every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
+  Remove buttons are the owner's and still work).
+  - A Usenet download (anything not known to be a torrent) is never blocklisted by queue-clean, even when the arr's
+    Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
+    can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its
+    client's Remove Failed is known to be off.
+  - On a protected library (`queue_clean.protected_libraries`), `Client._rename_write` allows only the one queue
+    `DELETE` shape, and the bound post-import category move (`Client._move_category_ok`, below) when
+    `queue_clean.change_category` is on, and reads the record's protocol before any `removeFromClient=true` or `blocklist=true`: a torrent
+    only, and a record that can't be read is refused.
+  - **Move a kept torrent to the post-import category** (`queue_clean.change_category`, off by default: a new
+    category can make qBittorrent's Automatic Torrent Management move the files, breaking a cross-seed, and put the
+    torrent under that category's share limits; it changes nothing unless the arr's download client has a
+    post-import category). When queue-clean or queue-review keeps a torrent in the client (private, below its seed
+    target, in another queue), the removal is `DELETE /queue/<id>?removeFromClient=false&blocklist=<bool>&skipRedownload=<bool>&changeCategory=true`
+    when the record's download client (`GET /downloadclient`) has `movieImportedCategory` / `tvImportedCategory` set
+    and different from its category (`post_import_categories`; unreadable or unset: the old `changeCategory=false`
+    call). Even then the plain `changeCategory=false` call goes instead when `category_move_block` finds the
+    torrent's payload shared or not known to be unshared (`shared_payload_reason`), its `auto_tmm` on while the
+    category's save path (`torrents/categories`, empty: the default save path plus the category) differs from its
+    own, or anything there unreadable; the run prints why. The page's Remove… never moves a category (what it keeps
+    is a cross-seed, or can't be told from one). Radarr and Sonarr then call the client's `MarkItemAsImported`
+    (qBittorrent: the torrent moves to that category, seeding on). Its own gate: `Client.queue_move_category`, set right before the send to
+    the one path, is the only way a `changeCategory=true` path goes out (`Client._move_category_ok`: that exact shape,
+    `removeFromClient=false`, and the record read as a torrent; never Usenet). The `queue_remove` regex and the
+    protected-library `DELETE` shape still take `changeCategory=false` only; on a protected library the category move
+    goes out only through this bound path. Journaled like the removal it belongs to. Undo: none for the queue
+    record; move the torrent back to its category in qBittorrent by hand.
+
+- **cross-seed after an upgrade** (`cross_seed.trigger_after_upgrade`, off by default).
+  The one outbound write to cross-seed: `POST /api/webhook` with the JSON body `{"infoHash": "<40 hex digits>"}` and
+  the key from `cross_seed.api_key_env` in `X-Api-Key` (`CrossSeedClient`, gate `cross_seed_write_ok`: that method,
+  that path, that one key; anything else raises before a byte is sent). Only from the sweep, once per batch, for a
+  torrent import the upgrade search caused (`cross_seed_candidates`: the title or season was searched by the sweep
+  and grabbed after that search within 7 days; the import's download id must be a v1 info hash, so a Usenet download
+  never matches). Each hash is sent once (kept 30 days in `state/cross-seed-triggers.json`), at most
+  `cross_seed.max_per_hour` an hour (10, hard max 60). Right before each send the config file on disk is read again
+  and the send stops if the switch is off. Journaled in `journals/cross-seed-<date>.jsonl` (attempt → ok / error /
+  unknown, the hash and the release name only). Dry run: `arrtool.py cross-seed-trigger` lists what would be sent
+  and sends nothing. Turning it on is the owner's config edit (Roll back… lists it in its danger confirm, as every
+  writer switch). Undo: none (cross-seed may inject a matching torrent; remove it in the client by hand).
+- **Read only:** Unpackerr (`unpackerr.url`: `GET /metrics`, or `unpackerr.log_path`: its log file) and cross-seed's
+  `GET /api/ping`, and with `cross_seed.config_path` its `config.js`, from which only `linkType` and `linkDirs` are
+  taken (never `apiKey` or a tracker URL).
+
+### Queue removal: the page's bulk button
+
+- **The Queue page's Remove the N flagged downloads…** (`QUEUE_BULK_POST` = `/queue/remove-flagged`): off unless
+  the config has a `queue_clean` block and a page password is set, and not shown while the service removes
+  downloads itself. Owner-pressed only: never a schedule, Run now or webhook. Same origin, the owner's login. The
+  first press runs `queue-clean --preview` (the same run as without `--apply`, with the strikes copied and nothing
+  saved: no strikes, no report, no journal) and shows a danger confirm listing every download it would remove now,
+  what the removal does to each (taken off the queue, removed with its files, kept seeding, blocklisted or not, a
+  new search), at most `QUEUE_BULK_MAX` (25), the undo (none here; a blocklist entry can be taken off in the arr)
+  and a tick box. The confirm carries the listed ids (`library|downloadId|category`, `QUEUE_BULK_ID_RX`) and their
+  count. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
+  doesn't match, and then runs exactly `queue-clean --apply --only-ids=<ids> --max=<n> --understood` (plus
+  `--hold-not-upgrade` when the last drift found differences, as the job does). arrtool refuses the same shape
+  before it reads anything (`queue_bulk_ids`), then runs the usual queue-clean with every download not in the list
+  report only: each listed id is removed only if this run still flags it for the same category, through the usual
+  `queue_delete_path` (Usenet never blocklisted, cross-seeds, private trackers and `keep_in_client_indexers` kept in
+  the client, the protected-library, unhealthy-client and `max_removals` stops), journaled attempt → ok / error /
+  unknown. Anything else is skipped with its reason and the page's banner says how many went, were skipped or
+  failed. Both runs go behind the Working… page.
+
+## Files on disk
+
+- **Quarantine** (off until `quarantine.enabled`). Moves one untracked or orphaned library file into
+  `<root>/.optimizearr-quarantine/<YYYYMMDD>/<path under the root>` with a link + unlink on the same file system
+  only (never over a file already there): never a copy, never a delete, refused across file systems.
+  - Undo moves it back exactly, and refuses if something is already at the old path.
+  - The mover itself refuses, case-insensitively and after resolving symlinks: anything under `usenet/complete` or
+    `usenet/incomplete` (or SABnzbd's or NZBGet's mapped folders), anything outside the media roots, directories, symlinks, and
+    any file a torrent or an arr still references. It fails closed when it can't read the arrs or the torrent client,
+    or an arr's file is outside `storage.path_map`.
+  - The quarantine folder is never listed as untracked or orphaned again. Only **Empty expired…** (below) deletes from
+    it, and only when the owner presses it.
+  - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)
+    go with it in the same batch, each checked by the same mover rules (one an arr or a torrent uses stays); a video
+    that doesn't move takes none. Undo moves them back with it.
+  - Journaled (source, destination, size, mtime) before the move. At most `quarantine.max_per_confirm` (20, hard max
+    100) a confirm.
+  - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
+    `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
+- **Empty expired…** (off until `quarantine.cleanup_enabled`, a switch of its own:
+  `quarantine.enabled` doesn't turn it on). On Storage → Quarantine, which lists each `<root>/.optimizearr-quarantine/
+  <YYYYMMDD>/` folder read-only (date, age, file count, size, the files folded). It **permanently deletes** quarantined
+  files whose dated folder is older than `quarantine.expire_days` (default 30; the code never takes less than 7):
+  `act --do=quarantine-expire --target=<file ids>` (`act_quarantine_expire`).
+  - A page button the owner presses, behind a danger confirm (red banner saying it can't be undone, the `--preview`
+    rows: each file, its date and age, what happens to it) with the tick box "I understand these files are deleted
+    for good: this can't be undone", which the service (`act`) and arrtool (`--understood`) both require. Never
+    scheduled, never in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`.
+  - The target is file ids (sha1 of the path, 16 hex) the page listed, never a path. arrtool walks the quarantine
+    folders again and accepts only ids of files in an expired dated folder now.
+  - At most `quarantine.max_per_confirm` files a confirm (20, hard max 100), in the service and in arrtool.
+  - Each file is checked at the confirm page and again right before its unlink (`quarantine_expire_refusal`): a
+    regular file, not a symlink and no symlink on its path (the real path must equal the path), inside
+    `<a media root>/.optimizearr-quarantine/<YYYYMMDD>/` (realpath containment, a real date), that folder older than
+    `expire_days`, not in a Usenet (any `usenet` path component, any case) or `sab`/`nzbget` `path_map` folder. The unlink
+    goes through the parent folder opened with `O_NOFOLLOW` and only while the file is still the same inode
+    (`_unlink_checked`).
+  - Journaled before each unlink (`quarantine_delete`: batch, path, day, size, mtime; attempt, then ok / error).
+  - Afterwards the file's now-empty folders are removed with `os.rmdir` up to and including the dated folder, never
+    above it; a folder that isn't empty stays. Nothing outside the quarantine folders is ever deleted.
+  - No undo: the confirm page says so plainly. Move back… can't bring a deleted file back.
+- **integrity-scan** runs ffprobe on library files: read-only, off by default (Run now allowed), at most
+  `integrity_scan.files_per_run` (200) a run, cached by path, size and mtime, saved as it goes, stopping before the
+  job's time limit. ffprobe runs as an argv list (`-protocol_whitelist file`), never through a shell. Without it the
+  job says "ffprobe not installed" and exits 0. It is in `WEBHOOK_JOBS` (an arr Download queues it) only once
+  the owner has turned it on. Only `zero_duration` and `decode_errors` show in To fix ("Files that
+  won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
+  button, not cached, tried again.
+- **Replace file…** as one confirmed action (off until
+  `integrity_scan.replace_corrupt`). On a To fix "Files that won't play (integrity scan)" row, in place
+  of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`
+  (`act_replace_corrupt`) deletes that one file through the arr, then searches for its movie or its season, as one
+  confirmed action. A danger confirm (`--preview` reads only: the file, the scan's finding, the Recycle Bin, the space
+  freed) with the tick box "I understand the file is deleted, then a new copy is searched for", which the service
+  (`act`) and arrtool (`--understood`) both require; one file a confirm (`REPLACE_CORRUPT_MAX`); never scheduled,
+  never in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`.
+  - Right before the delete it checks again: the last integrity-scan report lists this file (instance, item, file id)
+    as `zero_duration` or `decode_errors` (never a "couldn't check"), the cache holds the same failure with the same
+    size and mtime as the file on disk now, the arr's record is that title's and maps (`storage.path_map`) to that
+    path, and its size matches. Refused on a protected library and for a file in a Usenet folder (any `usenet`
+    component, `sab`/`nzbget` `path_map`, the real path too).
+  - `Client._replace_corrupt_write` allows only `DELETE /moviefile/<id>` or `/episodefile/<id>` (the one path,
+    no body, once), then the one search body it built (`MoviesSearch` for the movie, `SeasonSearch` for the file's
+    season), once, in that order.
+  - Journaled as two steps ("step 1 of 2 (delete the file)", "step 2 of 2 (search)"), attempt then ok / error.
+    Undo: move the file back from the arr's Recycle Bin and Refresh; with no Recycle Bin, none (the confirm says so in
+    red). The search can't be taken back.
+- **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
+  counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
+  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A failed Refresh is
+  retried next run. It never deletes, unmonitors or searches.
+
+## CLI writers
+
+Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
+mode refuses every one of them except where noted. Each write is journaled through `journaled_write` (or the
+client's own journal): an "attempt" row before it is sent, then "ok", "error" or "unknown", each row with only the
+fields written and the values before (never the full record).
+
+- **Labels** (`labels-YYYYmmdd-HHMMSS.jsonl`): `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record
+  read just before with only `releaseGroup` changed (`write_label`), and only while the stored group is still what
+  the run expected.
+  - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files); `relabel-hq`: a big x264 file (at or above
+    `hq_gbh` GB/h, under the Large x264 size, not a low-quality group) → `LEGACY264HQ`.
+  - `relabel-groups`: the instance's `group_relabel` map (e.g. `E` → `Wrath`), refused where any format would score
+    the file differently. The one write a rename-only protected library takes (`Client._rename_write`: the body
+    compared field by field, the new group one of its `group_relabel` names).
+  - `label-imports`: a group-less file → `LEGACY264` / `LEGACY265`; `label-fragments` (Sonarr): a "group" that is a
+    piece of the episode title → `LEGACY26x`, or cleared on a ladder library.
+  - Undo: `undo-labels JOURNAL --apply`.
+- **overlay-pin** (`--apply`): writes `config/overlay.json` (`write_json_atomic`), adding only the TVDB / TMDB id
+  to each overlay entry whose title (and year) matches exactly one series or movie in the arr; an ambiguous or
+  unmatched entry is left as it is and listed. Reads only from the arrs (no arr write). Undo: take the ids out of
+  overlay.json by hand (each entry keeps its title).
+- **repair-names** (`scenenames-…jsonl`): `PUT` of one file record with only `sceneName` changed, to a name the arr's
+  own `/parse` scores as the intended tier; read back. Undo: `undo-labels JOURNAL --apply`.
+- **undo-labels**: puts back the `old` values of a labels, scenenames or rename journal's `PUT` rows that were
+  applied ("ok", or "unknown": no answer), never an "attempt" or "error" row; an older journal without phases row by
+  row. Only a record still as the run left it changes back. Its own writes go in `undo-labels-…/journal.jsonl`.
+- **rename-apply** (`rename-…jsonl`; protected libraries only with `"rename": true`):
+  - `--set-format`: `PUT /config/naming/<id>`, the arr's record with only the naming keys `naming_target` sets
+    changed, on the primary libraries (or `--only` / `--all-instances`). Undo: `undo-labels JOURNAL --apply`.
+  - `--pilot` / `--affected` / `--every-title`: per title `POST /command` `RescanMovie` / `RescanSeries`, then
+    `RenameFiles` with the file ids of the arr's own fresh `/rename` preview (also listed as `RENAME` rows, old → new
+    path). No undo: rename back with the arr. `--pilot --apply` records the title and a hash of that library's naming
+    target in `state/rename-pilot.json`; `--affected --apply` and `--every-title --apply` refuse, before any write,
+    in a library with no pilot under the current naming format.
+  - A preset or `*_folder` key adds `movieFolderFormat` / `seriesFolderFormat` to the same `PUT`: new titles' folders.
+    The season folder format is never set, and no command moves an existing folder.
+- **repair-imports** (also the sweep's import repair, `sweep-repairs.jsonl`): a recent import from a tier group
+  whose file lost its group gets the group (`write_label`) and a `RenameFiles` for those files. Undo of the labels:
+  `undo-labels`.
+- **repair-quality** (`quality-…jsonl`): a file the arr holds as Remux-1080p / Remux-2160p
+  that is an encode (Radarr's import trusted the MKV's embedded title) gets the quality it should be (Bluray-<res>,
+  or WEBDL / WEBRip-<res> when the release name says WEB). Detection (`remux_mislabel`) reads the files from
+  `/moviefile` and `/episodefile` only, and prefers missing a file to flagging a real Remux: an x264 / x265 codec
+  (an encoder library), a release group in an x265 tier or an x264 encode list, or a known release name without
+  "Remux" on a file whose codec doesn't read untouched; a file with no `sceneName` and no `originalFilePath` is never
+  flagged on that alone.
+  - The write: `PUT /moviefile/editor {movieFileIds, quality}` (Radarr) or `PUT /episodefile/editor
+    {episodeFileIds, quality}` (Sonarr), one file a call, `quality` the arr's own quality object from
+    `/qualitydefinition` with the file's revision kept. The gate is in the client (`quality_editor_refusal`, checked
+    in `Client._req` for every editor PUT): exactly those two keys, 1–200 ids, the quality's own keys and the
+    revision's only; never a group, language, scene name or full record. Then `POST /command RenameFiles` with only
+    those file ids.
+  - Dry run without `--apply`: lists title, library, quality now → should, and why. Each file is read again right
+    before its write and left alone when it changed since. Journal: an attempt / ok / error / unknown row per file with
+    the ids, the new quality and the old one, never the record.
+  - Protect mode: report only. A rename-only library (`"rename": true`) is report only too, unless the owner lists
+    it in `quality_repair.rename_only_libraries` (the config check refuses a managed or read-only library there):
+    then its client (`Client._rename_write`) takes this one editor shape as well. The version gate applies.
+  - The sweep looks for recent imports held as Remux after each batch, next to the import repair, and logs them; it
+    sets them right only with `sweep.repair_quality: true` (off by default; the owner turns it on), journaled in
+    `sweep-quality-YYYYmmdd.jsonl`.
+  - Undo: `repair-quality --undo JOURNAL` (dry run), then `--apply`: puts back the old quality of each file still at
+    the quality the run set (one changed since stays), then renames them. Its writes go in `quality-undo-…jsonl`.
+    `undo-labels` leaves these rows alone and says so.
+- **restore BACKUP --apply --understood** (`--understood` required: the dry run was read): refused while the sweep
+  holds its lock; locks the sweep (the restored state was never
+  verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
+  /customformat`), quality profiles (`PUT`, or `POST` for one deleted since), delay and release profiles, quality
+  definitions (not on Sonarr 5), naming, media management and title profiles (`PUT /movie|series/editor`, live ids
+  only). Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
+- **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
+  `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
+  `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
+  `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
+  - **On a protected library** (only one the owner lists in `sweep.protected_libraries`; the config check refuses a
+    managed one): the missing and cutoff lanes only, never x264 or cf_score. `Client._sweep_search_write` lets that
+    library's client send exactly `MoviesSearch {movieIds: [one]}`, `EpisodeSearch {episodeIds: [one or two]}` or
+    `SeasonSearch {seriesId, seasonNumber}`, nothing else: no Refresh (a title whose file is gone is skipped), no
+    grab, no format, profile or queue change. Its gate is the listing, a reachable arr and the version gate; `verify`
+    can't vouch for formats there, so it isn't required for those libraries (a managed library in the same run still
+    needs it). With every library protected and the list set, `verify` passes with nothing to check.
+
+## Page security
+
+- Commands are built from fixed argument lists and `shlex`-quoted. Never put user text into a shell string any other
+  way, and never let a page request choose a file path.
+- The optional page token (`OPTIMIZEARR_TOKEN`) is the owner's: never set, print or store it, and never turn
+  `token_for` down for them (`"all"`, every page behind the login, is the default). A token shorter than
+  `TOKEN_MIN` (16 characters) gets a warning on the status page.
+- **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
+  a danger confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
+- **Connection limits** (service.py; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
+  requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
+  slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers
+  and `BODY_DEADLINE = 20` seconds for a POST body, in all (the 30 s socket timeout is per read).
+- **First password**: `POST /settings/password` while the page has no login needs the one-time setup code
+  (`setup-code.txt` in the state folder, 0600, printed to the container log at start, never to service.log, the
+  status API or the support bundle; compared with `compare_digest`, deleted once used). An agent never reads it or
+  types it: setting the password is the owner's.
+- **Read-only viewer** : a viewer token (a header, for Homepage, Uptime Kuma,
+  Prometheus) and an optional viewer password (a `/login` for people), made, rotated and removed on Settings → Login
+  (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time).
+  `secrets.json` keeps the token's SHA-256 and the password's PBKDF2 hash (as the page password); the token is shown
+  once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. A
+  viewer reads every page and API except Settings; every POST it sends gets 403 (its own Log out only clears its
+  cookie), and its pages leave out every POST form and form-bound tick box (`viewer_html`). Never let a viewer
+  write, never give it Settings, and never make the viewer password the owner's. The owner's login is unchanged.
+- **ForwardAuth (`service.trusted_proxy`)** is the owner's to set. It trusts the user header only from a TCP peer
+  inside its CIDRs: never widen them past the proxy's own address (`/32`, IPv6 `/128`; not its Docker network, whose
+  gateway and other containers would be inside it), never trust `X-Forwarded-For` or any other forwarded header for
+  it, never add a header the browser can set, and never let it skip Apply's confirm page. It is a login, not a
+  replacement for the page password. `"header": null` lists a proxy that logs nobody in (Cloudflare Tunnel, plain
+  nginx): it is then trusted only for `X-Forwarded-For` and `X-Forwarded-Proto`, never as a login.
+- **Storage page** (`/storage`) is read-only: storage-audit's file list (`storage-files.json.gz`, written by
+  the same read-only job from the reads it already makes), integrity-scan's report and a listing of the quarantine
+  folders. Its buttons are existing ones: Stage: Efficient (pending overlay.json only), **Delete this copy…** (the
+  confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
+- **Undo an apply** (`/backups`, Changes to apply's second tab) is read-only apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
+  and prints the restore dry run. Never add another restore button or endpoint.
+- **Support bundle**: a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
+  password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.
+- **Back URLs**: `act_back` accepts only allowed pages, `/title?lib=..&id=..`, `/fix/review?area=..&i=..` and a
+  `#r-<id>` fragment matching `ROW_FRAG_RX` on an allowed path. The regexes end in `\Z` (never `$`, which lets a
+  trailing newline through).
+- **`GET /img/<lib>/<id>.jpg`** serves only `state/posters/<lib>/<id>.jpg` for a library in the config and a
+  digits-only id, a regular file (not a link) under that folder, at most 2 MiB, starting with JPEG, PNG or WebP bytes (served with that type). No
+  path from the request, no other types, CSP `img-src 'self'` unchanged.
+- Read-only pages that need an arr run arrtool subprocesses: `arrtool.py explain`, `arrtool.py title-info` (the
+  Title page `/title?lib=&id=`, with `write_block` set, under the Explain lock; the library a Radarr/Sonarr in the
+  config and the id a plain positive integer; it also caches posters), `arrtool.py wanted`, `arrtool.py now-playing`,
+  and the `posters` and `backup-check` jobs. **Rank ladder** (`/tiers`) and **review mode** (`/fix/review`) only
+  read; their buttons are the existing commands and staging. Now playing keeps titles and a user count only; the backup check reads a temp copy of the backup's
+  database (`PRAGMA integrity_check`), never config.xml.
+- The optional Cloudflare cache (`cfcache.py`, port 8191) forwards Prowlarr's solver requests. Don't publish that
+  port through a tunnel or reverse proxy, and don't point anything but Prowlarr at it.

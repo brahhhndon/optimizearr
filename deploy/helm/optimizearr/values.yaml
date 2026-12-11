@@ -1,0 +1,82 @@
+# Optimizearr Helm values. See docs/kubernetes.md for the walkthrough.
+
+# nameOverride changes the resource names (and the selector label); fullnameOverride sets the whole name. Set either
+# only on a new release: on an existing one the Deployment selector can't change and the PVC would be a new, empty one.
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/brahhhndon/optimizearr
+  # empty: v<appVersion> from Chart.yaml. "latest" follows main.
+  tag: ""
+  pullPolicy: IfNotPresent
+# needed only for a private image: a docker-registry Secret for its registry
+imagePullSecrets: []
+
+# Job times are local to this zone, e.g. America/New_York
+timezone: UTC
+
+# The pod runs as this user and group, never as root. /config is made writable for the group through fsGroup.
+securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# Keys come from a Secret you create yourself; every key in it becomes an environment variable.
+# The example config reads RADARR_API_KEY and SONARR_API_KEY; others (PLEX_TOKEN, TAUTULLI_API_KEY,
+# OPTIMIZEARR_TOKEN, ...) are whatever api_key_env / token_env your config names.
+#   kubectl create secret generic optimizearr-keys --from-literal=RADARR_API_KEY=... --from-literal=SONARR_API_KEY=...
+existingSecret: ""
+# extra plain environment variables (no secrets here: values.yaml is not a secret store)
+env: {}
+
+# /config holds instances.json, overlay.json, secrets.json (keys saved from the Settings page) and state/
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 1Gi
+
+# Optional first-start config. Copied to /config/instances.json only when that file doesn't exist yet, so the
+# page's Settings and Apply keep working afterwards (they rewrite the file). Empty: the built-in example is used.
+# Pass the file as a string: --set-file seedConfig=instances.json
+seedConfig: ""
+
+# Optional media for storage-audit, torrent-audit and integrity-scan, mounted at mountPath (point the config's
+# storage/qbit path_map at it).
+# Quarantine moves files: it needs readOnly: false. Leave read-only unless you turn quarantine on.
+media:
+  enabled: false
+  mountPath: /host/media
+  existingClaim: ""
+  hostPath: ""
+  readOnly: true
+
+service:
+  type: ClusterIP
+  port: 8484
+  # the optional Cloudflare cookie cache ("cloudflare": {"proxy": true}); off unless you use it
+  cfcache: false
+  cfcachePort: 8191
+
+# Off by default. The page has no login until you set one on its Settings page, and it must never be public:
+# keep any ingress on your LAN or behind your own auth. Add the host name to service.allowed_hosts in the config,
+# or the page answers 421 (it refuses unknown Host names to stop DNS rebinding).
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: optimizearr.local
+  tls: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 1Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,21 @@
+{
+  "trash_id": "1901743c27c12996477fa1020fb9c392",
+  "trash_scores": {
+    "default": 50,
+    "keep": 50,
+    "efficient": 50
+  },
+  "name": "Season pack (prefer)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Season pack",
+      "implementation": "ReleaseTypeSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 3
+      }
+    }
+  ]
+}

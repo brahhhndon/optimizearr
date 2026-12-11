@@ -1,0 +1,54 @@
+Optimizearr: third-party material and attribution
+
+TRaSH Guides (https://github.com/TRaSH-Guides/Guides), MIT License, Copyright (c) 2021 TRaSH.
+  The full license text, which must travel with the adapted material, is in LICENSES/TRaSH-Guides-MIT.txt.
+  Several release-group lists and regular expressions in data/tiers.json (x264 Bluray/WEB tiers, LQ groups,
+  streaming-service tags, audio, HDR, 3D, language conditions) are adapted from TRaSH custom formats. The JSON
+  layout produced by tools/generate.py follows the TRaSH custom-format schema. dist/NOTICE.md repeats this for
+  anyone who copies the generated files on their own.
+  data/trash-formats.json is a copy of TRaSH's non-tier custom formats (HDR, audio, streaming services, language),
+  their cf-groups, conflicts.json and quality-size presets from docs/json/{radarr,sonarr} at TRaSH Guides commit
+  d65a3014a7e46ca11a22d6f528dc92f7a9c2638d (2026-12-08), made by tools/vendor_trash.py (only the regex101 links and
+  score sets are dropped, the default score is kept). It is refreshed only by a reviewed commit, never fetched.
+  tests/corpus/trash.json holds the test names from the regex101 page each TRaSH custom format links (the TRaSH
+  maintainers' own test strings, published with the guide): factual release names, used only as test input.
+  data/trash-ids.json (made by tools/vendor_trash_ids.py from a TRaSH Guides checkout; its commit is recorded in
+  the file) maps TRaSH trash_ids to custom-format, quality-profile and quality-size names, so `arrtool.py import`
+  can read a Recyclarr or Configarr file that names them by id. Nothing is fetched at run time.
+
+Dictionarry / Profilarr database (https://github.com/Dictionarry-Hub), no license file published at the time of
+  writing. Encoder-group tier ideas (e.g. how Prof/Sev/QxR-class encoders compare) were informed by its public
+  ranking discussion; no files were copied. Attribution given in good faith; open an issue if the authors object.
+
+Dictionarry schema (https://github.com/Dictionarry-Hub/schema), MIT License, Copyright (c) 2025 Dictionarry.
+  tests/fixtures/pcd-schema-1.1.0/ is an unmodified copy of its 1.1.0 ops, used only to test the Profilarr export;
+  the license text is in LICENSES/Dictionarry-schema-MIT.txt. dist/profilarr follows that schema; no schema SQL
+  is shipped in it.
+
+Inter (https://github.com/rsms/inter), SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project Authors.
+  fonts/font.woff2 is an unmodified copy of InterVariable.woff2 from the Inter 4.1 release (Inter-4.1.zip, SHA-256
+  9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e); the page serves it as 'Optimizearr Sans'.
+  The license text is in LICENSES/Inter-OFL.txt.
+
+Import fixtures: tests/fixtures/import/ holds small configuration files in the documented input formats of
+  Recyclarr, Configarr, Huntarr, NewtArr, NeutArr, Rangarr, Upgradinatorr, Decluttarr, qbit_manage, Maintainerr
+  and Janitorr, with made-up values and no comments or other text from those projects, used only as test input.
+
+Recyclarr (https://github.com/recyclarr/recyclarr), MIT License. The snippets in dist/recyclarr follow its
+  configuration format; no Recyclarr code is included.
+
+Configarr (https://github.com/raydak-labs/configarr) and HolyArrs (https://github.com/HolyArrs): the snippets
+  and the regex-length splitting target their documented input formats only. No code from these AGPL projects
+  is included.
+
+The container image installs Alpine Linux's ffmpeg packages (for ffprobe, used by integrity-scan). They are
+  licensed GPL-2.0-or-later as Alpine builds them (with x264 and x265); their source is in Alpine's aports
+  repository (https://gitlab.alpinelinux.org/alpine/aports). No ffmpeg code is part of this project's own files.
+
+The posters in docs/screenshots/demo-posters/ (and so in the README screenshots) are original artwork made for the
+  demo by tools/make_demo_posters.py from shapes, gradients and system fonts. They are not the films' or shows'
+  posters and use no studio, TMDB or fan artwork, logos, likenesses or title treatments; the taglines are written
+  for the demo. The titles are named only to make the sample library look real.
+
+Release-group names are factual identifiers used for matching. Their inclusion is not an endorsement, and
+  this project links to no releases or indexers.

@@ -1,0 +1,48 @@
+# Rangarr config.yaml (made-up values, comments left out; shape from its documented example)
+global:
+  interval: 3600
+  missing_batch_size: 20
+  upgrade_batch_size: 10
+  max_queue_size: 20
+  retry_interval_days: 30
+  exclude_tags: ["on-hold"]
+  active_hours: "22:00-06:00"
+  season_packs: false
+  dry_run: true
+
+instances:
+  sonarr-tv:
+    type: sonarr
+    host: "http://sonarr:8989"
+    api_key: "YOUR_SONARR_KEY"
+    enabled: false
+
+  radarr:
+    type: radarr
+    host: "http://radarr:7878"
+    api_key: "YOUR_RADARR_KEY"
+    enabled: true
+
+  radarr-4k:
+    type: radarr
+    host: "http://radarr-4k:7879"
+    api_key: "ANOTHER_KEY"
+    enabled: false
+
+  lidarr-music:
+    type: lidarr
+    host: "http://lidarr:8686"
+    api_key: "YOUR_LIDARR_KEY"
+    enabled: false
+
+  readarr:
+    type: readarr
+    host: "http://readarr:8787"
+    api_key: "YOUR_READARR_KEY"
+    enabled: false
+
+  Whisparr:
+    type: whisparr_v3
+    host: "http://whisparr:6969"
+    api_key: "YOUR_WHISPARR_KEY"
+    enabled: false

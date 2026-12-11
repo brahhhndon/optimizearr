@@ -1,0 +1,134 @@
+# Optimizearr on Kubernetes without Helm: a PVC for /config, a Deployment that runs as 1000:1000 with a read-only
+# root filesystem, and a ClusterIP Service on 8484. See docs/kubernetes.md.
+#
+#   kubectl create namespace media                     # or use your own; change it below
+#   kubectl -n media create secret generic optimizearr-keys \
+#     --from-literal=RADARR_API_KEY=... --from-literal=SONARR_API_KEY=...
+#   kubectl -n media apply -f optimizearr.yaml
+#   kubectl -n media port-forward svc/optimizearr 8484:8484      # then open http://127.0.0.1:8484
+#
+# This file is kept in step with deploy/helm/optimizearr (tests/test_deploy.py checks the shared settings).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: optimizearr
+  labels:
+    app.kubernetes.io/name: optimizearr
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: optimizearr
+  labels:
+    app.kubernetes.io/name: optimizearr
+spec:
+  replicas: 1                      # one scheduler: two pods would run every job twice
+  strategy:
+    type: Recreate                 # a ReadWriteOnce /config can't be shared by the old and new pod
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: optimizearr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: optimizearr
+    spec:
+      # if you pull from a private registry, add a docker-registry Secret for it:
+      # imagePullSecrets:
+      #   - name: ghcr-pull
+      terminationGracePeriodSeconds: 70     # a sweep stops at the end of its batch on SIGTERM, within 60 s
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: optimizearr
+          image: ghcr.io/brahhhndon/optimizearr:v1.0.0
+          imagePullPolicy: IfNotPresent
+          args: ["--config", "/config/instances.json", "--port", "8484"]
+          env:
+            - name: TZ
+              value: UTC                    # your zone, e.g. America/New_York: job times are local to it
+            - name: HOME
+              value: /config
+          envFrom:
+            - secretRef:
+                name: optimizearr-keys     # every key becomes an environment variable
+          ports:
+            - name: http
+              containerPort: 8484
+          startupProbe:
+            httpGet:
+              path: /healthz?live=1
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /healthz?live=1
+              port: http
+            periodSeconds: 60
+            timeoutSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz?live=1
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+            # optional media for storage-audit, torrent-audit and integrity-scan (read-only is enough;
+            # quarantine moves files and needs readOnly: false)
+            # - name: media
+            #   mountPath: /host/media
+            #   readOnly: true
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: optimizearr
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        # - name: media
+        #   persistentVolumeClaim:
+        #     claimName: media
+        #     readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: optimizearr
+  labels:
+    app.kubernetes.io/name: optimizearr
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: optimizearr
+  ports:
+    - name: http
+      port: 8484
+      targetPort: http

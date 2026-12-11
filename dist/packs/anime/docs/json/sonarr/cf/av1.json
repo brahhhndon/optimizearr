@@ -1,0 +1,19 @@
+{
+  "trash_id": "e5e892253f8f07d23fd0b1187cdd3de4",
+  "trash_scores": {
+    "default": -500
+  },
+  "name": "AV1",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "AV1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\bAV1\\b"
+      }
+    }
+  ]
+}

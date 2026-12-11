@@ -1,0 +1,603 @@
+"""Leaving Soon: titles the owner's rules pick go into a Plex collection for a grace period; after it, plan offers to
+unmonitor them and apply writes it. Nothing is ever deleted. A fake Plex (real HTTP on 127.0.0.1, with the collection
+endpoints python-plexapi uses) next to MemArr; Tautulli and Seerr are fed as data. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import contextlib, copy, glob, http.server, io, json, os, shutil, sys, tempfile, time, unittest
+import urllib.parse
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_integration as I  # noqa: E402
+
+TOKEN = "plex-test-token-1a2b3c4d5e6f"
+DAY = 86400
+NOW = int(time.time())
+MID = "abc123machine"
+
+
+def iso(ts):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+class FakePlex:
+    """sections, movies/shows with lastViewedAt, and regular collections: list (type=18), children, create (POST
+    /library/collections), add (PUT .../items?uri=), remove (DELETE .../items/<rk>). Anything else is a 404 and
+    is recorded, so a test can tell no other write was made."""
+
+    def __init__(self):
+        self.sections = [{"key": "1", "type": "movie", "title": "Movies", "Location": [{"path": "/media/movies"}]},
+                         {"key": "2", "type": "show", "title": "TV Shows", "Location": [{"path": "/media/tv"}]},
+                         {"key": "3", "type": "movie", "title": "Other", "Location": [{"path": "/media/other"}]}]
+        self.items = {}
+        self.collections = {}          # rk -> {"title", "section", "smart", "members": [rk]}
+        self.writes, self.unknown = [], []
+        self._next = 900
+
+    def movie(self, rk, title, tmdb, last=None, added=None, section="1"):
+        self.items[str(rk)] = {"ratingKey": str(rk), "title": title, "Guid": [{"id": f"tmdb://{tmdb}"}],
+                               "lastViewedAt": last, "addedAt": added or NOW - 1000 * DAY, "_s": section, "_t": 1}
+
+    def show(self, rk, title, tvdb, last=None, section="2"):
+        self.items[str(rk)] = {"ratingKey": str(rk), "title": title, "Guid": [{"id": f"tvdb://{tvdb}"}],
+                               "lastViewedAt": last, "addedAt": NOW - 1000 * DAY, "_s": section, "_t": 2}
+
+    def members(self, title="Leaving Soon", section="1"):
+        c = [c for c in self.collections.values() if c["title"] == title and c["section"] == section]
+        return set(c[0]["members"]) if c else set()
+
+    def handle(self, method, path, q, token):
+        if token != TOKEN:
+            return 401, {}
+        parts = path.strip("/").split("/")
+        if method == "GET" and path == "/":
+            return 200, {"MediaContainer": {"machineIdentifier": MID}}
+        if method == "GET" and path == "/library/sections":
+            return 200, {"MediaContainer": {"Directory": self.sections}}
+        if method == "GET" and len(parts) == 4 and parts[:2] == ["library", "sections"] and parts[3] == "all":
+            t = int(q.get("type", 1))
+            if t == 18:
+                rows = [{"ratingKey": rk, "title": c["title"], "smart": "1" if c["smart"] else "0", "type": "collection"}
+                        for rk, c in self.collections.items() if c["section"] == parts[2]]
+                return 200, {"MediaContainer": {"Metadata": rows}}
+            rows = [{k: v for k, v in m.items() if not k.startswith("_") and v is not None}
+                    for m in self.items.values() if m["_s"] == parts[2] and m["_t"] == t]
+            return 200, {"MediaContainer": {"totalSize": len(rows), "Metadata": rows}}
+        if method == "GET" and len(parts) == 4 and parts[:2] == ["library", "collections"] and parts[3] == "children":
+            c = self.collections.get(parts[2])
+            if c is None:
+                return 404, {}
+            rows = [{"ratingKey": rk} for rk in c["members"]]
+            return 200, {"MediaContainer": {"totalSize": len(rows), "Metadata": rows}}
+        if method == "GET" and len(parts) == 3 and parts[:2] == ["library", "metadata"] and parts[2] in self.items:
+            m = self.items[parts[2]]            # one item (Leaving Soon's delete reads its last play again)
+            return 200, {"MediaContainer": {"Metadata": [{k: v for k, v in m.items() if not k.startswith("_")
+                                                          and v is not None}]}}
+        uri_rk = str(q.get("uri", "")).rsplit("/", 1)[-1]
+        if method == "POST" and path == "/library/collections":
+            self.writes.append((method, path, dict(q)))
+            assert q["uri"].startswith(f"server://{MID}/com.plexapp.plugins.library/library/metadata/"), q
+            assert q["smart"] == "0"
+            self._next += 1
+            rk = str(self._next)
+            self.collections[rk] = {"title": q["title"], "section": q["sectionId"], "smart": False, "members": [uri_rk]}
+            return 200, {"MediaContainer": {"Metadata": [{"ratingKey": rk}]}}
+        if method == "PUT" and len(parts) == 4 and parts[:2] == ["library", "collections"] and parts[3] == "items":
+            self.writes.append((method, path, dict(q)))
+            c = self.collections[parts[2]]
+            if uri_rk not in c["members"]:
+                c["members"].append(uri_rk)
+            return 200, {}
+        if method == "DELETE" and len(parts) == 5 and parts[:2] == ["library", "collections"] and parts[3] == "items":
+            self.writes.append((method, path, dict(q)))
+            c = self.collections[parts[2]]
+            c["members"] = [x for x in c["members"] if x != parts[4]]
+            return 200, {}
+        self.unknown.append((method, path))
+        return 404, {}
+
+
+class FakePlexServer:
+    def __init__(self, plex):
+        fake = plex
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def _do(self):
+                u = urllib.parse.urlsplit(self.path)
+                code, body = fake.handle(self.command, u.path, dict(urllib.parse.parse_qsl(u.query)),
+                                         self.headers.get("X-Plex-Token"))
+                data = json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_PUT = do_POST = do_DELETE = _do
+
+            def log_message(self, *a):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        _testenv.serve(self.httpd)
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def movie(i, title, tmdb, added_days, monitored=True, has_file=True, profile=1):
+    return {"id": i, "title": title, "year": 2000 + i, "tmdbId": tmdb, "monitored": monitored, "hasFile": has_file,
+            "added": iso(NOW - added_days * DAY), "qualityProfileId": profile}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.plex = FakePlex()
+        self.srv = FakePlexServer(self.plex)
+        with open(os.path.join(HERE, "fixtures", "instances.test.json")) as fh:
+            cfg = json.load(fh)
+        cfg["state_dir"] = os.path.join(self.tmp, "state")
+        cfg["plex"] = {"url": self.srv.url, "sections": ["Movies", "TV Shows"]}
+        cfg["seerr"] = {"url": "http://seerr.invalid:5055", "api_key_env": "SEERR_API_KEY"}
+        cfg["leaving_soon"] = {"enabled": True, "grace_days": 14, "warn_days": 3, "libraries": {
+            "radarr": {"section": "Movies", "watched_more_than_days": 365, "never_played_added_more_than_days": 180,
+                       "min_age_days": 90, "exclude_played_within_days": 60, "not_requested_within_days": 90,
+                       "keep_requested_by": ["Alice"]},
+            "sonarr": {"section": "TV Shows", "watched_more_than_days": 365}}}
+        self.cfg = cfg
+        self.overlay = os.path.join(self.tmp, "overlay.json")
+        I.wjson(self.overlay, {"schema": 1, "instances": {"radarr": {"variants": {
+            "Keep": [{"title": "Foxtrot", "year": 2006, "tmdbId": 106}]}}}})
+        self.write_cfg()
+        env = mock.patch.dict(os.environ, {"PLEX_TOKEN": TOKEN})
+        env.start()
+        self.addCleanup(env.stop)
+        profiles = [{"id": 1, "name": "1080p", "formatItems": []}, {"id": 2, "name": "1080p" + T.SEP + "Keep",
+                                                                    "formatItems": []}]
+        self.radarr = T.MemArr("radarr", profiles=profiles, items=[
+            movie(1, "Alpha", 101, 900),                     # last played 800 d ago: watched rule
+            movie(2, "Bravo", 102, 400),                     # never played, added 400 d ago: never-played rule
+            movie(3, "Charlie", 103, 900),                   # played 10 d ago (Plex): excluded
+            movie(4, "Delta", 104, 900),                     # requested in Seerr 5 d ago: excluded
+            movie(5, "Echo", 105, 900),                      # requested by Alice long ago: kept
+            movie(6, "Foxtrot", 106, 900),                   # in the overlay Keep list: kept
+            movie(7, "Golf", 107, 30),                       # added 30 d ago: under min_age_days
+            movie(8, "Hotel", 108, 900, monitored=False),    # not monitored
+            movie(9, "India", 109, 900),                     # not in Plex
+            movie(10, "Juliet", 110, 900, profile=2)],       # in a Keep profile
+            files=[{"id": 100 + i, "movieId": i, "size": 5e9, "path": f"/m/{i}.mkv"} for i in range(1, 11)])
+        self.sonarr = T.MemArr("sonarr", profiles=profiles, items=[
+            {"id": 1, "title": "Show One", "year": 2001, "tvdbId": 501, "monitored": True, "added": iso(NOW - 900 * DAY),
+             "qualityProfileId": 1, "statistics": {"episodeFileCount": 3}}])
+        for i, (rk, last) in enumerate([(11, NOW - 800 * DAY), (12, None), (13, NOW - 10 * DAY), (14, None),
+                                        (15, None), (16, None), (17, None), (18, None), (20, None)], start=1):
+            tmdb = 100 + (i if rk != 20 else 10)
+            self.plex.movie(rk, f"m{rk}", tmdb, last)
+        self.plex.show(51, "Show One", 501, NOW - 400 * DAY)
+        self.watch = {}
+        self.seerr = {("movie", 104): {"last": NOW - 5 * DAY, "by": {"bob"}},
+                      ("movie", 105): {"last": NOW - 400 * DAY, "by": {"alice"}}}
+
+    def tearDown(self):
+        self.srv.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write_cfg(self):
+        self.cpath = os.path.join(self.tmp, "instances.json")
+        I.wjson(self.cpath, self.cfg)
+
+    def model(self):
+        return T.Model(config_path=self.cpath, overlay_path=self.overlay)
+
+    def clients(self):
+        return {"radarr": (self.radarr, "radarr", "5.0.0"), "sonarr": (self.sonarr, "sonarr", "4.0.0")}
+
+    def run_ls(self, **kw):
+        args = dict({"only": None, "apply": False, "show": 0, "undo": None}, **kw)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(T, "connect", lambda model, only=None, **k: {
+                n: v for n, v in self.clients().items() if not only or n in only}), \
+                mock.patch.object(T, "_leaving_soon_inputs", lambda *a: (self.watch, self.seerr)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = T.cmd_leaving_soon(self.model(), type("A", (), args)())
+            except T.Abort as e:
+                return 2, out.getvalue() + str(e)
+        return rc, out.getvalue() + err.getvalue()
+
+    def state(self):
+        with open(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)) as fh:
+            return json.load(fh)
+
+    def report(self):
+        with open(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_REPORT)) as fh:
+            return json.load(fh)
+
+    def no_arr_writes(self):
+        self.assertEqual(self.radarr.writes, [])
+        self.assertEqual(self.sonarr.writes, [])
+
+
+class Rules(Base):
+    def test_dry_run_picks_by_rules_and_writes_nothing(self):
+        rc, out = self.run_ls()
+        self.assertEqual(rc, 0, out)
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        added = {x["title"]: x["reason"] for x in rep["radarr"]["added"]}
+        self.assertEqual(set(added), {"Alpha", "Bravo"}, out)
+        self.assertIn("last played 800 d ago", added["Alpha"])
+        self.assertIn("added 400 d ago", added["Bravo"])
+        self.assertEqual({x["title"] for x in rep["sonarr"]["added"]}, {"Show One"})
+        skipped = rep["radarr"]["skipped"]
+        for why in ("in Keep", "not monitored", "not in the Plex library", "played N d ago",
+                    "requested by alice", "requested in Seerr N d ago", "added N d ago (min_age_days N)"):
+            self.assertIn(why, skipped, skipped)
+        self.assertEqual(skipped["in Keep"], 2)                     # the overlay list and the Keep profile
+        self.assertEqual(self.plex.writes, [])
+        self.assertFalse(os.path.exists(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)))
+        self.assertIn("dry run", out)
+        self.no_arr_writes()
+
+    def test_tautulli_play_excludes_and_counts_as_last_play(self):
+        self.watch = {T._watch_key("movie", "Bravo", 2002): {"last": NOW - 20 * DAY, "plays": 1}}
+        self.run_ls()
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        self.assertEqual({x["title"] for x in rep["radarr"]["added"]}, {"Alpha"})
+
+    def test_off_by_default_does_nothing(self):
+        self.cfg["leaving_soon"]["enabled"] = False
+        self.write_cfg()
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("leaving_soon is off", out)
+        self.assertEqual(self.plex.writes, [])
+
+    def test_section_must_be_listed_in_plex_sections(self):
+        self.cfg["plex"]["sections"] = ["TV Shows"]
+        self.write_cfg()
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("plex.sections", out)
+        self.assertEqual(self.plex.writes, [])
+
+    def test_validation(self):
+        bad = [({"enabled": "yes"}, "enabled must be true or false"),
+               ({"enabled": True, "libraries": {"radarr-4k": {"section": "Movies", "watched_more_than_days": 9}}},
+                "protected"),
+               ({"libraries": {"radarr": {"section": "Movies"}}}, "needs a rule"),
+               ({"libraries": {"radarr": {"section": "Movies", "watched_more_than_days": -1}}}, "above 0"),
+               ({"libraries": {"radarr": {"section": "Movies", "watched_more_than_days": 9, "max_per_run": 0}}},
+                "max_per_run"),
+               ({"enabled": True, "libraries": {"nope": {"section": "Movies", "watched_more_than_days": 9}}},
+                "not in the config"),
+               ({"grace": 3}, "unknown leaving_soon key")]
+        for block, msg in bad:
+            self.cfg["leaving_soon"] = block
+            self.write_cfg()
+            with self.assertRaises(T.Abort) as cm:
+                self.model()
+            self.assertIn(msg, str(cm.exception))
+        # while it is off, a library that isn't an instance or is protected is only skipped (the example names
+        # both radarr and sonarr; deleting the one you don't have must not stop every command)
+        for libs in ({"nope": {"section": "Movies", "watched_more_than_days": 9}},
+                     {"radarr-4k": {"section": "Movies", "watched_more_than_days": 9}}):
+            self.cfg["leaving_soon"] = {"enabled": False, "libraries": libs}
+            self.write_cfg()
+            self.assertEqual(T.leaving_soon_conf(self.model())["libraries"], {})
+        self.cfg.pop("plex")
+        self.cfg["leaving_soon"] = {"enabled": True, "libraries": {"sonarr": {"section": "TV Shows",
+                                                                             "watched_more_than_days": 9}}}
+        self.write_cfg()
+        with self.assertRaises(T.Abort) as cm:
+            self.model()
+        self.assertIn("needs the plex block", str(cm.exception))
+
+
+class Sync(Base):
+    def test_apply_creates_the_collection_and_records_entry(self):
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
+        self.assertEqual(self.plex.members("Leaving Soon", "2"), {"51"})
+        methods = [w[0] for w in self.plex.writes]
+        self.assertEqual(methods.count("POST"), 2)                    # one collection per section
+        self.assertNotIn("DELETE", methods)
+        self.assertEqual(self.plex.unknown, [])
+        st = self.state()["instances"]["radarr"]
+        e = st["entries"]["tmdb:101"]
+        self.assertEqual(e["status"], "in")
+        self.assertAlmostEqual(e["deadline"] - e["entered"], 14 * DAY, delta=1)
+        self.assertTrue(st["synced_at"])
+        self.assertIn("LEAVING SOON NEW:", out)
+        self.assertEqual(len(glob.glob(os.path.join(self.cfg["state_dir"], "journals", "leaving-soon-*.jsonl"))), 1)
+        self.no_arr_writes()
+        # a second run changes nothing in Plex
+        n = len(self.plex.writes)
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(len(self.plex.writes), n, out)
+        self.assertNotIn("LEAVING SOON NEW:", out)
+
+    def test_max_per_run(self):
+        self.cfg["leaving_soon"]["libraries"]["radarr"]["max_per_run"] = 1
+        self.write_cfg()
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11"})      # oldest activity first
+        self.assertIn("1 more match", out)
+        self.assertNotIn("sonarr", self.state()["instances"])               # --only: only its instance
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
+
+    def test_watched_or_requested_since_leaves_the_collection(self):
+        self.run_ls(apply=True)
+        self.plex.items["11"]["lastViewedAt"] = NOW - DAY               # watched again
+        self.seerr[("movie", 102)] = {"last": NOW - DAY, "by": {"bob"}}  # requested again
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), set())
+        self.assertIn("11", self.plex.items)                            # only the membership is gone
+        st = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual(st["tmdb:101"]["status"], "removed")
+        self.assertIn("played", st["tmdb:101"]["left_why"])
+        self.assertIn("requested", st["tmdb:102"]["left_why"])
+
+    def test_owner_items_are_never_touched_and_hand_removal_is_held(self):
+        self.run_ls(apply=True)
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].append("13")              # the owner added Charlie by hand
+        self.plex.collections[col]["members"].remove("12")              # and took Bravo out
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "13"}, out)
+        st = self.state()["instances"]["radarr"]
+        self.assertEqual(st["entries"]["tmdb:102"]["status"], "removed")
+        self.assertIn("tmdb:102", st["held"])
+        self.run_ls(apply=True)
+        self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))   # not added back
+
+    def test_smart_collection_is_refused(self):
+        self.plex.collections["700"] = {"title": "Leaving Soon", "section": "1", "smart": True, "members": []}
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("smart collection", out)
+        self.assertEqual(self.plex.writes, [])
+
+    def test_undo_takes_out_what_the_run_added_and_holds_it(self):
+        self.run_ls(apply=True)
+        j = glob.glob(os.path.join(self.cfg["state_dir"], "journals", "leaving-soon-2*.jsonl"))[0]
+        rc, out = self.run_ls(undo=j)                                   # dry run first
+        self.assertIn("would be undone", out)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
+        rc, out = self.run_ls(undo=j, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), set())
+        self.assertEqual(self.plex.members("Leaving Soon", "2"), set())
+        self.assertEqual(len(self.plex.collections), 2)                 # the collections stay: never deleted
+        st = self.state()["instances"]["radarr"]
+        self.assertEqual(st["entries"]["tmdb:101"]["status"], "removed")
+        self.assertIn("tmdb:101", st["held"])
+        self.run_ls(apply=True)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), set())  # the hold keeps them out
+        # a rules change ends the hold
+        self.cfg["leaving_soon"]["libraries"]["radarr"]["min_age_days"] = 91
+        self.write_cfg()
+        self.run_ls(apply=True)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
+
+    def test_undo_of_a_removal_puts_it_back_with_its_old_date(self):
+        self.run_ls(apply=True)
+        entered = self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["entered"]
+        self.plex.items["11"]["lastViewedAt"] = NOW - DAY
+        self.run_ls(apply=True)
+        js = sorted(glob.glob(os.path.join(self.cfg["state_dir"], "journals", "leaving-soon-2*.jsonl")))
+        rc, out = self.run_ls(undo=js[-1], apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("11", self.plex.members("Leaving Soon", "1"))
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:101"]
+        self.assertEqual((e["status"], e["entered"]), ("in", entered))
+
+    def test_due_warning_line(self):
+        self.run_ls(apply=True)
+        st = self.state()
+        st["instances"]["radarr"]["entries"]["tmdb:101"]["deadline"] = NOW + DAY
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        rc, out = self.run_ls(apply=True)
+        self.assertIn("LEAVING SOON DUE:", out)
+        self.assertIn("Alpha", out.split("LEAVING SOON DUE:")[1])
+        rc, out = self.run_ls(apply=True)
+        self.assertNotIn("LEAVING SOON DUE:", out)                      # said once
+
+
+class Unmonitor(Base):
+    """the grace deadline -> plan's "unmonitor" op"""
+
+    def due_state(self, synced=None, deadline=None):
+        self.run_ls(apply=True)
+        st = self.state()
+        inst = st["instances"]["radarr"]
+        inst["entries"]["tmdb:101"]["deadline"] = deadline or NOW - DAY
+        if synced is not None:
+            inst["synced_at"] = synced
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+
+    def live(self):
+        return {"items": self.radarr.get("/movie")}
+
+    def test_past_deadline_is_offered_only_then(self):
+        self.due_state(deadline=NOW + DAY)
+        rows, notes = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())
+        self.assertEqual(rows, [])
+        self.due_state()
+        rows, notes = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())
+        self.assertEqual([r["title"] for r in rows], ["Alpha"])
+        ops = {"instance": "radarr", "app": "radarr", "mode": "tiered", "cf_create": [], "cf_update": [],
+               "cf_delete": [], "profile_create": [], "profile_update": [], "profile_delete": [], "qdef_update": None,
+               "mm_update": None, "moves": [], "notes": [], "unmonitor": rows}
+        self.assertEqual(T.count_ops(ops), 1)
+        self.assertIn("UNMONITOR   Alpha", T.describe(ops))
+        self.assertEqual(T.planned_write_paths(ops), {"/movie/editor"})
+
+    def test_stale_sync_offers_nothing(self):
+        self.due_state(synced=NOW - 3 * DAY)
+        rows, notes = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())
+        self.assertEqual(rows, [])
+        self.assertIn("run leaving-soon --apply first", notes[0])
+
+    def test_keep_now_or_unmonitored_or_off_offers_nothing(self):
+        self.due_state()
+        I.wjson(self.overlay, {"schema": 1, "instances": {"radarr": {"variants": {
+            "Keep": [{"title": "Alpha", "year": 2001, "tmdbId": 101}]}}}})
+        self.assertEqual(T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())[0], [])
+        I.wjson(self.overlay, {"schema": 1, "instances": {}})
+        self.radarr.items[0]["monitored"] = False
+        self.assertEqual(T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())[0], [])
+        self.radarr.items[0]["monitored"] = True
+        self.cfg["leaving_soon"]["unmonitor"] = False
+        self.write_cfg()
+        self.assertEqual(T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())[0], [])
+
+    def test_execute_unmonitors_and_deletes_nothing(self):
+        ops = {"instance": "radarr", "app": "radarr", "unmonitor": [{"id": 1, "title": "Alpha"}, {"id": 8}]}
+        T.execute_unmonitor(self.radarr, ops, lambda s: None)
+        self.assertFalse(self.radarr.items[0]["monitored"])
+        self.assertEqual(self.radarr.writes, [("PUT", "/movie/editor")])   # Hotel was already unmonitored
+        self.assertEqual(len(self.radarr.items), 10)
+
+
+class PlanApply(I.Integration):
+    """end to end: plan lists the unmonitor, apply writes it with its usual checks, a hand-edited one is dropped"""
+
+    def setUp(self):
+        super().setUp()
+        self.model.c["leaving_soon"] = {"enabled": True, "grace_days": 14, "libraries": {
+            "radarr": {"section": "Movies", "watched_more_than_days": 365}}}
+        st = {"instances": {"radarr": {"synced_at": NOW - 3600, "entries": {
+            "tmdb:501": {"title": "Fast Five", "id": 1, "rk": "1", "entered": NOW - 20 * DAY,
+                         "deadline": NOW - 6 * DAY, "status": "in", "reason": "last played 900 d ago"}}, "held": {}}}}
+        for m in self.radarr.items:
+            m["tmdbId"] = 500 + m["id"]
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.model.state_dir, T.LEAVING_SOON_STATE), st)
+
+    def test_plan_then_apply_unmonitors(self):
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("UNMONITOR   Fast Five", out)
+        plan_file = out.split("plan file: ")[1].split()[0]
+        with open(plan_file) as fh:
+            plan = json.load(fh)
+        self.assertEqual([u["id"] for u in plan["instances"]["radarr"]["ops"]["unmonitor"]], [1])
+        # a hand-added unmonitor is not one plan offers: it is left out
+        plan["instances"]["radarr"]["ops"]["unmonitor"].append({"id": 3, "title": "Barbershop"})
+        I.wjson(plan_file, plan)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=plan_file)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 planned unmonitor(s) left out", out)
+        mon = {m["id"]: m["monitored"] for m in self.radarr.items}
+        self.assertEqual(mon, {1: False, 2: True, 3: True})
+        self.assertFalse(any(w[0] == "DELETE" and "movie" in w[1] for w in self.radarr.writes))
+        self.assertEqual(len(self.radarr.items), 3)
+        self.assertEqual(len(self.radarr.files), 3)
+        st = T.read_ls_state(self.model)["instances"]["radarr"]["entries"]["tmdb:501"]
+        self.assertTrue(st.get("unmonitored_at"))
+
+
+class Service(unittest.TestCase):
+    def test_job_is_off_by_default_and_never_run_now(self):
+        self.assertIs(S.DEFAULTS["jobs"]["leaving-soon"]["enabled"], False)
+        self.assertNotIn("leaving-soon", S.RUN_NOW)
+        self.assertIn("leaving-soon", S.CONFIG_HELD_WRITERS)
+        self.assertEqual(S.JOB_ARGS["leaving-soon"], ["leaving-soon", "--apply"])
+        self.assertIn("leaving-soon", S.JOB_ORDER)
+
+    def test_page_renders_the_report(self):
+        rep = {"at": "2026-12-07T02:45:00", "mode": "apply", "libraries": [
+            {"instance": "radarr", "section": "Movies", "added": [], "removed": [{"title": "X", "why": "played 2 d ago"}],
+             "in": [{"title": "<Alpha>", "year": 2001, "entered": NOW - 20 * DAY, "deadline": NOW - DAY,
+                     "reason": "last played 800 d ago", "due": True}], "waiting": [], "failed": [],
+             "skipped": {"in Keep": 2}}]}
+        d = {"now": "2026-12-07T09:00:00", "enabled": True, "collection": "Leaving Soon", "grace_days": 14,
+             "unmonitor": True, "job": {"enabled": False}, "last_run": S.clean_ls_report(rep), "undo": None,
+             "dry_run": "python3 arrtool.py leaving-soon"}
+        html = S.render_leaving_soon(d)
+        self.assertIn("&lt;Alpha&gt;", html)
+        self.assertIn("offered by plan", html)
+        self.assertIn("Nothing is deleted while Delete is off", html)
+        self.assertNotIn("Run now", html)
+        self.assertIn("/leaving-soon", S.nav_html())
+        self.assertEqual(S.journal_undo("leaving-soon-20261207-024500.jsonl", "/x")[:2], ["leaving-soon", "--undo"])
+        self.assertIsNone(S.journal_undo("leaving-soon-undo-20261207-024500.jsonl", "/x"))
+
+
+import test_container as C  # noqa: E402
+
+
+class DigestAlerts(C.ServiceBase):
+    def test_new_and_due_lines_go_to_the_digest(self):
+        svc = self.service({"leaving-soon": {"enabled": True, "at": "02:45"}, "drift": {"enabled": False}})
+        self.runner.lines = {"leaving-soon": [
+            "LEAVING SOON NEW: 2 title(s) entered 'Leaving Soon' in Movies (radarr): Alpha, Bravo",
+            "LEAVING SOON DUE: 1 title(s) in 'Leaving Soon' (radarr) reach their grace deadline by 2026-12-10: Alpha",
+            "LEAVING SOON: 2 in the collection, 2 added, 0 taken out, 0 past the grace deadline. Nothing is deleted."]}
+        svc.run_job("leaving-soon")
+        keys = {d["key"]: d["msg"] for d in svc.digest}
+        self.assertIn("Alpha, Bravo", keys["leaving soon: new"])
+        self.assertIn("grace deadline", keys["leaving soon: due"])
+        self.assertEqual(self.sent, [])                       # digest level: no push now
+
+    def test_off_by_default_never_runs(self):
+        svc = self.service({"drift": {"enabled": False}})
+        self.assertFalse(svc.job_spec("leaving-soon")["enabled"])
+        svc2 = self.service({"leaving-soon": {"at": "02:45"}, "drift": {"enabled": False}})
+        self.assertFalse(svc2.job_spec("leaving-soon")["enabled"])       # only "enabled": true turns it on
+
+
+class Redirects(Base):
+    def test_a_redirected_collection_write_is_refused(self):
+        class R(http.server.BaseHTTPRequestHandler):
+            def _do(self):
+                self.send_response(307)
+                self.send_header("Location", "http://other.invalid/library/collections")
+                self.end_headers()
+            do_PUT = do_POST = do_DELETE = _do
+
+            def log_message(self, *a):
+                pass
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), R)
+        _testenv.serve(httpd)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        pc = T.PlexClient({"url": f"http://127.0.0.1:{httpd.server_address[1]}"})
+        j = T.Journal(os.path.join(self.tmp, "j", "leaving-soon-x.jsonl"))
+        ok, _ = T.ls_plex_write(pc, j, "PUT", "/library/collections/5/items", {"uri": "server://a/x/1"})
+        self.assertFalse(ok)
+        with open(j.path) as fh:
+            rows = [json.loads(x) for x in fh]
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "error"])
+        self.assertNotIn(TOKEN, json.dumps(rows))
+
+
+class NothingDeletes(unittest.TestCase):
+    def test_no_delete_path_in_the_leaving_soon_code(self):
+        import inspect
+        src = "".join(inspect.getsource(f) for f in (
+            T.leaving_soon_sync, T._ls_undo_run, T.execute_unmonitor, T.ls_plex_write, T.leaving_soon_unmonitor))
+        self.assertNotIn('"deleteFiles"', src)
+        self.assertNotIn("cli.delete", src)
+        # the only Plex DELETE allowed is a collection membership
+        for m, rx in T._LS_WRITES:
+            if m == "DELETE":
+                self.assertTrue(rx.match("/library/collections/5/items/9"))
+                self.assertFalse(rx.match("/library/metadata/9"))
+                self.assertFalse(rx.match("/library/collections/5"))
+        with self.assertRaises(T.Abort):
+            T.ls_plex_write(None, None, "DELETE", "/library/metadata/9", {})
+
+
+if __name__ == "__main__":
+    unittest.main()

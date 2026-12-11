@@ -1,0 +1,38 @@
+{
+  "trash_id": "ba745fd9f83c1e6f4f0bcbce37b9b5a9",
+  "trash_scores": {
+    "default": -10000,
+    "lossless": -10000
+  },
+  "name": "3D (block)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "3D",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh]?sbs|half[ ._-]ou)(\\b|_)"
+      }
+    },
+    {
+      "name": "BluRay3D",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(BluRay3D)\\b"
+      }
+    },
+    {
+      "name": "BD3D",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(BD3D)\\b"
+      }
+    }
+  ]
+}

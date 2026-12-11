@@ -1,0 +1,20 @@
+{
+  "trash_id": "19f300eaada92f1a386976937dbf7ca5",
+  "trash_scores": {
+    "default": -10000,
+    "lossless": -10000
+  },
+  "name": "Foreign dub (RU/UA)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "RU/UA, MULTi",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "[\u0400-\u04ff]|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b"
+      }
+    }
+  ]
+}

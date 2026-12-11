@@ -1,0 +1,157 @@
+# Diagnostics
+
+Three questions, answered here: why won't `doctor` pass, why did the arr grab that release, and why does a file
+score differently from the release it came from. For one title's whole story (its lane, what holds it and the
+releases the arr rejected) the page's **Why not** form is faster: [why-not.md](why-not.md). On a first run, start
+with [Common doctor failures](#common-doctor-failures).
+
+## Common doctor failures
+
+Each `DOCTOR FAILED` line, and what fixes it:
+
+| The line starts with | What it means | Fix |
+|---|---|---|
+| `NAME: configured but not reachable at URL` | Nothing answered at that address from where the tool runs | Check the `url` in `instances.json` (`http://`, the right port, the LAN IP or a shared Docker network) and that the app is running |
+| `NAME: score_profiles names profile(s) that don't exist` | A profile name in `score_profiles` isn't in that arr | Copy a name from the list it prints, exactly |
+| `cache guard cannot be evaluated` (or `mover`, `parity`) | The upgrade search's Unraid safety check can't read its source, so the upgrade search would wait forever | Mount what it names (`/mnt/cache`, `/var/run`, `/proc/mdstat`), or add the guard to `sweep.skip_guards` if the server doesn't have one (a pools-only server: `"parity"`) |
+| `disk guard cannot be evaluated` | A `sweep.disk_guards` path isn't visible here | Mount the path, or remove it from `disk_guards` |
+| `cloudflare guard cannot be evaluated` | The cookie cache doesn't answer | Check `cloudflare.url`, or set `cloudflare.fail_closed: false` |
+| `state_dir … is not writable` | The service can't write its state folder | Set `PUID`/`PGID` to the folder's owner, or `chown` the config folder to the uid it prints |
+| `NAME: Radarr N is newer than this tool was tested on` | A newer major version than tested: writes are refused there | Wait for an Optimizearr update. Listing it in `decisions.allow_untested_arr_versions` is your call |
+| `NAME: HolyArrs is not supported (...): read-only` | The instance names itself HolyArrs in `/system/status` (`instanceName` or `packageAuthor`) though it answers as Radarr/Sonarr | Nothing is written there, whatever `allow_untested_arr_versions` says; reads (doctor, fleet, audit) still work. Point the config at the real Radarr/Sonarr |
+| `NAME is Sonarr v5: set decisions.season_pack_release_types to [3, 4]` | Multi-season packs wouldn't get the season-pack bonus | Set it as the line says |
+| `plex: …` or `plex.sections: Plex has no section …` | The Plex block can't be read, or names a library Plex doesn't have | Check `PLEX_TOKEN` and `plex.url`; copy a section name from the list it prints |
+| `NAME: …` from the invariants | The plan you'd get would break a tier rule on your data | Usually a `score_overrides` value: undo the last change; [tiers.md](tiers.md) lists the rules |
+
+`WARNING` lines (Analyse video files off, renamed files scoring lower) don't fail `doctor`, but read them before the
+naming fix.
+
+## Safe mode: the config was refused at start
+
+If `instances.json` isn't valid JSON, or fails the config check (a `service` value of the wrong type, a job time
+such as `"25:99"`, `"sweep": "x"`, `"notify": []`), when the service starts, it no longer stops. It starts in
+**safe mode** and the container log says `SAFE MODE: the config was refused at start: …`:
+
+- every page has a red **Safe mode** banner with the file's path and the error, and `/api/status` has it as
+  `safe_mode`;
+- nothing runs: every scheduled job, the upgrade search, webhooks (503), Run now and every button that changes
+  something are off, and no arrtool command runs. The Cloudflare cache isn't started. The pages show a stand-in
+  config with no libraries; only the state folder and the page's own `service` settings (port, bind, allowed hosts,
+  login, proxy, URL base, theme) are kept from your file, each only if it passes on its own;
+- the page still takes a login, the first password (Roll back… needs a login), **Settings → General → Config
+  backups → Roll back…** and Discard on Changes (a staged change blocks a roll back);
+- `/healthz` answers 503 with the reason; `/healthz?live=1` (the image's healthcheck) stays 200, so a restart policy
+  doesn't loop on it.
+
+To leave it, roll back to a good backup on the page, or fix the named key in the file by hand (the backups are in
+`<state_dir>/config-backups`, by default `/config/state/config-backups`; copy one back to `/config/instances.json`).
+The service looks at the file every minute: as soon as it loads, the service restarts itself on it (the banner says
+"restarting") and leaves safe mode. Restarting the container does the same.
+
+## Reading the output
+
+- **`doctor`** checks Python, connectivity, app versions, and whether the *desired* state would pass the invariants on your data. Fix every `DOCTOR FAILED` line before planning.
+- **`plan`** prints, per instance:
+  - formats to create, update or delete, with old→new names when it adopts your existing formats
+  - score changes per profile
+  - profile moves (Lossless, Keep, Efficient)
+  - `Upgrades Allowed: off -> on` for a profile a Managed library scores (a profile with upgrades off never upgrades; `upgrade_allowed: false` in `quality_profiles` keeps it off)
+  - size-floor raises and settings changes
+
+  - at the end, a `FORMAT DELETES` block with every format the plan deletes. A `!!` line still has a non-zero score in some profile (any instance read, Read only ones too); `apply` refuses such a plan unless you add `--confirm-deletes`.
+  - formats the tool didn't build stay unless `decisions.delete_unmanaged_formats` is on: the plan lists them in a "not deleted" note. With it on, it deletes formats scored 0 everywhere and old copies of formats it replaces (`1080p`, `NF`, `IMAX`, ...), these only when their conditions look like the old format. An instance's `keep_formats` list (format names) is never deleted; its `delete_cfs` list always is.
+
+  **Look out for deletes of formats you still use, and for any change on a library you meant to keep Read only.**
+- **`apply`:**
+  1. Backs up to `<state_dir>/pre-apply-<stamp>/`, together with `journal.jsonl`.
+  2. Writes, reading each change back.
+  3. Re-reads live and checks the invariants.
+  4. Re-plans.
+
+  It only prints `APPLY OK` if the re-plan is empty.
+- **`verify`** runs live `/parse` checks of known titles against the expected formats, plus the invariants and an empty plan. `VERIFY PASSED` unlocks the upgrade search (`sweep`) for exactly this tool, data and config. Change anything and you must verify again. It also fails when a scored profile has Upgrades Allowed off (someone turned it off in the arr): run plan and Apply.
+- **`drift`** (good for cron) exits 1 if anything drifted, for example when someone edited a format in the UI. Set `notify.ntfy_url` to get a push.
+
+## "Why did it grab that?"
+
+On the page, every queued download, and each history row on a title page, has an **Explain** link that does steps 2 and 3 for you
+([why-not.md](why-not.md#explain-a-release)). By hand:
+
+1. **Get the exact title.** Use Activity → History, or the queue. Use the release title, not the file name.
+2. **Ask the app how it scores it.**
+   - In the UI: Interactive Search, then hover the score.
+   - Through the API (read-only): `GET /api/v3/parse?title=<url-encoded title>` with header `X-Api-Key`. `customFormats` lists the matches and `customFormatScore` gives the total.
+3. **Compare with [tiers.md](tiers.md).** Common surprises:
+
+| Symptom | Usual cause | Fix |
+|---|---|---|
+| A foreign dub (iTA, PL, Lektor, DLMux) scores high | No language-code block, `language_guards` off, or the original language isn't set | Enable `language_blocks`; check `features.language_guards`; check the movie's original language |
+| A dual-audio or non-English release you wanted scores -10000 or -3000 (-2000 on an addon library) | The language guards (on by default) | Set `features.language_guards: false` on that library (docs/FAQ.md) |
+| A 720p or SD release sits above a good 1080p x264 | A legacy label or tier match without a resolution condition, or a missing size floor | Run `audit`; enable `size_floor` |
+| Good x265 file "upgraded" to x264 | The **file** scores 0 because its name has no codec or group | The naming fix (below) |
+| AMIABLE / KNiVES / FHC_CREW scored as Large x264 instead of their tier | Group missing from `x264_groups` | Add it, plus a fixture |
+| A season pack got no bonus from a format you made | A release-type condition on that format | List the format in the library's `drop_release_type_specs` |
+| A hand-made bonus format still skips packs | Its title regex needs an episode number (e.g. `S5[0-9]E[0-9][0-9]`) | `set_spec_values` on that instance: `{"<format>": {"<condition name>": "<new regex>"}}`; `plan` shows the change |
+| The same episode downloads again and again | Two formats flip-flopping across the cutoff | Raise `minUpgradeFormatScore`; check `queue-review` |
+
+## Files that score differently from releases
+
+Radarr and Sonarr re-score an existing file from its stored scene name, *or* its file name if there is none:
+
+- Sonarr season-pack imports leave the scene name empty.
+- Radarr truncates it.
+
+So with a bare naming format like `{Movie Title} ({Release Year})`, a Prof x265 file scores 0, and the app happily replaces it. (The page's version of this section, with the Naming fix steps: [why-not.md](why-not.md#the-naming-trap).)
+
+`audit` and `rename-plan` count these "mis-scored" files. The fix is a naming format that carries `{Quality Full}`, `{MediaInfo VideoCodec}` and `{-Release Group}` (see `decisions.naming`), applied in three steps:
+
+1. `rename-apply --set-format --apply` (instances marked `"primary"` or `"rename": true`; add `--only NAME` or `--all-instances` for the rest)
+2. `--pilot TITLE --apply`, then check the file in your media server
+3. `--affected --limit 10|25|50 --apply --understood` in batches (`--understood` is the confirm page's tick box;
+   without `--limit` it renames every affected title in one go). It refuses until a pilot was renamed in that library under the same naming format
+   (`state/rename-pilot.json`); change the format and you rename a pilot again.
+
+The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
+title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page.
+
+Don't use the `{Custom Formats}` token: it changes names whenever scores change. Use `repair-names` as a fallback only, for files whose names still can't be parsed.
+
+### Naming presets and folder names
+
+The example `decisions.naming` follows TRaSH's naming guide without its `{Custom Formats}` token: `{Episode
+CleanTitle:90}`, the audio codec and channels, the HDR type, and (anime) the absolute number, besides the quality, the
+video codec and the release group the scoring needs. `decisions.naming.preset` (or a library's own `naming.preset`)
+picks the folder format for **new** titles with your media server's id in it, so the server matches by id:
+
+| preset | Radarr movie folder | Sonarr series folder |
+|---|---|---|
+| `none` (default) | not changed | not changed |
+| `plex` | `{Movie CleanTitle} ({Release Year}) {tmdb-{TmdbId}}` | `{Series CleanTitleWithoutYear} {(Series Year)} {tvdb-{TvdbId}}` |
+| `jellyfin` | `… [tmdbid-{TmdbId}]` | `… [tvdbid-{TvdbId}]` |
+| `emby` | `… [tmdb-{TmdbId}]` | `… [tvdb-{TvdbId}]` |
+
+`radarr_folder` and `sonarr_series_folder` set a folder format by hand (one folder name: no `/`). The season folder
+format is never changed. Renaming files never moves an existing title's folder, and this tool doesn't move folders:
+`rename-plan` lists a folder-format change on its own, with that note. To move existing folders, use the arr's own
+Movie/Series Editor (it moves files on disk; check your media server afterwards).
+
+## Invariants checked (before apply, on the simulated result, and after apply, on live)
+
+- Protected instances have zero planned writes.
+- Lossless variants score the zeroed tiers at 0 and keep the rest. Efficient variants have their compact scores and cutoff 2200. Keep variants have upgrades off.
+- The Large x264 format exists, has the configured minimum size and, on Sonarr, the season-pack exclusion.
+- x264 Tier 2 contains every group the data lists for it. This guards against a stale list being re-added.
+- No x264 format matches a known x265 title.
+- Season pack (prefer) has the same score in every profile.
+- Every block format exists at its block score in every scored profile (−10000; HDR/DV at 1080p −20000), and still blocks: the best tier with every bonus can't lift it to the minimum score.
+- No size floor is lowered (unless `size_floor_exact` is on, or `quality_sizes` sets that quality's `min`).
+- x265 tier gaps are 500 or more.
+
+## Rollback
+
+`restore <state_dir>/pre-apply-<stamp> --apply --understood` (or a `backup-<stamp>` folder from the `backup` command) restores formats, profiles, size floors, naming, media-management settings and profile assignments. `undo-labels <journal> --apply` reverts group-label and scene-name writes. File renames are not reversed automatically.
+
+## Per-library options
+
+The per-library keys (`rename`, `naming`, `score_profiles`, `score_overrides`, `group_relabel` and the rest) are in
+[install.md](install.md#per-library-options).

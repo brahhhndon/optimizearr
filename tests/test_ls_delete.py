@@ -1,0 +1,482 @@
+"""Leaving Soon's delete after the grace period: the arr client's new gate takes only the
+exact shapes, ls-delete re-checks every title (at the confirm page and right before each delete), needs the tick
+boxes, stays inside the cap, refuses Keep / owner / held / protected / no-longer-matching titles, journals without
+keys or records; the page lists the titles past the grace period and shows the danger confirm. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import json, os, subprocess, sys, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import ls_fakes as F  # noqa: E402
+import test_safe_commands as SC  # noqa: E402
+
+DAY, NOW = F.DAY, F.NOW
+
+
+class Gate(unittest.TestCase):
+    def client(self, app, paths, safe=True):
+        c = F.FakeClient(F.FakeArr(app), app)
+        c.safe_actions = safe
+        c.ls_delete_paths = set(paths)
+        return c
+
+    def test_only_the_exact_shapes_once(self):
+        ok = "/movie/5?deleteFiles=true&addImportExclusion=false"
+        c = self.client("radarr", [ok])
+        self.assertTrue(c._ls_delete_write("DELETE", ok, None))
+        self.assertFalse(c._ls_delete_write("DELETE", ok, None))            # each path at most once
+        for bad in ("/movie/5?deleteFiles=true", "/movie/5?deleteFiles=true&addImportExclusion=false&x=1",
+                    "/movie/5", "/moviefile/5", "/episodefile/5", "/movie/5?deleteFiles=false&addImportExclusion=false",
+                    "/series/5?deleteFiles=true&addImportListExclusion=false"):
+            c = self.client("radarr", [bad])
+            self.assertFalse(c._ls_delete_write("DELETE", bad, None), bad)
+        c = self.client("radarr", [ok])
+        self.assertFalse(c._ls_delete_write("PUT", ok, None))
+        self.assertFalse(c._ls_delete_write("DELETE", ok, {"id": 5}))
+        self.assertFalse(self.client("radarr", [ok], safe=False)._ls_delete_write("DELETE", ok, None))
+        self.assertFalse(self.client("radarr", [])._ls_delete_write("DELETE", ok, None))
+        for good in ("/series/7?deleteFiles=true&addImportListExclusion=false", "/episodefile/9",
+                     "/series/7?deleteFiles=true&addImportListExclusion=true"):
+            self.assertTrue(self.client("sonarr", [good])._ls_delete_write("DELETE", good, None), good)
+        for bad in ("/series/7?deleteFiles=true&addImportExclusion=false", "/episodefile/9?x=1", "/series/7"):
+            self.assertFalse(self.client("sonarr", [bad])._ls_delete_write("DELETE", bad, None), bad)
+
+    def test_the_client_refuses_anything_else(self):
+        c = self.client("radarr", ["/movie/5?deleteFiles=true&addImportExclusion=false"])
+        c.fake.items.append(F.movie(9, "Nine", 909))
+        with self.assertRaises(T.Abort):
+            c.delete("/movie/9?deleteFiles=true&addImportExclusion=false")
+        self.assertEqual(F.LsBase.deletes(None, c.fake), [])
+        # the existing gates are unchanged: a plain delete-file shape needs its own one path
+        self.assertFalse(c._confirmed_write("DELETE", "/movie/5?deleteFiles=true&addImportExclusion=false", None))
+
+
+class Delete(F.LsBase):
+    def test_preview_lists_titles_sizes_paths_and_bins_and_writes_nothing(self):
+        rc, res, out = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+        self.assertEqual(rc, 0, res)
+        p = res["preview"]
+        self.assertEqual([(r["title"], r["size"], r["path"]) for r in p["rows"]],
+                         [("Alpha", 1e9, "/movies/Alpha"), ("Bravo", 2e9, "/movies/Bravo")])
+        self.assertEqual(p["recycle"], {"radarr": "/recycle"})
+        self.assertEqual(p["total"], 3e9)
+        self.assertEqual(self.deletes(self.radarr), [])
+        self.assertEqual(self.journal(), [])
+
+    def test_needs_the_tick_box(self):
+        rc, why, _ = self.ls_delete("radarr:tmdb:101")
+        self.assertEqual(rc, 2)
+        self.assertIn(T.LS_UNDERSTOOD, why)
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_off_by_default_refuses(self):
+        self.cfg["leaving_soon"].pop("delete")
+        self.write_cfg()
+        self.assertFalse(T.leaving_soon_conf(self.model())["delete"]["enabled"])
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("delete is off", why)
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_cap_per_confirm(self):
+        rc, why, _ = self.ls_delete(*[f"radarr:tmdb:{x}" for x in (101, 102, 103, 104)], understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("at most 3 per confirm", why)
+        self.assertEqual(self.deletes(self.radarr), [])
+        self.assertEqual(T.ls_delete_conf({"max_per_batch": 500})["max_per_batch"], 50)        # hard max
+        self.assertIn("max_per_batch", " ".join(T.leaving_soon_conf_errors(
+            {"leaving_soon": {"delete": {"max_per_batch": 51}}, "instances": {}})))
+
+    def test_no_recycle_bin_needs_the_second_tick_box(self):
+        self.radarr.mm["recycleBin"] = ""
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(res["preview"]["recycle"], {"radarr": ""})
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn(T.LS_NO_RECYCLE, why)
+        self.assertEqual(self.deletes(self.radarr), [])
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True, no_recycle_understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertIn("none (gone for good)", res["message"])
+
+    def test_deletes_the_exact_shape_journals_and_marks_the_state(self):
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual(self.deletes(self.radarr), [("DELETE", "/movie/1?deleteFiles=true&addImportExclusion=false"),
+                                                     ("DELETE", "/movie/2?deleteFiles=true&addImportExclusion=false")])
+        self.assertEqual([x["title"] for x in self.radarr.items], ["Charlie", "Delta"])
+        self.assertIn("restore from the arr's Recycle Bin (radarr: /recycle)", res["message"])
+        rows = self.journal()
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok", "attempt", "ok"])
+        self.assertEqual(rows[0]["ls_delete"]["title"], "Alpha")
+        self.assertEqual(rows[0]["ls_delete"]["path"], "/movies/Alpha")
+        self.assertEqual(rows[0]["ls_delete"]["size"], 1e9)
+        self.assertEqual(rows[0]["ls_delete"]["recycle_bin"], "/recycle")
+        self.assertEqual(rows[0]["item"], 1)
+        text = json.dumps(rows)
+        self.assertNotIn(F.ARR_KEY, text)
+        self.assertNotIn("qualityProfileId", text)                         # never a record
+        self.assertTrue(all(r["body"] is None for r in rows))
+        st = self.state()["instances"]["radarr"]["entries"]
+        self.assertTrue(st["tmdb:101"]["deleted_at"])
+        # deleted once: not again
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("already deleted", why)
+
+    def test_import_exclusion_from_the_config(self):
+        self.cfg["leaving_soon"]["delete"]["add_import_exclusion"] = True
+        self.write_cfg()
+        self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(self.deletes(self.radarr), [("DELETE", "/movie/1?deleteFiles=true&addImportExclusion=true")])
+
+    def test_refused_titles(self):
+        self.entry("radarr", "tmdb:102", 2, "12", status="owner")
+        self.entry("radarr", "tmdb:103", 3, "13", deadline=NOW + DAY)          # still in its grace period
+        self.save_state(held={"radarr": {"tmdb:104": {"at": NOW, "keep": True, "why": "Keep"}}})
+        for k, want in (("tmdb:102", "yourself"), ("tmdb:103", "grace period"), ("tmdb:104", "Keep")):
+            rc, why, _ = self.ls_delete(f"radarr:{k}", understood=True)
+            self.assertEqual(rc, 2, k)
+            self.assertIn(want, why, k)
+        self.save_state(held={"radarr": {"tmdb:104": {"at": NOW, "why": "taken out in Plex"}}})
+        rc, why, _ = self.ls_delete("radarr:tmdb:104", understood=True)
+        self.assertIn("held out", why)
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_keep_overlay_tag_and_plays_are_no_longer_matching(self):
+        I = F.I
+        I.wjson(self.overlay, {"schema": 1, "instances": {"radarr": {"variants": {
+            "Keep": [{"title": "Alpha", "year": 2001, "tmdbId": 101}]}}}})
+        self.radarr.items[1]["tags"] = [7]
+        self.radarr.tags = [{"id": 7, "label": "Keep"}]
+        self.plex.items["13"]["lastViewedAt"] = NOW - 2 * DAY                  # played since it entered
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", "radarr:tmdb:103", preview=True)
+        p = res["preview"]
+        self.assertEqual(p["rows"], [])
+        why = {x["title"]: x["why"] for x in p["refused"]}
+        self.assertIn("in Keep", why["Alpha"])
+        self.assertIn("tagged keep", why["Bravo"])
+        self.assertIn("no longer matches", why["Charlie"])
+        rc, msg, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("nothing to delete", msg)
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_played_since_it_entered_is_refused(self):
+        e = self.entries["radarr"]["tmdb:101"]
+        self.assertIn("played since", T.ls_delete_refusal(
+            self.model(), T.leaving_soon_conf(self.model()), "radarr", "tmdb:101", e, {},
+            {"del_cands": {"tmdb:101": {"id": 1, "last": NOW - DAY}}}, NOW))
+
+    def test_each_recheck_refuses(self):
+        m = self.model()
+        conf = T.leaving_soon_conf(m)
+        e = self.entries["radarr"]["tmdb:101"]
+        comp = {"del_cands": {"tmdb:101": {"id": 1}}}
+
+        def why(entry, cands=comp, held=None):
+            return T.ls_delete_refusal(m, conf, "radarr", "tmdb:101", entry, held or {}, cands, NOW)
+        self.assertEqual(why(e), "")
+        self.assertIn("not in Leaving Soon", why(None))
+        self.assertIn("not in Leaving Soon now", why(dict(e, status="out")))           # it left Leaving Soon
+        self.assertIn("yourself", why(dict(e, status="owner")))
+        self.assertIn("already deleted", why(dict(e, deleted_at=NOW)))
+        self.assertIn("grace period", why(dict(e, deadline=NOW + DAY)))
+        self.assertIn("Keep", why(e, held={"tmdb:101": {"keep": True}}))
+        self.assertIn("held out", why(e, held={"tmdb:101": {"why": "taken out"}}))
+        self.assertIn("no longer matches", why(e, cands={"del_cands": {}}))
+        self.assertIn("id for it changed", why(e, cands={"del_cands": {"tmdb:101": {"id": 2}}}))
+        with mock.patch.object(T, "ls_entry_seasons", lambda entry, d: []):
+            self.assertIn("seasons no longer match", why(e))
+
+    def test_protected_library_unless_allowed(self):
+        m = self.model()
+        conf = T.leaving_soon_conf(m)
+        comp = {"del_cands": {"tmdb:101": {"id": 1}}}
+        e = self.entries["radarr"]["tmdb:101"]
+        with mock.patch.object(type(m), "protected", lambda self, n: True):
+            self.assertIn("protected", T.ls_delete_refusal(m, conf, "radarr", "tmdb:101", e, {}, comp, NOW))
+            conf["delete"]["allow_protected"] = True
+            self.assertEqual(T.ls_delete_refusal(m, conf, "radarr", "tmdb:101", e, {}, comp, NOW), "")
+
+    def test_rechecked_right_before_each_delete(self):
+        # a keep tag lands between the re-check and the delete: that title is skipped, the other goes
+        self.radarr.tags = [{"id": 3, "label": "keep"}]
+        self.radarr.on_get["/movie/1"] = lambda it: it.update(tags=[3])
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual(self.deletes(self.radarr), [("DELETE", "/movie/2?deleteFiles=true&addImportExclusion=false")])
+        self.assertIn("FAILED 1", res["message"])
+        self.assertIn("tagged keep", res["message"])
+
+    def test_sonarr_whole_series(self):
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual(self.deletes(self.sonarr), [("DELETE", "/series/1?deleteFiles=true&addImportListExclusion=false")])
+
+    def test_an_unmonitored_title_past_its_grace_period_may_be_deleted(self):
+        self.radarr.items[0]["monitored"] = False
+        self.entry("radarr", "tmdb:101", 1, "11", status="unmonitored", unmonitored_at=NOW - DAY)
+        self.save_state()
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual(len(self.deletes(self.radarr)), 1)
+
+    def test_never_scheduled(self):
+        self.assertNotIn("ls-delete", S.RUN_NOW)
+        self.assertNotIn("ls-delete", S.JOB_ARGS)
+        self.assertNotIn("ls-delete", S.WEBHOOK_JOBS)
+        self.assertNotIn("ls-delete", T.SAFE_ACTIONS)
+        self.assertFalse(any("ls-delete" in a for a in S.JOB_ARGS.values()))
+
+
+class FailedSend(F.LsBase):
+    """a send that fails never leaves its path allowed on the client (the finally that clears ls_delete_paths)"""
+
+    def capture(self):
+        made = {}
+        real = self.clients
+
+        def clients():
+            made.update(real())
+            return made
+        self.clients = clients
+        return made
+
+    def failing(self, fake, path_part):
+        real = fake.handle
+
+        def handle(method, path, body):
+            if method == "DELETE" and path_part in path:
+                raise RuntimeError(f"DELETE {path}: HTTP 500")
+            return real(method, path, body)
+        fake.handle = handle
+
+    def test_whole_title_delete_that_fails(self):
+        made = self.capture()
+        self.failing(self.radarr, "/movie/1?")
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        cli = made["radarr"][0]
+        self.assertIsNone(cli.ls_delete_paths)
+        ok = "/movie/1?deleteFiles=true&addImportExclusion=false"
+        self.assertFalse(cli._ls_delete_write("DELETE", ok, None))     # nothing left to allow it again
+        self.assertNotIn("deleted_at", (self.state()["instances"].get("radarr", {}).get("entries", {})
+                                        .get("tmdb:101") or {}))
+
+    def test_season_delete_that_fails(self):
+        made = self.capture()
+        self.failing(self.sonarr, "/episodefile/")
+        self.ls_delete(*self.show_sel(), understood=True)
+        cli = made["sonarr"][0]
+        self.assertIn("attempt", [r["phase"] for r in self.journal()])  # a delete was really tried
+        self.assertIsNone(cli.ls_delete_paths)
+        self.assertFalse(cli._ls_delete_write("DELETE", "/episodefile/1", None))
+
+    def show_sel(self):
+        st = self.state()["instances"].get("sonarr", {}).get("entries", {})
+        return [f"sonarr:{k}" for k in st] or ["sonarr:tvdb:201"]
+
+
+class PerSeasonPlex(F.L.FakePlex):
+    def handle(self, method, path, q, token):
+        parts = path.strip("/").split("/")
+        if method == "GET" and len(parts) == 4 and parts[:2] == ["library", "metadata"] and parts[3] == "children":
+            return 200, {"MediaContainer": {"Metadata": self.seasons.get(parts[2], [])}}
+        return super().handle(method, path, q, token)
+
+
+class PerSeason(F.LsBase):
+    def setUp(self):
+        super().setUp()
+        self.srv.close()
+        old = self.plex
+        self.plex = PerSeasonPlex()
+        self.plex.items = old.items
+        self.plex.seasons = {"51": [{"index": 1, "lastViewedAt": NOW - 800 * DAY},
+                                    {"index": 2, "lastViewedAt": NOW - 10 * DAY}]}
+        self.srv = F.L.FakePlexServer(self.plex)
+        self.addCleanup(self.srv.close)
+        self.cfg["plex"]["url"] = self.srv.url
+        self.cfg["leaving_soon"]["libraries"]["sonarr"]["per_season"] = True
+        self.write_cfg()
+        self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1])
+        self.save_state()
+
+    def test_deletes_only_the_seasons_files_and_unmonitors_them(self):
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        self.assertEqual(res["preview"]["rows"][0]["seasons"], [1])
+        self.assertEqual(res["preview"]["rows"][0]["size"], 2e9)
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual(self.deletes(self.sonarr), [("DELETE", "/episodefile/70"), ("DELETE", "/episodefile/71")])
+        self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [2])
+        s = self.sonarr.items[0]
+        self.assertTrue(s["monitored"])
+        self.assertEqual({x["seasonNumber"]: x["monitored"] for x in s["seasons"]}, {1: False, 2: True})
+        self.assertEqual([c for c in self.sonarr.calls if c[0] == "PUT"], [("PUT", "/series/1")])
+        e = self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]
+        self.assertEqual(e["deleted_seasons"], [1])
+        self.assertTrue(e["deleted_at"])
+
+    def test_seerr_kept_for_a_season_delete(self):
+        self.cfg["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
+        self.write_cfg()
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True, seerr_clear=True)
+        self.assertEqual(rc, 0, res)
+        self.assertIn("kept its request", res["message"])
+
+
+class Page(SC.Page):
+    def ls_cfg(self, enabled=True, seerr=True):
+        self.svc.cfg["instances"] = {"radarr": {"app": "radarr", "mode": "tiered"}}
+        self.svc.cfg["plex"] = {"url": "http://plex.invalid"}
+        self.svc.cfg["leaving_soon"] = {"enabled": True, "delete": {"enabled": enabled, "max_per_batch": 2},
+                                        "libraries": {"radarr": {"section": "Movies", "watched_more_than_days": 9}}}
+        if seerr:
+            self.svc.cfg["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
+
+    def fake_run(self, preview):
+        self.ran = []
+
+        def run(args, timeout):
+            self.ran.append(args)
+            out = {"ok": True, "preview": preview} if "--preview" in args else {"ok": True, "message": "Deleted 1"}
+            return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
+        self.svc.act_runner = run
+
+    PREVIEW = {"rows": [{"instance": "radarr", "key": "tmdb:101", "id": 1, "title": "<Alpha>", "year": 2001,
+                         "size": 4e9, "path": "/movies/Alpha", "seasons": None}],
+               "refused": [{"title": "Bravo", "why": "kept (Keep on the Leaving Soon page)"}],
+               "recycle": {"radarr": "/recycle"}, "total": 4e9, "seerr": True, "cap": 2}
+
+    def test_danger_confirm_then_the_command(self):
+        self.start()
+        ck = self.set_password()
+        self.ls_cfg()
+        self.fake_run(self.PREVIEW)
+        form = [("op", "delete"), ("sel", "radarr:tmdb:101")]
+        code, body, _ = self.req("POST", S.LS_DELETE_POST, self.html(ck), form)
+        page = body.decode()
+        self.assertEqual(code, 200, page)
+        self.assertIn("Delete 1 title and its files?", page)
+        self.assertIn("banner bad", page)
+        self.assertIn("&lt;Alpha&gt;", page)
+        self.assertIn("/movies/Alpha", page)
+        self.assertIn("4 GB", page)
+        self.assertIn("Recycle Bin <code>/recycle</code>", page)
+        self.assertIn("name=understood value=1 required", page)
+        self.assertNotIn("name=no_recycle", page)
+        self.assertIn("name=seerr value=1>", page)                         # unchecked unless the owner ticks it
+        self.assertIn("Bravo", page)
+        self.assertIn("class=danger", page)
+        self.assertEqual(self.ran[-1][-3:], ["ls-delete", "--sel=radarr:tmdb:101", "--preview"])
+        n = len(self.ran)
+        code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck), form + [("confirmed", "1")])
+        self.assertIn("error=", h["Location"])                              # no tick: nothing ran
+        self.assertEqual(len(self.ran), n)
+        code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck),
+                              form + [("confirmed", "1"), ("understood", "1"), ("seerr", "1")])
+        self.assertEqual(code, 303)
+        self.assertIn("msg=", h["Location"])
+        self.assertEqual(self.ran[-1][-4:], ["ls-delete", "--sel=radarr:tmdb:101", "--understood", "--seerr-clear"])
+
+    def test_no_recycle_bin_shows_the_second_tick_box(self):
+        self.start()
+        ck = self.set_password()
+        self.ls_cfg()
+        self.fake_run(dict(self.PREVIEW, recycle={"radarr": ""}))
+        page = self.req("POST", S.LS_DELETE_POST, self.html(ck), [("op", "delete"), ("sel", "radarr:tmdb:101")])[1]
+        page = page.decode()
+        self.assertIn("name=no_recycle value=1 required", page)
+        self.assertIn("gone for good", page)
+        self.req("POST", S.LS_DELETE_POST, self.html(ck), [("op", "delete"), ("sel", "radarr:tmdb:101"),
+                                                           ("confirmed", "1"), ("understood", "1"),
+                                                           ("no_recycle", "1")])
+        self.assertIn("--no-recycle-understood", self.ran[-1])
+
+    def test_refusals(self):
+        self.start()
+        ck = self.set_password()
+        self.ls_cfg()
+        self.fake_run(self.PREVIEW)
+        for form in ([("op", "delete")], [("op", "delete"), ("sel", "nope:tmdb:1")],
+                     [("op", "delete"), ("sel", "radarr:imdb:1")],
+                     [("op", "delete"), ("sel", "radarr:tmdb:1"), ("sel", "radarr:tmdb:2"), ("sel", "radarr:tmdb:3")],
+                     [("op", "wipe"), ("sel", "radarr:tmdb:1")]):
+            code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck), form)
+            self.assertIn("error=", h["Location"], form)
+        self.assertEqual(self.ran, [])
+        self.ls_cfg(enabled=False)
+        code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck), [("op", "delete"), ("sel", "radarr:tmdb:1")])
+        self.assertIn("error=", h["Location"])
+        self.assertEqual(self.ran, [])
+        # cross-origin and no login
+        self.assertEqual(self.req("POST", S.LS_DELETE_POST, {"Accept": "text/html"},
+                                  [("op", "delete"), ("sel", "radarr:tmdb:1")])[0], 403)
+
+    def test_needs_a_page_password(self):
+        self.start()
+        self.ls_cfg()
+        self.fake_run(self.PREVIEW)
+        code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(), [("op", "delete"), ("sel", "radarr:tmdb:101")])
+        self.assertIn("error=", h["Location"])
+        self.assertEqual(self.ran, [])
+
+
+class Render(unittest.TestCase):
+    REP = {"at": "2026-12-08T02:45:00", "mode": "apply", "libraries": [
+        {"instance": "radarr", "section": "Movies", "added": [], "removed": [], "in": [], "waiting": [],
+         "failed": [], "skipped": {}, "notes": ["disk_tiers: 4% free is below 5%: the rules use 15 days"],
+         "past_grace": [
+             {"key": "tmdb:101", "id": 1, "title": "<Alpha>", "status": "in", "deadline": NOW - DAY, "size": 4e9,
+              "path": "/movies/Alpha", "reason": "last played 800 d ago", "ok": True, "why": ""},
+             {"key": "tmdb:102", "id": 2, "title": "Bravo", "status": "unmonitored", "deadline": NOW - DAY,
+              "ok": False, "why": "kept (Keep on the Leaving Soon page)"}]}]}
+
+    def page(self, delete, seerr=True):
+        d = {"now": "2026-12-08T09:00:00", "enabled": True, "collection": "Leaving Soon", "grace_days": 14,
+             "unmonitor": True, "job": {"enabled": True}, "last_run": S.clean_ls_report(self.REP), "undo": None,
+             "delete": {"enabled": delete, "max_per_batch": 10}, "seerr": seerr, "auth": True}
+        return S.render_leaving_soon(d, {"radarr": {"app": "radarr", "mode": "tiered"}})
+
+    def test_off_explains_and_has_no_delete_button(self):
+        html = self.page(False)
+        self.assertIn("Past the grace period", html)
+        self.assertIn("Deleting is <b>off</b>", html)
+        self.assertIn("Turn delete on…", html)
+        self.assertNotIn("Delete ticked", html)
+        self.assertNotIn("name=sel value=", html)
+        self.assertIn("Nothing is deleted while Delete is off", html)
+        self.assertIn("&lt;Alpha&gt;", html)
+        self.assertIn("disk_tiers: 4% free", html)
+
+    def test_on_has_tick_boxes_for_matching_titles_only(self):
+        html = self.page(True)
+        self.assertIn("form=lsdel name=sel value='radarr:tmdb:101'", html)
+        self.assertNotIn("value='radarr:tmdb:102' class=bsel", html)
+        self.assertIn("not offered: kept", html)
+        self.assertIn("Delete ticked…", html)
+        self.assertIn(f"action='{S.LS_DELETE_POST}'", html)
+        self.assertIn("Clear in Seerr…", html)                              # Bravo was unmonitored by plan
+        self.assertNotIn("<script", html.lower())
+
+    def test_no_seerr_no_clear_button(self):
+        self.assertNotIn("Clear in Seerr…", self.page(True, seerr=False))
+
+    def test_settings_toggle_is_one_value(self):
+        cfg = {"leaving_soon": {"enabled": True, "libraries": {}}}
+        mutate, what = S.config_mutation({"section": "ls_delete", "enabled": "on"}, cfg)
+        mutate(cfg)
+        self.assertEqual(cfg["leaving_soon"]["delete"], {"enabled": True})
+        self.assertIn("ON", what)
+        with self.assertRaises(ValueError):
+            S.config_mutation({"section": "ls_delete", "enabled": "yes"}, cfg)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,106 @@
+# Contributing
+
+Thanks for helping. Bug reports, wrong-tier reports and pull requests are all welcome.
+
+## Rules for code
+
+The rules every change follows, whether a person or an AI assistant writes it, live in one place:
+[AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and
+[docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read both before you write code. The
+short version: Python 3.9 standard library only, no JavaScript on the page, every write behind its own exact-shape
+gate, fail closed, and tests with every change.
+
+## Running the tests
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+The suite is offline: fake arrs, no network. It takes about two minutes. Every test module imports
+`tests/_testenv.py`, which starts each test clean (known secrets, environment, page hooks) and stops the run with a
+traceback if one test hangs; build clients that must never send with its `offline_client()`, and start test servers
+with its `serve()`. Run one class or test while you work:
+
+```bash
+python3 -m unittest tests.test_display -v
+```
+
+A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
+(`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
+
+CI runs the suite on Python 3.9 and 3.12, lints and renders the Helm chart, and builds the image for amd64 and arm64.
+
+### Regression corpus
+
+Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpus/trash.json` (TRaSH's own test names, MIT). `python3 tools/import_corpus.py dictionarry` fetches Dictionarry's into `tests/corpus/local/`, which is gitignored and never shipped (that repo has no license file); `tests/test_corpus.py` uses it when present. Intended differences are in `tests/corpus/allow.json`.
+
+## Fixing a tier or regex
+
+1. Take the exact release title, and what Radarr or Sonarr's `/api/v3/parse?title=...` matched for it.
+2. Add it to `tests/fixtures.json` as a `must` or `not` case for the format. It should fail before your fix.
+3. Fix the regex in `data/tiers.json`.
+4. Regenerate the built files with `python3 tools/generate.py`, the tables in `docs/tiers.md` with
+   `python3 tools/gen_docs.py` (group lists come from `data/tiers.json`), and the config schemas with
+   `python3 tools/gen_schemas.py` if you changed a config key. Commit what they write.
+5. Run the tests.
+
+If a *file* scores differently from its release, its name probably lacks the codec or group. That is the naming fix,
+not a regex bug. See [docs/diagnostics.md](docs/diagnostics.md).
+
+Tiers are one person's taste in encoders. A different preference belongs in your own config (`score_overrides`), not
+in `data/tiers.json`.
+
+## Refreshing TRaSH's formats for Templates
+
+The Templates page's Custom formats and Quality sizes views (TRaSH's non-tier formats, cf-groups, conflicts and size
+presets) come from `data/trash-formats.json`. It is never fetched at run time. To refresh it, from a clean TRaSH
+Guides checkout (no edits under `docs/json`, so the commit written into the file names exactly what was copied):
+
+```bash
+python3 tools/vendor_trash.py ../Guides           # writes data/trash-formats.json
+python3 tools/vendor_trash.py ../Guides --check   # exit 1 when the copy differs
+```
+
+Read the diff, run the tests, and commit the file.
+
+## Screenshots
+
+The README's screenshots are the real status page served on 127.0.0.1 with made-up sample data; nothing talks to an
+arr or a media server. Regenerate them after a page change:
+
+```bash
+python3 docs/screenshots/make.py                          # browse it on http://127.0.0.1:8799 until Ctrl-C
+python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
+```
+
+It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. Never put real titles from your own
+library, host names or IP addresses in a screenshot.
+
+## Pull requests
+
+- Work on a branch, keep each PR to one change, and add a line to `CHANGELOG.md`.
+- Say what changed for someone using the page or the commands.
+- Never include API keys, host names, IP addresses, library lists or watch history, in code, tests, screenshots or
+  the PR text. Tests use made-up data.
+
+## Versions
+
+One version covers the whole image: `VERSION` in `arrtool.py`, the same in `cfcache.py` and the Helm chart's
+`appVersion` (a test checks they match). It follows [semantic versioning](https://semver.org), counted from 1.0.0,
+the first public release:
+
+- **Patch** (1.0.0 → 1.0.1): fixes only, nothing anyone has to change.
+- **Minor** (1.0.0 → 1.1.0): new features, new config keys with defaults, new tiers or regex changes. An existing
+  config keeps working without edits.
+- **Major** (1.x → 2.0.0): kept for major updates: a change an existing install must act on (a config key removed or
+  renamed without an alias, a different volume layout, a command that's gone), or a large rework. The maintainer
+  decides when that is; a PR never bumps the major version on its own.
+
+Bump the version in the PR that should ship it, and head its `CHANGELOG.md` entry `## Version X.Y.Z: ...`.
+A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
+A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
+Changes merged without a bump ship in the next version.
+
+## Security problems
+
+Report them privately. See [SECURITY.md](SECURITY.md).

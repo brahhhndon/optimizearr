@@ -1,0 +1,323 @@
+"""Quarantine: the mover's own refusals (Usenet folders in any case and through
+symlinks, outside the media roots, referenced files, folders, symlinks, another file system, a read-only mount), the
+move into <root>/.optimizearr-quarantine/<day>/<path>, the journal, Undo, off by default, caps and the page. Offline,
+in temp folders. Run: python3 -m unittest discover -s tests -v"""
+import argparse, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_safe_commands as SC  # noqa: E402
+
+
+def touch(p, data="x" * 64):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as fh:
+        fh.write(data)
+    return p
+
+
+class Refusals(unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "data")
+        os.makedirs(self.root)
+
+    def why(self, p, refs=frozenset(), roots=None, forbid=()):
+        return T.quarantine_refusal(p, roots or [self.root], refs, forbid)[3]
+
+    def test_a_plain_file_may_move(self):
+        f = touch(os.path.join(self.root, "movies", "Old (2001)", "old.mkv"))
+        root, real, st, why = T.quarantine_refusal(f, [self.root])
+        self.assertEqual((root, real, why), (self.root, f, ""))
+        self.assertEqual(T.quarantine_dest(root, real, "20261208"),
+                         os.path.join(self.root, ".optimizearr-quarantine", "20261208", "movies", "Old (2001)", "old.mkv"))
+
+    def test_usenet_in_any_case(self):
+        for sub in ("usenet/complete", "Usenet/Complete", "USENET/incomplete", "usenet/incomplete/tv"):
+            f = touch(os.path.join(self.root, sub, "x.mkv"))
+            self.assertIn("Usenet", self.why(f), sub)
+
+    def test_usenet_through_a_symlink(self):
+        real = touch(os.path.join(self.root, "usenet", "complete", "x.mkv"))
+        os.symlink(os.path.join(self.root, "usenet", "complete"), os.path.join(self.root, "innocent"))
+        self.assertIn("Usenet", self.why(os.path.join(self.root, "innocent", "x.mkv")))
+        os.symlink(real, os.path.join(self.root, "link.mkv"))
+        self.assertTrue(self.why(os.path.join(self.root, "link.mkv")))
+        # a SABnzbd folder named otherwise (sab.path_map) is refused too
+        f = touch(os.path.join(self.root, "downloads", "done", "y.mkv"))
+        self.assertIn("Usenet", self.why(f, forbid=[os.path.join(self.root, "downloads")]))
+
+    def test_symlinks_and_symlinked_folders(self):
+        f = touch(os.path.join(self.root, "movies", "a.mkv"))
+        os.symlink(f, os.path.join(self.root, "movies", "b.mkv"))
+        self.assertIn("symlink", self.why(os.path.join(self.root, "movies", "b.mkv")))
+        os.symlink(os.path.join(self.root, "movies"), os.path.join(self.root, "films"))
+        self.assertIn("symlink", self.why(os.path.join(self.root, "films", "a.mkv")))
+
+    def test_outside_roots_dirs_and_missing(self):
+        other = touch(os.path.join(self.tmp, "elsewhere", "x.mkv"))
+        self.assertIn("outside the media roots", self.why(other))
+        os.makedirs(os.path.join(self.root, "movies", "folder"))
+        self.assertIn("not a file", self.why(os.path.join(self.root, "movies", "folder")))
+        self.assertIn("not there", self.why(os.path.join(self.root, "movies", "gone.mkv")))
+        self.assertIn("absolute", self.why("movies/x.mkv"))
+        self.assertTrue(self.why(os.path.join(self.root, "..", "elsewhere", "x.mkv")))
+        q = touch(os.path.join(self.root, ".optimizearr-quarantine", "20261201", "x.mkv"))
+        self.assertIn("already in the quarantine", self.why(q))
+
+    def test_referenced_files(self):
+        f = touch(os.path.join(self.root, "torrents", "Pack", "e01.mkv"))
+        self.assertIn("torrent", self.why(f, refs={os.path.join(self.root, "torrents", "Pack")}))
+        self.assertIn("still used", self.why(f, refs={f}))
+
+    def test_cross_filesystem_and_read_only(self):
+        f = touch(os.path.join(self.root, "movies", "a.mkv"))
+        real_stat = os.stat
+
+        def fake_stat(p, *a, **kw):
+            st = real_stat(p, *a, **kw)
+            if p == self.root:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1) + tuple(st)[3:])
+            return st
+        with mock.patch.object(T.os, "stat", fake_stat):
+            row = T.quarantine_row(f, [self.root], set(), "20261208")
+        self.assertFalse(row["ok"])
+        self.assertIn("another file system", row["why"])
+        with mock.patch.object(T, "quarantine_writable", lambda r: False):
+            row = T.quarantine_row(f, [self.root], set(), "20261208")
+        self.assertIn("read-only", row["why"])
+
+    def test_roots(self):
+        c = {"storage": {"path_map": {"/data": "/host/media"}},
+             "qbit": {"path_map": {"/data/torrents": "/host/media/torrents", "/dl": "/host/cache/usenet"}}}
+        self.assertEqual(T.quarantine_roots(c), ["/host/media"])
+        self.assertEqual(T.quarantine_roots(dict(c, quarantine={"roots": ["/x", "/x/y"]})), ["/x"])
+        self.assertFalse(T.quarantine_conf(c)["enabled"])                     # off by default
+        self.assertTrue(T.quarantine_conf_errors({"quarantine": {"enabled": 1}}))
+        self.assertTrue(T.quarantine_conf_errors({"quarantine": {"max_per_confirm": 500}}))
+        self.assertTrue(T.quarantine_conf_errors({"quarantine": {"roots": ["relative"]}}))
+
+
+class Move(unittest.TestCase):
+    """act_quarantine end to end: candidates from the reports, the move, the journal, Undo"""
+
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "data")
+        self.m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.m.c.update(storage={"path_map": {"/data": self.root}},
+                        quarantine={"enabled": True, "max_per_confirm": 2})
+        self.m.c["instances"] = {"radarr": {"app": "radarr", "mode": "tiered"}}
+        self.m.state_dir = os.path.join(self.tmp, "state")
+        self.jpath = os.path.join(self.m.state_dir, "journals", "actions-20261208.jsonl")
+        self.stray = touch(os.path.join(self.root, "movies", "Old (2001)", "Old.2001.mkv"))
+        self.kept = touch(os.path.join(self.root, "movies", "New (2020)", "New.2020.mkv"))
+        self.usenet = touch(os.path.join(self.root, "usenet", "complete", "u.mkv"))
+        rep = {"fs": {"untracked": [{"path": p, "gb": 1.0} for p in (self.stray, self.kept, self.usenet)]}}
+        I.wjson(T.state_path(self.m, "storage-audit.json"), rep)
+        self.out = []
+
+        class Arr:
+            def get(_, path):
+                if path.startswith("/movie?") or path == "/movie":
+                    return [{"id": 1, "title": "New", "path": "/data/movies/New (2020)", "hasFile": True}]
+                if path.startswith("/moviefile"):
+                    return [{"id": 9, "movieId": 1, "path": "/data/movies/New (2020)/New.2020.mkv"}]
+                if path.startswith("/config/mediamanagement"):
+                    return {}
+                return []
+        self.clients = {"radarr": (Arr(), "radarr", "6")}
+        self.snap = {"configured": False}
+
+    def act(self, do, target, **kw):
+        args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
+                                  understood=kw.pop("understood", False))
+        return T.act_quarantine(self.m, args, self.jpath, lambda **r: self.out.append(r), clients=self.clients,
+                                snap=kw.pop("snap", self.snap), day="20261208")
+
+    def ids(self, *ps):
+        return ",".join(T.quarantine_id(p) for p in ps)
+
+    def test_off_by_default(self):
+        self.m.c.pop("quarantine")
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", self.ids(self.stray), understood=True)
+        self.assertTrue(os.path.exists(self.stray))
+
+    def test_move_journal_and_undo(self):
+        self.act("quarantine", self.ids(self.stray, self.kept), preview=True)
+        rows = self.out[-1]["preview"]["rows"]
+        self.assertTrue(rows[0]["ok"])
+        self.assertFalse(rows[1]["ok"])                            # the arr still lists it
+        self.assertIn("still used", rows[1]["why"])
+        self.assertTrue(os.path.exists(self.stray))                # a preview moves nothing
+        with self.assertRaises(T.Abort):                           # the danger confirm's tick box
+            self.act("quarantine", self.ids(self.stray))
+        self.act("quarantine", self.ids(self.stray, self.kept), understood=True)
+        dst = os.path.join(self.root, ".optimizearr-quarantine", "20261208", "movies", "Old (2001)", "Old.2001.mkv")
+        self.assertFalse(os.path.exists(self.stray))
+        self.assertTrue(os.path.isfile(dst))
+        self.assertTrue(os.path.exists(self.kept))
+        with open(self.jpath) as fh:
+            j = [json.loads(x) for x in fh]
+        self.assertEqual([r["phase"] for r in j], ["attempt", "ok"])
+        q = j[1]["quarantine"]
+        self.assertEqual((q["src"], q["dst"], q["size"]), (self.stray, dst, 64))
+        self.assertIsInstance(q["mtime"], int)
+        batch = self.out[-1]["batch"]
+        # Undo refuses while something is at the old place, then moves it back exactly
+        touch(self.stray, "new")
+        self.act("quarantine-undo", batch, preview=True)
+        self.assertIn("old place", self.out[-1]["preview"]["rows"][0]["why"])
+        os.remove(self.stray)
+        self.act("quarantine-undo", batch)
+        self.assertTrue(os.path.isfile(self.stray))
+        self.assertFalse(os.path.exists(dst))
+        with self.assertRaises(T.Abort):
+            self.act("quarantine-undo", batch)                         # once
+
+    def test_subtitle_sidecars_go_with_their_video_and_come_back_with_undo(self):
+        d = os.path.dirname(self.stray)
+        subs = [touch(os.path.join(d, n)) for n in ("Old.2001.srt", "Old.2001.en.srt", "Old.2001.en.forced.ass")]
+        other = touch(os.path.join(d, "Older.2001.srt"))              # another name: not this video's
+        notsub = touch(os.path.join(d, "Old.2001.nfo"))               # not a subtitle
+        self.act("quarantine", self.ids(self.stray), preview=True)
+        rows = self.out[-1]["preview"]["rows"]
+        self.assertEqual(sorted(r["src"] for r in rows if r.get("sidecar_of")), sorted(subs))
+        self.assertTrue(all(r["ok"] for r in rows))
+        self.act("quarantine", self.ids(self.stray), understood=True)
+        self.assertIn("3 subtitles among them", self.out[-1]["message"])
+        qd = os.path.join(self.root, ".optimizearr-quarantine", "20261208", "movies", "Old (2001)")
+        for p in subs:
+            self.assertFalse(os.path.exists(p))
+            self.assertTrue(os.path.isfile(os.path.join(qd, os.path.basename(p))))
+        self.assertTrue(os.path.exists(other) and os.path.exists(notsub))
+        self.act("quarantine-undo", self.out[-1]["batch"])
+        for p in subs + [self.stray]:
+            self.assertTrue(os.path.isfile(p), p)
+
+    def test_a_sidecar_an_arr_uses_stays(self):
+        d = os.path.dirname(self.stray)
+        sub = touch(os.path.join(d, "Old.2001.en.srt"))
+        rows = T.quarantine_with_sidecars([{"src": self.stray, "ok": True}], [self.root], {sub}, "20261208")
+        self.assertFalse(rows[1]["ok"])
+        self.assertIn("still used", rows[1]["why"])
+        # a video that may not move takes none along
+        self.assertEqual(len(T.quarantine_with_sidecars([{"src": self.stray, "ok": False}], [self.root], set(),
+                                                        "20261208")), 1)
+
+    def test_undo_never_moves_back_into_a_symlinked_usenet_folder(self):
+        # since the quarantine, the old folder became SABnzbd's download folder, which the config names by a link
+        self.act("quarantine", self.ids(self.stray), understood=True)
+        batch = self.out[-1]["batch"]
+        link = os.path.join(self.tmp, "sab-downloads")
+        os.symlink(os.path.dirname(self.stray), link)
+        self.m.c["sab"] = {"path_map": {"/downloads": link}}
+        self.act("quarantine-undo", batch, preview=True)
+        self.assertFalse(self.out[-1]["preview"]["rows"][0]["ok"])
+        self.assertIn("outside the media roots", self.out[-1]["preview"]["rows"][0]["why"])
+        self.assertFalse(os.path.exists(self.stray))
+
+    def test_usenet_never_moves_even_from_a_report(self):
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", self.ids(self.usenet), understood=True)
+        self.assertTrue(os.path.exists(self.usenet))
+
+    def test_ids_must_come_from_the_reports_and_caps(self):
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", "0123456789abcdef", understood=True)
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", "/etc/passwd", understood=True)
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", self.ids(self.stray, self.kept, self.usenet), understood=True)    # cap 2
+
+    def test_fails_closed_when_an_arr_or_torrents_cant_be_read(self):
+        ok = self.clients
+        self.clients = {}                                           # the configured radarr was not reached
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", self.ids(self.stray), understood=True)
+        self.clients = ok
+        with self.assertRaises(T.Abort):                            # the torrent client not readable
+            self.act("quarantine", self.ids(self.stray), understood=True,
+                     snap={"configured": True, "ok": False, "why": "down"})
+        self.m.c.pop("storage")                                     # the arrs' paths can't be mapped
+        with self.assertRaises(T.Abort):
+            self.act("quarantine", self.ids(self.stray), understood=True)
+        self.assertTrue(os.path.exists(self.stray))
+
+    def test_torrent_payload_is_referenced(self):
+        snap = {"configured": True, "ok": True, "path_maps": {"qbit": {"/data": os.path.join(self.root, "movies")}},
+                "torrents": {"h": {"hash": "h", "name": "Old (2001)", "save_path": "/data",
+                                   "content_path": "/data/Old (2001)"}}}
+        self.act("quarantine", self.ids(self.stray), preview=True, snap=snap)
+        self.assertIn("torrent", self.out[-1]["preview"]["rows"][0]["why"])
+
+
+class Page(SC.Page):
+    def test_untracked_rows_get_the_button_and_confirm_has_the_tick_box(self):
+        self.start()
+        root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        f = touch(os.path.join(root, "movies", "Old", "old.mkv"))
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.svc.state_dir, "storage-audit.json"),
+                {"fs": {"untracked": [{"path": f, "gb": 2.0, "instances": ["kr"], "age_days": 9}]}})
+        items = [i for i in self.svc.fix_items() if i["area"] == "storage"]
+        self.assertFalse(any(i.get("acts") for i in items))             # off: no button
+        self.svc.cfg["quarantine"] = {"enabled": True, "roots": [root]}
+        items = [i for i in self.svc.fix_items() if i["area"] == "storage"]
+        acts = [a for i in items for a in i.get("acts") or []]
+        self.assertEqual(acts[0]["do"], "quarantine")
+        self.assertEqual(acts[0]["target"], T.quarantine_id(f))
+        ck = self.set_password()
+        ran = []
+
+        def run(args, timeout):
+            ran.append(args)
+            out = {"ok": True, "preview": {"rows": [{"src": f, "dst": "/q/old.mkv", "size": 64, "ok": True}]}} \
+                if "--preview" in args else {"ok": True, "message": "moved"}
+            return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
+        self.svc.act_runner = run
+        form = {"do": "quarantine", "target": T.quarantine_id(f), "back": "/fix?area=storage"}
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("leave the library folders", page)
+        self.assertIn("name=understood value=1 required", page)
+        n = len(ran)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
+        self.assertIn("error=", h["Location"])
+        self.assertEqual(len(ran), n)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.assertEqual(ran[-1][-4:], ["act", "--do=quarantine", f"--target={T.quarantine_id(f)}", "--understood"])
+        # a path is never accepted as a target
+        with self.assertRaises(ValueError):
+            self.svc.act_args({"do": "quarantine", "target": f})
+
+    def test_read_only_mount_row(self):
+        self.start()
+        root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        self.svc.cfg["quarantine"] = {"enabled": True, "roots": [root]}
+        with mock.patch.object(T, "quarantine_writable", lambda r: False):
+            items = {i["id"]: i for i in self.svc.fix_items()}
+        row = items["storage:-:quarantine-mount"]
+        self.assertIn("Access Mode → Read/Write", row["fix"])
+        self.assertIn(root, row["fix"])                                   # names the read-only mount itself
+
+    def test_template_stays_read_only(self):
+        with open(os.path.join(os.path.dirname(HERE), "unraid", "optimizearr.xml")) as fh:
+            xml = fh.read()
+        line = next(x for x in xml.splitlines() if 'Target="/host/media"' in x)
+        self.assertIn('Mode="ro"', line)
+        self.assertIn("Read/Write", line)
+
+
+if __name__ == "__main__":
+    unittest.main()

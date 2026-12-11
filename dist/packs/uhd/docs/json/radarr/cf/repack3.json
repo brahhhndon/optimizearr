@@ -1,0 +1,19 @@
+{
+  "trash_id": "eb362cf0a52fba94f684124fde16a09a",
+  "trash_scores": {
+    "default": 27
+  },
+  "name": "Repack3",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Repack/Proper 3 or REAL.REAL.PROPER/REPACK",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\b((repack|proper)3)\\b|\\b(REAL\\.REAL\\.(PROPER|REPACK))\\b"
+      }
+    }
+  ]
+}

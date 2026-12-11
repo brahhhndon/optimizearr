@@ -1,0 +1,274 @@
+{
+ "schema": 1,
+ "_about": "Copy to config/instances.json and edit. Instance names are yours to choose. API keys come from environment variables, never from this file. Any instance not listed is treated as protected (read-only).",
+ "connection": {
+  "method": "static"
+ },
+ "state_dir": "~/arrtool-state",
+ "notify": {
+  "ntfy_url": null
+ },
+ "service": {
+  "_about": "Only read by service.py (the container). Times are local to TZ. The sweep starts off; turn it on after VERIFY PASSED shows on the status page.",
+  "port": 8484,
+  "jobs": {
+   "verify": {
+    "at": "03:30"
+   },
+   "drift": {
+    "every_hours": 6
+   },
+   "audit": {
+    "at": "04:00"
+   },
+   "groups-report": {
+    "at": "04:30"
+   },
+   "sweep": {
+    "enabled": false
+   },
+   "repair-imports": {
+    "enabled": false,
+    "every_hours": 1
+   }
+  }
+ },
+ "decisions": {
+  "_about": "Every change that needs the owner's call. Defaults are the conservative option.",
+  "hevc_webdl_untouched": {
+   "enabled": false,
+   "score": 2950,
+   "_why": "Own tier for untouched streaming H.265 WEB-DL (HONE/FLUX/NTb H.265). 2950 sits between Tier 6 and Tier 5 so later encoder packs still replace weekly episodes."
+  },
+  "require_x264_text": {
+   "enabled": false,
+   "_why": "x264 formats require x264|h264|AVC in the name instead of 'not x265'. Correct, but files whose names carry no codec lose their x264 tier until renamed. Turn on after the naming fix."
+  },
+  "qxr_low_bitrate_penalty": {
+   "enabled": false,
+   "score": -250,
+   "_why": "Experimental sub-tier inside QxR for low-bitrate members. Small samples; compare encodes before enabling."
+  },
+  "size_floor_exact": {
+   "enabled": false,
+   "_why": "Off = the 1080p size floor only raises minimums. On = every listed 1080p quality is set to exactly the floor, which LOWERS a stricter minimum (Radarr ships Bluray-1080p at 25 MB/min) so small x265 Bluray encodes are allowed."
+  },
+  "season_pack_release_types": [
+   3
+  ],
+  "_season_pack_note": "Sonarr v5 adds release type 4 (multi-season pack). Set [3, 4] only on v5; v4 rejects 4. doctor warns.",
+  "sweep_min_tier": null,
+  "naming": {
+   "sonarr_episode": "{Series Title} - S{season:00}E{episode:00} - {Episode Title} [{Quality Full}][{MediaInfo VideoCodec}]{-Release Group}",
+   "sonarr_daily": "{Series Title} - {Air-Date} - {Episode Title} [{Quality Full}][{MediaInfo VideoCodec}]{-Release Group}",
+   "sonarr_anime": "{Series Title} - S{season:00}E{episode:00} - {Episode Title} [{Quality Full}][{MediaInfo VideoCodec}]{-Release Group}",
+   "radarr_movie": "{Movie Title} ({Release Year}) {edition-{Edition Tags}} [{Quality Full}][{MediaInfo VideoCodec}]{-Release Group}",
+   "_why": "Codec + group in every file name so custom formats score files the way they score releases. Applied only by rename-apply --set-format."
+  },
+  "recycle_bin": {
+   "manage": false,
+   "path_template": "/data/recycle/{instance}/",
+   "cleanup_days": 3
+  }
+ },
+ "sweep": {
+  "batch": 5,
+  "pause": 900,
+  "max_queue": 25,
+  "max_cache_pct": 75,
+  "cache_pool": "/data",
+  "skip_specials": true,
+  "skip_keep": true,
+  "tv_requires_naming_fix": true,
+  "recheck_days": 30
+ },
+ "ladders": {
+  "standard": [
+   "prof",
+   "sev",
+   "sartre",
+   "qxr",
+   "taoe",
+   "tigole",
+   "mid",
+   "midweb",
+   "trusted265",
+   "compact",
+   "compact2",
+   "fallback"
+  ],
+  "tv": [
+   "prof",
+   "sev",
+   "sartre",
+   "qxr",
+   "taoe",
+   "tigole",
+   "mid",
+   "midweb",
+   "trusted265",
+   "compact",
+   "compact2",
+   "fallback",
+   "megusta"
+  ]
+ },
+ "instances": {
+  "radarr": {
+   "app": "radarr",
+   "mode": "tiered",
+   "ladder": "standard",
+   "primary": true,
+   "url": "http://radarr:7878",
+   "api_key_env": "RADARR_API_KEY",
+   "features": {
+    "variants": [
+     "Lossless"
+    ],
+    "language_blocks": true,
+    "lo_label": true,
+    "codec_rules": true,
+    "size_floor": true,
+    "profile_language_any": true,
+    "hq_label": true
+   }
+  },
+  "radarr-4k": {
+   "app": "radarr",
+   "mode": "protect",
+   "rename": true,
+   "url": "http://radarr4k:7878",
+   "api_key_env": "RADARR4K_API_KEY",
+   "_why": "Rename-only library: formats, profiles and scores stay read-only; the tool may only set its naming format, send rename commands and relabel the groups listed under group_relabel. Names add the HDR type so 4K HDR/DV formats can score files.",
+   "naming": {
+    "radarr_movie": "{Movie Title} ({Release Year}) {edition-{Edition Tags}} [{Quality Full}]{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}"
+   },
+   "group_relabel": {
+    "E": "Wrath"
+   },
+   "_group_relabel_why": "Wrath tags its releases '-E' (e.g. ...TrueHD Atmos 7.1 x265-E). relabel-groups stores them as Wrath so renamed files end in -Wrath; it refuses if any 4K format would score the file differently."
+  },
+  "radarr-disney": {
+   "app": "radarr",
+   "mode": "tiered",
+   "ladder": "standard",
+   "rename": true,
+   "url": "http://radarr-disney:7878",
+   "api_key_env": "RADARR_DISNEY_API_KEY",
+   "_why": "Disney (Nov 30): every decent x265 above every x264 release. Prof > Sev > SARTRE > QxR > Tier 5-7 x265 > Edge2020 tier > other compact x265 > x264. Large-x264 protection off here (it would keep big x264 files above mid x265).",
+   "large264": false,
+   "delete_cfs": [
+    "Large x264 (legacy import)",
+    "Large x264 (Tier 1)",
+    "Large x264 (Tier 2)",
+    "Large x264 (Tier 3)",
+    "Large x264 Bluray source",
+    "Large x264 (other group)"
+   ],
+   "score_overrides": {
+    "compact": 2000,
+    "compact2": 1800,
+    "legacy264": 1550,
+    "t1": 1400,
+    "t2": 1050,
+    "t3": 700,
+    "fallback": 75
+   },
+   "features": {
+    "language_blocks": true,
+    "codec_rules": true
+   }
+  },
+  "radarr-archive": {
+   "app": "radarr",
+   "mode": "protect",
+   "url": "http://radarr-archive:7878",
+   "api_key_env": "RADARR_ARCHIVE_API_KEY",
+   "_why": "example of a fully read-only instance: the tool can never write to it, not even names"
+  },
+  "sonarr": {
+   "app": "sonarr",
+   "mode": "tiered",
+   "ladder": "tv",
+   "primary": true,
+   "fallback_season_pack": true,
+   "url": "http://sonarr:8989",
+   "api_key_env": "SONARR_API_KEY",
+   "features": {
+    "variants": [
+     "Keep",
+     "Efficient"
+    ],
+    "season_pack_bonus": true,
+    "language_blocks": true,
+    "lo_label": true,
+    "codec_rules": true,
+    "size_floor": true
+   }
+  },
+  "sonarr-4k": {
+   "app": "sonarr",
+   "mode": "addon",
+   "rename": true,
+   "url": "http://sonarr4k:8989",
+   "api_key_env": "SONARR4K_API_KEY",
+   "features": {
+    "language_blocks": true
+   },
+   "_why": "4K TV: its own formats, profiles and scores stay as they are. The tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, Polish voice-over) and sets just their scores. Renames allowed; names add the HDR type.",
+   "naming": {
+    "sonarr_episode": "{Series Title} - S{season:00}E{episode:00} - {Episode Title} [{Quality Full}]{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+    "sonarr_daily": "{Series Title} - {Air-Date} - {Episode Title} [{Quality Full}]{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+    "sonarr_anime": "{Series Title} - S{season:00}E{episode:00} - {Episode Title} [{Quality Full}]{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}"
+   },
+   "group_relabel": {
+    "E": "Wrath"
+   },
+   "_group_relabel_why": "Wrath tags its releases '-E' (e.g. ...TrueHD Atmos 7.1 x265-E). relabel-groups stores them as Wrath so renamed files end in -Wrath; it refuses if any 4K format would score the file differently."
+  },
+  "sonarr-kids": {
+   "app": "sonarr",
+   "mode": "tiered",
+   "ladder": "tv",
+   "fallback_season_pack": true,
+   "url": "http://sonarr-kids:8989",
+   "api_key_env": "SONARR_KIDS_API_KEY",
+   "score_overrides": {
+    "compact": 2200
+   },
+   "features": {
+    "season_pack_bonus": true,
+    "language_blocks": true,
+    "codec_rules": true
+   }
+  },
+  "sonarr-cartoons": {
+   "app": "sonarr",
+   "mode": "ladder",
+   "url": "http://sonarr-cartoons:8989",
+   "api_key_env": "SONARR_CARTOONS_API_KEY",
+   "tiers": [
+    "prof",
+    "sev",
+    "sartre",
+    "edge",
+    "qxr",
+    "tigole",
+    "taoe"
+   ],
+   "scores": {
+    "prof": 400,
+    "sev": 350,
+    "sartre": 300,
+    "edge": 250,
+    "qxr": 200,
+    "tigole": 200,
+    "taoe": 190
+   },
+   "thresholds": {
+    "cutoffFormatScore": 400
+   },
+   "_why": "ladder mode: a short x265 ladder for old animation where x264 tiers make no sense"
+  }
+ }
+}
