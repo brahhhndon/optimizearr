@@ -4,27 +4,31 @@ The [README](../README.md#install) has the short version. This page has the deta
 
 ## Unraid
 
-1. Open the Unraid terminal (the **>_** icon at the top right of the web UI) and paste this, which downloads the
-   template:
+1. **Apps** tab → search **Optimizearr** → **Install**. A new app can take a while to appear in
+   the Apps listing. Not listed yet? Install it from its Template URL: open the Unraid terminal (the **>_** icon at
+   the top right of the web UI) and paste this, which downloads the template:
 
    ```bash
    curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-optimizearr.xml \
-     https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/optimizearr.xml
+     https://raw.githubusercontent.com/brahhhndon/unraid-templates/main/templates/optimizearr.xml
    ```
 
-2. Go to **Docker → Add Container**, pick **optimizearr** from the **Template** list, and press **Apply**. The first
-   start finds every Radarr and Sonarr and writes a config that lists them all as **Read only**, so nothing is written
+2. With the Template URL: go to **Docker → Add Container**, pick **optimizearr** from the **Template** list, and press
+   **Apply**. Either way, the first start finds every Radarr and Sonarr and writes a config that lists them all as **Read only**, so nothing is written
    yet.
 3. Open `http://<server>:8484`. The [setup wizard](status-page.md#setup-wizard) opens; follow it. It asks for a page
    password (with the one-time setup code from `docker logs optimizearr`), which libraries to manage, the quality
    profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
-   server's LAN IP, unless `ARR_HOST` filled it in, and the appdata folder), and **Settings → Libraries** (which
+   server's LAN IP, unless `ARR_HOST` or the first start filled it in, and the appdata folder), and **Settings →
+   Libraries** (which
    libraries to manage and their `score_profiles`, e.g. `HD-1080p`: a fresh Radarr or Sonarr has no profile with
    format scores yet).
-4. Until you press **Start the jobs** (the banner on **Settings → Libraries**), the jobs run quietly: no
-   notifications. Press it when you've finished the wizard.
-5. Check that the **Safety checks** on **Upgrade search** (or `doctor`) show cache, mover and parity working.
+4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
+   jobs** (the banner on **Settings → Libraries**) when you're done.
+5. Check that the **Safety checks** on **Upgrade search** (or `doctor`) show cache and parity working. For the mover,
+   fill in the template's empty **Host /var/run** path or add `"mover"` to `sweep.skip_guards`
+   ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
 6. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. Apply runs **Check config** (`verify`)
    for you; wait for **VERIFY PASSED** on Status.
 7. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
@@ -39,8 +43,11 @@ The [README](../README.md#install) has the short version. This page has the deta
 The template mounts appdata and the download cache pool read-only (and, if you add it, `/var/run`: see below). The first start reads each app's key
 from its `config.xml` into memory only; leave the key variables blank. Each Radarr and Sonarr port must be reachable
 at `host` from the container. The template's optional `ARR_HOST` variable fills in `connection.host` on that first
-start (your server's LAN IP); later edits go in the config. Without appdata the first start writes the generic
-example, also with every library Read only.
+start (your server's LAN IP). Left blank, the first start finds it: it asks the arrs' `/ping` (no key) at the
+container's default gateway (the host, on Docker's bridge network) and then at 127.0.0.1 (host networking), and keeps
+the first that answers. If none does, the setup wizard's step 2 asks for the address (Settings → General →
+Connection sets it later too). Appdata folders named `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Without appdata the first
+start writes the generic example, also with every library Read only.
 
 *No-seed alternative:* if you'd rather write the config yourself, put your `instances.json` and `overlay.json` in
 `/mnt/user/appdata/optimizearr/` before the first start, with:
@@ -90,13 +97,14 @@ curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/brahhhndon/op
 docker compose up -d
 ```
 
-`.env` is the one file that holds keys: Compose reads it, it is readable by you only (the `umask`), and it never goes in
+`.env` is the one file that holds keys: Compose reads it and passes `RADARR_API_KEY` and `SONARR_API_KEY` to the
+container (the compose file's `environment:` lines), it is readable by you only (the `umask`), and it never goes in
 the repo or in `instances.json`. Or leave `.env` out and save the keys on **Settings → Keys** once the page is up.
 
 The first start writes `instances.json` and `overlay.json` from the examples into `./optimizearr-config`. Both
 libraries start Read only. Then:
 
-1. Open `http://<host>:8484`. The [setup wizard](status-page.md#setup-wizard) asks for a one-time setup code: run
+1. Open `http://<host's IP address>:8484` (by IP: a host name needs `service.allowed_hosts` first). The [setup wizard](status-page.md#setup-wizard) asks for a one-time setup code: run
    `docker logs optimizearr`, or read `./optimizearr-config/state/setup-code.txt` (deleted once used).
 2. In the wizard (or in `instances.json`), set each library's address as the container reaches it. The arrs'
    container names (`http://radarr:7878`) only resolve when the arrs share a Docker network with this container (see
@@ -104,8 +112,8 @@ libraries start Read only. Then:
    `http://192.168.1.10:7878`.
 3. Tick (or name in each `score_profiles`, e.g. `["HD-1080p"]`) the quality profile(s) your titles use. A fresh Radarr
    or Sonarr has no profile with format scores yet, and `doctor` lists its profiles when this is missing.
-4. Until you press **Start the jobs** (the banner on **Settings → Libraries**), the jobs run quietly: no
-   notifications. Press it when you're done.
+4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
+   jobs** (the banner on **Settings → Libraries**) when you're done.
 5. Then follow the [Unraid steps](#unraid) from step 6: plan and Apply on **Changes to apply**, the naming fix,
    **Require x264 in the name**, and only then the upgrade search.
 
@@ -204,12 +212,17 @@ Each library has a mode. The page and the docs use the page's names; the config 
 | On the page (Settings → Libraries → Mode) | In the config | What Optimizearr does to the library |
 |---|---|---|
 | **Read only** | `"mode": "protect"` | No plan, apply or scheduled writer. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…, the Apps fixes) still work, each behind its confirm page where it changes something. Add `"rename": true` to allow the naming fix only |
-| **Managed · movie ladder** / **Managed · tv ladder** | `"mode": "tiered"`, `"ladder": "standard"` or `"tv"` | Writes the custom formats and scores of the full rank ladder into the profiles you tick, after you apply a plan |
+| **Managed** | `"mode": "tiered"`, `"ladder": "standard"` (Radarr) or `"tv"` (Sonarr) | Writes the custom formats and scores of the full rank ladder into the profiles you tick, after you apply a plan |
 | **Managed, own ladder** | `"mode": "ladder"` | The same, with a short list of groups of your own (for example a cartoons library) |
-| **Language guards only** | `"mode": "addon"` | Leaves your formats alone and adds only the language blocks, plus an optional 4K or anime pack |
+| **Language guards only** | `"mode": "addon"` | Leaves your formats alone and adds only the language blocks |
+| **Managed (4K)** | `"mode": "addon"`, `"pack": "uhd"` | Leaves your formats, profiles and qualities alone and adds TRaSH's 2160p HDR / Dolby Vision / Atmos formats and scores, plus the language guards that suit it. Only on a 4K library |
+| **Managed (anime)** | `"mode": "addon"`, `"pack": "anime"` | The same with TRaSH's anime formats. On Sonarr, set each anime series' type to Anime |
 
 Making a library **Read only** on Settings → Libraries is saved at once (nothing to plan; its formats stay in the
-arr). Making it **Managed** is staged on **Changes to apply** and takes effect with the next plan and Apply.
+arr). Any other type is staged on **Changes to apply** and takes effect with the next plan and Apply. The setup
+wizard's step 3 offers **Read only**, **Language guards only**, **Managed** (the app's usual ladder; greyed on a 4K
+library) and **Managed (4K)** on a 4K library or **Managed (anime)** on any other; its Save sets the mode, and the formats change only with the next plan and Apply. Own ladders and a second ladder are set here, in
+the config file.
 
 A **Managed, own ladder** library lists its ranks in `tiers`, best first (keys of `cartoon_tiers` in
 `data/tiers.json`: `prof`, `sev`, `sartre`, `edge`, `qxr`, `tigole`, `taoe`), with a score for each and its own cutoff.

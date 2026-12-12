@@ -75,7 +75,7 @@ class StoredTwice(D.HttpBase):
         self.svc.cfg["qbit_writes"] = {"enabled": True}
         row = next(x for x in self.svc.fix_items() if x["area"] == "storage")
         self.assertIsNone(row.get("link"))
-        self.assertIn("still seeding", row["detail"])
+        self.assertIn("still seeding", row["fix"])                  # said once, in What to do
         self.assertNotIn("torrents area", row["fix"])
 
 

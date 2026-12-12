@@ -65,7 +65,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -443,8 +443,12 @@ class Model:
                 for t in c["ladders"][lad]:
                     if t not in d["x265_tiers"]:
                         die(f"config: ladder {lad} names unknown tier '{t}'")
+                if is_4k_conf(inst, cfg):
+                    die(TIERED_4K_MSG.format(inst=inst))
             if cfg.get("pack") is not None:
                 pack_validate(d, inst, cfg)
+                if cfg.get("pack") == "uhd" and not uhd_pack_fits(inst, cfg):
+                    die(UHD_PACK_1080_MSG.format(inst=inst))
             if cfg["mode"] == "ladder" and (not isinstance(cfg.get("tiers"), list) or not cfg["tiers"]):
                 die(f"config: instance {inst} (mode ladder) needs \"tiers\": a list of ladder tiers (data/tiers.json cartoon_tiers)")
             if cfg["mode"] == "addon" and not real_ladders(c):
@@ -2479,7 +2483,13 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
             errors[n] = "its /system/status reply is not a JSON object (a proxy or login page?)"
             continue
         app = (st.get("appName") or "").lower()
-        if app not in ("radarr", "sonarr") or (only and n not in only) or lib_skipped(model, n, app):
+        if app not in ("radarr", "sonarr"):
+            # the wrong app on that port (qBittorrent, a Prowlarr, a proxy): said, never skipped without a word
+            errors[n] = (f"answers as {str(st.get('appName'))[:40]}, not Radarr/Sonarr: check its address"
+                         if st.get("appName") else "answered, but not as Radarr/Sonarr (a proxy or login page?): "
+                                                   "check its address")
+            continue
+        if (only and n not in only) or lib_skipped(model, n, app):
             continue
         cfg = model.inst(n)
         if cfg and cfg["app"] != app:
@@ -2504,13 +2514,20 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
     if only:
         missing = set(only) - set(found)
         if missing:
-            die(f"not found / not reachable: {', '.join(sorted(missing))}" +
+            # the real cause (a refused key, the wrong app on that port), not only "not reachable"
+            die("not found / not reachable: " + "; ".join(
+                n + (f" ({connect_error_words(errors[n])})" if n in errors else "") for n in sorted(missing)) +
                 (f" (--app {model.cli_app} leaves out the other app)" if getattr(model, "cli_app", None) else ""))
     # a configured library that is down or whose key was rotated must not vanish without a word while drift, doctor
     # and verify report OK for the rest. model.unreachable lets them fail instead.
     model.unreachable = [n for n, c in model.c["instances"].items()
                          if c["mode"] != "protect" and n not in found and (not only or n in only)
                          and not lib_skipped(model, n)]
+    # a Read-only library that didn't answer: every library on a fresh install is Read only, so these are said too
+    # (doctor, fleet, drift, plan, verify), never dropped as if the config listed nothing
+    model.unreachable_ro = [n for n, c in model.c["instances"].items()
+                            if c["mode"] == "protect" and n not in found and (not only or n in only)
+                            and not lib_skipped(model, n)]
     model.connect_errors = {n: e for n, e in errors.items() if not only or n in only}
     if model.unreachable and (need_all_listed or errors):
         print("  note: configured but not reachable: " +
@@ -3424,6 +3441,18 @@ def _qs_order_refusal(name, where, obj, spec):
     return None
 
 
+def x265_size_limit(d):
+    """MB per minute above which a 1080p quality's minimum size refuses compact x265 encodes: lo_gbh (GB an hour,
+    the low-bitrate x264 line) in the arr's unit"""
+    return float(d["lo_gbh"]) * 1000 / 60
+
+
+def size_min_refuses_x265(d, quality, mn):
+    """a quality_sizes min that refuses compact x265 encodes: one of the size floor's 1080p encode qualities with a
+    min above x265_size_limit (TRaSH's Movie preset: Bluray-1080p 50.8 MB/min, about 3 GB an hour)"""
+    return quality in ((d.get("size_floor") or {}).get("names") or ()) and _qs_num(mn) and mn > x265_size_limit(d)
+
+
 def plan_quality_sizes(name, want, live, skip_profiles=()):
     """-> (qdef ops [{id, quality, changes}] or None, profile ops [{id, name, sizes: [{quality, changes}]}] or None,
     notes). Radarr and Sonarr 4: the quality definitions. Sonarr 5 (sizes in the profiles): every profile's items of
@@ -3601,13 +3630,17 @@ def regex_bugfix(cf):
 
 def plan_instance(model, name, app, live):
     """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure)."""
+    if (model.inst(name) or {}).get("mode") == "tiered" and is_4k(name, model):
+        die(TIERED_4K_MSG.format(inst=name))      # never build the 1080p HDR block into a 4K library
     b = Builder(model, name)
     R = b.build()
     ops = {"instance": name, "app": app, "mode": R["mode"], "cf_create": [], "cf_update": [], "cf_delete": [],
            "profile_create": [], "profile_update": [], "profile_delete": [], "qdef_update": None, "mm_update": None,
            "moves": [], "notes": []}
+    if R.get("pack"):
+        ops["pack"] = R["pack"]
     if R["mode"] == "protect":
-        ops["notes"].append("protected: read-only, no changes planned")
+        ops["notes"].append("Read only: no changes planned")
         return ops, R
     cfs, profiles = live["cfs"], live["profiles"]
     by_name = {c["name"]: c for c in cfs}
@@ -3744,6 +3777,14 @@ def plan_instance(model, name, app, live):
     if not scored_profiles:
         ops["notes"].append("NO PROFILE CARRIES FORMAT SCORES: the formats would be created but nothing would use "
                             "them. " + score_profiles_hint(name, profiles))
+    if R.get("pack") == "uhd" and scored_profiles and all(_profile_top_res(p) < 2160 for p in scored_profiles):
+        ops["notes"].append("!! the 4K pack is on, but none of the scored profiles (" + ", ".join(
+            repr(p["name"]) for p in scored_profiles[:6]) + ") allows a 2160p quality: this looks like a 1080p "
+            "library. Its SDR, HDR and DV scores are for 4K releases; for a 1080p library use Managed instead")
+    if R.get("pack") == "anime" and app == "sonarr":
+        ops["notes"].append("anime pack: set each anime series' type to Anime in Sonarr (Series → Edit) or "
+                            "absolute-numbered releases don't import (the hygiene-audit job lists series that look "
+                            "like anime but aren't set to it, on the page's To fix). Merge the qualities as TRaSH's anime guide says: the pack doesn't touch them")
     settings = R.get("profile_settings") or {}
     missing_qp = sorted(set(settings) - set(live_names))
     if missing_qp:
@@ -3762,6 +3803,11 @@ def plan_instance(model, name, app, live):
             fi["name"] = renames.get(fi["name"], fi["name"])
         sc, th, fl = profile_target(R, q, b)
         ch = apply_profile(q, sc, th, fl, R)
+        if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
+            # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
+            ops["notes"].append(f"'{q.get('name')}' has Upgrades Allowed off: its new scores never upgrade a file "
+                                "(the arr and the upgrade search skip it). The pack leaves it as it is: turn it on in "
+                                "the arr, or set quality_profiles.<name>.upgrade_allowed: true")
         have = {fi["name"] for fi in q["formatItems"]}
         new_scores = {n: s for n, s in sc.items() if n not in have and s and n in R["cfs"]}
         if ch or new_scores:
@@ -3835,6 +3881,16 @@ def plan_instance(model, name, app, live):
         if low:
             ops["notes"].append(f"quality_sizes sets a min under the size floor ({fl.get('min')} MB/min) for "
                                 f"{', '.join(low)}: your value wins there")
+        # a TRaSH-style 1080p minimum (Movie: 50.8 MB/min, about 3 GB an hour) refuses most compact x265 encodes
+        hi_mb = x265_size_limit(model.d)
+        high = sorted(q for q, sp in R["quality_sizes"].items() if _qs_num(sp.get("min"))
+                      and size_min_refuses_x265(model.d, q, sp["min"]))
+        if high and not is_4k(name, model):
+            ops["notes"].append(
+                f"quality_sizes sets a min above {hi_mb:.0f} MB/min ({model.d['lo_gbh']:g} GB an hour) for "
+                f"{', '.join(high)}: x265 encodes smaller than that are refused, which includes many of the x265 "
+                f"ladder's compact encodes (the tool's own floor is {fl.get('min') or model.d['size_floor']['min']} "
+                "MB/min)")
     # ---- title moves between base and variant profiles
     if R["variants"] and live.get("items") is not None:
         ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
@@ -4039,8 +4095,15 @@ def count_ops(ops):
             + len(ops.get("qsize_update") or []) + len(ops.get("qsize_profile_update") or []))
 
 
+# a library's mode as the page names it (the plan text is shown on Changes)
+MODE_PAGE_WORDS = {"protect": "Read only", "tiered": "Managed", "addon": "Language guards only",
+                   "ladder": "Managed, own ladder"}
+PACK_PAGE_WORDS = {"uhd": "Managed (4K)", "anime": "Managed (anime)"}
+
+
 def describe(ops):
-    L = [f"\n===== {ops['instance']} ({ops['app']}, {ops['mode']})"]
+    mode = PACK_PAGE_WORDS.get(ops.get("pack")) if ops.get("mode") == "addon" else None
+    L = [f"\n===== {ops['instance']} ({ops['app']}, {mode or MODE_PAGE_WORDS.get(ops['mode'], ops['mode'])})"]
     for b in ops["cf_create"]:
         L.append(f"  CREATE CF   '{b['name']}' ({len(b['specifications'])} conditions)")
     for u in ops["cf_update"]:
@@ -5104,17 +5167,34 @@ def docker_socket_note(model):
     return out + ". Remove the mount and skip the mover guard if you'd rather not: see docs/install.md, \"The /var/run mount\"."
 
 
+def connect_error_words(err):
+    """why a library didn't answer, in words: a refused key (HTTP 401/403), the wrong app on that port (a 404 or an
+    HTML page), or the transport error itself. The key is never in err (Client errors carry no key)."""
+    t = str(err or "")
+    if re.search(r"answers as |answered, but not as", t):
+        return redact(t)[:160]
+    if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
+        return "the arr refused the key (HTTP 401): save it again on Settings → Keys"
+    if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
+        m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
+        return ("something else answers on that port" + (f" (its page title: {m.group(1).strip()})" if m else "") +
+                ": check its address")
+    return ("connection refused" if re.search(r"refused", t, re.I) else
+            "timed out" if re.search(r"timed? ?out", t, re.I) else
+            "name not found" if re.search(r"name or service not known|nodename nor servname|getaddrinfo|"
+                                          r"Name does not resolve|Temporary failure in name resolution", t, re.I) else
+            redact(t)[:160])
+
+
 def unreachable_hint(model, n):
     """doctor's line for a library that didn't answer: where it looked, why, and from where to check it"""
     url = (getattr(model, "connect_urls", {}) or {}).get(n)
     err = str((getattr(model, "connect_errors", {}) or {}).get(n) or "")
-    why = ("connection refused" if re.search(r"refused", err, re.I) else
-           "timed out" if re.search(r"timed? ?out", err, re.I) else
-           "name not found" if re.search(r"name or service not known|nodename nor servname|getaddrinfo|"
-                                         r"Name does not resolve|Temporary failure in name resolution", err, re.I) else
-           redact(err)[:160])
+    why = connect_error_words(err) if err else ""
     where = " (in Docker, from inside the container: a container name only resolves on a shared Docker network)" \
         if os.path.exists("/.dockerenv") else ""
+    if why.startswith(("the arr refused", "answers as", "answered, but", "something else answers")):
+        return f"{n}: configured but not read" + (f" at {url}" if url else "") + f": {why}"
     return (f"{n}: configured but not reachable" + (f" at {url}" if url else "") + (f" ({why})" if why else "") +
             f". Check the url and that the app is running, from this machine{where}")
 
@@ -5243,6 +5323,13 @@ def cmd_doctor(model, args):
                 else:
                     print(f"  naming  {n:30} ok: {checked} recent file(s) score the same under their renamed name")
     bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
+    for n in ro_down:
+        print(f"  WARNING {unreachable_hint(model, n)}")
+    if ro_down and not clients and not getattr(model, "unreachable", None):
+        # every library is Read only on a fresh install: none answering is not "DOCTOR OK"
+        bad.append("no library answered: " + ", ".join(ro_down) + ". Nothing can be read until one does (the lines "
+                   "above say why)")
     doctor_unpackerr(model)
     doctor_cross_seed(model, clients)
     unlisted = [n for n in clients if model.inst(n) is None]
@@ -5295,12 +5382,17 @@ def cmd_plan(model, args):
     unlisted = sorted(n for n in clients if model.inst(n) is None)
     if unlisted:     # found by discovery but not in the config: protected, and with no desired state to plan
         print("  note: not in config, treated as protected and not planned: " + ", ".join(unlisted))
+    x264_loss = x264_text_losses(model) if model.decision("require_x264_text") else {}
     for n, (cli, app, ver) in clients.items():
         if n in unlisted:
             continue
         live = read_live(cli, app)
         all_profiles[n] = live["profiles"]
         ops, R = plan_instance(model, n, app, live)
+        if x264_loss.get(n):
+            ops["notes"].append(f"Require x264 in the name is on: {x264_loss[n]} x264 file(s) in the last audit have "
+                                "no x264, h264 or AVC in their name and lose their x264 rank (Naming fix renames "
+                                "them)")
         if not model.protected(n):
             ops["unmonitor"], ls_notes = leaving_soon_unmonitor(model, n, app, live)
             for x in ls_notes:
@@ -5321,10 +5413,18 @@ def cmd_plan(model, args):
             print("  - " + f)
         return 1
     down = [] if args.only else list(getattr(model, "unreachable", None) or [])
+    if not down and not args.only and not plan["instances"] and not clients and \
+            getattr(model, "unreachable_ro", None):
+        down = list(model.unreachable_ro)       # nothing at all was read: not "0 changes planned"
+    for n in [] if args.only else (getattr(model, "unreachable_ro", None) or []):
+        if n not in down:
+            print(f"  note: {n} (Read only) not read: " + connect_error_words(
+                (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable"))
     if down and not plan["instances"]:
         # nothing was compared: "0 change(s) planned" would read as "nothing to change", so no plan file is written
         errs = getattr(model, "connect_errors", None) or {}
-        die("plan: no library could be read (" + ", ".join(n + (f": {errs[n]}" if errs.get(n) else "") for n in down) +
+        die("plan: no library could be read (" + ", ".join(n + (f": {connect_error_words(errs[n])}" if errs.get(n) else "")
+                                                        for n in down) +
             "): nothing was compared, so this is not a plan. Fix the address or key on Apps, then run plan again.")
     # a configured library that couldn't be read can't say whether it scores a format by that name: every delete then
     # needs --confirm-deletes, as one still scored would
@@ -5879,6 +5979,19 @@ def cmd_verify(model, args):
                 print(f"         formats: {sorted(got)}  missing: {sorted(miss)}  unexpected: {sorted(extra)}")
                 fails.append(f"{n}: {title}")
     fails += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
+    for n in ro_down:
+        untested.append(f"{n} (Read only) was not read: " + connect_error_words(
+            (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable"))
+    has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
+                      for ic in (model.c.get("instances") or {}).values())
+    if not checks and not fails and not inconclusive and not (not args.only and sweep_protected(model) and
+                                                              not has_managed):
+        # 0 checks is a failure: it says why, never a bare VERIFY FAILED
+        fails.append("no library answered, so nothing was checked" if ro_down and not clients else
+                     "no library is Managed yet, so there is nothing to check: make one Managed on Settings → "
+                     "Libraries (plan and Apply), then check again" if not has_managed else
+                     "no Managed library was read, so nothing was checked")
     print(f"\n{checks} parser checks, {len(fails)} failures, {len(inconclusive)} inconclusive")
     for f in fails:
         print("  FAIL  " + f)
@@ -5897,7 +6010,10 @@ def cmd_verify(model, args):
     if fails or inconclusive or (not checks and not search_only):
         # an earlier pass must not keep the sweep unlocked once a verify fails
         lock_sweep(model)
-        print("VERIFY FAILED - the sweep is locked.")
+        # the first reason rides on the summary line, so a page that shows only that line says why
+        why = (fails or inconclusive or ["nothing was checked"])[0]
+        print(f"VERIFY FAILED - the sweep is locked. Why: {why}" + (f" (and {len(fails) + len(inconclusive) - 1} more)"
+                                                                   if len(fails) + len(inconclusive) > 1 else ""))
         return 1
     checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon"))
     write_json_atomic(state_path(model, "verified.json"),
@@ -5975,6 +6091,14 @@ def cmd_drift(model, args):
         problems += f
     write_json_atomic(hp, hist)
     problems += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
+    errs = getattr(model, "connect_errors", None) or {}
+    for n in ro_down:
+        print(f"  note: {n} (Read only) not read: {connect_error_words(errs.get(n) or 'not reachable')}")
+    if ro_down and not clients and not problems:
+        # nothing was compared: "no drift" would read as "all fine"
+        problems.append("no library could be read: " + "; ".join(
+            f"{n}: {connect_error_words(errs.get(n) or 'not reachable')}" for n in ro_down))
     # service.py alerts on drift itself (once a day at most); without this, every 6-hourly run would alert too
     url = None if os.environ.get("ARRTOOL_NO_NOTIFY") else (model.c.get("notify") or {}).get("ntfy_url")
     if problems:
@@ -6170,6 +6294,13 @@ def cmd_rename_plan(model, args):
     order = sorted({(m["instance"], m["item_id"], m["title"], bool(m["monitored"])) for m in report["affected"]},
                    key=lambda x: (not x[3], (model.inst(x[0]) or {}).get("app") != "sonarr", x[2]))
     report["order"] = [{"instance": a, "id": b2, "title": c, "monitored": d} for a, b2, c, d in order]
+    # what the preview covered, so "every library already has the format" is never said of nothing: the libraries it
+    # looked at, and each configured one it couldn't read (with why)
+    report["libraries"] = sorted(report["naming"])
+    errs = getattr(model, "connect_errors", None) or {}
+    report["unread"] = {n: connect_error_words(errs.get(n) or "not reachable")
+                        for n in list(getattr(model, "unreachable", None) or []) +
+                        list(getattr(model, "unreachable_ro", None) or [])}
     path = state_path(model, "rename-plan.json")
     write_json_atomic(path, report, indent=1, default=str)
     print(f"\nrename plan: {path}  ({len(report['order'])} titles, monitored first)\n"
@@ -7941,6 +8072,26 @@ def read_snapshot(state_dir, fname):
         return json.load(fh)
 
 
+def x264_text_losses(model, snap=None):
+    """{library: x264 files the last audit saw whose name (scene name, else file name) has no x264, h264 or AVC}: the
+    files that lose their x264 rank once decisions.require_x264_text is on. Managed (tiered) libraries only; {} with
+    no audit yet"""
+    try:
+        snap = read_snapshot(model.state_dir, "snapshot-files.json.gz") if snap is None else snap
+    except (OSError, ValueError, EOFError):
+        snap = None
+    rx = re.compile(model.rx("x264"), re.I)
+    out = {}
+    for n, v in (snap or {}).items() if isinstance(snap, dict) else ():
+        if (model.inst(n) or {}).get("mode") != "tiered" or not isinstance(v, dict):
+            continue
+        k = sum(1 for f in v.get("files") or [] if isinstance(f, dict) and f.get("codec") == "x264"
+                and not rx.search(str(f.get("name") or "")))
+        if k:
+            out[n] = k
+    return out
+
+
 def whatif_targets(d):
     """tiers a group can be moved to: x265 tiers that hold names, the three x264 tiers, LQ, or none"""
     return [k for k, t in d["x265_tiers"].items() if t.get("names")] + list(WHATIF_X264) + ["lq", "none"]
@@ -8777,6 +8928,13 @@ def searches_last_hour(state, when=None):
 def searches_today(state, when=None):
     t = (when or time.time()) - 86400
     return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
+
+
+# the static connection's caveat, one sentence for the command line and the page (sweep_guards: only the cache, mover
+# and parity guards need the local or ssh-discovery connection)
+STATIC_GUARDS_WORDS = ("Static connection: the cache, mover and parity checks (Unraid's) don't run; the download "
+                       "queue, quiet hours, your search caps, indexer failures, SABnzbd's queue, arr health, running "
+                       "commands and the root folders' free space still pause the upgrade search.")
 
 
 def sweep_guards(model, clients, sw, state=None):
@@ -10526,8 +10684,7 @@ def _cmd_sweep(model, args):
     if not args.apply:
         return 0
     if model.c.get("connection", {}).get("method") not in ("ssh-discovery", "local"):
-        print("  WARNING: static connection - only the queue-size guard runs; the cache-fullness, mover and parity "
-              "guards need ssh-discovery or local. Watch disk space yourself.")
+        print("  WARNING: " + STATIC_GUARDS_WORDS + " Those three need the local or ssh-discovery connection.")
     # verify vouches for this tool's formats on managed libraries. A library in sweep.protected_libraries has none of
     # them: its gate is the explicit listing, a reachable arr and the version gate (connect), and its client may send
     # only the search commands (Client._sweep_search_write)
@@ -11888,6 +12045,7 @@ DETECT_APPS = collections.OrderedDict([
     ("bazarr", ("Bazarr", r"bazarr", (6767,))),
 ])
 DETECT_TIMEOUT = 3
+DETECT_EXTRA_PORTS = 5        # an app with more folders than answers: its usual ports +1..+5 are asked too
 DETECT_READ_MAX = 65536
 
 
@@ -12053,21 +12211,31 @@ def _detect_local_host(h, con_host):
 
 
 def detect_arr_candidates(model, read=None):
-    """addresses the Radarr and Sonarr libraries' own connections name: [(block, base url, library name)]. Reads
-    /notification and /downloadclient with a protected (read-only) client and keeps only host, port, useSsl and
-    urlBase of Plex, Emby/Jellyfin (MediaBrowser), qBittorrent, Transmission, Deluge, rTorrent, SABnzbd and NZBGet
-    entries: never a key or password.
+    """addresses the Radarr and Sonarr libraries' own connections name: [(block, base url, library name, {"src":
+    "downloadclient" | "notification", "arr_says": the address as the arr names it})]. Reads /notification and
+    /downloadclient with a protected (read-only) client and keeps only host, port, useSsl and urlBase of Plex,
+    Emby/Jellyfin (MediaBrowser), qBittorrent, Transmission, Deluge, rTorrent, SABnzbd and NZBGet entries: never a key,
+    a user name or a password.
+    A host this container may not reach as the arr names it (localhost, 127.x, a bare container name) gives two
+    addresses: through the connection's host (or, with a static connection, the arr's own address's host) first, then
+    as the arr names it; the identifying GET tells which answers.
     read(name, path) -> list (tests; default: the libraries discovery reaches). A library that can't be read adds
     nothing."""
     con = model.c.get("connection") or {}
     con_host = url_host(con.get("host") or "") if con.get("host") else ""
-    insts = {n for n, i in (model.c.get("instances") or {}).items()
+    all_insts = model.c.get("instances") or {}
+    insts = {n for n, i in all_insts.items()
              if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and not str(n).startswith("_")}
     if read is None:
-        try:
-            arrs = discover(model)
-        except (Abort, Exception):              # noqa: BLE001  no hints then; the default ports are still probed
-            return []
+        if con.get("method", "static") == "static":
+            # each library with its key set: one whose key is missing adds nothing (discover would stop on it)
+            arrs = {n: (api_base(all_insts[n]["url"]), os.environ.get(all_insts[n].get("api_key_env") or ""))
+                    for n in insts if all_insts[n].get("url") and os.environ.get(all_insts[n].get("api_key_env") or "")}
+        else:
+            try:
+                arrs = discover(model)
+            except (Abort, Exception):          # noqa: BLE001  no hints then; the default ports are still probed
+                return []
 
         def read(n, path):
             if n not in arrs:
@@ -12076,6 +12244,13 @@ def detect_arr_candidates(model, read=None):
             return r if isinstance(r, list) else []
     out = []
     for n in sorted(insts):
+        try:
+            own = urllib.parse.urlsplit(str(all_insts[n].get("url") or all_insts[n].get("discovery_url") or "")).hostname
+        except ValueError:
+            own = None
+        # where a container name or localhost is looked for: the connection's host, else the arr's own host
+        xhost = con_host or (url_host(own) if own and _DETECT_HOST_RX.match(own) and
+                             _detect_local_host(own, "") == own else "")
         for path in ("/notification", "/downloadclient"):
             try:
                 rows = read(n, path) or []
@@ -12097,11 +12272,12 @@ def detect_arr_candidates(model, read=None):
                 if not _DETECT_HOST_RX.match(host) or not isinstance(port, int) or not 0 < port < 65536 or \
                         not _DETECT_URLBASE_RX.match(ub):
                     continue
-                host = _detect_local_host(host, con_host) or host
-                if not host:
-                    continue
-                base = f"{'https' if f.get('useSsl') is True else 'http'}://{url_host(host)}:{port}{ub}"
-                out += [(b, base, n) for b in blocks]
+                scheme = "https" if f.get("useSsl") is True else "http"
+                named = f"{scheme}://{url_host(host)}:{port}{ub}"
+                alt = _detect_local_host(host, xhost) if xhost else host
+                meta = {"src": path.strip("/"), "arr_says": named}
+                bases = ([f"{scheme}://{url_host(alt)}:{port}{ub}"] if alt and alt != host else []) + [named]
+                out += [(b, base, n, meta) for base in bases for b in blocks]
     seen, uniq = set(), []
     for c in out:
         if (c[0], c[1]) not in seen:
@@ -12121,11 +12297,13 @@ def detect_apps(model, folders=None, get=None, candidates=None):
     folders = detect_folders(con) if folders is None else folders
     get = get or detect_get
     cands = detect_arr_candidates(model) if candidates is None else candidates
-    jobs, seen = [], set()
-    for b, base, via in cands:                              # the arrs' own addresses first, then the usual ports
+    jobs, seen, metas = [], set(), {}
+    for b, base, via, *meta in cands:                       # the arrs' own addresses first, then the usual ports
         if b in DETECT_PROBES and (b, base) not in seen:
             seen.add((b, base))
             jobs.append((b, base, via))
+            if meta and isinstance(meta[0], dict):
+                metas[(b, base)] = meta[0]
     for b, (_t, _rx, ports) in DETECT_APPS.items():
         for port in ports if host else ():
             base = f"http://{host}:{port}"
@@ -12146,6 +12324,22 @@ def detect_apps(model, folders=None, get=None, candidates=None):
         return b, None, None, via
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         hits = list(ex.map(probe, jobs))
+    # an app with more folders than addresses that answered (two Bazarrs: bazarr, bazarr-korean) is asked again on
+    # its usual ports +1..+DETECT_EXTRA_PORTS on the connection's host: the same identifying GETs, nothing more
+    more = []
+    for b, (_t, rx, ports) in DETECT_APPS.items():
+        nf = len([f for f in folders if re.search(rx, str(f), re.I)])
+        got = len({a for bb, a, _v, _via in hits if bb == b and a})
+        if host and nf > got and b in DETECT_PROBES:
+            for port in ports:
+                for k in range(1, DETECT_EXTRA_PORTS + 1):
+                    base = f"http://{host}:{port + k}"
+                    if (b, base) not in seen and port + k < 65536:
+                        seen.add((b, base))
+                        more.append((b, base, None))
+    if more:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+            hits += list(ex.map(probe, more[:DETECT_MAX_CANDIDATES]))
     out = []
     for b, (title, rx, _ports) in DETECT_APPS.items():
         fs = [f for f in folders if re.search(rx, str(f), re.I)][:5]
@@ -12153,7 +12347,11 @@ def detect_apps(model, folders=None, get=None, candidates=None):
         for bb, addr, ver, via in hits:
             if bb == b and addr and addr not in addrs:
                 addrs.add(addr)
-                found.append({"address": addr, "version": ver, "via": via})
+                m = metas.get((b, addr)) or {}
+                found.append(dict({"address": addr, "version": ver, "via": via},
+                                  **({"src": m["src"]} if via and m.get("src") else {}),
+                                  **({"arr_says": m["arr_says"]} if via and m.get("arr_says") else {})))
+        found = detect_fold(found)
         if not fs and not found:
             continue
         found_by = [f"a folder named {f}" for f in fs] + [
@@ -12163,6 +12361,35 @@ def detect_apps(model, folders=None, get=None, candidates=None):
         out.append({"block": b, "title": title, "address": found[0]["address"] if found else None,
                     "version": found[0]["version"] if found else None, "found": found[:6], "folders": fs,
                     "found_by": found_by, "configured": isinstance(blk, (dict, list)) and bool(blk)})
+    return out
+
+
+def detect_fold(found):
+    """one server found twice: at the address an arr names (its download client) and on the usual port of the
+    connection's host (the bridge gateway, 127.0.0.1). The same port and version, one named by an arr and one not:
+    one row, the arr's address, with the other as "also". Two servers an arr names stay two rows"""
+    def port(a):
+        try:
+            return urllib.parse.urlsplit(a).port
+        except ValueError:
+            return None
+    out = []
+    for x in found:
+        twin = next((y for y in out if port(y["address"]) == port(x["address"]) and port(x["address"])
+                     and y.get("version") == x.get("version") and
+                     (bool(y.get("via")) != bool(x.get("via")) or
+                      # one arr's entry tried two ways (as it names it, and through the host): one server
+                      (x.get("via") and y.get("via") == x.get("via") and y.get("arr_says") and
+                       y.get("arr_says") == x.get("arr_says")))), None)
+        if twin is None:
+            out.append(dict(x))
+        elif x.get("via") and not twin.get("via"):
+            out[out.index(twin)] = dict(x, also=twin["address"])
+        elif x.get("via") and x["address"] == x.get("arr_says") != twin["address"]:
+            # the address as the arr names it answers from here too: that one is shown, the other is "also"
+            out[out.index(twin)] = dict(x, also=twin["address"])
+        else:
+            twin.setdefault("also", x["address"])
     return out
 
 
@@ -12179,21 +12406,43 @@ def cmd_detect_apps(model, args):
             out["apps"] = detect_apps(model)
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             out["error"] = redact(str(e))[:200]
+    elif method == "static" and any(isinstance(i, dict) and i.get("app") in ("radarr", "sonarr")
+                                    for i in (model.c.get("instances") or {}).values()):
+        # no server to look around on, but the arrs' own download clients and connections still name addresses:
+        # those alone are asked (the same identifying GET), never a usual port or a folder
+        out["suggest_only"] = True
+        try:
+            out["apps"] = [a for a in detect_apps(model, folders=[]) if a.get("found")]
+        except (Abort, Exception) as e:         # noqa: BLE001
+            out["error"] = redact(str(e))[:200]
+    elif method == "local" and con.get("appdata"):
+        # no server address yet: the folder half still runs (no port is asked), so the cards can say "a folder
+        # named ... is here: enter its address" rather than "Nothing new found"
+        try:
+            out["apps"] = detect_apps(model, candidates=[])
+        except (Abort, Exception) as e:         # noqa: BLE001
+            out["error"] = redact(str(e))[:200]
     print(json.dumps(out), flush=True)
     return 0
 
 
 # ---------------------------------------------------------------- profile-usage (the setup wizard's profiles step)
 PROFILE_USAGE_MAX = 20          # libraries one lookup reads
+PROFILE_USAGE_FORMATS = 40      # format names kept per profile
 
 
 def profile_usage_rows(profiles, items):
-    """[{name, titles, scored}] for one library: every quality profile, how many of its movies or series use it and
-    how many formats it scores, most used first"""
+    """[{name, titles, scored, formats}] for one library: every quality profile, how many of its movies or series use
+    it, how many formats it scores and their names (the first PROFILE_USAGE_FORMATS: the wizard says which formats
+    a Managed library would replace), most used first"""
     used = collections.Counter(i.get("qualityProfileId") for i in items or [] if isinstance(i, dict))
-    rows = [{"name": str(p.get("name") or "")[:100], "titles": used.get(p.get("id"), 0),
-             "scored": sum(1 for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score"))}
-            for p in profiles or [] if isinstance(p, dict) and p.get("name")]
+    rows = []
+    for p in profiles or []:
+        if not isinstance(p, dict) or not p.get("name"):
+            continue
+        fis = [fi for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score")]
+        rows.append({"name": str(p.get("name") or "")[:100], "titles": used.get(p.get("id"), 0), "scored": len(fis),
+                     "formats": [str(fi.get("name") or "")[:100] for fi in fis if fi.get("name")][:PROFILE_USAGE_FORMATS]})
     return sorted(rows, key=lambda r: (-r["titles"], r["name"].lower()))[:60]
 
 
@@ -22131,7 +22380,6 @@ LS_RULE_LIB_KEYS = {"disk_tiers", "keep_tags", "skip_favorites", "skip_requested
 LS_PROP_KEYS = ("rating_below", "rating_above", "rating_source", "genres_in", "genres_not_in", "labels_in",
                 "labels_not_in", "resolution_in", "video_codec_in", "skip_in_playlists", "skip_in_collections")
 LS_RULE_LIB_KEYS |= set(LS_PROP_KEYS)
-LS_PLEX_ONLY_KEYS = ("labels_in", "labels_not_in", "skip_in_playlists", "skip_in_collections")
 LS_RATING_SOURCES = ("tmdb", "imdb", "trakt", "metacritic", "rottenTomatoes")     # Radarr's ratings; Sonarr has one
 LS_RESOLUTIONS = ("2160p", "1440p", "1080p", "720p", "576p", "480p", "360p")
 # video codecs as the arrs' MediaInfo and release names write them -> one name each
@@ -22253,10 +22501,14 @@ def leaving_soon_conf_errors(c):
     if ls.get("enabled") is True:
         if not libs:
             errs.append("leaving_soon is enabled but lists no library")
-        for srv in sorted({str((v or {}).get("server") or "plex") for v in libs.values() if isinstance(v, dict)}):
+        dflt = ls_default_server(c)
+        for srv in sorted({str((v or {}).get("server") or dflt) for v in libs.values() if isinstance(v, dict)}):
             if srv in LS_SERVERS and not c.get(srv):
-                errs.append(f"leaving_soon needs the {srv} block (its collection is in "
-                            f"{'Plex' if srv == 'plex' else MS_LABEL[srv]})")
+                errs.append(f"leaving_soon needs the {srv} block (its collection is in {LS_LABEL[srv]})"
+                            + ("" if any(c.get(k) for k in LS_SERVERS) else
+                               ": no media server is set up (plex, jellyfin or emby)") +
+                            (": several media servers are set up, so name each library's server"
+                             if srv == "plex" and sum(1 for k in MS_KINDS if c.get(k)) > 1 else ""))
     on = ls.get("enabled") is True
     for n, lib in libs.items():
         # while Leaving Soon is off, a library that isn't (or is no longer) an instance, or is protected, is only
@@ -22280,7 +22532,8 @@ def leaving_soon_conf_errors(c):
         sec = lib.get("section")
         srv = lib.get("server")
         if srv is not None and srv not in LS_SERVERS:
-            errs.append(f"leaving_soon.libraries.{n}.server is one of {', '.join(LS_SERVERS)} (default plex)")
+            errs.append(f"leaving_soon.libraries.{n}.server is one of {', '.join(LS_SERVERS)} (default: plex, or "
+                        "the only media server the config has)")
             srv = None
         if not ((isinstance(sec, str) and sec.strip()) or (isinstance(sec, int) and not isinstance(sec, bool))):
             errs.append(f"leaving_soon.libraries.{n}.section is the {srv or 'plex'} library's name or id (it must "
@@ -22383,12 +22636,37 @@ def leaving_soon_conf(model):
                         if not k.startswith("_") and isinstance(v, dict) and k in insts
                         and (on or (insts[k] or {}).get("mode") != "protect")}
     out["delete"] = ls_delete_conf(ls.get("delete"))
+    out["default_server"] = ls_default_server(model.c)
     return out
 
 
+def ls_default_server(c):
+    """the media server a Leaving Soon library without its own "server" uses: Plex when the config has it, else the
+    only Jellyfin or Emby there is (with both and no Plex each library names its own; plex is then said missing)"""
+    c = c if isinstance(c, dict) else {}
+    if isinstance(c.get("plex"), dict):
+        return "plex"
+    ms = [k for k in MS_KINDS if isinstance(c.get(k), dict)]
+    return ms[0] if len(ms) == 1 else "plex"
+
+
+def ls_lib_server(c, lib):
+    """one leaving_soon.libraries entry's media server: its own "server", else ls_default_server"""
+    return str((lib if isinstance(lib, dict) else {}).get("server") or ls_default_server(c))
+
+
 def leaving_soon_rules_hash(conf, name):
-    """a hold (undo, or taken out by hand) lasts until this library's rules change, or LS_HOLD_DAYS"""
-    return stable_hash({"lib": conf["libraries"].get(name), "collection": conf["collection"]})
+    """a hold (undo, or taken out by hand) lasts until this library's rules change, or LS_HOLD_DAYS. The media server
+    counts as a rule: the library's server as it resolves (its own "server", else the default), so a library that moves
+    to another server starts afresh, and writing down the server it already used changes nothing. Plex is left out
+    of the hash, as before servers could be named, so holds made then still count"""
+    lib = conf["libraries"].get(name)
+    if isinstance(lib, dict):
+        srv = str(lib.get("server") or conf.get("default_server") or "plex")
+        lib = {k: v for k, v in lib.items() if k != "server"}
+        if srv != "plex":
+            lib["server"] = srv
+    return stable_hash({"lib": lib, "collection": conf["collection"]})
 
 
 def ls_key(app, it):
@@ -22459,7 +22737,8 @@ def _seerr_last_page(d, rows, skip):
 
 def ls_seerr_index(sc, max_pages=LS_SEERR_PAGES):
     """every Seerr request -> {("movie", tmdb) | ("tvdb", id) | ("tv", tmdb): {"last": epoch, "by": {names}}}.
-    Names are lowercased display name, user name, Plex user name and email, for keep_requested_by."""
+    Names are lowercased display name, user name, Plex user name, Jellyfin user name (Jellyseerr) and email, for
+    keep_requested_by and keep_until_requester_watched."""
     out, skip = {}, 0
     for _ in range(max_pages):
         d, rows = _seerr_page(sc, skip)
@@ -22469,8 +22748,8 @@ def ls_seerr_index(sc, max_pages=LS_SEERR_PAGES):
             media = r.get("media") or {}
             kind = r.get("type") or media.get("mediaType")
             u = r.get("requestedBy") or {}
-            names = {str(u.get(k)).strip().lower() for k in ("displayName", "username", "plexUsername", "email")
-                     if u.get(k)}
+            names = {str(u.get(k)).strip().lower() for k in ("displayName", "username", "plexUsername",
+                                                             "jellyfinUsername", "email") if u.get(k)}
             ts = _iso_ts(r.get("createdAt")) or 0
             keys = [("movie", media.get("tmdbId"))] if kind == "movie" else \
                 [("tvdb", media.get("tvdbId")), ("tv", media.get("tmdbId"))]
@@ -22591,7 +22870,7 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     note("keep tags", True, "no keep tag")
     p = plex.get(key)
     if not p:
-        return stop("media server", "not in the Plex library")
+        return stop("media server", "not in the media server's library")
     if p.get("ambiguous"):
         return stop("media server", f"ambiguous: {p['ambiguous']} items share this id")
     note("media server", True, "in the library")
@@ -22988,6 +23267,13 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         for k, v in (opts.get("more") or {}).items():
             if k in ("watchlist", "plays", "people"):
                 extra[k] = v
+        if isinstance(pc, MediaServerClient) and (lib.get("keep_until_requester_watched") or
+                                                  lib.get("require_all_users_watched") is not None):
+            # per-user rules on Jellyfin/Emby: each user's own played state on the server (never Tautulli's)
+            if "users" not in plex_cache:
+                plex_cache["users"] = ms_user_plays(pc, list({s["key"]: s for s in secs.values()}.values()),
+                                                    window, now_ts)
+            extra["plays"], extra["people"] = plex_cache["users"]
         if lib.get("keep_franchise_watched_days") and app == "radarr":
             extra["franchise"] = ls_franchise(items, plex, watch)
         if lib.get("free_target_gb") or lib.get("free_target_percent"):
@@ -23522,7 +23808,11 @@ def _ls_more_inputs(model, conf, names, now_ts):
     need, out = ls_more_needs(conf, names), {}
     if need["watchlist"]:
         out["watchlist"] = ls_seerr_watchlists(SideClient("Seerr", model.c["seerr"], header="X-Api-Key"))
-    if need["plays"]:
+    # per-user rules: a Plex library's plays come from Tautulli; Jellyfin's and Emby's from the server itself
+    # (leaving_soon_compute reads those)
+    if need["plays"] and any(ls_server(conf, n) == "plex" and (
+            conf["libraries"][n].get("keep_until_requester_watched") or
+            conf["libraries"][n].get("require_all_users_watched") is not None) for n in names):
         if not model.c.get("tautulli"):
             raise RuntimeError("the per-user rules need Tautulli, and the config has no tautulli block")
         out["plays"], out["people"] = ls_user_plays(model.c["tautulli"], ls_window(conf, model), now_ts)
@@ -23531,7 +23821,7 @@ def _ls_more_inputs(model, conf, names, now_ts):
 
 def ls_server(conf, n):
     """the media server whose collection a Leaving Soon library uses: plex (the default), jellyfin or emby"""
-    return str((conf["libraries"].get(n) or {}).get("server") or "plex")
+    return str((conf["libraries"].get(n) or {}).get("server") or conf.get("default_server") or "plex")
 
 
 def ls_client(model, srv):
@@ -24115,7 +24405,8 @@ def ls_more_lib_errors(c, ls, where, lib, app):
     ra = lib.get("require_all_users_watched")
     if ra is not None and ra != "all" and not (isinstance(ra, list) and ra and len(ra) <= 50 and all(
             isinstance(x, str) and x.strip() and len(x) <= 100 for x in ra)):
-        errs.append(f'{where}.require_all_users_watched is "all" or a list of user names (as Tautulli shows them)')
+        errs.append(f'{where}.require_all_users_watched is "all" or a list of user names (as Tautulli, Jellyfin or '
+                    'Emby shows them)')
     ob = lib.get("order_by")
     if ob is not None and ob not in LS_ORDER_BY:
         errs.append(f"{where}.order_by is one of {', '.join(LS_ORDER_BY)} (default activity)")
@@ -24136,12 +24427,11 @@ def ls_more_lib_errors(c, ls, where, lib, app):
         errs.append(f"{where}.keep_franchise_watched_days is for a Radarr library (a movie collection)")
     if on and (lib.get("skip_watchlisted") or lib.get("keep_until_requester_watched")) and not c.get("seerr"):
         errs.append(f"{where} reads Seerr (watchlists or requesters) but the config has no seerr block")
-    if on and (lib.get("keep_until_requester_watched") or ra is not None):
-        if not c.get("tautulli"):
-            errs.append(f"{where} has per-user rules: they read each user's plays from Tautulli, and the config has no "
-                        "tautulli block")
-        if str(lib.get("server") or "plex") != "plex":
-            errs.append(f"{where} has per-user rules: they read Tautulli, so they work with a Plex library only")
+    if on and (lib.get("keep_until_requester_watched") or ra is not None) and ls_lib_server(c, lib) == "plex" \
+            and not c.get("tautulli"):
+        # a Jellyfin or Emby library reads each user's own played state from the server instead
+        errs.append(f"{where} has per-user rules: in a Plex library they read each user's plays from Tautulli, and "
+                    "the config has no tautulli block")
     return errs
 
 
@@ -24187,10 +24477,6 @@ def ls_prop_lib_errors(lib, where, app):
     sc = lib.get("skip_in_collections")
     if sc is not None and sc is not True and sc is not False and not strs(sc):
         errs.append(f"{where}.skip_in_collections is true (any other collection) or a list of collection names")
-    if str(lib.get("server") or "plex") != "plex":
-        for k in LS_PLEX_ONLY_KEYS:
-            if lib.get(k):
-                errs.append(f"{where}.{k} reads Plex: it works with a Plex library only")
     return errs
 
 
@@ -24286,6 +24572,100 @@ def ms_favorites(mc, sec, only_users=None):
             if iid:
                 out.add(str(iid))
     return out
+
+
+def ms_ls_tags(mc, sec, names):
+    """labels_in / labels_not_in on Jellyfin/Emby: {tag (lower case): {movie or series id}} for the named tags of one
+    library, from each item's Tags (the server's own word for Plex's labels). A tag no item has holds nothing."""
+    want = {str(x).strip().lower() for x in names if str(x).strip()}
+    out = {w: set() for w in want}
+    typ = "Movie" if sec["type"] == "movie" else "Series"
+    for x in mc.items("/Items", ParentId=sec["key"], Recursive="true", IncludeItemTypes=typ, Fields="Tags"):
+        for t in x.get("Tags") or [] if isinstance(x.get("Tags"), list) else []:
+            t = str(t).strip().lower()
+            if t in want and x.get("Id"):
+                out[t].add(str(x["Id"]))
+    return out
+
+
+def ms_ls_playlists(mc):
+    """skip_in_playlists on Jellyfin/Emby: the movie and series ids on any playlist of any enabled user (an episode
+    counts for its series). Playlists belong to their users, so every user the API key sees is read. Raises when
+    there are more than LS_PLAYLISTS_MAX playlists (not all read)."""
+    out, seen = set(), set()
+    for u in mc.users():
+        uid = str(u["Id"])
+        for pl in mc.user_items(uid, IncludeItemTypes="Playlist", Recursive="true"):
+            pid = str(pl.get("Id") or "")
+            if not MS_ID_RX.match(pid) or pid in seen:
+                continue
+            seen.add(pid)
+            if len(seen) > LS_PLAYLISTS_MAX:
+                raise RuntimeError(f"{mc.label}: more than {LS_PLAYLISTS_MAX} playlists; not all read")
+            for m in mc.items(f"/Playlists/{pid}/Items", userId=uid):
+                iid = m.get("SeriesId") if m.get("Type") in ("Episode", "Season") else m.get("Id")
+                if iid:
+                    out.add(str(iid))
+    return out
+
+
+def ms_ls_other_collections(mc, names, own):
+    """skip_in_collections on Jellyfin/Emby: {movie or series id: collection name} for the server's collections
+    (BoxSets, server-wide) other than Leaving Soon's own (own): all of them (names True) or only the named ones.
+    Members are read in a user's view, as ms_find_collection reads them."""
+    want = None if names is True else {str(x).strip().lower() for x in names or []}
+    rows = list(mc.items("/Items", IncludeItemTypes="BoxSet", Recursive="true"))
+    if len(rows) > LS_COLLECTIONS_MAX:
+        raise RuntimeError(f"{mc.label}: more than {LS_COLLECTIONS_MAX} collections; not all read")
+    try:
+        uid = mc.user_id()
+    except RuntimeError:
+        uid = None
+    out = {}
+    for c in rows:
+        t = str(c.get("Name") or "").strip()
+        cid = str(c.get("Id") or "")
+        if t.lower() == str(own or "").strip().lower() or not MS_ID_RX.match(cid) or \
+                (want is not None and t.lower() not in want):
+            continue
+        for m in (mc.user_items(uid, ParentId=cid) if uid else mc.items("/Items", ParentId=cid)):
+            iid = m.get("SeriesId") if m.get("Type") in ("Episode", "Season") else m.get("Id")
+            if iid:
+                out.setdefault(str(iid), t)
+    return out
+
+
+def ms_user_plays(mc, secs, days, now_ts):
+    """the per-user rules on Jellyfin/Emby: each enabled user's own played state (UserData LastPlayedDate) in these
+    libraries -> ({watch key: {"last", "users": {user hash: last}}}, [each user who played something in the window:
+    a frozenset of their name's hash]), ls_user_plays' shape. The server keeps each user's last play of a title, not
+    a log, so a title a user played counts whenever that was; "all users" are the ones who played anything in the
+    window (an account nobody uses doesn't hold every title). A play the server has no date for doesn't count (fail
+    closed: the title stays). In memory only: names are hashed, never written."""
+    cut = now_ts - float(days) * 86400
+    plays, people = {}, []
+    for u in mc.users():
+        h = _ls_user_hash(u.get("Name") or u["Id"])
+        any_ = False
+        for sec in secs:
+            typ = "Movie" if sec["type"] == "movie" else "Episode"
+            for x in mc.user_items(str(u["Id"]), ParentId=sec["key"], Recursive="true", IncludeItemTypes=typ,
+                                   Filters="IsPlayed", Fields="ProductionYear", EnableUserData="true"):
+                ud = x.get("UserData") if isinstance(x.get("UserData"), dict) else {}
+                ts = _ms_ts(ud.get("LastPlayedDate"))
+                if not (ud.get("Played") or ud.get("PlayCount")) or not ts:
+                    continue
+                k = _watch_key("movie", x.get("Name"), x.get("ProductionYear")) if typ == "Movie" else \
+                    _watch_key("show", x.get("SeriesName"))
+                if k is None:
+                    continue
+                any_ = any_ or ts >= cut
+                e = plays.setdefault(k, {"last": 0, "users": {}})
+                e["last"] = max(e["last"], ts)
+                e["users"][h] = max(e["users"].get(h, 0), ts)
+        if any_:
+            people.append(frozenset({h}))
+    return plays, people
 
 
 def ls_ms_season_play(d, r):
@@ -24393,18 +24773,15 @@ def ls_compute_extra(model, n, cli, app, pc, sec, plex, lib, now_ts, items=None)
         extra["keep_tags"] = keep
     ms = isinstance(pc, MediaServerClient)
     if lib.get("labels_in") or lib.get("labels_not_in"):
-        if ms:
-            raise RuntimeError(f"{n}: labels_in / labels_not_in read Plex labels; this library is in {pc.label}")
-        extra["labels"] = ls_plex_labels(pc, sec, list(lib.get("labels_in") or []) + list(lib.get("labels_not_in") or []))
+        names = list(lib.get("labels_in") or []) + list(lib.get("labels_not_in") or [])
+        # Plex labels; in Jellyfin and Emby the same idea is an item's Tags
+        extra["labels"] = ms_ls_tags(pc, sec, names) if ms else ls_plex_labels(pc, sec, names)
     if lib.get("skip_in_playlists"):
-        if ms:
-            raise RuntimeError(f"{n}: skip_in_playlists reads Plex playlists; this library is in {pc.label}")
-        extra["playlists"] = ls_plex_playlists(pc)
+        extra["playlists"] = ms_ls_playlists(pc) if ms else ls_plex_playlists(pc)
     if lib.get("skip_in_collections"):
-        if ms:
-            raise RuntimeError(f"{n}: skip_in_collections reads Plex collections; this library is in {pc.label}")
         own = ((model.c.get("leaving_soon") or {}).get("collection") or LEAVING_SOON_DEFAULTS["collection"])
-        extra["collections"] = ls_plex_other_collections(pc, sec, lib["skip_in_collections"], own)
+        extra["collections"] = (ms_ls_other_collections(pc, lib["skip_in_collections"], own) if ms else
+                                ls_plex_other_collections(pc, sec, lib["skip_in_collections"], own))
     if app == "sonarr" and (lib.get("resolution_in") or lib.get("video_codec_in")):
         cache = {}
 
@@ -26802,7 +27179,9 @@ def cmd_fleet(model, args):
     disc = discover(model)
     now_ts = time.time()
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}, "drift": [], "prowlarr": None,
-           "unreachable": list(getattr(model, "unreachable", [])),
+           # fleet reads Read-only libraries too: one that didn't answer is listed with the rest, with its cause
+           "unreachable": list(getattr(model, "unreachable", [])) + [
+               n for n in getattr(model, "unreachable_ro", None) or [] if n not in skip],
            # why each one wasn't reached: a refused key (401) is not a library that is down (redacted, short)
            "connect_errors": {str(n): redact(str(e))[:300]
                               for n, e in (getattr(model, "connect_errors", None) or {}).items()}}
@@ -27193,6 +27572,8 @@ def indexer_health(pcli, days=30, slow_ms=3000, fail_share=0.2, cf=None, now_ts=
         avg = s.get("averageResponseTime")
         avg = avg if isinstance(avg, (int, float)) and not isinstance(avg, bool) and tot else None
         row = {"name": ix.get("name"), "id": ix.get("id"), "enable": bool(ix.get("enable")),
+               "privacy": ix.get("privacy") if ix.get("privacy") in ("public", "private", "semiPrivate") else None,
+               "protocol": ix.get("protocol") if ix.get("protocol") in ("torrent", "usenet") else None,
                "priority": ix.get("priority"), "avg_ms": avg, "queries": queries, "rss_queries": rss,
                "auth_queries": n("numberOfAuthQueries"), "grabs": n("numberOfGrabs"), "failed_queries": failed,
                "failed_grabs": n("numberOfFailedGrabs"),
@@ -28959,8 +29340,8 @@ def side_conf_errors(c):
     if bz is not None:
         for b in (bz if isinstance(bz, list) else [bz]):
             if not isinstance(b, dict) or not url_ok(b.get("url")) or not isinstance(b.get("api_key_env"), str):
-                errs.append('bazarr must be {"url": "http://bazarr:6767", "api_key_env": "BAZARR_API_KEY", '
-                            '"instances": ["radarr", "sonarr"]} (or a list of them)')
+                errs.append('bazarr must be {"url": "http://bazarr:6767", "api_key_env": "BAZARR_API_KEY"}, '
+                            'plus "instances": [...] (optional: the libraries it serves), or a list of them')
                 continue
             bad = [k for k in b if not k.startswith("_") and k not in BAZARR_KEYS]
             if bad:
@@ -29827,7 +30208,7 @@ def cmd_usenet_audit(model, args):
     if not conf and not ngc:
         print('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
               "(SABnzbd > Config > General > API Key), or an nzbget block: {\"url\": \"http://nzbget:6789\", "
-              "\"user_env\": \"NZBGET_USER\", \"pass_env\": \"NZBGET_PASS\"}. Optional: path_map to check "
+              "\"user_env\": \"NZBGET_USER\", \"pass_env\": \"NZBGET_PASSWORD\"}. Optional: path_map to check "
               "complete/ folders, read-only.")
         return 0
     # each client reads its own history window (nzbget.days counts even when a sab block is there too); the
@@ -30035,14 +30416,49 @@ def storage_parity_running(model):
 UHD_NAME_RX = re.compile(r"4k|uhd|2160p?", re.I)
 
 
-def is_4k(name, model=None):
-    """a 4K library: "uhd": true/false in its config wins, then the uhd pack, then the name (4k, uhd, 2160p)"""
-    cfg = (model.inst(name) or {}) if hasattr(model, "inst") else {}
+TIERED_4K_MSG = ('config: instance {inst} is a 4K library and can\'t be "mode": "tiered": the 1080p ladder blocks '
+                 'every HDR/DV release (-20000). For 4K use "mode": "addon" (Language guards only), optionally with '
+                 '"pack": "uhd", or "mode": "protect". A library named 4K that is really 1080p: set "uhd": false')
+
+
+UHD_PACK_1080_MSG = ('config: instance {inst} names "pack": "uhd" but is not a 4K library: the 4K pack refuses SDR '
+                     'Blu-ray encodes and ranks HDR/DV, which is wrong for a 1080p library. A library that really is '
+                     '4K: put 4K, UHD or 2160p in its name or set "uhd": true. A 1080p library: use "mode": "tiered" '
+                     '(Managed) instead')
+
+
+def uhd_pack_fits(name, cfg):
+    """the uhd pack may go on this library: it says it is 4K by "uhd": true, or by its name, ladder or scored
+    profiles (is_4k_conf) with no "uhd": false. The pack itself doesn't count (is_4k counts it, so a 1080p library
+    would turn "4K" everywhere)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return is_4k_conf(name, {k: v for k, v in cfg.items() if k != "pack"})
+
+
+UHD_PROFILE_RX = re.compile(r"(?i)4k|uhd|2160p?|ultra[- ]?hd")
+
+
+def is_4k_conf(name, cfg):
+    """the one 4K rule (the config check, plan, every command and the page's types all use it): "uhd" true/false
+    wins, then the uhd pack, then the name (4k, uhd, 2160p), then its ladder's name, then the quality profiles it
+    scores when every one of them is a 4K one (Ultra-HD, 2160p, 4K: a 1080p library that also scores Radarr's stock
+    Ultra-HD profile stays 1080p). A library this rule calls 4K that is really 1080p sets "uhd": false"""
+    cfg = cfg if isinstance(cfg, dict) else {}
     if isinstance(cfg.get("uhd"), bool):
         return cfg["uhd"]
-    if cfg.get("pack") == "uhd":
+    if cfg.get("pack") == "uhd" or UHD_NAME_RX.search(str(name)):
         return True
-    return bool(UHD_NAME_RX.search(str(name)))
+    profs = [p for p in cfg.get("score_profiles") if isinstance(p, str)] \
+        if isinstance(cfg.get("score_profiles"), list) else []
+    lad = cfg.get("ladder") if isinstance(cfg.get("ladder"), str) else ""
+    if lad and UHD_PROFILE_RX.search(lad):
+        return True
+    return bool(profs) and all(UHD_PROFILE_RX.search(x) for x in profs)
+
+
+def is_4k(name, model=None):
+    """a 4K library, by is_4k_conf on its config"""
+    return is_4k_conf(name, (model.inst(name) or {}) if hasattr(model, "inst") else {})
 
 
 def _arr_file_path(it, f):
@@ -33185,8 +33601,8 @@ def ms_conf_errors(c):
         if b is None:
             continue
         if not isinstance(b, dict) or not re.match(r"^https?://[^/\s]+", str(b.get("url") or "")):
-            errs.append(f'{kind} must be {{"url": "http://{kind}:8096", "api_key_env": "{MS_KEY_ENV[kind]}", '
-                        '"sections": ["Movies", "Shows"]} (the key itself stays in the environment)')
+            errs.append(f'{kind} must be {{"url": "http://{kind}:8096", "api_key_env": "{MS_KEY_ENV[kind]}"}}, '
+                        'plus "sections": [...] (optional) (the key itself stays in the environment)')
             continue
         env = b.get("api_key_env", MS_KEY_ENV[kind])
         if not isinstance(env, str) or not re.match(r"^[A-Z][A-Z0-9_]{1,63}\Z", env):
@@ -34531,9 +34947,10 @@ def secret_slots(c):
     qBittorrent, Transmission, Deluge, rTorrent, NZBGet, and with a static connection Prowlarr and each arr. One entry per (block, variable)."""
     out = []
 
-    def add(kind, label, url, env):
+    def add(kind, label, url, env, app=None):
         if isinstance(env, str) and _ENV_NAME.match(env) and not _ENV_DENY.match(env):
-            out.append({"env": env, "kind": kind, "label": label, "url": str(url or "")})
+            out.append(dict({"env": env, "kind": kind, "label": label, "url": str(url or "")},
+                            **({"app": app} if app else {})))
     c = c if isinstance(c, dict) else {}
     pl = c.get("plex")
     if isinstance(pl, dict):
@@ -34585,7 +35002,7 @@ def secret_slots(c):
             add("prowlarr", "Prowlarr API key", pr.get("url"), pr.get("api_key_env"))
         for n, i in (c.get("instances") or {}).items():
             if isinstance(i, dict) and i.get("url"):
-                add("arr", f"{n} API key", i.get("url"), i.get("api_key_env"))
+                add("arr", f"{n} API key", i.get("url"), i.get("api_key_env"), i.get("app"))
     return out
 
 
@@ -34604,6 +35021,22 @@ def draft_urls(c, pairs):
         if not isinstance(insts.get(name), dict) or not WIZARD_URL_RX.match(url):
             die(f"--url: NAME=URL for a library in the config and an http(s) address ({redact(str(p))[:80]})")
         insts[name]["url"] = url.rstrip("/")
+
+
+WIZARD_HOST_HELP = ("read-only runs from the setup wizard, local connection only: the server's address (a host name or "
+                    "IP) to reach the arrs at, as if connection.host said so (never written)")
+WIZARD_HOST_RX = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\Z")
+
+
+def draft_host(c, host):
+    """discover / detect-apps / profile-usage --host H: the setup wizard's typed server address for a local
+    connection whose connection.host is blank (or being changed), in this run's config only (never written)"""
+    con = c.get("connection") if isinstance(c.get("connection"), dict) else {}
+    if con.get("method") != "local":
+        die("--host: only for a local connection (connection.method \"local\")")
+    if not isinstance(host, str) or not WIZARD_HOST_RX.match(host) or ".." in host:
+        die(f"--host: a host name or IP address ({redact(str(host))[:80]})")
+    con["host"] = host.lower()
 
 
 def missing_keys_words(model, unset):
@@ -34789,14 +35222,22 @@ def _test_arr_key(slot, key):
     try:
         st = Client(base, key, "?", slot["label"], True, retry_waits=[], timeout=15).get("/system/status")
     except Exception as e:                                   # noqa: BLE001  said in words below
-        t = str(e)
+        t = str(e).replace(key, "[redacted]")
         if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
             raise RuntimeError("the arr refused this key (check it in the arr: Settings → General → API Key)") \
                 from None
-        raise RuntimeError(f"not reachable at {redact(url)[:120]}: {redact(t).replace(key, '[redacted]')[:100]}") \
-            from None
+        if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
+            # it answered: something else is on that port, which "not reachable" would hide
+            raise RuntimeError(f"{redact(url)[:120]}: {connect_error_words(t)}") from None
+        raise RuntimeError(f"not reachable at {redact(url)[:120]}: {redact(t)[:100]}") from None
     if not isinstance(st, dict) or not st.get("appName"):
         raise RuntimeError(f"{redact(url)[:120]} answered, but not as an arr (a proxy or login page?)")
+    want = "prowlarr" if slot["kind"] == "prowlarr" else str(slot.get("app") or "").lower()
+    got = str(st.get("appName")).lower()
+    if want and got != want:
+        # a Radarr slot that a Sonarr answers: the key may work there, but every job would stop on the wrong app
+        raise RuntimeError(f"{redact(url)[:120]} answered as {str(st.get('appName'))[:40]} "
+                           f"{st.get('version') or '?'}, not {want.capitalize()}: fix this library's address")
     return f"{st.get('appName')} {st.get('version') or '?'} answered"
 
 
@@ -36836,9 +37277,10 @@ _MAINT_PLEX_RATINGS = {"rating_imdb": "imdb", "rating_tmdb": "tmdb"}
 _MAINT_RES = {"4k": "2160p", "uhd": "2160p", "2160": "2160p", "1440": "1440p", "1080": "1080p", "720": "720p",
               "576": "576p", "480": "480p", "sd": "480p", "360": "360p"}
 _MAINT_PROP_NOTE = {"genres_in": "compared with the arr's genres", "genres_not_in": "compared with the arr's genres",
-                    "labels_in": "Plex labels (Plex only)", "labels_not_in": "Plex labels (Plex only)",
-                    "skip_in_playlists": "on no Plex playlist (Plex only)",
-                    "skip_in_collections": "in no other Plex collection (Plex only)",
+                    "labels_in": "Plex labels (Jellyfin and Emby: tags)",
+                    "labels_not_in": "Plex labels (Jellyfin and Emby: tags)",
+                    "skip_in_playlists": "on no playlist of the media server's",
+                    "skip_in_collections": "in no other collection of the media server's",
                     "resolution_in": "every file is one of these", "video_codec_in": "every file is one of these",
                     "rating_below": "the arr's copy of the rating (rating_source), not the media server's",
                     "rating_above": "the arr's copy of the rating (rating_source), not the media server's"}
@@ -37060,6 +37502,11 @@ def _ls_finish(res, lib, section):
                 "the media-server library this library's titles are in")
     else:
         res.blockers.append(f"{where}.section: the media-server library's name (Movies, TV Shows, ...)")
+    cur = ((res.model.c.get("leaving_soon") or {}).get("libraries") or {}).get(lib)
+    if not blk.get("server") and not (isinstance(cur, dict) and cur.get("server")):
+        # written down, so the library never follows a default that moves when a media server is added or removed
+        res.put(where, "server", ls_default_server(res.model.c), "(the default)",
+                "the media server its collection is in")
     rule = ("watched_more_than_days", "never_played_added_more_than_days", "tag_schedules")
     if all(blk.get(k) is None for k in rule):
         cur = ((res.model.c.get("leaving_soon") or {}).get("libraries") or {}).get(lib) or {}
@@ -38070,14 +38517,17 @@ def main(argv=None):
     sp.add_argument("--no-collections", action="store_true")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
-    p("discover", help="read-only: every arr the local or SSH discovery finds (app, version, address, answering), "
-                       "one JSON line; never a key")
-    p("detect-apps", help="read-only: download clients, media servers and helpers on the connection's host (folder "
-                          "names, an unauthenticated GET on their usual ports), one JSON line; never a key")
+    sp = p("discover", help="read-only: every arr the local or SSH discovery finds (app, version, address, "
+                            "answering), one JSON line; never a key")
+    sp.add_argument("--host", help=WIZARD_HOST_HELP)
+    sp = p("detect-apps", help="read-only: download clients, media servers and helpers on the connection's host "
+                               "(folder names, an unauthenticated GET on their usual ports), one JSON line; never a key")
+    sp.add_argument("--host", help=WIZARD_HOST_HELP)
     sp = p("profile-usage", help="read-only: the named libraries' quality profiles and how many titles use each, one "
                                  "JSON line (the setup wizard); never a key")
     sp.add_argument("--names", required=True, help="library names, comma separated (configured or discovered)")
     sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
+    sp.add_argument("--host", help=WIZARD_HOST_HELP)
     p("now-playing", help="read-only: what Plex, Jellyfin and Emby play now (titles and a count of people), one JSON line")
     sp = p("posters", help="read-only: cache the arr posters of the titles the page lists (Leaving Soon first, then "
                            "the audit's titles) in state/posters")
@@ -38184,6 +38634,8 @@ def main(argv=None):
         lib_filter(model, a)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
+        if getattr(a, "host", None):
+            draft_host(model.c, a.host)
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
         # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
         apply_saved_keys(model.c, model.config_path)

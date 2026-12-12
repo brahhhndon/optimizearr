@@ -218,7 +218,9 @@ class Badges(C.ServiceBase):
 
     def test_toolbar_state(self):
         svc = self.service(jobs={"sweep": {"enabled": True}})
-        self.assertEqual(svc.toolbar_state(), {"sweep_running": False, "staged": 0})
+        ts = svc.toolbar_state()
+        self.assertEqual({k: ts[k] for k in ("sweep_running", "staged")}, {"sweep_running": False, "staged": 0})
+        self.assertIsInstance(ts["jobs_off"], list)             # Check again is left out for a job that is off
         svc.sweep["state"] = "running"
         self.assertTrue(svc.toolbar_state()["sweep_running"])
         os.makedirs(svc.state_dir, exist_ok=True)

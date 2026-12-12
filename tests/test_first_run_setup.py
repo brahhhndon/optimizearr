@@ -45,8 +45,9 @@ class SeedAndGeneral(Tmp):
         with mock.patch.object(S, "seed_guard_paths", return_value={}):
             _, cfg, msg = self.seed({"ARR_HOST": "192.168.1.10"})
         self.assertEqual(cfg["connection"]["host"], "192.168.1.10")
-        self.assertNotIn("Set connection.host", msg)
-        self.assertIn("Settings, Libraries", msg)
+        self.assertNotIn("address wasn't found", msg)
+        self.assertIn("follow the setup wizard", msg)
+        self.assertIn("until the wizard's Save", msg)
 
     def test_seed_message_asks_for_the_host_when_it_is_unset(self):
         self.xml("radarr", "Radarr")
@@ -54,7 +55,7 @@ class SeedAndGeneral(Tmp):
                 mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ARR_HOST", None)
             _, _, msg = self.seed()
-        self.assertIn("Set connection.host", msg)
+        self.assertIn("The server's address wasn't found: the wizard's step 2 asks for it", msg)
 
     def test_turning_a_seeded_library_managed_builds_the_example_features(self):
         """a first run: managed on Settings → General, then doctor failed and AV1/VVC, Hi10P and the

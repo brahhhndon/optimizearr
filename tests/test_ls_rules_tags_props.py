@@ -148,8 +148,10 @@ class Conf(M.ConfErrors):
              "leaving_soon": {"enabled": True, "libraries": {"radarr": {"section": "Movies",
                                                                          "tag_schedules": {"7d": 7}}}}}
         self.assertNotIn("needs a rule", " ".join(T.leaving_soon_conf_errors(c)))
-        c["leaving_soon"]["libraries"]["radarr"].update(server="jellyfin", skip_in_playlists=True)
-        self.assertIn("Plex library only", " ".join(T.ls_feature_conf_errors(c)))
+        # playlists, labels (tags) and other collections are read from Jellyfin and Emby too
+        c["leaving_soon"]["libraries"]["radarr"].update(server="jellyfin", skip_in_playlists=True,
+                                                        labels_in=["kids"], skip_in_collections=True)
+        self.assertEqual(T.ls_feature_conf_errors(c), [])
 
 
 class Requester(unittest.TestCase):
@@ -191,7 +193,7 @@ class Page(unittest.TestCase):
                                       "rules": {"radarr": {"tag_schedules": {"7d": 7}, "genres_in": ["Drama"]}}})
         self.assertIn("tag_schedules: &lt;7d&gt;", html.replace("<wbr>", ""))
         self.assertIn("Rules per library", html)
-        self.assertIn("genres_in", html)
+        self.assertIn(S.LS_RULE_WORDS["genres_in"], html)
 
 
 if __name__ == "__main__":

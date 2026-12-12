@@ -138,6 +138,8 @@ def demo_config(tmp):
         jobs[j] = {"enabled": True, **({"at": "05:10"} if j != "leaving-soon" else {"at": "06:00"})}
     cfg["plex"] = {"url": "http://192.168.1.10:32400", "token_env": "PLEX_TOKEN", "path_map": {"/media": "/data/media"},
                    "sections": ["Movies", "TV Shows"]}
+    # Tautulli reads every Plex user's plays, so Leaving Soon opens on its titles, not on the "Without Tautulli" note
+    cfg["tautulli"] = {"url": "http://192.168.1.10:8181", "api_key_env": "TAUTULLI_API_KEY"}
     # the demo's queue rows name both download clients: set them up, so the Queue page doesn't say there is none
     cfg["qbit"] = {"url": "http://192.168.1.10:8080", "api_key_env": "QBIT_API_KEY"}
     cfg["sab"] = {"url": "http://192.168.1.10:8085", "api_key_env": "SAB_API_KEY"}
@@ -922,9 +924,9 @@ def stage_changes(svc):
                        "changes": "5 change(s) planned across 3 instance(s); 0 format delete(s)"}
     with open(os.path.join(svc.state_dir, "logs", "plan.log"), "w") as fh:
         fh.write("plan against the staged files (rank-moves.json, instances.json)\n"
-                 "read radarr, radarr-4k (protected), sonarr, sonarr-4k (addon), sonarr-anime\n"
-                 "\n===== radarr (radarr, tiered)\n  UPDATE CF   'x264 Tier 2'  (PixelForge added to its names)\n"
-                 "\n===== sonarr (sonarr, tiered)\n  UPDATE CF   'x264 Tier 2'  (PixelForge added to its names)\n"
+                 "read radarr, radarr-4k (Read only), sonarr, sonarr-4k (Language guards only), sonarr-anime\n"
+                 "\n===== radarr (radarr, Managed)\n  UPDATE CF   'x264 Tier 2'  (PixelForge added to its names)\n"
+                 "\n===== sonarr (sonarr, Managed)\n  UPDATE CF   'x264 Tier 2'  (PixelForge added to its names)\n"
                  "  PROFILE     '1080p': score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800\n"
                  "\nFORMAT DELETES: none\n5 change(s) planned across 3 instance(s); 0 format delete(s)\n"
                  f"plan file: {pf}\n")
@@ -961,7 +963,7 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
     for k, v in plan["instances"].items():
         o = v["ops"]
         if o["cf_update"] or o["profile_update"]:
-            lines += [f"===== {k} ({o['app']}, tiered)"]
+            lines += [f"===== {k} ({o['app']}, Managed)"]
             lines += [f"  UPDATE CF   '{u['old_name']}'  ({u['why']})" for u in o["cf_update"]]
             lines += [f"  PROFILE     '{u['name']}': {u['changes'][0]}" for u in o["profile_update"]]
     lines += ["FORMAT DELETES: none", f"plan file: {pf}",

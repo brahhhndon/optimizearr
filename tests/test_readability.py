@@ -48,19 +48,26 @@ class General(unittest.TestCase):
     def test_mode_labels_and_help(self):
         out = S.render_settings([], True, tab="libraries", view=self.view())
         self.assertIn("<option value=protect selected>Read only</option>", out)      # short: the help says more
-        self.assertIn("Managed · movie ladder</option>", out)
-        self.assertIn("What do these modes do?", out)
+        self.assertIn(">Managed</option>", out)
+        self.assertIn("What do these types do?", out)
         self.assertIn("the page's Search buttons still work", out)
-        self.assertIn("also ranks MeGusta", out)
+        self.assertNotIn("movie ladder", out)                                     # plain Managed
         self.assertIn("name='mode_lib'", out)                         # same field names
         self.assertIn("value='tiered:standard'", out)
         self.assertIn("<option value=protect selected>", out)
 
     def test_ladder_order_per_app(self):
+        # only the app's usual ladder is offered (the other app's, unexplained, is not; one already in use stays)
         out = S.render_settings([], True, tab="libraries", view=self.view("radarr"))
-        self.assertLess(out.index("value='tiered:standard'"), out.index("value='tiered:tv'"))
+        self.assertIn("value='tiered:standard'", out)
+        self.assertNotIn("value='tiered:tv'", out)
         out = S.render_settings([], True, tab="libraries", view=self.view("sonarr", ("standard", "tv")))
-        self.assertLess(out.index("value='tiered:tv'"), out.index("value='tiered:standard'"))
+        self.assertIn("value='tiered:tv'", out)
+        self.assertNotIn("value='tiered:standard'", out)
+        v = self.view("sonarr", ("standard", "tv"))
+        v["modes"]["lib"].update(mode="tiered", ladder="standard")
+        out = S.render_settings([], True, tab="libraries", view=v)
+        self.assertLess(out.index("value='tiered:tv'"), out.index("value='tiered:standard' selected"))
         self.assertEqual(S.ladders_for("lidarr", ["b", "a"]), ["b", "a"])
         self.assertEqual(S.ladders_for("sonarr", ["standard"]), ["standard"])
 

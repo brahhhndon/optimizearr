@@ -49,7 +49,7 @@ def walk(cfg, steps):
 
 
 FULL = [(2, {"lib~binhex-radarr4k": "on"}),
-        (3, {"files": "small", "originals": "yes", "mode~binhex-radarr4k": "tiered", "mode~radarr-4k": "protect"}),
+        (3, {"files": "small", "originals": "yes", "mode~binhex-radarr4k": "addon", "mode~radarr-4k": "protect"}),
         (4, {"pshown~binhex-radarr4k": "1", "pk~binhex-radarr4k~0": "HD-1080p", "ptext~binhex-radarr4k": "Ultra-HD"}),
         (5, {"app~qbit": "0", "app~plex": "skip", "trackers": "list", "tracker_list": "TorrentLeech\nIPTorrents"}),
         (6, {"job~backup": "on", "job~torrent-audit": "on", "job~leaving-soon": "on", "job~queue-clean": "on"})]
@@ -70,14 +70,15 @@ class Mapper(unittest.TestCase):
         d = walk(cfg, FULL)
         forms = S.wizard_forms(d, cfg)
         self.assertEqual(forms[0], {"section": "instance_add", "new_name": "binhex-radarr4k", "new_app": "radarr"})
-        self.assertEqual(forms[1], {"section": "general", "tab": "libraries", "mode_binhex-radarr4k": "tiered:standard"})
+        self.assertEqual(forms[1], {"section": "general", "tab": "libraries", "mode_binhex-radarr4k": "addon"})
         g = forms[2]
         self.assertEqual(g["spshown~binhex-radarr4k"], "1")
         self.assertEqual([g["spk~binhex-radarr4k~0"], g["spk~binhex-radarr4k~1"]], ["HD-1080p", "Ultra-HD"])
-        for n in ("radarr", "radarr-disney", "sonarr", "sonarr-kids", "binhex-radarr4k"):   # every managed one
+        for n in ("radarr", "radarr-disney", "sonarr", "sonarr-kids"):   # every managed one
             self.assertEqual(g[f"lgshown~{n}"], "1")
             self.assertNotIn(f"lg~{n}", g)
-        self.assertNotIn("lgshown~sonarr-4k", g)                  # addon: set in the config file
+        # sonarr-4k is Language guards only (addon, no pack): its guards tick box is the same one
+        self.assertEqual(g.get("lgshown~sonarr-4k"), "1" if S.lg_settable(cfg["instances"]["sonarr-4k"]) else None)
         qb = next(f for f in forms if f.get("block") == "qbit")
         self.assertEqual(qb["url"], "http://10.0.0.2:8080")
         self.assertFalse(any(f.get("block") == "plex" for f in forms))
@@ -86,8 +87,8 @@ class Mapper(unittest.TestCase):
         self.assertEqual([f["job"] for f in forms if f["section"] == "job_on"], ["backup", "torrent-audit"])
         new, _forms, err = S.wizard_preview(d, cfg)
         self.assertIsNone(err)
-        self.assertEqual(new["instances"]["binhex-radarr4k"]["mode"], "tiered")
-        self.assertEqual(new["instances"]["binhex-radarr4k"]["ladder"], "standard")
+        self.assertEqual(new["instances"]["binhex-radarr4k"]["mode"], "addon")      # 4K: never Managed
+        self.assertNotIn("ladder", new["instances"]["binhex-radarr4k"])
         self.assertEqual(new["instances"]["binhex-radarr4k"]["score_profiles"], ["HD-1080p", "Ultra-HD"])
         self.assertIs(new["instances"]["sonarr"]["features"]["language_guards"], False)
         self.assertEqual(new["qbit"]["url"], "http://10.0.0.2:8080")
@@ -131,7 +132,7 @@ class Mapper(unittest.TestCase):
 
     def test_seeded_config_gets_its_note_cleared(self):
         cfg = local(_seeded_by="optimizearr 1.0.0")
-        d = walk(cfg, [(3, {"files": "small", "originals": "no", "mode~radarr-4k": "tiered"})])
+        d = walk(cfg, [(3, {"files": "small", "originals": "no", "mode~radarr-4k": "addon"})])
         forms = S.wizard_forms(d, cfg)
         self.assertTrue(any(f.get("seeded_done") == "on" for f in forms))
         new, _f, err = S.wizard_preview(d, cfg)
@@ -155,7 +156,7 @@ class Mapper(unittest.TestCase):
         d = walk(cfg, [(3, {"files": "keep", "originals": "no"})])
         self.assertEqual(S.wizard_forms(d, cfg), [])
         self.assertEqual(S.wizard_words(d, cfg), [])
-        d = walk(cfg, [(3, {"files": "keep", "originals": "no", "mode~radarr-4k": "tiered"})])
+        d = walk(cfg, [(3, {"files": "keep", "originals": "no", "mode~radarr-4k": "addon"})])
         self.assertTrue(any("per title" in w for w in S.wizard_words(d, cfg)))
 
     def test_no_private_trackers_is_noted_not_configured(self):
@@ -175,7 +176,7 @@ class Steps(unittest.TestCase):
         c = ctx(cfg)
         bad = [(2, {"lib~not-found": "on"}), (2, {"lib~binhex-lidarr": "on"}), (2, {"lib~radarr-copy": "on"}),
                (3, {"originals": "no"}), (3, {"files": "huge", "originals": "no"}), (3, {"files": "small"}),
-               (3, {"files": "small", "originals": "no", "mode~radarr": "addon"}),
+               (3, {"files": "small", "originals": "no", "mode~radarr": "ladder"}),
                (4, {"pshown~radarr": "1", "ptext~radarr": "x" * 101}),
                (4, {"pshown~radarr": "1", "ptext~radarr": ",".join(f"p{k}" for k in range(21))}),
                (5, {"app~qbit": "1"}), (5, {"app~qbit": "http://evil:1"}), (5, {"app~sab": "0"}),
@@ -202,7 +203,7 @@ class Steps(unittest.TestCase):
         cfg = fixture()
         d = S.wizard_draft_from_config(cfg)
         html = S._wiz_libraries(d, ctx(cfg, found=None))
-        self.assertIn("static connection", html)
+        self.assertIn("Method is Static", html)
         self.assertIn("Add one by hand", html)
         self.assertNotIn("Find libraries", html)
         self.assertEqual(S.wizard_update(2, {"lib~binhex-radarr4k": "on"}, d, ctx(cfg)).get("libs", {}).get(
@@ -228,7 +229,7 @@ class Steps(unittest.TestCase):
         with self.assertRaises(ValueError):                              # the same name twice
             S.wizard_add_hand({"new_name": "radarr-kids", "new_app": "radarr", "new_url": "http://r:1"}, d, cfg)
         apps = S._wiz_apps(d, ctx(cfg, detected=None))
-        self.assertIn("static connection", apps)
+        self.assertIn("Method is Static", apps)
         self.assertNotIn("Look for apps</button>", apps)
 
     def test_profiles_step_preticks_the_most_used(self):
@@ -249,10 +250,12 @@ class Steps(unittest.TestCase):
     def test_profile_usage_rows(self):
         rows = T.profile_usage_rows(
             [{"id": 1, "name": "Any", "formatItems": []}, {"id": 4, "name": "HD-1080p", "formatItems": [
-                {"format": 1, "score": 100}, {"format": 2, "score": 0}]}, {"id": 5, "name": None}],
+                {"format": 1, "score": 100, "name": "x265 (HD)"}, {"format": 2, "score": 0, "name": "LQ"}]},
+             {"id": 5, "name": None}],
             [{"qualityProfileId": 4}, {"qualityProfileId": 4}, {"qualityProfileId": 1}, "junk"])
-        self.assertEqual(rows, [{"name": "HD-1080p", "titles": 2, "scored": 1},
-                                {"name": "Any", "titles": 1, "scored": 0}])
+        # the formats a profile scores (nonzero), by name: Managed's "replaces your own formats" caveat
+        self.assertEqual(rows, [{"name": "HD-1080p", "titles": 2, "scored": 1, "formats": ["x265 (HD)"]},
+                                {"name": "Any", "titles": 1, "scored": 0, "formats": []}])
 
     def test_profile_usage_names_are_checked(self):
         for names in ("", "a,a", "../x", ",".join(f"r{k}" for k in range(21)), "a b"):
@@ -420,7 +423,7 @@ class Page(ST.D.HttpBase):
         self.assertEqual(h["Location"], "/wizard?done=1")
         with open(self.svc.config_path) as fh:
             saved = json.load(fh)
-        self.assertEqual(saved["instances"]["binhex-radarr4k"]["mode"], "tiered")
+        self.assertEqual(saved["instances"]["binhex-radarr4k"]["mode"], "addon")
         self.assertEqual(saved["queue_clean"]["keep_in_client_indexers"], ["TorrentLeech", "IPTorrents"])
         backups = os.listdir(os.path.join(self.svc.state_dir, "config-backups"))
         self.assertTrue(backups)

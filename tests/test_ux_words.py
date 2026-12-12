@@ -13,12 +13,16 @@ import service as S  # noqa: E402
 class Modes(unittest.TestCase):
     def test_one_name_per_mode(self):
         self.assertEqual(S.mode_words("protect"), "Read only")
-        self.assertEqual(S.mode_words("tiered", "standard"), "Managed (movie ladder)")
+        self.assertEqual(S.mode_words("tiered", "standard"), "Managed")
         self.assertEqual(S.mode_words("addon"), "Language guards only")
         self.assertEqual(S.mode_words("ladder"), "Managed, own ladder")
         self.assertEqual(S.mode_words(None), "not in the config")
-        for w in ("Read only", "Managed", "Language guards only", "Managed, own ladder"):
+        self.assertEqual(S.mode_words("addon", None, "uhd"), "Managed (4K)")
+        self.assertEqual(S.mode_words("addon", None, "anime"), "Managed (anime)")
+        for w in ("Read only", "Managed", "Language guards only", "Managed (4K)", "Managed (anime)"):
             self.assertIn(f"<dt>{w}</dt>", S.MODE_HELP)
+        self.assertIn("A short ladder of a library's own and score changes per library are set in the config file",
+                      S.MODE_HELP.replace("&#x27;", "'"))
 
 
 class Times(unittest.TestCase):

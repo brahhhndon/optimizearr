@@ -383,7 +383,7 @@ class Render(unittest.TestCase):
         self.assertIn("<div class='qf sortp'><span class=mut>Sort:</span>", h)
         self.assertIn("aria-current=page>Download</a>", h)
         h = S.cardify("<table><tr><th>item <span class=srts>· sort by x</span></th></tr><tr><td>1</td></tr></table>")
-        self.assertIn("data-label='item'", h)
+        self.assertIn("data-label='Item'", h)
 
     def test_now_playing_strip_and_warning(self):
         np = {"plex": True, "users": 2, "sessions": [{"kind": "movie", "title": "Heat <x>", "year": 1995},

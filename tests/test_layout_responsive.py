@@ -70,8 +70,8 @@ class WideScreens(unittest.TestCase):
         h = S.render_title(dict(P3.SERIES, episodes=[ep]), {}, [], libs)
         self.assertIn("<table class='cards eps'>", h)                       # still a card per row on a phone
         self.assertIn("<div class=v>S01E01</div>", h)
-        self.assertRegex(h, r"<td data-label='episode' class=nw>")
-        self.assertRegex(h, r"<td data-label='air date' class=nw>")
+        self.assertRegex(h, r"<td data-label='Episode' class=nw>")
+        self.assertRegex(h, r"<td data-label='Air date' class=nw>")
         self.assertNotIn("<th>monitored</th>", h)                            # every episode monitored
         h2 = S.render_title(dict(P3.SERIES, episodes=[ep, dict(ep, id=102, episode=2, monitored=False)]), {}, [], libs)
         self.assertIn("<th>monitored</th>", h2)

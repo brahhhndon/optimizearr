@@ -329,7 +329,8 @@ class ReusedGates(D.HttpBase):
             {"hash": "cd" * 20, "name": "Unrelated", "files_ok": True}]}})
         row = next(x for x in self.svc.fix_items() if x["area"] == "storage")
         self.assertIsNone(row.get("link"))                      # no link to an empty torrents area
-        self.assertIn("No Remove… button: qBittorrent's buttons are off", row["detail"])
+        self.assertIn("No Remove… button: qBittorrent's buttons are off", row["fix"])   # once, in What to do
+        self.assertNotIn("No Remove…", row["detail"])
         self.assertFalse(row.get("acts"))
         self.svc.cfg["qbit"] = {"url": "http://127.0.0.1:9"}
         self.svc.cfg["qbit_writes"] = {"enabled": True}

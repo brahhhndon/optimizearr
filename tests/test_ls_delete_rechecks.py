@@ -189,16 +189,19 @@ class ComputeExtra(unittest.TestCase):
         self.assertEqual(T.ls_prop_refusal("radarr", it, {"rk": "13"}, {"skip_in_collections": True}, ex),
                          ("skip_in_collections", "in the collection Kids"))
 
-    def test_jellyfin_refuses_each_plex_only_rule(self):
+    def test_jellyfin_reads_tags_playlists_and_collections_from_the_server(self):
         ms = FakeMS({})
-        for lib, want in (({"labels_in": ["old"]}, "labels_in / labels_not_in read Plex labels"),
-                          ({"labels_not_in": ["old"]}, "labels_in / labels_not_in read Plex labels"),
-                          ({"skip_in_playlists": True}, "skip_in_playlists reads Plex playlists"),
-                          ({"skip_in_collections": True}, "skip_in_collections reads Plex collections")):
-            with self.assertRaises(RuntimeError) as cm:
-                self.extra(lib, pc=ms)
-            self.assertIn(want, str(cm.exception))
-            self.assertIn("this library is in Jellyfin", str(cm.exception))
+        with mock.patch.object(T, "ms_ls_tags", return_value={"old": {"a1"}}) as tg, \
+                mock.patch.object(T, "ms_ls_playlists", return_value={"b1"}) as pl, \
+                mock.patch.object(T, "ms_ls_other_collections", return_value={"c1": "Kids"}) as co, \
+                mock.patch.object(T, "ls_plex_labels", side_effect=AssertionError("Plex read")):
+            ex = self.extra({"labels_in": ["old"], "skip_in_playlists": True, "skip_in_collections": True}, pc=ms)
+        self.assertEqual(ex["labels"], {"old": {"a1"}})
+        self.assertEqual(ex["playlists"], {"b1"})
+        self.assertEqual(ex["collections"], {"c1": "Kids"})
+        tg.assert_called_once_with(ms, self.SEC, ["old"])
+        pl.assert_called_once_with(ms)
+        self.assertEqual(co.call_args[0][1:], (True, "Leaving Soon"))         # its own collection left out
 
     def test_a_tag_read_failure_stops_the_run(self):
         class Bad(Cli):

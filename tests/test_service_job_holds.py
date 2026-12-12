@@ -51,10 +51,12 @@ class ApplyHold(Jobs):
                 self.svc.svc["jobs"].pop(name, None)
                 self.svc.cfg.pop("qbit_writes", None)
                 self.assertEqual(self.svc.qbit_job_apply_hold(name),
-                                 f"report only: nothing is written until service.jobs.{name}.apply is true")
+                                 f"report only: nothing is written until you tick “{S.APPLY_TICK[name][0].split(' (')[0]}”"
+                                 " on its row on Settings → Schedule")
                 self.assertFalse(self.run_(name))                      # default config
                 self.set_(name, writes=False)
-                self.assertEqual(self.svc.qbit_job_apply_hold(name), "report only: qbit_writes.enabled is off")
+                self.assertEqual(self.svc.qbit_job_apply_hold(name), "report only: qBittorrent's buttons are off "
+                                 "(Settings → Integrations → qBittorrent (Turn qBittorrent buttons on…))")
                 self.assertFalse(self.run_(name))
                 self.set_(name, apply="yes")                           # only true itself counts
                 self.assertFalse(self.run_(name))
@@ -72,7 +74,8 @@ class ApplyHold(Jobs):
         self.set_("qbit-category", moves=False)
         self.set_("qbit-signals", moves=False)
         self.assertEqual(self.svc.qbit_job_apply_hold("qbit-category"),
-                         "report only: qbit_writes.category_moves.enabled is off")
+                         "report only: category moves are off (set in the config file: qbit_writes.category_moves, "
+                         "docs/download-clients.md)")
         self.assertFalse(self.run_("qbit-category"))
         self.assertTrue(self.run_("qbit-signals"))
 

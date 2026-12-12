@@ -112,7 +112,7 @@ class WizardKeys(PR.Base):
     def test_profiles_are_read_at_the_typed_address(self):
         self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
         seen = []
-        self.svc.profile_usage = lambda names, fresh=False, draft=None: (
+        self.svc.profile_usage = lambda names, fresh=False, draft=None, host=None: (
             seen.append(draft) or {"libraries": {n: {"app": "radarr", "profiles": []} for n in names}})
         self.post(S.WIZARD_POST, {"step": "4", "go": "profiles"})
         self.assertEqual(seen[-1].get("radarr"), TYPED)

@@ -37,7 +37,7 @@ class Names(unittest.TestCase):
     def test_files_table_is_a_phone_card_and_a_mid_width_grid(self):
         h = S.cardify("<table class=tfiles><tr><th>file</th><th>codec</th></tr><tr><td>a</td><td>x265</td></tr></table>")
         self.assertIn("class='cards tfiles'", h)
-        self.assertIn("data-label='codec'", h)
+        self.assertIn("data-label='Codec'", h)
         self.assertIn("table.tfiles tr{display:grid", media(S.CSS, "(min-width:761px) and (max-width:1279px)"))
 
     def test_leaving_soon_rules_are_one_wrapping_pill_each(self):

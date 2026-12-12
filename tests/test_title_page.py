@@ -399,7 +399,8 @@ class Profiles(Base):
         self.assertIn("Not read yet", sec)
         rad = html.split("id='lib-radarr'")[1].split("</section>")[0]
         self.assertNotIn("name=section value=release", rad)                 # Radarr has no release profiles
-        self.assertIn("name=language", rad)
+        self.assertNotIn("name=language", rad)                              # Managed sets it to Any
+        self.assertIn("Any, set by Managed", rad)
 
     def test_stage_quality_delay_release_and_describe(self):
         self.svc.stage(S.profile_form_edit({"section": "quality", "instance": "radarr", "profile": "1080p",

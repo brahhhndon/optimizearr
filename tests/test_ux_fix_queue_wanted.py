@@ -107,8 +107,9 @@ class FixRows(C.ServiceBase):
         self.assertLess(html.index("Stage as low quality"), html.index("Open Indexers"))
         self.assertIn("class='pri'>Stage as low quality", html)
 
-    def test_a_menu_with_only_hide_sits_in_the_row(self):
-        # TF43, PH-30: no menu with one item; each Hide button names its row for a screen reader
+    def test_hide_is_its_own_button_when_it_is_the_only_extra(self):
+        # a row with one action besides Hide shows Hide inline (no More menu holding a single thing); a row with
+        # more actions keeps them, and Hide, under More. Each Hide button names its row for a screen reader
         hide = S.fix_hide_row("newgroups:-:x", "/fix?area=newgroups", "Fakers")
         html = S.fix_actions(row("newgroups", lib=None), hide=hide)
         self.assertNotIn("class=rmenu", html)

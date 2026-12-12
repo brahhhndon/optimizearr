@@ -1,0 +1,365 @@
+"""The setup wizard's follow-up fixes: blue forward buttons, Hide this row inline, a refused step keeping what was
+typed, qBittorrent's login slots, keys for an app set to Not now, the address probe that never follows a redirect,
+torrent-only private trackers, one app found twice listed once, the one anime rule, what Language guards only and
+Managed say they write, the static connection's words, and Leaving Soon without Plex. Run from the tool folder:
+python3 -m unittest discover -s tests -v"""
+import copy, json, os, re, sys, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_setup_wizard as W  # noqa: E402
+
+SRC = open(S.__file__, encoding="utf-8").read()
+
+
+class NavButtons(unittest.TestCase):
+    def test_nav_class_is_the_link_colour_on_the_surface(self):
+        self.assertIn("a.btn.nav,button.nav{background:var(--surf);border-color:var(--link);color:var(--link);", SRC)
+
+    def test_every_forward_stepper_button_is_nav(self):
+        # the wizard's Next, To fix review's Next/Done, the apply all-clear's next step
+        self.assertIn("class=nav name=go value=next>", SRC)
+        self.assertIn("<a class='btn nav next' href=", SRC)
+        self.assertIn("<a class='btn small nav' href='/setup'>Next: Setup's next step", SRC)
+        # no green (pri) button or link moves a stepper forward
+        for m in re.finditer(r"class=['\"]?[^>]*\bpri\b[^>]*>([^<]*)<", SRC):
+            self.assertFalse(re.match(r"\s*(Next\b|Done\b)", m.group(1)), m.group(0)[:120])
+
+    def test_wizard_step_has_nav_next_and_grey_back(self):
+        html = S._wiz_form(3, "<p>x</p>", "Next", back=True)
+        self.assertIn("class=nav name=go value=next>Next ›</button>", html)
+        self.assertRegex(html, r"<button[^>]*name=go value=back>‹ Back</button>")
+        self.assertNotRegex(html, r"class=pri[^>]*value=back")
+
+    def test_contrast_of_link_on_surface_both_themes(self):
+        def lum(h):
+            c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        links = re.findall(r"--link:(#[0-9a-f]{6})", SRC)
+        surfs = re.findall(r"--surf:(#[0-9a-f]{6}|#fff)\b", SRC)
+        self.assertGreaterEqual(len(links), 2)
+        for ln, sf in zip(links[:2], surfs[:2]):
+            sf = "#ffffff" if sf == "#fff" else sf
+            a, b = lum(ln), lum(sf)
+            self.assertGreaterEqual((max(a, b) + .05) / (min(a, b) + .05), 4.5, (ln, sf))
+
+
+class HideInline(unittest.TestCase):
+    def test_hide_alone_is_its_own_button(self):
+        self.assertIn("<div class='mrow inl'", SRC)
+
+
+class AnimeRule(unittest.TestCase):
+    def test_one_rule_turns_guards_and_codec_rules_off(self):
+        f = S.anime_features("sonarr-anime", {"language_guards": True})
+        self.assertEqual((f["language_guards"], f["codec_rules"]), (False, False))
+        f = S.anime_features("sonarr", {"language_guards": True})
+        self.assertTrue(f["language_guards"])
+        self.assertIsNone(S.anime_features("anime", None))
+
+    def test_lg_settable(self):
+        self.assertTrue(S.lg_settable({"mode": "tiered"}))
+        self.assertTrue(S.lg_settable({"mode": "addon"}))
+        self.assertFalse(S.lg_settable({"mode": "addon", "pack": "uhd"}))
+        self.assertFalse(S.lg_settable({"mode": "protect"}))
+
+
+class AddonWords(unittest.TestCase):
+    def test_exact_formats_scores_and_profiles(self):
+        inst = {"app": "radarr", "mode": "addon", "score_profiles": ["HD-1080p"]}
+        w = S.addon_writes_words("radarr", inst)
+        self.assertIn(f"adds {len(T.ADDON_LANGUAGE)} language formats", w)
+        self.assertIn("HD-1080p", w)
+        self.assertIn("every profile that already has format scores", w)
+        self.assertIn("-10000", w)
+        usage = {"libraries": {"radarr": {"profiles": [{"name": "Any", "scored": 3}, {"name": "HD-1080p", "scored": 1}]}}}
+        self.assertIn("and in Any (already scored)", S.addon_writes_words("radarr", inst, usage))
+
+    def test_guards_off_says_it_adds_nothing(self):
+        inst = {"app": "radarr", "mode": "addon", "features": {"language_guards": False}}
+        self.assertIn("Read only does the same", S.addon_writes_words("radarr", inst))
+        inst["features"]["language_blocks"] = True
+        self.assertIn("2 language formats", S.addon_writes_words("radarr", inst))
+
+    def test_own_formats_caveat(self):
+        usage = {"libraries": {"radarr": {"profiles": [{"name": "HD", "formats": ["x265 (HD)", "BR-DISK", "LQ", "3D"]}]}}}
+        own = S.wiz_own_formats(usage, "radarr")
+        self.assertEqual(own, ["x265 (HD)", "BR-DISK", "LQ", "3D"])
+        w = S.own_formats_words(own)
+        self.assertIn("4 formats of their own", w)
+        self.assertIn("and 1 more", w)
+        self.assertIn("Recyclarr", w)
+        self.assertEqual(S.wiz_own_formats({}, "radarr"), [])
+
+
+class StaticWords(unittest.TestCase):
+    def test_one_sentence_names_what_runs_and_what_doesnt(self):
+        w = T.STATIC_GUARDS_WORDS
+        for x in ("cache", "mover", "parity", "download queue", "free space", "arr health"):
+            self.assertIn(x, w)
+        self.assertNotIn("only the queue check runs", SRC)
+
+    def test_unraid_advice_last_and_link_only_with_appdata(self):
+        w = S.conn_static_why("the cache check", "type the addresses")
+        self.assertTrue(w.startswith("Type the addresses") or "Unraid" not in w.split(".")[0], w)
+        with mock.patch.object(S.os.path, "isdir", return_value=False):
+            self.assertNotIn(S.CONN_FIX_HREF, S.conn_static_html("the cache check", "type the addresses"))
+
+    def test_compose_comments_follow_the_wizard(self):
+        with open(os.path.join(os.path.dirname(HERE), "docker-compose.example.yml")) as fh:
+            y = fh.read()
+        self.assertIn("setup wizard", y)
+        self.assertNotIn("delete the _seeded_by line", y)
+
+
+class LeavingSoonWithoutPlex(unittest.TestCase):
+    CFG = {"jellyfin": {"url": "http://j:8096"}, "leaving_soon": {"libraries": {"radarr": {"server": "jellyfin"}}},
+           "instances": {"radarr": {"app": "radarr"}}}
+
+    def test_needs_a_media_server(self):
+        self.assertIn("needs a media server", S.ls_needs_server({"leaving_soon": {"libraries": {"radarr": {}}}}))
+        self.assertEqual(S.ls_needs_server({"jellyfin": {"url": "x"}}), "")       # the only server is the default
+        self.assertEqual(S.ls_needs_server({"plex": {"url": "http://p:32400"}}), "")
+        self.assertEqual(S.ls_needs_server(self.CFG), "")
+        # a library that names a server that isn't set up
+        cfg = dict(self.CFG, leaving_soon={"libraries": {"radarr": {"server": "emby"}}})
+        self.assertIn("radarr uses Emby, which isn't set up", S.ls_needs_server(cfg))
+        # a library with no server, and only Jellyfin: Jellyfin is its server
+        cfg = dict(self.CFG, leaving_soon={"libraries": {"radarr": {"section": "Movies"}}})
+        self.assertEqual(S.ls_lib_servers(cfg), {"radarr": "jellyfin"})
+        self.assertEqual(S.ls_needs_server(cfg), "")
+
+    def test_no_plex_warnings_without_plex(self):
+        cfg = {"leaving_soon": {"libraries": {"radarr": {}}}, "instances": {"radarr": {"app": "radarr"}}}
+        self.assertFalse(S.ls_plex_owner_plays_only(cfg))
+
+    def test_page_says_it_needs_a_media_server(self):
+        html = S.render_leaving_soon({"needs_server": S.ls_needs_server({}), "grace_days": 14})
+        self.assertIn("Leaving Soon needs a media server", html)
+        self.assertNotIn("needs Plex", html)
+        self.assertNotIn("Without Tautulli", html)
+
+    def test_turning_on_refused(self):
+        cfg = {"leaving_soon": {"libraries": {"radarr": {}}}}
+        with self.assertRaises(ValueError) as e:
+            S.ls_delete_mutation({"enabled": "on"}, cfg)
+        self.assertIn("needs a media server", str(e.exception))
+        S.ls_delete_mutation({"enabled": "on"}, self.CFG)       # a Jellyfin-only owner may turn it on
+        S.ls_delete_mutation({"enabled": "off"}, cfg)          # turning off is never refused
+
+
+class ProbeAndIndexers(unittest.TestCase):
+    def test_probe_never_follows_a_redirect(self):
+        h = S._NoRedirect()
+        self.assertIsNone(h.redirect_request(None, None, 302, "Found", {}, "http://elsewhere/"))
+
+    def test_private_trackers_are_torrent_only(self):
+        rows = [{"name": "TL", "privacy": "private", "protocol": "torrent"},
+                {"name": "NZBgeek", "privacy": "private", "protocol": "usenet"},
+                {"name": "Old", "privacy": "private"}]
+        svc = mock.Mock()
+        svc.report = lambda n: {"prowlarr": {"indexer_health": {"rows": rows}}} if n == "fleet" else None
+        self.assertEqual(S.Service.private_indexer_names(svc), {"TL (Prowlarr)"})
+
+    def test_one_app_found_twice_is_one_row(self):
+        f = [{"address": "http://172.17.0.1:8080", "version": "v5"},
+             {"address": "http://qbittorrent:8080", "version": "v5", "via": "Radarr"}]
+        out = T.detect_fold(f)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["address"], "http://qbittorrent:8080")
+        self.assertEqual(out[0]["also"], "http://172.17.0.1:8080")
+        two = [dict(f[1]), dict(f[1], address="http://qb2:8080")]
+        self.assertEqual(len(T.detect_fold(two)), 2)
+
+
+class Confirms(unittest.TestCase):
+    def test_remove_qbit_says_the_switch_stays(self):
+        _, what = S.integration_remove_mutation({"block": "qbit"}, {"qbit": {"url": "http://q:8080"}})
+        self.assertIn("covers every torrent client", what)
+
+    def test_write_tick_on_an_off_job_says_when(self):
+        cfg = {"service": {"jobs": {}}}
+        on = S.schedule_turning_on({"apshown_qbit-tag": "1", "ap_qbit-tag": "on"}, cfg)
+        self.assertTrue(any("takes effect when you turn it on" in lbl for _, lbl in on), on)
+
+    def test_schedule_refuses_leaving_soon_without_a_media_server(self):
+        cfg = {"leaving_soon": {"libraries": {"radarr": {}}}}
+        with self.assertRaises(ValueError) as e:
+            S.config_mutation({"section": "schedule", "en_leaving-soon": "on"}, cfg)
+        self.assertIn("needs a media server", str(e.exception))
+
+    def test_changes_toggle_says_managed_only(self):
+        self.assertIn("(Managed libraries only)", S.DECISION_WORDS["delete_unmanaged_formats"][0]
+                      if hasattr(S, "DECISION_WORDS") else SRC)
+
+    def test_error_for_a_login_client_links_its_card(self):
+        html = S.error_fix_html("qBittorrent app/version: HTTP 403", "qbit")
+        self.assertIn("int-qbit", html)
+        self.assertIn("login", html)
+        self.assertIn("The key was refused", S.error_fix_html("HTTP 401", "plex"))
+
+    def test_dns_failure_in_words(self):
+        self.assertNotIn("Errno", S.friendly_error("<urlopen error [Errno -2] Name or service not known>"))
+
+
+class PackUpgradesNote(unittest.TestCase):
+    def test_note_text_in_the_plan(self):
+        src = open(T.__file__, encoding="utf-8").read()
+        self.assertIn("has Upgrades Allowed off: its new scores never upgrade a file", src)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TypedAndNotNow(W.Page):
+    def test_wizard_clean_keeps_typed_fields_never_a_key(self):
+        c = S.wizard_clean({"typed": {"step": 2, "fields": {"url~radarr": "http://x", "key~radarr": "SECRET123",
+                                                             "value": "SECRET123", "host": "10.0.0.2"}},
+                            "appkeys": ["QBIT_PASSWORD", "bad name"], "warned": ["http://x:7878", "nope"]})
+        self.assertEqual(c["typed"], {"step": 2, "fields": {"url~radarr": "http://x", "host": "10.0.0.2"}})
+        self.assertEqual(c["appkeys"], ["QBIT_PASSWORD"])
+        self.assertEqual(c["warned"], ["http://x:7878"])
+        self.assertNotIn("SECRET123", json.dumps(c))
+        self.assertEqual(S._wt({"typed": {"a": "b"}}, "a", "x"), "b")
+        self.assertEqual(S._wt({}, "a", "x"), "x")
+        self.assertFalse(S._wc({"typed": {"a": "on"}}, "b", True))       # an unticked box isn't posted
+        self.assertTrue(S._wc({}, "b", True))
+
+    def test_refused_step_shows_what_was_typed(self):
+        self.start(W.fixture())
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+        c, _, h = self.post({"step": "2", "go": "next", "url~radarr": "not an address"})
+        self.assertIn("/wizard?step=2&error=", h["Location"])
+        body = self.req("GET", h["Location"], self.h)[1].decode()
+        self.assertIn("value='not an address'", body)
+        self.assertNotIn("not an address", json.dumps(self.state().get("draft")))
+        self.req("GET", "/wizard?step=2", self.h)                          # a later visit: the draft's own values
+        c, _, h = self.post({"step": "2", "go": "back"})
+        self.assertNotIn("typed", self.state())
+
+    def test_not_now_keeps_the_step_edits(self):
+        self.start(W.fixture())
+        self.post({"step": "1", "go": "start"})
+        c, _, h = self.post({"step": "3", "go": "dismiss", "files": "small", "originals": "no",
+                             "mode~radarr": "addon"})
+        st = self.state()
+        self.assertTrue(st["dismissed"])
+        self.assertEqual(st["step"], 3)
+        self.assertEqual(st["draft"]["libs"]["radarr"]["mode"], "addon")
+
+    def test_step2_names_a_library_that_does_not_answer_once(self):
+        self.start(W.fixture())
+        self.svc.url_ping = lambda u: None
+        self.post({"step": "1", "go": "start"})
+        c, _, h = self.post({"step": "2", "go": "next"})
+        self.assertIn("error=", h["Location"])
+        body = self.req("GET", h["Location"], self.h)[1].decode()
+        self.assertIn("http://radarr:7878", body)
+        self.assertIn("Next again", body)
+        c, _, h = self.post({"step": "2", "go": "next"})                  # Next again goes on
+        self.assertEqual(h["Location"], "/wizard?step=3")
+
+
+class OrphanKeys(W.Page):
+    def test_a_key_for_an_app_not_in_the_config_is_removed_on_save(self):
+        self.start(W.fixture())
+        with self.svc.secrets_lock:
+            d = self.svc._store()
+            d.setdefault("keys", {})["QBIT_PASSWORD"] = {"value": "pw-for-test-only", "urls": []}
+            self.svc._save_store(d)
+        self.assertEqual(self.svc.wizard_drop_unused_keys(["QBIT_PASSWORD", "RADARR_API_KEY"]), ["QBIT_PASSWORD"])
+        self.assertNotIn("QBIT_PASSWORD", self.svc._store().get("keys") or {})
+        self.assertEqual(self.svc.wizard_drop_unused_keys(["QBIT_PASSWORD"]), [])
+
+
+class QbitLogin(unittest.TestCase):
+    def test_login_written_only_once_saved(self):
+        cfg = W.local()
+        cfg.pop("qbit", None)
+        d = S.wizard_update(5, {"app~qbit": "0"}, S.wizard_draft_from_config(cfg), W.ctx(cfg))
+        new, _, err = S.wizard_preview(d, cfg)
+        self.assertIsNone(err)
+        self.assertNotIn("pass_env", new["qbit"])                    # no login asked: no "Keys still needed"
+        d["logins"] = ["qbit"]
+        new, _, err = S.wizard_preview(d, cfg)
+        self.assertIsNone(err)
+        self.assertEqual((new["qbit"]["user_env"], new["qbit"]["pass_env"]), ("QBIT_USER", "QBIT_PASSWORD"))
+        self.assertEqual(S.wizard_clean({"draft": {"logins": ["qbit", "plex"]}})["draft"].get("logins"), ["qbit"])
+
+
+class LibrariesTick(unittest.TestCase):
+    def test_ticked_guards_on_a_default_config_write_nothing(self):
+        cfg = W.fixture()
+        cfg["instances"]["radarr"].setdefault("features", {}).pop("language_guards", None)
+        before = copy.deepcopy(cfg)
+        f = {"section": "general", "tab": "libraries", "lgshown~radarr": "1", "lg~radarr": "on"}
+        mutate, _ = S.config_mutation(f, cfg)
+        mutate(cfg)
+        self.assertNotIn("language_guards", cfg["instances"]["radarr"].get("features") or {})
+        self.assertEqual(cfg["instances"]["radarr"], before["instances"]["radarr"])
+
+
+class SetupNotNeeded(unittest.TestCase):
+    def test_naming_and_x264_not_needed_without_a_managed_library(self):
+        class Fake:
+            cfg = {"connection": {"method": "local"}, "instances": {"radarr": {"app": "radarr", "mode": "addon"}}}
+
+            def torrent_client_set_up(self):
+                return True
+        out = S.Service.setup_not_needed(Fake())
+        self.assertIn("no library is Managed", out["naming fixed"])
+        self.assertIn("x264 text required", out)
+        Fake.cfg["instances"]["radarr"]["mode"] = "tiered"
+        self.assertNotIn("naming fixed", S.Service.setup_not_needed(Fake()))
+
+
+class IntegrationCards(unittest.TestCase):
+    def test_several_bazarrs_listed_with_their_keys(self):
+        cur = [{"name": "Bazarr 1", "url": "http://b1:6767", "instances": ["radarr"], "api_key_env": "BAZARR_API_KEY"},
+               {"name": "Bazarr 2", "url": "http://b2:6767", "instances": ["sonarr"], "api_key_env": "BAZARR_2_API_KEY"}]
+        html = S._integration_card("bazarr", cur, None, None)
+        self.assertIn("2 configured", html)
+        self.assertIn("href='/settings?tab=keys#key-BAZARR_2_API_KEY'", html)
+        self.assertIn("run the setup wizard again", html)
+        self.assertIn("integration_remove", html)
+
+    def test_local_prowlarr_reads_appdata_and_has_no_remove(self):
+        html = S._integration_card("prowlarr", None, None, None, local=True)
+        self.assertIn("Read from appdata", html)
+        self.assertNotIn("integration_remove", html)
+
+    def test_found_count_against_the_config_now(self):
+        v = {"method": "local", "blocks": {"qbit": {"url": "http://q:8080"}},
+             "detected": {"at": "2026-12-12T00:00:00", "apps": [{"block": "qbit"}, {"block": "plex"}]}}
+        html = S.render_detect_bar(v)
+        self.assertIn("1 app found, not set up yet", html)
+
+
+class HostRefused(unittest.TestCase):
+    def test_421_gives_the_exact_line(self):
+        self.assertIn('"service": {{"allowed_hosts": ["{name}"]}}', SRC)
+        self.assertIn("Settings → General → Other host names", SRC)
+
+
+class AnimeSettingsAndFinds(unittest.TestCase):
+    def test_settings_mode_change_applies_the_anime_rule(self):
+        for mode, pack in (("tiered", None), ("addon", None)):
+            c = {"instances": {"sonarr-anime": {"app": "sonarr", "mode": "protect"}}}
+            S.set_library_mode(c, "sonarr-anime", mode, "tv" if mode == "tiered" else None, pack)
+            f = c["instances"]["sonarr-anime"].get("features") or {}
+            self.assertIs(f.get("language_guards"), False, mode)
+
+    def test_archived_and_non_arr_finds(self):
+        found = {"found": [{"name": "radarr-old", "app": "radarr", "archived": True},
+                           {"name": "radarr2", "app": "radarr"}]}
+        self.assertEqual(S.find_new_count(found, {}), 1)
+        rows = S._wiz_found_libs({"found": [{"name": "prowlarr", "app": "prowlarr", "answering": True}]}, {})
+        self.assertTrue(rows and rows[0][1] is False and "not a library" in rows[0][2], rows)

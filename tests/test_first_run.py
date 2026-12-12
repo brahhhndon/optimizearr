@@ -302,9 +302,9 @@ class SetupPage(C.ServiceBase):
         self.assertTrue(st["guards"] and all(g["state"] == "n/a" for g in st["guards"]))
         row = next(x for x in st["checklist"] if x[0] == "guards working")
         self.assertTrue(row[1], row)
-        self.assertIn("only the queue check runs here", row[2])
+        self.assertEqual(row[2], S.arrtool.STATIC_GUARDS_WORDS)
         page = S.render_search(None, st=st)                           # Upgrade search: its safety checks
-        self.assertIn("This is a static connection", page)
+        self.assertIn("Static connection: the cache, mover and parity checks", page)
 
     def test_setup_hints_say_where_on_the_page(self):
         # the hints point to the page (Run now, Changes), not to a docker exec line

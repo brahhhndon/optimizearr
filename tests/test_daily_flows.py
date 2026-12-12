@@ -399,7 +399,7 @@ class SmallerFlows(unittest.TestCase):
 
             def report(self, name):
                 return {}
-        self.assertIn("only the download-queue check pauses the search", S.Service.sweep_on_notes(Fake())[0])
+        self.assertEqual(S.Service.sweep_on_notes(Fake())[0], S.arrtool.STATIC_GUARDS_WORDS)
 
 
 if __name__ == "__main__":

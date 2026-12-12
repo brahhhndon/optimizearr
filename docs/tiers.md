@@ -157,7 +157,21 @@ managed through the same `plan` -> `apply` -> `verify` with a **pack**: a set of
               "features": {"language_blocks": true}}
 ```
 
-Templates: `radarr-4k-pack` and `sonarr-anime` in `config/examples/extra-libraries.json`.
+Templates: `radarr-4k-pack` and `sonarr-anime` in `config/examples/extra-libraries.json`. On the page they are library
+types: **Managed (4K)** (`addon` + `uhd`) and **Managed (anime)** (`addon` + `anime`) on the setup wizard's step 3 and
+Settings → Libraries. Managed (4K) is offered only for a 4K library (where plain Managed is greyed) and suggested there;
+Managed (anime) is offered for any other Radarr/Sonarr (an anime library isn't always named so) and suggested only for
+one whose name says anime. Neither is ever suggested as the 1080p ladder. Choosing one is staged on Changes: nothing is
+written until you plan and Apply.
+
+- **`uhd` needs a 4K library.** Config load stops when `pack: "uhd"` is on a library whose name doesn't say 4K/UHD/2160
+  and that has no `"uhd": true` (and `"uhd": false` always refuses it): on a 1080p library the pack's SDR block would
+  refuse most releases. `plan` also prints a `!!` line when none of the scored profiles allows a 2160p quality.
+- **`anime` on Sonarr** scores what Sonarr parses as anime: set each anime series' type to **Anime** (the
+  `hygiene-audit` job lists those that aren't on To fix) and merge the qualities as TRaSH's anime profile does. `plan`
+  says so for every Sonarr anime library.
+- **Plain Managed on an anime library.** Made Managed from the page, a library whose name says anime gets the language
+  guards and codec rules off (dual audio and Hi10P x264 are normal there); Managed (anime) is the better fit.
 
 How a pack library behaves:
 

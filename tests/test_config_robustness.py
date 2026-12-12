@@ -54,6 +54,7 @@ class InstanceNames(Base):
         for good in ("radarr-4k", "radarr_kids", "r.2", "_archive-radarr"):
             c = self.cfg()
             c["instances"][good] = c["instances"].pop("radarr")
+            c["instances"][good]["uhd"] = False          # a 4K-looking name that is a 1080p library
             with self.subTest(good=good):
                 self.assertIn(good, self.model(c).c["instances"])
 
@@ -292,3 +293,30 @@ class UsenetDays(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FourKNeverTiered(Base):
+    """a 4K library can't be Managed (tiered): the 1080p ladder's HDR/DV block (-20000) would refuse every HDR
+    release. "uhd": false says a 4K-looking name is really 1080p"""
+
+    def test_model_refuses_and_names_the_4k_way(self):
+        for name, extra in (("radarr-4k", {}), ("films", {"uhd": True})):
+            c = self.cfg()
+            c["instances"][name] = dict(c["instances"].pop("radarr"), **extra)
+            with self.subTest(name=name), self.assertRaises(T.Abort) as e:
+                self.model(c)
+            self.assertIn("can't be \"mode\": \"tiered\"", str(e.exception))
+            self.assertIn('"mode": "addon"', str(e.exception))
+            self.assertIn('"pack": "uhd"', str(e.exception))
+        c = self.cfg()
+        c["instances"]["radarr-4k"] = dict(c["instances"].pop("radarr"), mode="addon")
+        c["instances"]["radarr-4k"].pop("ladder", None)
+        self.model(c)
+
+    def test_plan_refuses_too(self):
+        c = self.cfg()
+        c["instances"]["radarr-4k"] = dict(c["instances"].pop("radarr"), uhd=False)
+        m = self.model(c)
+        m.c["instances"]["radarr-4k"]["uhd"] = True        # past the model check somehow
+        with self.assertRaisesRegex(T.Abort, "4K library"):
+            T.plan_instance(m, "radarr-4k", "radarr", {"cfs": [], "profiles": [], "qdefs": [], "mm": {}, "items": []})

@@ -149,7 +149,19 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   sends only the address, names `PROWLARR_API_KEY`. The Transmission, Deluge and rTorrent cards hold only the keys
   `DL_CLIENT_KEYS` allows and run arrtool's own block check (`dl_client_conf_errors`) before the confirm page. None
   of their fields turns a writer on: each card's one writer switch (`transmission.writes`, `deluge.writes`,
-  `rtorrent.writes`, below) is its own danger confirm, shown once the card is set up.
+  `rtorrent.writes`, below) is its own danger confirm, shown once the card is set up. A Variable field a block can't
+  do without, left blank, gets the name its placeholder shows (`env_placeholder`, the same `DEFAULT_KEY_ENV` name the
+  wizard gives). Like every config save, the model check runs before the confirm page as well as in `save_config`;
+  a refused card comes back open with what was typed (a variable name only if it is one, an address only with no
+  `@` or `?`: never a key). An address can't be blanked on a configured card: **Remove X…** (`integration_remove`)
+  takes the whole block out through the same config save (confirm page, staged-clash check, model check, backup,
+  service log line); a Rules block has none. The block's saved keys that no other block names are removed from
+  `secrets.json` right after the save (`block_keys_going`, then the wizard's `wizard_drop_unused_keys`); the confirm
+  page names each variable, and the service log says each by its variable name only. A Plex, Jellyfin or Emby save or
+  Remove… never moves a Leaving Soon library to another server (`ls_keep_servers`): a library with no `server` of
+  its own gets the one it uses now written by the same save, and the confirm page names it; libraries on a removed
+  server are named as stopping. Undo: save the card again, or Config backups → Roll back (a removed key is saved
+  again on Settings → Keys).
 - **Integrations → qBittorrent: Turn qBittorrent buttons on…** (`qbit_writes.enabled`), **Integrations →
   Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
@@ -162,8 +174,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Usenet data), with a tick box (`understood`) the service checks; **Turn off…** is one plain save. Undo: Turn
   off; files already deleted stay deleted. Roll back… counts them like every writer switch (`writers_turned_on`).
 - **Schedule** turns the scheduled writers on (`SCHEDULE_WRITERS`: the sweep, `repair-imports`, `plex-addedat`,
-  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`) and sets `service.jobs.queue-clean.apply`
-  (the "remove downloads its rules allow" tick). Turning on `queue-clean`, `qbit-tag`, `qbit-signals` or
+  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`) and sets `service.jobs.queue-clean.apply`
+  (the "remove downloads its rules allow" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals` and
+  `qbit-category` (their write ticks, `APPLY_TICK`; a tick the form didn't show leaves the value as it is). Ticking
+  one is a writer turned on, listed by `writers_turned_on`'s key (`qbit_tag_apply`, …). Turning on `queue-clean`, `qbit-tag`, `qbit-signals` or
   `qbit-category` while its `apply` is already true counts the same (it writes from the next run), on Schedule and
   in Roll back… (`writers_turned_on`). A save that turns any of them **on** shows a red danger confirm
   naming each one and what it does, with a tick box (`understood`); the service refuses the save without it
@@ -182,18 +196,43 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   refused for the last library or while another block still names it; its confirm page says what stops. Neither
   contacts the arr. Undo: Remove (or Add) again, or Config backups → Roll back.
 - **General → Connection** (`connection`) is the same config save: it sets `connection.method` to `static` or
-  `local` and, for local, `appdata` (a full path, no `..`) and `host` (`_HOST_RX`); every other key of the block (the
-  guard paths) is kept. No key is a field. Undo: save the old values again, or Config backups → Roll back.
+  `local` and, for local, `appdata` (a full path, no `..`, a folder this container sees with an app's `config.xml`
+  in it) and `host` (`_HOST_RX`, required for local); every other key of the block (the guard paths) is kept. No key is a field. Undo: save the old values again, or Config backups → Roll back.
+- **Rules → Leaving Soon → Libraries** (`ls_libraries`) is the same config save: per Radarr/Sonarr library that isn't
+  Read only, `leaving_soon.libraries.<name>`'s `section`, `server` (always written, so the library never follows a
+  default that moves when a media server is added or removed) and the two day rules (`watched_more_than_days`,
+  `never_played_added_more_than_days`, 1 to 3650; a value the config file set outside that, sent back unchanged, is
+  kept as it is), plus the library's name
+  added to that server's `sections` list when it isn't there (never taken out, never a `{name: [...]}` object
+  flattened). A server must be set up and a library needs a rule; a blank library takes it out only when the config
+  file gives it no other rule. It never sets `leaving_soon.enabled`, `delete.*` or `plex_promote.*`, and touches no
+  media server; a library added to a server's `sections` also widens where that server's date fix (`plex-addedat` /
+  `media-addedat`) may write dates once that job is on, and the confirm page says so. Undo: save the old values again, or Config backups → Roll back. The media server cards'
+  **Libraries it may change** (`sections`, one a line) is a field of the same `integration` save.
 - **Libraries → Start the jobs** (`start_jobs`) is the same config save: it removes the first start's `_seeded_by`
   line and nothing else (refused when it is gone). Libraries stay in their modes and no writer switch changes. Undo:
   Config backups → Roll back.
 - **Key fields in the integration cards and the wizard** are not a new write: each is its own form posting to the
-  Keys gate (`/settings/key`, `env` and `value` only), which saves only a variable the config already uses.
+  Keys gate (`/settings/key`, `env` and `value` only), which saves only a variable the config already uses. The
+  wizard's step 5 key field for an app picked there (`POST /wizard`, `go=appkey`, `Service.wizard_app_key`) saves
+  only a variable the config will name after Save (`secret_slots` of the wizard's preview, for an app not yet in the
+  config), bound to the address picked, as every saved key is; it is tested after Save. The value is never shown
+  back or logged. qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are such variables: the
+  wizard names them in the qbit block (`user_env`, `pass_env`) only once one was saved there.
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
-  (`instance_add`, `general`, `integration`, `job_on` for a read-only job only), each checked by `config_mutation`,
+  (`instance_add`, `general`, `integration`, `integration_many`, `job_on` for a read-only job only), each checked
+  by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
+  a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
+  on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
+  only a `LIST_OK_SECTIONS` block (Bazarr) not yet in the config: one to six addresses, each with its default
+  variable (`BAZARR_API_KEY`, `BAZARR2_API_KEY`, ...) and the libraries ticked for it as `instances`. An app saved
+  through `integration` without a variable gets its default (`DEFAULT_KEY_ENV`). All are
   applied together in one `save_config` behind one confirm page, refused while a change is staged. No writer
   switch, plan apply or arr call; the draft (`state/wizard-draft.json`) holds no key. "No private trackers" is the
-  Setup note (state only). Undo: Config backups → Roll back.
+  Setup note (state only). After the config is written, a key saved on step 5 whose variable the new config doesn't
+  use (its app set to Not now later) is removed from `secrets.json` (`wizard_drop_unused_keys`, the variable's name
+  in the service log, never its value), so the file holds only keys the config names. Undo: Config backups → Roll
+  back (a removed key is saved again on Keys).
 - **Config backups → Roll back…** (`POST /settings/rollback`, `config_rollback`)
   puts one file from `state/config-backups/` back as `instances.json`. Only a name the list gives
   (`instances-YYYYmmdd-HHMMSS.json`, a regular file in that folder; never a path from the request). The backup must
@@ -482,19 +521,24 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `ls_plex_write` both allow only `_LS_WRITES` (create, add, take out), and `ls_plex_write_refusal` checks the
   parameters exactly: a new collection is `{uri (one item), type, title, smart=0, sectionId}`; an add is `{uri}` for one
   item and a removal has no parameters, both only on a collection `ls_find_collection` found by the configured name
-  (never a smart one). Jellyfin/Emby: `POST /Collections?Name=&Ids=`,
+  (never a smart one). Jellyfin/Emby: `POST /Collections?Name=&Ids=` (and `IsLocked=false`),
   `POST`/`DELETE /Collections/<id>/Items?Ids=<one>`. Each journaled, a redirected write refused. It never deletes a
   media-server item or the collection, never touches an item the owner put in (status "owner": never taken out,
   never unmonitored), holds out a title the owner took out, and skips a provider id two items share ("ambiguous").
   Show the owner the dry run first; the job (`service.jobs.leaving-soon.enabled`) and `leaving_soon.enabled` are
-  the owner's to turn on. Jellyfin/Emby collections apply to libraries with `"server": "jellyfin"` or `"emby"`. Undo is
+  the owner's to turn on. Jellyfin/Emby collections apply to libraries whose server is `jellyfin` or `emby` (a
+  library's `"server"`, which the page always writes; a hand-written library without one uses the default: Plex when
+  the config has it, else the only Jellyfin or Emby). The rules that
+  read labels, playlists, other collections and each user's plays read Jellyfin's/Emby's tags, every user's
+  playlists, the server's BoxSets and each user's played state, with GETs only. Undo is
   `leaving-soon --undo JOURNAL --apply`.
 - **Promote** (`leaving_soon.plex_promote`, off by default: every flag false): pins the Leaving Soon collection to
   Home, Friends' Home and/or Recommended. The one call is `POST /hubs/sections/<id>/manage` (in `_LS_WRITES` as
   `_LS_PROMOTE_PATH`); `ls_plex_write_refusal` allows exactly `{metadataItemId, promotedToRecommended,
   promotedToOwnHome, promotedToSharedHome}`, the id only of a collection `ls_find_collection` found by the configured
   name (never smart), the flags only 0 or 1. Sent by `leaving-soon --apply` only when the wanted flags differ from the
-  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). Undo: `leaving-soon
+  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). Plex only: Jellyfin and
+  Emby get no promote call (the run says so). Undo: `leaving-soon
   --undo JOURNAL --apply` sends the same call with every flag 0 and holds it until `plex_promote` changes. Plex only.
   The endpoint is unverified against a live server and may need Plex Pass; the docs say so.
 - **Unmonitor** after the grace period goes only through plan → apply (**UNMONITOR** rows). Never unmonitor by any

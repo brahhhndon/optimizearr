@@ -1,18 +1,20 @@
 # Optimizearr for one Radarr + one Sonarr on any Docker host ("connection": {"method": "static"}).
 #
-#   cp docker-compose.example.yml docker-compose.yml     # put your two keys in a .env file next to it
+#   cp docker-compose.example.yml docker-compose.yml
 #   docker compose up -d
-#   open http://<this host>:8484
+#   open http://<this host's IP>:8484
 #
-# First start writes instances.json and overlay.json into ./optimizearr-config, copied from the shipped examples.
-# In instances.json: set the two urls as this container reaches them (http://radarr:7878 only works when the arrs share
-# a Docker network with it, see networks: below; otherwise the host's LAN IP, e.g. http://192.168.1.10:7878), name the
-# profile(s) to score in each score_profiles (e.g. ["HD-1080p"]), and delete the _seeded_by line (until then jobs run
-# without alerts). The page picks the edit up within a minute (a .env change needs `docker compose up -d`).
-# Its buttons change nothing until you confirm. Open its Settings page to set a password (it asks for the one-time
-# setup code in `docker logs optimizearr` or ./optimizearr-config/state/setup-code.txt; no login until then: keep it on your LAN) and to paste the other apps' keys and passwords
-# (media servers, Tautulli, Seerr, Bazarr, download clients).
-# With "static", the cache, mover and parity guards need Unraid and are skipped during a sweep; every other check runs.
+# The first start writes instances.json and overlay.json into ./optimizearr-config, every library Read only, and the
+# jobs stay quiet (read only, no alerts) until the setup wizard's Save. Open the page by the host's IP address (a name
+# needs service.allowed_hosts) and follow the wizard: it asks for the one-time setup code (`docker logs optimizearr`,
+# or ./optimizearr-config/state/setup-code.txt), then your Radarr and Sonarr addresses as this container reaches them
+# (http://radarr:7878 only works when the arrs share a Docker network with it, see networks: below; otherwise the
+# host's LAN IP, e.g. http://192.168.1.10:7878), their keys, the profiles to score and the other apps. Keys are saved
+# on the page (Settings → Keys); a variable set here (RADARR_API_KEY below, from a .env file) wins over a saved one
+# unless it is blank.
+# Its buttons change nothing until you confirm, and it has no login until the wizard sets one: keep it on your LAN.
+# With "static", the cache, mover and parity checks (Unraid's) don't run; the download queue, free space, arr health,
+# indexer and search-cap checks pause the upgrade search as usual.
 services:
   optimizearr:
     image: ghcr.io/brahhhndon/optimizearr:latest
@@ -23,8 +25,10 @@ services:
       - TZ=UTC                      # your time zone, e.g. America/New_York: job times are local to it
       - PUID=1000                   # the owner of ./optimizearr-config
       - PGID=1000
-      - RADARR_API_KEY=${RADARR_API_KEY}
-      - SONARR_API_KEY=${SONARR_API_KEY}
+      # the keys from a .env file next to this one, if you made one (blank without it: then save them on the page,
+      # Settings → Keys; a blank variable never hides a key saved there)
+      - RADARR_API_KEY=${RADARR_API_KEY:-}
+      - SONARR_API_KEY=${SONARR_API_KEY:-}
       # optional: page login token, Plex (plex-check, plex-snapshot, and plex-addedat, which sets a locked
       # "date added" on upgraded items) and Tautulli (sweep order, read-only)
       # - OPTIMIZEARR_TOKEN=${OPTIMIZEARR_TOKEN}

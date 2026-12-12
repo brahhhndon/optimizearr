@@ -1,0 +1,230 @@
+"""Every page form that writes the config, driven with minimal and typical input: the saved config must pass the
+same check a Settings save runs (service_config + arrtool.Model), so no form can lead to "that would make the config
+fail to load". A new INTEGRATION_EDITORS block or a new config_mutation section fails here until it has a case.
+Offline. Run: python3 -m unittest discover -s tests"""
+import collections, inspect, json, os, re, shutil, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.environ.get("OPTIMIZEARR_ROOT") or os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+sys.path.insert(0, ROOT)
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+
+EXAMPLE = os.path.join(ROOT, "config", "instances.example.json")
+# every section config_mutation takes, with typical input; a new section fails test_every_section_has_a_case
+SECTION_CASES = {
+    "schedule": None,                  # built from the live defaults below (what the page posts unchanged)
+    "notify": {"base_url": "http://192.168.1.10:8484", "digest_at": "08:00", "quiet_hours": "22:00-07:00"},
+    "notify_add": {"type": "discord", "url_env": "DISCORD_WEBHOOK"},
+    "notify_remove": "skip",           # needs a target: covered after notify_add
+    "integration": "skip",             # test_integration_cards
+    "integration_many": {"block": "bazarr", "url~0": "http://192.168.1.10:6767", "url~1": "http://192.168.1.10:6768"},
+    "integration_remove": {"block": "prowlarr"},
+    "instance_add": {"new_name": "radarr-4k", "new_app": "radarr", "new_url": "http://192.168.1.10:7879"},
+    "instance_add_many": "skip",       # local connection only: test_find_libraries
+    "instance_remove": {"instance": "sonarr"},
+    "general": {"conn_host": "192.168.1.10", "ui_theme": "light"},
+    "job_on": {"job": "fleet"},
+    "connection": {"conn_method": "local", "conn_host": "192.168.1.10", "conn_appdata": "/host/appdata"},
+    "start_jobs": "skip",              # seeded configs only: test_seeds
+    "sweep_on": {},
+    "ls_delete": "skip", "quarantine_on": "skip", "writer_switch": "skip",   # writer switches: their own tests
+    # Leaving Soon's libraries: a server, library and rule each (test_jellyfin_emby_parity has the media servers)
+    "ls_libraries": {"srv~radarr": "plex", "sec~radarr": "Movies", "wm~radarr": "365"},
+}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def base(self):
+        with open(EXAMPLE, encoding="utf-8") as fh:
+            c = json.load(fh, object_pairs_hook=collections.OrderedDict)
+        c["state_dir"] = os.path.join(self.d, "state")
+        return c
+
+    def loads(self, cfg, what):
+        """the checks Service.config_model_check runs"""
+        try:
+            S.service_config(cfg)
+            p = os.path.join(self.d, "c.json")
+            with open(p, "w") as fh:
+                json.dump(cfg, fh)
+            T.Model(config_path=p, overlay_path=os.path.join(self.d, "o.json"), need_overlay=False,
+                    moves_path=os.path.join(self.d, "m.json"))
+        except (T.Abort, ValueError) as e:
+            self.fail(f"{what}: the saved config doesn't load: {e}")
+
+    def save(self, f, cfg, what):
+        """a form either refuses in its own words (ValueError, before any confirm page) or saves a config that loads"""
+        try:
+            mutate, _ = S.config_mutation(f, cfg)
+        except ValueError as e:
+            self.assertNotIn("_env", str(e), f"{what}: the refusal names a config key, not the form's label: {e}")
+            return None
+        mutate(cfg)
+        self.loads(cfg, what)
+        return cfg
+
+
+class Sections(Base):
+    def test_every_section_has_a_case(self):
+        src = inspect.getsource(S.config_mutation)
+        secs = set(re.findall(r'sec == "([a-z_]+)"', src))
+        self.assertEqual(secs - set(SECTION_CASES), set(), "a new config_mutation section: add a case here")
+
+    def test_typical_input_saves_a_config_that_loads(self):
+        for sec, f in SECTION_CASES.items():
+            if f == "skip":
+                continue
+            with self.subTest(sec):
+                if f is None:
+                    f = {}
+                    for n, d in S.service_config(self.base())["jobs"].items():
+                        if d.get("enabled") is not False:
+                            f[f"en_{n}"] = "on"
+                        if "every_hours" in d:
+                            f[f"kind_{n}"], f[f"every_{n}"] = "every", str(d["every_hours"])
+                        elif "at" in d:
+                            f[f"kind_{n}"], f[f"at_{n}"] = "at", d["at"]
+                self.save(dict(f, section=sec), self.base(), sec)
+
+    def test_notify_targets_each_type(self):
+        for t in S.NOTIFY_TYPES:
+            with self.subTest(t):
+                f = {"section": "notify_add", "type": t}
+                if t not in S.TARGET_NO_URL:
+                    f["url_env"] = f"{t.upper()}_URL"
+                for k in S.TARGET_NEEDS.get(t, ()):
+                    f[k] = f"{t.upper()}_{k[:-4].upper()}"
+                if t == "telegram":
+                    f["chat_id"] = "-1001234567890"
+                cfg = self.save(f, self.base(), t)
+                self.assertIsNotNone(cfg, t)
+                self.save({"section": "notify_remove", "index": "0"}, cfg, f"{t} removed")
+
+    def test_local_connection_needs_a_host_and_a_folder_that_exists(self):
+        for f in ({"conn_method": "local", "conn_host": "", "conn_appdata": "/host/appdata"},
+                  {"conn_method": "local", "conn_host": "192.168.1.10", "conn_appdata": "/no/such/folder"}):
+            with self.subTest(f):
+                with self.assertRaises(ValueError):
+                    S.config_mutation(dict(f, section="connection"), self.base())
+
+
+class IntegrationCards(Base):
+    def card_post(self, blk, **vals):
+        """what the card's form posts: every field, blank unless given (bools: default)"""
+        f = {"section": "integration", "block": blk}
+        for key, kind, _l, _lim in S.INTEGRATION_EDITORS[blk][1]:
+            f[key] = vals.get(key, "default" if kind == "bool" else "")
+        return f
+
+    def test_every_block_is_covered(self):
+        self.assertEqual(set(S.INTEGRATION_EDITORS), set(S.INTEGRATION_ORDER))
+
+    def test_address_only_saves_a_config_that_loads(self):
+        # the Variable field shows a suggested name as its placeholder: left blank, that name is what the block needs
+        for blk, (_t, fields) in S.INTEGRATION_EDITORS.items():
+            if not any(k == "url" for k, *_ in fields):
+                continue
+            with self.subTest(blk):
+                url = f"http://192.168.1.10:{S.URL_EXAMPLE_PORT.get(blk, 80)}"
+                cfg = self.base()
+                cfg.pop(blk, None)
+                mutate, _ = S.integration_mutation(self.card_post(blk, url=url), cfg)
+                mutate(cfg)
+                self.loads(cfg, f"{blk} with only its address")
+
+    def test_clearing_the_address_takes_the_block_out_or_loads(self):
+        for blk, (_t, fields) in S.INTEGRATION_EDITORS.items():
+            if not any(k == "url" for k, *_ in fields):
+                continue
+            with self.subTest(blk):
+                cfg = self.base()
+                cfg[blk] = {"url": "http://192.168.1.10:1234"}
+                for k, kind, *_x in fields:
+                    if kind == "env":
+                        cfg[blk][k] = S.env_placeholder(blk, k)
+                shown = {k: str(S._edit_get(cfg[blk], k) or "") for k, *_x in fields}
+                try:
+                    mutate, _ = S.integration_mutation(self.card_post(blk, **dict(shown, url="")), cfg)
+                except ValueError as e:      # a refusal in the form's words is fine; a config-file shape is not
+                    self.assertNotIn("{", str(e), f"{blk}: the refusal shows the config file's JSON: {e}")
+                    continue
+                mutate(cfg)
+                self.loads(cfg, f"{blk} with its address cleared")
+
+    def test_remove_takes_the_block_out_and_loads(self):
+        for blk, (_t, fields) in S.INTEGRATION_EDITORS.items():
+            if blk in S.INTEGRATION_RULES:
+                continue
+            with self.subTest(blk):
+                cfg = self.base()
+                cfg[blk] = {"url": "http://192.168.1.10:1234"}
+                for k, kind, *_x in fields:
+                    if kind == "env":
+                        cfg[blk][k] = S.env_placeholder(blk, k)
+                mutate, _ = S.config_mutation({"section": "integration_remove", "block": blk}, cfg)
+                mutate(cfg)
+                self.assertNotIn(blk, cfg)
+                self.loads(cfg, f"{blk} removed")
+
+    def test_rule_fields_at_both_limits(self):
+        for blk in S.INTEGRATION_RULES:
+            for key, kind, _l, lim in S.INTEGRATION_EDITORS[blk][1]:
+                vals = ([str(lim[0]), str(lim[1])] if kind == "int" else ["on", "off"] if kind == "bool" else
+                        ["X"] if kind == "text" else ["Tracker A"] if kind == "list" else [])
+                for v in vals:
+                    with self.subTest(f"{blk}.{key}={v}"):
+                        cfg = self.base()
+                        try:
+                            mutate, _ = S.integration_mutation({"block": blk, key: v}, cfg)
+                        except ValueError as e:
+                            self.assertEqual(str(e), "nothing changed")
+                            continue
+                        mutate(cfg)
+                        self.loads(cfg, f"{blk}.{key}={v}")
+
+    def test_paste_the_secret_here_has_a_field_after_an_address_only_save(self):
+        for blk, (_t, fields) in S.INTEGRATION_EDITORS.items():
+            if blk in S.INTEGRATION_RULES or not any(kind == "env" for _k, kind, *_x in fields):
+                continue
+            with self.subTest(blk):
+                cur = {"url": "http://192.168.1.10:1234"}
+                cfg = dict(self.base(), **{blk: cur})
+                keys = [dict(r, labels=[r["label"]], state="missing") for r in T.secret_slots(cfg)
+                        if r.get("kind") == blk]
+                html = S._integration_card(blk, cur, None, None, keys=keys)
+                if "the field that appears here" in html:
+                    self.assertIn("class='inline keyform'", html, f"{blk}: says a key field appears, none does")
+
+
+class Seeds(Base):
+    def appdata(self, names):
+        a = os.path.join(self.d, "appdata")
+        for n, inst in names:
+            os.makedirs(os.path.join(a, n), exist_ok=True)
+            with open(os.path.join(a, n, "config.xml"), "w") as fh:
+                fh.write(f"<Config><InstanceName>{inst}</InstanceName><ApiKey>k</ApiKey><Port>1</Port></Config>")
+        return a
+
+    def seed(self, appdata):
+        p = os.path.join(self.d, "cfg", "instances.json")
+        S.seed_config(p, appdata=appdata)
+        with open(p) as fh:
+            return json.load(fh)
+
+    def test_generic_seed_loads(self):
+        self.loads(self.seed("/no/such/appdata"), "generic first start")
+
+    def test_appdata_seed_loads_whatever_the_folder_names(self):
+        for names in ([("radarr", "Radarr"), ("sonarr", "Sonarr")],
+                      [("binhex-radarr", "Radarr"), ("Sonarr 4K", "Sonarr"), ("radarr (copy)", "Radarr")]):
+            with self.subTest(names):
+                shutil.rmtree(os.path.join(self.d, "cfg"), True)
+                shutil.rmtree(os.path.join(self.d, "appdata"), True)
+                self.loads(self.seed(self.appdata(names)), f"appdata first start {names}")

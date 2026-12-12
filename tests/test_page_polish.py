@@ -81,7 +81,7 @@ class Phone(unittest.TestCase):
         out = S.cardify("<table><tr><th>a</th><th>b</th><th>c</th><th>d</th></tr>"
                         "<tr><td>1</td><td colspan=2>wide</td><td>4</td></tr></table>")
         self.assertIn("<td data-span colspan=2><div class=v>wide</div></td>", out)
-        self.assertIn("<td data-label='d'><div class=v>4</div></td>", out)
+        self.assertIn("<td data-label='D'><div class=v>4</div></td>", out)
         self.assertIn("table.cards td[data-span]::before{display:none}", S.CSS)
 
     def test_confirm_footer_wraps(self):

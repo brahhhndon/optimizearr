@@ -143,6 +143,53 @@ hardlinked (with the reason), and video files no arr knows: [storage.md](storage
 import saved; the weekly report sums up the week: [trends.md](trends.md). Everything it wrote is on the Activity log
 ([safety.md](safety.md)).
 
+### I use Jellyfin or Emby, not Plex.
+
+Everything that uses a media server works with Jellyfin and Emby too: the media check, Recently Added kept in order
+after upgrades, watch history for the upgrade search and storage ideas, and Leaving Soon with its collection, delete
+after the grace period, Undo and every rule. Set the server up on Settings → Integrations, then pick each library's
+server and library on Settings → Rules → Leaving Soon (with only one media server, it is the default). Each user's
+own played state counts, for every user the key can see; no Tautulli is needed. Labels are the server's tags, and
+playlists are every user's. The one Plex-only part is pinning the Leaving Soon collection to Home (`plex_promote`):
+Jellyfin and Emby have no pinning this tool can set. See [integrations.md](integrations.md#jellyfin-and-emby).
+
+## Small things that save you hours
+
+**Downloads and indexers**
+
+- **A Cloudflare cookie cache.** Point Prowlarr's FlareSolverr proxy at port 8191 and each site is solved once, not on
+  every search; a site whose fresh cookies are rejected stops being cached. Off until you set `cloudflare.proxy`; while
+  the container is down, point Prowlarr back at the solver ([how](cloudflare.md)).
+- **Torrent buttons for the client you already run.** qBittorrent, Transmission, Deluge and rTorrent, each switched
+  on from its own card. What a client can't do is left out, not faked: no categories in Transmission, no tags in Deluge
+  or rTorrent; rTorrent has no seed limits and removes files only into the quarantine
+  ([each client](download-clients.md#the-torrent-buttons-in-each-client)).
+- **No half-extracted removals.** Queue cleaning leaves a download alone while Unpackerr works on it (up to 24 hours).
+- **Fakes before release day.** Flagged on **Queue**: a movie grabbed as a home release before there is one.
+- **Usenet without opening SABnzbd.** Failures by reason and downloads never imported, with **Resume**.
+- **Settings that swap good files for worse ones.** The **Apps** page flags them and fixes one field at a time, with
+  Undo: Propers and Repacks to *Do not prefer*, Reject Blocklisted Torrent Hashes, a delay profile's protocol, failing
+  Prowlarr indexers.
+
+**The search and the nightly jobs**
+
+- **Watched titles first.** With Tautulli, Jellyfin or Emby, titles watched in the last 90 days go first; open Seerr
+  requests can too.
+- **No grabs the arr would refuse.** The search waits while a root folder is below the arr's own minimum free space.
+- **A restart doesn't lose a night.** Read-only reports missed while it was down run once at start.
+
+**Your library and media server**
+
+- **One Wanted page.** Missing, cutoff unmet, a 14-day calendar and Radarr collection gaps, for every library.
+- **The next season that never comes.** <code>hygiene-&#8288;audit</code> lists series whose next season won't be
+  grabbed, unused tags and what each import list added that anyone watched.
+- **The dub that plays first.** The daily import check flags a dub as the first audio track, no original-language
+  audio, or a runtime far too short.
+- **Dolby Vision that shows purple.** <code>hdr-&#8288;audit</code> flags profile 5 files with no HDR10 fallback.
+- **Plex losing track after a rename.** <code>plex-&#8288;check</code> and <code>media-&#8288;check</code> list missing
+  files, old paths and lost watched state.
+- **Folders the arr never imported.** They get **Add to Radarr/Sonarr…** on **To fix → Storage ideas**.
+
 ## On purpose
 
 ### What doesn't it do, on purpose?
@@ -204,7 +251,7 @@ HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: 
 
 ### 4K, Dolby Vision, HDR?
 
-The 1080p tiers are for 1080p SDR. They block HDR/DV at 1080p and never touch 2160p. Keep 4K in its own instance: Read only (`"mode": "protect"`), or `"mode": "addon"` with the opt-in `"pack": "uhd"` (TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
+The 1080p tiers are for 1080p SDR. They block HDR/DV at 1080p and never touch 2160p. Keep 4K in its own instance: Read only (`"mode": "protect"`), or **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`: TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
 
 ### Can I keep two versions of one title, such as 4K and 1080p, or theatrical and extended?
 
@@ -231,14 +278,28 @@ Keep, Efficient and Lossless are per-title policies for the one file a library k
 
 ### Anime?
 
-The 1080p tiers aren't tuned for it. Use a separate instance with `"mode": "addon"` and the opt-in `"pack": "anime"` (TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), or TRaSH's anime profiles with the instance marked `protect` here.
+The 1080p tiers aren't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for anime. Use a separate instance as **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`: TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), offered for any Radarr or Sonarr on the wizard's step 3 and Settings → Libraries and suggested for one whose name says anime; or TRaSH's anime profiles with the instance Read only here. On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as TRaSH's anime profile does. A library named anime made plain Managed gets its language guards and codec rules turned off.
+
+### Kids, documentaries, remuxes, music videos?
+
+There are only two packs (4K and anime); other kinds of library use the types that exist. Kids or family: Managed with
+the movie or tv ladder (the `radarr-family` and `sonarr-kids` templates in `config/examples/extra-libraries.json`),
+with `score_overrides` if you like. Cartoons and old animation: Managed with an own ladder (`sonarr-cartoons`, set in
+the config file). Documentaries: Managed or Language guards only. Remux-only or collector libraries: Read only or
+Language guards only (the ladder prefers small x265 encodes). Music videos, concerts, sports: Read only. Foreign-language libraries: Managed with the language guards off (next answer), or Read only. An archive: Read only
+(`radarr-archive`).
 
 ### My library is mostly non-English, or I want dual-audio releases.
 
 Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual audio (extra language)` (-3000),
-`Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. Set
+`Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. They don't refuse
+a foreign film in its own language: `Not original language` matches only a release tagged with a language that isn't
+the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English** choice).
+What they refuse is dubs; dual-audio releases are refused or score far lower. Set
 `"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
-any copy already in the arr 0 (kept, not deleted). `Audio description` and the other blocks stay.
+any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same
+for its Managed libraries. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)` and
+`Language code tag (not original)` while `language_blocks` is on.
 
 ### Sonarr v5?
 

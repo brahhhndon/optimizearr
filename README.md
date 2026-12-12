@@ -5,9 +5,10 @@
 <h3 align="center">Fewer containers, upgrades that are really upgrades, and nothing deleted behind your back.</h3>
 
 <p align="center">
-  One container for Radarr and Sonarr (v4+) that searches for upgrades, cleans the queue and your torrent client, runs
-  Leaving Soon and checks every upgrade it made. Out of the box it ranks release groups x265 first for smaller files;
-  keep x264 or your own TRaSH formats instead and everything else still works.
+  One container for Radarr and Sonarr (v4+) that sets your custom formats and scores, searches for upgrades, cleans
+  the queue and your torrent client, and puts unwatched titles in a Leaving Soon collection before you delete
+  anything. Out of the box it ranks release groups x265 first for smaller files; keep x264 or your own TRaSH formats
+  instead and everything else still works.
 </p>
 
 <p align="center">
@@ -22,8 +23,8 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><b>Quick&nbsp;start</b></a> · <a href="#what-it-replaces">What&nbsp;it&nbsp;replaces</a> ·
-  <a href="#is-it-safe">Is&nbsp;it&nbsp;safe?</a>&nbsp;·&nbsp;<a href="#tour">Tour</a>&nbsp;·&nbsp;<a href="#documentation">Docs</a>
+  <a href="#quick-start"><b>Quick&nbsp;start</b></a> · <a href="#is-it-safe">Is&nbsp;it&nbsp;safe?</a>&nbsp;·
+  <a href="#what-it-replaces">What&nbsp;it&nbsp;replaces</a> · <a href="#tour">Tour</a>&nbsp;·&nbsp;<a href="#documentation">Docs</a>
 </p>
 
 <p align="center">
@@ -86,69 +87,80 @@
 > Whichever you pick, the rest works the same: Status, queue cleaning, torrent hygiene, Leaving Soon, the Apps
 > fixes, Upgrades' downgrade checks, the integrity scan, the cookie cache and notifications.
 
-<p align="center"><b><a href="#quick-start">Quick&nbsp;start&nbsp;→</a></b> Install, run the setup wizard, read what
-it found. The wizard never writes to an arr.</p>
+## Is it for you?
 
-## What it replaces
+For Radarr and Sonarr v4+. Each library is **Managed** (kept to the x265-first ladder), **Language guards only**
+(your own formats), **Read only**, or, for a 4K or anime library, **Managed (4K)** or **Managed (anime)** (TRaSH's
+formats added to your own profiles). Everything starts Read only.
 
-| If you run | Optimizearr's part |
+| If you are | Start with |
 |:---|:---|
-| Recyclarr, Configarr, Profilarr, Notifiarr's TRaSH sync<br><sub>Covers most, for one 1080p ladder</sub> | **Formats, scores, profiles, quality sizes.** Checked by the arr's parser; **Check for edits** every 6 hours; Keep / Efficient / Lossless per title |
-| Houndarr, Huntarr2, NewtArr, NeutArr, Nudgarr, Rangarr, Upgradinatorr, Cleanuparr's Seeker<br><sub>Covers all, for Radarr and Sonarr</sub> | **The upgrade search.** An x264 → x265 lane; waits for queue, disk, indexer limits, mover and parity |
-| Cleanuparr, Decluttarr, Swaparr, qBitrr's queue rules<br><sub>Covers most; no µTorrent</sub> | **Queue cleaning.** Never touches Usenet data; waits for Unpackerr; cross-seeds checked before every removal |
-| qbit_manage<br><sub>Covers part</sub> | **Tracker, noHL and error tags, categories, mover pause, remove buttons**, in qBittorrent and, as far as each allows, Transmission, Deluge and rTorrent. Keep it for share-limit groups and scheduled clean-up |
-| Maintainerr, Janitorr<br><sub>Covers part / most</sub> | **Leaving Soon.** Fixed rules; each delete a capped button. Want unattended deletes or overlays? Keep Maintainerr |
-| Checkrr<br><sub>Covers part</sub> | **Integrity scan (ffprobe).** Broken files land on **To fix** with **Replace file…** |
-| A Cloudflare cookie cache<br><sub>Covers all</sub> | **Built in (port 8191).** The upgrade search waits while it backs a site off |
-| Unraid User Scripts<br><sub>Covers the ones listed</sub> | **<code>mover-&#8288;pause</code>, <code>space-&#8288;pause</code>, the parity wait, the date fixes.** Stops only its own torrents, starts exactly those again |
-| Tdarr or Unmanic, to shrink x264<br><sub>Covers part: 1080p x264</sub> | **The x264 lane.** Grabs an x265 encode instead: no CPU time, and the new file stays hardlinked to its seed |
+| **Short on disk** | The plan, the naming fix, then the upgrade search |
+| **Happy with x264, or with Recyclarr or Profilarr** | Keep them: **Language guards only** (your formats stay) or Read only, then queue cleaning and the upgrade search's missing and cutoff lanes ([FAQ](docs/FAQ.md)) |
+| **The family Plex, Jellyfin or Emby admin** | The date fix (dry run first), then Leaving Soon and a viewer login |
+| **On private trackers** | The private-trackers step on **Setup**, then queue cleaning in report mode |
+| **Usenet only** | SABnzbd or NZBGet on Settings → Integrations, then the upgrade search |
+| **Anime or foreign-language** | **Managed (anime)** for an anime library; elsewhere Read only, or *I want dubs or dual-audio* in the wizard (language guards off) |
+| **On TrueNAS, Compose or Kubernetes** | A free-space limit (`sweep.disk_guards`): the Unraid mover, parity and cache checks don't run there |
 
-Each of those does its one job with more options, and most cover more apps; Optimizearr is Radarr and Sonarr, its
-format sync is one 1080p ladder (or your own formats left alone), and its torrent buttons go as far as each client's
-API ([one table per job](docs/compare.md)). On a typical Unraid box that is up to four containers gone; your download
-clients, Prowlarr, Byparr or FlareSolverr, Unpackerr, cross-seed, Tautulli, Seerr and Bazarr stay.
+**Probably not for you if you want** TRaSH Guides exactly as written for every library, writes to Lidarr, Readarr or
+Whisparr, library deletes on a schedule, a torrent client other than qBittorrent, Transmission, Deluge or rTorrent, or the page on the open
+internet (it is built for your LAN; webhooks refuse public addresses).
 
-**Run one queue cleaner and one upgrade search, never two.**
+**Limits:** one download client and one media server of each kind, single sign-on through ForwardAuth only, no full
+4K ladder.
 
-**Switching?** Use **Settings → Import settings**: it reads another tool's files and stages what maps, never a key or
-a switch that turns a writer on. It reads 13 tools, Recyclarr to Janitorr ([import](docs/import.md),
-[switching](docs/switching.md)). Coming from Huntarr? Rotate every arr's API key first
-([why](docs/switching.md#huntarr-newtarr-neutarr)).
+## Quick start
 
-## Only here
+### 1. Install
 
-Not in any tool in the table above, by their public docs on 2026-12-11. If one does it now,
-[open an issue](https://github.com/brahhhndon/optimizearr/issues).
+*Unraid:* **Apps** tab → search **Optimizearr** → **Install**. (Not listed yet? The Apps listing can take a while to
+show a new app: install it from its Template URL instead, as [install.md](docs/install.md#unraid) shows.) It mounts
+appdata and the cache pool read-only and reads each app's key from its `config.xml`. One choice before the upgrade
+search can run: skip its mover check (`"mover"` in `sweep.skip_guards`) or fill in the template's empty **Host
+/var/run** path ([why it's empty](docs/install.md#the-varrun-mount-mover-check)); with neither, the upgrade search
+waits on the mover check.
 
-**Before you apply**
+*Any Docker host:* set `TZ` and `PUID`/`PGID` to the config folder's owner.
 
-1. **The space you'll save.** From your own files, **Estimate** on **Changes to apply** works out the GB the
-   x264 → x265 search could free.
-2. **What if.** Rescores every file you own with one release group moved, before you stage the move.
-3. **The files your arr would throw away.** `audit` finds good encodes whose *names* score below their release; the
-   **Naming fix** renames one pilot title, waits for you to check it in Plex, then the rest.
-4. **Format changes you can check and take back.** `apply` refuses a plan if anything changed since you read it;
-   `verify` has the arr's own parser score real release names; **Undo an apply** restores the backup taken just
-   before.
+```bash
+docker run -d --name optimizearr \
+  --restart unless-stopped -p 8484:8484 \
+  -e TZ=UTC -e PUID=1000 -e PGID=1000 \
+  -v "$PWD/optimizearr-config:/config" \
+  ghcr.io/brahhhndon/optimizearr:latest
+docker logs optimizearr 2>&1 \
+  | grep "Setup code"
+```
 
-**While it runs**
+<a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
+[TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
+[command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·
+with an AI assistant ([AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
 
-5. **An upgrade search that waits for your server.** It holds off for the Unraid mover, a parity check, the cache
-   pool, free space, indexer limits and a stuck SABnzbd or NZBGet.
-6. **Jobs that know about each other.** While **Check for edits** finds hand edits to your formats, queue cleaning
-   removes no "not an upgrade" download.
-7. **Upgrades kept out of Recently Added.** On Plex, Jellyfin and Emby, with Undo.
-8. **Leaving Soon that won't delete what someone just started.** Right before each delete, every title is checked
-   again: still past its grace period, not played since it entered, not marked Keep.
+### 2. Run the setup wizard
 
-**Afterwards**
+Open `http://<server IP>:8484`. The wizard asks for the setup code from the log and sets the page password, finds
+your Radarr and Sonarr, and asks:
 
-9. **Every upgrade checked.** Each import is paired with the file it replaced on **Upgrades**: space saved, files
-   that grew, downgrades and loops.
-10. **It grades its own work.** Each arr's newest backup opened and checked, each import list's payoff counted, good
-    releases blocked only for stalling listed, and `removal-regret` (command line) for queue removals where the title
-    later came in worse.
-11. **A journal of every write, written before it is sent.** On the **Activity log**, with Undo where one exists.
+- what you want: smallest good files, whether titles with lossless audio move to a Lossless copy of their profile,
+  and whether dubs matter
+- a type per library: **Read only**, **Language guards only**, **Managed**, or **Managed (4K)** / **Managed
+  (anime)**, with a suggestion for each
+- which quality profiles to score (the plan turns **Upgrades Allowed** on for those)
+- which download clients, media server and helpers to connect, with a key field for each
+
+Save goes through a confirm page. The wizard never writes to an arr.
+
+### 3. Read what it found
+
+How many files score wrong today and why, the plan and its **Estimate**. All of it only reads.
+
+### 4. Turn things on one at a time
+
+In the order the **Setup** page shows, each behind a confirm: apply the plan (**Check config** must say
+`VERIFY PASSED`) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
+→ last, the upgrade search. What runs on its own meanwhile, all read-only: [your first week](docs/status-page.md#your-first-week).
 
 ## Is it safe?
 
@@ -179,104 +191,35 @@ Not in any tool in the table above, by their public docs on 2026-12-11. If one d
 
 Every gate and undo: [safety](docs/safety.md) · [write gates](docs/write-gates.md) · [SECURITY.md](SECURITY.md)
 
-## How it's built
+## What it replaces
 
-Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
-night on the maintainer's own Unraid server. What keeps that honest:
-
-- **Over 4,000 offline tests** run on every change, and CI won't publish an image if one fails. Live tests run each
-  torrent-client write and its Undo against real Transmission, Deluge, rTorrent and qBittorrent.
-- **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
-  confirm page, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
-- **Mutation tests** break each safety check on purpose and make sure a test catches it.
-- **Fail closed:** when something can't be read or checked, it does nothing and says why.
-
-Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting
-([SECURITY.md](SECURITY.md)).
-
-## Is it for you?
-
-For Radarr and Sonarr v4+. Each library is **Managed** (kept to the x265-first ladder), **Language guards only**
-(your own formats), or **Read only**, and everything starts Read only.
-
-| If you are | Start with |
+| If you run | Optimizearr's part |
 |:---|:---|
-| **Short on disk** | The plan, the naming fix, then the upgrade search |
-| **Happy with x264, or with Recyclarr or Profilarr** | Keep them: **Language guards only** (your formats stay) or Read only, then queue cleaning and the upgrade search's missing and cutoff lanes ([FAQ](docs/FAQ.md)) |
-| **The family Plex, Jellyfin or Emby admin** | The date fix (dry run first), then Leaving Soon and a viewer login |
-| **On private trackers** | The private-trackers step on **Setup**, then queue cleaning in report mode |
-| **Usenet only** | SABnzbd or NZBGet on Settings → Integrations, then the upgrade search |
-| **Anime or foreign-language** | That library Read only, or language guards off, or the anime pack |
-| **On TrueNAS, Compose or Kubernetes** | A free-space limit (`sweep.disk_guards`): the Unraid mover, parity and cache checks don't run there |
+| Recyclarr, Configarr, Profilarr, Notifiarr's TRaSH sync<br><sub>Covers most, for one 1080p ladder</sub> | **Formats, scores, profiles, quality sizes.** Checked by the arr's parser; **Check for edits** every 6 hours; Keep / Efficient / Lossless per title |
+| Houndarr, Huntarr2, NewtArr, NeutArr, Nudgarr, Rangarr, Upgradinatorr, Cleanuparr's Seeker<br><sub>Covers all, for Radarr and Sonarr</sub> | **The upgrade search.** An x264 → x265 lane; waits for queue, disk, indexer limits, mover and parity |
+| Cleanuparr, Decluttarr, Swaparr, qBitrr's queue rules<br><sub>Covers most; no µTorrent</sub> | **Queue cleaning.** Never touches Usenet data; waits for Unpackerr; cross-seeds checked before every removal |
+| qbit_manage<br><sub>Covers part</sub> | **Tracker, noHL and error tags, categories, mover pause, remove buttons**, in qBittorrent and, as far as each allows, Transmission, Deluge and rTorrent. Keep it for share-limit groups and scheduled clean-up |
+| Maintainerr, Janitorr<br><sub>Covers part / most</sub> | **Leaving Soon.** Fixed rules; each delete a capped button. Want unattended deletes or overlays? Keep Maintainerr |
+| Checkrr<br><sub>Covers part</sub> | **Integrity scan (ffprobe).** Broken files land on **To fix** with **Replace file…** |
+| A Cloudflare cookie cache<br><sub>Covers all</sub> | **Built in (port 8191).** The upgrade search waits while it backs a site off |
+| Unraid User Scripts<br><sub>Covers the ones listed</sub> | **<code>mover-&#8288;pause</code>, <code>space-&#8288;pause</code>, the parity wait, the date fixes.** Stops only its own torrents, starts exactly those again |
+| Tdarr or Unmanic, to shrink x264<br><sub>Covers part: 1080p x264</sub> | **The x264 lane.** Grabs an x265 encode instead: no CPU time, and the new file stays hardlinked to its seed |
 
-**Probably not for you if you want** TRaSH Guides exactly as written for every library, writes to Lidarr, Readarr or
-Whisparr, library deletes on a schedule, a torrent client other than qBittorrent, Transmission, Deluge or rTorrent, or the page on the open
-internet (it is built for your LAN; webhooks refuse public addresses).
+Each of those does its one job with more options, and most cover more apps; Optimizearr is Radarr and Sonarr, its
+format sync is one 1080p ladder (or your own formats left alone), and its torrent buttons go as far as each client's
+API ([one table per job](docs/compare.md)). On a typical Unraid box that is up to four containers gone; your download
+clients, Prowlarr, Byparr or FlareSolverr, Unpackerr, cross-seed, Tautulli, Seerr and Bazarr stay.
 
-## Quick start
+**Run one queue cleaner and one upgrade search, never two.**
 
-### 1. Install
+**Switching?** Use **Settings → Import settings**: it reads another tool's files and stages what maps, never a key or
+a switch that turns a writer on. It reads 13 tools, Recyclarr to Janitorr ([import](docs/import.md),
+[switching](docs/switching.md)). Coming from Huntarr? Rotate every arr's API key first
+([why](docs/switching.md#huntarr-newtarr-neutarr)).
 
-*Unraid:* **Apps** tab → search **Optimizearr** → **Install**. It mounts appdata and the cache pool read-only and
-reads keys from each app's `config.xml`. The upgrade search's mover check needs one more mount you add yourself
-([why it's off by default](docs/install.md#the-varrun-mount-mover-check)).
-
-*Any Docker host:* set `TZ` and `PUID`/`PGID` to the config folder's owner.
-
-```bash
-docker run -d --name optimizearr \
-  --restart unless-stopped -p 8484:8484 \
-  -e TZ=UTC -e PUID=1000 -e PGID=1000 \
-  -v "$PWD/optimizearr-config:/config" \
-  ghcr.io/brahhhndon/optimizearr:latest
-docker logs optimizearr 2>&1 \
-  | grep "Setup code"
-```
-
-### 2. Run the setup wizard
-
-Open `http://<server>:8484`. It finds your Radarr and Sonarr (and, optionally, Prowlarr), tests each key, and asks:
-
-- whether non-English originals matter
-- whether titles with lossless audio move to a Lossless copy of their profile
-- **Read only** or **Managed**, for each library
-- which quality profiles to score (the plan turns **Upgrades Allowed** on for those)
-
-The wizard never writes to an arr.
-
-### 3. Read what it found
-
-How many files score wrong today and why, the plan and its **Estimate**. All of it only reads.
-
-### 4. Turn things on one at a time
-
-In the order the **Setup** page shows, each behind a confirm: apply the plan (**Check config** must say
-`VERIFY PASSED`) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
-→ last, the upgrade search.
-
-<details>
-<summary><b>Your first week</b></summary>
-
-| When | Read-only job | Where to look |
-|:---|:---|:---|
-| Every 30 minutes | Queue cleaning, report only | **Queue** |
-| Every 6 hours | Apps check, **Check for edits** | **Apps**, **Status** |
-| Daily 03:30 | **Check config** | **Status** |
-| Daily 04:00 | Library audit | **Mis-scored files** |
-| Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
-| Sunday 06:00–&#8288;07:30 | 4K HDR, indexer scorecard, media server, subtitles, storage, watch history | **To fix**, **Indexers**, **Storage** |
-
-**Overnight** shows what ran between 20:00 and 08:00; **Run now** runs any read-only job. Trends draws a disk-full
-forecast after about two days and a burn-down after about nine; the **Weekly report** comes Sunday at 09:00.
-
-**Off at first:** integrity scan, torrent audit, hygiene audit, backups, the arr backup check, posters (all
-read-only). Turn each on from its empty page or **Settings → Schedule**.
-</details>
-
-<a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
-[TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
-[command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·
-with an AI assistant ([AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
+**What only it does** (none of the tools above, by their public docs on 2026-12-11): **Estimate** the space before
+you apply, **What if** for a moved release group, find good encodes whose *names* score below their release, and
+format changes you can check and take back. Eleven in all: [compare.md](docs/compare.md#only-here).
 
 ## Tour
 
@@ -302,42 +245,8 @@ Made-up sample data; the posters are original artwork made for the demo.
 </table>
 </details>
 
-## Small things that save you hours
-
-**Downloads and indexers**
-
-- **A Cloudflare cookie cache.** Point Prowlarr's FlareSolverr proxy at port 8191 and each site is solved once, not on
-  every search; a site whose fresh cookies are rejected stops being cached. Off until you set `cloudflare.proxy`; while
-  the container is down, point Prowlarr back at the solver ([how](docs/cloudflare.md)).
-- **Torrent buttons for the client you already run.** qBittorrent, Transmission, Deluge and rTorrent, each switched
-  on from its own card. What a client can't do is left out, not faked: no categories in Transmission, no tags in Deluge
-  or rTorrent; rTorrent has no seed limits and removes files only into the quarantine
-  ([each client](docs/download-clients.md#the-torrent-buttons-in-each-client)).
-- **No half-extracted removals.** Queue cleaning leaves a download alone while Unpackerr works on it (up to 24 hours).
-- **Fakes before release day.** Flagged on **Queue**: a movie grabbed as a home release before there is one.
-- **Usenet without opening SABnzbd.** Failures by reason and downloads never imported, with **Resume**.
-- **Settings that swap good files for worse ones.** The **Apps** page flags them and fixes one field at a time, with
-  Undo: Propers and Repacks to *Do not prefer*, Reject Blocklisted Torrent Hashes, a delay profile's protocol, failing
-  Prowlarr indexers.
-
-**The search and the nightly jobs**
-
-- **Watched titles first.** With Tautulli, Jellyfin or Emby, titles watched in the last 90 days go first; open Seerr
-  requests can too.
-- **No grabs the arr would refuse.** The search waits while a root folder is below the arr's own minimum free space.
-- **A restart doesn't lose a night.** Read-only reports missed while it was down run once at start.
-
-**Your library and media server**
-
-- **One Wanted page.** Missing, cutoff unmet, a 14-day calendar and Radarr collection gaps, for every library.
-- **The next season that never comes.** <code>hygiene-&#8288;audit</code> lists series whose next season won't be
-  grabbed, unused tags and what each import list added that anyone watched.
-- **The dub that plays first.** The daily import check flags a dub as the first audio track, no original-language
-  audio, or a runtime far too short.
-- **Dolby Vision that shows purple.** <code>hdr-&#8288;audit</code> flags profile 5 files with no HDR10 fallback.
-- **Plex losing track after a rename.** <code>plex-&#8288;check</code> and <code>media-&#8288;check</code> list missing
-  files, old paths and lost watched state.
-- **Folders the arr never imported.** They get **Add to Radarr/Sonarr…** on **To fix → Storage ideas**.
+More small things that save you hours (fakes before release day, the dub that plays first, Dolby Vision that shows
+purple, …): [FAQ](docs/FAQ.md#small-things-that-save-you-hours).
 
 ## The ladder
 
@@ -358,28 +267,7 @@ Per title: **Keep** never upgrades, **Efficient** settles for a compact x265 (cu
 with lossless audio until a top x265 encode, or QxR (3700 or more), turns up. Not your taste? Try **What if**, then
 `score_overrides`. Every rank and group: [docs/tiers.md](docs/tiers.md).
 
-<details>
-<summary><b>The full 1080p ladder</b> (also in <a href="dist/scores.md">dist/scores.md</a>)</summary>
-
-| Score | Rank | What lands here |
-|---:|:---|:---|
-| 5200<br>4700<br>4200 | **Top x265 encoders** | Efficient, near-transparent encodes from the most careful encoders (one rank is Bluray-only) |
-| 3700<br>3200 | **Very good x265 encoders** | Consistent, well-tuned encodes, a little behind the top |
-| 2950 | **Untouched HEVC WEB-DL** (optional) | H.265 straight from a streaming service (a decision, off by default) |
-| 2700 | **Good x265 encoders** | Solid encodes, often larger or less consistent |
-| 2450 | **Large x264 encodes** | Big x264 1080p from a group the lists don't know¹ |
-| 2200 | **Decent x265** | Smaller encoders, and HEVC from trusted x264 or WEB groups |
-| 1800<br>1450<br>1100 | **x264 ranks** | Good x264 and WEB groups, best first |
-| 650<br>600 | **x265 fallback / compact** | Very small x265 files, taken when nothing better exists |
-| −500<br>−900 | **AV1 / VVC** | Last resort only (the profiles' floor is −1000) |
-| −10000 | **Blocked** | About 90 low-quality and fake groups, 3D, Hi10P x264, wrong-language dubs, audio description² |
-
-¹ Over 6 GiB for a movie; over 2.5 and up to 12 GiB per episode. Listed groups keep their rank's score.<br>
-² About 110 more groups lose a few points and are taken only as a last resort.
-
-A variant sibling (` · Keep`, ` · Efficient`, ` · Lossless`) is created the first time a title moves into it.
-
-</details>
+The full 1080p ladder, rank by rank: [dist/scores.md](dist/scores.md) and [docs/tiers.md](docs/tiers.md).
 
 ### How much space?
 
@@ -391,19 +279,24 @@ per hour.
 careful x265 encode, so 4 to 6 GB back once the search finds one. Big, good x264 encodes and lossless audio are kept
 unless a top x265 encode turns up, so some titles never shrink. Nothing is re-encoded, so the total grows over weeks.
 
-## For power users
+## How it's built
 
-- **Modes per library:** Managed, Managed with its own short ladder, Language guards only (plus an optional 4K or
-  anime pack), and Read only ([install.md](docs/install.md#per-library-options)).
-- **Fleet view:** settings that drifted between sibling libraries, Prowlarr sync drift, 4K/1080p gaps, and an alert
-  when 20 or more files go missing in a day.
-- **Metrics, API and webhooks:** `/metrics` and a Grafana dashboard, about 25 read-only JSON views, and webhooks from
-  the arrs, Tautulli, Seerr, Jellyfin and Emby ([dashboards](docs/dashboards.md)).
+Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
+night on the maintainer's own Unraid server. What keeps that honest:
+
+- **Over 4,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
+  Deluge, rTorrent and qBittorrent.
+- **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
+  confirm page, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
+- **Mutation tests** break each safety check on purpose and make sure a test catches it.
+- **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
-  80 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate) ([commands](docs/commands.md)).
+  80 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
+  ([commands](docs/commands.md#for-power-users)).
 
-**Limits:** one download client and one media server of each kind, single sign-on through ForwardAuth only, no full
-4K ladder.
+Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting
+([SECURITY.md](SECURITY.md)).
 
 ## Integrations
 
@@ -438,7 +331,6 @@ Only want the formats? `tools/generate.py` writes them for Configarr, Recyclarr,
 Optimizearr is free and MIT licensed. If it saves you disk space or a bad upgrade:
 
 <p>
-  <a href="https://github.com/sponsors/brahhhndon"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/GitHub%20Sponsors-db61a2?logo=githubsponsors&logoColor=white&style=for-the-badge"></a>
   <a href="https://buymeacoffee.com/brahhhndon"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?logo=buymeacoffee&logoColor=black&style=for-the-badge"></a>
   <a href="https://thanks.dev/u/gh/brahhhndon"><img alt="thanks.dev" src="https://img.shields.io/badge/thanks.dev-000000?style=for-the-badge"></a>
 </p>

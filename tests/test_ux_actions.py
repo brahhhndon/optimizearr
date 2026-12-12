@@ -353,7 +353,7 @@ class VariableFields(unittest.TestCase):
         html = S.render_integration_forms({"blocks": {}})
         self.assertIn("placeholder='QBIT_PASSWORD'", html)
         self.assertIn("placeholder='PLEX_TOKEN'", html)
-        self.assertIn("not the password, token or key itself", html)
+        self.assertIn("never the password, token or key itself", html)
         for bad in ("hunter2", "abc-def", "Qbit_PASS", "QBIT PASS", "PATH"):
             with self.assertRaises(ValueError) as e:
                 S.integration_mutation({"block": "qbit", "url": "http://qb:8080", "pass_env": bad}, {})

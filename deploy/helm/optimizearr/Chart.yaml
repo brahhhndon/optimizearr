@@ -1,9 +1,9 @@
 apiVersion: v2
 name: optimizearr
-description: Quality tiers, upgrade sweeps and a status page for Radarr and Sonarr
+description: x265-first custom formats, a guarded upgrade search, queue cleaning and Leaving Soon for Radarr and Sonarr
 type: application
-version: 1.0.0
-appVersion: "1.0.0"
+version: 1.0.1
+appVersion: "1.0.1"
 home: https://github.com/brahhhndon/optimizearr
 sources:
   - https://github.com/brahhhndon/optimizearr

@@ -97,7 +97,7 @@ class Editors(unittest.TestCase):
         c["bazarr"] = [{"url": "http://a"}, {"url": "http://b"}]
         with self.assertRaisesRegex(ValueError, "list"):
             S.config_mutation({"section": "integration", "block": "bazarr", "min_score": "80"}, c)
-        c["tautulli"] = {"url": "http://t:8181", "days": 30}
+        c["tautulli"] = {"url": "http://t:8181", "api_key_env": "TAUTULLI_API_KEY", "days": 30}
         with self.assertRaisesRegex(ValueError, "nothing changed"):
             S.config_mutation({"section": "integration", "block": "tautulli", "days": "30"}, c)
 
@@ -122,7 +122,7 @@ class Editors(unittest.TestCase):
             S.render_config_tab("rules", {}, "password")                     # Queue cleaning, Leaving Soon: Rules
         for name in S.INTEGRATION_ORDER:
             self.assertIn(S.INTEGRATION_EDITORS[name][0].split(" (")[0].replace("'", "&#x27;"), html)
-        self.assertIn("edit them in instances.json", html)
+        self.assertIn("Several servers are a list: change one in instances.json", html)
         self.assertNotIn("<script", html)
 
 
@@ -207,16 +207,16 @@ class NativeTargets(unittest.TestCase):
                 c = {}
                 mutate(c)
                 self.assertEqual(c["notify"]["targets"], [dict(want, min_level="low")])
-        bad = [({"type": "pushover", "token_env": "PO_TOKEN"}, "user_env: a pushover target needs it"),
+        bad = [({"type": "pushover", "token_env": "PO_TOKEN"}, "User key variable: a Pushover target needs it"),
                ({"type": "pushover", "url_env": "X_URL", "token_env": "A", "user_env": "B"}, "has none"),
                ({"type": "telegram", "token_env": "TG_TOKEN", "chat_id": "x y"}, "chat id"),
                ({"type": "telegram", "token_env": "TG_TOKEN"}, "chat id"),
-               ({"type": "gotify", "url_env": "GOTIFY_URL"}, "token_env: a gotify target needs it"),
-               ({"type": "slack", "url_env": "SLACK_URL", "token_env": "T"}, "token_env: for a"),
+               ({"type": "gotify", "url_env": "GOTIFY_URL"}, "Token variable: a Gotify target needs it"),
+               ({"type": "slack", "url_env": "SLACK_URL", "token_env": "T"}, "Token variable: for a"),
                ({"type": "slack", "url_env": "SLACK_URL", "chat_id": "1"}, "telegram target only"),
-               ({"type": "ntfy", "url_env": "NTFY_URL", "user_env": "U"}, "pushover target only"),
+               ({"type": "ntfy", "url_env": "NTFY_URL", "user_env": "U"}, "Pushover target only"),
                ({"type": "pushover", "token_env": "SAME", "user_env": "SAME"}, "already uses"),
-               ({"type": "slack"}, "variable")]
+               ({"type": "slack"}, "URL variable: a Slack target needs the name")]
         for f, why in bad:
             with self.subTest(f=f):
                 with self.assertRaisesRegex(ValueError, why):

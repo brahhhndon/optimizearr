@@ -3,7 +3,7 @@ gzip, Keys and Login as two tabs (the support bundle on About), Start the jobs o
 Connection section on General, key fields beside each integration and in the wizard (the Keys gate itself), the
 wizard's Read only start, and the login's way back to the page asked for. Offline; made-up names only.
 Run: python3 -m unittest tests.test_ux_settings_setup -v"""
-import gzip, io, json, os, re, sys, tempfile, unittest
+import gzip, io, json, os, re, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -156,15 +156,24 @@ class Connection(SC.Base):
     def test_save_local_then_static(self):
         body = self.req("GET", "/settings?tab=general", self.html(self.ck))[1].decode()
         self.assertIn("<section id=connection>", body)
-        code, _, h = self.save({"section": "connection", "conn_method": "local", "conn_appdata": "/appdata",
+        appdata = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, appdata, True)
+        os.makedirs(os.path.join(appdata, "radarr"))
+        open(os.path.join(appdata, "radarr", "config.xml"), "w").close()
+        # a local connection needs its server address and a folder that holds an app's config.xml
+        for bad in ({"conn_appdata": appdata, "conn_host": ""}, {"conn_appdata": "/no/such/appdata",
+                                                                 "conn_host": "10.0.0.5"}):
+            h = self.save(dict(bad, section="connection", conn_method="local"))[2]
+            self.assertIn("error=", h.get("Location", ""), bad)
+        code, _, h = self.save({"section": "connection", "conn_method": "local", "conn_appdata": appdata,
                                 "conn_host": "10.0.0.5"})
         self.assertNotIn("error=", h.get("Location", ""))
         con = self.file()["connection"]
-        self.assertEqual((con["method"], con["appdata"], con["host"]), ("local", "/appdata", "10.0.0.5"))
+        self.assertEqual((con["method"], con["appdata"], con["host"]), ("local", appdata, "10.0.0.5"))
         self.assertTrue(os.listdir(os.path.join(self.svc.state_dir, "config-backups")))   # the old file is kept
         self.save({"section": "connection", "conn_method": "static"})
         self.assertEqual(self.file()["connection"]["method"], "static")
-        self.assertEqual(self.file()["connection"]["appdata"], "/appdata")              # the rest of it stays
+        self.assertEqual(self.file()["connection"]["appdata"], appdata)                 # the rest of it stays
         for bad in ({"conn_method": "ssh"}, {"conn_method": "local"},
                     {"conn_method": "local", "conn_appdata": "appdata"},
                     {"conn_method": "local", "conn_appdata": "/a/../etc"},
@@ -174,16 +183,20 @@ class Connection(SC.Base):
         self.assertEqual(self.file()["connection"]["method"], "static")
 
     def test_the_static_notes_link_to_it(self):
-        self.assertIn("href='/settings?tab=general#connection'", S.conn_static_html("apps", "x"))
+        self.assertIn("href='/settings?tab=general#connection'", S.conn_static_html("apps", "x", unraid=True))
+        # no appdata share mounted (a Compose install): no link to a setting that doesn't apply, Unraid last
+        self.assertNotIn("#connection'", S.conn_static_html("apps", "Type the address", unraid=False))
+        self.assertTrue(S.conn_static_html("apps", "type the address", unraid=False).startswith("Type the address"))
         self.assertNotIn("README", S.CONN_STATIC_WHY)
-        self.assertIn("#connection", S.render_detect_bar({"static": True}))
+        with mock.patch.object(S.os.path, "isdir", return_value=True):         # Unraid's appdata share mounted
+            self.assertIn("#connection", S.render_detect_bar({"static": True}))
 
 
 class Wizard(unittest.TestCase):
     def test_keep_is_a_note_not_a_choice(self):
         out = S._wiz_taste({}, {"cfg": {}})
         self.assertNotIn("value=keep", out)
-        self.assertIn("Mark them Keep this copy later on", out)
+        self.assertIn("press <b>Keep this copy</b> on that title", out)
         self.assertNotIn("Stage: Keep this copy or Lossless", out)             # no Lossless stage exists
         self.assertIn("href='/upgrades'", out)
 

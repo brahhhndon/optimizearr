@@ -126,9 +126,9 @@ class Pages(C.ServiceBase):
         self.assertIn("412 → 371 in 15 days", html)
         self.assertIn("x265 60%", html)
         self.assertIn("href='/search#searches-30d'", html)                    # the chart is Upgrade search's
-        self.assertNotIn("Paused by a safety check on", html)
+        self.assertNotIn("Paused by the", html)
         html = S.render_search(None, activity=sw)
-        self.assertIn("Paused by a safety check on", html)
+        self.assertIn("Paused by the cache check on 1 day (", html)            # grouped by check, its days after it
         self.assertNotIn("sweep.yield_days", html)
         self.assertIn("class=bar", S.render_trends(libs, shared))
 
@@ -278,10 +278,10 @@ class Phone(unittest.TestCase):
         h = S.cardify("<table><tr><th>library</th><th>ok <b>%</b></th></tr><tr><td class=ok>a <b>x</b></td>"
                       "<td>2</td></tr></table><table><tr><td>no header</td></tr></table>")
         self.assertIn("<table class=cards>", h)
-        self.assertIn("<td data-label='library' class=ok><div class=v>a <b>x</b></div></td>", h)
-        self.assertIn("data-label='ok %'", h)
+        self.assertIn("<td data-label='Library' class=ok><div class=v>a <b>x</b></div></td>", h)
+        self.assertIn("data-label='Ok %'", h)
         self.assertIn("<table><tr><td>no header</td></tr></table>", h)      # left alone
-        self.assertIn("data-label='it&#x27;s'", S.cardify("<table><tr><th>it's</th></tr><tr><td>1</td></tr></table>"))
+        self.assertIn("data-label='It&#x27;s'", S.cardify("<table><tr><th>it's</th></tr><tr><td>1</td></tr></table>"))
 
     def test_filters(self):
         q = {"q": "five", "lib": "radarr", "kind": "stalled"}

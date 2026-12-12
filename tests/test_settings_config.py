@@ -347,9 +347,12 @@ class Setup(Base):
         mut, _ = S.config_mutation({"section": "general", "mode_radarr": "tiered:standard"}, cfg)
         mut(cfg)
         self.assertEqual(cfg["instances"]["radarr"], {"mode": "tiered", "ladder": "standard"})
-        for bad in ({"mode_radarr": "tiered:nope"}, {"mode_radarr": "addon"}, {"mode_kids": "protect"}):
+        for bad in ({"mode_radarr": "tiered:nope"}, {"mode_radarr": "ladder"}, {"mode_kids": "protect"}):
             with self.assertRaises(ValueError):
                 S.config_mutation(dict(bad, section="general"), cfg)
+        with self.assertRaises(ValueError):            # Language guards only builds its guards from a ladder
+            S.config_mutation({"section": "general", "mode_radarr": "addon"}, {"ladders": {"_comment": []},
+                                                                              "instances": {"radarr": {"mode": "protect"}}})
         mut, _ = S.config_mutation({"section": "general", "mode_radarr": "protect"}, cfg)
         mut(cfg)
         self.assertEqual(cfg["instances"]["radarr"], {"mode": "protect"})

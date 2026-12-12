@@ -73,8 +73,9 @@ class ConfErrors(unittest.TestCase):
         e = " ".join(T.ls_feature_conf_errors(c))
         self.assertIn("no seerr block", e)
         self.assertIn("no tautulli block", e)
+        # a Jellyfin library reads each user's played state from the server: no Tautulli needed
         c["leaving_soon"]["libraries"]["radarr"]["server"] = "jellyfin"
-        self.assertIn("Plex library only", " ".join(T.ls_feature_conf_errors(c)))
+        self.assertNotIn("tautulli", " ".join(T.ls_feature_conf_errors(c)))
 
     def test_helpers(self):
         conf = {"grace_days": 14, "warn_days": [1, 7, 3]}

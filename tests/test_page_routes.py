@@ -95,6 +95,7 @@ class LeavingSoonDeleteSwitch(Base):
         super().setUp()
         c = self.file()
         c["leaving_soon"] = {"enabled": False, "libraries": {}}
+        c["plex"] = {"url": "http://10.0.0.2:32400", "token_env": "PLEX_TOKEN"}       # Leaving Soon needs Plex for now
         with open(self.svc.config_path, "w") as fh:
             json.dump(c, fh)
         self.svc.tick()
@@ -140,12 +141,17 @@ class Wizard(Base):
 
     def test_static_connection_refuses_the_lookups(self):
         self.svc.cfg.setdefault("connection", {})["method"] = "static"
-        for go in ("find", "detect"):
-            code, _, h = self.go(go=go)
-            self.assertEqual(code, 303, go)
-            self.assertIn("error=", h["Location"], go)
-            self.assertIn("static connection", self.flash(h), go)
+        code, _, h = self.go(go="find")
+        self.assertEqual(code, 303)
+        self.assertIn("error=", h["Location"])
+        self.assertIn("Method is Static", self.flash(h))
         self.assertEqual(self.ran, [])                          # no lookup started
+        # Suggest from Radarr and Sonarr: only the read-only detect-apps, which asks the arrs and looks around nowhere
+        code, _, h = self.go(go="detect")
+        self.assertEqual(code, 303)
+        self.assertEqual(len(self.ran), 1)
+        self.assertIn("detect-apps", self.ran[0])
+        self.assertFalse([a for a in self.ran[0] if str(a).startswith("--host")])
 
     def test_add_by_hand_and_take_out_touch_only_the_draft(self):
         before = self.file()
@@ -160,7 +166,7 @@ class Wizard(Base):
         self.assertNotIn("cleantree", [m["name"] for m in draft.get("manual") or []])
 
     def test_profiles_when_no_library_answers(self):
-        self.svc.profile_usage = lambda names, fresh=False, draft=None: {"libraries": {n: {"error": "down"} for n in names}}
+        self.svc.profile_usage = lambda names, fresh=False, draft=None, host=None: {"libraries": {n: {"error": "down"} for n in names}}
         code, _, h = self.go(go="profiles", step="4")
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/wizard?step=4&error="), h["Location"])

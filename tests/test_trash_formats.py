@@ -243,10 +243,18 @@ class Stage(P3.Base):
         self.assertNotIn("German", [c["name"] for c in self.pending()["radarr"]["custom_formats"]])
 
     def test_stage_a_size_preset(self):
+        # TRaSH's Movie minimum refuses compact x265 encodes: never onto a Managed library
+        mode = self.svc.cfg["instances"]["radarr"]["mode"]
+        if mode in ("tiered", "ladder"):
+            with self.assertRaisesRegex(ValueError, "refuses small x265 encodes: not for a Managed library"):
+                self.svc.stage_trash_sizes({"app": "radarr", "preset": "movie", "instance": "radarr"})
+            self.svc.cfg["instances"]["radarr"]["mode"] = "addon"
+            self.svc.cfg["instances"]["radarr"].pop("ladder", None)
         what = self.svc.stage_trash_sizes({"app": "radarr", "preset": "movie", "instance": "radarr"})
         self.assertIn("14 qualities", what)
         qs = self.pending()["radarr"]["quality_sizes"]
         self.assertEqual(qs, dict(CAT["radarr"]["sizes"][1]["qualities"]))
+        self.svc.cfg["instances"]["sonarr"]["mode"] = "addon"            # Series refuses x265 too: not on Managed
         what = self.svc.stage_trash_sizes({"app": "sonarr", "preset": "series", "instance": "sonarr"},
                                           live_names={"WEBDL-1080p", "HDTV-720p"})
         self.assertIn("2 qualities", what)
@@ -318,6 +326,10 @@ class Http(P3.Http):
         self.assertTrue(h["Location"].startswith("/templates?show=formats&error="), h["Location"])
         code, _, h = self.req("POST", "/changes/trash-sizes", self.html(ck),
                               {"app": "radarr", "instance": "radarr", "preset": "movie",
+                               "back": "/templates?show=sizes"})
+        self.assertTrue(h["Location"].startswith("/templates?show=sizes&error="), h["Location"])   # Managed: refused
+        code, _, h = self.req("POST", "/changes/trash-sizes", self.html(ck),
+                              {"app": "radarr", "instance": "radarr", "preset": "anime",
                                "back": "/templates?show=sizes"})
         self.assertTrue(h["Location"].startswith("/templates?show=sizes&msg="), h["Location"])
         self.assertEqual(self.req("POST", "/changes/trash-format", {"Accept": "text/html"},

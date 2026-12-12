@@ -77,13 +77,15 @@ Don't open port 8191 unless you turn on the Cloudflare cookie cache ([cloudflare
 2. Open `http://<TrueNAS IP>:8484` (or the **Web UI** button). The setup wizard opens. Its first step sets the page
    password and asks for a one-time setup code: it is in the app's container logs (the app's page under Apps →
    Installed) and in `state/setup-code.txt` in the dataset. It is deleted once used.
-3. **Libraries:** with a static connection the wizard can't look for arrs, so add each by hand: its name, its address
-   from *Before you start*, and the *name* of the variable that holds its key (`RADARR_API_KEY` and `SONARR_API_KEY`
-   in the example). Then **Read the profiles** and tick the quality profile(s) your titles use.
-4. **Keys:** after the wizard's **Save…**, each library gets a key field (the same as Settings → Keys). Paste the
-   key from the arr's Settings → General there: it is tested at once, saved in `secrets.json` (0600) and never shown
-   again. You could instead add `RADARR_API_KEY` and `SONARR_API_KEY` as environment variables on the app, but
-   TrueNAS then keeps them in the app's settings, where anyone with TrueNAS admin can read them on its Edit screen.
+3. **Libraries (step 2):** with a static connection the wizard can't look for arrs, so each library gets a row: its
+   address from *Before you start* and a key field. Paste the key from the arr's Settings → General and press **Save
+   and test** (or type the keys and press Next, which saves and tests them too): each key is tested at once, saved in
+   `secrets.json` (0600) under the variable the config names (`RADARR_API_KEY` and `SONARR_API_KEY` in the example)
+   and never shown again.
+4. **Profiles (step 4):** with the keys saved, **Read the profiles** and tick the quality profile(s) your titles use.
+   A key can be changed later on Settings → Keys. You could instead add `RADARR_API_KEY` and `SONARR_API_KEY` as
+   environment variables on the app, but TrueNAS then keeps them in the app's settings, where anyone with TrueNAS
+   admin can read them on its Edit screen.
 5. Then the same order as everywhere ([install.md](install.md)): review and apply the plan on **Changes to apply**, let
    `verify` pass, do the naming fix and `require_x264_text`, and only then turn on the upgrade search on
    Settings → Schedule.

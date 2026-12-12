@@ -197,7 +197,8 @@ schedule: it adds `qbit_writes.tracker_tag_prefix` +
 the tracker's host (never the URL or passkey) to each torrent that lacks it, newest first, at most
 `qbit_writes.max_per_confirm` a run, in qBittorrent and Transmission (Deluge and rTorrent have no tags). It never
 removes a tag. It is off, and only reports what it would tag until both switches are on (`qbit_writes.enabled` below,
-or `writes` in the Transmission block):
+or `writes` in the Transmission block). On the page the job's switch is its **write tick** on Settings → Schedule,
+behind the Schedule's danger confirm; in the config:
 
 ```json
 "qbit_writes": {"enabled": true},
@@ -223,8 +224,8 @@ The `qbit-signals` job tags torrents worth a look, in qBittorrent and Transmissi
   folders, so no library copy shares its space. `nohl_exclude_tags` and `nohl_categories` narrow it.
 - **tracker error** (`tracker_error_tag`, "issue"): no tracker works, for `checks` runs.
 
-Report only until `service.jobs.qbit-signals.apply` and a torrent client's buttons (`qbit_writes.enabled`, or
-`writes` in the Transmission block) are both on. `""` leaves a signal
+Report only until `service.jobs.qbit-signals.apply` (Settings → Schedule: its write tick, behind the danger confirm)
+and a torrent client's buttons (`qbit_writes.enabled`, or `writes` in the Transmission block) are both on. `""` leaves a signal
 out. Each run is one Undo on To fix.
 
 ### Category moves (qbit-category)
@@ -235,7 +236,8 @@ outside the arr's, in qBittorrent, Deluge or rTorrent (their labels; Transmissio
 whose files another torrent shares (or isn't known not to), never one whose Automatic Torrent Management would move
 its files, never into a category (or label) the client doesn't have. A new category
 can bring that category's share limits (qBittorrent 5.2+). Report only until `category_moves.enabled`,
-a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`; each run is one Undo on To fix.
+a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`
+(Settings → Schedule: its write tick, behind the danger confirm); each run is one Undo on To fix.
 
 ### Pause torrents when space is low (space-pause)
 

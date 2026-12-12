@@ -4,11 +4,22 @@ Every `arrtool.py` command and what it does, in detail. The [README](../README.m
 [status-page.md](status-page.md) covers the same features as the web page shows them. To set up the two busiest jobs,
 start with the guides: [upgrade-search.md](upgrade-search.md) and [queue-cleaning.md](queue-cleaning.md).
 
-**On this page:** [All commands at a glance](#all-commands-at-a-glance) · [General](#general) · [Formats, scores and groups](#formats-scores-and-groups) ·
+**On this page:** [For power users](#for-power-users) · [All commands at a glance](#all-commands-at-a-glance) · [General](#general) · [Formats, scores and groups](#formats-scores-and-groups) ·
 [The upgrade search](#the-upgrade-search-sweep) · [The download queue and clients](#the-download-queue-and-clients) ·
 [Files and storage](#files-and-storage) · [Media servers and Leaving Soon](#media-servers-and-leaving-soon) ·
 [Subtitles and requests](#subtitles-and-requests) · [Apps](#apps) ·
 [Quality, delay and release profiles](#quality-delay-and-release-profiles-opt-in)
+
+## For power users
+
+- **Modes per library:** Managed, Managed with its own short ladder, Managed (4K), Managed (anime), Language guards
+  only and Read only ([install.md](install.md#per-library-options)).
+- **Fleet view:** settings that drifted between sibling libraries, Prowlarr sync drift, 4K/1080p gaps, and an alert
+  when 20 or more files go missing in a day.
+- **Metrics, API and webhooks:** `/metrics` and a Grafana dashboard, about 25 read-only JSON views, and webhooks from
+  the arrs, Tautulli, Seerr, Jellyfin and Emby ([dashboards](dashboards.md)).
+- **Config as code:** JSON Schemas, every config save kept for roll back, and every command below, each with
+  `--only <library>`.
 
 ## All commands at a glance
 
@@ -89,20 +100,24 @@ The status page runs nine more, which print one JSON line for it; run by hand th
 - `wanted --instance NAME [--page N] [--sort newest|oldest|title] [--no-collections]` (read-only): one library's
   missing and cutoff-unmet lists in the arr's own order (Sonarr: air date or series title; Radarr: cinema date or
   title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`.
-- `discover` (read-only): every Radarr, Sonarr, Lidarr, Readarr and Prowlarr the local or SSH discovery finds in the
+- `discover [--host H]` (read-only): every Radarr, Sonarr, Lidarr, Readarr and Prowlarr the local or SSH discovery finds in the
   appdata share, each asked for its `/system/status` with a read-only client: folder, app, version, address, whether
   it answers, whether it is already a library, and folders that reach the same arr. Never a key. With a static
-  connection it says discovery isn't available. For Settings → Libraries → **Find libraries**.
-- `detect-apps` (read-only): qBittorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr on the
+  connection it says discovery isn't available. For Settings → Libraries → **Find libraries**. `--host H` (here and on
+  `detect-apps` and `profile-usage`) is for the setup wizard's read-only runs, local connection only,
+  the server's address to reach the apps at, as if `connection.host` said so (never written to the config).
+- `detect-apps [--host H]` (read-only): qBittorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr on the
   connection's host, found by their folder's name in the appdata share (names only: no file inside a folder is
   opened) and by one unauthenticated GET that identifies the app (a login page's title, a public version or identity
   endpoint). It tries first the addresses the Radarr and Sonarr libraries' own connections name (`/notification` and
   `/downloadclient`, read with a read-only client; only host, port, useSsl and urlBase are kept, never a key or
   password; localhost or a container name means the connection's host), then each app's usual ports. Several of one
   app (two Bazarrs) are all listed. No key, password or cookie is sent; redirects are followed only on the same host
-  and port; 3-second timeouts. With a static connection, or no `connection.host`, it says it isn't available. For
-  Settings → Integrations → **Look for apps**.
-- `profile-usage --names A,B` (read-only): for each named Radarr or Sonarr (in the config, or found by the local or
+  and port; 3-second timeouts. With a static connection it asks only the addresses the Radarr and Sonarr libraries'
+  own download clients and connections name (no usual port, no folder). With a local connection and no
+  `connection.host` it runs only the folder half (no port is asked), so a card can say a folder named like the app is
+  there and ask for its address. For Settings → Integrations → **Look for apps**.
+- `profile-usage --names A,B [--host H]` (read-only): for each named Radarr or Sonarr (in the config, or found by the local or
   SSH discovery; at most 20), its quality profiles, how many movies or series use each and how many formats each
   scores, as one JSON line. GETs only, with a client that can't write; never a key. For the setup wizard's
   **Read the profiles**.
@@ -334,7 +349,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   - **Leaving Soon** works on them too: give a library `"server": "jellyfin"` or `"emby"` in `leaving_soon.libraries`. Their collections are server-wide, so there is one collection per server. The same rules and the same unmonitor-through-plan step; it never deletes an item or the collection.
   - **Watch history** comes from the server's own played state (each user's), with no Jellystat. It feeds `watch-audit` and Leaving Soon next to (or instead of) Tautulli; `"watch_history": false` turns it off. Only hashed keys and counts are cached, never titles or user names.
 - `watch-audit [--show N]` (read-only; needs the same `tautulli` block, or a `jellyfin` or `emby` block whose watch history is on) turns watch history into storage advice for tiered libraries: **Efficient** for titles in a Standard or Lossless profile not watched in `watch_audit.unwatched_days` (730) and above `min_gbh` (4 GB/h), with the GB an Efficient copy at `efficient_gbh` (1.5 GB/h) would give back, biggest first; **Keep** for titles played `rewatch_plays` (3) times or more that aren't in Keep (profile or overlay list); and **transcoded 4K** for titles in a 4K library that Plex had to transcode and that have no copy in a 1080p library of the same app. It never deletes media and never changes a profile or overlay.json: the suggestions go to `<state_dir>/watch-audit.json` (instance, id, title, year, tmdbId/tvdbId per row). A show's plays are its finished episode plays divided by the episodes played. Exit 1 when there is a suggestion. Read only and own-ladder libraries get none (a 4K library is only read). The play counts sit in a hashed cache like the upgrade search's. **Your own rules:** `watch_audit.variant_rules` is a list (at most 20) of `{"name", "when", "stage", "libraries"}`: `stage` is `efficient` or `keep`; `when` holds one or more of `unwatched_days`, `min_gbh`, `max_gbh`, `min_gb`, `plays_min`, `plays_max`, and every one must hold; `libraries` (optional) names tiered libraries. Each match is a `rule` row (the rule's name, the variant). A title already in that variant, or in Keep for an Efficient rule, is skipped. The config check refuses an unknown key, condition or library, a Read only library, `plays_min` above `plays_max`, and `plays_min` with `unwatched_days`. Rules only list: To fix offers **Stage these N as Keep/Efficient** (pending overlay.json, at most 50 a press), and nothing changes until plan and apply.
-- **Leaving Soon** (off until `leaving_soon.enabled` is true; needs the `plex` block, or a `jellyfin`/`emby` block for libraries with `"server"` set): titles that match your rules (last played over N days ago, or never played and in the library over N days; with exclusions for Keep, recent plays, recent Seerr requests or chosen requesters, a minimum age and a cap per run) go into a Plex collection, "Leaving Soon", for `grace_days`. `leaving-soon` (read-only) lists them with the reason and the grace deadline; `leaving-soon --apply` syncs the collection (adds new ones, takes out titles watched or requested since; only titles it added are ever taken out), journaled, with `leaving-soon --undo JOURNAL --apply`. After the grace period, `plan` lists those titles as **UNMONITOR** and `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr. Nothing is deleted on its own: no file, no title, no Plex item, no collection (the one delete is the page's button below, off until you turn it on). In the container the `leaving-soon` job (daily) is off until you turn it on, has no Run now, and puts the new and near-deadline titles in the daily digest. See [docs/leaving-soon.md](leaving-soon.md).
+- **Leaving Soon** (off until `leaving_soon.enabled` is true; needs a media server block, `plex`, `jellyfin` or `emby`: each library's `"server"`, which Settings → Rules → Leaving Soon always writes; left out by hand, Plex when the config has it, else the only Jellyfin or Emby): titles that match your rules (last played over N days ago, or never played and in the library over N days; with exclusions for Keep, recent plays, recent Seerr requests or chosen requesters, a minimum age and a cap per run) go into a "Leaving Soon" collection in that media server for `grace_days`. `leaving-soon` (read-only) lists them with the reason and the grace deadline; `leaving-soon --apply` syncs the collection (adds new ones, takes out titles watched or requested since; only titles it added are ever taken out), journaled, with `leaving-soon --undo JOURNAL --apply`. After the grace period, `plan` lists those titles as **UNMONITOR** and `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr. Nothing is deleted on its own: no file, no title, no media-server item, no collection (the one delete is the page's button below, off until you turn it on). In the container the `leaving-soon` job (daily) is off until you turn it on, has no Run now, and puts the new and near-deadline titles in the daily digest. See [docs/leaving-soon.md](leaving-soon.md).
 - **Leaving Soon: delete after the grace period** (off until `leaving_soon.delete.enabled` is true, which Settings can turn on): the Leaving Soon page lists the titles **past the grace period** that still match. Tick some, press **Delete ticked…**, and a danger confirm page shows each title with its size and path, the total, and each arr's Recycle Bin; you tick "I understand the files are deleted" (and, when an arr has no recycle bin, "no recycle bin: this can't be undone"). Every title is checked again then and right before its delete: still a candidate, past its grace period, not played since it entered, not in Keep or tagged keep, not held, not one you added, not on a Read only library (unless `allow_protected`). Radarr: `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<add_import_exclusion>`; Sonarr: `DELETE /series/<id>?deleteFiles=true&addImportListExclusion=<add_import_exclusion>` (`leaving_soon.delete.add_import_exclusion`, false by default), or with `per_season` only those seasons' episode files (`DELETE /episodefile/<id>`) and those seasons unmonitored. At most `max_per_batch` (10, never over 50) per confirm; never on a schedule. Journaled in `journals/actions-*.jsonl` (title, ids, path, size, recycle bin; never a key or a record). There is no undo: restore from the arr's Recycle Bin. The confirm page can also **clear the title's request in Seerr** (`DELETE /api/v1/request/<id>`, then `DELETE /api/v1/media/<id>`, so it can be requested again), and a title Leaving Soon only unmonitored has **Clear in Seerr…**.
 - **More Leaving Soon rules** (each optional, per library): `disk_tiers` (e.g. `[[5, 15], [10, 30], [20, 60]]`: below 5 % free the day rules become 15 days), `keep_tags` (an arr tag that keeps a title out; default `["keep"]`), `skip_favorites` (any Jellyfin/Emby user's favorite), `skip_requested_days` / `skip_requesters` (Seerr), `per_season` (Sonarr: each season judged, unmonitored and deleted on its own). See [config/examples/leaving-soon-delete.json](../config/examples/leaving-soon-delete.json).
 - **detect-deletions** (a container job, off until you turn it on; Run now once it is on): titles whose file count dropped since its last run, or that the arr's history lists as MissingFromDisk, get the arr's own **Refresh** (`RefreshMovie` / `RefreshSeries`), at most `detect_deletions.max_per_run` (20) a run, journaled, so the arr notices a file deleted outside it. It never deletes anything. The Apps page shows what it refreshed.

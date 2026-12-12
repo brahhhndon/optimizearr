@@ -469,13 +469,16 @@ class Render(unittest.TestCase):
         self.assertNotIn("Clear in Seerr…", self.page(True, seerr=False))
 
     def test_settings_toggle_is_one_value(self):
-        cfg = {"leaving_soon": {"enabled": True, "libraries": {}}}
+        cfg = {"leaving_soon": {"enabled": True, "libraries": {}}, "plex": {"url": "http://plex:32400"}}
         mutate, what = S.config_mutation({"section": "ls_delete", "enabled": "on"}, cfg)
         mutate(cfg)
         self.assertEqual(cfg["leaving_soon"]["delete"], {"enabled": True})
         self.assertIn("ON", what)
         with self.assertRaises(ValueError):
             S.config_mutation({"section": "ls_delete", "enabled": "yes"}, cfg)
+        cfg.pop("plex")                     # no Plex: Leaving Soon needs it for now, so turning delete on is refused
+        with self.assertRaises(ValueError):
+            S.config_mutation({"section": "ls_delete", "enabled": "on"}, cfg)
 
 
 if __name__ == "__main__":

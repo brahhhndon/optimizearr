@@ -83,7 +83,8 @@ class Words(unittest.TestCase):
         cell = S.ls_rule_cell({"rule": "watched_more_than_days", "reason": "last played 900 d ago"})
         self.assertIn("title='watched_more_than_days'>Watched long ago</span>", cell)
         sec = S.ls_rules_section({"radarr": {"watched_more_than_days": 730}})
-        self.assertIn("Watched long ago <code class=mut>watched_more_than_days</code>", sec)
+        self.assertIn("Watched long ago", sec)
+        self.assertNotIn("<code class=mut>watched_more_than_days</code>", sec)    # page words, no config key
 
     def test_arr_values_in_the_arrs_words(self):
         self.assertEqual(T.arr_value_words("preferAndUpgrade"), "Prefer and Upgrade")

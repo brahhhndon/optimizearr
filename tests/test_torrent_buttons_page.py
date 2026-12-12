@@ -99,9 +99,10 @@ class Wording(unittest.TestCase):                        # 4-3, 4-4
     def test_cards_and_wizard_line(self):
         for kind in ("transmission", "deluge", "rtorrent"):
             self.assertNotIn("read only", S.INTEGRATION_WHAT[kind])
-            self.assertIn("torrent buttons", S.INTEGRATION_WHAT[kind])
+            self.assertIn("Torrents", S.INTEGRATION_WHAT[kind])
             card = S._integration_card(kind, {"url": "http://x:1", "writes": True}, None, None)
             self.assertNotIn("(read only)", card)
+        self.assertIn("torrent buttons (off until you turn them on)", S.INTEGRATION_GROUP_WHAT["Download clients"])
 
     def test_jobs_schedule_and_roll_back(self):
         for n in ("qbit-tag", "qbit-signals", "qbit-category", "space-pause", "mover-pause"):

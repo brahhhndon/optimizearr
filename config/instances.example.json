@@ -270,7 +270,7 @@
   "_fail_closed_why": "The cache's stats unreadable means the sweep waits (like the Prowlarr budget); false lets it go on. Changes here need a container restart."
  },
  "_qbit_example": {
-  "_about": "Rename to \"qbit\" to let queue-clean, fleet and torrent-audit read qBittorrent (never write). url defaults to the arrs' qBittorrent download client. Login: api_key_env (qB 5.2+), or user_env and pass_env; none if qBittorrent trusts this address. A failed login is never retried.",
+  "_about": "Rename to \"qbit\" to let queue-clean, fleet and torrent-audit read qBittorrent (read only until qbit_writes.enabled is true). url defaults to the arrs' qBittorrent download client. Login: api_key_env (qB 5.2+), or user_env and pass_env; none if qBittorrent trusts this address. A failed login is never retried.",
   "url": "http://qbittorrent:8080",
   "api_key_env": "QBIT_API_KEY",
   "path_map": {
@@ -324,7 +324,7 @@
   "days": 60
  },
  "leaving_soon": {
-  "_about": "Leaving Soon (off until enabled is true; see docs/leaving-soon.md). Titles your rules pick go into a Plex collection (collection) for grace_days; after that, plan offers to unmonitor them in Radarr/Sonarr and apply writes it. Nothing is deleted on its own: deleting after the grace period is a page button that stays off unless leaving_soon.delete.enabled is true (config/examples/leaving-soon-delete.json). Needs the plex block, and each section must be one plex.sections lists; watch history comes from Tautulli when the tautulli block is set, plus Plex's own last-viewed date. A title is picked when a rule matches (watched_more_than_days: last played longer ago; never_played_added_more_than_days: no play in the history and in the library longer) and no exclusion holds: Keep (overlay list or Keep profile), not monitored, no file, added under min_age_days ago, played within exclude_played_within_days, requested in Seerr within not_requested_within_days, or requested by anyone in keep_requested_by (Seerr user names; both need the seerr block). max_per_run: at most this many titles enter per run. warn_days: the digest says this many days before a deadline. A protected library can't be listed. The scheduled job (service.jobs.leaving-soon) is off until you turn it on.",
+  "_about": "Leaving Soon (off until enabled is true; see docs/leaving-soon.md). Titles your rules pick go into a collection (collection) in Plex, Jellyfin or Emby for grace_days; after that, plan offers to unmonitor them in Radarr/Sonarr and apply writes it. Nothing is deleted on its own: deleting after the grace period is a page button that stays off unless leaving_soon.delete.enabled is true (config/examples/leaving-soon-delete.json). Needs a media server: a library's server (plex, jellyfin or emby) defaults to Plex, or to the only media server the config has, and each section must be one <server>.sections lists. Watch history: in Plex from Tautulli when the tautulli block is set, plus Plex's own last-viewed date; in Jellyfin and Emby from every user's own played state. A title is picked when a rule matches (watched_more_than_days: last played longer ago; never_played_added_more_than_days: no play in the history and in the library longer) and no exclusion holds: Keep (overlay list or Keep profile), not monitored, no file, added under min_age_days ago, played within exclude_played_within_days, requested in Seerr within not_requested_within_days, or requested by anyone in keep_requested_by (Seerr user names; both need the seerr block). max_per_run: at most this many titles enter per run. warn_days: the digest says this many days before a deadline. A protected library can't be listed. The scheduled job (service.jobs.leaving-soon) is off until you turn it on.",
   "enabled": false,
   "collection": "Leaving Soon",
   "grace_days": 14,
@@ -364,27 +364,27 @@
   "_about": "Rename to \"transmission\" to let queue-clean, queue-review and torrent-audit read Transmission beside (or instead of) qBittorrent. Read only: torrent-get, session-get and session-stats. Its buttons and jobs stay off until \"writes\": true (the card's Turn Transmission buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. Login: user_env and pass_env name the variables that hold the RPC user and password (leave them out if Transmission asks for none). path_map: Transmission's download folder as this tool sees it, mounted read-only; without it a torrent never leaves the client, because a cross-seed can't be ruled out.",
   "url": "http://transmission:9091",
   "user_env": "TRANSMISSION_USER",
-  "pass_env": "TRANSMISSION_PASS",
+  "pass_env": "TRANSMISSION_PASSWORD",
   "path_map": {"/downloads": "/host/torrents"}
  },
  "_deluge_example": {
   "_about": "Rename to \"deluge\" for Deluge's Web UI (read only: auth.login, web.update_ui, core.get_torrent_status, core.get_config_values and the like). Its buttons and jobs stay off until \"writes\": true (the card's Turn Deluge buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. pass_env names the variable with the Web UI password. The Web UI must already be connected to its daemon; this tool never connects it.",
   "url": "http://deluge:8112",
-  "pass_env": "DELUGE_PASS",
+  "pass_env": "DELUGE_PASSWORD",
   "path_map": {"/downloads": "/host/torrents"}
  },
  "_rtorrent_example": {
   "_about": "Rename to \"rtorrent\" for rTorrent's XML-RPC: the web server's /RPC2 address (ruTorrent's, with user_env/pass_env for its login), or scgi://host:port straight to rTorrent (no login). Read only: d.multicall2, f.multicall and t.multicall with getters only. Its buttons and jobs stay off until \"writes\": true (the card's Turn rTorrent buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. rTorrent keeps no seeding time, so an indexer seed-time target keeps its torrents in the client.",
   "url": "http://rutorrent:80/RPC2",
-  "user_env": "RUTORRENT_USER",
-  "pass_env": "RUTORRENT_PASS",
+  "user_env": "RTORRENT_USER",
+  "pass_env": "RTORRENT_PASSWORD",
   "path_map": {"/downloads": "/host/torrents"}
  },
  "_nzbget_example": {
   "_about": "Rename to \"nzbget\" for usenet-audit and the sweep's pause guard with NZBGet (beside or instead of SABnzbd). Read-only: version, status, listgroups and history; never config (it returns NZBGet's passwords). user_env/pass_env: the variables with NZBGet's ControlUsername and ControlPassword.",
   "url": "http://nzbget:6789",
   "user_env": "NZBGET_USER",
-  "pass_env": "NZBGET_PASS",
+  "pass_env": "NZBGET_PASSWORD",
   "days": 7,
   "stuck_hours": 6,
   "path_map": {"/downloads": "/data/usenet"}

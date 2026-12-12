@@ -367,7 +367,7 @@ class Page(SC.Page):
         page = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Change Enabled in Prowlarr?", page)
-        self.assertRegex(page, r"data-label='now' class=mut><div class=v>on</div></td><td role=cell data-label='after'>"
+        self.assertRegex(page, r"data-label='Now' class=mut><div class=v>on</div></td><td role=cell data-label='After'>"
                                r"<div class=v><b>off</b></div>")
         self.assertIn("--preview", self.ran[0])
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
@@ -503,11 +503,11 @@ class Render(unittest.TestCase):
                          h.count("<div class=ftab>"))
         self.assertIn(S._e(S.CHECK_MEANS["indexer-blocklist"]), h)
         self.assertIn(S._e(S.CHECK_MEANS["IndexerStatusCheck"]), h)
-        row = re.search(r"<div class=v>mystery</div></td><td data-label='what it means'><div class=v>(.*?)</div>", h)
+        row = re.search(r"<div class=v>mystery</div></td><td data-label='What it means'><div class=v>(.*?)</div>", h)
         self.assertEqual(row.group(1), "")                                 # unknown check: empty
-        self.assertIn("data-label='what it means'", h)                    # a phone card labels every cell
-        self.assertIn("data-label='fix'", h)
-        self.assertIn("data-label='finding'", h)
+        self.assertIn("data-label='What it means'", h)                    # a phone card labels every cell
+        self.assertIn("data-label='Fix'", h)
+        self.assertIn("data-label='Finding'", h)
 
     def test_every_open_path_is_known_and_every_check_has_words(self):
         for kind, m in S.OPEN_PATHS.items():

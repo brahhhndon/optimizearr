@@ -41,8 +41,9 @@ class Labels(unittest.TestCase):
         self.assertEqual(S.FIX_TABS["storage"][0], "Storage ideas")
 
     def test_ladders_and_lanes_in_words(self):
-        self.assertEqual(S.mode_words("tiered", "standard"), "Managed (movie ladder)")
-        self.assertEqual(S.mode_words("tiered", "tv"), "Managed (tv ladder)")
+        self.assertEqual(S.mode_words("tiered", "standard"), "Managed")         # plain Managed on the usual ladders
+        self.assertEqual(S.mode_words("tiered", "tv"), "Managed")
+        self.assertEqual(S.mode_words("tiered", "kids"), "Managed (kids ladder)")  # a ladder of the config's own
         self.assertEqual(S.sweep_lane_words("cf_score"), "x265 below its best rank")
         self.assertEqual(S.search_key_label("sonarr:9:2"), "sonarr title 9 · season 2")
 

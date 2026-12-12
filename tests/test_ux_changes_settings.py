@@ -247,7 +247,7 @@ class ScheduleFolds(unittest.TestCase):
         """the qBittorrent taggers and category mover are download jobs (report only until their apply is on)"""
         for n in ("qbit-tag", "qbit-signals", "qbit-category"):
             self.assertEqual(S.schedule_group(n), "Downloads", n)
-            self.assertIn("report only until its apply is on", S.job_label(n)[1], n)
+            self.assertIn("report only until its write box on Settings → Schedule is ticked", S.job_label(n)[1], n)
         self.assertIn("as qbit_manage's tag by tracker does", S.job_label("qbit-tag")[1])
         self.assertNotIn("as Tag by tracker does", S.job_label("qbit-tag")[1])
 
@@ -319,13 +319,15 @@ class LibrariesTab(unittest.TestCase):
 
     def test_short_modes_other_ladder_marked_and_no_profile_warning(self):
         html = S.render_config_tab("libraries", self.view(), True)
-        self.assertIn("Managed · tv ladder (other)</option>", html)
-        self.assertNotIn("Managed · standard ladder (other)", html)
+        self.assertNotIn("value='tiered:tv'", html)            # the other app's ladder isn't offered unless in use
+        self.assertNotIn("(other)", html)
+        self.assertIn("<option value='addon:uhd'>Managed (4K)</option>", html)          # films-4k: 4K by name
+        self.assertIn("disabled>Managed (greyed: 4K)", html)
         self.assertIn("no profile: nothing scored", html)
         self.assertIn("<th>Library</th>", html)
-        # the app only where the name doesn't say it
+        # the app under every name (one shape per row, the same as the wizard's step 3)
         self.assertIn("<b>films-4k</b><div class=mut>Radarr</div>", html)
-        self.assertNotIn("<b>radarr</b><div class=mut>", html)
+        self.assertIn("<b>radarr</b><div class=mut>Radarr</div>", html)
         self.assertIn("table.libs td :is(select,input:not([type=checkbox]):not([type=radio])){max-width:100%}", S.CSS)
 
     def test_remove_is_a_table_and_examples_agree(self):
@@ -453,8 +455,9 @@ class WizardSteps(unittest.TestCase):
 
     def test_profiles_skip_read_only_and_show_real_mode(self):
         html = S._wiz_profiles({"libs": {}}, self.ctx())
-        self.assertIn("Read only, so not scored: films-4k", html)
-        self.assertIn("Managed (movie ladder)", html)
+        self.assertIn("<summary>1 Read only library isn&#x27;t scored</summary><ul><li>films-4k</li></ul>", html)
+        self.assertIn("Managed", html)
+        self.assertNotIn("movie ladder", html)
         self.assertNotIn("name='pshown~films-4k'", html)
 
     def test_anime_keeps_its_guards_off(self):

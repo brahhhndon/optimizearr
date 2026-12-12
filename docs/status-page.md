@@ -23,26 +23,56 @@ time; Settings → Keys and Libraries offer it too while the config is still the
    container log) if there isn't one yet.
 2. **Libraries:** **Find libraries** (read-only, on press) lists every Radarr and Sonarr on the server; one outside
    the config is unticked and stays untouched unless you tick it. With a static connection the wizard says why it
-   can't look and you add each library by hand (name, address and the *name* of the variable holding its key).
-   Taking a library out is Settings → Libraries' **Remove…**.
-3. **What you want:** smallest good files (the default ladder; big x264 is kept per title with Stage: Keep this copy
-   once a library is Managed), a tick box (ticked) to move titles with lossless audio to a Lossless copy of their
-   profile (unticked, the managed non-4K libraries go without it; a 4K library never gets a copy), whether
-   non-English originals matter (the language guards), and **Read only** or **Managed** per library, Read only picked
-   and recommended. A library made Managed gets the example's features; the confirm lists them in words.
+   can't look, and each library gets a row with its address and a key field: **Save and test** saves the key (for
+   that address) and tests it, and Next with keys typed does the same. A library is added by hand with its name,
+   address and the *name* of the variable holding its key.
+   With the local connection the keys are read from each arr's appdata folder; what it needs is the **server
+   address** the arrs answer at. When the config has none (`ARR_HOST` blank and nothing answered at the first start),
+   the step shows a Server address field, filled in when the arrs answer `/ping` at the container's gateway or
+   127.0.0.1, and steps 4 and 5 say to set it here first. Save writes it as `connection.host`. Folders named
+   `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Taking a library out is Settings → Libraries' **Remove…**.
+3. **What you want:** smallest good files (the best encoders' x265 wins; a big x264 file stays until something
+   better comes, and one particular file is kept with **Keep this copy** on Upgrades once its library is Managed),
+   **Keep lossless audio where you have it** (ticked: in Managed Radarr libraries, not 4K, a movie whose file is x264
+   with a TrueHD, DTS-HD MA, DTS:X, FLAC or PCM track moves to a Lossless copy of its profile, where most x265 groups
+   score nothing, so the upgrade search won't swap it for a smaller file with lossy audio; unticked, those movies are
+   upgraded like the rest), the languages
+   (**Mostly English**, recommended: a film in another language is still grabbed in its original language, while
+   dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which turns the
+   language guards off),
+   and a type per library: **Read only**, **Language guards only**, **Managed**, and **Managed (4K)** (on a 4K
+   library) or **Managed (anime)** (on any other), Read only picked and recommended. Each column says when to pick it
+   (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from
+   its name (the main Radarr and Sonarr: Managed; a 4K library: Managed (4K); an anime one: Managed (anime); music,
+   sports and the like: none); **Use the suggestions** sets them, nothing is picked for you otherwise.
+   Language guards only keeps the library's own formats and scores and adds just the language guards. Managed (4K)
+   and Managed (anime) keep the library's own profiles and qualities and add TRaSH's 2160p HDR/DV/Atmos or anime
+   formats and scores (the packs, [tiers.md](tiers.md#4k-and-anime-packs-opt-in)); their row and the Review step say
+   what to check first (a 2160p quality in the profile; Sonarr's Anime series type). A 4K library has no plain
+   Managed choice (here, on Settings → Libraries and in the config check): the 1080p ladder would block HDR
+   (`"uhd": false` marks a 4K-named library that is really 1080p, and then Managed (4K) isn't offered). A library made
+   Managed gets the example's features; the confirm lists them in words (on an anime-named library the language
+   guards and codec rules stay off). Own ladders and a second ladder per library are set in the config file.
 4. **Quality profiles:** **Read the profiles** asks each library for its profiles and how many titles use each
-   (`arrtool.py profile-usage`, read-only) and ticks the most used one when nothing is picked yet.
+   (`arrtool.py profile-usage`, read-only) and ticks the most used one when nothing is picked yet. With every
+   library Read only it says there is nothing to pick, with Back to step 3 and Skip this step.
 5. **Apps:** **Look for apps** (read-only) finds the download clients, media servers and helpers; you pick an address
-   for each one to connect. Keys and passwords are never typed in the wizard's own form: after Save each app already
-   in the config gets its own key field under the step (the same Save and test as Settings → Keys). Prowlarr is an
-   optional row (its address; with the local connection it is read from its appdata folder on its own).
+   for each one, or type another (an app on a custom port), or Not now. Keys and passwords are never typed in the
+   wizard's own form: **Show key slots** keeps the picks and gives each app picked its own key field under the step,
+   saved for the address picked under the variable the config will name (tested after Save, on Settings → Keys);
+   an app already in the config gets the same Save and test as Settings → Keys. Several Bazarrs each get a tick box,
+   a key and tick boxes for the libraries they serve (none is guessed). Prowlarr is an
+   optional row; with the local connection it is read from its appdata folder (found there, not answering, not found,
+   or waiting for the server address), so there is no key to type.
    Transmission, Deluge and rTorrent get a row when Radarr's or Sonarr's own download clients use one (as the last
    Apps check read them), when Look for apps found one, or when the config has one. With a torrent client around it
-   also asks about private trackers.
+   also asks about private trackers: your indexers as tick boxes (the ones Prowlarr marks private ticked for you)
+   and a field for others; ticking or typing one answers Yes.
 6. **Reports:** the read-only jobs that are off by default (format and profile backup, arr backup check, tags and import lists,
    file integrity, and the torrent check and dates snapshots when those apps are connected). Everything that changes
    something stays off; the upgrade search is turned on later on Settings → Schedule, once Check config passes.
-7. **Review:** what Save changes in words, and the raw config change folded under it. **Save…** waits while Changes
+7. **Review:** what Save changes, grouped (libraries by mode, apps to connect with where each key goes, reports
+   turned on, other), what happens on Save, and the raw config change folded under it. **Save…** waits while Changes
    to apply holds staged changes.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
@@ -54,6 +84,25 @@ and makes a plan (all read-only), then shows how many files would score wrong an
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
 Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page.
+
+## Your first week
+
+What runs on its own once the setup wizard has saved (every job here only reads):
+
+| When | Read-only job | Where to look |
+|:---|:---|:---|
+| Every 30 minutes | Queue cleaning, report only | **Queue** |
+| Every 6 hours | Apps check, **Check for edits** | **Apps**, **Status** |
+| Daily 03:30 | **Check config** | **Status** |
+| Daily 04:00 | Library audit | **Mis-scored files** |
+| Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
+| Sunday 06:00–&#8288;07:30 | 4K HDR, indexer scorecard, media server, subtitles, storage, watch history | **To fix**, **Indexers**, **Storage** |
+
+**Overnight** shows what ran between 20:00 and 08:00; **Run now** runs any read-only job. Trends draws a disk-full
+forecast after about two days and a burn-down after about nine; the **Weekly report** comes Sunday at 09:00.
+
+**Off at first:** integrity scan, torrent audit, hygiene audit, backups, the arr backup check, posters (all
+read-only). Turn each on from its empty page or **Settings → Schedule**.
 
 ## Finding your way around
 
@@ -373,7 +422,10 @@ no key enters the page). It starts with the way back to the page it was opened f
   Past the grace period. The
   titles in the "Leaving Soon" collection (or that would enter it) with the reason and grace deadline, the ones past
   it (offered by the next plan), the last run's adds and removals, why other titles weren't picked, and the dry-run
-  commands (`/api/leaving-soon` is the same as JSON). No Run now. **Why is it in, or not?** (a title and one Leaving
+  commands (`/api/leaving-soon` is the same as JSON). It names the media server each library's collection is in, and
+  whose plays count: for Plex, Tautulli's users or the token's account; for Jellyfin and Emby, every user's own played
+  state. Without a media server it says to add one and pick each library's server on Settings → Rules → Leaving Soon.
+  No Run now. **Why is it in, or not?** (a title and one Leaving
   Soon library) checks that title against its library's rules one by one and shows where it stops. See
   [leaving-soon.md](leaving-soon.md).
 
@@ -447,10 +499,10 @@ file in `state/config-backups/`.
   same field for its own keys.
 - **Login:** the page password (set it, change it), **Log out** (ends every session) and the read-only viewer.
 - **Libraries:** library addresses and, per library:
-  - a **Mode** (see the table below; **What do these modes do?** under it says what each does). Making a library
-    **Read only** is saved at once (nothing to plan: its formats stay in the arr, and the writers stop using it at
-    their next run). Making it **Managed** is staged on Changes to apply and takes effect with the next plan and
-    Apply; the confirm lists what Managed adds in words. The first start's config and the wizard write the mode
+  - a **Mode** (see the table below; **What do these types do?** under it says what each does; the same types and
+    **Suggested** pills as the wizard's step 3). Making a library **Read only** is saved at once (nothing to plan: its
+    formats stay in the arr, and the writers stop using it at their next run). Any other type is staged on Changes to
+    apply and takes effect with the next plan and Apply; the confirm lists what it adds in words. The first start's config and the wizard write the mode
     directly,
   - a **score_profiles** picker with a tick box for each quality profile the last Apps check read, with how many
     formats it scores,
@@ -475,12 +527,18 @@ file in `state/config-backups/`.
   buttons on…**), Media servers
   (Plex, Jellyfin, Emby) and Other apps (Tautulli, Seerr, Bazarr, Prowlarr), then the **Webhooks**. Each card has a Set up / Not
   set up / Found on this server badge, one line on what it is for, and Set up or Edit opening its form. **Look for
-  apps** finds them for you; see [integrations.md](integrations.md#media-servers-and-request-apps). Forms hold
+  apps** finds them for you; an address read from an arr's own settings says **Suggested from Radarr's download
+  client** (with a static connection, **Suggest from Radarr and Sonarr** asks only the arrs); see
+  [integrations.md](integrations.md#media-servers-and-request-apps). Forms hold
   addresses, folders, timeouts and the *names* of key variables, never a key; an empty field takes a setting back to
   its default. The forms never turn a writer on; the exceptions are each torrent client card's **Turn … buttons on…**
   (`qbit_writes.enabled`, `transmission.writes`, `deluge.writes`, `rtorrent.writes`), a red confirm with a tick box
   (**Turn off…** is one plain save).
-- **Rules:** queue cleaning rules and Leaving Soon rules. The Queue cleaning rules card also has **Removing torrents
+- **Rules:** queue cleaning rules and Leaving Soon rules. Leaving Soon rules end with **Libraries**: one row per
+  library that isn't Read only, with its media server (Plex, Jellyfin or Emby; the only one you have is the default),
+  its library there (the names the last media check read are suggested) and its two day rules; **Save libraries…**
+  is a confirm page, and it adds the library to that server's **Libraries it may change** when it isn't there. A
+  media server card's **Libraries it may change** is the same list (`sections`). The Queue cleaning rules card also has **Removing torrents
   from the client** (on by default, `queue_clean.remove_from_client`): **Turn off…** is one plain save and keeps a
   removed torrent's files; **Turn removing from the client on…** is a red confirm, since removed torrents' files are
   deleted from then on.
@@ -509,9 +567,11 @@ file in `state/config-backups/`.
 | On the page (Libraries → Mode) | In the config | What Optimizearr does to the library |
 |---|---|---|
 | **Read only** | `"mode": "protect"` | No plan, apply or scheduled writer. The page's one-title buttons still work (Search, Grab, Remove…, Replace file…, Delete this copy…, the Apps fixes). Add `"rename": true` to allow the naming fix only |
-| **Managed · movie ladder** / **Managed · tv ladder** | `"mode": "tiered"`, `"ladder": "standard"` or `"tv"` | Writes the custom formats and scores of the full rank ladder into the profiles you tick, after you apply a plan |
+| **Managed** | `"mode": "tiered"`, `"ladder": "standard"` (Radarr) or `"tv"` (Sonarr) | Writes the custom formats and scores of the full rank ladder into the profiles you tick, after you apply a plan |
 | **Managed, own ladder** | `"mode": "ladder"` | The same, with a short list of groups of your own (for example a cartoons library). Set in the config file |
-| **Language guards only** | `"mode": "addon"` | Leaves your formats alone and adds only the language blocks, plus an optional 4K or anime pack. Set in the config file |
+| **Language guards only** | `"mode": "addon"` | Leaves your formats alone and adds only the language blocks |
+| **Managed (4K)** | `"mode": "addon"`, `"pack": "uhd"` | Leaves your formats, profiles and qualities alone and adds TRaSH's 2160p HDR / Dolby Vision / Atmos formats and scores, plus the language guards that suit it. Offered only on a 4K library (name says 4K/UHD/2160, a 2160p profile, or `"uhd": true`) |
+| **Managed (anime)** | `"mode": "addon"`, `"pack": "anime"` | The same with TRaSH's anime formats (fansub tiers, versions, raws and dubs refused; dual audio and 10-bit allowed). On Sonarr, set each anime series' type to Anime |
 
 Other places on the page:
 

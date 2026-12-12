@@ -243,7 +243,7 @@ class Storage(unittest.TestCase):
     def test_hogs_become_cards_on_phones(self):
         out = S.cardify("<table class=hogs><tr><th>title</th><th>size</th></tr><tr><td>a</td><td>b</td></tr></table>")
         self.assertIn("<table class='cards hogs'>", out)
-        self.assertIn("data-label='size'", out)
+        self.assertIn("data-label='Size'", out)
 
     def test_quarantine_without_roots_says_so_first(self):
         h = S._storage_quarantine({"quarantine": {"conf": {"expire_days": 30}}}, {})

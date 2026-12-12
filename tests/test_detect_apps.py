@@ -196,14 +196,18 @@ class ArrCandidates(unittest.TestCase):
     def test_reads_only_host_port_ssl_urlbase(self):
         c = T.detect_arr_candidates(arr_model(), read=fake_read)
         self.assertNotIn(SECRET, json.dumps(c))
-        got = [(b, base) for b, base, _via in c]
+        got = [(b, base) for b, base, _via, _meta in c]
         self.assertEqual(got, [
             ("plex", "http://10.0.0.2:32400"),
-            ("jellyfin", "http://10.0.0.2:8997"), ("emby", "http://10.0.0.2:8997"),     # container name -> host
+            ("jellyfin", "http://10.0.0.2:8997"), ("emby", "http://10.0.0.2:8997"),     # container name -> host,
+            ("jellyfin", "http://jellyfin:8997"), ("emby", "http://jellyfin:8997"),     # and as the arr names it
             ("jellyfin", "http://10.0.0.2:8998"), ("emby", "http://10.0.0.2:8998"),     # localhost -> host
-            ("qbit", "http://10.0.0.2:8080"),
+            ("jellyfin", "http://localhost:8998"), ("emby", "http://localhost:8998"),
+            ("qbit", "http://10.0.0.2:8080"), ("qbit", "http://binhex-qbittorrentvpn:8080"),
             ("sab", "https://10.0.0.9:8085/sabnzbd"),                                   # another machine stays
         ])                                     # Sonarr's repeats are deduped; a bad host or port is dropped
+        self.assertEqual(c[1][3], {"src": "notification", "arr_says": "http://jellyfin:8997"})
+        self.assertEqual(c[9][3]["src"], "downloadclient")
         self.assertEqual(c[0][2], "radarr")
         self.assertEqual(T.detect_arr_candidates(model(), read=fake_read), [])        # no library, no read
 
@@ -323,7 +327,7 @@ class Cards(unittest.TestCase):
         self.assertIn("href='/settings?tab=integrations&amp;detect=1'>Look for apps", self.html())
         self.assertIn("2 apps found, not set up yet", self.html(detected=DETECTED))
         self.assertIn("detect=fresh", self.html(detected=DETECTED))
-        self.assertIn("the static connection), so it can&#x27;t look around for apps", self.html(static=True))
+        self.assertIn("Method is Static (a fixed address per app), so it doesn&#x27;t look around for apps", self.html(static=True))
         self.assertIn("another read is running", self.html(detect_error="another read is running"))
 
     def test_escaped(self):

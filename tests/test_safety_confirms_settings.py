@@ -34,8 +34,8 @@ class SweepDangerConfirm(unittest.TestCase):
                                       "cleantree-4k": {"matrix": {}}}}
         notes = S.Service.sweep_on_notes(Fake())
         self.assertEqual(len(notes), 2)
-        self.assertIn("only the download-queue check and your free-space floors pause the search", notes[0])
-        self.assertIn("cache, mover and parity checks don't run here", notes[0])
+        self.assertIn(S.arrtool.STATIC_GUARDS_WORDS, notes[0])
+        self.assertIn("Your free-space floors (sweep.disk_guards) do too", notes[0])
         self.assertIn("File names in cleantree still lack", notes[1])
         self.assertNotIn("cleantree-4k", notes[1])                    # a protected library is never renamed
         self.assertIn("href='/naming'", S.schedule_danger_text([("sweep", "x")], notes))
@@ -60,7 +60,7 @@ class BlankFieldsPutTheDefaultBack(Base):
     """every Rules / Integrations card: a field emptied in the form leaves the config (its default applies)"""
     VALUES = {"url": "http://192.0.2.1:9", "env": "CLEANTREE_VAR", "int": None, "text": "CleanTree",
               "list": ["CleanTree"], "path_map": {"/cleantree": "/data/cleantree"}, "paths": ["/cleantree"],
-              "rpc_url": "http://192.0.2.1:9/RPC2"}
+              "rpc_url": "http://192.0.2.1:9/RPC2", "sections": ["CleanTree"]}
 
     def test_every_card_field_can_be_emptied(self):
         self.go()
@@ -89,13 +89,15 @@ class BlankFieldsPutTheDefaultBack(Base):
                     refused.append((block, key, str(err)))
                     continue
                 with open(self.svc.config_path) as fh:
-                    self.assertIsNone(S._edit_get(json.load(fh).get(block) or {}, key), (block, key))
+                    got = S._edit_get(json.load(fh).get(block) or {}, key)
+                if block in S.DEFAULT_KEY_ENV and key == "api_key_env":
+                    # a key the block can't do without gets its default name back (env_placeholder), never a
+                    # save the model check refuses
+                    self.assertEqual(got, S.env_placeholder(block, key), block)
+                else:
+                    self.assertIsNone(got, (block, key))
                 done.append((block, key))
-        # only a key the block can't do without is refused, by the model check, with a reason
-        self.assertEqual({(b, k) for b, k, _ in refused}, {("seerr", "api_key_env"), ("bazarr", "api_key_env"),
-                                                          ("sab", "api_key_env"), ("tautulli", "api_key_env"),
-                                                          ("prowlarr", "api_key_env")})
-        self.assertTrue(all("fail to load" in e for _, _, e in refused))
+        self.assertEqual(refused, [])
         self.assertIn(("queue_clean", "strikes"), done)
         self.assertIn(("leaving_soon", "warn_days"), done)
         self.assertGreater(len(done), 20)
@@ -189,8 +191,8 @@ class StagedSaves(Base):
         form = {"section": "general", "tab": "libraries", "mode_radarr": "tiered:standard", "mode_sonarr": "tiered:tv"}
         code, body, _ = self.req("POST", S.CONFIG_POST, self.html(ck), form)
         page = body.decode()
-        self.assertIn("radarr: Read only → Managed (movie ladder), staged on Changes", page)
-        self.assertIn("A change to Managed is staged on Changes instead", page)
+        self.assertIn("radarr: Read only → Managed, staged on Changes", page)
+        self.assertIn("A change of type is staged on Changes instead", page)
         code, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         with open(self.svc.config_path) as fh:
             self.assertEqual(json.load(fh)["instances"]["radarr"]["mode"], "protect")   # live config untouched

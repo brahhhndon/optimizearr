@@ -258,7 +258,7 @@ class Detect(unittest.TestCase):
         m = SimpleNamespace(c={"connection": {"method": "local", "host": "10.0.0.2"},
                                "instances": {"radarr": {"app": "radarr"}}})
         c = T.detect_arr_candidates(m, read=lambda n, p: rows.get(p, []))
-        self.assertEqual([(b, u) for b, u, _ in c], [("transmission", "http://10.0.0.5:9091"),
+        self.assertEqual([(b, u) for b, u, *_ in c], [("transmission", "http://10.0.0.5:9091"),
                                                      ("deluge", "http://10.0.0.5:8112"),
                                                      ("rtorrent", "http://10.0.0.6:80/RPC2")])
         self.assertNotIn("made-up-secret", json.dumps(c))
@@ -284,7 +284,7 @@ class Wizard(unittest.TestCase):
         html = S._wiz_apps(d, W.ctx(cfg))
         for k in KINDS:
             self.assertNotIn(f"name='appurl~{k}'", html)
-        self.assertIn("not listed by Radarr's or Sonarr's download clients", html)
+        self.assertIn("it shows here once Radarr or Sonarr lists it as a download client", html)
         html = S._wiz_apps(d, W.ctx(cfg, arr_dl_kinds=["deluge", "qbit"], arr_dl_read=True))
         self.assertIn("name='appurl~deluge'", html)
         self.assertIn("placeholder='http://192.168.1.10:8112'", html)

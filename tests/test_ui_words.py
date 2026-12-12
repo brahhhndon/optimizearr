@@ -195,8 +195,8 @@ class SystemPages(C.ServiceBase):
         about = S.render_about(st, {"config": svc.config_path, "state": svc.state_dir, "python": "3.12"})
         self.assertIn(svc.config_path, about)
         self.assertIn("Optimizearr", about)
-        self.assertIn("href='https://github.com/sponsors/brahhhndon' rel='noopener noreferrer'", about)
-        self.assertIn("https://buymeacoffee.com/brahhhndon", about)
+        self.assertIn("href='https://buymeacoffee.com/brahhhndon' rel='noopener noreferrer'", about)
+        self.assertNotIn("github.com/sponsors", about)                   # no Sponsors listing: no link to one
         self.assertIn("https://thanks.dev/u/gh/brahhhndon", about)
 
 

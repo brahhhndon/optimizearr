@@ -20,6 +20,41 @@ Readarr, Whisparr. Upgradinatorr: Radarr, Sonarr. Nudgarr: Radarr, Sonarr. qBitr
 Radarr, Sonarr, Lidarr, Readarr. Byparr / FlareSolverr: a proxy for Prowlarr. momentarr: a cookie cache for
 Prowlarr.
 
+## Only here
+
+Not in any tool on this page, by their public docs on 2026-12-11. If one does it now,
+[open an issue](https://github.com/brahhhndon/optimizearr/issues).
+
+**Before you apply**
+
+1. **The space you'll save.** From your own files, **Estimate** on **Changes to apply** works out the GB the
+   x264 → x265 search could free.
+2. **What if.** Rescores every file you own with one release group moved, before you stage the move.
+3. **The files your arr would throw away.** `audit` finds good encodes whose *names* score below their release; the
+   **Naming fix** renames one pilot title, waits for you to check it in Plex, then the rest.
+4. **Format changes you can check and take back.** `apply` refuses a plan if anything changed since you read it;
+   `verify` has the arr's own parser score real release names; **Undo an apply** restores the backup taken just
+   before.
+
+**While it runs**
+
+5. **An upgrade search that waits for your server.** It holds off for the Unraid mover, a parity check, the cache
+   pool, free space, indexer limits and a stuck SABnzbd or NZBGet.
+6. **Jobs that know about each other.** While **Check for edits** finds hand edits to your formats, queue cleaning
+   removes no "not an upgrade" download.
+7. **Upgrades kept out of Recently Added.** On Plex, Jellyfin and Emby, with Undo.
+8. **Leaving Soon that won't delete what someone just started.** Right before each delete, every title is checked
+   again: still past its grace period, not played since it entered, not marked Keep.
+
+**Afterwards**
+
+9. **Every upgrade checked.** Each import is paired with the file it replaced on **Upgrades**: space saved, files
+   that grew, downgrades and loops.
+10. **It grades its own work.** Each arr's newest backup opened and checked, each import list's payoff counted, good
+    releases blocked only for stalling listed, and `removal-regret` (command line) for queue removals where the title
+    later came in worse.
+11. **A journal of every write, written before it is sent.** On the **Activity log**, with Undo where one exists.
+
 ## Formats and profiles
 
 | Capability | Optimizearr | Recyclarr | Profilarr | Configarr | Notifiarr |

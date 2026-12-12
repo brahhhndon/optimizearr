@@ -1,5 +1,6 @@
 """A 4K library made Managed (or added, or seeded) gets no profile
-copies and the Libraries and Add confirms say what Managed brings; Prowlarr is an optional row on the wizard's step 5
+copies and the Libraries and Add confirms say what Managed brings; the type a 4K library is offered instead of the 1080p
+ladder is Managed (4K) (mode addon with the uhd pack), and its confirm says what that brings; Prowlarr is an optional row on the wizard's step 5
 and on Integrations, and an unset one is not a thing to look at; the wizard's step 3 asks about the Lossless copy.
 Offline. Run: python3 -m unittest discover -s tests -v"""
 import copy, os, sys, unittest
@@ -67,6 +68,25 @@ class FourK(unittest.TestCase):
         self.assertIn("a 4K library gets no profile copies", txt)
 
 
+    def test_managed_4k_is_the_type_offered_and_confirmed(self):
+        c = W.fixture()
+        offered = dict(S.kinds_offered("radarr-4k", c["instances"]["radarr-4k"]))
+        self.assertIn("uhd", offered)
+        self.assertTrue(offered["tiered"])                               # the 1080p ladder: greyed, with why
+        self.assertEqual(S.wiz_suggest("radarr-4k", "radarr", c["instances"]["radarr-4k"], c)[0], "uhd")
+        S.set_library_mode(c, "radarr-4k", "addon", None, "uhd")
+        i = c["instances"]["radarr-4k"]
+        self.assertEqual((i["mode"], i["pack"]), ("addon", "uhd"))
+        self.assertNotIn("variants", i["features"])                    # no profile copies here either
+        self.assertNotIn("ladder", i)
+        svc = S.Service.__new__(S.Service)
+        svc.cfg = W.fixture()
+        svc.pending_edits = lambda: []
+        txt = svc.mode_edit_words({"kind": "mode", "instance": "radarr-4k", "mode": "addon", "pack": "uhd"})
+        self.assertIn("Read only → Managed (4K)", txt)
+        self.assertIn("Dolby Vision without an HDR10 layer is refused", txt)
+
+
 class Prowlarr(unittest.TestCase):
     def test_integrations_editor_fills_the_variable(self):
         m, _w = S.integration_mutation({"section": "integration", "block": "prowlarr", "url": "http://h:9696"},
@@ -91,7 +111,8 @@ class Prowlarr(unittest.TestCase):
     def test_wizard_step5_row_local(self):
         cfg = W.local()
         html = S._wiz_apps(S.wizard_draft_from_config(cfg), W.ctx(cfg))
-        self.assertIn("Read from its appdata folder on its own", html)
+        self.assertIn("Its key is read from its appdata folder: nothing to type", html)
+        self.assertNotIn("name='appurl~prowlarr'", html)
 
     def test_unset_prowlarr_is_not_a_problem(self):
         rep = {"prowlarr": {"error": "no Prowlarr found (set prowlarr.url and prowlarr.api_key_env for a static "
@@ -114,7 +135,7 @@ class LosslessTick(unittest.TestCase):
         self.assertTrue(d["lossless"])
         html = S._wiz_taste(d, W.ctx(cfg))
         self.assertIn("name=lossless value=on checked", html)
-        self.assertIn("Move titles with lossless audio to a Lossless copy of the profile", html)
+        self.assertIn("Keep lossless audio where you have it", html)
         self.assertEqual(S.wizard_forms(d, cfg), [])                  # ticked: nothing changes
         d = S.wizard_update(3, {"files": "small", "originals": "no", "llshown": "1"}, d, W.ctx(cfg))
         self.assertFalse(d["lossless"])

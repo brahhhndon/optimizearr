@@ -236,7 +236,7 @@ class Rules(Base):
         self.assertIn("added 400 d ago", added["Bravo"])
         self.assertEqual({x["title"] for x in rep["sonarr"]["added"]}, {"Show One"})
         skipped = rep["radarr"]["skipped"]
-        for why in ("in Keep", "not monitored", "not in the Plex library", "played N d ago",
+        for why in ("in Keep", "not monitored", "not in the media server's library", "played N d ago",
                     "requested by alice", "requested in Seerr N d ago", "added N d ago (min_age_days N)"):
             self.assertIn(why, skipped, skipped)
         self.assertEqual(skipped["in Keep"], 2)                     # the overlay list and the Keep profile

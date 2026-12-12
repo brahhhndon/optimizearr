@@ -24,7 +24,20 @@ Tautulli, Seerr, Bazarr, qBittorrent, Transmission, Deluge, rTorrent, SABnzbd an
 appdata folder's name, the addresses your Radarr and Sonarr connections name (rTorrent only there), and their usual ports, without a key or a login. Press **Use this address** on a found app: its form
 opens with the address filled in. **Save…** it (a confirm page; the old config is kept), then paste the app's key in
 the key field on its card (or on Settings → Keys) and press **Save and test**. The setup wizard's Apps step does the
-same.
+same. With no server address set yet (Settings → General → Connection), Look for apps reads only the appdata folders
+and says so.
+
+**Suggested from Radarr's download client.** Radarr and Sonarr already know where your download clients are (Settings
+→ Download Clients there). Look for apps reads only each one's host, port, SSL tick and URL base (never its user name
+or password) from `GET /api/v3/downloadclient` and `/notification`, and marks what it found that way **Suggested from
+Radarr's download client** (or Sonarr's, or "connections" for a media server). When the arr names a container
+(`qbittorrent`) or `localhost`, this container may not reach it by that name, so both are tried with the app's
+identifying GET (qBittorrent's `/api/v2/app/version`, and so on): the server address from Settings → General →
+Connection (with a static connection, the host of the arr's own address), and the address as the arr names it. The
+one that answers is offered; when only the translated one does, the card says what the arr calls it. With a static
+connection nothing is looked around for: the wizard's Apps step and Settings → Integrations show **Suggest from
+Radarr and Sonarr** instead, which asks only the arrs whose key is set. A blank key variable on a card takes the name shown in it. **Remove Plex…** (and so on) on a card takes
+that app out of the config (a confirm page; the old file is kept).
 
 **By hand:** copy the block from `config/instances.example.json` (`_plex_example`, `_tautulli_example`,
 `_seerr_example`, `_bazarr_example`: rename each without the `_` and `_example`) or from
@@ -64,9 +77,19 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 
 Copy the `jellyfin` or `emby` block from `config/examples/media-servers.json`. The key goes in `JELLYFIN_API_KEY` /
 `EMBY_API_KEY` (or Settings → Keys); create it in Jellyfin under Dashboard → API Keys, in Emby under Settings →
-Advanced → API Keys. `sections` maps the server's libraries to your Radarr and Sonarr, and `path_map` works as for
-Plex. Watch history comes from each user's played state on the server itself (`"watch_history": false` turns it
-off). For Leaving Soon, give a library `"server": "jellyfin"` (or `"emby"`) in `leaving_soon.libraries`.
+Advanced → API Keys. `sections` (**Libraries it may change** on the card, one a line) lists the only libraries
+media-addedat and Leaving Soon may change; as an object it also maps each library to your Radarr and Sonarr (edit
+that form in the config file). `path_map` works as for Plex. Watch history comes from each user's played state on
+the server itself, for all the users the key can see (an administrator's key sees every user; disabled users are
+left out; `"watch_history": false` turns it off). The server keeps each user's last play of a title, not a log.
+
+Everything Plex does works with Jellyfin and Emby, through their own fixed-shape gates
+([write-gates.md](write-gates.md)): media-check, the date fix, Leaving Soon (its collection, delete after the grace
+period, Undo), the per-user rules (each user's own played state instead of Tautulli), labels (their tags), playlists
+(every user's) and other collections (the server's). Pick each library's server and library on Settings → Rules →
+Leaving Soon; with only Jellyfin (or only Emby) set up, that is the default. One thing is Plex only: pinning the
+Leaving Soon collection to Home (`plex_promote`). Jellyfin and Emby have no collection pinning this tool can set, so
+the run and the Leaving Soon page say so.
 
 ### Tautulli
 
