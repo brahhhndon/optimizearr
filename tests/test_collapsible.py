@@ -117,5 +117,53 @@ class Upgrades(unittest.TestCase):
         self.assertNotIn("earlier imports", S.render_upgrades(self.rep(1, chain=3)))
 
 
+class LongTablesFold(unittest.TestCase):
+    """Leaving Soon's past-grace list, the media servers' date fix runs and a title's history fold past 20 rows"""
+    @staticmethod
+    def past_grace(n):
+        rep = {"at": "2026-12-08T02:45:00", "mode": "apply", "libraries": [
+            {"instance": "radarr", "section": "Movies", "added": [], "removed": [], "in": [], "waiting": [],
+             "failed": [], "skipped": {}, "past_grace": [
+                 {"key": f"tmdb:{100 + i}", "id": i + 1, "title": f"T{i}", "status": "in", "deadline": 1,
+                  "size": 4e9, "path": f"/movies/T{i} (2001)/T{i}.mkv", "reason": "not played", "ok": True,
+                  "why": ""} for i in range(n)]}]}
+        d = {"now": "2026-12-08T09:00:00", "enabled": True, "last_run": S.clean_ls_report(rep),
+             "delete": {"enabled": True, "max_per_batch": 10}, "auth": True}
+        return S.render_ls_past_grace(d, {"radarr": {"app": "radarr", "mode": "tiered"}})
+
+    def test_past_grace_folds_and_keeps_every_tick_box(self):
+        h = self.past_grace(40)
+        self.assertEqual(h.count("class=foldt"), 1)
+        self.assertEqual(h.count("form=lsdel name=sel"), 40)                 # folded rows still post
+        self.assertIn("<div class=path>/<wbr>movies/<wbr>T0 (2001)/<wbr>T0.<wbr>mkv</div>", h)
+        self.assertNotIn("class=foldt", self.past_grace(10))
+
+    @staticmethod
+    def date_rows(n):
+        return [{"title": f"T{i}", "instance": "radarr", "section": "Movies", "upgraded": 1, "old": 1, "new": 1,
+                 "source": "snapshot", "result": "put back"} for i in range(n)]
+
+    def test_plex_date_fix_folds(self):
+        for n, folded in ((40, True), (10, False)):
+            d = {"configured": True, "jobs": {}, "last_run": {"at": "2026-12-08T09:00:00", "mode": "apply", "days": 2,
+                                                              "rows": self.date_rows(n)}}
+            self.assertEqual("class=foldt" in S.render_plex(d, None), folded, n)
+
+    def test_jellyfin_date_fix_folds(self):
+        for n, folded in ((40, True), (10, False)):
+            d = {"configured": True, "server": "jellyfin", "label": "Jellyfin", "jobs": {},
+                 "last_run": {"at": "2026-12-08T09:00:00", "mode": "apply", "days": 2, "rows": self.date_rows(n)}}
+            self.assertEqual("class=foldt" in S.render_media(d), folded, n)
+
+    def test_title_history_folds(self):
+        for n, folded in ((40, True), (10, False)):
+            hist = [{"date": "2026-12-01T10:00:00Z", "event": "grabbed", "release": f"T.2001.1080p.x265-G{i}",
+                     "quality": "Bluray-1080p", "score": 100} for i in range(n)]
+            res = {"instance": "radarr", "id": 5, "app": "radarr", "title": "T", "files": [], "history": hist}
+            h = S.render_title(res, {}, [], {"radarr": {"app": "radarr"}}, {})
+            self.assertEqual("class=foldt" in h, folded, n)
+            self.assertEqual(h.count("aria-label='Explain T.2001"), n)            # every row is still there
+
+
 if __name__ == "__main__":
     unittest.main()

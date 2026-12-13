@@ -4,6 +4,7 @@ than to the demo's own server fails the test; Run plan finishes with a current p
 and the jobs' summaries agree with the report files the demo wrote."""
 import html.parser
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -74,6 +75,62 @@ class Forms(html.parser.HTMLParser):
             self.sel = None
 
 
+# the pages the markup lint reads besides PAGES: the wizard's steps and the pages a first-time owner opens
+LINT_EXTRA = ["/setup", "/activity", "/wanted", "/tiers", "/profiles", "/trends", "/help", "/system/tasks", "/what-if",
+              "/templates", "/media?server=jellyfin", "/storage?view=copies", "/storage?view=quarantine",
+              "/storage?view=integrity", "/fix?tab=storage"] + [f"/wizard?step={i}" for i in range(1, 8)]
+# every page with a text filter, searched for words nothing holds: each must say Nothing matches, never an all-clear
+NO_MATCH = ["/fix?q=zzqqxx", "/activity?q=zzqqxx", "/leaving-soon?q=zzqqxx", "/storage?q=zzqqxx",
+            "/storage?view=copies&q=zzqqxx", "/indexers?q=zzqqxx", "/queue?q=zzqqxx", "/mismatches?q=zzqqxx"]
+# markup printed as text: a fragment escaped twice (a link built as HTML, then put through _e)
+ESCAPED_MARKUP = ("&lt;a href", "&lt;span", "&lt;b&gt;", "&lt;code", "&lt;time")
+# what closes a <p> before a <form> could (a browser ends the paragraph at any of these)
+_P_ENDS = re.compile(r"</p>|<(?:p|div|section|ul|ol|table|details|h[1-6]|pre|form|blockquote|dl|fieldset|hr)[\s>]")
+
+
+class Lint(html.parser.HTMLParser):
+    """a page's <select>s with no name for a screen reader: no aria-label, no <label for=its id>, not inside a
+    <label>"""
+    def __init__(self):
+        super().__init__()
+        self.label_depth, self.label_for, self.selects = 0, set(), []
+
+    def handle_starttag(self, tag, a):
+        a = dict(a)
+        if tag == "label":
+            self.label_depth += 1
+            if a.get("for"):
+                self.label_for.add(a["for"])
+        elif tag == "select":
+            self.selects.append((a.get("name"), a.get("id"), "aria-label" in a or "aria-labelledby" in a,
+                                 self.label_depth > 0))
+
+    def handle_endtag(self, tag):
+        if tag == "label" and self.label_depth:
+            self.label_depth -= 1
+
+
+def page_lint(body):
+    """-> the markup problems in a page: a <form> inside a <p> (a browser closes the paragraph at the form, leaving
+    an empty one after it), markup printed as text, a <select> with no label"""
+    out = []
+    for m in re.finditer(r"<p(?=[\s>])[^>]*>", body):
+        end = _P_ENDS.search(body, m.end())
+        if end and end.group(0).startswith("<form"):
+            out.append("form inside a <p>: " + body[m.start():end.end() + 60])
+    out += [f"markup printed as text: {x}" for x in ESCAPED_MARKUP if x in body]
+    # a table with a header row and no cells: an empty list says so in words instead
+    for m in re.finditer(r"<table(?=[\s>])", body):
+        end = body.find("</table>", m.end())
+        if end > 0 and "<td" not in body[m.end():end]:
+            out.append("table with no rows: " + body[m.start():m.start() + 120])
+    lp = Lint()
+    lp.feed(body)
+    out += [f"select with no label: {n}" for n, i, aria, wrapped in lp.selects
+            if not (aria or wrapped or (i and i in lp.label_for))]
+    return out
+
+
 class DemoIsHermetic(unittest.TestCase):
     BROKEN = False                              # DemoIsHermeticBroken runs every test again with --broken
 
@@ -129,6 +186,22 @@ class DemoIsHermetic(unittest.TestCase):
         p = Forms()
         p.feed(body)
         return p.forms
+
+    def test_every_page_passes_the_markup_lint(self):
+        bad = []
+        for page in PAGES + LINT_EXTRA + NO_MATCH:
+            st, _, body = self.req(page)
+            if st == 200:
+                bad += [(page, x[:160]) for x in page_lint(body)]
+        self.assertEqual(bad, [])
+
+    def test_a_search_that_finds_nothing_says_so(self):
+        bad = []
+        for page in NO_MATCH:
+            st, _, body = self.req(page)
+            if st != 200 or "class='mut nomatch'" not in body or "class=ach" in body:
+                bad.append(page)
+        self.assertEqual(bad, [])
 
     def test_every_button_answers_from_memory(self):
         seen, pressed, bad = set(), 0, []
@@ -252,6 +325,19 @@ class DemoIsHermetic(unittest.TestCase):
         self.req("/__theme?t=dark")
         _, _, body = self.req("/")
         self.assertIn("data-theme=dark", body.replace('"', "").replace("'", ""))
+
+
+class PageLint(unittest.TestCase):
+    def test_it_finds_each_kind(self):
+        self.assertEqual(page_lint("<p>a <span>b</span></p><form method=post></form>"), [])
+        self.assertEqual(page_lint("<p>a</p><div><select name=x aria-label='X'></select></div>"
+                                   "<label>Y <select name=y></select></label><label for=z>Z</label>"
+                                   "<select id=z name=z></select>"), [])
+        self.assertEqual(len(page_lint("<p>Run it: <form method=post></form></p>")), 1)
+        self.assertEqual(len(page_lint("<td>&lt;a href='/settings'&gt;x&lt;/a&gt;</td>")), 1)
+        self.assertEqual(page_lint("<select name=limit></select>"), ["select with no label: limit"])
+        # a block element ends the paragraph first: the form is not inside it
+        self.assertEqual(page_lint("<p>a<div><form method=post></form></div>"), [])
 
 
 class DemoIsHermeticBroken(DemoIsHermetic):

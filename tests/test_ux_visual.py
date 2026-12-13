@@ -42,7 +42,7 @@ class Css(unittest.TestCase):
         # the sidebar folds into the Menu below 1024 px (phones and tablets)
         phone = BASE.split("@media (max-width:1023px){body{padding-left:0}", 1)[1]
         self.assertIn("nav input.mtog{display:block;position:absolute;opacity:0", phone)
-        self.assertIn("nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--link)", BASE)
+        self.assertIn("nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--sidefocus)", BASE)
 
     def test_phone_wrapping_keeps_columns(self):
         self.assertIn("main{overflow-wrap:break-word}", BASE)
@@ -88,7 +88,8 @@ class Markup(unittest.TestCase):
     def test_fix_library_picker_is_a_filter_form(self):
         f = S.fix_lib_picker({"radarr": {}, "sonarr": {}}, "", "", "problems")
         self.assertIn("<form class=filters method=get action='/fix'>", f)
-        self.assertIn("<label for=fixlib>Library</label><select id=fixlib name=lib>", f)
+        self.assertIn("<label class=sr for=flib>Library</label><select id=flib name=lib>", f)
+        self.assertIn("<input type=search id=fq name=q", f)
 
     def test_category_labels_are_outlines_and_counts_colour_only_when_not_zero(self):
         self.assertEqual(S.codec_pill("x265"), "<span class='pill lab c265'>x265</span>")
@@ -148,6 +149,14 @@ class Response(unittest.TestCase):
         self.assertIn("<table class=cards role=table><tr role=row class=x><th role=columnheader scope=col>a</th>"
                       "<th role=columnheader scope=col class=num>b</th></tr><tr role=row id=r><td role=cell "
                       "data-label='a'>1</td><td role=cell>2</td></tr></table><table><tr><td>z</td></tr></table>", h)
+
+    def test_table_roles_for_a_cards_table_with_more_classes(self):
+        h = S.table_roles("<table class='cards hogs'><tr><th>a</th></tr><tr><td>1</td></tr></table>")
+        self.assertEqual(h, "<table class='cards hogs' role=table><tr role=row><th role=columnheader scope=col>a</th>"
+                            "</tr><tr role=row><td role=cell>1</td></tr></table>")
+        # a table holding a nested table is left as it is
+        nested = "<table class='cards fmttab'><tr><td><table><tr><td>x</td></tr></table></td></tr></table>"
+        self.assertEqual(S.table_roles(nested), nested)
 
     def test_refresh_control(self):
         body = "<head><meta http-equiv=refresh content=15></head><h1>Tasks</h1>"

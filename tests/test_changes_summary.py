@@ -73,16 +73,20 @@ class Words(unittest.TestCase):
                          ["x265 Prof", "x265 SEV", "x265 QxR", "x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "LQ"])
         self.assertEqual(T.ladder_key("(no rank)", 5, {"(no rank)": 9}), (1, 0, -5))
 
-    def test_library_line(self):
-        w = S.apply_lib_words(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])
-        self.assertEqual(w, "adds the x265-first ladder (7 new formats, 3 of its own renamed into it); updates 30 "
-                            "formats; Upgrades Allowed turns on for 1080p. Afterwards about 2,053 x264 files rank "
-                            "below an x265 copy, so the upgrade search may replace them over time (about 5.9 TB "
-                            "smaller).")
-        self.assertEqual(S.apply_lib_words(lib("x", changes=0), None), "nothing changes.")
-        small = S.apply_lib_words(dict(lib("x", changes=2, created=0, adopted=0, updated=1, profiles=0),
+    def test_library_row(self):
+        c = S.apply_lib_cells(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])
+        self.assertEqual(c, ("7 new, 3 of its own renamed in, 30 updated", "Upgrades Allowed turns on for 1080p",
+                             "", "2,053 x264 files → x265", "about 5.9 TB smaller"))
+        self.assertIsNone(S.apply_lib_cells(lib("x", changes=0), None))
+        small = S.apply_lib_cells(dict(lib("x", changes=2, created=0, adopted=0, updated=1, profiles=0),
                                        upgrades_on=[]), None)
-        self.assertEqual(small, "a small change: updates 1 format. Little changes for its files.")
+        self.assertEqual(small, ("1 updated", "", "", "", ""))
+
+    def test_same_scores_say_how_many_profiles(self):
+        self.assertEqual(S.fmt_scores_words([["1080p", 2800], ["1080p · Keep", 2800], ["1080p · Efficient", 2800]]),
+                         ("+2800 in 3 profiles", "1080p +2800; 1080p · Keep +2800; 1080p · Efficient +2800"))
+        self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD -500; UHD +300",) * 2)
+        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p +2150",) * 2)
 
 
 class Summary(unittest.TestCase):
@@ -91,16 +95,18 @@ class Summary(unittest.TestCase):
         self.assertLess(h.index("<section class='applysum' id=summary><h2>What Apply changes</h2>"),
                         h.index("<section id=staged"))
         self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)
-        self.assertLess(h.index("<ul class=nextsteps>"), h.index("<button class=pri>Apply…</button>"))
-        self.assertIn("<li>Read the summary</li><li>Look at anything marked ⚠ (2)</li>", h)
+        self.assertLess(h.index("<p class=golook><b>2 things above are marked ⚠: read them first.</b></p>"),
+                        h.index("<button class=pri>Apply…</button>"))
         self.assertIn("↑ Apply… is at the top", h)
         self.assertIn("No media file is deleted, moved or downloaded", h)
         self.assertIn("puts back each library's formats, profiles, size limits, naming and media management", h)
-        self.assertIn("<li><b>binhex-radarr-docs</b> — nothing changes.</li>", h)
+        self.assertRegex(h, r"<b>binhex-radarr-docs</b></div></td><td data-span colspan=5 class=mut><div class=v>"
+                            r"nothing changes</div></td></tr>")
 
     def test_unusual_library_note_links_settings(self):
         h = page()
-        m = re.search(r"<li><b>binhex-radarr-music</b> — [^<]*<div class=warn>(.*?)</div></li>", h)
+        m = re.search(r"<b>binhex-radarr-music</b></div></td>.*?</tr><tr class=tnote><td data-span colspan=6>"
+                      r"<div class=v><div class=warn>(.*?)</div></div></td></tr>", h)
         self.assertTrue(m, h[:200])
         self.assertIn("119 x264 files would become upgrade candidates", m.group(1))
         self.assertIn("href='/settings?tab=libraries#lib-binhex-radarr-music'", m.group(1))
@@ -142,11 +148,18 @@ class Summary(unittest.TestCase):
         self.assertIn("renamed to x264 Tier 1, into the ladder", own)
         self.assertIn(">Keep this one instead</button>", own)
 
+    def test_format_buttons_wrap_inside_their_column(self):
+        # cardify puts <div class=v> between the cell and .acts, so the CSS must reach .acts as a descendant
+        self.assertIn("class='act fx'><div class=v><div class=acts>", page())
+        self.assertIn("table.fmttab td.act.fx .acts{justify-content:flex-end;flex-wrap:wrap}", S.CSS)
+        self.assertIn("table.cards.fmttab td.act.fx .acts{justify-content:flex-start}", S.CSS)
+        self.assertNotIn("fmttab td.act.fx>", S.CSS)
+
     def test_a_staged_choice_shows_and_can_be_taken_back(self):
         e = {"kind": "fmtkeep", "instance": "binhex-radarr", "key": "PMTP - Example", "choice": "keep"}
         h = page(edits=[e], describe=[S.describe_edit(e)])
         row = h[h.index("<b>PMTP - Example</b>"):]
-        row = row[:row.index("</li>")]
+        row = row[:row.index("</tr>")]
         self.assertIn("staged: kept scored as it is", row)
         self.assertIn("value='later'", row)
         self.assertNotIn("value='keep'", row)
@@ -204,10 +217,12 @@ class BeforeAndAfterApply(unittest.TestCase):
                              CHOICES)
         self.assertIn("<h3>Add a change</h3>", h)
 
-    def test_the_next_steps_carry_no_numbers(self):
+    def test_one_apply_bar_with_what_apply_does_folded(self):
         h = page()
-        self.assertIn("<ul class=nextsteps>", h)
-        self.assertNotIn("<ol class=nextsteps>", h)
+        bar = h[h.index("<div class=applygo>"):]
+        self.assertLess(bar.index("<button class=pri>Apply…</button>"), bar.index("What Apply does and doesn't do"))
+        self.assertIn("<details class=applyfacts><summary>", bar)
+        self.assertNotIn("nextsteps", h)
 
     def test_the_page_says_config_check_not_verify(self):
         for h in (page(), self.applied(self.NAMING), self.applied(self.NAMING, verify_rc=1,
@@ -241,7 +256,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         self.assertIn("name='job' value='audit'", top)
         self.assertIn("name='back' value='/changes'", top)
         self.assertNotIn("no snapshot yet", h)
-        self.assertIn("Look at anything marked ⚠ (1)", h)                  # only the unusual-library note
+        self.assertIn("1 thing above is marked ⚠: read it first.", h)       # only the unusual-library note
 
     def test_rule_of_thumb_and_the_delete_table_lead(self):
         h = page()

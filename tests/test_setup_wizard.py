@@ -214,7 +214,10 @@ class Steps(unittest.TestCase):
                   {"new_name": "kids", "new_app": "radarr", "new_url": "http://u:p@r:7878"},
                   {"new_name": "kids", "new_app": "radarr", "new_url": "http://r:7878", "new_key_env": "PATH"},
                   {"new_name": "kids", "new_app": "radarr", "new_url": "http://r:7878",
-                   "new_key_env": "0123456789abcdef0123456789abcdef"}):
+                   "new_key_env": "0123456789abcdef0123456789abcdef"},
+                  # an address the key test (test-key --draft-lib) couldn't take: refused at Add, not at Save and test
+                  {"new_name": "kids", "new_app": "radarr", "new_url": "http://r:7878/radarr?x=1"},
+                  {"new_name": "kids", "new_app": "radarr", "new_url": "http://r:7878/" + "p" * 90}):
             with self.subTest(f=f), self.assertRaises(ValueError):
                 S.wizard_add_hand(f, d, cfg)
         d = S.wizard_add_hand({"new_name": "radarr-kids", "new_app": "radarr", "new_url": "http://r:7879/"}, d, cfg)
@@ -228,6 +231,17 @@ class Steps(unittest.TestCase):
         self.assertEqual(new["instances"]["radarr-kids"]["mode"], "protect")
         with self.assertRaises(ValueError):                              # the same name twice
             S.wizard_add_hand({"new_name": "radarr-kids", "new_app": "radarr", "new_url": "http://r:1"}, d, cfg)
+        # one key variable per library: another hand-added row's, or a configured library's, is refused
+        with self.assertRaises(ValueError) as e:
+            S.wizard_add_hand({"new_name": "kids2", "new_app": "radarr", "new_url": "http://r:7880",
+                               "new_key_env": "RADARR_KIDS_API_KEY"}, d, cfg)
+        self.assertIn("RADARR_KIDS_API_KEY is already radarr-kids's key variable", str(e.exception))
+        cfg2 = copy.deepcopy(cfg)
+        cfg2["instances"]["radarr"]["api_key_env"] = "SHARED_KEY"
+        with self.assertRaises(ValueError) as e:
+            S.wizard_add_hand({"new_name": "kids2", "new_app": "radarr", "new_url": "http://r:7880",
+                               "new_key_env": "SHARED_KEY"}, d, cfg2)
+        self.assertIn("SHARED_KEY is already radarr's key variable", str(e.exception))
         apps = S._wiz_apps(d, ctx(cfg, detected=None))
         self.assertIn("Method is Static", apps)
         self.assertNotIn("Look for apps</button>", apps)
@@ -246,6 +260,10 @@ class Steps(unittest.TestCase):
         self.assertNotIn("<1080p>", html)
         self.assertIn("40 titles", html)
         self.assertIn("Couldn't read it", html)
+        self.assertIn("Tick the quality profiles", html)
+        before = S._wiz_profiles(d, ctx(cfg))                   # not read yet: no tick boxes, so no "Tick"
+        self.assertNotIn("Tick the quality profiles", before)
+        self.assertIn("Press Read the profiles", before)
 
     def test_profile_usage_rows(self):
         rows = T.profile_usage_rows(

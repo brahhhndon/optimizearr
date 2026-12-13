@@ -47,7 +47,7 @@ host; every other check above still does, plus any `sweep.disk_guards` you add.
 ## Turning it on
 
 1. **Finish Setup's naming and x264 steps first (a Managed library).** Do **Fix the file names**, then **Require x264
-   in the name**. Until then the search may replace good files whose names lack the codec. Setup shows its **Turn on**
+   in the name**. Until then the search may replace good files whose names lack the codec. Setup shows its **Turn on…**
    button only once both are done; **Settings → Schedule** warns with the same sentence but lets you go ahead. A
    library that is Read only or Language guards only has no such steps.
 2. **Pass Check config.** The upgrade search starts only after the config check passes for the config in use. Press

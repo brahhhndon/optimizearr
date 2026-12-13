@@ -53,7 +53,7 @@ class MissingKeyWords(unittest.TestCase):
         self.assertEqual(S.draft_url_args({"cleantree": TYPED, "x y": TYPED}), ["--url", f"cleantree={TYPED}"])
 
 
-class WizardKeys(PR.Base):
+class KeysBase(PR.Base):
     def setUp(self):
         super().setUp()
         self.svc.cfg.setdefault("connection", {})["method"] = "static"
@@ -75,6 +75,8 @@ class WizardKeys(PR.Base):
         with open(T.secrets_path(self.svc.config_path)) as fh:
             return json.load(fh)
 
+
+class WizardKeys(KeysBase):
     def test_save_and_test_uses_the_typed_address_and_keeps_it(self):
         code, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
         self.assertEqual(code, 303)
@@ -120,6 +122,78 @@ class WizardKeys(PR.Base):
     def test_step_bar_is_amber_while_a_key_is_missing(self):
         page = self.req("GET", "/wizard?step=3", self.ck)[1].decode()
         self.assertIn("class=warnst", page)
+
+
+class HandAddedKey(KeysBase):
+    """step 2's Add one by hand: the new library's row is in the table above at once, with the same key field, and
+    its key goes through the same Save and test (saved for its own address, tested there in a run-only config)"""
+    HAND = "http://10.0.0.9:7878"
+    KEY = "h" * 32
+
+    def add(self):
+        code, _, h = self.go(go="addhand", new_name="radarr_4k", new_app="radarr", new_url=self.HAND)
+        self.assertEqual(code, 303, h)
+
+    def test_its_row_has_a_key_field_at_once(self):
+        self.add()
+        page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
+        table = page[page.index("<table class='wlibs cards'>"):]
+        table = table[:table.index("</table>")]
+        self.assertIn("<input type=password name='key~radarr_4k'", table)
+        self.assertIn("<button name=go value='key~radarr_4k'>Save and test</button>", table)
+        self.assertIn(self.HAND, table)
+        self.assertIn("its row appears in the table above with a field for its API key", page)
+
+    def test_save_and_test_stores_it_the_same_way(self):
+        self.add()
+        code, _, h = self.go(go="key~radarr_4k", **{"key~radarr_4k": self.KEY})
+        self.assertTrue(h["Location"].startswith("/wizard?step=2&msg="), h["Location"])
+        saved = self.store()["keys"]["RADARR_4K_API_KEY"]
+        self.assertEqual(saved["value"], self.KEY)                         # secrets.json, through save_key
+        self.assertEqual(saved["urls"], [self.HAND])                       # for the address it was added with
+        args = self.tests[-1]
+        self.assertEqual(args[args.index("test-key") + 1], "RADARR_4K_API_KEY")
+        self.assertEqual(args[args.index("--draft-lib") + 1], f"radarr_4k=radarr=RADARR_4K_API_KEY={self.HAND}")
+        self.assertNotIn("radarr_4k", (self.svc.cfg.get("instances") or {}))     # the config waits for Save
+        page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
+        self.assertIn("saved, works", page)
+        logs = ""
+        for root, _d, files in os.walk(self.svc.state_dir):
+            for fn in files:
+                if fn != T.SECRETS_FILE:
+                    with open(os.path.join(root, fn), errors="replace") as fh:
+                        logs += fh.read()
+        self.assertNotIn(self.KEY, page + h["Location"] + json.dumps(self.svc.wizard_load()) + logs)
+
+    def test_next_saves_a_key_typed_in_its_row(self):
+        self.add()
+        self.go(go="next", **{"key~radarr_4k": self.KEY})
+        self.assertIn("RADARR_4K_API_KEY", self.store()["keys"])
+
+    def test_a_name_not_on_the_step_is_refused(self):
+        code, _, h = self.go(go="key~radarr_4k", **{"key~radarr_4k": self.KEY})
+        self.assertIn("&error=", h["Location"])
+        self.assertEqual(self.tests, [])
+
+
+class DraftLib(unittest.TestCase):
+    def test_adds_a_run_only_library_and_refuses_the_rest(self):
+        c = {"instances": {"radarr": {"app": "radarr"}}}
+        T.draft_lib(c, f"radarr_4k=radarr=R4K_KEY={TYPED}/")
+        self.assertEqual(c["instances"]["radarr_4k"], {"app": "radarr", "mode": "protect", "url": TYPED,
+                                                       "api_key_env": "R4K_KEY"})
+        for bad in (f"radarr=radarr=R_KEY={TYPED}", f"x=lidarr=X_KEY={TYPED}", f"x=radarr=PATH={TYPED}",
+                    f"x=radarr=lower={TYPED}", "x=radarr=X_KEY=ftp://a", "x=radarr=X_KEY", "../x=radarr=X_KEY=http://a:1"):
+            with self.assertRaises(T.Abort):
+                T.draft_lib(dict(c), bad)
+        self.assertEqual(S.draft_lib_args({"name": "a b", "app": "radarr", "env": "X_KEY", "url": TYPED}), [])
+
+    def test_refuses_another_librarys_key_variable(self):
+        c = {"instances": {"radarr": {"app": "radarr", "api_key_env": "RADARR_API_KEY"}}}
+        with self.assertRaises(T.Abort) as e:
+            T.draft_lib(c, f"radarr_4k=radarr=RADARR_API_KEY={TYPED}")
+        self.assertIn("already another library's key variable", str(e.exception))
+        self.assertNotIn("radarr_4k", c["instances"])
 
 
 class DonePage(unittest.TestCase):

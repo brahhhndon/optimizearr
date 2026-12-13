@@ -57,13 +57,17 @@ def act_cases():
                                  "after": "bulkSeasonReleases"}],
            "prowlarr-retest": [{"name": "Slow", "setting": "test", "before": "", "after": "tested now"}],
            "arr-retest": [{"name": "Slow", "setting": "test", "before": "", "after": "tested now"}],
+           "indexer-suggested": [{"name": "Slow", "setting": "Priority", "before": 25, "after": 10},
+                                 {"name": "Fast", "setting": "Priority", "before": 25, "after": 40}],
            "prowlarr-sync": [], "indexer-delete": [{"name": "Old", "setting": "indexer", "before": "x",
                                                     "after": "deleted"}]}
     for do, rs in fix.items():
         title = {"prowlarr-retest": "Test Slow in Prowlarr now?", "arr-retest": "Test every enabled indexer in radarr now?",
-                 "prowlarr-sync": "Sync Prowlarr?", "indexer-delete": "Delete Old from Prowlarr?"}.get(
+                 "prowlarr-sync": "Sync Prowlarr?", "indexer-delete": "Delete Old from Prowlarr?",
+                 "indexer-suggested": "Set the suggested priorities in Prowlarr?"}.get(
                      do, "Change Enabled in Prowlarr?")
-        cases.append(({"do": do, "instance": "radarr", "target": "5"}, {"title": title, "rows": rs}))
+        target = "20261213101010" if do == "indexer-suggested" else "5"
+        cases.append(({"do": do, "instance": "radarr", "target": target}, {"title": title, "rows": rs}))
     return cases
 
 
@@ -199,6 +203,26 @@ class JobPillAndLegend(unittest.TestCase):
         self.assertIn("The job stopped with an error (exit code 2); its log has the details", pill)
         self.assertIn(">failed<", pill)
         self.assertIn("ran out of time", S.job_pill("audit", {"rc": 124, "fails": 1})[1])
+
+
+class QueueUsenetNeedsYou(unittest.TestCase):
+    def setUp(self):
+        self._auth = S.PAGE_AUTH_FN
+        S.PAGE_AUTH_FN = lambda: True
+
+    def tearDown(self):
+        S.PAGE_AUTH_FN = self._auth
+
+    def test_a_usenet_row_without_import_links_the_arr(self):
+        libs = {"radarr": {"app": "radarr", "mode": "tiered", "ui": "http://radarr:7878"}}
+        r = {"instance": "radarr", "downloadId": "SABnzbd_nzo_1", "queue_id": 4, "movieId": 1, "title": "Film",
+             "release": "Film.2020.1080p.x265-GRP", "protocol": "usenet", "category": "needs_you", "detail": "why"}
+        cell = S.queue_act_cell(r, libs, None, "q-x")
+        self.assertNotIn("value='import'", cell)
+        self.assertTrue(cell.startswith("<a class=btn href='http://radarr:7878/activity/queue'"), cell[:120])
+        self.assertIn("Open in Radarr ↗", cell)
+        self.assertIn("No Import… here for a Usenet download", cell)
+        self.assertNotIn("known off", cell)
 
 
 if __name__ == "__main__":

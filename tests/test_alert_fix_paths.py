@@ -129,7 +129,7 @@ class EmptyPageWords(unittest.TestCase):
             S.JOB_INFO_FN, S.STAGED_FN, S.PAGE_AUTH_FN = o_info, o_staged, o_auth
         if "waits until the staged change" in h:
             self.assertNotIn("saves it as on", h)
-        self.assertIn("/settings?tab=schedule#job-integrity-scan", h)
+        self.assertIn("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan", h)
 
 
 class Loops(unittest.TestCase):
@@ -281,7 +281,7 @@ class TitleWayBack(unittest.TestCase):
 class TasksAnchors(unittest.TestCase):
     def test_off_job_links_its_schedule_row(self):
         h = S.render_jobs({"plex-check": {"enabled": False}}, "2026-12-10T08:00:00")
-        self.assertIn("href='/settings?tab=schedule#job-plex-check'", h)
+        self.assertIn("href='/settings?tab=schedule&amp;open=plex-check#job-plex-check'", h)
 
 
 class TitlePage(unittest.TestCase):

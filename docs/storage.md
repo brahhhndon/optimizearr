@@ -12,8 +12,9 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 
 ## Turning it on
 
-1. **Let it walk the folders** (optional, for files stored twice and untracked files): add a `storage` block.
-   Without one, `storage-audit` reads only the arrs: copies across libraries and space by codec and variant.
+1. **Let it walk the folders** (optional, for files stored twice and untracked files): fill in **Settings → General
+   → Folders**, or add a `storage` block by hand. Without one, `storage-audit` reads only the arrs: copies across
+   libraries and space by codec and variant.
 
    ```json
    "storage": {"path_map": {"/data": "/host/media"}, "torrent_roots": ["/host/media/torrents"]}
@@ -27,7 +28,7 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
    Read/Write; Compose: drop `:ro`), then **Settings → General → Quarantine**. To fix says so while the share is
    read-only.
 4. **Empty expired…** (optional, a separate switch): `quarantine.cleanup_enabled`.
-5. **Integrity scan** (optional): turn the job on on **Settings → Schedule**.
+5. **Integrity scan** (optional): turn the job on under **Settings → Schedule**.
 
 ## The Storage page
 
@@ -35,13 +36,16 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
-  yet, by library, with CSV and JSON. Each row links to its title page and offers **Stage: Efficient (prefer
-  smaller)** where that library takes it, so the upgrade search looks for a smaller copy. Rows replaced since the
-  audit are marked; Read only libraries are hidden unless you ask.
+  yet, by library, with CSV and JSON. A text box filters by title, path, library, codec or quality, and the score
+  column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
+  library takes it, so the upgrade search looks for a smaller copy; a library whose rows have no such button says why
+  above the list, with the one thing to do (for example, tick Efficient on Settings → Libraries). Rows replaced since
+  the audit are marked; Read only libraries are hidden unless you ask.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what keeping only the biggest copy would free.
-  A 4K copy next to a 1080p one is listed apart, as expected. **Delete this copy…** removes one copy through its arr
-  (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there.
+  A 4K copy next to a 1080p one is listed apart, as expected. For a movie, **Delete this copy…** removes one copy
+  through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there. A series pair
+  has **Open the title** and **Open in Sonarr ↗** instead: a whole series is unmonitored and deleted in Sonarr.
 - **Integrity scan:** how much of each library `integrity-scan` has checked ([below](#integrity-scan)).
 - **Quarantine:** each dated quarantine folder with its age, file count and size; open it to see the files.
 - **Disk space:** free space now. The trend and the day each disk fills are on [Trends](trends.md#disk-forecast).

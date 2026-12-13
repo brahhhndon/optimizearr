@@ -227,7 +227,7 @@ class Storage(unittest.TestCase):
         self.assertEqual(S.hog_no_action(FILES[1], LIBS, {}), "read-only library")
         self.assertEqual(S.hog_no_action(dict(FILES[0], lib="x"), LIBS, {}), "not in this tool's config")
         self.assertEqual(S.hog_no_action(dict(FILES[0], item=None), LIBS, {}), "the audit has no arr id for it")
-        self.assertEqual(S.hog_no_action(FILES[0], LIBS, {}), S.HOG_NO_EFFICIENT)
+        self.assertEqual(S.hog_no_action(FILES[0], LIBS, {}), "Efficient isn't turned on")
         many = [dict(FILES[0], item=i) for i in range(1, 121)]
         d2 = dict(d, files={"at": "x", "files": many}, replaced={})
         self.assertEqual(S._storage_hogs(d2, {"per": "50"}).count("<tr>") - 1, 50)
@@ -267,6 +267,10 @@ class RememberedLibrary(C.ServiceBase):
             self.assertIn("Max-Age=0", r.getheader("Set-Cookie"))                # not a library: never stored
             r, body = get("/queue", "oa_lib_queue=nope")
             self.assertNotIn("<option selected>nope", body)
+            r, body = get("/fix", "oa_lib_fix=sonarr")                          # To fix reads its own back too
+            self.assertIn("<option value='sonarr' selected>", body)
+            r, body = get("/fix")
+            self.assertNotIn("<option value='sonarr' selected>", body)
             del c
         finally:
             srv.close()
@@ -283,6 +287,14 @@ class TasksAndLogs(unittest.TestCase):
         self.assertEqual(S.run_dots("audit", {}), "")
         self.assertIn("#run-20261204-0400", S.render_jobs({"audit": dict(j, enabled=True, rc=2, last="x")}, None,
                                                          log_links=True))
+
+    def test_every_run_dot_kind_but_ok_has_its_own_colour(self):
+        # a.rdot sets the OK green (0-1-1): each other kind's rule must be at least as specific, after it
+        for k in S.RUN_DOT_WORDS:
+            if k != "ok":
+                self.assertIn(f"a.rdot.rd-{k}{{", S.CSS)
+        h = S.run_dots("audit", {"runs": [{"at": "2026-12-04T04:00:00", "rc": 2, "kind": "failed"}]})
+        self.assertIn("class='rdot rd-failed'", h)
 
     def test_job_count_counts_every_job_on(self):
         jobs = {"a": {"enabled": True, "rc": 0}, "b": {"enabled": True}, "c": {"enabled": True, "rc": 0,

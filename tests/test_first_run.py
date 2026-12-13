@@ -373,6 +373,45 @@ class SetupNumbers(C.ServiceBase):
         self.assertNotIn("More steps appear", S.render_setup(st))
 
 
+class NotNeededSteps(unittest.TestCase):
+    """a step Setup lists as not needed here (naming and x264 on a stack with no Managed library, say) never keeps
+    Status' setup banner up, is never its "next", and never holds the upgrade search back"""
+    NA = {"naming fixed": S.SETUP_NOT_MANAGED + ": x", "x264 text required": S.SETUP_NOT_MANAGED + ": x"}
+
+    def st(self, cl):
+        return {"jobs": {}, "sweep": {"enabled": True, "state": "running", "reason": "", "searches": [],
+                                      "stop_requested": False, "waiting_on": None, "waiting_since": None},
+                "guards": [], "audit": None, "groups": None, "versions": {"tool": "1.0.0", "data_version": "x"},
+                "to_fix": {}, "pending_changes": 0, "checklist": cl, "setup_na": dict(self.NA),
+                "verify_passed": True}
+
+    def test_no_banner_when_every_counted_step_is_done(self):
+        cl = [["page password", True, ""], ["naming fixed", False, ""], ["x264 text required", False, ""],
+              ["sweep enabled", True, ""]]
+        self.assertNotIn("setup1", S.render(self.st(cl)))
+
+    def test_next_is_a_counted_step(self):
+        cl = [["page password", True, ""], ["naming fixed", False, ""], ["x264 text required", False, ""],
+              ["sweep enabled", False, ""]]
+        h = S.render(self.st(cl))
+        self.assertIn("<b>Setup 1 of 2 done:</b>", h)
+        self.assertIn(S.SETUP_STEPS["sweep enabled"][0], h)
+        self.assertNotIn(S.SETUP_STEPS["naming fixed"][0], h)
+
+    def test_no_early_search_warning_for_a_step_not_needed(self):
+        cl = [["naming fixed", False, ""], ["x264 text required", False, ""], ["sweep enabled", True, ""]]
+        self.assertEqual(S.setup_sweep_warning(cl, na=self.NA), "")
+        self.assertEqual(S.setup_sweep_warning(cl, turning_on=True, na=self.NA), "")
+        self.assertIn("naming and x264", S.setup_sweep_warning(cl))          # needed: still said
+
+    def test_turn_on_is_offered(self):
+        cl = [["naming fixed", False, ""], ["x264 text required", False, ""], ["sweep enabled", False, ""]]
+        st = self.st(cl)
+        self.assertIn("<button>Turn on…</button>", S.setup_action("sweep enabled", st))
+        st["setup_na"] = {}
+        self.assertIn("after the naming fix and x264 steps", S.setup_action("sweep enabled", st))
+
+
 class StatusWhileSettingUp(unittest.TestCase):
     def verdict(self, cl, na=None):
         st = {"checklist": cl, "setup_na": na or {}, "jobs": {"audit": {"enabled": True, "rc": 0}}}

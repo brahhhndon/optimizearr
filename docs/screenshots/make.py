@@ -565,22 +565,22 @@ def write_plex_check(sd):
 def write_scorecard(sd):
     ix = [("UsenetPrime", 214, 92, 0.6, 3.1, 71, {}, 10, None),
           ("NZBVault", 167, 88, 0.8, 4.4, 66, {"failed": 3}, 15, None),
-          ("TorrentHub", 121, 74, 2.9, 19.5, 58, {"stalled": 9, "fake": 2}, 25, None),
+          ("TorrentHub", 121, 74, 2.9, 19.5, 58, {"stalled": 9, "fake": 2}, 25, 20),
           ("Orbit NZB", 58, 61, 1.4, 7.8, 49, {"failed": 11}, 20, 30)]
     wj(os.path.join(sd, "scorecard.json"), {
-        "at": at(0, 5)[:16].replace("T", " "), "days": 30, "grabs": sum(x[1] for x in ix),
+        "at": at(0, 5)[:19], "days": 30, "grabs": sum(x[1] for x in ix),
         "indexers": [{"indexer": a, "grabs": b, "success": c, "median_h": d, "p90_h": e, "x265": f, "removed_by": g,
                       "priority": h, "suggest": i if i is not None else h} for a, b, c, d, e, f, g, h, i in ix],
         "indexer_health": {"days": 7, "slow_ms": 4000, "fail_share": 0.25, "rows": [
-            {"name": "UsenetPrime", "avg_ms": 610, "queries": 2410, "rss_queries": 803, "grabs": 96, "fail_share": 0.0,
+            {"id": 1, "name": "UsenetPrime", "avg_ms": 610, "queries": 2410, "rss_queries": 803, "grabs": 96, "fail_share": 0.0,
              "flags": [], "enable": True},
-            {"name": "NZBVault", "avg_ms": 980, "queries": 1980, "rss_queries": 660, "grabs": 71, "fail_share": 0.0,
+            {"id": 2, "name": "NZBVault", "avg_ms": 980, "queries": 1980, "rss_queries": 660, "grabs": 71, "fail_share": 0.0,
              "flags": [], "enable": True},
-            {"name": "TorrentHub", "avg_ms": 1740, "queries": 2870, "rss_queries": 956, "grabs": 38, "fail_share": 0.01,
+            {"id": 3, "name": "TorrentHub", "avg_ms": 1740, "queries": 2870, "rss_queries": 956, "grabs": 38, "fail_share": 0.01,
              "flags": [], "enable": True, "cloudflare": [{"state": "cached", "host": "torrenthub.example", "left": "41 min"}]},
-            {"name": "Orbit NZB", "avg_ms": 5230, "queries": 1630, "rss_queries": 543, "grabs": 22, "fail_share": 0.09,
+            {"id": 4, "name": "Orbit NZB", "avg_ms": 5230, "queries": 1630, "rss_queries": 543, "grabs": 22, "fail_share": 0.09,
              "flags": ["SLOW"], "enable": True},
-            {"name": "OpenTracker", "avg_ms": None, "queries": 0, "rss_queries": 0, "grabs": 0, "fail_share": None,
+            {"id": 5, "name": "OpenTracker", "avg_ms": None, "queries": 0, "rss_queries": 0, "grabs": 0, "fail_share": None,
              "flags": [], "enable": False}]},
         "lq_candidates": [{"group": "UnknownUploader", "why": "4 of 5 grabs removed as fake", "instances": ["radarr"]}],
         "groups": [{"group": g, "grabs": n, "success": ok, "median_h": h, "x265": x, "removed_by": rb}
@@ -910,10 +910,15 @@ def stage_changes(svc):
         return o
     upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "PixelForge added to its names"}]
     plan = {"instances": {
-        "radarr": {"ops": ops("radarr", "radarr", "tiered", cf_update=upd)},
+        "radarr": {"ops": ops("radarr", "radarr", "tiered", cf_update=upd, foreign_scored=[
+            {"name": "IMAX Enhanced", "profiles": [["1080p", 100], ["1080p · Efficient", 100]], "kept": False,
+             "zeroed": False}])},
         "sonarr": {"ops": ops("sonarr", "sonarr", "tiered", cf_update=upd, profile_update=[
             {"name": "1080p", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]},
-            {"name": "1080p · Efficient", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}])},
+            {"name": "1080p · Efficient", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}],
+            foreign_scored=[{"name": "x265 (HD)", "profiles": [["1080p", -10000], ["1080p · Efficient", -10000]],
+                             "kept": False, "zeroed": False},
+                            {"name": "AMZN", "profiles": [["1080p", 50]], "kept": False, "zeroed": False}])},
         "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": []}
     # made from the staged files, as `arrtool plan` records it: Changes then calls the plan current
     plan["desired_hash"] = T.desired_hash(T.Model(data_path=S.IMAGE_TIERS,

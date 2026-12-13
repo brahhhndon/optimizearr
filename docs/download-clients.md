@@ -37,7 +37,8 @@ each kind. Each of the three is only read until you turn its buttons on, on its 
 
 To edit the file by hand instead, the examples are `_transmission_example`, `_deluge_example`, `_rtorrent_example`
 and `_nzbget_example` in `config/instances.example.json`. Passwords stay in the environment, or in the status page's Settings (saved keys);
-the config holds only the variable names. Each torrent block also takes `path_map` (the client's paths to the same
+the config holds only the variable names, one variable per secret (qBittorrent's user name and password can't share
+its API key's variable). Each torrent block also takes `path_map` (the client's paths to the same
 folders here, mounted read-only), `torrent_roots` and `timeout`. If you configure several torrent clients, they are
 read together. If any one of them can't be read, the whole snapshot counts as unread and every torrent stays in
 its client.

@@ -42,7 +42,7 @@ The [README](../README.md#install) has the short version. This page has the deta
    ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
    Then answer Setup's **Private trackers?** step.
 8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)), once the naming
-   and x264 steps are done (Setup shows its **Turn on** button only then; Schedule warns but lets you). From then on, check
+   and x264 steps are done (Setup shows its **Turn on…** button only then; Schedule warns but lets you). From then on, check
    **Status** and **To fix** once a day. Next: [connect Plex or Jellyfin](integrations.md#media-servers-and-request-apps)
    and [turn on queue cleaning](queue-cleaning.md).
 
@@ -268,7 +268,7 @@ Integrations, Rules, General with the Connection and Config backups, Import sett
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.2`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.3`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 

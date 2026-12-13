@@ -285,7 +285,8 @@ Optimizearr then keeps the two apart and in step:
   lists titles that have a 4K file but no 1080p one, and the reverse.
 - **Storage → Copies side by side** (`storage-audit`) lists every title kept in two libraries, with quality, codec,
   HDR, audio, size and score in columns. 4K copies next to 1080p ones are listed apart, as expected; any other copy
-  is one to look at, and **Delete this copy…** there removes one copy through its arr (asks first).
+  is one to look at. For a movie, **Delete this copy…** there removes one copy through its arr (asks first); a
+  series pair links to Sonarr, where a series is deleted.
 - The upgrade search and the queue cleaner treat each instance as its own library, with its own safety checks and caps.
 
 Keep, Efficient and Lossless are per-title policies for the one file a library keeps, not extra copies.

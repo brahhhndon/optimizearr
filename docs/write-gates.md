@@ -141,7 +141,30 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   read-only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
   staging it again if the save is refused); **Read only → Managed** is not saved there: it is staged on Changes to
   apply (`kind: "mode"`) and planned and applied with the rest (the first-start config and the setup wizard still save
-  it).
+  it). The server decides that: any `general` save holding a `mode_` field stages, whatever tab or `next` the request
+  names (the wizard's Save writes its modes through its own `wizard_save` call).
+- Every Settings form carries a hidden `cfg_stamp` (`settings_stamp`: a hash of the config's `config_stamp` and the
+  staged edits it was drawn with). A save whose stamp no longer matches the file and Changes is refused ("the settings
+  changed since this page was drawn: reload it"), so a second tab can't undo another tab's save or a staged change;
+  `save_config` checks the file's stamp again under its lock. Settings and the wizard reload a changed file as they
+  draw (`Service.reload_if_changed`, the tick's own `_maybe_reload`), so a page drawn after a hand edit carries the
+  file's stamp and saves; one drawn before is still refused. Without a stamp (a scripted post) a pick back to the live
+  mode never takes a staged one out. The form's checks run again on the file as `save_config` reads it under the
+  lock (as the wizard's Save does): a library taken out by hand since is refused in words, never an HTTP 500. The file
+  is read as bytes, kept in the backup as those exact bytes, and must be UTF-8: a file that isn't is refused ("fix the
+  file by hand"), not rewritten.
+- **One variable, one consumer.** A variable a key, token, user name or password is read from is named by one
+  library, one app block or one notification target only: a key saved for it goes to every address that names it.
+  `key_env_taken` (on `arrtool.key_env_user`) is the one check, with the same words everywhere: Add a library, the
+  wizard's Add by hand and its hand-added libraries against the apps it sets up (`wizard_add_hand`, `wizard_preview`,
+  `wizard_clean`, `save_key`), an Integrations card's variable fields that change or are filled in by default
+  (`block_key_env_check`; a block's own fields, such as qBittorrent's key, user name and password, don't count against
+  each other there, but its user name or password may not share its key's variable: `own_key_env_clash`, for any
+  block with a key field and a user or password field) and Add a notification target (a target's own variables are
+  all different). A hand-added library `wizard_clean` drops for a clash is kept by name and variable only
+  (`draft.dropped`, until the wizard is past step 2), and step 2 says which library or app reads its variable. Only a newly named or changed field is refused: two libraries that
+  already share a variable in an existing config stay as they are. The hint names the blank field's variable only
+  when it is valid and free, else a free one.
 - **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
   confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
@@ -164,7 +187,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   takes the whole block out through the same config save (confirm page, staged-clash check, model check, backup,
   service log line); a Rules block has none. The block's saved keys that no other block names are removed from
   `secrets.json` right after the save (`block_keys_going`, then the wizard's `wizard_drop_unused_keys`); the confirm
-  page names each variable, and the service log says each by its variable name only. A Plex, Jellyfin or Emby save or
+  page names each variable, and the service log says each by its variable name only. A variable field that changes or
+  is filled in by default must name a variable no library, other app or notification target uses (one variable, one
+  consumer, above). A Plex, Jellyfin or Emby save or
   Remove… never moves a Leaving Soon library to another server (`ls_keep_servers`): a library with no `server` of
   its own gets the one it uses now written by the same save, and the confirm page names it; libraries on a removed
   server are named as stopping. Undo: save the card again, or Config backups → Roll back (a removed key is saved
@@ -191,18 +216,33 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`schedule_turning_on`). Turning one off is an ordinary save. The upgrade search turns on (Schedule, or Setup's
   **Turn on**, `sweep_on`) only once the config check has passed (`Service.verify_ok`); arrtool's `sweep` refuses
   without `verified.json` as well. Undo: untick and save.
-- Notification URLs and keys never go into the config: they are saved as keys (`secrets.json`, 0600).
+- Notification URLs and keys never go into the config: they are saved as keys (`secrets.json`, 0600). A target's
+  saved values are bound to that target (`notify:<type>:<url_env>`, `arrtool.notify_binding`), as an arr's key is
+  bound to its address: a second target naming the same variable turns the saved value "moved" instead of sending
+  it there. A value 1.0.2 saved (bound to `""`) stays in use while one target alone names its variable. Add a
+  notification target refuses a variable a library, an app or another target already uses.
 - **Turn on and run now…** saves `service.jobs.<job>` and then calls Run now, only where `turn_on_ok`
   allows it: jobs in `RUN_NOW`, with no `--apply`, not in `TURN_ON_NEVER` or `CONFIG_HELD_WRITERS` (never
   queue-clean, the sweep, apply, repair-imports, plex-addedat, media-addedat, leaving-soon or detect-deletions).
 - **Stop checking** (danger confirm, below) takes a library the last fleet run could not reach and that is
   marked `"archived": true` (or named `_archive…`) out of this tool's config through the same save (`save_config`); its **Put it back…** restores that one backup while nothing else in the config changed.
+  Like Remove…, it is refused while another block still names the library (`config_refs`, the same words), checked
+  again on the file under the write lock. Apps offers the button only when that check passes (`render_fleet` gets the
+  config): a library a setting names shows that setting, linked when the page has one (`config_refs_where`), instead.
+  `config_refs` reads only the fields that name libraries: `sweep.protected_libraries`,
+  `queue_clean.protected_libraries`, `quality_repair.rename_only_libraries`, `leaving_soon.libraries`' keys,
+  `watch_audit.variant_rules[].libraries`, `bazarr` `instances` (one block or a list), `sub_audit.instances`' keys and
+  `skip_instances`, `detect_deletions.instances`, `fleet.skip`, both sides of `fleet.pairs`, and the libraries a
+  `plex` / `jellyfin` / `emby` `sections` object lists. A qBittorrent category, a section name or `fleet.baseline`'s
+  app keys are never a reference.
   Its saved key that no other library or app names is removed from `secrets.json` right after the save
   (`keys_going_after`, then `wizard_drop_unused_keys`), as Integrations' Remove… does: the confirm page names it,
   and Put it back… doesn't bring it back (save it again on Keys).
 - **Libraries → Add one by hand / Remove a library…** (`instance_add`, `instance_remove`) are the same config save. Add writes
   one Radarr or Sonarr entry in `mode: "protect"` (a name `INSTANCE_NAME_RX` allows, no `..`, not taken; an http(s)
-  address; with a static connection a key variable `_ENV_NAME` allows, never a key). Remove takes one entry out and is
+  address; with a static connection a key variable `_ENV_NAME` allows and nothing else uses, never a key; refused for
+  a name another block still names, `config_refs`, so a new library never takes on an old one's protected list or
+  Leaving Soon entry). Remove takes one entry out and is
   refused for the last library or while another block still names it; its confirm page says what stops, in one
   line for the library (its keys in Details). Remove's saved key that no other library or app names is removed from
   `secrets.json` right after the save (`keys_going_after`, then `wizard_drop_unused_keys`), named on the confirm page
@@ -225,6 +265,17 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   naming what stops being checked, with a tick box (`understood`) the service checks; taking a skip out or setting a
   path is a plain confirm. Nothing is skipped by default. Undo: pick Read it from again, or Config backups → Roll
   back.
+- **General → Folders** (`storage_folders`, `storage_folders_mutation`) is the same config save (confirm page,
+  staged-clash check, model check, backup): it sets only `storage.path_map` (parsed like a client's Folders, checked
+  by arrtool's `storage_conf_errors` before the confirm); the block is edited in place, so its other keys, `_`
+  comment keys and key order stay, and blank takes only `path_map` out (the whole block when nothing but `_` keys
+  would be left, which then stay). A line with a second `=`, a `.` or `..` part, a control character (`\x7f` too)
+  or a left-hand path already on another line is refused, and at most 50 lines are taken, counted as typed. It reads files only; nothing turns on. Undo: save the old lines
+  again, or Config backups → Roll back.
+- **Libraries → Per-title copies** (`vk~`, `vkshown~` in the Libraries form) is the same config save: it sets
+  `instances.<name>.features.variants` to the ticked Keep and Efficient (Lossless and any other variant kept), only
+  on a Managed library with a ladder that isn't 4K (`variants_settable`; refused otherwise). Nothing is written to an
+  arr until the next plan and Apply. Undo: untick, or Config backups → Roll back.
 - **Rules → Leaving Soon → Libraries** (`ls_libraries`) is the same config save: per Radarr/Sonarr library that isn't
   Read only, `leaving_soon.libraries.<name>`'s `section`, `server` (always written, so the library never follows a
   default that moves when a media server is added or removed) and the two day rules (`watched_more_than_days`,
@@ -253,6 +304,18 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   or the typed-fields copy (`WIZ_TYPED_RX`). qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are
   such variables and optional: the wizard names them in the qbit block (`user_env`, `pass_env`) only once one was
   saved there, so a blank login never reaches the config.
+  On step 2 (static connection) each library's row holds a `key~NAME` field, saved by its **Save and test** or by
+  Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
+  `test-key --url NAME=URL`; a typed key whose test fails is not kept). A library added by hand on that step (in the
+  draft, not yet in the config) has the same row and the same path: its variable counts as the config's only for
+  that save, bound to the address it was added with, and it is tested with `test-key --draft-lib
+  NAME=APP=VARIABLE=URL` (a Read only library in that run's config only; arrtool checks every part again and refuses
+  a name the config has, or a key variable another library or app uses; Add by hand, and Settings → Libraries → Add a library, refuse that variable first).
+  Add by hand also refuses the variable of an app the draft sets up on step 5 (`wizard_apps_cfg`); step 5 never
+  offers or saves a hand-added library's variable as an app's key; Review and Save refuse a draft where a hand-added
+  library and an app share one (`wizard_manual_clash`, said on step 2); a draft saved before this is checked again
+  when it is read (`wizard_clean` drops such a row), and `save_key` refuses a hand-added library's key whose variable
+  the config already uses. Taken out before Save, its key is listed on Keys as unused, with Remove….
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
   (`instance_add`, `general`, `integration`, `integration_many`, `job_on` for a read-only job only), each checked
   by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
@@ -442,7 +505,7 @@ These may act on any library in the config, protect mode included, unless noted.
   would import changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
-  Unblock or Unblock and search…).
+  Unblock or Unblock and search).
 - **Rename one title** or one season: the arr's `GET /rename` preview shown old → new, then `RenameFiles` with
   exactly those file ids, re-checked against a fresh preview; refused on a protected library unless it has
   `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
@@ -485,12 +548,27 @@ the old value (`--value`), accepted only when it is the before of the newest jou
 - `indexer-disable`: `PUT /api/v1/indexer/{id}`, `enable` false (Undo: true).
 - `indexer-priority`: `PUT /api/v1/indexer/{id}`, `priority` 50 (Undo: the old 1..50). Also on the Indexers page
   (`/indexers`), as **Set it to 50 (lowest)…** on a row whose suggested priority is lower than its current one (a higher
-  number) and that isn't at 50 yet; the Prowlarr id comes from the same scorecard report's `indexer_health` rows.
+  number) and that isn't at 50 yet, only when there is no **Set the suggested priorities…** button (the scorecard has
+  no report time or no Prowlarr ids): one number per indexer. The Prowlarr id comes from the same scorecard report's
+  `indexer_health` rows.
+- `indexer-suggested` (Indexers page, **Set the suggested priorities (N)…** under the Indexers table): `PUT
+  /api/v1/indexer/{id}`, `priority` to the scorecard's suggestion (1..50), one indexer at a time, at most 20. The request
+  carries only the scorecard report's time (`--target`, 14 digits); arrtool reads the ids and numbers from its own
+  `scorecard.json` and refuses when that report has changed since the page was drawn. An indexer is written only when
+  Prowlarr still has the name and the priority the report read (one changed in Prowlarr since stays, and the confirm
+  page says so); each is read back after. An indexer Prowlarr no longer has is skipped and named. When no indexer
+  would change, it refuses before the confirm page. Each write is journaled as an `indexer-priority` change (`via:
+  indexer-suggested`), so Apps → Changed from this page has an Undo per indexer through that gate. arrtool returns
+  what it wrote as data (`done`: id, name, number); the page lays it over the scorecard by Prowlarr id, as it does
+  each `indexer-priority` press (an Undo included), until the next scorecard.
 - Also on the Indexers page: each flagged row of **Prowlarr: indexer health** (`/indexers#health`, FAILING, SLOW,
   ZERO-YIELD or backed off) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
   indexer), **Lower its priority…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
   from a request.
+- Also on the Indexers page: **Prowlarr sync** (`/indexers#sync`) shows **Sync now…** (`prowlarr-sync`, the same form
+  and confirm page as Apps) once, above its table, only when the Apps check found a library that differs from what
+  Prowlarr syncs. No target: Prowlarr's sync covers every app.
 - `indexer-reject-blocklisted`: `PUT /api/v3/indexer/{id}` in one arr, for each torrent indexer the
   indexer-blocklist finding lists (at most 20), the `rejectBlocklistedTorrentHashesWhileGrabbing` entry of `fields`
   on (Undo: off, one indexer).

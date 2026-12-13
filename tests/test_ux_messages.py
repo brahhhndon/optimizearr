@@ -28,7 +28,7 @@ class Flash(unittest.TestCase):
         self.assertIn("<section class=bad id=msg role=alert", h)
         self.assertIn("x &lt;b&gt;", h)
         self.assertIn("<a class='btn small' href='/settings?tab=general#config-backups'>Config backups</a>", h)
-        self.assertIn("href='/settings?tab=schedule#job-audit'", S.flash_html(err=S.flash_text("x", "schedule:audit")))
+        self.assertIn("href='/settings?tab=schedule&amp;open=audit#job-audit'", S.flash_html(err=S.flash_text("x", "schedule:audit")))
         self.assertNotIn("<a", S.flash_html(err="plain words"))          # a plain str carries nothing
 
     def test_undo_has_one_shape(self):
@@ -157,7 +157,7 @@ class Pages(unittest.TestCase):
     def test_stale_snapshot_answers_instead_of_asking(self):
         off = S.snapshot_stale_html("plex-snapshot", {"enabled": False}, "plex")
         self.assertIn("is off", off)
-        self.assertIn("href='/settings?tab=schedule#job-plex-snapshot'", off)
+        self.assertIn("href='/settings?tab=schedule&amp;open=plex-snapshot#job-plex-snapshot'", off)
         failed = S.snapshot_stale_html("plex-snapshot", {"enabled": True, "rc": 2, "summary": "HTTP 401"}, "plex")
         self.assertIn("the last run failed (HTTP 401)", failed)
         self.assertNotIn("?</p>", off + failed)

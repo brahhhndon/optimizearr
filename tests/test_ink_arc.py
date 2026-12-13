@@ -134,7 +134,7 @@ class Palette(unittest.TestCase):
 
     def test_no_group_colours_in_the_sidebar(self):
         self.assertNotRegex(S.CSS, r"nav \.grp\.g\d\{--gc")
-        self.assertIn("nav .grp{--gc:var(--line2);--gt:var(--sidehi)}", S.CSS)
+        self.assertIn("nav .grp{--gc:var(--sideline2);--gt:var(--sidehi)}", S.CSS)   # the dark band's own line
 
     def test_one_focus_ring(self):
         self.assertIn(":focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid "
@@ -226,6 +226,82 @@ class AllClear(unittest.TestCase):
         h = S.empty_state("No search report yet", "It fills in later.", back="/search")
         self.assertRegex(h, r"<section class=empty><span class=eic style='--ic:url\(/ui/[a-z-]+\.svg\)' aria-hidden=true>")
         self.assertIn("--ic:url(/ui/clock.svg)", S.empty_state("x", "y", back="/no-such-page"))
+
+
+
+def css_rules():
+    """(selector list, body) of every rule in S.CSS, comments out, in order (rules inside @media included)"""
+    css = re.sub(r"/\*.*?\*/", "", S.CSS, flags=re.S)
+    return [(sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)]
+
+
+class Pills(unittest.TestCase):
+    def test_negative_score_is_red_again(self):
+        self.assertIn("sneg", S.score_pill(-10000))
+        self.assertIn("spos", S.score_pill(50))
+        self.assertNotIn(".pill.lab{color:var(--text)}", S.CSS)
+        self.assertIn(".pill.lab:not(.sneg){color:var(--text)}", S.CSS)
+        last_pill = S.CSS.rindex(".pill:not(.zz){")
+        neg = S.CSS.index(".pill.lab.sneg:not(.zz){--c:var(--bad);")
+        self.assertGreater(neg, last_pill)
+
+    def test_light_mode_keeps_fact_tags_outlined(self):
+        tint = S._INK_LIGHT.index(".content .pill:not(.zz){")
+        for c in ("p-usenet", "p-torrent", "q-bluray", "q-web", "q-hdtv", "q-remux", "c265", "c264", "p-off"):
+            self.assertGreater(S._INK_LIGHT.index(f".content .pill.{c}:not(.zz)"), tint, c)
+        self.assertIn(":where(html[data-theme=light]) .content .pill.c264:not(.zz)", S.CSS)
+        self.assertNotIn(":is(.p-usenet", S._INK_LIGHT)     # _theme_scope splits a selector list at its commas
+
+
+class DarkBand(unittest.TestCase):
+    """the sidebar and header stay dark in light mode: their rules use the --side* tokens, not the page's"""
+    PAGE_TOKENS = re.compile(r"var\(--(mut|link|surf2|line2)\)")
+    # set from a page token, then overridden by a later rule from a --side* token: the later selector
+    OVERRIDDEN = {"nav .n.mut": "nav .n:not(.zz)"}
+
+    def test_no_page_token_on_the_band(self):
+        rules = css_rules()
+        bad = []
+        for i, (sel, body) in enumerate(rules):
+            band = [x.strip() for x in sel.split(",") if x.strip().startswith(("nav ", "header.top "))]
+            if not band or not self.PAGE_TOKENS.search(body):
+                continue
+            later = self.OVERRIDDEN.get(sel)
+            if later and any(s_ == later for s_, _ in rules[i + 1:]):
+                continue
+            bad.append(sel)
+        self.assertEqual(bad, [])
+
+    def test_the_fixed_rules(self):
+        self.assertIn("nav .links a .offw{font-size:11.5px;color:var(--sidemut)", S.CSS)
+        self.assertIn("nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--sidefocus)", S.CSS)
+        self.assertIn("header.top form.find input:focus-visible{outline:2px solid var(--sidefocus)", S.CSS)
+        self.assertIn("border-top:1px solid var(--sideline);max-height:70vh", S.CSS)
+
+
+class Markup(unittest.TestCase):
+    def test_empty_state_heading_keeps_its_own_margins(self):
+        self.assertIn("section:not(.dlg):not(.empty)>h2:first-child{margin:-14px -18px 12px", S.CSS)
+        self.assertNotIn("section:not(.dlg)>h2:first-child{", S.CSS)
+
+    def test_phone_padding_after_the_card_rules(self):
+        card = S.CSS.index("section:not(.dlg):not(.empty)>h2:first-child{margin:-14px -18px 12px")
+        phone = S.CSS.index("@media (max-width:760px){section{padding:12px}section:not(.dlg):not(.empty)>"
+                            "h2:first-child,section.fold>details>summary{")
+        self.assertGreater(phone, card)
+
+    def test_unknown_group_text_is_muted(self):
+        self.assertIn("code.rel .grp.lt-tunk{color:var(--mut)}", S.CSS)
+
+    def test_wrapping_pills_have_the_small_radius(self):
+        self.assertIn(".pill.pw{white-space:normal;overflow-wrap:break-word;text-align:left;max-width:100%;"
+                      "border-radius:var(--rs)}", S.CSS)
+        self.assertIn("table.fmttab .pill{margin-left:6px;white-space:normal;border-radius:var(--rs)}", S.CSS)
+
+    def test_a_form_line_is_a_div(self):
+        self.assertIn("div.pline{margin:6px 0}", S.CSS)
+        self.assertNotIn("<p class=flashfix>", SRC)
+        self.assertIn("<div class='pline wiz-offer'>", S.WIZARD_OFFER)
 
 
 if __name__ == "__main__":

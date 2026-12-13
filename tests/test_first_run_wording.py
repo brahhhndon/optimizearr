@@ -38,7 +38,7 @@ class Words(unittest.TestCase):
     def test_integrity_scan_need_names_real_places(self):
         need = S.WIZ_JOB_NEEDS["integrity-scan"]
         self.assertNotIn("Settings → Storage", need)
-        self.assertIn("storage.path_map", need)
+        self.assertIn("/settings?tab=general#folders", need)          # the Folders field, not the file
         self.assertIn("empty Media share path", need)
 
     def test_estimate_names_the_lane_and_the_set_it_counts(self):
@@ -46,8 +46,8 @@ class Words(unittest.TestCase):
             "files": 30, "mix": [], "ranked_x265": 18, "noup_files": 0,
             "lanes": {"cf_score": {"files": 12, "size_gb": 50.0, "est_saved_gb": None, "target_files": 3}}}}}
         h = S.render_simulate(sim)
-        self.assertIn("radarr, below their profile&#x27;s upgrade-until score: 12 files to upgrade and 3 x265 files "
-                      "already at the upgrade-until score to measure from", h)
+        self.assertIn("radarr, below their profile&#x27;s target score: 12 files to upgrade and 3 x265 files "
+                      "already at the target score to measure from", h)
         self.assertNotIn("Est. saved is unknown", h)
 
     def test_keep_all_says_which_formats_double_the_ladder(self):

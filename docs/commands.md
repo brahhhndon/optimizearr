@@ -127,7 +127,10 @@ The status page runs nine more, which print one JSON line for it; run by hand th
 - `posters [--max N]` (read-only): caches the arr posters of the titles the page lists in `state/posters`: the
   Leaving Soon titles first, then every title of the last `audit`. It fetches at most N a run (default 300): missing
   posters first, then ones older than 7 days. A title whose arr has no poster is tried again after 7 days.
-- `test-key VARIABLE`: one read with a saved or set key, for Settings → Keys' **Test**.
+- `test-key VARIABLE [--url NAME=URL] [--draft-lib NAME=APP=VARIABLE=URL]`: one read with a saved or set key, for
+  Settings → Keys' **Test**. `--url` tests a library at the address the setup wizard typed; `--draft-lib` tests a
+  library added by hand on wizard step 2 (added as Read only, in that run's config only; a name the config already
+  has, or a key variable another library, app or notification target uses, is refused).
 - `test-client transmission|deluge|rtorrent|nzbget`: one read-only version call with the login the block names (none
   for an `scgi://` rTorrent), for the **Test the connection** on the Transmission, Deluge and rTorrent Integrations
   cards (`nzbget` from a terminal only: its card has no Test).
@@ -301,7 +304,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 
 ### Files and storage
 
-- `integrity-scan` (read-only; job off by default, Run now works) runs `ffprobe` on library files. Needs `storage.path_map`. The image includes ffmpeg; elsewhere, without `ffprobe` on PATH, it says so and does nothing.
+- `integrity-scan` (read-only; job off by default, Run now works) runs `ffprobe` on library files. Needs `storage.path_map` (Settings → General → **Folders**). The image includes ffmpeg; elsewhere, without `ffprobe` on PATH, it says so and does nothing.
   - **Which files:** `integrity_scan.files_per_run` (200) not-yet-checked files a run, remembering each by path, size and mtime. New imports go first (newest `dateAdded`, else mtime), and with the job on, an arr Download webhook queues a run.
   - **What it flags:** files that fail to open, have no duration or report decode errors, in To fix → *Files that won't play (integrity scan)*. With `integrity_scan.decode_seconds` N (0, off), each file that probes clean also has its first and last N seconds decoded by `ffmpeg` (an argv list, `-protocol_whitelist file`, a minimal environment, the job's timeout); the end catches a copy cut short. Known-harmless stderr lines (Dolby Vision side data, subtitle streams it can't size, chapter quirks) never count, and a timeout or an ffmpeg that can't run is "couldn't check", never corrupt.
   - **Replace file…:** deletes the file through the arr, then searches. Its replacement is probed first when it arrives and the result shows as `REPLACEMENT` (ok, fails too, or no replacement within 30 days); a replacement that fails too is back on To fix. With `integrity_scan.replace_corrupt: true` (off by default) the row's **Replace file…** is one danger confirm that deletes the file through the arr and searches for its movie or season, checking the scan's finding again right before the delete; it is refused on Read only libraries and for files in Usenet folders, and the undo is the arr's Recycle Bin (the search can't be taken back). See [write-gates.md](write-gates.md#files-on-disk).
@@ -322,15 +325,15 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   box) and journals each; `undo-labels JOURNAL` puts them back. On the page it is To fix's **Relabel…**.
 - `upgrade-report [--days 30] [--loop-min 3]` pairs every import with the file it replaced and scores both with the current formats: what upgraded, what went down, rank moves, and titles that loop (imported `--loop-min` (3) or more times, a lower score, x265 replaced by x264). Exit 1 when it finds any.
 - `storage-audit` (read-only, Read only libraries too) lists the same movie (tmdb id) or series (tvdb id) with files in two libraries, with both paths and sizes (a 4K library next to a 1080p one is listed apart as expected 4K copies), and each library's GB by codec and by profile variant. With a `storage` block (`path_map` from the arrs' paths to the same folders here, mounted read-only) it also walks the root folders for video files no arr tracks (50 MB and up; sample, trailer and extras folders left out), finds library files with one link while a torrent of the same name and size exists in `torrent_roots` (default: `qbit.path_map`'s folders), and measures each recycle bin. It never deletes, moves or renames anything, never walks the Usenet `complete/` and `incomplete/` folders (nor the folders `sab.path_map` or `nzbget.path_map` point at), walks nothing during an Unraid parity check, and stops after `max_files` files (500,000). Writes `<state_dir>/storage-audit.json`; exit 1 when it finds duplicates, untracked or unlinked files.
-- `hdr-audit` (read-only, Read only libraries too) lists each 2160p library's HDR types and flags Dolby Vision with no HDR10 fallback, groups TRaSH lists for generated DV/HDR10+, and SDR at 2160p. `group-audit` finds files whose name ends in a known group the arr didn't store (fix with `repair-names` or `group_relabel`), and groups stored as `10bit-NAME`.
+- `hdr-audit` (read-only, Read only libraries too) lists each 2160p library's HDR types and flags Dolby Vision with no HDR10 fallback, groups TRaSH lists for generated DV/HDR10+, SDR at 2160p, and a file labelled 2160p whose video isn't 4K (under 3000 wide and under 1700 high, such as 1920x1040). `group-audit` finds files whose name ends in a known group the arr didn't store (fix with `repair-names` or `group_relabel`), and groups stored as `10bit-NAME`.
 - **Quarantine** (off until `quarantine.enabled` is true; the guide is [storage.md](storage.md)): untracked library files and orphaned torrent-folder files get a Quarantine… button that moves the file (a rename on the same disk; never a copy or a delete) into `<root>/.optimizearr-quarantine/<YYYYMMDD>/`, with Undo. It refuses the Usenet complete/incomplete folders, anything outside the media roots, folders, symlinks and files an arr or a torrent still uses. The media share is mounted read-only by default; to use it, set the Unraid template's *Media share* (`/host/media`) Access Mode to Read/Write (with compose, drop `:ro`). To fix says so when the mount is read-only.
 - **Storage page** (`/storage`, Library in the sidebar; read-only): **Space hogs** lists every library file from the
   weekly `storage-audit` (which also saves `storage-files.json.gz`, from the reads it already makes): largest files,
   most GB per hour of run time, or files not in x265 yet, by library and sortable, each linked to its title page with
   **Stage: Efficient (prefer smaller)** where that library takes it. **Copies side by side** puts a title kept in more than one
   library (same TMDB or TVDB id, 4K copies included) in columns: library, quality, codec, resolution, HDR, audio, size,
-  custom-format score and path, with the usual **Delete this copy…** (one file through the arr, then unmonitored there; asks
-  first). **Integrity scan** shows how much of each library `integrity-scan` has checked. **Quarantine** lists each
+  custom-format score and path, with the usual **Delete this copy…** for a movie (one file through the arr, then
+  unmonitored there; asks first); a series pair links to the title and to Sonarr, where a series is deleted. **Integrity scan** shows how much of each library `integrity-scan` has checked. **Quarantine** lists each
   `.optimizearr-quarantine/<date>/` folder with its age, file count and size, and the files.
 - **Empty expired…** (off until `quarantine.cleanup_enabled` is true): on Storage → Quarantine, permanently deletes
   quarantined files whose dated folder is older than `quarantine.expire_days` (30; at least 7). A danger confirm lists

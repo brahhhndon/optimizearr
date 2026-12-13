@@ -77,7 +77,7 @@ class Headers(unittest.TestCase):
 
     def test_quality_sizes_say_their_unit_once_and_in_decimal_gb(self):
         h = S._qs_rows([{"quality": "WEBDL-1080p", "min": 50, "preferred": 100, "max": 200}], {})
-        self.assertIn("MB per minute", h)
+        self.assertIn("Min (MB/min)", h)               # the unit in the header; the sentence is on the fold above
         self.assertIn("(3.0 GB per hour)", h)          # 50 MB/min = 3 GB an hour, decimal
 
     def test_file_sizes_are_decimal_words(self):
@@ -120,7 +120,8 @@ class Empties(unittest.TestCase):
     def test_no_library_says_where_to_add_one(self):
         src = SRC
         self.assertNotIn("The config lists none.", src)
-        self.assertIn("Add one on Settings → Libraries, or run the setup wizard.", src)
+        self.assertEqual(src.count("Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run "
+                                   "the <a href='/wizard'>setup wizard</a>."), 2)
 
     def test_the_mis_scored_report_is_named_as_the_page_is(self):
         src = SRC

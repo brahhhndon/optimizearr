@@ -164,7 +164,8 @@ def args(**kw):
     return type("A", (), a)()
 
 
-class ActFix(unittest.TestCase):
+class ActFixBase(unittest.TestCase):
+    """the fake Prowlarr and arrs and run_act/journal, without ActFix's own tests (a subclass runs only its own)"""
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -213,6 +214,8 @@ class ActFix(unittest.TestCase):
         self.assertNotIn("fields", text.replace("fields.", ""))          # never a record
         return [json.loads(x) for x in text.splitlines()]
 
+
+class ActFix(ActFixBase):
     def test_disable_preview_then_write_then_undo(self):
         p = self.run_act(target="5", preview=True)["preview"]
         self.assertEqual(p["rows"], [{"id": 5, "name": "Slow", "setting": "Enabled", "before": True, "after": False}])
@@ -446,9 +449,9 @@ class Render(unittest.TestCase):
             self.assertEqual([a["do"] for a in acts], ["indexer-delete"], enable)
 
     def section(self, h, sid):
-        """one library's block (div.fleetlib, inside Radarr and Sonarr) or one section, by its id"""
+        """one library's block (details.fleetlib, inside Radarr and Sonarr) or one section, by its id"""
         i = h.index(f"id={sid}") if f"id={sid}" in h else h.index(f"id='{sid}'")
-        ends = [j for j in (h.find("<div class=fleetlib", i + 1), h.find("</section>", i)) if j > 0]
+        ends = [j for j in (h.find("<details class=fleetlib", i + 1), h.find("</section>", i)) if j > 0]
         return h[i:min(ends)]
 
     def test_buttons_links_and_read_only(self):
@@ -471,7 +474,9 @@ class Render(unittest.TestCase):
             self.assertIn(f"name='do' value='{do}'", pr)
         self.assertIn("http://pr:9696/settings/applications", pr)
         self.assertIn("class='danger'", pr)                               # Delete… looks dangerous
-        self.assertIn("value='stop_checking'", h)
+        # a report read without the config has no archived fold: no Stop checking… (its press would be refused);
+        # the fold and its buttons: test_apps_archived_folds
+        self.assertNotIn("value='stop_checking'", h)
 
     def test_library_names_link_only_to_blocks_on_the_page(self):
         rep = fleet_rep()
@@ -640,6 +645,32 @@ class ArchivedFlag(unittest.TestCase):
         self.assertTrue(S.stop_checking_ok("_archive-x", libs, down))
         self.assertFalse(S.stop_checking_ok("radarr", libs, down))
         self.assertFalse(S.stop_checking_ok("radarr-old", libs, []))          # reachable: no button
+
+
+class IndexersSync(unittest.TestCase):
+    def setUp(self):
+        self._auth = S.PAGE_AUTH_FN
+        S.PAGE_AUTH_FN = lambda: "password"
+
+    def tearDown(self):
+        S.PAGE_AUTH_FN = self._auth
+
+    def test_sync_now_only_when_a_library_differs(self):
+        pr = {"ui": "http://prowlarr:9696", "sync": [{"arr": "radarr", "state": "drift", "missing": ["IdxB"]},
+                                                    {"arr": "sonarr", "state": "ok"}]}
+        h = S.render_prowlarr_sync({"prowlarr": pr})
+        self.assertEqual(h.count("value='prowlarr-sync'"), 1)
+        self.assertIn("href='http://prowlarr:9696/settings/applications'", h)
+        self.assertIn("Open in Prowlarr ↗", h)
+        ok = S.render_prowlarr_sync({"prowlarr": dict(pr, sync=[{"arr": "sonarr", "state": "ok"}])})
+        self.assertNotIn("value='prowlarr-sync'", ok)
+
+    def test_states_say_what_to_do(self):
+        pr = {"sync": [{"arr": "anime", "state": "no app"}, {"arr": "radarr-4k", "state": "ambiguous"}]}
+        h = S.render_prowlarr_sync({"prowlarr": pr})
+        self.assertIn("Prowlarr has no app for this library: add it in Prowlarr", h)
+        self.assertIn("two Prowlarr apps have this library&#x27;s address: remove one in Prowlarr", h)
+        self.assertNotIn("value='prowlarr-sync'", h)
 
 
 if __name__ == "__main__":

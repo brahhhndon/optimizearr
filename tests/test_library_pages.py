@@ -94,7 +94,7 @@ class Upgrades(unittest.TestCase):
         self.assertIn("<b class=ok>→ 20</b> upgrades (5%)", h)
         self.assertIn(">Cutoff unmet<", h)
         self.assertNotIn(">cutoff<", h)
-        self.assertIn("<a href='/settings?tab=schedule#job-sweep'>slow it down</a>", h)
+        self.assertIn("<a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>slow it down</a>", h)
 
     def test_labels_and_intro(self):
         self.assertEqual(S.VARIANT_WORDS["Efficient"], "Efficient")
@@ -227,8 +227,10 @@ class Storage(unittest.TestCase):
     def test_shared_reason_said_once_and_no_empty_actions_column(self):
         d = {"files": {"at": "2026-12-01T00:00:00", "files": [hog(i) for i in range(1, 6)]}, "libs": LIBS, "ov": {}}
         h = S._storage_hogs(d, {})
-        self.assertEqual(h.count(S._e(S.HOG_NO_EFFICIENT)), 1)
-        self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Settings → Libraries</a>", h)
+        self.assertEqual(h.count("No Stage: Efficient button in"), 1)                 # said once, open
+        self.assertIn("<b>No Stage: Efficient button in radarr</b>", h)
+        self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", h)
+        self.assertIn("is never searched again, however big", h)
         self.assertNotIn("<th class=act>", h)
 
     def test_buttons_keep_the_actions_column(self):
@@ -400,6 +402,25 @@ class Find(unittest.TestCase):
         item = {"ignored": False, "what": "Dark Water", "detail": "Dark.Water.x265-SEV.mkv", "library": "sonarr",
                 "area": next(iter(S.FIX_AREAS))}
         self.assertIn("matched in its details", S.render_find("sev", [item], [], LIBS, ([], 0)))
+
+
+class CopiesSeries(unittest.TestCase):
+    def test_a_series_pair_links_sonarr_and_promises_no_delete(self):
+        def f(lib, size, ep):
+            return {"lib": lib, "app": "sonarr", "tvdb": 7, "title": "Long Show", "year": 2010, "size": size,
+                    "item": 3, "file": ep, "season": 1, "path": f"/tv/Long Show/S01E{ep:02d}.mkv", "slug": "long-show"}
+        files = [f("sonarr", 2e9, e) for e in range(1, 4)] + [f("sonarr-b", 1e9, e) for e in range(1, 4)]
+        libs = {"sonarr": {"app": "sonarr"}, "sonarr-b": {"app": "sonarr"}}
+        arrs = {"sonarr-b": {"ui": "http://sonarr-b:8989", "app": "sonarr"}}
+        h = S._storage_copies({"files": {"files": files, "at": "x"}, "libs": libs, "arrs": arrs}, {})
+        self.assertIn("href='http://sonarr-b:8989/series/long-show'", h)
+        self.assertIn("Open in Sonarr ↗", h)
+        self.assertIn(">Open the title</a>", h)
+        self.assertNotIn(">Delete the", h)
+        self.assertNotIn("· Delete the", h)
+        self.assertIn("back if the sonarr-b copy goes (a whole series is deleted in Sonarr)", h)
+        self.assertIn(">Smaller copy</a></th>", h)                                 # a sortable heading
+        self.assertIn("A series' copy goes in Sonarr", h)
 
 
 if __name__ == "__main__":

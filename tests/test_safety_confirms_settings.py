@@ -201,8 +201,9 @@ class StagedSaves(Base):
                          [{"kind": "mode", "instance": "radarr", "mode": "tiered", "ladder": "standard"}])
         tab = self.req("GET", "/settings?tab=libraries", self.html(ck))[1].decode()
         self.assertIn("staged on Changes", tab)
-        # picking the live mode again takes the staged change out
-        self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, mode_radarr="protect", confirmed="1"))
+        # picking the live mode again, on a form drawn with the staged pick on it, takes the staged change out
+        self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, mode_radarr="protect", confirmed="1",
+                                                            cfg_stamp=self.svc.drawn_stamp()))
         self.assertEqual(self.svc.pending_edits(), [])
 
     def test_read_only_now_takes_a_staged_pick_out(self):

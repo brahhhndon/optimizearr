@@ -27,7 +27,10 @@ time; Settings → Keys and Libraries offer it too while the config is still the
    the config is unticked and stays untouched unless you tick it. With a static connection the wizard says why it
    can't look, and each library gets a row with its address and a key field: **Save and test** saves the key (for
    that address) and tests it, and Next with keys typed does the same. A library is added by hand with its name,
-   address and the *name* of the variable holding its key.
+   address and the *name* of the variable holding its key; its row then appears in the table with the same key field
+   (its key is saved for the address it was added with and tested there, before the last step's Save adds it). One
+   whose variable another library or app already reads is taken out, and step 2 names it and says which one reads
+   that variable.
    With the local connection the keys are read from each arr's appdata folder; what it needs is the **server
    address** the arrs answer at. When the config has none (`ARR_HOST` blank and nothing answered at the first start),
    the step shows a Server address field, filled in when the arrs answer `/ping` at the container's gateway or
@@ -186,7 +189,8 @@ open sections stay open; **Stop auto-refresh** beside the heading ends that.
 ## To fix
 
 One list of everything that needs you, from every job: downloads waiting for a manual import, mis-scored files,
-broken files and dubbed first audio tracks, 4K HDR problems (Dolby Vision without HDR10, SDR at 2160p), encodes the
+broken files and dubbed first audio tracks, 4K HDR problems (Dolby Vision without HDR10, SDR at 2160p, and a file
+labelled 2160p whose video isn't 4K, such as 1920x1040), encodes the
 arr holds as Remux (`repair-quality` fixes them from a terminal; see [commands.md](commands.md)), release groups
 stored wrong, undersized encodes, looping titles, new groups, TRaSH and Dictionarry differences, and titles that never
 find anything.
@@ -216,8 +220,9 @@ find anything.
   the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another
   download imported it. With that torrent client's buttons on, a row whose torrent copy belongs to a torrent that met its seed
   goal gets that torrent's **Remove…** and **Remove with files…**.
-- **Storage ideas from watch history:** the Efficient and Keep this copy rows carry **Stage: Keep this copy** and
-  **Stage: Efficient**; each of your `watch_audit.variant_rules` adds one **Stage these N as Keep/Efficient** button
+- **Storage ideas from watch history:** a Keep this copy row carries **Stage: Keep this copy** and an Efficient row
+  **Stage: Efficient (prefer smaller)**; in a library without that copy the row says why and links the Keep/Efficient
+  tick boxes on Settings → Libraries (none on a Read only, 4K or anime library). Each of your `watch_audit.variant_rules` adds one **Stage these N as Keep/Efficient** button
   (the first 50 rows it matched). Nothing changes until you run plan and Apply.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
@@ -249,7 +254,7 @@ trackers' torrents and Usenet data are never deleted.
   (the indexer names your queues and Prowlarr report are suggested), so their torrents stay seeding.
 - **Waiting to unpack:** downloads still being unpacked (rar or multi-part archives, Unpackerr or SABnzbd
   post-processing) get no failed-import strikes for `queue_clean.unpack_wait_hours` (24).
-- **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search…** on its confirm page (from
+- **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search** on its confirm page (from
   `blocklist-report`).
 - *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
 
@@ -260,16 +265,19 @@ Efficient entry, a profile setting, a library made Managed, an import from anoth
 staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
-1. Press **Run plan** (read-only). Once there is a plan, **What Apply changes** leads the page: one line per library
-   in plain words (what the plan writes, which profiles get Upgrades Allowed, and what follows for its files, from
-   the estimate), a note under a Managed library whose name suggests concerts, music or sports, then **Look at these
-   first** (⚠): formats this tool didn't build that still carry a score in a profile it scores (from TRaSH,
-   Recyclarr or by hand: both would count on a release), each with **Keep it scored as it is** (`keep_formats`),
+1. Press **Run plan** (read-only). Once there is a plan, **What Apply changes** leads the page: a table, one row per
+   library (formats, profiles, other settings, what the upgrade search may upgrade and the space it may save, from
+   the estimate; which profiles get Upgrades Allowed), a note under a Managed library whose name suggests concerts,
+   music or sports, then **Look at these first** (⚠), one table grouped by library: formats this tool didn't build
+   that still carry a score in a profile it scores (from TRaSH, Recyclarr or by hand: both would count on a
+   release), each with **Keep it scored as it is** (`keep_formats`),
    **Stop scoring it** (`zero_formats`: 0 in the profiles it scores, a planned change) or **Decide later** (the
    default: left as it is), and **Keep all of these** per library; then **Your own formats the plan replaces**
    (renamed into the ladder or deleted), each with **Keep this one instead** (`keep_formats`: left as it is, the
-   ladder's built beside it, its points stack on top). Each choice is a staged change: Run plan again shows it, Apply
-   saves it. The card ends with what Apply does and doesn't do, the next steps and the one **Apply…** button. Each
+   ladder's built beside it, its points stack on top). Once every format there is decided and nothing else wants a
+   look, its heading is **Formats you decided** (no ⚠). Each choice is a staged change: Run plan again shows it, Apply
+   saves it. The card ends in one box: how many things above are marked ⚠, the one **Apply…** button, and what Apply
+   does and doesn't do. Each
    library's plan and the **Estimate** (ranks best first, sizes as "about 5.9 TB smaller") are folded under step 2.
 2. When the plan passes and the page has a login, **Apply…** applies that plan, puts the staged files in place and
    runs the config check, after a confirm page. Wait for **Applied and checked** on Changes, or **Config check: passed** on Status. The same steps are also
@@ -350,9 +358,10 @@ naming, media management, title moves.
   upgrade search; the last result and its output are on the page.
 - **Storage** (`/storage`, read-only): **Space hogs** lists every library file from the weekly `storage-audit`:
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
-  Efficient** where that library takes it (rows replaced since the audit are marked; read-only libraries are hidden
-  unless asked; 50/100/all rows a page). **Copies side by side** puts a title kept in more than one library in columns
-  with **Delete this copy…**. **Integrity scan** shows how much of each library has been checked. **Quarantine** lists each
+  Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; read-only
+  libraries are hidden unless asked; 25/50/100/all rows a page). **Copies side by side** puts a title kept in more
+  than one library in columns with **Delete this copy…** for a movie (a series pair links to the title and to Sonarr,
+  where a series is deleted). **Integrity scan** shows how much of each library has been checked. **Quarantine** lists each
   dated quarantine folder. A **Disk space** panel shows free space (Apps links to it). The guide:
   [storage.md](storage.md).
 - **Trends:** x265 share with the codec mix, mis-scored files, cutoff-unmet titles with a burn-down ("412 → 371 in
@@ -362,7 +371,11 @@ naming, media management, title moves.
   did), with ‹ the week before / the week after › links; it is also pushed on Sundays. The guide: [trends.md](trends.md).
 
 Queue, Upgrades and Mis-scored files have a filter bar (text, library, category or cause) you can bookmark; each list
-shows at most 200 rows. Storage, To fix, Queue, Upgrades and Mis-scored files remember their library filter in a
+shows at most 200 rows. To fix, the Activity log, Leaving Soon (with an order: title, grace deadline or size), Storage's
+Space hogs and Copies side by side, and Indexers (every section: health, sync, the scorecard, All indexers and Release
+groups) have the same text box (`q=`, up to 100 characters); a filter that
+finds nothing says Nothing matches, with Show all (To fix keeps every tab while a search is on, so the search reaches
+the other tabs too). Pages, sort headings, downloads and a button's way back keep it. Storage, To fix, Queue, Upgrades and Mis-scored files remember their library filter in a
 cookie (an empty `lib=` clears it).
 
 ## Title pages
@@ -460,13 +473,18 @@ There is no button to undo the undo ([write-gates.md](write-gates.md), "Undo a m
   to look at. Every row says what it means in plain words, and its Fix cell opens the page of that app where it is
   fixed, in a new tab; some rows have a fix button ([below](#apps-fix-buttons)).
 - **Indexers** (`/indexers`): the indexer scorecard (each indexer's and group's share imported, hours to import,
-  removals by cause, suggested Prowlarr priorities with **Set it to 50 (lowest)…** where that applies), Prowlarr's own
-  counts, the indexers that need a look first, and **Prowlarr sync**: for each arr, the indexers Prowlarr should sync
-  that it lacks, the ones Prowlarr no longer syncs, its own non-Prowlarr indexers, and priorities that differ, as of
-  the last Apps check. Read-only; Prowlarr → Settings → Apps → Sync App Indexers puts drift right.
+  removals by cause, suggested Prowlarr priorities), Prowlarr's own counts, the indexers that need a look first, and
+  **Prowlarr sync**: for each arr, the indexers Prowlarr should sync that it lacks, the ones Prowlarr no longer syncs,
+  its own non-Prowlarr indexers, and priorities that differ, as of the last Apps check. Under the Indexers table,
+  **Set the suggested priorities (N)…** sets every suggested number in Prowlarr at once (it asks first; an indexer
+  Prowlarr no longer has is skipped and named; each one has its Undo on Apps → Changed from this page); a row has
+  **Set it to 50 (lowest)…** only when there is no such button. **Sync now…** above the Prowlarr sync table runs
+  Prowlarr's Sync App Indexers when a library differs (it asks first).
 - **Tasks and logs → Tasks** (`/system/tasks`): every job with its result as a pill (**OK**, **Findings** linking to
-  its page whenever a report's summary counts something to look at, such as "3 mis-scored files" or "7 flagged", or **failed** / **timed out** with how many times in a row), last and next run, run time, its last 7
-  runs as dots that open that run in its log, and **Run now**. Failing and running jobs come first, jobs that are off
+  its page whenever a report's summary counts something to look at, such as "3 mis-scored files" or "7 flagged", **needs
+  setup** when a setting it needs is missing (the row says which), or **failed** / **timed out** with how many times in
+  a row), last and next run, run time, its last 7 runs as dots that open that run in its log (green OK, amber found
+  something or needs setup, red failed), and **Run now**. Failing and running jobs come first, jobs that are off
   are folded away, and the list starts with the upgrade search (last search, searches and grabs in 24 h, next).
 - **Tasks and logs → Logs** shows each job's last 400 lines, every line stamped with its time, each run anchored;
   `?level=error` and `?q=` filter. **About** has versions, paths, the login mode, the update check and the support
@@ -501,15 +519,18 @@ The jobs in detail:
 Settings is one sidebar link; its sections are a tab row on the page, each at its own `/settings?tab=` address (the
 heading and the browser tab name the section, e.g. *Settings · Notifications*; `/settings` alone opens Keys, or Login
 while the page has no password). Every save shows a confirm page first, passes the model check and keeps the old
-file in `state/config-backups/`.
+file in `state/config-backups/`. A form drawn before another tab's save, a hand edit of the file or a change staged
+on Changes is refused ("the settings changed since this page was drawn: reload it"), so it can't undo them. Settings
+reads a hand edit as soon as you open it, so a page opened after the edit saves at once.
 
 - **Keys:** a row for each key your config uses (Plex, Jellyfin, Emby, Tautulli, Seerr, each Bazarr, SABnzbd, NZBGet,
   qBittorrent, Transmission, Deluge, rTorrent, cross-seed, Unpackerr and each notification target's variable; with a
   static connection also Prowlarr and the arrs). Paste a key,
   press **Save and test**: it is saved in `secrets.json` next to the config (mode 0600), tested at once with one read,
   and never shown again; the row then says where the key comes from. A variable set on the container wins over a
-  saved key. A saved key is used only with the address it was saved for, so changing a url means saving its key
-  again. A download client's user name and password are optional unless the client is known to ask for a login (the row says so). Keys can be saved only once the page has a login. Each integration card on Settings → Integrations has the
+  saved key. A saved key is used only with the address it was saved for (a notification target's, with that target),
+  so changing a url means saving its key again. Each variable belongs to one library, app or notification target:
+  a form that names one already in use is refused, with a free name suggested. A download client's user name and password are optional unless the client is known to ask for a login (the row says so). Keys can be saved only once the page has a login. Each integration card on Settings → Integrations has the
   same field for its own keys.
 - **Login:** the page password (set it, change it), **Log out** (ends every session) and the read-only viewer.
 - **Libraries:** library addresses and, per library:
@@ -520,7 +541,10 @@ file in `state/config-backups/`.
     directly,
   - a **score_profiles** picker with a tick box for each quality profile the last Apps check read, with how many
     formats it scores,
-  - a **language guards** tick box for Managed libraries.
+  - a **language guards** tick box for Managed libraries,
+  - **Per-title copies: Keep, Efficient** tick boxes for a Managed library with a ladder that isn't 4K
+    (`features.variants`; saved with the row, used at the next plan). Ticking one gives the library's title rows
+    their Stage button. A Read only, 4K, anime or language-guards-only library says why it has none.
 
   A library added from an archived appdata copy (a name starting `_archive`, possible on installs from 1.0.0) is marked
   **archived copy**; its **Remove…** takes it out.
@@ -528,8 +552,10 @@ file in `state/config-backups/`.
   **Find libraries on this server** (a panel at the top of Add or remove a library, local or SSH connection) lists
   every arr in the appdata share, ticks the Radarr and Sonarr that answer and aren't libraries yet, and **Add
   ticked…** adds them Read only in one save, at most 20. **Add one by hand** (a Radarr or Sonarr, Read only until you
-  make it Managed, its key variable named for you) and **Remove a library** (refused while another setting still
-  names it; its confirm says what stops) are folded below. Neither touches the arr. On a config the first start
+  make it Managed, its key variable named for you; refused for a name another setting still holds, or a key variable
+  another library or app uses) and **Remove a library** (refused while another setting still names it: a protected list,
+  Leaving Soon's libraries, Bazarr's or sub-audit's libraries, the Apps check's skip list or 4K pairs, a media
+  server's sections or watch-audit's rules; its confirm says what stops) are folded below. Neither touches the arr. On a config the first start
   wrote, a banner at the top has **Start the jobs**, which ends the first-start quiet; libraries stay Read only and
   every writer keeps its own switch, off.
 - **Schedule:** turn jobs and the upgrade search on or off and set their times. Turning on a job that writes on its
@@ -560,7 +586,10 @@ file in `state/config-backups/`.
   removed torrent's files; **Turn removing from the client on…** is a red confirm, since removed torrents' files are
   deleted from then on.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser), **Connection** (static or
-  local: each library's url and key, or the server address the arrs' ports answer on and the appdata folder), and **Safety checks**: one row each for the upgrade search's cache, mover and parity checks,
+  local: each library's url and key, or the server address the arrs' ports answer on and the appdata folder),
+  **Folders** (`storage.path_map`: where the arrs' media folders are mounted in this container, one `arr path =
+  path here` a line, each arr path once; File integrity scan, the storage walk and Quarantine need it; blank takes the
+  folders out and keeps the block's other settings and `_` notes), and **Safety checks**: one row each for the upgrade search's cache, mover and parity checks,
   either **Read it from** a path or **This server has none: don't wait for it** (a red confirm names what stops being
   checked; the queue, disk, indexer and arr-health checks can't be skipped here),
   **Quarantine** (**Turn quarantine on…**, a red confirm; see [storage.md](storage.md#quarantine)) and
@@ -628,9 +657,9 @@ With a confirm page that says what will happen:
 | **Monitor… / Unmonitor…** | Title pages, To fix | One title or season | The other button |
 | **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again | None |
 | **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again | The arr's Recycle Bin |
-| **Delete this copy…** | Storage → Copies side by side, duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
+| **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
-| **Unblock…** | Queue | One blocklist entry (with **Unblock and search…**) | None |
+| **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Rename…** | Mis-scored files | One title, or one season of a series, after listing the arr's own old → new names | Rename back in the arr |
 | **Refresh in Jellyfin/Emby…** | Media servers, To fix | One item | None: it only rescans |
 | **Put the date back…** | Media servers, To fix | One item's date added (plex-addedat's or media-addedat's own rules, journaled) | Undo this run… |
@@ -656,6 +685,7 @@ which writes the old value back the same way.
 | **Retest indexers…** | The arr's Test All |
 | **Disable…** | A failing, slow or never-grabbing Prowlarr indexer |
 | **Lower its priority…** (Indexers: **Set it to 50 (lowest)…**) | A slow indexer's priority, to 50 |
+| **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
 | **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers |
 | **Prefer torrent…** (or usenet) | A delay profile whose protocol has no client |
@@ -665,7 +695,8 @@ which writes the old value back the same way.
 Two have a red confirm page with a tick box the server checks too: **Delete…** a Prowlarr indexer whose definition is
 gone (Prowlarr can't open or save it, so it can't be disabled first; no undo), and **Stop checking…** for an
 unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
-(the arr is not touched) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
+(the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
+the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
 above what a profile's formats can reach has no button: the row says why and links to Changes to apply.
 
 ## How the page behaves

@@ -1,0 +1,89 @@
+"""4K HDR check: a file held as 2160p whose video is 1080p wide is not an SDR 4K file (no "an HDR release likely
+exists"): it is said as a mislabelled file, with its own advice."""
+import json, os, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+
+
+class Model:
+    d = {"generated_hdr_groups": []}
+
+
+def f(w, h, rng=""):
+    return {"id": 1, "relativePath": "Four Lions (2010) [Bluray-2160p][x264]-AMIABLE.mkv", "releaseGroup": "AMIABLE",
+            "quality": {"quality": {"resolution": 2160}},
+            "mediaInfo": {"resolution": f"{w}x{h}", "videoDynamicRangeType": rng}}
+
+
+class Mislabelled(unittest.TestCase):
+    def test_a_1080p_video_labelled_2160p(self):
+        it = {"id": 7, "title": "Four Lions", "year": 2010}
+        rows, kinds = T.hdr_rows(Model(), [it], [(it, f(1920, 1040))])
+        self.assertEqual(rows[0]["problems"], ["labelled 2160p but the video is 1920x1040: not a 4K file (under "
+                                               "3000 wide and under 1700 high)"])
+        self.assertEqual(sum(kinds.values()), 0)                # not counted as a 4K file
+        self.assertIn("Interactive Search", S.hdr_fix(rows[0]["problems"]))
+
+    def test_a_real_sdr_4k_file_still_is(self):
+        it = {"id": 8, "title": "Real", "year": 2010}
+        rows, _ = T.hdr_rows(Model(), [it], [(it, f(3840, 1600))])
+        self.assertEqual(rows[0]["problems"], ["SDR at 2160p: an HDR release likely exists"])
+
+
+class FourKBySize(unittest.TestCase):
+    def test_narrow_and_scope_4k_files_are_4k(self):
+        for w, h in ((2880, 2160), (2960, 2160), (3840, 1600)):
+            it = {"id": 9, "title": "Narrow", "year": 1960}
+            rows, kinds = T.hdr_rows(Model(), [it], [(it, f(w, h, "HDR10"))])
+            self.assertEqual(rows, [], f"{w}x{h}")
+            self.assertEqual(sum(kinds.values()), 1, f"{w}x{h}")          # counted and judged as a 4K file
+        it = {"id": 9, "title": "Narrow", "year": 1960}
+        held_1080 = dict(f(2880, 2160, "HDR10"), quality={"quality": {"resolution": 1080}})
+        self.assertEqual(sum(T.hdr_rows(Model(), [it], [(it, held_1080)])[1].values()), 1)   # still looked at
+
+    def test_small_videos_held_as_2160p_are_the_mislabel_row(self):
+        for w, h in ((1920, 1040), (1920, 800)):
+            it = {"id": 7, "title": "Four Lions", "year": 2010}
+            rows, kinds = T.hdr_rows(Model(), [it], [(it, f(w, h))])
+            self.assertIn("not a 4K file", rows[0]["problems"][0])
+            self.assertEqual(sum(kinds.values()), 0)
+
+
+class MislabelRow(C.ServiceBase):
+    def test_advice_matches_and_the_row_opens_the_title(self):
+        svc = self.service(jobs={})
+        os.makedirs(svc.state_dir, exist_ok=True)
+        with open(os.path.join(svc.state_dir, S.REPORTS["hdr"]), "w") as fh:
+            json.dump({"instances": {"radarr": {"rows": [
+                {"title": "Four Lions", "year": 2010, "item_id": 7, "range": "", "group": "AMIABLE",
+                 "problems": ["labelled 2160p but the video is 1920x1040: not a 4K file"]}]}}}, fh)
+        row = next(i for i in svc.fix_items() if i["area"] == "hdr")
+        self.assertIn("may mark them as no upgrade", row["fix"])
+        self.assertIn("Replace file…", row["fix"])
+        acts = S.fix_actions(row, {}, {}, "/fix")
+        self.assertIn(">Open the title</a>", acts)
+        self.assertIn("/title?lib=radarr&amp;id=7", acts)
+
+    def test_a_season_with_two_sizes_gets_two_ids(self):
+        svc = self.service(jobs={})
+        os.makedirs(svc.state_dir, exist_ok=True)
+        row = {"title": "Show", "season": 1, "item_id": 3, "range": "", "group": "X"}
+        with open(os.path.join(svc.state_dir, S.REPORTS["hdr"]), "w") as fh:
+            json.dump({"instances": {"sonarr": {"rows": [
+                dict(row, problems=["labelled 2160p but the video is 1920x1080: not a 4K file"]),
+                dict(row, problems=["labelled 2160p but the video is 1920x1040: not a 4K file"]),
+                dict(row, problems=["labelled 2160p but the video is 1920x1040: not a 4K file"])]}}}, fh)
+        ids = [i["id"] for i in svc.fix_items() if i["area"] == "hdr"]
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual(ids[0], "hdr:sonarr:Show|1|")             # the first keeps the id a hide used before
+
+
+if __name__ == "__main__":
+    unittest.main()

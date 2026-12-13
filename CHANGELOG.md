@@ -3,6 +3,205 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.3
+
+- **Changes to apply reads as tables.** What Apply changes is one row per library (formats, profiles, other changes,
+  the files the upgrade search may upgrade and the space), instead of a paragraph each. Look at these first is one
+  table of the formats this tool didn't build, grouped by library: each format's scores in one short cell ("+2800 in
+  3 profiles"), its choice and its buttons lined up; how to choose is folded. Apply sits in one box with the count of
+  ⚠ to read first, and What Apply does and doesn't do is folded under it.
+- **"Plan is running" and the Deleted file check show their time**, not `<time title=…>` as text.
+- **Apps: archived library copies are never a problem.** An old copy kept for reference (`_archive…` or
+  `"archived": true`) no longer shows as Not reachable on Apps, Status, the sidebar or To fix; Apps lists them in one
+  fold with their state, and Stop checking… for one that can't be reached. Each app's findings now fold on their own,
+  open when one is a problem.
+- **Setup: done steps keep their numbers**, so a list with step 7 done before step 6 no longer jumps from 6 to 8.
+- **Tasks: a missing setting is "needs setup", not "failed".** Torrent check without a client's Folders and File
+  integrity scan without Folders say what to fill in and where. Tasks counts them ("1 need setup"), its legend says
+  amber also means a setting is missing, Status's Tasks tile says how many need setup instead of "all OK", and a
+  failure alert that turns into a missing setting says so instead of "ran without an error". The Tags, import lists
+  and new seasons report's findings show as Findings, not a failure.
+- **Settings → General → Folders.** Where the arrs' media folders are mounted in this container
+  (`storage.path_map`) is a field on the page, saved like the other settings (a confirm page, the old config kept,
+  checked first). File integrity scan, Quarantine and the storage report's "needs Folders" links go to it.
+- **Tasks: a job that can write says why it has no Run now** ("runs on its schedule only (it can write)"), instead of
+  an empty cell.
+- **Config check: a plan not applied yet is said as one** ("radarr doesn't match the plan yet (48 changes not
+  applied)", with Changes to apply as the fix), not as a format edited in the arr.
+- **Indexers: Disable… and Lower its priority… show at once.** The row says what was read back from Prowlarr until
+  the next Apps check, instead of still showing the indexer on. The scorecard shows the new priority too, after Set
+  the suggested priorities…, Lower its priority… or an Undo.
+- **Media servers → Plex:** where its address and token are set is its own line.
+- **Indexers: Set the suggested priorities….** One button under the Indexers table sets every suggested (orange)
+  priority in Prowlarr. The page's lead names the suggested number and that button; an indexer's own Lower its
+  priority… (which sets 50, the lowest) says so, and isn't repeated on scorecard rows the batch already covers. Its confirm page lists each indexer's priority now and after; an indexer whose priority was
+  changed in Prowlarr since the scorecard read it is left alone. Each change has its own Undo on Apps → Changed from
+  this page. The numbers come from the scorecard itself, never from the page's request (docs/write-gates.md).
+- **Long pages fold per library:** Profiles (every library, with Quality sizes folded inside), What if, Leaving Soon's
+  last run and Templates. Profiles no longer says the quality-size units twice.
+- **To fix rows read in short lines:** a Remux row says held as → should be, then why, then the release name, each on
+  its own line; a meaning and a command every row in a section shares are said once above the rows, and "run on the
+  server" sits on the command's own line.
+- **Broken imports: a short episode is judged against its season too.** An episode is "cut short" only when it runs
+  under half of both its series' runtime and the typical runtime of its season's other episodes (two or more, not
+  counting the episode itself), so a show whose episodes all run shorter than Sonarr's series runtime no longer
+  flags every episode. The next import check drops the old rows.
+- **Broken imports: a small file is a maybe, judged by its real frame and its season.** "Mbit/s overall" uses the
+  video's measured size, not the arr's label; an episode is flagged only when it is also under half its season's
+  typical bitrate (a compact x265 anime season flags nothing, one odd 30 MB episode still is), and an HEVC movie's
+  floor is 0.5 Mbit/s. It reads "small for 1080p, maybe too small: play a minute of it".
+- **To fix groups broken imports by problem:** short, low bitrate, no sound, unreadable and wrong resolution label
+  each have their own advice, so "by advice" puts them together; the file name is its own line.
+- **4K HDR: a 1080p file held as 2160p is no longer "SDR at 2160p".** The check reads the video's real size: a file
+  under 3000 pixels wide *and* under 1700 high is said as "labelled 2160p but the video is 1920x1040: not a 4K file"
+  (a 4:3 4K file such as 2880x2160 still counts as 4K), with the same advice as the import check's wrong label
+  (Interactive Search, or Replace file… on the title page, or Hide it) and an Open the title link.
+- **Settings → Libraries: Keep and Efficient tick boxes.** Each Managed library with a ladder (not 4K, not anime or
+  language guards only) has "Per-title copies: Keep, Efficient", saved like the rest of the row; ticking one gives
+  that library's title rows their Stage button (the plan makes the profile copy). A library that can't have them
+  says why on its row.
+- **Storage: why a big file has no Stage: Efficient button is said plainly.** Each library without one gets its own
+  open note: why (Efficient not ticked, Read only, a 4K library, or a Type that builds no copies) and the one thing
+  to do, with a link (Tick Efficient on Settings → Libraries where it can be ticked), and why it matters (a file
+  that already has the best rank its profile asks for is never searched again, however big).
+- **Storage ideas from watch history: the advice matches the buttons.** A Keep or Efficient idea shows only the
+  button it names; in a library without that copy it says why and links Tick Keep (or Efficient) on Settings →
+  Libraries, or says plainly that a Read only, 4K or anime library gets none.
+- **Config check on many libraries:** one line per library, and the message no longer gets cut off mid-word.
+- **Indexers → Prowlarr sync:** an Open in Prowlarr ↗ link, plainer words for "no app" and "two apps", and Sync now…
+  (the same confirm as on Apps) above the table when a library differs from what Prowlarr syncs.
+- **To fix → Storage ideas: torrent rows name only buttons that are there.** With the torrent buttons off they say
+  to remove it in the torrent client and point to the note at the top; the garbled "(turned on at …)" is gone. The
+  qBittorrent signals row says how many torrents wait to be tagged and how many runs in a row it takes, with a link
+  to the job.
+- **Queue: a Usenet download that needs you** opens Radarr's or Sonarr's queue (Open in Radarr ↗) and says plainly
+  why there is no Import… here.
+- **Storage → Copies:** a series pair says "22.2 GB back if the sonarr copy goes (a whole series is deleted in
+  Sonarr)", with Open the title and Open in Sonarr ↗ on its row and how to do it said once above the list, instead
+  of "Delete the sonarr copy" with no way to.
+- **Changes and Storage explain their words:** "files below their profile's target score" instead of "below
+  upgrade-until", and ladder, upgrade until score (and Keep and Efficient on Storage) are linked to Help.
+- **Apps: Stop checking… is offered and checked from one list**, so a shown button is never refused.
+- **Empty pages with staged edits say the one thing to do:** "Turn it on under Settings → Schedule. The one-press
+  button is off here while Changes holds staged edits.", once, instead of two sentences that disagree.
+- **To fix → broken imports:** no empty paragraph when only the meaning is shared.
+- **Setup wizard, step 6: File integrity scan's note has a working link** to Folders on Settings → General, instead of
+  showing the link's markup as text. Its search line links Settings → Schedule.
+- **Tasks: a failed run's dot is red again**, not green.
+- **Status and Setup count only the steps needed here.** A step Setup lists as not needed (naming and x264 with no
+  Managed library, say) no longer keeps "Setup 7 of 7 done" on Status, is never its "next", and no longer holds back
+  Setup's Turn on… for the upgrade search or its warning.
+- **Pointers that lead somewhere:** Naming fix's "Stop it" goes to the upgrade search, and its login line links
+  Settings → Login; Keys with nothing to show links Settings → Libraries, Settings → Integrations (where Plex,
+  Tautulli, Seerr, Bazarr, SABnzbd and qBittorrent are set up) and the setup wizard.
+- **Setup wizard, step 2: a library added by hand gets its API key field at once.** Its row appears in the table above,
+  with the same key field and Save and test as the others: the key is saved for the address it was added with and
+  tested there, before the last step's Save writes the library.
+- **Changes to apply: no ⚠ when nothing is left to look at.** With every format decided, the table's heading is
+  Formats you decided; the Keep / Efficient note points at Apply… under What Apply changes.
+- **Buttons that open a confirm page end in "…"**: Setup's Turn on… and a notification target's Remove….
+- **A link to a job on Settings → Schedule opens that job's group** (every group still starts folded otherwise), in
+  every browser.
+- **Errors and hints say where to fix them:** Leaving Soon's "needs a media server" links Settings → Integrations and
+  Settings → Rules → Leaving Soon, and a failed collection write is an error box with what to check; the media
+  servers' "no library covers it" links Folders on that server's card, and "Check now" / "Check again" buttons
+  replace "Tasks has Run now" (Jellyfin and Emby now say why their last check failed, as Plex does); the Deleted file
+  check, Prowlarr's indexer health and the Cloudflare cache say each error in words with its fix; the arr backup
+  check links the connection setting and says what to do about a backup that fails its check; Prowlarr sync's "not
+  read" links its row on Apps; the empty Profiles and Wanted pages link Settings → Libraries and the wizard; File
+  integrity scan with no folder map names Folders on Settings → General; Setup's hints link the Settings place they
+  name.
+- **Negative scores are red again** on Upgrades, and in light mode the codec, quality and protocol tags stay outlined.
+- **Light mode: the dark sidebar and header use their own colours** for "off" words, focus rings and lines, so they
+  stay readable.
+- **Changes: the format table's buttons wrap inside their column** on wide screens; the Apply box and each library's
+  row in the table read as bands.
+- **Screen readers keep every card table's meaning on a phone**, not only the plain ones.
+- **Indexers: Set the suggested priorities… skips an indexer deleted in Prowlarr** and names it, instead of stopping;
+  with nothing to change it says so before the confirm page; its count leaves out a name two Prowlarr indexers share
+  and stops at 20, as the write does.
+- **Long tables fold:** Leaving Soon's Past the grace period (each path wraps; a folded row's tick box still counts),
+  the Plex and Jellyfin / Emby date fix runs, and a title's history.
+- **Page markup:** a line holding a button is no longer a paragraph a browser splits in two (an empty line under
+  Naming fix's, Leaving Soon's, Setup's and the wizard's buttons is gone); an empty page's heading keeps its own
+  margins; phones get the tighter card padding again; Naming fix's two lists have names for a screen reader; an
+  unknown release group's name is readable; a pill that wraps keeps a rounded box.
+- **Search, sort and filter on more pages**, all with the same filter box: To fix finds rows by title, detail, path or
+  library; the Activity log by what, type or result, and one library; Leaving Soon by title, why or path, one library,
+  and in title, grace deadline or size order (Last run and Past the grace period); Storage's Space hogs by title, path
+  or codec, with a sortable score column; Copies side by side by title or library, sorted by title, size or space
+  back; Indexers and Release groups by name, with sortable Release groups columns.
+- **A filter that finds nothing says Nothing matches**, with a Show all link, instead of "all clear". Pages, sort
+  headings, downloads and a button's way back keep the filter (To fix kept only the library before). To fix keeps
+  every tab while a search is on, so the search reaches the other tabs too. With a library picked, the words name it
+  ("Nothing matches “x” in radarr", "No problems in radarr right now"). Queue and Mis-scored files say Nothing
+  matches too, instead of "The queue is empty" or "No mis-scored files"; Indexers shows no empty table under it; the
+  Activity log's journals and its Undo count follow the search; Leaving Soon's empty Past the grace period still says
+  no title is past it; Storage's Show all and its new clear link drop the library as well.
+- **To fix now remembers its library filter**, as Storage, Queue, Upgrades and Mis-scored files do.
+- **Indexers: the search box filters the whole page**, above every section: Prowlarr indexer health, Prowlarr
+  sync (by library or any indexer a row names), the scorecard, All indexers (opened while searching) and Release
+  groups; each says Nothing matches when the search leaves it empty. The All indexers fold sits in the health card
+  again, not in the sync card after it.
+- **Upgrades: a search that finds nothing says Nothing matches**, instead of "Nothing for you to do"; a search that
+  finds imports but no looping title says so; a library filter names the library in the answer.
+- **Indexers: "set just now" survives a restart.** The priorities set from the page are read back from the actions
+  journal, so the rows and Set the suggested priorities…'s count agree after the container restarts. The journal is
+  read once and again only when a journal file changes, only its priority lines are parsed, and a press is found
+  however many other lines that day wrote after it.
+- **One key variable per library.** Setup wizard step 2's Add by hand (and the key test behind it) and Settings →
+  Libraries → Add a library refuse a key variable another library or app already uses (Prowlarr, SABnzbd, Plex, a
+  download client...), so a key typed for one can't replace another's. The refusal suggests the blank field's
+  variable only when that one is free; otherwise it asks for another name.
+- **A long search in another alphabet keeps its place**: To fix's buttons and Hide, the Queue and Mis-scored files
+  come back to the same filtered page with a search of up to 100 characters in any script (before, a long
+  non-ASCII search sent them back to the plain page).
+- **Indexers with no scorecard yet** shows its search box (and clear) above the Prowlarr health and sync it filters.
+- **Settings → General → Folders keeps the `_` comment lines** in `storage.path_map` when it saves.
+- **Settings → Libraries: a type change and the Keep/Efficient tick boxes in one save** follow the new type: a
+  library switched to Read only or Language guards only keeps its per-title copies setting as it was.
+- **4K HDR: one season with files of two sizes labelled 2160p** gives two rows that hide on their own, not two rows
+  with one Hide.
+- **Indexers: Set the suggested priorities… with more than 20 suggestions** sets the first 20, then the rest on the
+  next press (before, the second press was refused until the scorecard ran again). The lead says how many numbers
+  the button sets.
+- **Setup wizard, step 2: an address the key test can't use** (with a `?` part, or a path over 80 characters) is
+  refused at Add, with the reason, instead of failing at Save and test. Step 4 says to press Read the profiles before
+  it talks about tick boxes.
+- **Docs:** Copies side by side's Delete this copy… is for movies (a series pair links to Sonarr); the 4K HDR list
+  names the not-a-4K-file row; `test-key` lists `--url` and `--draft-lib`; integrity-scan points to Folders.
+- **One key variable, one user.** A variable a key, token or password is read from now belongs to one library, one app
+  or one notification target. An Integrations card (Seerr, SABnzbd, Plex, a download client...) refuses a variable
+  another library, app or target already uses, including the one a blank field would take, and says why; so does Add
+  a notification target. The setup wizard refuses a library added by hand whose variable an app picked on step 5
+  uses, never offers that variable as an app's key, and checks an older draft again. Two libraries that already
+  share a variable in your config are left as they are; only a new or changed field is refused. The suggested name
+  is always one you can use. qBittorrent's user name and password can't be read from its own API key's variable
+  either. When the wizard takes a library you added by hand out for this, step 2 names it and says which library or
+  app already reads its variable.
+- **A notification target's saved token stays with that target.** A second target naming the same variable no longer
+  gets the first one's token or URL: the saved value then shows "saved for another address" until you save it again.
+  Tokens saved before this update keep working.
+- **Settings can't undo another tab's save.** A Settings form drawn before another tab saved, before the file was
+  edited by hand or before a change was staged on Changes is refused with "the settings changed since this page was
+  drawn: reload it", instead of putting the old values back or taking the staged change out. A library taken out of
+  the file by hand since the page was drawn is refused in words, not an error page. Settings and the setup wizard
+  read a hand edit as soon as you open them, so a page opened after the edit saves at once.
+- **Read only → Managed is always staged on Changes**, whichever form sends it (before, a form without the Libraries
+  tab's marker saved it at once).
+- **Stop checking… is refused while another setting names the library**, with the same words as Remove…, and Add a
+  library refuses a name a setting still holds (a protected list or Leaving Soon), so a new library never inherits it.
+  Apps then shows that setting, linked, in place of the button. Only settings that really name libraries count (the
+  protected lists, Leaving Soon's libraries, Bazarr's and sub-audit's libraries, the Apps check's skip list and 4K
+  pairs, a media server's sections, watch-audit's rules): a qBittorrent category or a Plex section that happens to
+  share the library's name no longer blocks Remove…, Stop checking… or Add a library.
+- **Settings → General → Folders:** a blank save keeps the storage block's `_` notes; the lines keep their order;
+  a path on two lines, a second `=`, a `.` part or a hidden control character is refused, and the 50-line limit
+  counts the lines as typed.
+- **A config file that isn't UTF-8 is refused, not rewritten:** Settings asks you to fix it by hand, and every backup
+  keeps the old file's exact bytes.
+- **A title page's way back keeps a long search** in any script (up to 100 characters), as the list pages do.
+
 ## Version 1.0.2
 
 Plainer words everywhere on the page, a rebuilt Apps step in the setup wizard, and a page for every action that opens on a one-line answer.

@@ -99,7 +99,7 @@ class PageWords(unittest.TestCase):
         self.assertNotIn("leaving_soon.libraries", html)
 
     def test_storage_hogs_words(self):
-        self.assertNotIn("“", S.HOG_NO_EFFICIENT)
+        self.assertNotIn("“", S.hog_no_action({"lib": "radarr", "item": 1}, {"radarr": {"app": "radarr", "mode": "tiered"}}, {}))
 
 
 class Fields(unittest.TestCase):

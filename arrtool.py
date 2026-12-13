@@ -65,7 +65,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -21028,30 +21028,95 @@ SHORT_ON_PURPOSE = re.compile(r"\b(reunion|special|recap|after[ .-]?show|afterma
                               r"bloopers|deleted[ .-]scenes|webisode|minisode|short)\b", re.I)
 
 
-def file_problems(f, expected_min, app):
-    """what looks broken about one file from the arr's own mediaInfo -> [str]"""
+def file_runtime_min(f):
+    """a file's runtime in minutes from the arr's mediaInfo ("1:02:03" or "42:10"), or None"""
+    rt = str(((f or {}).get("mediaInfo") or {}).get("runTime") or "").strip()
+    parts = [float(x) for x in re.findall(r"[\d.]+", rt)]
+    return (parts[0] * 60 + parts[1] + parts[2] / 60) if len(parts) == 3 else \
+        (parts[0] + parts[1] / 60) if len(parts) == 2 else None
+
+
+SEASON_RUNTIME_MIN_FILES = 3        # a season's typical runtime is trusted from this many files with a runtime
+SEASON_OTHER_MIN = SEASON_RUNTIME_MIN_FILES - 1     # ... that is, from 2 or more of its other episodes
+LOW_MBPS_HD = 0.8                   # Mbit/s overall under which a 1080p file may be too small
+LOW_MBPS_HD_HEVC_MOVIE = 0.5        # the same for a movie whose video is HEVC (x265 packs more into each bit)
+LOW_MBPS_ANY = 0.25                 # under this, any file may be too small
+
+
+def file_mbps(f):
+    """a file's overall bitrate in Mbit/s from its size and the arr's runtime, or None"""
+    mins, size = file_runtime_min(f), (f or {}).get("size") or 0
+    return size * 8 / (mins * 60) / 1e6 if mins and mins > 1 and size else None
+
+
+def season_files(pairs):
+    """{(series id, season): [(file id, runtime in minutes, Mbit/s), ...]} from [(item, file)], for the files with a
+    runtime: season_typical reads it"""
+    by = {}
+    for it, f in pairs:
+        m = file_runtime_min(f)
+        if m and m >= 1:
+            by.setdefault((it.get("id"), f.get("seasonNumber")), []).append((f.get("id"), m, file_mbps(f)))
+    return by
+
+
+def season_typical(season, f):
+    """(runtime, Mbit/s): the median of the *other* episodes in this file's season (season_files' list), each None
+    when fewer than SEASON_OTHER_MIN of them have one. The file itself is left out, so two short episodes in a season
+    of three can't make short look typical."""
+    others = [x for x in (season or []) if x[0] is None or x[0] != f.get("id")]
+    rts = [x[1] for x in others]
+    mbs = [x[2] for x in others if x[2]]
+    return (_median(rts) if len(rts) >= SEASON_OTHER_MIN else None,
+            _median(mbs) if len(mbs) >= SEASON_OTHER_MIN else None)
+
+
+def season_runtimes(pairs):
+    """{(series id, season): the median runtime of all its files}, for seasons with at least SEASON_RUNTIME_MIN_FILES
+    files that have one (import-check judges a file against season_typical, which leaves the file out)"""
+    return {k: _median([x[1] for x in v]) for k, v in season_files(pairs).items()
+            if len(v) >= SEASON_RUNTIME_MIN_FILES}
+
+
+def measured_res(mi, label=0):
+    """the resolution class (2160, 1080, 720, 480) from mediaInfo's measured WxH, else the arr's label (0 unknown).
+    Wide and cropped frames count by their width."""
+    m = re.match(r"^(\d+)x(\d+)\Z", str((mi or {}).get("resolution") or "").strip())
+    if not m:
+        return label or 0
+    w, h = int(m.group(1)), int(m.group(2))
+    return 2160 if w >= 3000 or h >= 1700 else 1080 if w >= 1800 or h >= 1000 else 720 if w >= 1200 or h >= 700 \
+        else 480
+
+
+def file_problems(f, expected_min, app, season_min=None, season_mbps=None):
+    """what looks broken about one file from the arr's own mediaInfo -> [str]. season_min / season_mbps: the typical
+    runtime and bitrate of the other episodes in its season (season_typical): an episode is cut short only when it is
+    under half of both the series' runtime and its season's, and small for its resolution only when it is under the
+    floor and under half its season's bitrate, so a show whose episodes all run shorter than the series says, or a
+    compact x265 anime season, isn't flagged episode by episode"""
     mi = f.get("mediaInfo")
     if not mi:
         return []
     out = []
     rt = (mi.get("runTime") or "").strip()
-    parts = [float(x) for x in re.findall(r"[\d.]+", rt)]
-    mins = (parts[0] * 60 + parts[1] + parts[2] / 60) if len(parts) == 3 else \
-        (parts[0] + parts[1] / 60) if len(parts) == 2 else None
+    mins = file_runtime_min(f)
     if rt and mins is not None and mins < 0.1:
         out.append("no runtime: the file may be unreadable")
-    elif mins and expected_min and expected_min >= 15 and mins < expected_min * 0.5 and not (
+    elif mins and expected_min and expected_min >= 15 and mins < expected_min * 0.5 and \
+            not (season_min and mins >= season_min * 0.5) and not (
             app == "sonarr" and SHORT_ON_PURPOSE.search(os.path.basename(f.get("relativePath") or f.get("path") or ""))):
         out.append(f"runs {mins:.0f} min, expected about {expected_min} (cut short, or a sample)")
     au = audio_info(mi)
     if not au["codec"] or au["channels"] == 0:
         out.append("no audio track")
-    size = f.get("size") or 0
-    if mins and mins > 1 and size:
-        mbps = size * 8 / (mins * 60) / 1e6
-        res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
-        if res >= 1080 and mbps < 0.8 or mbps < 0.25:
-            out.append(f"{mbps:.2f} Mbit/s overall: far too low for {res or '?'}p")
+    mbps = file_mbps(f)
+    if mbps:
+        # the measured frame, not the arr's label (a mislabelled file is its own problem below)
+        res = measured_res(mi, ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0)
+        floor = LOW_MBPS_HD_HEVC_MOVIE if app == "radarr" and file_codec(f) == "x265" else LOW_MBPS_HD
+        if (res >= 1080 and mbps < floor or mbps < LOW_MBPS_ANY) and not (season_mbps and mbps >= season_mbps * 0.5):
+            out.append(f"{mbps:.2f} Mbit/s overall: small for {res or '?'}p, maybe too small: play a minute of it")
     m = re.match(r"^(\d+)x(\d+)\Z", (mi.get("resolution") or "").strip())
     res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
     if m and res >= 1080 and int(m.group(1)) < 1200 and int(m.group(2)) < 700:
@@ -21165,7 +21230,9 @@ def cmd_import_check(model, args):
         items = cli.get("/movie" if app == "radarr" else "/series") or []
         rows, checked, no_info = [], 0, 0
         tracks_of = probed_tracks(model)
-        for it, f in iter_files(cli, app, items):
+        pairs = list(iter_files(cli, app, items))
+        seasons = season_files(pairs) if app == "sonarr" else {}
+        for it, f in pairs:
             if since and (f.get("dateAdded") or "") < since:
                 continue
             if app == "sonarr" and f.get("seasonNumber") == 0:
@@ -21174,7 +21241,8 @@ def cmd_import_check(model, args):
             if not f.get("mediaInfo"):
                 no_info += 1
                 continue
-            probs = file_problems(f, it.get("runtime") or 0, app)
+            probs = file_problems(f, it.get("runtime") or 0, app,
+                                  *season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f))
             lp = language_problem(f, it, (model.c.get("import_check") or {}).get("languages") or ["English"],
                                   default_audio_lang(tracks_of(it, f)))
             if lp:
@@ -21306,6 +21374,8 @@ def cmd_group_audit(model, args):
     return 0
 
 
+# a video is 4K when it is at least this wide or this high (hdr_rows): 4:3 and 1.37:1 UHD films are 2880-2960 wide
+UHD_MIN_WIDTH, UHD_MIN_HEIGHT = 3000, 1700
 HDR_FLAGS = {"DV": "Dolby Vision with no HDR10 fallback: wrong colours on players without DV"}
 
 
@@ -21317,7 +21387,20 @@ def hdr_rows(model, items, files):
         mi = f.get("mediaInfo") or {}
         res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
         m = re.match(r"^(\d+)x(\d+)\Z", (mi.get("resolution") or "").strip())
-        if res < 2160 and not (m and int(m.group(1)) >= 3000):
+        # a 4K video by its measured size: either side 4K-sized (3840x1600 scope, 2880x2160 4:3 and 2960x2160 1.37:1
+        # are all 4K); not 4K only when both sides are small
+        small = bool(m) and int(m.group(1)) < UHD_MIN_WIDTH and int(m.group(2)) < UHD_MIN_HEIGHT
+        if res < 2160 and not (m and not small):
+            continue
+        if small:
+            # held as 2160p, but the video itself is smaller (a 1080p file with a 2160p label): not a 4K file, so
+            # never "SDR at 2160p"; said as what it is
+            rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                         "file": os.path.basename(f.get("relativePath") or f.get("path") or ""), "range": "",
+                         "group": (f.get("releaseGroup") or "").strip(),
+                         "problems": [f"labelled {res}p but the video is {m.group(1)}x{m.group(2)}: not a 4K file "
+                                      f"(under {UHD_MIN_WIDTH} wide and under {UHD_MIN_HEIGHT} high)"],
+                         "item_id": it.get("id"), "file_id": f.get("id")})
             continue
         rt = (mi.get("videoDynamicRangeType") or "").strip()
         kinds[rt or "SDR"] += 1
@@ -21345,7 +21428,7 @@ def cmd_hdr_audit(model, args):
     for n, (cli, app, ver) in clients.items():
         items = cli.get("/movie" if app == "radarr" else "/series") or []
         rows, kinds = hdr_rows(model, items, iter_files(cli, app, items))
-        if not sum(kinds.values()):
+        if not sum(kinds.values()) and not rows:          # a 1080p file held as 2160p is a row, not a 4K file
             continue
         out["instances"][n] = {"app": app, "ranges": dict(kinds), "rows": rows[:500]}
         total += len(rows)
@@ -25337,7 +25420,7 @@ def space_freed(model, arr_paths, max_files=SPACE_FREED_MAX_FILES):
     -> {"size", "frees", "held", "held_files", "unknown": why or None}. Paths are mapped through storage.path_map;
     Usenet folders are never looked at; symlinks are not followed. "unknown" when the files can't be read here."""
     out = {"size": 0, "frees": 0, "held": 0, "held_files": 0, "unknown": None}
-    sc = _storage_conf(model) if isinstance(model.c.get("storage"), dict) else None
+    sc = _storage_conf(model) if storage_set(model.c.get("storage")) else None
     if not sc:
         out["unknown"] = "storage.path_map isn't set, so the files can't be looked at here"
         return out
@@ -28145,8 +28228,13 @@ FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, all
 }
 FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
 FIX_DANGER_ACTIONS = ("indexer-delete",)
-FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS
-FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete")
+# Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
+# arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
+# an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
+FIX_BATCH_ACTIONS = ("indexer-suggested",)
+FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + FIX_BATCH_ACTIONS
+FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
+                        "indexer-suggested")
 FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
 FIX_TARGETS_MAX = 20
 SAFE_ACTIONS += FIX_ACTIONS
@@ -28805,6 +28893,39 @@ def fix_journaled_before(jdir, do, inst, target):
     return False, None
 
 
+def scorecard_stamp(at):
+    """a scorecard report's time as the 14 digits Set the suggested priorities… carries: YYYYMMDDHHMMSS"""
+    d = re.sub(r"\D", "", str(at or ""))[:14]
+    return d if len(d) == 14 else ""
+
+
+def suggested_priority_moves(model):
+    """-> (stamp, [{"id", "name", "before", "after"}]): the scorecard's suggestions that differ from the priority it
+    read, matched to Prowlarr's indexer ids by name in the same report; all of them (act_fix stops after
+    FIX_TARGETS_MAX it will change, so the ones already set don't use up the batch)"""
+    try:
+        with open(state_path(model, "scorecard.json")) as fh:
+            rep = json.load(fh)
+    except (OSError, ValueError):
+        die("no scorecard yet: run the Indexer scorecard first")
+    ih = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
+    ids = {}
+    for x in ih.get("rows") or []:
+        if isinstance(x, dict) and _plain_int(x.get("id")) and isinstance(x.get("name"), str):
+            ids.setdefault(x["name"], []).append(x["id"])
+    out = []
+    for r in rep.get("indexers") or []:
+        if not isinstance(r, dict):
+            continue
+        sug, pr, nm = r.get("suggest"), r.get("priority"), r.get("indexer")
+        if not (_plain_int(sug) and _plain_int(pr) and 1 <= sug <= 50 and sug != pr):
+            continue
+        if len(ids.get(nm) or []) != 1:            # no id, or two indexers by that name: never a guess
+            continue
+        out.append({"id": ids[nm][0], "name": str(nm)[:100], "before": pr, "after": sug})
+    return scorecard_stamp(rep.get("at")), out
+
+
 def fix_targets(raw, many=False):
     parts = str(raw if raw is not None else "").split(",")
     if not parts or len(parts) > (FIX_TARGETS_MAX if many else 1) or len(set(parts)) != len(parts) or \
@@ -28931,6 +29052,11 @@ def _nodef_delete_ok(cli, target):
     return rec, ""
 
 
+def _done_words(done):
+    """indexer-suggested's written rows ({"id", "name", "after"}) in words, e.g. A 10, B 40"""
+    return ", ".join(f"{d['name']} {d['after']}" for d in done)
+
+
 def act_fix(model, args, jpath, out):
     """one Apps fix button (FIX_ACTIONS). --preview reads only and prints the exact before -> after"""
     do = args.do
@@ -29036,6 +29162,68 @@ def act_fix(model, args, jpath, out):
             die(fix_refused("Prowlarr", e))
         gone = not any(isinstance(x, dict) and x.get("id") == target for x in cli.get("/indexer") or [])
         return out(ok=True, message=f"Prowlarr deleted {nm}" + ("" if gone else " (it still lists it: look again)"))
+
+    if do == "indexer-suggested":
+        stamp, moves = suggested_priority_moves(model)
+        if not stamp or str(raw_target or "") != stamp:
+            die("the scorecard changed since this page was opened: open Indexers again and look at the new numbers")
+        rows, gone = [], []
+        for m in moves:
+            if sum(1 for r in rows if not r["keep"]) >= FIX_TARGETS_MAX:
+                break
+            try:
+                rec = cli.get(f"/indexer/{m['id']}")
+            except RuntimeError as e:
+                # an indexer deleted in Prowlarr since the scorecard: skipped and named, the rest go ahead
+                if "HTTP 404" in str(e):
+                    gone.append(m["name"])
+                    continue
+                die(fix_refused("Prowlarr", e))
+            if not isinstance(rec, dict) or rec.get("id") != m["id"]:
+                continue
+            fix_secrets(rec)
+            ok, now_ = fix_get(rec, "priority")
+            # only where Prowlarr still has the number the scorecard read (and the same name): a priority changed
+            # since is the owner's, and stays
+            same = ok and _same_typed(now_, m["before"]) and str(rec.get("name") or "") == m["name"]
+            rows.append(dict(m, setting="Priority", rec=rec, keep=not same, now=now_ if ok else None))
+        gone_w = f" No longer in Prowlarr: {', '.join(gone)}." if gone else ""
+        todo = [r for r in rows if not r["keep"]]
+        if not todo:
+            # the same refusal before the confirm page as after it: a confirm with nothing to confirm is no use
+            die("nothing to change: every indexer already has its priority, or was changed in Prowlarr since"
+                + (f" (no longer in Prowlarr: {', '.join(gone)})" if gone else ""))
+        if preview:
+            show = [{"id": r["id"], "name": r["name"], "setting": "Priority", "before": r["now"],
+                     "after": r["now"] if r["keep"] else r["after"]} for r in rows]
+            kept = [r["name"] for r in rows if r["keep"]]
+            return out(ok=True, preview={"title": "Set the suggested priorities in Prowlarr?", "rows": show,
+                                         "note": "Only Priority changes, on each indexer listed; lower is tried first."
+                                                 + (f" Left as they are (changed in Prowlarr since the scorecard read "
+                                                    f"them): {', '.join(kept)}." if kept else "") + gone_w})
+        done = []
+        for r in todo:
+            path = f"/indexer/{r['id']}"
+            fix = {"do": "indexer-priority", "via": do, "instance": "", "target": r["id"], "name": r["name"],
+                   "field": "priority", "before": r["before"], "after": r["after"]}
+            cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": "priority",
+                               "value": r["after"]}]
+            cli.journal = _FixJournal(jpath, f"Prowlarr: {r['name']}: Priority {r['before']} → {r['after']}", fix)
+            try:
+                cli.put(path, fix_set(r["rec"], "priority", r["after"]))
+            except RuntimeError as e:
+                die(fix_refused("Prowlarr", e) + (f" (changed before it: {_done_words(done)})" if done else ""))
+            back = fix_get(cli.get(path), "priority")
+            if not (back[0] and _same_typed(back[1], r["after"])):
+                cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+                die(f"{r['name']}: Prowlarr still shows Priority {back[1]}" +
+                    (f" (changed before it: {_done_words(done)})" if done else ""))
+            done.append({"id": r["id"], "name": r["name"], "after": r["after"]})
+        kept = len(rows) - len(todo)
+        # done: what was written, as data (the page records it by Prowlarr id, never by parsing the message)
+        return out(ok=True, message=f"Prowlarr: Priority is now set for {_done_words(done)} (read back)"
+                   + (f"; {kept} left as changed in Prowlarr" if kept else "")
+                   + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else ""), done=done)
 
     # one named field of one (or a few) records
     _, field, _, _, words = FIX_FIELD_ACTIONS[do]
@@ -30632,11 +30820,17 @@ _STORAGE_EXTRA_NAME = re.compile(r"(^|[-._ ])(sample|trailer|featurette|behindth
 _USENET_DIR_NAMES = {"complete", "incomplete"}
 
 
+def storage_set(sc):
+    """the storage block says something: a dict with a key other than "_" comments (one holding only comments, which
+    Settings → General → Folders leaves when its field is blanked, is as good as none)"""
+    return isinstance(sc, dict) and any(not str(k).startswith("_") for k in sc)
+
+
 def storage_conf_errors(c):
     """config problems in the storage block ([] when fine)"""
     sc = c.get("storage")
-    if sc is None:
-        return []
+    if sc is None or isinstance(sc, dict) and sc and not storage_set(sc):
+        return []                                    # only "_" notes: as good as no block
     if not isinstance(sc, dict):
         return ['storage must be {"path_map": {"/data": "/mnt/user/data"}} plus optional torrent_roots, '
                 'video_ext and max_files']
@@ -30665,7 +30859,7 @@ def storage_conf_errors(c):
 
 def _storage_conf(model):
     sc = model.c.get("storage")
-    if not sc:
+    if not storage_set(sc):
         return None
     ext = tuple(("." + x.lstrip(".")).lower() for x in (sc.get("video_ext") or STORAGE_VIDEO_EXT))
     return {"path_map": {k: v for k, v in sc["path_map"].items() if not k.startswith("_")},
@@ -31186,7 +31380,10 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             "audio": (ac + (f" {ch:g}" if ch is not None else "")).strip()[:40],
             "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
             not isinstance(f.get("customFormatScore"), bool) else None,
-            "quality": str(q.get("name") or "")[:60], "path": path[:600]}
+            "quality": str(q.get("name") or "")[:60], "path": path[:600],
+            # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
+            **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
+               and re.match(r"^[a-z0-9-]{1,200}\Z", it["titleSlug"]) else {})}
 
 
 def storage_files_rows(per, durations=None, pm=None):
@@ -35319,9 +35516,12 @@ def secret_slots(c):
                           else []):
         if isinstance(t, dict):
             kind = str(t.get("type") or "ntfy")
+            # bound to the target (its type and URL variable), not to an address: a second target naming the same
+            # variable makes a saved value "moved", so one target's token is never sent to another's URL
+            bind = notify_binding(t)
             for k, what in (("url_env", "URL"), ("token_env", "token"), ("urls_env", "Apprise URLs"),
                             ("user_env", "user key")):
-                add("notify", f"Notifications: {kind} {what}", "", t.get(k))
+                add("notify", f"Notifications: {kind} {what}", bind, t.get(k))
     xs = c.get("cross_seed")
     if isinstance(xs, dict) and xs.get("url"):
         add("cross_seed", "cross-seed API key", xs.get("url"), xs.get("api_key_env"))
@@ -35336,6 +35536,26 @@ def secret_slots(c):
             if isinstance(i, dict) and i.get("url"):
                 add("arr", f"{n} API key", i.get("url"), i.get("api_key_env"), i.get("app"))
     return out
+
+
+def notify_binding(t):
+    """what a notification target's saved secrets are bound to (secret_slots' "url" for it): notify:<type>:<url_env>.
+    1.0.2 saved them bound to "" (saved_key_state still takes that for a variable one target uses)"""
+    t = t if isinstance(t, dict) else {}
+    u = t.get("url_env")
+    return f"notify:{t.get('type') or 'ntfy'}:{u if isinstance(u, str) else ''}"
+
+
+def key_env_user(c, env):
+    """what in config c already reads its key, token or password from the variable env: a library's name (any
+    instance naming it, with or without an address), else the slot's label ("Prowlarr API key"), else None. A key
+    saved for env is used by all of them, so a new library takes a variable nothing else uses"""
+    c = c if isinstance(c, dict) else {}
+    insts = c.get("instances") if isinstance(c.get("instances"), dict) else {}
+    n = next((n for n, v in sorted(insts.items()) if isinstance(v, dict) and v.get("api_key_env") == env), None)
+    if n is not None:
+        return str(n)
+    return next((s["label"] for s in secret_slots(c) if s["env"] == env and s["kind"] != "arr"), None)
 
 
 WIZARD_URL_HELP = ("read-only runs from the setup wizard: use this address for a configured library (repeat it), as "
@@ -35353,6 +35573,35 @@ def draft_urls(c, pairs):
         if not isinstance(insts.get(name), dict) or not WIZARD_URL_RX.match(url):
             die(f"--url: NAME=URL for a library in the config and an http(s) address ({redact(str(p))[:80]})")
         insts[name]["url"] = url.rstrip("/")
+
+
+WIZARD_LIB_HELP = ("read-only key test from the setup wizard: a Radarr or Sonarr library added by hand on its step 2 and "
+                   "not in the config yet, as NAME=APP=VARIABLE=URL, in this run's config only (never written), so "
+                   "a key saved for it is tested at its address")
+
+
+def draft_lib(c, spec):
+    """test-key --draft-lib NAME=APP=VARIABLE=URL: the setup wizard's hand-added library (step 2's Add one by hand),
+    a Read only library in this run's config only (never written), so the key saved for it is used and tested there.
+    Every part is checked as Settings → Libraries → Add a library checks it; a name the config has is refused"""
+    parts = str(spec).split("=", 3)
+    if len(parts) != 4:
+        die("--draft-lib: NAME=APP=VARIABLE=URL")
+    name, app, env, url = parts
+    if "instances" not in c:
+        c["instances"] = {}
+    insts = c["instances"] if isinstance(c["instances"], dict) else None
+    if insts is None or not INSTANCE_NAME_RX.match(name) or ".." in name or name.startswith("_") or name in insts \
+            or app not in ("radarr", "sonarr") or not _ENV_NAME.match(env) or _ENV_DENY.match(env) \
+            or not WIZARD_URL_RX.match(url):
+        die(f"--draft-lib: a new library's NAME=APP=VARIABLE=URL ({redact(str(spec))[:80]})")
+    user = key_env_user(c, env)
+    if user is not None:
+        # a key saved for this library would replace the one that library or app uses
+        die(f"--draft-lib: {env} is already " + (f"another library's key variable ({redact(user)[:60]})"
+                                                   if user in insts else f"the variable of the {user}")
+            + f": give {name} its own")
+    insts[name] = {"app": app, "mode": "protect", "url": url.rstrip("/"), "api_key_env": env}
 
 
 WIZARD_HOST_HELP = ("read-only runs from the setup wizard, local connection only: the server's address (a host name or "
@@ -35427,7 +35676,14 @@ def saved_key_state(c, store, env, environ=None):
     e = (store.get("keys") or {}).get(env)
     if not isinstance(e, dict) or not isinstance(e.get("value"), str) or not e["value"]:
         return "unset"
-    return "saved" if sorted(e.get("urls") or []) == slot_urls(c, env) else "moved"
+    urls, now = sorted(e.get("urls") or []), slot_urls(c, env)
+    if urls == now:
+        return "saved"
+    # saved by 1.0.2 for a notification target, bound to "" then: still its own while one target alone uses it
+    if urls == [""] and len(now) == 1 and now[0].startswith("notify:") and \
+            all(s["kind"] == "notify" for s in secret_slots(c) if s["env"] == env):
+        return "saved"
+    return "moved"
 
 
 def apply_saved_keys(c, config_path, environ=None):
@@ -38937,6 +39193,7 @@ def main(argv=None):
     sp = p("test-key", help="one read with a saved or set key, to check it works (the page's Settings uses this)")
     sp.add_argument("env", metavar="VARIABLE")
     sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
+    sp.add_argument("--draft-lib", metavar="NAME=APP=VARIABLE=URL", help=WIZARD_LIB_HELP)
     sp = p("test-client", help="one read-only call to a Transmission, Deluge, rTorrent or NZBGet block (the page's "
                                "Test on its card)")
     sp.add_argument("kind", choices=sorted(DL_CLASSES))
@@ -38996,6 +39253,8 @@ def main(argv=None):
         lib_filter(model, a)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
+        if getattr(a, "draft_lib", None):
+            draft_lib(model.c, a.draft_lib)
         if getattr(a, "host", None):
             draft_host(model.c, a.host)
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a

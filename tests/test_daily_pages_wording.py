@@ -86,8 +86,8 @@ class IndexersWords(unittest.TestCase):
     def test_lead_says_the_button_sets_the_lowest_not_the_suggestion(self):
         fl = {"prowlarr": {"indexer_health": {"rows": self.ROWS}}}
         h = S.indexers_lead(self.SC, fl)
-        self.assertIn("(20 → 30)", h)
-        self.assertIn(f"button sets {T.INDEXER_LOW_PRIORITY}, the lowest", h)
+        self.assertIn("Suggested: priority 20 → 30.", h)
+        self.assertIn(f"Lower its priority… on its health row sets {T.INDEXER_LOW_PRIORITY}, the lowest", h)
         self.assertIn("to use 30, set it yourself in Prowlarr", h)
 
     def test_footnote_follows_the_button_the_page_shows(self):
@@ -144,7 +144,24 @@ class SmallWords(unittest.TestCase):
         if h:
             self.assertNotIn("this button", h)
             self.assertNotIn("Turn on and run now… waits", h)
-            self.assertIn("Turning on", h)
+            self.assertIn("The one-press button is off here while", h)
+
+    def test_empty_state_with_staged_edits_says_where_once(self):
+        o_info, o_staged, o_auth = S.JOB_INFO_FN, S.STAGED_FN, S.PAGE_AUTH_FN
+        S.JOB_INFO_FN = lambda j: {"enabled": False}
+        S.STAGED_FN, S.PAGE_AUTH_FN = (lambda: True), (lambda: "pw")
+        try:
+            h = S.empty_state("No integrity scan yet", "x", "integrity-scan", "/storage?view=integrity")
+            S.STAGED_FN = lambda: False
+            h2 = S.empty_state("No integrity scan yet", "x", "integrity-scan", "/storage?view=integrity")
+        finally:
+            S.JOB_INFO_FN, S.STAGED_FN, S.PAGE_AUTH_FN = o_info, o_staged, o_auth
+        self.assertEqual(h.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
+        self.assertNotIn("has to wait", h)
+        self.assertIn("is off. <span class=mut>Turn it on under", h)
+        self.assertIn("The one-press button is off here while <a href='/changes'>Changes</a> holds staged edits.", h)
+        self.assertEqual(h2.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
+        self.assertIn("Turn on and run now…", h2)
 
     def test_plex_empty_card_and_jobs_fold(self):
         with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
@@ -174,11 +191,28 @@ class HogsPlural(unittest.TestCase):
         def hog(i, lib):
             return {"lib": lib, "app": "radarr", "item": i, "title": f"Quiet Orchard {i}", "year": 2020, "size": 9e9,
                     "hours": 2.0, "codec": "x264", "quality": "Bluray-1080p", "path": f"/m/{i}.mkv"}
-        libs = {"radarr": {"app": "radarr"}, "radarr-4k": {"app": "radarr"}}
-        d = {"files": {"at": "x", "files": [hog(1, "radarr"), hog(2, "radarr-4k")]}, "libs": libs, "ov": {}}
+        libs = {"radarr": {"app": "radarr", "mode": "tiered"}, "radarr-b": {"app": "radarr", "mode": "tiered"}}
+        d = {"files": {"at": "x", "files": [hog(1, "radarr"), hog(2, "radarr-b")]}, "libs": libs, "ov": {}}
         h = S._storage_hogs(d, {})
-        self.assertIn("2 libraries have no Efficient profile yet", h)
+        # each library its own sentence, with its own Settings → Libraries row
+        self.assertIn("No Stage: Efficient button in radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
+        self.assertIn("<a href='/settings?tab=libraries#lib-radarr-b'>Tick Efficient on Settings →</a>", h)
         self.assertNotIn("libraries has", h)
+
+
+class JargonExplained(unittest.TestCase):
+    def test_word_lists_and_the_apply_table(self):
+        for pg in ("Changes", "Storage"):
+            ids = [g for _w, g in S.PAGE_GLOSS[pg]]
+            self.assertIn("ladder", ids, pg)
+            self.assertIn("min-score", ids, pg)
+            for g in ids:
+                self.assertIn(g, S.GLOSSARY_IDS, (pg, g))
+        self.assertIn("keep-this-copy-and-efficient", [g for _w, g in S.PAGE_GLOSS["Storage"]])
+        cells = S.apply_lib_cells({"changes": 3, "summary": {"updated": 3}}, {"lanes": {"cf_score": {"files": 142}}})
+        self.assertIn("142 files below their profile's target score", cells[3])
+        self.assertNotIn("upgrade-until", " ".join(str(c) for c in cells))
+        self.assertNotIn("upgrade-until", S.SIM_LANE_WORDS["cf_score"])
 
 
 class EstimateShapes(D.HttpBase):

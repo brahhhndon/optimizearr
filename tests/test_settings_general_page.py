@@ -252,7 +252,7 @@ class FixLibrary(unittest.TestCase):
         self.assertIn("Alpha", html)
         self.assertNotIn("Beta", html)
         self.assertIn("href='/fix?lib=radarr&amp;", html)
-        self.assertIn("<option selected>radarr</option>", html)
+        self.assertIn("<option value='radarr' selected>radarr</option>", html)
         allh = S.render_fix(self.ITEMS, "group", libs=libs)
         self.assertIn("Beta", allh)
 

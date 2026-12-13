@@ -31,6 +31,9 @@ Each target names a *variable* for its URL (`url_env`) rather than holding the U
 Save the value on **Settings → Keys** (the row appears once the target is added), or set the variable on the
 container (Unraid: *Add another Path, Port, Variable → Variable*); a container variable wins. `url_file` reads it from
 a file instead. The URL is hidden in every log and page. Tokens (`token_env`, `user_env`) work the same way.
+Each variable belongs to one target: Add a notification target refuses one another target, a library or an app
+already uses, and a value saved on Keys is kept for the target it was saved for, so a second target naming the same
+variable never receives the first one's token or URL.
 
 A target gets only the kind of alert and its name ("A problem needs you: Config check failed. Details are on the status page.", "Fixed: Config check. Details are on the status page."), the weekly headline (numbers only) and the digest's counts, unless you set `"details": true`. With details on, movie titles and group names are sent to that service. `min_level` (`low` by default, or `high`) picks what it receives. The daily digest counts as `low`; a "fixed" message goes to every target its problem was sent to, whatever that target's `min_level` (a `high` target that got the problem gets its fixed message), and to no target that never got the problem (one added while it was open, or one that doesn't take that kind). With `base_url` set, Telegram, Slack, Apprise, Discord and webhook messages end with an "Open:" link to the status page.
 

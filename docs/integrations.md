@@ -36,7 +36,7 @@ identifying GET (qBittorrent's `/api/v2/app/version`, and so on): the server add
 Connection (with a static connection, the host of the arr's own address), and the address as the arr names it. The
 one that answers is offered; when only the translated one does, the card says what the arr calls it. With a static
 connection nothing is looked around for: the wizard's Apps step and Settings → Integrations show **Suggest from
-Radarr and Sonarr** instead, which asks only the arrs whose key is set. A blank key variable on a card takes the name shown in it. **Remove Plex…** (and so on) on a card takes
+Radarr and Sonarr** instead, which asks only the arrs whose key is set. A blank key variable on a card takes the name shown in it. Each variable belongs to one app, library or notification target: a card that names one already in use (or whose blank field would take one) is refused, with a free name to use instead. **Remove Plex…** (and so on) on a card takes
 that app out of the config (a confirm page; the old file is kept).
 
 **By hand:** copy the block from `config/instances.example.json` (`_plex_example`, `_tautulli_example`,

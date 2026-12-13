@@ -244,7 +244,8 @@ class StorageWatch(Hub):
         self.assertIn("radarr-disney (8.7 GB)", next(i for i in st if "Matrix" in i["what"])["detail"])
         self.assertEqual(len(wa), 3)
         eff = next(i for i in wa if "Big Film" in i["what"])
-        self.assertEqual(eff["overlay"], {"instance": "radarr", "item": 2, "title": "Big Film", "year": 2010})
+        self.assertEqual(eff["overlay"], {"instance": "radarr", "item": 2, "title": "Big Film", "year": 2010,
+                                          "only": "Efficient"})
         self.assertIsNone(next(i for i in wa if i["what"] == "UHD")["overlay"])
         robots = " | ".join(svc.weekly_data()["robots"])
         self.assertIn("storage: 1 duplicate, 1 untracked file, 1 not hardlinked", robots)
@@ -252,6 +253,23 @@ class StorageWatch(Hub):
         for j in ("storage-audit", "watch-audit"):
             self.assertIn(j, S.RUN_NOW)
             self.assertNotIn("--apply", S.JOB_ARGS[j])
+
+    def test_keep_row_says_what_to_set_up_when_the_library_has_no_keep_profile(self):
+        svc = self.service(jobs={})
+        wj(self.state, "watch-audit.json", {"rows": [
+            {"kind": "keep", "instance": "sonarr", "id": 9, "title": "Fav Show", "plays": 5,
+             "last_watched": "2026-11-01"}]})
+        svc.overlay_choices = lambda: {}                       # no library takes Keep yet
+        svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "tiered"}}}
+        row = next(i for i in svc.fix_items() if i["area"] == "watch")
+        self.assertIn("Keep isn't turned on for sonarr. Tick Keep for it on Settings → Libraries", row["fix"])
+        self.assertEqual(row["setup_variant"]["variant"], "Keep")
+        acts = S.fix_actions(row, {}, None, "/fix")
+        self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings →</a>", acts)
+        svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "protect"}}}
+        row = next(i for i in svc.fix_items() if i["area"] == "watch")
+        self.assertIn("is Read only", row["fix"])
+        self.assertNotIn("setup_variant", row)
 
     def test_plex_page_marks_renames(self):
         rep = S.clean_addedat_report({"rows": [{"title": "A", "source": "snapshot", "change": "renamed"},
