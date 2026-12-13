@@ -191,7 +191,7 @@ class Pills(unittest.TestCase):
         k, pill = S.job_pill("fleet", {"rc": 124, "fails": 3})
         self.assertEqual(k, "failed")
         self.assertIn("timed out 3 times in a row", pill)
-        self.assertIn("title='exit code 2'>failed<", S.job_pill("audit", {"rc": 2, "fails": 1})[1])
+        self.assertIn("(exit code 2); its log has the details'>failed<", S.job_pill("audit", {"rc": 2, "fails": 1})[1])
         self.assertEqual(self.kind("audit", running=True, rc=1), "running")
         self.assertEqual(self.kind("audit", queued=True), "queued")
         self.assertEqual(self.kind("audit"), "never")
@@ -213,7 +213,7 @@ class StatusPage(C.ServiceBase):
         self.assertEqual(html.count("<html"), 1)
         self.assertIn("<nav aria-label=Main>", html)
         self.assertIn("<title>Status · Optimizearr</title>", html)
-        self.assertIn("Changes happen only when you press a button, and risky ones ask first", html)   # footer
+        self.assertIn("Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … asks first</a>", html)   # footer
         self.assertNotIn("Read-only towards", html)                             # outdated since Apply (audit #3)
         self.assertEqual(html.count(S.access_note()), 1)
         self.assertNotIn("<script", html)
@@ -229,7 +229,7 @@ class StatusPage(C.ServiceBase):
         order = re.findall(r"<tr id='job-([a-z-]+)'", jobs)
         self.assertEqual(order[0], "drift")                                      # failing first
         self.assertLess(order.index("plex-check"), order.index("verify"))          # findings before OK
-        self.assertIn("title='exit code 2'>failed", jobs)
+        self.assertIn("(exit code 2); its log has the details'>failed", jobs)
         self.assertIn("<a class='pill p-find' href='/plex'>Findings</a>", jobs)
         self.assertIn("<span class='pill p-ok'>OK</span>", jobs)
         # the log is in its own row
@@ -279,7 +279,7 @@ class StatusPage(C.ServiceBase):
             svc.queue.remove("verify")
             code, body = srv.post("/jobs/run", {"job": "verify"})
             self.assertEqual(code, 303)                 # back to Tasks, the refusal in its banner
-            self.assertTrue(any("once per 2 minutes" in m for m in svc.flash.values()))
+            self.assertTrue(any("once every 2 minutes" in m for m in svc.flash.values()))
             code, body = srv.post("/jobs/run", {"job": "verify"}, accept="application/json")
             self.assertEqual(code, 429)
             self.assertNotIn("<html", body)
@@ -452,7 +452,7 @@ class PlexPage(C.ServiceBase):
             self.assertEqual(srv.req("GET", "/plex")[0], 301)                     # the old address
             code, body = srv.req("GET", "/media?server=plex")
             self.assertEqual(code, 200)
-            self.assertIn("Last plex-addedat run", body)
+            self.assertIn("Last Plex date fix run", body)
             code, body = srv.req("GET", "/api/plex")
             self.assertEqual(code, 200)
             self.assertEqual(json.loads(body)["undo"]["journal"], self.journal)
@@ -538,7 +538,7 @@ class WhyNot(C.ServiceBase):
         self.fake(rc=3, out="", err="Traceback\n")
         with self.assertRaises(RuntimeError) as cm:
             self.svc.why_not("Heat")
-        self.assertIn("exit 3", str(cm.exception))
+        self.assertIn("exit code 3", str(cm.exception))      # the exit code, as the exact error
 
     def test_no_match(self):
         none = dict(WHY, query="Nothing Here", titles=[], errors=[], unreachable=[], sweep_waiting=None)
@@ -556,7 +556,7 @@ class WhyNot(C.ServiceBase):
                     "R<1>", "<2160p>", "<big>", "t<1>", "<searched>", "<a>"):
             self.assertNotIn(raw, html, raw)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;Heat&quot; &#x27;x&#x27;", html)
-        self.assertIn("<b>held: &lt;searched&gt; recently</b>", html)              # the verdict, bold
+        self.assertIn("<span class=mut>(held: &lt;searched&gt; recently)</span>", html)  # the verdict, after the answer
         self.assertIn("41st in line of 300", html)
         self.assertIn("in the queue now", html)
         self.assertIn("not monitored", html)
@@ -598,7 +598,7 @@ class WhyNot(C.ServiceBase):
             try:
                 code, body = srv.req("GET", "/why-not?title=a")
                 self.assertEqual(code, 429)
-                self.assertIn("another lookup is running", body)
+                self.assertIn("Another title lookup is running", body)
             finally:
                 self.svc.explain_lock.release()
             code, _ = srv.req("HEAD", "/why-not?title=a")

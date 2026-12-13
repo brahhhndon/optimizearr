@@ -285,18 +285,18 @@ class Changes(PA.Base):
 class Words(unittest.TestCase):
     def test_queue_remove_confirm_says_what_happens(self):
         f = {"do": "queue-remove", "instance": "radarr", "title": "Heat", "release": "Heat.1995", "queue": "7"}
-        t = S.act_confirm_text(f, {"protocol": "torrent"})
+        t = S.confirm_flat(S.act_confirm_text(f, {"protocol": "torrent"}))
         self.assertIn("downloaded files are removed from the download client", t)
         self.assertIn("cross-seed", t)
         self.assertIn("Undo:</b> none", t)
         self.assertNotIn("Usenet", t)
-        u = S.act_confirm_text(f, {"protocol": "usenet"})
+        u = S.confirm_flat(S.act_confirm_text(f, {"protocol": "usenet"}))
         self.assertIn("never blocklisted", u)
         self.assertNotIn("cross-seed", u)
-        both = S.act_confirm_text(f, None)
+        both = S.confirm_flat(S.act_confirm_text(f, None))
         self.assertIn("If it is a torrent", both)
         self.assertIn("Undo:</b> none", both)
-        bl = S.act_confirm_text(dict(f, blocklist="1"), {"protocol": "torrent"})
+        bl = S.confirm_flat(S.act_confirm_text(dict(f, blocklist="1"), {"protocol": "torrent"}))
         self.assertIn("blocklisted so the arr won't grab it again", bl.replace("&#x27;", "'"))
 
     def test_queue_protocol_from_the_report(self):

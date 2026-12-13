@@ -37,9 +37,9 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 
 | Field | Type | What it is |
 |---|---|---|
-| `ok` | true / false | verify passed in the last 48 hours and no job is failing |
-| `verify_age_h` | number or null | hours since the last verify passed |
-| `sweep_state` | text | the upgrade search: `off`, `running`, `waiting`, `paused`, `stopping`, `stopped` or `error` |
+| `ok` | true / false | the config check (`verify`) passed in the last 48 hours and no job is failing |
+| `verify_age_h` | number or null | hours since the config check (`verify`) last passed |
+| `sweep_state` | text | the upgrade search (`sweep`): `off`, `running`, `waiting`, `paused`, `stopping`, `stopped` or `error` |
 | `searches_today` | number | searches the upgrade search sent in the last 24 hours (the name is kept for old dashboards) |
 | `misscored` | number | files that score differently from their release (the libraries the audit scores; Read only ones aren't counted) |
 | `queue_needs_you` | number | downloads waiting for you to import them |
@@ -48,10 +48,12 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `x265_pct` | number or null | share of files that are x265, in percent |
 | `cutoff_unmet` | number | titles below their profile's cutoff |
 | `open_alerts` | number | alerts sent in the last 24 hours |
-| `open_problems` | list of text | high alerts not resolved yet, by name |
+| `open_problems` | list of text | high alerts not resolved yet, by their alert key (`verify failed`, `fleet problems`): a stable id for automations |
+| `open_problems_text` | list of text | the same problems in the page's words (`Config check failed`, `App problems`): for a message a person reads |
 | `to_fix` | number | rows on **To fix** (ignored ones left out) |
 | `to_fix_by_area` | object | the same, per area (`problem`, `queue`, `misscored`, `import` …); an area with nothing in it may be missing |
-| `failing_jobs` | list of text | jobs whose last run failed |
+| `failing_jobs` | list of text | jobs whose last run failed, by job id (`fleet`, `plex-check`): a stable id |
+| `failing_jobs_text` | list of text | the same jobs by the names the page uses (`Apps check`, `Plex check`) |
 | `libraries` | list | per library: `name`, `x265_pct`, `misscored`, `cutoff_unmet`, `files`, `free_gb`, `free_bytes`, `days_left` (days until the disk is full at the last 30 days' rate; null while it isn't filling) |
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
@@ -89,8 +91,8 @@ rest:
         state_class: measurement
         json_attributes:
           - to_fix_by_area
-          - open_problems
-          - failing_jobs
+          - open_problems_text
+          - failing_jobs_text
       - name: Optimizearr needs you
         unique_id: optimizearr_queue_needs_you
         value_template: "{{ value_json.queue_needs_you }}"
@@ -127,8 +129,8 @@ its row:
         unit_of_measurement: d
 ```
 
-**An alert when it stays unhappy.** The binary sensor is on while verify is stale or a job keeps failing; the page and
-its own alerts already tell you why, so this only nudges:
+**An alert when it stays unhappy.** The binary sensor is on while the config check is stale or a job keeps
+failing; the page and its own alerts already tell you why, so this only nudges, with the problems in words:
 
 ```yaml
 automation:
@@ -141,7 +143,10 @@ automation:
     actions:
       - action: notify.notify
         data:
-          message: "Optimizearr needs a look: {{ state_attr('sensor.optimizearr_to_fix', 'open_problems') }}"
+          message: >-
+            Optimizearr needs a look:
+            {{ (state_attr('sensor.optimizearr_to_fix', 'open_problems_text') or []) | join(', ') }}
+            {{ (state_attr('sensor.optimizearr_to_fix', 'failing_jobs_text') or []) | join(', ') }}
 ```
 
 **Is it alive at all?** When the page doesn't answer, every sensor above turns unavailable, which an automation can
@@ -183,7 +188,8 @@ Homepage's own server, so the token never reaches a browser. The icon is the app
 ```
 
 A block widget shows at most four fields. Other useful ones: `misscored`, `cutoff_unmet`, `searches_today`,
-`saved_gb_30d` (with `suffix: GB`) and `sweep_state` (`format: text`).
+`saved_gb_30d` (with `suffix: GB`) and `sweep_state` (`format: text`). For the names of what is wrong, use
+`open_problems_text` and `failing_jobs_text` (lists in words); `open_problems` and `failing_jobs` are ids.
 
 **One row per library** (a second service entry, or replace the mappings above):
 

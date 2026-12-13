@@ -3,7 +3,7 @@
 A server you don't watch fails quietly: a config check that stopped the upgrade search a week ago, a queue that
 filled up, a disk that will be full on Thursday. Optimizearr tells you when something needs you, and keeps quiet
 about the rest. A real problem is pushed at once and reminded twice; when its check passes again you get one
-"resolved" push. Smaller news waits for one daily digest, and the weekly report puts the week on one page. It
+"fixed" push. Smaller news waits for one daily digest, and the weekly report puts the week on one page. It
 pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, Telegram, Pushover, Gotify, Apprise
 (and through it Matrix, email and the rest) and plain webhooks.
 
@@ -18,7 +18,10 @@ the weekly report would send now, built the same way and sent nowhere), or in th
 1. **Settings → Notifications → Add a notification target**: pick the type (ntfy, Discord, …) and a variable name
    for its URL, e.g. `NTFY_URL`, then **Add target…**.
 2. **Settings → Keys**: paste the URL into that variable's row and press **Save and test**.
-3. **Send test** on the target. The **Delivery log** shows the HTTP status.
+3. **Send test** on the target. If it doesn't arrive, the message under it and the **Delivery log** say why: HTTP 401
+   or 403 means the token or webhook URL is wrong or was revoked, 404 that the webhook was deleted or the URL is cut
+   short, 400 that the service didn't accept the message (Telegram: the chat id; Pushover: the user key), and an
+   error such as `URLError` that the address couldn't be reached from the container.
 4. Optional: set **Quiet hours** and the **digest** time; tick *include titles and details* only for a private topic
    (titles are sent).
 
@@ -29,7 +32,7 @@ Save the value on **Settings → Keys** (the row appears once the target is adde
 container (Unraid: *Add another Path, Port, Variable → Variable*); a container variable wins. `url_file` reads it from
 a file instead. The URL is hidden in every log and page. Tokens (`token_env`, `user_env`) work the same way.
 
-A target gets only the kind of alert and its name ("A problem needs you: Config check failed. Details are on the status page."), the weekly headline (numbers only) and the digest's counts, unless you set `"details": true`. With details on, movie titles and group names are sent to that service. `min_level` (`low` by default, or `high`) picks what it receives. The daily digest counts as `low`; a resolved message goes to every target its problem was sent to, whatever that target's `min_level` (a `high` target that got the problem gets its resolved message), and to no target that never got the problem (one added while it was open, or one that doesn't take that kind). With `base_url` set, Telegram, Slack, Apprise, Discord and webhook messages end with an "Open:" link to the status page.
+A target gets only the kind of alert and its name ("A problem needs you: Config check failed. Details are on the status page.", "Fixed: Config check. Details are on the status page."), the weekly headline (numbers only) and the digest's counts, unless you set `"details": true`. With details on, movie titles and group names are sent to that service. `min_level` (`low` by default, or `high`) picks what it receives. The daily digest counts as `low`; a "fixed" message goes to every target its problem was sent to, whatever that target's `min_level` (a `high` target that got the problem gets its fixed message), and to no target that never got the problem (one added while it was open, or one that doesn't take that kind). With `base_url` set, Telegram, Slack, Apprise, Discord and webhook messages end with an "Open:" link to the status page.
 
 ```json
 "notify": {
@@ -71,17 +74,26 @@ Older configs may have `notify.ntfy_url`; it still works, as a private topic tha
 
 | Level | What | Push |
 |---|---|---|
-| high | verify failed, queue-clean safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "resolved" push when the check passes again |
+| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
 | low | new release groups, upgrade loops, grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure, a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; held for the digest in quiet hours |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
 Each service's priority for high and low is in its bullet under [Targets](#targets).
 
-`notify.levels` moves a kind, for example `{"drift found": "low", "new release groups": "digest"}`. Verify, the safety stop, the config alert and the state-not-writable alert stay high.
+`notify.levels` moves a kind, for example `{"drift found": "low", "new release groups": "digest"}`. The config check
+failing (`verify failed`), the queue-cleaning safety stop, the config alert and the state-not-writable alert stay
+high.
+
+**What a push says.** The title is the page's name for the kind ("Optimizearr: Config check failed", "Optimizearr:
+New release groups to rank", "Optimizearr: fixed: Config check"); the body says what happened in plain words and
+ends with what to do ("Place them on Changes."). The alert keys in this table, `notify.levels`, `only` and the mutes
+don't change: they are the stable names. The daily digest's title is "Optimizearr daily digest: 4 updates, 2
+problems still open", and each line starts with the kind's name. (Before 1.0.2 titles were the raw key, such as
+"Optimizearr: new release groups" or "resolved: Config check failed": a filter on that text needs updating.)
 
 ## Quiet hours, digest and the weekly report
 
-- **Quiet hours** (`notify.quiet_hours`, e.g. `"23:00-07:00"`; Settings → Notifications): low alerts and "resolved"
+- **Quiet hours** (`notify.quiet_hours`, e.g. `"23:00-07:00"`; Settings → Notifications): low alerts and "fixed"
   pushes raised inside the window wait for the digest. High alerts still push at once: a problem that needs you
   doesn't wait for morning. (The upgrade search has quiet hours of its own, `sweep.quiet_hours`.)
 - **Daily digest** (`notify.digest_at`, 08:00): one push with what waited (digest-level alerts, quiet-hours ones)
@@ -95,11 +107,13 @@ Each service's priority for high and low is in its bullet under [Targets](#targe
 
 A household target, `"only": ["leaving soon"]` ("Leaving Soon only" on Settings → Notifications), gets Leaving Soon's
 lines only (titles entering the collection, nearing their deadline, or to stage as Efficient), sent when the job runs,
-with their titles: point it at a topic the household reads. It gets no other alert and no digest.
+with their titles, one line each, under a title such as "Leaving soon: new this week": point it at a topic the
+household reads. It gets no other alert and no digest.
 
 **Per-requester notice (opt in).** A target with `"requester": "alice"` (Settings → Notifications, "For one requester
 only"; a Seerr user name) gets only that person's Leaving Soon notice: when a title they requested in Seerr enters
-the collection or reaches a warning, one push lists which titles and when they leave. No other target and not the
+the collection or reaches a warning, one push ("Leaving soon: titles you requested") lists which titles and when
+they leave. No other target and not the
 digest gets it, and that target gets nothing else. It needs the `seerr` block; the log names the requester by a hash,
 never by name. More in [leaving-soon.md](leaving-soon.md#notifications).
 
@@ -107,13 +121,17 @@ never by name. More in [leaving-soon.md](leaving-soon.md#notifications).
 
 Settings → Notifications keeps a **Delivery log** of the last 200 pushes (`state/notify-log.jsonl`): when, the kind of
 target (ntfy, discord, apprise, webhook, gotify, pushover, telegram, slack; never its URL, topic or token), the alert key, its level and the HTTP status or the
-kind of error (never the error's text, which can carry the URL). Send test is logged too.
+kind of error (never the error's text, which can carry the URL). Under a failure, one line says what it means, built
+from the status alone: 401 or 403, the token or webhook URL is wrong or was revoked (save it again on Settings →
+Keys); 404, the webhook was deleted or the URL is cut short; 400, the message wasn't accepted (Telegram: the chat id;
+Pushover: the user key); 429, rate-limited for a while; 5xx, an error on the service's side; `URLError` or
+`TimeoutError`, the address couldn't be reached. Send test is logged too.
 
 Each row has **Mute…** for its alert key: 1 day, 7 days, 30 days or until unmuted, after a confirm page. A muted key's
-pushes (its reminders and its "resolved" push included) are written to the log as `muted` and not sent; other keys are
+pushes (its reminders and its "fixed" push included) are written to the log as `muted` and not sent; other keys are
 not affected, and the status page still shows the problem. Mutes are kept in `state/notify-mutes.json`; **Unmute…**
-under Muted alerts ends one. Verify failed, the queue-clean safety stop, config unreadable and state not writable always push
-and can't be muted.
+under Muted alerts ends one. The config check failing (`verify failed`), the queue-cleaning safety stop, config
+unreadable and state not writable always push and can't be muted.
 
 The same alerts feed dashboards: `/api/summary` and `/metrics` carry the open problems and the disk forecast
 ([dashboards.md](dashboards.md), [integrations.md](integrations.md#prometheus-and-grafana)).

@@ -173,14 +173,14 @@ class ReplacePage(unittest.TestCase):
             svc.act_args({"do": "replace-corrupt", "instance": "rad", "item": "12"})
 
     def test_confirm_text_says_what_goes(self):
-        t = S.replace_corrupt_confirm_text({"title": "CleanTree", "instance": "rad"},
+        t = S.confirm_flat(S.replace_corrupt_confirm_text({"title": "CleanTree", "instance": "rad"},
                                            {"file": "CleanTree.mkv", "kind": "decode_errors", "recycle": "",
-                                            "size": 2e9, "error": "<b>bad</b>"})
+                                            "size": 2e9, "error": "<b>bad</b>"}))
         self.assertIn("gone for good", t)
-        self.assertIn("no undo", t)
+        self.assertIn("<b>Undo:</b> none", t)
         self.assertIn("&lt;b&gt;bad", t)                                          # escaped
-        t = S.replace_corrupt_confirm_text({"title": "CleanTree", "instance": "rad"},
-                                           {"file": "x.mkv", "recycle": "/r", "season": 2})
+        t = S.confirm_flat(S.replace_corrupt_confirm_text({"title": "CleanTree", "instance": "rad"},
+                                           {"file": "x.mkv", "recycle": "/r", "season": 2}))
         self.assertIn("Recycle Bin", t)
         self.assertIn("season 2", t)
 

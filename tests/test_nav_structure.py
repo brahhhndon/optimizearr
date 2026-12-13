@@ -67,10 +67,9 @@ class Sidebar(unittest.TestCase):
             nav = S.nav_html("/")
         finally:
             S.NAV_OFF_FN = old
-        # a grey dot (the reason is the hover text) and the words for a screen reader: no line that wraps
-        self.assertIn("Media servers <span class=offw aria-hidden=true></span><span class=sr>(not set up)</span>"
-                      "</a>", nav)
-        self.assertIn("Leaving Soon <span class=offw aria-hidden=true></span><span class=sr>(off)</span></a>", nav)
+        # a small grey word a phone shows too (the full reason is the hover text)
+        self.assertIn("Media servers <span class=offw>not set up</span></a>", nav)
+        self.assertIn("Leaving Soon <span class=offw>off</span></a>", nav)
 
     def test_toolbar_skips_what_the_tab_row_shows(self):
         tb = S.toolbar_links("Upgrades")

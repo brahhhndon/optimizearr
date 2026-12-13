@@ -5,6 +5,8 @@ goes through it page by page: what each one shows, what its buttons do, and the 
 button that writes (the short version: [safety.md](safety.md)). The [README's tour](../README.md#tour) has the screenshots. New here? Read [Setup wizard](#setup-wizard) and
 [Finding your way around](#finding-your-way-around); the rest is for looking things up.
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 **On this page:** [Setup wizard](#setup-wizard) · [Finding your way around](#finding-your-way-around) ·
 [Status](#status) · [To fix](#to-fix) · [Queue](#queue) · [Changes to apply](#changes-to-apply) ·
 [Library](#library) · [Title pages](#title-pages) · [Ranks and profiles](#ranks-and-profiles) ·
@@ -14,7 +16,7 @@ button that writes (the short version: [safety.md](safety.md)). The [README's to
 
 ## Setup wizard
 
-`/wizard` (Setup → **Guided setup**) walks a new install from a fresh container to its first plan in seven steps, with a step bar, Back and
+`/wizard` (Setup → **Setup wizard**) walks a new install from a fresh container to its first plan in seven steps, with a step bar, Back and
 Next. It opens by itself on the first visit while the config has no library yet or is still the one written at the
 first start (`_seeded_by`); **Not now** stops that for good. **Run the setup wizard** on Setup starts it again at any
 time; Settings → Keys and Libraries offer it too while the config is still the first start's.
@@ -56,18 +58,23 @@ time; Settings → Keys and Libraries offer it too while the config is still the
 4. **Quality profiles:** **Read the profiles** asks each library for its profiles and how many titles use each
    (`arrtool.py profile-usage`, read-only) and ticks the most used one when nothing is picked yet. With every
    library Read only it says there is nothing to pick, with Back to step 3 and Skip this step.
-5. **Apps:** **Look for apps** (read-only) finds the download clients, media servers and helpers; you pick an address
-   for each one, or type another (an app on a custom port), or Not now. Keys and passwords are never typed in the
-   wizard's own form: **Show key slots** keeps the picks and gives each app picked its own key field under the step,
-   saved for the address picked under the variable the config will name (tested after Save, on Settings → Keys);
-   an app already in the config gets the same Save and test as Settings → Keys. Several Bazarrs each get a tick box,
+5. **Apps:** **Look for apps** (read-only) finds the download clients, media servers and helpers and picks each one
+   it found at its address (set Not now on any you don't use; a later look doesn't pick it again); you can pick
+   another address, type one (an app on a custom port), or Not now. Each picked app's key field is in its own row:
+   type the key there and it is saved when you press Next, Back or Update (a blank field changes nothing), for the
+   address picked under the variable the config will name (tested after Save, on Settings → Keys). Changed a pick or
+   typed a new address? **Update** shows its key field. An app already in the config gets its field in its row too,
+   saved and tested as Settings → Keys does. A download client's user name and password are optional: the row says
+   so, unless the client is known to ask for a login (qBittorrent answering 403 to Look for apps, or a refused login
+   in the Apps check). Several Bazarrs each get a tick box,
    a key and tick boxes for the libraries they serve (none is guessed). Prowlarr is an
    optional row; with the local connection it is read from its appdata folder (found there, not answering, not found,
    or waiting for the server address), so there is no key to type.
    Transmission, Deluge and rTorrent get a row when Radarr's or Sonarr's own download clients use one (as the last
    Apps check read them), when Look for apps found one, or when the config has one. With a torrent client around it
-   also asks about private trackers: your indexers as tick boxes (the ones Prowlarr marks private ticked for you)
-   and a field for others; ticking or typing one answers Yes.
+   also asks about private trackers: your indexers as tick boxes (the ones Prowlarr marks private or semi-private
+   first and ticked for you, then those whose privacy isn't known, unticked; the public ones folded under "Public
+   indexers (no ratio to keep)") and a field for others; ticking or typing one answers Yes.
 6. **Reports:** the read-only jobs that are off by default (format and profile backup, arr backup check, tags and import lists,
    file integrity, and the torrent check and dates snapshots when those apps are connected). Everything that changes
    something stays off; the upgrade search is turned on later on Settings → Schedule, once Check config passes.
@@ -130,7 +137,7 @@ Pages that belong together are one hub with tabs across the top:
 | Ranks | Ranks (headed Rank ladder) · What if · Explain a release · TRaSH compare · Dictionarry |
 | Profiles | Profiles · Templates · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
-| Setup | Steps · Guided setup (the wizard) |
+| Setup | Steps · Setup wizard |
 | Tasks and logs | Tasks · Logs · About |
 
 A few things work the same on every page:
@@ -161,7 +168,7 @@ A few things work the same on every page:
   (Suggestions and Storage ideas, when you have time), then **Last step: Plan and apply** when changes are staged.
   **Overnight** in the toolbar shows what ran and changed between 20:00 and 08:00.
 - **Broken now:** failing jobs and checks, apps that don't answer, a failed Apply, a full disk. Jobs that failed the
-  same way (one arr down) are one card, such as "radarr unreachable · 10 jobs failed", naming the jobs, with the fix
+  same way (one arr down) are one card, such as "radarr isn't answering · 10 jobs failed", naming the jobs, with the fix
   line and **Open Apps**; each job's own **Run again** is on Tasks.
 - **Tiles:** the x265 share gauge, the config check, the upgrade search, app health, tasks and space saved, each
   linking to its page. The Apps tile names its first warning.
@@ -253,12 +260,19 @@ Efficient entry, a profile setting, a library made Managed, an import from anoth
 staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
-1. Press **Run plan** (read-only). Above the plan, a summary per library counts formats created, adopted, updated and
-   deleted, profile changes and title moves, and warns about formats this tool doesn't build that still carry a score
-   in a profile it scores (from TRaSH or by hand): both would count on a release, so remove their score or tell the
-   owner of that tool. **Estimate** shows what the plan could save (the same as `simulate`).
+1. Press **Run plan** (read-only). Once there is a plan, **What Apply changes** leads the page: one line per library
+   in plain words (what the plan writes, which profiles get Upgrades Allowed, and what follows for its files, from
+   the estimate), a note under a Managed library whose name suggests concerts, music or sports, then **Look at these
+   first** (⚠): formats this tool didn't build that still carry a score in a profile it scores (from TRaSH,
+   Recyclarr or by hand: both would count on a release), each with **Keep it scored as it is** (`keep_formats`),
+   **Stop scoring it** (`zero_formats`: 0 in the profiles it scores, a planned change) or **Decide later** (the
+   default: left as it is), and **Keep all of these** per library; then **Your own formats the plan replaces**
+   (renamed into the ladder or deleted), each with **Keep this one instead** (`keep_formats`: left as it is, the
+   ladder's built beside it, its points stack on top). Each choice is a staged change: Run plan again shows it, Apply
+   saves it. The card ends with what Apply does and doesn't do, the next steps and the one **Apply…** button. Each
+   library's plan and the **Estimate** (ranks best first, sizes as "about 5.9 TB smaller") are folded under step 2.
 2. When the plan passes and the page has a login, **Apply…** applies that plan, puts the staged files in place and
-   runs the config check, after a confirm page. Watch for **VERIFY PASSED** on Status. The same steps are also
+   runs the config check, after a confirm page. Wait for **Applied and checked** on Changes, or **Config check: passed** on Status. The same steps are also
    printed as one command for the server's terminal.
 
 Apply is the page's only config write to the arrs (the other buttons are the single-title commands and fixes in
@@ -342,7 +356,7 @@ naming, media management, title moves.
   dated quarantine folder. A **Disk space** panel shows free space (Apps links to it). The guide:
   [storage.md](storage.md).
 - **Trends:** x265 share with the codec mix, mis-scored files, cutoff-unmet titles with a burn-down ("412 → 371 in
-  14 days, about 19 weeks at this rate"), free space per library over 7/30/90 days with a disk forecast, and an
+  14 days, about 19 weeks at this pace"), free space per library over 7/30/90 days with a disk forecast, and an
   upgrade search section (searches per library, titles left, and the days a safety check held it). **Weekly report**
   is the week on one page (x265 share against 4 weeks ago, the backlog and its trend, what needs you, what the jobs
   did), with ‹ the week before / the week after › links; it is also pushed on Sundays. The guide: [trends.md](trends.md).
@@ -478,8 +492,8 @@ The jobs in detail:
   to Why not for a title in an arr), and SABnzbd or NZBGet findings. **storage-audit** (Sundays 07:15) and
   **watch-audit** (Sundays 07:30) fill To fix → Storage ideas. The weekly report counts each.
 - **Missed runs:** verify, drift, fleet, audit, groups-report, upgrade-report, import-check, trash-watch, backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while it was down. The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time. Writers never catch up on their own.
-- The service keeps running when its state disk is full or read-only: the problem shows as **state not writable**
-  (and is pushed) until it can write again. One service uses a state folder at a time: a second container on the same
+- The service keeps running when its state disk is full or read-only: the problem shows on Status as **Its own state can't be saved**
+  (the alert is called "state not writable"; it is pushed) until it can write again. One service uses a state folder at a time: a second container on the same
   `/config` stops at start.
 
 ## Settings
@@ -495,7 +509,7 @@ file in `state/config-backups/`.
   press **Save and test**: it is saved in `secrets.json` next to the config (mode 0600), tested at once with one read,
   and never shown again; the row then says where the key comes from. A variable set on the container wins over a
   saved key. A saved key is used only with the address it was saved for, so changing a url means saving its key
-  again. Keys can be saved only once the page has a login. Each integration card on Settings → Integrations has the
+  again. A download client's user name and password are optional unless the client is known to ask for a login (the row says so). Keys can be saved only once the page has a login. Each integration card on Settings → Integrations has the
   same field for its own keys.
 - **Login:** the page password (set it, change it), **Log out** (ends every session) and the read-only viewer.
 - **Libraries:** library addresses and, per library:
@@ -507,6 +521,9 @@ file in `state/config-backups/`.
   - a **score_profiles** picker with a tick box for each quality profile the last Apps check read, with how many
     formats it scores,
   - a **language guards** tick box for Managed libraries.
+
+  A library added from an archived appdata copy (a name starting `_archive`, possible on installs from 1.0.0) is marked
+  **archived copy**; its **Remove…** takes it out.
 
   **Find libraries on this server** (a panel at the top of Add or remove a library, local or SSH connection) lists
   every arr in the appdata share, ticks the Radarr and Sonarr that answer and aren't libraries yet, and **Add
@@ -543,7 +560,9 @@ file in `state/config-backups/`.
   removed torrent's files; **Turn removing from the client on…** is a red confirm, since removed torrents' files are
   deleted from then on.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser), **Connection** (static or
-  local: each library's url and key, or the server address the arrs' ports answer on and the appdata folder),
+  local: each library's url and key, or the server address the arrs' ports answer on and the appdata folder), and **Safety checks**: one row each for the upgrade search's cache, mover and parity checks,
+  either **Read it from** a path or **This server has none: don't wait for it** (a red confirm names what stops being
+  checked; the queue, disk, indexer and arr-health checks can't be skipped here),
   **Quarantine** (**Turn quarantine on…**, a red confirm; see [storage.md](storage.md#quarantine)) and
   **Config backups**: each backup's time and size, a redacted **Diff** against the live config, and **Roll back…**
   (the backup must load first, the current file is backed up before it is replaced, and the Activity log records it;
@@ -681,7 +700,7 @@ read-only jobs or stop the upgrade search. Keep it on your LAN.
 ### Setting the first password
 
 Setting the first password on Settings takes the one-time **setup code** the service prints in its log at start
-(`docker logs optimizearr`; it is also in `setup-code.txt` in the state folder), so nobody else on the network can
+(`docker logs optimizearr`, or on Unraid the Docker tab → the container's **Logs**; it is also in `setup-code.txt` in the state folder), so nobody else on the network can
 claim the page first. Or set `OPTIMIZEARR_TOKEN` on the container.
 
 Once there is a login, every page, the API and `/metrics` need it:
@@ -689,7 +708,7 @@ Once there is a login, every page, the API and `/metrics` need it:
 - by `/login`: a cookie that lasts 30 days; a page opened before logging in is opened again after it (a path of this
   page only);
 - or by `Authorization: Bearer …` (scripts sending the header need no `Origin`). A bearer token alone reads pages and
-  the API and can press Run now, Stop the sweep and Hide; every other button (Apply, page commands, Settings, imports
+  the API and can press Run now, Stop upgrade search and Hide; every other button (Apply, page commands, Settings, imports
   and every Changes POST) is same-origin only and needs the browser login.
 
 `/healthz` stays open for the healthcheck. `"service": {"token_for": "post"}` protects only the actions and leaves the
@@ -697,8 +716,19 @@ pages readable by anyone who can reach them.
 
 ### Lost the password
 
-Delete the `"page"` entry from `secrets.json` and restart: a new setup code is printed, and your saved keys stay.
-Lost the token? Remove the variable and restart.
+No restart is needed: the page reads `secrets.json` again on every request, and opening **Settings** with no password
+set makes a new setup code, prints it to the container log and saves it in `state/setup-code.txt`.
+
+1. Open `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
+   Stopping the container first is safest, so nothing writes the file while you edit it.
+2. Remove the whole `"page": {…}` entry, and the comma before or after it so the file is still valid JSON; leave every
+   other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it.
+3. Save the file and start the container (or leave it running).
+4. Open **Settings**: the page asks for a setup code. It is in the container log (`docker logs optimizearr`, or the
+   Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.
+5. Enter the code and a new password.
+
+Lost the token (`OPTIMIZEARR_TOKEN`)? Remove the variable from the container and restart it.
 
 ### A read-only viewer
 

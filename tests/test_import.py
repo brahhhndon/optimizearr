@@ -999,7 +999,7 @@ class Stage(P3.Base):
         html = S.render_import_tab({"import": rec, "import_libs": {}}, "password")
         self.assertNotIn("<b>x</b>", html)
         self.assertNotIn("&lt;time", html)                                     # when_text is HTML already
-        self.assertIn("up to 1 MiB (8 MiB for a database)", empty)
+        self.assertIn("up to 1 MB (8 MB for a database)", empty)
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
         self.assertIn("name=part value='block:sweep' checked", html)

@@ -142,10 +142,10 @@ class SpaceFreed(Base):
         self.assertTrue(T.space_freed(self.m, ["/data/tv/Show"], max_files=3)["unknown"])
 
     def test_confirm_pages_show_it(self):
-        page = S.act_confirm_text({"do": "delete-file", "instance": "r", "title": "Film", "path": "f.mkv"},
-                                  {"freed_words": "Frees 1.0 GB of 1.0 GB."})
+        page = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "r", "title": "Film", "path": "f.mkv"},
+                                  {"freed_words": "Frees 1.0 GB of 1.0 GB."}))
         self.assertIn("Frees 1.0 GB of 1.0 GB.", page)
-        self.assertNotIn("Frees", S.act_confirm_text({"do": "delete-file", "instance": "r", "title": "F"}, None))
+        self.assertNotIn("Frees", S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "r", "title": "F"}, None)))
         p = {"rows": [{"instance": "r", "title": "Film", "size": 10, "path": "/data/x"}], "recycle": {"r": ""},
              "total": 10, "freed": {"size": 10, "frees": 0, "held": 10, "held_files": 1, "unknown": None}}
         self.assertIn("stays on disk", S.render_ls_delete_confirm("delete", p, ["r|tmdb:1"], False))

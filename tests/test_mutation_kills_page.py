@@ -35,7 +35,7 @@ class RunNow(C.ServiceBase):
                             "sweep": {"enabled": True}, "leaving-soon": {"enabled": True}})
         for n in ("queue-clean", "repair-imports", "sweep", "leaving-soon", "plex-addedat", "media-addedat"):
             if n in S.JOB_ARGS:
-                with self.assertRaisesRegex(ValueError, "can't be run from the page", msg=n):
+                with self.assertRaisesRegex(ValueError, "can't be started from the page", msg=n):
                     svc.run_now(n)
         self.assertEqual(svc.queue, [])
 
@@ -137,6 +137,18 @@ class ActArgs(C.ServiceBase):
             self.svc.act_args({"do": "quarantine-undo", "target": "qr20261208000000abcd"})
         self.svc.cfg["quarantine"] = {"enabled": True}
         self.assertEqual(self.svc.act_args({"do": "quarantine", "target": tid})[0][-1], f"--target={tid}")
+
+    def test_the_tick_refusal_quotes_the_box_the_page_showed(self):
+        # Remove with files with the quarantine on: the box said the files move to the quarantine, so the refusal
+        # quotes that sentence, not the default one
+        from unittest import mock
+        do = "qbit-remove-done-files"
+        with mock.patch.object(self.svc, "act_args", return_value=([], None)):
+            for q in (True, False):
+                with mock.patch.object(S.arrtool, "qbit_quarantine_mode", return_value=q):
+                    with self.assertRaises(ValueError) as cm:
+                        self.svc.act({"do": do})
+                    self.assertIn(S.danger_check(do, q), str(cm.exception))
 
     def test_a_value_on_a_button_that_takes_none_is_refused_here(self):
         for do in ("prowlarr-sync", "prowlarr-retest"):

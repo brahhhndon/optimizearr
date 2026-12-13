@@ -50,9 +50,9 @@ class Signatures(unittest.TestCase):
         self.assertIsNone(S.libs_x265_share({"a": {"x265_now": None}}))
 
     def test_title_gauge_needs_a_cutoff_score(self):
-        self.assertIn("5,200 of 5,600", S.title_ladder_gauge({"cutoff_score": 5600, "files": [{"score": 5200}],
-                                                         "upgrades": True}))
-        self.assertEqual(S.title_ladder_gauge({"files": [{"score": 5200}], "upgrades": True}), "")
+        self.assertIn("Score 5,200 (target 5,600)", S.title_verdict_html({"cutoff_score": 5600, "upgrades": True,
+                                                                          "files": [{"score": 5200}]}))
+        self.assertNotIn("target", S.title_verdict_html({"files": [{"score": 5200}], "upgrades": True}))
 
     def test_one_emerald_button_on_to_fix(self):
         one = "<table class=fixt><tr><td><button class='pri' title='x'>Import…</button></td></tr></table>"

@@ -31,6 +31,7 @@ SECTION_CASES = {
     "start_jobs": "skip",              # seeded configs only: test_seeds
     "sweep_on": {},
     "ls_delete": "skip", "quarantine_on": "skip", "writer_switch": "skip",   # writer switches: their own tests
+    "host_guards": {"g_mover": "none", "g_parity": "read"},   # test_host_guards_field has the paths and the confirm
     # Leaving Soon's libraries: a server, library and rule each (test_jellyfin_emby_parity has the media servers)
     "ls_libraries": {"srv~radarr": "plex", "sec~radarr": "Movies", "wm~radarr": "365"},
 }
@@ -196,11 +197,22 @@ class IntegrationCards(Base):
             with self.subTest(blk):
                 cur = {"url": "http://192.168.1.10:1234"}
                 cfg = dict(self.base(), **{blk: cur})
+                # right after an address-only save there is no key slot yet: the card promises one
+                before = S._integration_card(blk, cur, None, None, keys=[])
+                self.assertNotIn("class='inline keyform'", before, f"{blk}: a key field before any variable is named")
+                self.assertTrue(
+                    "the field that appears here" in before or "to get a field for the secret here" in before
+                    or "a field for the secret then appears here" in before,
+                    f"{blk}: the card no longer says a key field will appear")
+                # once the variable is named the field is there, and the card says to use it
+                named = dict(cur, **{k: S.env_placeholder(blk, k) for k, kind, *_x in fields if kind == "env"})
+                cfg = dict(self.base(), **{blk: named})
                 keys = [dict(r, labels=[r["label"]], state="missing") for r in T.secret_slots(cfg)
                         if r.get("kind") == blk]
-                html = S._integration_card(blk, cur, None, None, keys=keys)
-                if "the field that appears here" in html:
-                    self.assertIn("class='inline keyform'", html, f"{blk}: says a key field appears, none does")
+                self.assertTrue(keys, f"{blk}: no key slot once its variable is named")
+                after = S._integration_card(blk, named, None, None, keys=keys)
+                self.assertIn("class='inline keyform'", after, f"{blk}: says a key field appears, none does")
+                self.assertIn("Paste the secret itself in the field below.", after)
 
 
 class Seeds(Base):

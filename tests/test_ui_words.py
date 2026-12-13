@@ -170,7 +170,7 @@ class Words(unittest.TestCase):
         self.assertNotIn("href='/help'", S.hub_tabs("Tasks"))              # Help: the header only
         self.assertIn("href='/system/about'>About", S.hub_tabs("Tasks"))
         self.assertIn("href='/activity'>Activity log", S.nav_html("/apps"))      # its own sidebar link
-        self.assertIn("Upgrade search (sweep)", S.render_help())
+        self.assertIn("<dt id='upgrade-search'>Upgrade search</dt>", S.render_help())
 
 
 class SystemPages(C.ServiceBase):

@@ -8,6 +8,8 @@ and jobs (off by default: `qbit_writes.enabled` for qBittorrent, `writes` in the
 blocks), each journaled before it is sent, most with an Undo ([safety.md](safety.md#every-undo)). SABnzbd and NZBGet
 are only read.
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 qBittorrent, SABnzbd, Transmission, Deluge and rTorrent are tested against live servers (the torrent clients with
 the [live tests](#live-tests): Transmission 4.1.4, Deluge 2.2.0, rTorrent 0.16.28, qBittorrent 5.3.1); NZBGet against
 fakes only.
@@ -131,7 +133,7 @@ A torrent in two clients at once is left alone.
 | Tag by tracker, Tag obsolete, signal tags + Undo | yes | yes (labels; the first label stays, it is the arrs' category) | no tags | no tags |
 | Seed without limit + Undo | yes | yes | ratio only | no per-torrent limits |
 | Category moves + Undo | yes | no categories | yes (existing labels) | yes (existing ruTorrent labels) |
-| Mover pause, space pause + Start them now | yes | yes | yes | yes (Stop = stop and close, as ruTorrent) |
+| Mover pause, space pause + Start the torrents paused for … | yes | yes | yes | yes (Stop = stop and close, as ruTorrent) |
 
 Space pause reads free space from qBittorrent; with only the other clients, set `qbit_writes.space_pause.path`.
 
@@ -170,7 +172,7 @@ Deluge or rTorrent block), `qbit_writes.mover_pause.enabled` and Settings → Sc
 - After the mover's start, once the mover is idle (or after `max_pause_hours` whatever the mover says), it starts
   only those torrents, and only while their client still shows them as stopped. A failed start is a high alert.
 - `python3 arrtool.py mover-pause` (no `--apply`) prints what it would do. To fix → Storage ideas → Torrent clients: torrents to
-  tidy → **Start them now (mover-pause)…** starts everything it holds now.
+  tidy → **Start the torrents paused for the mover…** starts everything it holds now.
 
 ### Seed without limit
 
@@ -245,7 +247,7 @@ a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and
 with `service.jobs.space-pause.enabled` (every 15 minutes): below the floor it stops the torrents downloading now
 (never finished, forced or Usenet ones); above the resume level it starts exactly those again, and so does its next
 run after you set `space_pause.enabled` back to false. Turning the job itself off leaves them stopped: To fix lists
-what it holds, with **Start them now (space-pause)…** to start them at once. SABnzbd and NZBGet are never touched. A
+what it holds, with **Start the torrents paused for low space…** to start them at once. SABnzbd and NZBGet are never touched. A
 start that fails is a high alert ("torrents still stopped"). If you turn the job off while that alert is up, it is
 resolved once space-pause holds no torrent it stopped; until then it stays up and names the torrents it still holds.
 

@@ -5,10 +5,11 @@
 <h3 align="center">Fewer containers, upgrades that are really upgrades, and nothing deleted behind your back.</h3>
 
 <p align="center">
-  One container for Radarr and Sonarr (v4+) that sets your custom formats and scores, searches for upgrades, cleans
-  the queue and your torrent client, and puts unwatched titles in a Leaving Soon collection before you delete
-  anything. Out of the box it ranks release groups x265 first for smaller files; keep x264 or your own TRaSH formats
-  instead and everything else still works.
+  One container that sits beside Radarr and Sonarr (v4+). It sets the rules they use to pick one release over another
+  (their <i>custom formats</i> and <i>scores</i>), searches for better copies of what you have, clears stuck
+  downloads, and lists unwatched titles in a Leaving Soon collection before you delete anything. Out of the box it
+  prefers careful x265 (HEVC) encodes, which are about half the size; keep x264 or your own TRaSH formats instead and
+  everything else still works. <a href="docs/glossary.md">Words explained</a>.
 </p>
 
 <p align="center">
@@ -19,6 +20,8 @@
 
 <p align="center">
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
+  Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts Radarr and
+  Sonarr back as they were, and removing the container removes everything else.<br>
   <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;4,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
@@ -65,7 +68,7 @@
 - **A search that knows when to wait.** For the queue, free space, indexer limits and quiet hours, and on Unraid for
   the mover and parity.
 - **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
-  and cross-seeded torrents stay in the client.
+  and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
   is a button you press.
 
@@ -96,7 +99,7 @@ formats added to your own profiles). Everything starts Read only.
 | If you are | Start with |
 |:---|:---|
 | **Short on disk** | The plan, the naming fix, then the upgrade search |
-| **Happy with x264, or with Recyclarr or Profilarr** | Keep them: **Language guards only** (your formats stay) or Read only, then queue cleaning and the upgrade search's missing and cutoff lanes ([FAQ](docs/FAQ.md)) |
+| **Happy with x264, or with Recyclarr or Profilarr** | Keep them: **Language guards only** (your formats stay) or Read only, then queue cleaning and the upgrade search's missing and cutoff lanes ([what are those?](docs/glossary.md#lanes); [FAQ](docs/FAQ.md)) |
 | **The family Plex, Jellyfin or Emby admin** | The date fix (dry run first), then Leaving Soon and a viewer login |
 | **On private trackers** | The private-trackers step on **Setup**, then queue cleaning in report mode |
 | **Usenet only** | SABnzbd or NZBGet on Settings → Integrations, then the upgrade search |
@@ -117,11 +120,13 @@ internet (it is built for your LAN; webhooks refuse public addresses).
 *Unraid:* **Apps** tab → search **Optimizearr** → **Install**. (Not listed yet? The Apps listing can take a while to
 show a new app: install it from its Template URL instead, as [install.md](docs/install.md#unraid) shows.) It mounts
 appdata and the cache pool read-only and reads each app's key from its `config.xml`. One choice before the upgrade
-search can run: skip its mover check (`"mover"` in `sweep.skip_guards`) or fill in the template's empty **Host
-/var/run** path ([why it's empty](docs/install.md#the-varrun-mount-mover-check)); with neither, the upgrade search
-waits on the mover check.
+search can run: on **Settings → General → Connection → Safety checks**, pick **This server has none** for the mover
+check, or fill in the template's empty **Host /var/run** path and pick **Read it from** there ([why it's
+empty](docs/install.md#the-varrun-mount-mover-check)); with neither, the upgrade search waits on the mover check.
+Setup's **Safety checks working** step links to that field.
 
-*Any Docker host:* set `TZ` and `PUID`/`PGID` to the config folder's owner.
+*Any Docker host:* set `TZ` to your time zone (job times and quiet hours follow it) and `PUID`/`PGID` to the config
+folder's owner, so the container can write its own files there ([what they are](docs/glossary.md#puid-and-pgid)).
 
 ```bash
 docker run -d --name optimizearr \
@@ -140,7 +145,8 @@ with an AI assistant ([AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimi
 
 ### 2. Run the setup wizard
 
-Open `http://<server IP>:8484`. The wizard asks for the setup code from the log and sets the page password, finds
+Open `http://<server IP>:8484`. The wizard asks for the setup code from the log (on Unraid: the Docker tab →
+the container's **Logs**) and sets the page password, finds
 your Radarr and Sonarr, and asks:
 
 - what you want: smallest good files, whether titles with lossless audio move to a Lossless copy of their profile,
@@ -158,9 +164,11 @@ How many files score wrong today and why, the plan and its **Estimate**. All of 
 
 ### 4. Turn things on one at a time
 
-In the order the **Setup** page shows, each behind a confirm: apply the plan (**Check config** must say
-`VERIFY PASSED`) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
-→ last, the upgrade search. What runs on its own meanwhile, all read-only: [your first week](docs/status-page.md#your-first-week).
+In the order the **Setup** page shows, each behind a confirm: apply the plan (Apply runs the config check; Status' **Config check** tile must say
+**passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
+→ last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
+Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
+naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile, all read-only: [your first week](docs/status-page.md#your-first-week).
 
 ## Is it safe?
 
@@ -170,7 +178,7 @@ In the order the **Setup** page shows, each behind a confirm: apply the plan (**
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
 | **What deletes torrent files?** | A queue item's **Remove…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
-| **Cross-seeds, private trackers?** | Kept in the client when files are shared or hardlinked, when marked private, or when privacy can't be read. Share limits are never lowered |
+| **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
 | **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
 | **My indexers?** | 5 searches every 15 minutes by default; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
@@ -179,9 +187,10 @@ In the order the **Setup** page shows, each behind a confirm: apply the plan (**
 | **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run read-only jobs |
 | **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 
-- **One way in.** Every write goes through one function in `arrtool.py`, a separate process that holds the app keys;
-  83 mutation-&#8288;kill tests fail if one guard line is removed or loosened.
-- **No stale plans.** `apply` refuses a stale plan, backs up first, and fails unless a fresh plan is empty.
+- **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process that holds the app
+  keys; tests fail if a safety check there is removed or loosened ([how it's built](#how-its-built)).
+- **No out-of-date plans.** Apply refuses a plan made before something changed, takes a backup first, and checks
+  afterwards that nothing is left to change.
 - **One write to know about.** Once on, the upgrade search also restores the release group on fresh imports that lost
   it and renames them (`sweep.repair_imports`).
 
@@ -263,7 +272,7 @@ source) only break ties.
 | −500&nbsp;/&nbsp;−900 | **AV1 and VVC**, last resort only |
 | −10000 | **Blocked**: fakes, low-quality groups, 3D, wrong-language dubs (HDR/DV on 1080p is −20000) |
 
-Per title: **Keep** never upgrades, **Efficient** settles for a compact x265 (cutoff 2200), **Lossless** keeps x264
+Per title: **Keep** never upgrades, **Efficient** settles for a compact x265 ([cutoff](docs/glossary.md#cutoff) 2200), **Lossless** keeps x264
 with lossless audio until a top x265 encode, or QxR (3700 or more), turns up. Not your taste? Try **What if**, then
 `score_overrides`. Every rank and group: [docs/tiers.md](docs/tiers.md).
 
@@ -289,7 +298,8 @@ night on the maintainer's own Unraid server. What keeps that honest:
   Deluge, rTorrent and qBittorrent.
 - **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
   confirm page, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
-- **Mutation tests** break each safety check on purpose and make sure a test catches it.
+- **Mutation tests** break each safety check on purpose and make sure a test catches it: 84 mutation-&#8288;kill tests
+  fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
   80 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
@@ -323,7 +333,7 @@ Only want the formats? `tools/generate.py` writes them for Configarr, Recyclarr,
     <td valign="top"><a href="docs/status-page.md">Status&nbsp;page</a><br><a href="docs/upgrade-search.md">Upgrade&nbsp;search</a><br><a href="docs/queue-cleaning.md">Queue&nbsp;cleaning</a><br><a href="docs/download-clients.md">Download&nbsp;clients</a><br><a href="docs/storage.md">Storage</a><br><a href="docs/leaving-soon.md">Leaving&nbsp;Soon</a><br><a href="docs/trends.md">Trends</a><br><a href="docs/dashboards.md">Dashboards</a></td>
   </tr>
   <tr><th align="left" colspan="2">Reference</th></tr>
-  <tr><td colspan="2"><a href="docs/tiers.md">Ranks</a> · <a href="docs/profiles.md">Profiles</a> · <a href="docs/why-not.md">Why&nbsp;not&nbsp;and&nbsp;the&nbsp;naming&nbsp;fix</a> · <a href="docs/diagnostics.md">Diagnostics</a> · <a href="docs/safety.md">Safety&nbsp;and&nbsp;undo</a> · <a href="docs/write-gates.md">Write&nbsp;gates</a> · <a href="docs/commands.md">Commands</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/compare.md">Compared</a> · <a href="docs/sonarr-v5.md">Sonarr&nbsp;v5</a> · <a href="CHANGELOG.md">Changelog</a></td></tr>
+  <tr><td colspan="2"><a href="docs/tiers.md">Ranks</a> · <a href="docs/profiles.md">Profiles</a> · <a href="docs/why-not.md">Why&nbsp;not&nbsp;and&nbsp;the&nbsp;naming&nbsp;fix</a> · <a href="docs/diagnostics.md">Diagnostics</a> · <a href="docs/safety.md">Safety&nbsp;and&nbsp;undo</a> · <a href="docs/write-gates.md">Write&nbsp;gates</a> · <a href="docs/commands.md">Commands</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/glossary.md">Glossary</a> · <a href="docs/compare.md">Compared</a> · <a href="docs/sonarr-v5.md">Sonarr&nbsp;v5</a> · <a href="CHANGELOG.md">Changelog</a></td></tr>
 </table>
 
 ## Support the project

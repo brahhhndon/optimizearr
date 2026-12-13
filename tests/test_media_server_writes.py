@@ -480,7 +480,7 @@ class PageWords(unittest.TestCase):
     def test_footer_and_intros(self):
         html = S.page("Status", "")
         self.assertNotIn("never renames", html)
-        self.assertIn("risky ones ask first", html)
+        self.assertIn("a button ending in … asks first", html)
         self.assertIn("Nothing deletes media on its own", html)
         for t in ("Jellyfin / Emby", "Find"):
             self.assertIn(t, S.PAGE_INTRO)
@@ -492,9 +492,9 @@ class PageWords(unittest.TestCase):
         self.assertNotIn("asks for it", S.SETUP_STEPS["page password"][1])
 
     def test_monitor_words(self):
-        txt = S.act_confirm_text({"do": "monitor", "title": "Heat", "instance": "radarr"})
+        txt = S.confirm_flat(S.act_confirm_text({"do": "monitor", "title": "Heat", "instance": "radarr"}))
         self.assertNotIn("will search for it", txt)
-        self.assertIn("starts no search", txt)
+        self.assertIn("doesn't search right now", txt)
 
     def test_search_page_words(self):
         rep = {"at": "2026-12-07T10:00:00", "lanes": {}, "give_up": [],

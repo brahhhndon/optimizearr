@@ -498,7 +498,8 @@ class PageConfirm(Page):
         code, body, _ = self.req("POST", "/act", self.html(ck), form)
         page = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("Replace Parasite's file? The arr deletes it, then searches for a new copy.", page)
+        self.assertIn("Replace Parasite's file?", page)
+        self.assertIn("The arr deletes this file, then searches for a new copy.", page)
         self.assertIn("name=confirmed value=1", page)
         self.assertIn("class='danger'", page)
         # only the read-only preview ran (the space the delete really frees), never the delete itself

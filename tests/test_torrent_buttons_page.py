@@ -27,34 +27,34 @@ def text(html):
 class ConfirmNamesTheClient(unittest.TestCase):          # 4-1
     def test_deluge_row_says_deluge_with_a_client_column(self):
         p = {"rows": [{"ok": True, "hash": H1, "name": "Some.Movie.2020", "client": "deluge", "delete_files": True}]}
-        h = S.client_confirm_text({"do": "qbit-remove-done-files"}, p)
+        h = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done-files"}, p))
         self.assertNotIn("qBittorrent", h)
-        self.assertIn("1 torrent in Deluge?", h)
+        self.assertIn("Remove 1 torrent from Deluge and delete their files?", h)
         self.assertIn("Deluge removes them from the disk", h)
         self.assertIn("<th>client</th>", h)
         self.assertIn("<td>Deluge</td>", h)
 
     def test_rtorrent_quarantine_and_each_intro(self):
         rows = [{"ok": True, "hash": H1, "name": "x", "client": "rtorrent", "delete_files": True}]
-        h = S.client_confirm_text({"do": "qbit-remove-done-files"}, {"rows": rows, "quarantine": True})
+        h = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done-files"}, {"rows": rows, "quarantine": True}))
         self.assertNotIn("qBittorrent", h)
         self.assertIn("rTorrent removes the torrent only", h)
         self.assertIn("add it to rTorrent again by hand", h)
         for do in ("qbit-remove-done", "qbit-skip-files", "qbit-tag-tracker", "qbit-unlimit-seed",
                    "qbit-mover-resume", "qbit-space-resume", "qbit-recheck"):
             with self.subTest(do=do):
-                h = S.client_confirm_text({"do": do}, {"rows": [dict(rows[0], client="transmission")]})
+                h = S.confirm_flat(S.client_confirm_text({"do": do}, {"rows": [dict(rows[0], client="transmission")]}))
                 self.assertNotIn("qBittorrent", h)
                 self.assertIn("Transmission", h)
 
     def test_mixed_rows_name_both_and_qbit_alone_stays_as_it_was(self):
         rows = [{"ok": True, "hash": H1, "name": "x", "client": "deluge"}, {"ok": True, "hash": H2, "name": "y"}]
-        h = S.client_confirm_text({"do": "qbit-remove-done"}, {"rows": rows})
-        self.assertIn("2 torrents in qBittorrent and Deluge?", h)
-        self.assertIn("The torrents leave the torrent client", h)
+        h = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done"}, {"rows": rows}))
+        self.assertIn("Remove 2 finished torrents from qBittorrent and Deluge?", h)
+        self.assertIn("The torrent client forgets each torrent", h)
         self.assertIn("<td>qBittorrent</td>", h)
-        h = S.client_confirm_text({"do": "qbit-remove-done"}, {"rows": rows[1:]})
-        self.assertIn("1 torrent in qBittorrent?", h)
+        h = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done"}, {"rows": rows[1:]}))
+        self.assertIn("Remove 1 finished torrent from qBittorrent?", h)
         self.assertNotIn("<th>client</th>", h)
 
 
@@ -90,7 +90,7 @@ class SwitchConfirmJobs(unittest.TestCase):              # 4-2, 4-7
     def test_policy_is_the_config_files_block(self):
         h = S.writer_switch_confirm_text("deluge.writes", "on", self.cfg())
         self.assertNotIn("qBittorrent's policy", h)
-        self.assertIn("the config file's qbit_writes block", h)
+        self.assertIn("<code>qbit_writes</code> block of the config file", h)
         h = S.writer_switch_confirm_text("qbit_writes.enabled", "on", self.cfg())
         self.assertNotIn("The qBittorrent jobs", h)
 

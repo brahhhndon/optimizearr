@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "_about": "Copy to config/instances.json and edit the url of each instance. Most people need only these two. API keys come from environment variables, never from this file. Any Radarr/Sonarr not listed here is never touched. More library types (rename-only 4K, a kids/cartoon ladder, a read-only library, a 4K TV library that only gets the language guards) are in config/examples/extra-libraries.json.",
+ "_about": "Copy to config/instances.json and edit the url of each library. Most people need only these two. API keys come from environment variables, never from this file. Any Radarr/Sonarr not listed here is never touched. More library types (rename-only 4K, a kids/cartoon ladder, a read-only library, a 4K TV library that only gets the language guards) are in config/examples/extra-libraries.json.",
  "connection": {
   "method": "static"
  },
@@ -14,12 +14,12 @@
   "weekly_at": "Sun 09:00",
   "disk_days": 14,
   "levels": {},
-  "_levels_why": "High alerts push at once and say when they're resolved, low ones push quietly, digest ones wait for the daily digest (as do low ones in quiet_hours). Override a kind: {\"drift found\": \"low\"}. Verify, the safety stop and the config alert always push.",
+  "_levels_why": "High alerts push at once and say when they're resolved, low ones push quietly, digest ones wait for the daily digest (as do low ones in quiet_hours). Override a kind: {\"drift found\": \"low\"}. The config check, the safety stop and the config alert always push.",
   "targets": [],
   "_targets_why": "More places to push: [{\"type\": \"discord\", \"url_env\": \"DISCORD_WEBHOOK\", \"min_level\": \"high\"}]. Types: ntfy (token_env), apprise (urls_env for its stateless API), discord, webhook. URLs come from url_env or url_file, never this file. Only the kind of alert is sent unless \"details\": true. See docs/integrations.md."
  },
  "service": {
-  "_about": "Only read by service.py (the container). Times are local to TZ. The sweep starts off; turn it on after VERIFY PASSED shows on the status page.",
+  "_about": "Only read by service.py (the container). Times are local to TZ. The upgrade search starts off; turn it on after the config check passes (Status' Config check tile says passed).",
   "port": 8484,
   "allowed_hosts": [],
   "retention": {"audits_days": 60, "plans_days": 30, "journals_days": 180, "backups_keep": 20},
@@ -87,11 +87,11 @@
   "hevc_webdl_untouched": {
    "enabled": false,
    "score": 2950,
-   "_why": "Own tier for untouched streaming H.265 WEB-DL (HONE/FLUX/NTb H.265). 2950 sits between Tier 6 and Tier 5 so later encoder packs still replace weekly episodes. A title naming an x265 encoder stays that encoder's tier; HONE's other sources stay Tier 6, and a trusted group's WEB-DL titled x265 (an encode) stays Tier 7."
+   "_why": "Own rank (tier) for untouched streaming H.265 WEB-DL (HONE/FLUX/NTb H.265). 2950 sits between Tier 6 and Tier 5 so later encoder packs still replace weekly episodes. A title naming an x265 encoder stays that encoder's tier; HONE's other sources stay Tier 6, and a trusted group's WEB-DL titled x265 (an encode) stays Tier 7."
   },
   "require_x264_text": {
    "enabled": false,
-   "_why": "x264 formats require x264|h264|AVC in the name instead of 'not x265'. Correct, but files whose names carry no codec lose their x264 tier until renamed. Turn on after the naming fix."
+   "_why": "x264 formats require x264|h264|AVC in the name instead of 'not x265'. Correct, but files whose names carry no codec lose their x264 rank until renamed. Turn on after the naming fix."
   },
   "qxr_low_bitrate_penalty": {
    "enabled": false,
@@ -135,7 +135,7 @@
   "max_cache_pct": 75,
   "_cache_pool_why": "Only for an ssh-discovery connection (the CLI reaching Unraid over SSH): set cache_pool to the download pool as that SSH session sees it, e.g. /mnt/cache. There is no default: unset, the cache guard waits and doctor lists your pools. In the container (local) it is connection.cache_pool instead; a static connection has no cache guard.",
   "skip_guards": [],
-  "_skip_guards_why": "Guards this server has no use for, from [\"cache\", \"mover\", \"parity\"]: a host with no cache pool, no Unraid mover or no Unraid parity lists them here, or the sweep waits on them for ever. A guard that is configured but can't be read still holds the sweep.",
+  "_skip_guards_why": "Guards this server has no use for, from [\"cache\", \"mover\", \"parity\"]: a host with no cache pool, no Unraid mover or no Unraid parity lists them here (the page's Settings → General → Connection → Safety checks sets them), or the upgrade search waits on them for ever. A guard that is configured but can't be read still holds the upgrade search.",
   "disk_guards": [],
   "_disk_guards_why": "Optional, any connection method: [{\"path\": \"/data\", \"max_pct\": 90}] waits while a disk this tool can see is fuller than max_pct (default max_cache_pct). A path that can't be read waits too.",
   "skip_specials": true,
@@ -143,7 +143,7 @@
   "tv_requires_naming_fix": true,
   "recheck_days": 30,
   "max_searches_per_day": 0,
-  "_max_searches_per_day_why": "0 = no cap. The sweep also waits while half or more of a library's indexers are backing off (indexer_guard, indexer_backoff_share).",
+  "_max_searches_per_day_why": "0 = no cap. The upgrade search also waits while half or more of a library's indexers are backing off (indexer_guard, indexer_backoff_share).",
   "max_searches_per_hour": 0,
   "_max_searches_per_hour_why": "0 = no cap. A hard cap per rolling hour, on top of batch and pause (20 is a polite value for public indexers).",
   "cutoff_season_search": false,
@@ -154,9 +154,9 @@
   "command_guard": true,
   "max_queued_searches": 10,
   "wait_on_queue_errors": false,
-  "_guards_why": "The sweep waits while an arr has a download-client, root-folder, mount, import or indexer-search health error, runs a backup/housekeeping/update, or has more than max_queued_searches searches queued. wait_on_queue_errors also waits while the queue shows errors.",
+  "_guards_why": "The upgrade search waits while an arr has a download-client, root-folder, mount, import or indexer-search health error, runs a backup/housekeeping/update, or has more than max_queued_searches searches queued. wait_on_queue_errors also waits while the queue shows errors.",
   "lanes": {"x264": null, "cf_score": 5, "cutoff": 2, "missing": 2},
-  "_lanes_why": "Searches per day for each lane (null = no lane cap, 0 = off). x264: x264 files an x265 tier would replace. cf_score: x265 files scoring cf_score_min_gain or more below the best tier their profile reaches (and seasons fragmented across 3+ groups). cutoff and missing: what the arr's own Wanted lists hold. A title is in one lane only.",
+  "_lanes_why": "Searches per day for each lane (null = no lane cap, 0 = off). x264: x264 files an x265 rank would replace. cf_score: x265 files scoring cf_score_min_gain or more below the best rank their profile reaches (and seasons fragmented across 3+ groups). cutoff and missing: what the arr's own Wanted lists hold. A title is in one lane only.",
   "cf_score_min_gain": 500,
   "quiet_hours": "",
   "_quiet_hours_why": "e.g. \"01:00-07:00\" (local time): no searches inside the window.",
@@ -164,17 +164,17 @@
   "yield_days": 3,
   "pool_margin_gb": 50,
   "root_free_margin_gb": 10,
-  "_pool_margin_gb_why": "the sweep waits when the queued downloads still to come plus its next batch would leave less than this free on sweep.cache_pool (pool_guard: false turns it off).",
-  "_yield_days_why": "the Upgrades page credits the sweep with an import that follows its search within this many days.",
+  "_pool_margin_gb_why": "the upgrade search waits when the queued downloads still to come plus its next batch would leave less than this free on sweep.cache_pool (pool_guard: false turns it off).",
+  "_yield_days_why": "the Upgrades page credits the upgrade search with an import that follows its search within this many days.",
   "snooze_after": 3,
   "snooze_days": 7,
   "snooze_max_days": 90,
   "_snooze_why": "After snooze_after searches that grabbed nothing, a title rests snooze_days, doubling each time up to snooze_max_days. A grab, or a change to the tier data, wakes it. search-report lists titles searched snooze_after+2 times with nothing found.",
   "prowlarr_budget": true,
   "budget_stop_share": 0.8,
-  "_prowlarr_budget_why": "The sweep waits while any Prowlarr indexer with a query limit has used budget_stop_share of it (per day or per hour, as set in Prowlarr). It fails closed: Prowlarr unreadable means wait. false turns it off.",
+  "_prowlarr_budget_why": "The upgrade search waits while any Prowlarr indexer with a query limit has used budget_stop_share of it (per day or per hour, as set in Prowlarr). It fails closed: Prowlarr unreadable means wait. false turns it off.",
   "cloudflare_guard": true,
-  "_cloudflare_guard_why": "With the Cloudflare cache on: the sweep waits while it is backing off any site after failed Cloudflare solves. false turns it off.",
+  "_cloudflare_guard_why": "With the Cloudflare cache on: the upgrade search waits while it is backing off any site after failed Cloudflare solves. false turns it off.",
   "library_path_map": {},
   "_library_path_map_why": "Optional {\"/movies\": \"/host/movies\"}: maps the arr's file paths to paths this tool can see. A target whose file is gone gets a Refresh instead of a search."
  },
@@ -190,7 +190,7 @@
   "protected_libraries": [],
   "lidarr": true,
   "_lidarr_why": "also report Lidarr's queue (found by the local or SSH connection). Removing anything there needs its name in protected_libraries, e.g. [\"lidarr\"].",
-  "_protected_libraries_why": "protected or unlisted libraries (4K, music, kids…) whose queue may still be cleaned. Only DELETE of one queued download is allowed there; their formats and profiles stay read-only.",
+  "_protected_libraries_why": "Read only or unlisted libraries (4K, music, kids…) whose queue may still be cleaned. Only DELETE of one queued download is allowed there; their formats and profiles stay read-only.",
   "reset_on_progress": true,
   "stall_min_days": 0,
   "ignore_above_gb": 0,

@@ -71,7 +71,7 @@ class WideScreens(unittest.TestCase):
         self.assertIn("<table class='cards eps'>", h)                       # still a card per row on a phone
         self.assertIn("<div class=v>S01E01</div>", h)
         self.assertRegex(h, r"<td data-label='Episode' class=nw>")
-        self.assertRegex(h, r"<td data-label='Air date' class=nw>")
+        self.assertRegex(h, r"<td data-label='Air date' class='nw epa'>")
         self.assertNotIn("<th>monitored</th>", h)                            # every episode monitored
         h2 = S.render_title(dict(P3.SERIES, episodes=[ep, dict(ep, id=102, episode=2, monitored=False)]), {}, [], libs)
         self.assertIn("<th>monitored</th>", h2)
@@ -126,7 +126,7 @@ class AfterApply(unittest.TestCase):
     def test_applied_with_verify_failed_says_so(self):
         h = S.render_changes(self.cs(verify_rc=1), CHOICES)
         self.assertNotIn("Plan is out of date", h)
-        self.assertIn("verify failed", h)
+        self.assertIn("the config check failed", h)
         self.assertIn("<section id=apply class='step st-open'>", h)
 
     def test_a_failed_apply_another_plan_or_new_staging_is_not_applied(self):

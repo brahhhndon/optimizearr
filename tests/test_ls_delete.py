@@ -373,7 +373,7 @@ class Page(SC.Page):
         self.assertNotIn("name=no_recycle", page)
         self.assertIn("name=seerr value=1>", page)                         # unchecked unless the owner ticks it
         self.assertIn("Bravo", page)
-        self.assertIn("class=danger", page)
+        self.assertIn("class='danger'", page)
         self.assertEqual(self.ran[-1][-3:], ["ls-delete", "--sel=radarr:tmdb:101", "--preview"])
         n = len(self.ran)
         code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck), form + [("confirmed", "1")])

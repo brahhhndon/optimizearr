@@ -117,13 +117,13 @@ class LeavingSoon(Auth):
         h = S.ls_keep_btn("radarr", self.X, {"radarr": {}}, {})
         self.assertIn(">Hold out (this run only)</button>", h)
         self.assertIn("has no Keep profile", h)
-        self.assertIn(">Keep this copy</button>", S.ls_keep_btn("radarr", self.X, {"radarr": {}}, {"radarr": ["Keep"]}))
+        self.assertIn(">Stage: Keep this copy</button>", S.ls_keep_btn("radarr", self.X, {"radarr": {}}, {"radarr": ["Keep"]}))
 
 
 class Backups(unittest.TestCase):
     def test_no_button_named_that_isnt_there(self):
         h = S.render_backups([])
-        self.assertIn("No snapshots yet: the first apply takes one.", h)
+        self.assertIn("No backups yet: the first apply takes one.", h)
         self.assertNotIn("button above", h)
 
     def test_one_name(self):
@@ -192,12 +192,13 @@ class ArrKeyTest(unittest.TestCase):
     def test_refused(self):
         res, _ = self.run_test("arr", RuntimeError("GET /system/status: HTTP 401 (wrong API key) Unauthorized"))
         self.assertFalse(res[0][1])
-        self.assertIn("the arr refused this key", res[0][2])
+        self.assertTrue(res[0][2].startswith("radarr refused the key."), res[0][2])   # conn_words: the library named
+        self.assertIn("HTTP 401", res[0][2])
 
     def test_not_reachable_names_the_address_never_the_key(self):
         res, _ = self.run_test("arr", OSError(f"Name or service not known {self.KEY}"))
         self.assertFalse(res[0][1])
-        self.assertIn("not reachable at http://radarr.test:7878", res[0][2])
+        self.assertIn("in http://radarr.test:7878 wasn't found", res[0][2])
         self.assertNotIn(self.KEY, res[0][2])
 
     def test_not_an_arr(self):
@@ -247,7 +248,7 @@ class Wizard(unittest.TestCase):
 
     def test_key_forms_come_back_to_the_step(self):
         rows = [{"env": "RADARR_API_KEY", "labels": ["radarr API key"], "state": "unset", "kind": "arr"}]
-        h = S.wizard_key_forms({"key_rows": rows}, {"arr"}, 2)
+        h = S.inline_key_forms(rows, 2)
         self.assertIn("<input type=hidden name=next value=wizard><input type=hidden name=step value='2'>", h)
         self.assertNotIn("name=next", S.inline_key_forms(rows))
 
@@ -271,7 +272,7 @@ class Setup(unittest.TestCase):
                             ["sweep enabled", False, "y"], ["x264 text required", False, "z"]],
               "setup_na": {"sweep enabled": "not here"}, "jobs": {}}
         h = S.render_setup(st)
-        self.assertIn("1 of 3 done (1 step not needed here)", h)
+        self.assertIn("1 of 3 done, 2 to go (and 1 step not needed here)", h)
         self.assertNotIn("<span class=sr>4. </span>", h)
         self.assertIn("<span class=sr>3. </span>", h)
 

@@ -62,7 +62,7 @@ class IndexerHealth(Auth):
         probs = S._fleet_problems(rep, {})
         self.assertIn(("/indexers#health", "1 indexer to look at"), probs)
         h = S.render_fleet(rep)
-        self.assertIn("<a href='/indexers#health'>1 indexer to look at</a>", h)
+        self.assertIn("<a href='/indexers#health'>Indexers</a></td><td class=warn>1 indexer to look at</td>", h)
 
 
 class StoredTwice(D.HttpBase):
@@ -293,7 +293,7 @@ class TitlePage(unittest.TestCase):
     def test_goal_words_and_gauge(self):
         res = {"app": "radarr", "cutoff": "Bluray-1080p", "cutoff_score": 5600, "files": [{"score": 5200}]}
         self.assertEqual(S.title_goal_words(res), "upgrade until Bluray-1080p and score 5,600 (this file: 5,200)")
-        self.assertIn("5,200 of 5,600", S.title_ladder_gauge(res))
+        self.assertEqual(S.title_ladder_gauge(res), "")                  # a movie: the verdict line says it
         ser = {"app": "sonarr", "cutoff": "WEB 1080p", "cutoff_score": 5600,
                "episodes": [{"has_file": True}, {"has_file": True, "cutoff_unmet": True}]}
         self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p and score 5,600 · 1 of 2 episodes there")
@@ -381,7 +381,7 @@ class Pages(unittest.TestCase):
                                bulk_off="no queue_clean rules in the config (Settings → Rules → Queue cleaning rules)")
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertIn("It shows once the <a", h)
+        self.assertIn("it shows once the <a", h)
         self.assertNotIn("queue_clean rules in the config", h)
 
 

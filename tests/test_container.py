@@ -530,15 +530,15 @@ class Scheduler(ServiceBase):
         self.assertFalse(svc.alert("new release groups", "x"))
         self.clock.advance(hours=2)
         self.assertTrue(svc.alert("new release groups", "x"))
-        self.assertEqual(self.sent, ["Optimizearr: new release groups", "Optimizearr: Library audit failed",
-                                     "Optimizearr: new release groups"])
+        self.assertEqual(self.sent, ["Optimizearr: New release groups to rank", "Optimizearr: Library audit failed",
+                                     "Optimizearr: New release groups to rank"])
 
     def test_job_results_raise_the_right_alerts(self):
         svc = self.service({"drift": {"every_hours": 6}, "groups-report": {"every_hours": 24},
                             "audit": {"every_hours": 24}}, rcs={"drift": 1, "groups-report": 1, "audit": 2})
         for _ in range(4):
             svc.tick()
-        self.assertEqual(sorted(self.sent), ["Optimizearr: Library audit failed", "Optimizearr: new release groups"])
+        self.assertEqual(sorted(self.sent), ["Optimizearr: Library audit failed", "Optimizearr: New release groups to rank"])
         self.assertEqual([d["key"] for d in svc.digest], ["drift found"])     # drift waits for the digest
 
 

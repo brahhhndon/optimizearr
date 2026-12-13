@@ -31,7 +31,7 @@ INSTANCE_TYPES = {"app": {"enum": ["radarr", "sonarr"]}, "mode": {"enum": ["tier
                   "ladder": STR, "tiers": STRS, "url": STR, "discovery_url": STR, "api_key_env": STR,
                   "primary": BOOL, "rename": BOOL, "quality_profiles": OBJ, "quality_sizes": OBJ, "naming": None,
                   "delay_profiles": {"type": "array"}, "release_profiles": {"type": "array"},
-                  "score_profiles": STRS, "keep_formats": STRS, "uhd": BOOL, "archived": BOOL,
+                  "score_profiles": STRS, "keep_formats": STRS, "zero_formats": STRS, "uhd": BOOL, "archived": BOOL,
                   "custom_formats": {"type": "array", "maxItems": 50, "items": {
                       "type": "object", "required": ["name", "score", "specifications"],
                       "properties": {"name": STR, "score": {"type": "integer", "minimum": -10000, "maximum": 10000},

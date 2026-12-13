@@ -549,7 +549,7 @@ class Page(SC.Page):
         self.assertEqual(code, 200)
         self.assertIn("Parasite.2019.x265-GRP", page)
         self.assertIn("Stalled &lt;b&gt;", page)
-        self.assertIn(">Unblock<", page)
+        self.assertIn(">Unblock this release<", page)
         self.assertIn(">Unblock and search<", page)
         self.assertIn("name='after' value='search'", page)
         self.assertEqual(self.ran[-1][-1], "--preview")
@@ -592,8 +592,8 @@ class Page(SC.Page):
                                                   "source": "snapshot"}})
         form = {"do": "plex-fix-date", "rk": "11", "section": "1", "title": "Alpha (1999)", "back": "/plex"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
-        self.assertIn("Put back the date added of Alpha (1999)?", page)
-        self.assertIn(">Put the date back<", page)
+        self.assertIn("Put the date added of Alpha (1999) back?", page)
+        self.assertIn(">Put the date added back<", page)
         self.fake_runner(rc=2)
         code, _, h = self.req("POST", "/act", self.html(ck), form)
         self.assertTrue(h["Location"].startswith("/plex?error="))
@@ -619,7 +619,7 @@ class Page(SC.Page):
         conf = self.req("POST", "/act", self.html(ck), {"do": "queue-remove", "instance": "kr", "item": "12",
                                                         "queue": "9", "back": "/queue"})[1].decode()
         self.assertIn("<h1>Confirm</h1>", conf)
-        self.assertIn("<title>Confirm · Optimizearr</title>", conf)
+        self.assertIn("<title>Remove this download and delete its downloaded files? · Optimizearr</title>", conf)
         self.assertNotIn("<h1>Queue</h1>", conf)
         self.req("POST", "/act", self.html(ck), {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "9",
                                                  "confirmed": "1", "back": "/queue"})

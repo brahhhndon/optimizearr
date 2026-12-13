@@ -148,7 +148,7 @@ class Pages(unittest.TestCase):
         h = S._storage_copies({"files": {"files": files, "at": "x"}, "libs": {}}, {})
         self.assertLess(h.index("Even Pair"), h.index("Big Pair"))                # most back first
         self.assertIn("<section class='fold copies'", h)
-        self.assertIn("back if you keep one", h)
+        self.assertIn("Delete the hd copy: 10.0\xa0GB back", h)            # which copy, and what it frees
 
     def test_settings_libraries_and_keys_fit(self):
         # SW38, SW45, LY7, LY15
@@ -188,7 +188,7 @@ class Pages(unittest.TestCase):
         # LY40
         h = S.help_index()
         self.assertIn("role=navigation", h)
-        first = S.GLOSSARY[0][0]
+        first = S.glossary_az()[0][0]                                   # listed A–Z
         self.assertIn(f"href='#{S.gloss_id(first)}'", h)
         self.assertIn(h, S.render_help())
 

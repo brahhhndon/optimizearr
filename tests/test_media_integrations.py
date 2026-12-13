@@ -252,7 +252,7 @@ class QualitySizeStaging(UX3.Base):
         html = S.render_profiles(self.svc.profiles_page())
         self.assertIn("Quality sizes", html)
         self.assertIn("WEBDL-1080p &lt;x&gt;", html)
-        self.assertIn("95 <span class=mut>(5.6 GB/h)</span>", html)
+        self.assertIn("95 <span class=mut>(5.7 GB per hour)</span>", html)
         self.assertIn("no limit", html)
         self.assertIn("name=section value=sizes", html)
         self.assertIn("Profile 1080p", html)

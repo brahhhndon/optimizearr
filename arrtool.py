@@ -65,7 +65,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -106,7 +106,9 @@ def stable_hash(obj):
 
 def load_json(path, what):
     if not os.path.exists(path):
-        die(f"{what} not found: {path}")
+        hint = ("\n  Next step: copy config/instances.example.json to config/instances.json and edit it, or open the "
+                "page's setup wizard." if what == "instance config" else "")
+        die(f"{what} not found: {path}{hint}")
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -135,7 +137,7 @@ KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "s
                        "tier_names", "extra_names", "lq_exclude", "large264", "streaming", "thresholds", "remux",
                        "merge_qualities", "features", "url", "discovery_url", "api_key_env", "rename", "naming",
                        "score_profiles", "group_relabel", "pack", "quality_profiles", "delay_profiles",
-                       "release_profiles", "quality_sizes", "keep_formats", "verify_cases", "archived", "uhd",
+                       "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "verify_cases", "archived", "uhd",
                        "custom_formats"}
 KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions", "sweep", "ladders", "instances", "service",
                      "queue_clean", "fleet", "prowlarr", "qbit", "import_check", "trash_watch", "cloudflare",
@@ -170,6 +172,8 @@ INSTANCE_NAME_RX = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 # profile item, max/preferred and left-out keys kept), drift, verify's 53 parser checks and restore all ran clean. The
 # /qualitydefinition/update refusal below stays whatever this says.
 TESTED_MAJOR = {"radarr": 7, "sonarr": 5, "lidarr": 3, "prowlarr": 3}
+# what decisions.allow_untested_arr_versions may list (the config check, and version_words' advice)
+ALLOW_VERSION_RX = re.compile(r"^(radarr|sonarr|lidarr|readarr|whisparr) \d+\Z")
 # Readarr and Whisparr are read in fleet and doctor (health, version, naming and media-management settings) and never
 # written: version_gate refuses every write to them whatever allow_untested_arr_versions says.
 READ_ONLY_APPS = ("readarr", "whisparr")
@@ -388,7 +392,7 @@ class Model:
             die(f'config: sweep.quiet_hours must be "HH:MM-HH:MM" (e.g. "23:00-07:00"), not {qh!r}')
         av = (c.get("decisions") or {}).get("allow_untested_arr_versions")
         if av is not None and (not isinstance(av, list) or
-                               not all(isinstance(x, str) and re.match(r"^(radarr|sonarr|lidarr|readarr|whisparr) \d+\Z", x) for x in av)):
+                               not all(isinstance(x, str) and ALLOW_VERSION_RX.match(x) for x in av)):
             # lidarr: version_gate guards queue-clean's Lidarr deletes too, and its refusal names "lidarr N"
             die('config: decisions.allow_untested_arr_versions must be a list like ["radarr 7", "sonarr 5"]')
         dg = (c.get("sweep") or {}).get("disk_guards")
@@ -427,6 +431,10 @@ class Model:
                                            not all(isinstance(t, str) for t in lv)):
                 die(f"config: ladder {ln} must be a non-empty list of tier names")
         for inst, cfg in c["instances"].items():
+            if not isinstance(cfg, dict):
+                die(f"config: instance {inst} must be an object with an app and a mode; every entry under "
+                    f"\"instances\" is a library, so put a note outside instances (a key starting with _ at the top "
+                    f"of the file)")
             bad = set(cfg) - KNOWN_INSTANCE_KEYS - {k for k in cfg if k.startswith("_")}
             if bad:
                 die(f"config: instance {inst} has unknown keys {sorted(bad)}")
@@ -493,6 +501,16 @@ class Model:
             both = sorted(set(keep) & set(cfg.get("delete_cfs") or []))
             if both:
                 die(f"config: instance {inst} lists {both} in both keep_formats and delete_cfs")
+            zero = cfg.get("zero_formats", [])
+            if not isinstance(zero, list) or not all(isinstance(k, str) and k for k in zero):
+                die(f"config: instance {inst} zero_formats must be a list of format names")
+            both = sorted(set(keep) & set(zero))
+            if both:
+                die(f"config: instance {inst} lists {both} in both keep_formats and zero_formats")
+            both = sorted(set(zero) & set(cfg.get("delete_cfs") or []))
+            if both:
+                die(f"config: instance {inst} lists {both} in both zero_formats and delete_cfs: a format is either "
+                    f"scored 0 and left in place, or deleted; list it in one")
             if not isinstance(feats.get("language_guards", True), bool):
                 die(f"config: instance {inst} features.language_guards must be true or false")
             for v in feats.get("variants", []):
@@ -1779,8 +1797,9 @@ def version_gate(model, app, ver, status=None):
     if f"{app} {major}" in allowed:
         return None, paths
     return (f"{app.capitalize()} {ver} is newer than this tool was tested on ({app.capitalize()} "
-            f"{TESTED_MAJOR.get(app)}); it writes nothing there until decisions.allow_untested_arr_versions lists "
-            f"\"{app} {major}\""), paths
+            f"{TESTED_MAJOR.get(app)}); it writes nothing there until "
+            + (f"decisions.allow_untested_arr_versions lists \"{app} {major}\"" if ALLOW_VERSION_RX.match(f"{app} {major}")
+               else "an update of this tool is tested with it")), paths
 
 
 def sizes_in_profiles(app, ver):
@@ -2148,7 +2167,9 @@ class Client:
         try:
             out = self._send(method, path, data)
         except RuntimeError as e:          # the arr answered with an error (_send turns HTTP errors into this)
-            self.journal.write(self.name, method, path, None, phase="error", error=str(e)[:300])
+            # a gateway's 502/503/504 may come after the arr applied it: "unknown", so Undo counts it as maybe applied
+            self.journal.write(self.name, method, path, None, phase="unknown" if gateway_answer(e) else "error",
+                               error=str(e)[:300])
             raise
         except BaseException as e:         # no answer (timeout, reset, stop): it may or may not have been applied
             self.journal.write(self.name, method, path, None, phase="unknown",
@@ -2271,6 +2292,15 @@ class SummaryJournal(Journal):
         super().write(inst, method, path, journal_summary(body), journal_summary(old), **extra)
 
 
+_GATEWAY_RX = re.compile(r"^(?:GET|PUT|POST|DELETE) \S{1,400}: HTTP (?:502|503|504)\b")
+
+
+def gateway_answer(e):
+    """a write answered 502/503/504 (Client._send's "POST /command: HTTP 504 …"): a proxy or a starting app said it,
+    and the arr may have applied the write all the same. Never a gate's refusal (an Abort)"""
+    return isinstance(e, RuntimeError) and not isinstance(e, Abort) and bool(_GATEWAY_RX.match(str(e)))
+
+
 def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **extra):
     """one write through cli, journaled before and after: an "attempt" row before it is sent, then "ok", "error" (the
     arr refused it, or a gate did: nothing was applied) or "unknown" (no answer: it may have been applied). Every row
@@ -2286,7 +2316,8 @@ def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **
     try:
         out = send(path, body)
     except (RuntimeError, Abort) as e:
-        journal.write(n, method, path, slim, old, phase="error", error=str(e)[:300], **extra)
+        journal.write(n, method, path, slim, old, phase="unknown" if gateway_answer(e) else "error",
+                      error=str(e)[:300], **extra)
         raise
     except BaseException as e:            # noqa: BLE001  no answer: it may or may not have been applied
         journal.write(n, method, path, slim, old, phase="unknown", error=f"{type(e).__name__}: {e}"[:300], **extra)
@@ -2511,6 +2542,14 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
         if not isinstance(getattr(model, "live_versions", None), dict):
             model.live_versions = {}
         model.live_versions[n] = st.get("version")               # Builder.season_pack_types reads it
+    if con_method(model) in ("local", "ssh-discovery"):
+        # a library whose appdata folder is gone (deleted, or an archived copy seeded before those were skipped):
+        # no address or key fixes it, so the cause says the fix (remove it from the config; nothing is removed here)
+        for n, c in model.c["instances"].items():
+            if (only and n not in only) or lib_skipped(model, n) or n in found:
+                continue
+            if n not in disc or (_archived_folder(n) and n in errors):
+                errors[n] = APPDATA_GONE_WORDS
     if only:
         missing = set(only) - set(found)
         if missing:
@@ -2807,6 +2846,12 @@ def profile_target(R, prof, builder):
         fields["language"] = {"id": -1, "name": "Any"}
     if plan_turns_upgrades_on(R, prof.get("name")):
         fields["upgradeAllowed"] = True
+    if R.get("mode") == "tiered":
+        # the owner's "stop scoring it" for a format this tool didn't build (zero_formats): 0 in every profile it
+        # scores, a planned change like any score; never a format of the tool's own
+        for n in (builder.cfg.get("zero_formats") or []) if isinstance(builder.cfg.get("zero_formats"), list) else []:
+            if isinstance(n, str) and n not in scores and n not in R["cfs"]:
+                scores[n] = 0
     return scores, th, fields
 
 
@@ -3646,9 +3691,12 @@ def plan_instance(model, name, app, live):
     by_name = {c["name"]: c for c in cfs}
     managed, touched = set(), set()
     renames = {}
+    # the owner's keep_formats: never adopted (renamed into the ladder) nor deleted as superseded; kept as it is
+    keep = set(b.cfg.get("keep_formats") or [])
     for target, body in R["cfs"].items():
         existing = by_name.get(target)
-        cands = [by_name[a] for a in R["adopt"].get(target, []) if a in by_name and by_name[a]["id"] not in touched]
+        cands = [by_name[a] for a in R["adopt"].get(target, []) if a in by_name and by_name[a]["id"] not in touched
+                 and a not in keep]
         if existing is None and cands:
             existing = cands.pop(0)
         for extra in cands:
@@ -3669,7 +3717,6 @@ def plan_instance(model, name, app, live):
     scored = {fi["name"] for p in profiles for fi in p["formatItems"] if fi["score"] != 0}
     # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
     # keep_formats; a common name ('1080p', 'IMAX', 'NF') only when its conditions look like the format it replaces
-    keep = set(b.cfg.get("keep_formats") or [])
     unmanaged_ok = bool(model.decision("delete_unmanaged_formats"))
     held = {"keep": [], "off": [], "shape": []}
     addon = R["mode"] == "addon"        # add-on libraries: never delete or rewrite a format the tool didn't build
@@ -3826,7 +3873,14 @@ def plan_instance(model, name, app, live):
             if fi["score"] and nm not in managed and nm not in R["cfs"] and nm not in R["scores"] \
                     and nm not in deleting:
                 foreign.setdefault(nm, []).append([p["name"], fi["score"]])
-    ops["foreign_scored"] = [{"name": n, "profiles": v, "kept": n in keep} for n, v in sorted(foreign.items())]
+    zero = set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list) else set()
+    ops["foreign_scored"] = [{"name": n, "profiles": v, "kept": n in keep, "zeroed": n in zero}
+                             for n, v in sorted(foreign.items())]
+    # the library's own formats this plan takes over (renamed into the ladder) or deletes: the page offers to keep each
+    ops["own_replaced"] = ([{"name": u["old_name"], "to": u["body"]["name"], "how": "renamed"}
+                            for u in ops["cf_update"] if u["old_name"] != u["body"]["name"]]
+                           + [{"name": c["name"], "to": None, "how": "deleted", "why": c.get("why")}
+                              for c in ops["cf_delete"]])
     # ---- quality definitions: raise to the floor, never lower. Sonarr 5 keeps sizes per profile: raised there, in
     # every profile (as the global definition did), and /qualitydefinition is never written
     if R["size_floor"] and live.get("sizes_in_profiles"):
@@ -5174,7 +5228,10 @@ def connect_error_words(err):
     if re.search(r"answers as |answered, but not as", t):
         return redact(t)[:160]
     if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
-        return "the arr refused the key (HTTP 401): save it again on Settings → Keys"
+        # conn_words' instruction (Test says the same), with the code the arr really sent
+        code = re.search(r"\b(40[13])\b", t)
+        return (f"the arr refused the key (HTTP {code.group(1) if code else 401}): copy it again from the arr "
+                f"({CONN_KEY_WHERE['radarr']}) and save it on Settings → Keys")
     if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
         m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
         return ("something else answers on that port" + (f" (its page title: {m.group(1).strip()})" if m else "") +
@@ -5186,6 +5243,165 @@ def connect_error_words(err):
             redact(t)[:160])
 
 
+# conn_words: one vocabulary for a connection test that failed, the same for every app. Each sentence is "what
+# happened. What to do. (the exact error)"; the exact error is redacted and never holds a key or a login.
+CONN_LOGIN_KINDS = ("qbit", "transmission", "deluge", "rtorrent", "nzbget")
+# where each app shows its key, for "Copy it again from Radarr (…)"
+CONN_KEY_WHERE = {"radarr": "Settings → General → API Key", "sonarr": "Settings → General → API Key",
+                  "prowlarr": "Settings → General → API Key", "lidarr": "Settings → General → API Key",
+                  "tautulli": "Settings → Web Interface → API Key", "seerr": "Settings → General → API Key",
+                  "bazarr": "Settings → General → Security → API Key",
+                  "sab": "Config → General → Security → API Key", "jellyfin": "Dashboard → API Keys",
+                  "emby": "Settings → Advanced → API Keys",
+                  "plex": "its X-Plex-Token: Plex's support article \"Finding an authentication token\""}
+_CONN_UNSET_RX = re.compile(r"\b([A-Z][A-Z0-9_]{1,63})\b(?: \([^)]{0,80}\))? is not set")
+_CONN_WEBPAGE_RX = re.compile(r"got a web page|a login page or a reverse proxy|<html|<!doctype|<title|not its JSON API|"
+                              r"proxy or login page", re.I)
+_CONN_REDIRECT_RX = re.compile(r"redirected (?:to|from)", re.I)
+_CONN_LOGIN_RX = re.compile(r"\blogin (?:was )?(?:refused|failed)|wrong (?:user|password)|session cookie", re.I)
+_CONN_KEY_RX = re.compile(r"\bHTTP (?:Error )?40[13]\b|unauthori[sz]ed|forbidden|refused (?:the|this) key|"
+                          r"api ?key (?:incorrect|required|invalid)|(?:wrong|invalid) api ?key", re.I)
+_CONN_SESSION_RX = re.compile(r"refused the session id", re.I)
+_CONN_URLLOGIN_RX = re.compile(r"the url holds a login", re.I)
+_CONN_TIMEOUT_RX = re.compile(r"timed? ?out|\btimeout\b", re.I)
+_CONN_DNS_RX = re.compile(r"name or service not known|nodename nor servname|getaddrinfo|Name does not resolve|"
+                          r"Temporary failure in name resolution|no address associated with hostname|"
+                          r"\[Errno -[23]\]|\[Errno 8\]", re.I)
+_CONN_TLS_RX = re.compile(r"certificate[_ ]verify[_ ]failed|certificate has expired|self[- ]signed certificate|"
+                          r"\[SSL[:\]]|wrong version number|tlsv1 alert|hostname mismatch", re.I)
+_CONN_DOWN_RX = re.compile(r"connection refused|refused to connect|\[Errno 11[13]\]|no route to host|"
+                           r"network is unreachable|connection reset|connection aborted|remote end closed|"
+                           r"not reachable", re.I)
+_CONN_CODE_RX = re.compile(r"\b(?:HTTP(?: Error)?|status) ([1-5]\d\d)\b", re.I)
+_CONN_NOTJSON_RX = re.compile(r"expecting value|not (?:a )?JSON|not an XML-RPC answer|not a MediaContainer|"
+                              r"did not answer with a JSON object|unterminated string|extra data", re.I)
+
+
+class ConnWords(RuntimeError):
+    """a connection test's failure already said in conn_words' shape: test-key prints it as it is"""
+
+
+def _conn_detail(err):
+    """the exact error for the brackets: redacted, urllib's wrapper off, one line, short"""
+    t = redact(str(err or "")).strip()
+    t = re.sub(r"<urlopen error (.*)>", r"\1", t, flags=re.S)
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\. A login page or a reverse proxy is answering: .*\Z", "", t)    # arrtool's own hint, said above
+    if len(t) > 160:
+        t = t[:160] + "…"
+    return t + ")" * max(0, t.count("(") - t.count(")"))       # a cut never leaves a bracket open
+
+
+def _conn_url(url):
+    """an address for a sentence: redacted, never a login (user:password@ is dropped), short"""
+    u = re.sub(r"(?i)^(https?://)[^/@\s]*@", r"\1", str(url or "").strip())
+    return redact(u)[:120]
+
+
+def conn_words(app_label, err, url=None, kind=None):
+    """a failed connection test in words, the same sentence for every app: "plain sentence. What to do. (exact
+    error)". app_label: the app's name ("Radarr", "qBittorrent"); kind: its block or app ("radarr", "qbit"), for
+    where its key is shown and whether it logs in with a user and password; url: the address tested (shown without
+    a login). A failure no class knows says so and keeps the exact error: never a made-up cause."""
+    app = str(app_label or "the app")
+    t = str(err or "")
+    d = _conn_detail(t)
+    tail = f" ({d})" if d else ""
+    u = _conn_url(url)
+    at = f" at {u}" if u else ""
+    login = kind in CONN_LOGIN_KINDS
+    own = f"{app}'s own address (http://host:port, plus its URL Base if it has one)"
+    unset = _CONN_UNSET_RX.search(t)
+    if unset:
+        if login:
+            return f"No login for {app} is saved yet. Save its user name and password on Settings → Keys.{tail}"
+        return f"No key for {app} is saved yet. Paste it on Settings → Keys.{tail}"
+    if _CONN_URLLOGIN_RX.search(t):
+        return (f"The address for {app} holds a user name and password, and Optimizearr never sends a login that "
+                f"way. Save the address without them, and the login on its card's user and password variables.{tail}")
+    if _CONN_REDIRECT_RX.search(t) and not re.search(r"got a web page", t, re.I):
+        return (f"{u or 'The address'} sent the request on to another address, so it isn't {app}'s own. "
+                f"Use {own}.{tail}")
+    title = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
+    if title and re.search(r"\bHTTP (?:Error )?404\b", t):
+        # another app's page on that port: its title says which (it answered, so "not reachable" would hide it)
+        return (f"Something else answers{at}: its page is titled \"{title.group(1).strip()}\", not {app}. Check the "
+                f"port.{tail}")
+    if _CONN_WEBPAGE_RX.search(t):
+        return (f"A web page answered{at}, not {app}'s API: a login page or a reverse proxy is in front. "
+                f"Use {own}.{tail}")
+    if _CONN_SESSION_RX.search(t):
+        return (f"{app} kept asking for a new session id: a proxy in front may be dropping its "
+                f"X-Transmission-Session-Id header. Use {own}.{tail}")
+    if _CONN_LOGIN_RX.search(t) or (login and _CONN_KEY_RX.search(t)):
+        ban = (" If they are right, qBittorrent may have banned this address after failed logins: restart it or "
+               "wait an hour." if kind == "qbit" and re.search(r"\b403\b", t) else "")
+        return f"{app} refused the user name or password. Check both, then save them on Settings → Keys.{ban}{tail}"
+    if _CONN_KEY_RX.search(t):
+        where = CONN_KEY_WHERE.get(str(kind or "").lower())
+        return (f"{app} refused the key. Copy it again from {app}" + (f" ({where})" if where else "") +
+                f" and save it on Settings → Keys.{tail}")
+    gw = _CONN_CODE_RX.search(t)
+    if _CONN_TIMEOUT_RX.search(t) and not (gw and gw.group(1) in ("502", "503", "504")):
+        # (a proxy's "HTTP 504 Gateway Timeout" is said below with the other gateway codes)
+        return f"{app} didn't answer in time{at}. It may be busy, or the address may be wrong.{tail}"
+    if _CONN_DNS_RX.search(t):
+        here = "this container" if os.path.exists("/.dockerenv") else "this machine"
+        return (f"The host name{' in ' + u if u else ''} wasn't found from {here}. Use the server's LAN address (an "
+                f"IP such as 192.168.1.10, with {app}'s port), or put both on the same Docker network.{tail}")
+    if _CONN_TLS_RX.search(t):
+        return (f"{app}'s https certificate wasn't accepted{at}. Use the plain http:// LAN address, or fix the "
+                f"certificate.{tail}")
+    if _CONN_DOWN_RX.search(t):
+        return f"Nothing answered{at}. Is {app} running, and is the port right?{tail}"
+    code = _CONN_CODE_RX.search(t)
+    c = int(code.group(1)) if code else 0
+    if c == 404:
+        return f"Something answered{at}, but not {app}'s API. Check the port and the URL Base.{tail}"
+    if c in (502, 503, 504):
+        return (f"{app} is starting up, or a proxy in front of it can't reach it. Wait a minute and test "
+                f"again.{tail}")
+    if c >= 500:
+        return f"{app} answered with an error of its own. Look at {app}'s log, then test again.{tail}"
+    if 400 <= c < 500:
+        return f"{app} refused the test's request. Its own words are in the brackets.{tail}"
+    if _CONN_NOTJSON_RX.search(t):
+        return (f"{app} answered{at}, but not with what its API sends: a proxy may be in front, or the answer was "
+                f"cut short. Use {own} and test again.{tail}")
+    return (f"{app} didn't pass the test, for a reason Optimizearr doesn't recognise. The exact error is in the "
+            f"brackets.{tail}")
+
+
+def version_words(app, ver, status=None, allowed=()):
+    """what Test, Apps and the Libraries row say about an app's version up front -> (sentence or None, the config
+    key or None). An untested major, HolyArrs and the read-only apps are said before any write is refused (the
+    version gate itself, version_gate, is unchanged and still decides)."""
+    app = str(app or "").lower()
+    name = app.capitalize() if app else "It"
+    if is_holyarrs(status):
+        return (f"This is HolyArrs, not {name}. Optimizearr can read it but never changes anything in it, and no "
+                "setting changes that.", None)
+    if app in READ_ONLY_APPS or app == "lidarr":
+        return (f"{name} is shown on Apps only: Optimizearr reads its health and version and never changes it.", None)
+    if app not in TESTED_MAJOR:
+        return None, None
+    try:
+        major = int(str(ver or "").split(".")[0])
+    except ValueError:
+        return (f"{name} didn't report a version, so Optimizearr only reads it. Check that the address is {name} "
+                "itself.", None)
+    if major <= TESTED_MAJOR[app] or f"{app} {major}" in set(allowed or ()):
+        return None, None
+    what = "this library" if app in ("radarr", "sonarr") else name
+    if not ALLOW_VERSION_RX.match(f"{app} {major}"):
+        # the config can't list it (Prowlarr): an Optimizearr update tested with it is the only way
+        return (f"Optimizearr was tested with {name} {TESTED_MAJOR[app]}, so it reads {what} but changes nothing in "
+                f"it until an Optimizearr update is tested with {name} {major}.", None)
+    return (f"Optimizearr was tested with {name} {TESTED_MAJOR[app]}, so it reads {what} but changes nothing in it "
+            f"until you allow it: add \"{app} {major}\" to the list of allowed versions.",
+            "decisions.allow_untested_arr_versions")
+
+
 def unreachable_hint(model, n):
     """doctor's line for a library that didn't answer: where it looked, why, and from where to check it"""
     url = (getattr(model, "connect_urls", {}) or {}).get(n)
@@ -5193,6 +5409,8 @@ def unreachable_hint(model, n):
     why = connect_error_words(err) if err else ""
     where = " (in Docker, from inside the container: a container name only resolves on a shared Docker network)" \
         if os.path.exists("/.dockerenv") else ""
+    if err == APPDATA_GONE_WORDS:
+        return f"{n}: configured but {APPDATA_GONE_WORDS}"
     if why.startswith(("the arr refused", "answers as", "answered, but", "something else answers")):
         return f"{n}: configured but not read" + (f" at {url}" if url else "") + f": {why}"
     return (f"{n}: configured but not reachable" + (f" at {url}" if url else "") + (f" ({why})" if why else "") +
@@ -5241,9 +5459,12 @@ def cmd_doctor(model, args):
     sock = docker_socket_note(model)
     if sock:
         print(f"  note    {sock}")
+    static_said = False
     for g in host_guards(model, dict({"max_cache_pct": 75}, **(model.c.get("sweep") or {}))):
         if g["state"] == "n/a":
             print(f"  guard   {g['guard']:8} not applicable ({g['detail']})")
+            if g["detail"].startswith("static connection"):
+                static_said = True
         elif g["detail"].startswith("cannot"):
             print(f"  guard   {g['guard']:8} MISSING: {g['detail']}")
             if g["guard"] == "cache" and method == "ssh-discovery":
@@ -5263,6 +5484,9 @@ def cmd_doctor(model, args):
                             f", add \"{g['guard']}\" to sweep.skip_guards" if g["guard"] in HOST_GUARDS else ""))
         else:
             print(f"  guard   {g['guard']:8} working ({g['detail']}{', sweep would wait' if g['state'] == 'wait' else ''})")
+    if static_said:
+        print("  note    the cache, mover and parity checks need the local or ssh-discovery connection; "
+              "a free-space floor works with any connection (sweep.disk_guards in the config)")
     bg = cloudflare_check(model, dict(model.c.get("sweep") or {}))
     if bg is None:
         print("  cloudflare  not configured (cloudflare.proxy or url): the sweep does not check Cloudflare backoffs")
@@ -8418,6 +8642,13 @@ def latest_plan_file(state_dir):
     return os.path.join(state_dir, names[-1]) if names else None
 
 
+def ladder_key(label, files, scores):
+    """an estimate's tier-mix row in ladder order: by the rank's score, best first; "(no rank)" and a label with no
+    score last; then by files"""
+    sc = scores.get(label) if isinstance(scores, dict) else None
+    return (0, -sc, -files) if isinstance(sc, int) and label != "(no rank)" else (1, 0, -files)
+
+
 def day_one_estimate(model, state_dir=None, plan_path=None):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
@@ -8500,14 +8731,16 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
                 if ratio is not None:
                     gb = round(sum(src) * (1 - ratio) / 1e9, 1)
             lanes[lane] = {"files": len(cands), "size_gb": round(sum(r["size"] for r in cands) / 1e9, 1),
-                           "est_saved_gb": gb}
+                           "est_saved_gb": gb, "target_files": len(target)}
         lanes["cutoff"] = lanes["missing"] = {"files": None, "size_gb": None, "est_saved_gb": None}
         out["instances"][n] = {
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
             # what the GB estimate measures from (x265 files at a ranked tier) and what it leaves out
             "ranked_x265": len(x265_sizes), "noup_files": noup_files,
-            "mix": [{"tier": t, "files": c, "median_gb": round(_median(by_tier[t]) / 1e9, 2)}
-                    for t, c in sorted(mix.items(), key=lambda kv: -kv[1])],
+            # in ladder order (the rank's own score, best first), "(no rank)" last; its score is kept for the page
+            "mix": [{"tier": t, "files": c, "median_gb": round(_median(by_tier[t]) / 1e9, 2),
+                     "score": R["scores"].get(t) if isinstance(R["scores"].get(t), int) else None}
+                    for t, c in sorted(mix.items(), key=lambda kv: ladder_key(kv[0], kv[1], R["scores"]))],
             "lanes": lanes}
     return out
 
@@ -9114,8 +9347,7 @@ def host_guards(model, sw):
     elif method == "ssh-discovery":
         out = ssh_guards(model, sw)
     else:
-        why = "static connection: this safety check can't run here (a free-space floor works with any connection: " \
-              "sweep.disk_guards in the config)"
+        why = "static connection: it needs the local or ssh-discovery connection"
         out = [{"guard": g, "state": "n/a", "detail": why} for g in HOST_GUARDS]
     skip = set(sw.get("skip_guards") or ())
     out = [{"guard": g["guard"], "state": "n/a", "detail": "turned off in sweep.skip_guards"}
@@ -12311,6 +12543,8 @@ def detect_apps(model, folders=None, get=None, candidates=None):
                 seen.add((b, base))
                 jobs.append((b, base, None))
 
+    logins = {}
+
     def probe(job):
         b, base, via = job
         for path, ident in DETECT_PROBES[b]:
@@ -12320,6 +12554,8 @@ def detect_apps(model, folders=None, get=None, candidates=None):
             except Exception:                 # noqa: BLE001  nothing there, or not this app
                 continue
             if ok:
+                if b in DETECT_LOGIN_PROBES:
+                    logins[(b, base)] = detect_login(get, base + DETECT_LOGIN_PROBES[b])
                 return b, base, ver, via
         return b, None, None, via
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
@@ -12348,7 +12584,9 @@ def detect_apps(model, folders=None, get=None, candidates=None):
             if bb == b and addr and addr not in addrs:
                 addrs.add(addr)
                 m = metas.get((b, addr)) or {}
+                lg = logins.get((b, addr))
                 found.append(dict({"address": addr, "version": ver, "via": via},
+                                  **({"login": lg} if isinstance(lg, bool) else {}),
                                   **({"src": m["src"]} if via and m.get("src") else {}),
                                   **({"arr_says": m["arr_says"]} if via and m.get("arr_says") else {})))
         found = detect_fold(found)
@@ -12362,6 +12600,21 @@ def detect_apps(model, folders=None, get=None, candidates=None):
                     "version": found[0]["version"] if found else None, "found": found[:6], "folders": fs,
                     "found_by": found_by, "configured": isinstance(blk, (dict, list)) and bool(blk)})
     return out
+
+
+# an app whose login, if any, is known from one more unauthenticated GET: qBittorrent answers its version without a
+# login only when its web UI asks for none (LAN bypass), and 401/403 when it asks for one
+DETECT_LOGIN_PROBES = {"qbit": "/api/v2/app/version"}
+
+
+def detect_login(get, url):
+    """True: the app asked for a login (HTTP 401/403); False: it answered without one; None: not known. The same
+    detect GET as the identifying one: no credential, no cookie"""
+    try:
+        st = get(url)[0]
+    except Exception:                         # noqa: BLE001  not known then
+        return None
+    return True if st in (401, 403) else False if st == 200 else None
 
 
 def detect_fold(found):
@@ -13664,6 +13917,16 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None):
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"
     return shared_payload_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
+
+
+# a library's connect error when its appdata folder is gone or archived: said on Setup, Apps, To fix and by doctor
+APPDATA_GONE_WORDS = ("its appdata folder is gone (deleted or archived): remove the library from the config "
+                      "(Settings → Libraries → Remove a library)")
+
+
+def con_method(model):
+    con = model.c.get("connection") if isinstance(model.c.get("connection"), dict) else {}
+    return con.get("method") or "static"
 
 
 def _archived_folder(n):
@@ -15952,7 +16215,7 @@ def qbit_tag_run(model, apply, snap=None, clients=None):
 # - every hash it stops is journaled before the send and kept in state/mover-pause.json; it starts only those, and
 #   only while qBittorrent says they are still stopped (one someone started by hand is dropped from the list);
 # - every run tries again to start any it still holds, after the mover, or after max_pause_hours whatever the mover
-#   says; a start that fails is a high alert. The To fix page's Start them now (mover-pause)… (qbit-mover-resume) starts them by hand.
+#   says; a start that fails is a high alert. The To fix page's Start the torrents paused for the mover… (qbit-mover-resume) starts them by hand.
 MOVER_PAUSE_STATE = "mover-pause.json"
 MOVER_PAUSE_GRACE_MIN = 5            # minutes after the scheduled start before an idle mover counts as done
 MOVER_PAUSE_SEEDING = ("uploading", "stalledUP")
@@ -16132,7 +16395,7 @@ def mover_pause_load(model):
     except FileNotFoundError:
         return {"paused": {}}
     except (OSError, ValueError) as e:
-        die(f"{p} can't be read ({e}): nothing is stopped or started until it can (Start them now (mover-pause)… on To fix "
+        die(f"{p} can't be read ({e}): nothing is stopped or started until it can (Start the torrents paused for the mover… on To fix "
             "lists the torrents qBittorrent shows as stopped)")
     if not isinstance(st, dict) or not isinstance(st.get("paused", {}), dict):
         die(f"{p} is not what mover-pause writes: nothing is stopped or started")
@@ -16576,7 +16839,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     who = pause_clients_words(failed, rows, held)
                     lines.append(f"MOVER PAUSE RESUME FAILED: {who} refused to start "
                                  f"{plural_n(len(failed), 'torrent')} this job stopped; start them in {who} "
-                                 "(or Start them now (mover-pause)… on To fix)")
+                                 "(or Start the torrents paused for the mover… on To fix)")
                     rc = 1
                 if not held:
                     st["window"] = None
@@ -16688,7 +16951,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
 
 
 def act_mover_resume(model, args, jpath, out, qb=None):
-    """the To fix page's Start them now (mover-pause)…: start every torrent mover-pause holds that qBittorrent shows as stopped. The
+    """the To fix page's Start the torrents paused for the mover…: start every torrent mover-pause holds that qBittorrent shows as stopped. The
     undo of mover-pause; works with mover_pause turned off (qbit_writes.enabled must be on)"""
     if str(getattr(args, "target", "") or "") != "mover":
         die("--target: mover")
@@ -16706,7 +16969,7 @@ def act_mover_resume(model, args, jpath, out, qb=None):
                                          "rows": _resume_preview(held, rows, stuck, unread, MOVER_PAUSE_STOPPED)})
         batch = f"mp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
         sent, failed, dropped, off = mover_pause_resume(model, st, rows, cls, paths, jpath, batch,
-                                                        "Start them now (mover-pause)… on To fix", unread)
+                                                        "Start the torrents paused for the mover… on To fix", unread)
         if not held:
             st["window"] = None
         mover_pause_save(model, st)
@@ -16993,7 +17256,7 @@ def qbit_signals_run(model, apply, snap=None, clients=None, now_ts=None):
 # service.jobs.space-pause.enabled are all on; stops only torrents downloading now (never a finished, forced or seeding
 # one), at most max_per_run a run; each hash is written to state/space-pause.json before the send and journaled; it
 # starts only the ones it stopped, and only while qBittorrent still shows them stopped. With its switch off, a run starts every
-# one it still holds; the job turned off leaves them stopped, and To fix's Start them now (space-pause)… (act_space_resume) starts
+# one it still holds; the job turned off leaves them stopped, and To fix's Start the torrents paused for low space… (act_space_resume) starts
 # them. SABnzbd and NZBGet are never touched: they pause themselves on low disk.
 SPACE_PAUSE_DEFAULTS = {"enabled": False, "pause_below_gb": 50, "resume_above_gb": 100, "path": None,
                         "max_per_run": 200}
@@ -17211,7 +17474,7 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
 
 
 def act_space_resume(model, args, jpath, out, qb=None):
-    """the To fix page's Start them now (space-pause)…: start every torrent space-pause holds that qBittorrent shows as
+    """the To fix page's Start the torrents paused for low space…: start every torrent space-pause holds that qBittorrent shows as
     stopped (turning the job off leaves them stopped, since it no longer runs). Only the hashes in its own state file,
     each journaled; works with space_pause turned off (qbit_writes.enabled must be on)"""
     if str(getattr(args, "target", "") or "") != "space":
@@ -17239,7 +17502,7 @@ def act_space_resume(model, args, jpath, out, qb=None):
         if go:
             batch = f"sp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
             sent, failed, off = _pause_send(cls, paths, qbit_writes_conf(model)["kinds"], _ActJournal(
-                jpath, f"Space pause: start {plural_n(len(go), 'torrent')} again (Start them now (space-pause)… on "
+                jpath, f"Space pause: start {plural_n(len(go), 'torrent')} again (Start the torrents paused for low space… on "
                        "To fix)"), "space", 1, go, "space-resume", rows, batch, held)
         for h in dropped:
             held.pop(h, None)
@@ -21147,9 +21410,15 @@ class PlexClient:
     def get(self, path, **params):
         try:
             with self._open(path, "GET", params) as r:
-                d = json.loads(r.read() or b"{}")
+                raw = r.read()
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"Plex {path}: HTTP {e.code}") from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            raise RuntimeError(f"Plex {path}: {redact(e)}") from None
+        if raw.lstrip()[:1] == b"<":                  # a login page or a proxy (Plex itself answers JSON when asked)
+            raise RuntimeError("Plex " + not_json_hint("GET", path, raw))
+        try:
+            d = json.loads(raw or b"{}")
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise RuntimeError(f"Plex {path}: {redact(e)}") from None
         mc = d.get("MediaContainer") if isinstance(d, dict) else None
@@ -27818,6 +28087,8 @@ class SideClient:
                 raw = r.read(SIDE_READ_MAX + 1)
                 if len(raw) > SIDE_READ_MAX:
                     raise RuntimeError(f"{self.what}: the answer on {path} is over {SIDE_READ_MAX // 2 ** 20} MiB")
+                if raw.lstrip()[:1] == b"<":         # a login page or a proxy, not the API: said so, not as a JSON error
+                    raise RuntimeError(f"{self.what}: " + not_json_hint("GET", path, raw))
                 return json.loads(raw or b"null")
         except urllib.error.HTTPError as e:
             why = f" ({e.msg})" if 300 <= e.code < 400 and "refused" in str(e.msg or "") else ""
@@ -27950,6 +28221,7 @@ class _ActJournal(Journal):
     """the safe commands' journal: every row also says what the button was, for History, and the arr's id of the
     title it acted on (item; set by cmd_act for this process), so a title's page finds its own commands by id"""
     current_item = None
+    sent_ok = []        # this process's writes the app accepted ("METHOD path"): cmd_act names them if a later one fails
 
     def __init__(self, path, what, extra=None):
         super().__init__(path)
@@ -27962,6 +28234,8 @@ class _ActJournal(Journal):
         for k, v in self.extra.items():
             extra.setdefault(k, v)
         super().write(inst, method, path, _act_journal_body(method, path, body), old, what=self.what, **extra)
+        if extra.get("phase") == "ok" and str(method).upper() != "GET":
+            _ActJournal.sent_ok.append(f"{method} {path}")
 
 
 def _act_journal_body(method, path, body):
@@ -29013,7 +29287,63 @@ def act_force_import(model, args, cli, app, label, jpath, out):
                                 f"stays as it is; command {res.get('id') if isinstance(res, dict) else '?'})")
 
 
+_ACT_WHO_RX = re.compile(r"(Plex|Jellyfin|Emby|qBittorrent|Transmission|Deluge|rTorrent|NZBGet|SABnzbd|Seerr|Bazarr|"
+                         r"Prowlarr|Tautulli)\b")
+
+
+def arr_message(text):
+    """the app's own words in a Client error ("POST /command: HTTP 400 [{"errorMessage": …}]"): its message or
+    errorMessage fields when the body is JSON, else the body as it is (short, redacted)"""
+    t = str(text or "")
+    m = re.search(r"\bHTTP \d{3}\b(.*)\Z", t, re.S)
+    # Client._send's own hint after the code ("(wrong API key, or a proxy …)") is ours, never the app's words
+    body = re.sub(r"^ \([^)]{0,200}\)", "", m.group(1) if m else "").strip()
+    if re.match(r"<(?:!doctype|html|head|body|\?xml)\b", body, re.I):
+        return ""                       # a proxy's or a login page's html: no words of the app's own
+    try:
+        d = json.loads(body)
+    except ValueError:
+        d = None
+    items = d if isinstance(d, list) else [d] if isinstance(d, dict) else []
+    said = [str(x.get("errorMessage") or x.get("message") or x.get("error") or "").strip()
+            for x in items if isinstance(x, dict)]
+    said = "; ".join(x for x in said if x)
+    return redact(re.sub(r"\s+", " ", said or body))[:200]
+
+
 def cmd_act(model, args):
+    """cmd_act_send, with an app's refusal said as a STOP line: "{library} refused it: {its message} (POST
+    /command: HTTP 400)" instead of a crash, so the page shows the app's own words. Anything else is raised as it was."""
+    _ActJournal.sent_ok = []
+    try:
+        return cmd_act_send(model, args)
+    except RuntimeError as e:
+        t = str(e)
+        code = re.search(r"\b(?:HTTP|status) ([45]\d\d)\b", t)
+        if isinstance(e, Abort) or not code:
+            raise
+        who_m = _ACT_WHO_RX.match(t)
+        who = args.instance or (who_m.group(1) if who_m else "The app")
+        where = re.match(r"((?:[A-Za-z]+ )?(?:GET|PUT|POST|DELETE) \S{1,120}|[A-Za-z]+ \S{1,80}):", t)
+        what = f"{where.group(1)}: HTTP {code.group(1)}" if where else f"HTTP {code.group(1)}"
+        said = arr_message(t)
+        # a button that sends more than one write (Unblock and search: the unblock, then the search) may fail after an
+        # earlier one went through: say so, never "refused it" alone, which reads as if nothing changed
+        done = _ActJournal.sent_ok
+        first = (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
+                 f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
+        if code.group(1) in ("502", "503", "504"):
+            # a gateway's answer (a proxy, or the app starting up): the write may have been applied all the same
+            die(first + f"{who} didn't answer clearly (a proxy in front of it, or it is starting up), so it may or may "
+                f"not have done {'the next one' if done else 'it'}: look in {who} before pressing again"
+                + f" ({redact(what)})")
+        if code.group(1).startswith("5"):
+            die(first + f"{who} answered with an error of its own" + (f": {said}" if said else "") + f" ({redact(what)})")
+        die(first + f"{who} refused {'the next one' if done else 'it'}" + (f": {said}" if said else "")
+            + f" ({redact(what)})")
+
+
+def cmd_act_send(model, args):
     """one safe command from the page (SAFE_ACTIONS), printed as one JSON line. Libraries must be in the config;
     protect mode is allowed (the client then takes only SAFE_COMMAND_SHAPES, a release grab, and the one item a
     confirmed command checked). snooze, unsnooze and ls-keep write only this tool's own state; plex-refresh and
@@ -33737,6 +34067,8 @@ class MediaServerClient:
         try:
             with self._open("GET", path, params) as r:
                 raw = r.read()
+            if raw.lstrip()[:1] == b"<":             # a login page or a proxy, not the API
+                raise RuntimeError(f"{self.label} " + not_json_hint("GET", shown, raw))
             return json.loads(raw) if raw.strip() else {}
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"{self.label} {shown}: HTTP {e.code}") from None
@@ -35117,10 +35449,29 @@ def apply_saved_keys(c, config_path, environ=None):
     return done
 
 
+CONN_APP_LABELS = {"plex": "Plex", "tautulli": "Tautulli", "seerr": "Seerr", "bazarr": "Bazarr", "sab": "SABnzbd",
+                   "prowlarr": "Prowlarr", "cross_seed": "cross-seed", "unpackerr": "Unpackerr"}
+
+
+def slot_app(slot):
+    """(the app's name for a sentence, its kind for conn_words) of one secret_slots entry"""
+    k = slot.get("kind")
+    if k == "arr":
+        a = str(slot.get("app") or "").lower()
+        lib = str(slot.get("label") or "")
+        lib = lib[:-len(" API key")] if lib.endswith(" API key") else lib
+        return (a.capitalize() or lib or "the arr"), (a or None)        # no app in the config: the library's name
+    return (CONN_APP_LABELS.get(k) or MS_LABEL.get(k) or DL_CLIENT_LABELS.get(k) or str(k)), k
+
+
 def test_key(model, env):
-    """one read with the key in `env` for each service that uses it -> [(label, ok, message)]. Nothing is written."""
+    """one read with the key in `env` for each service that uses it -> [(label, ok, message)]. Nothing is written.
+    A failure is said by conn_words (the same sentence for every app); the key is never in it."""
     out = []
+    allowed = (model.c.get("decisions") or {}).get("allow_untested_arr_versions") \
+        if isinstance(model.c.get("decisions"), dict) else None
     for s in [x for x in secret_slots(model.c) if x["env"] == env]:
+        app, kind = slot_app(s)
         try:
             if not os.environ.get(env):
                 raise RuntimeError(f"{env} is not set")
@@ -35169,15 +35520,18 @@ def test_key(model, env):
             elif k in DL_CLASSES:
                 msg = dl_client_answer(model, k)
             elif k in ("arr", "prowlarr"):
-                msg = _test_arr_key(s, os.environ[env])
+                msg = _test_arr_key(s, os.environ[env], allowed)
             else:
                 out.append((s["label"], None, "saved; no test for this one (the next audit uses it)"))
                 continue
             out.append((s["label"], True, msg))
+        except ConnWords as e:                   # already said in conn_words' shape (a wrong app on that address)
+            out.append((s["label"], False, redact(str(e)).replace(os.environ.get(env) or "\0", "[redacted]")[:600]))
         except SystemExit as e:                  # PlexClient dies on a missing key
-            out.append((s["label"], False, redact(str(e.code or "stopped"))[:200]))
+            out.append((s["label"], False, conn_words(app, str(e.code or "stopped"), s["url"], kind)[:600]))
         except Exception as e:
-            out.append((s["label"], False, redact(str(e)).replace(os.environ.get(env) or "\0", "[redacted]")[:200]))
+            t = str(e).replace(os.environ.get(env) or "\0", "[redacted]")
+            out.append((s["label"], False, conn_words(app, t, s["url"], kind)[:600]))
     return out
 
 
@@ -35202,43 +35556,46 @@ def cmd_test_client(model, args):
         print(f"TEST KEY: OK {kind}")
         return 0
     except SystemExit as e:
-        msg = redact(str(e.code or "stopped"))[:200]
+        msg = str(e.code or "stopped")
     except Exception as e:                       # noqa: BLE001  said in words, never a traceback
-        msg = redact(str(e))[:200]
+        msg = str(e)
     for k in ("user_env", "pass_env"):
         env = ((model.c.get(kind) or {}).get(k) if isinstance(model.c.get(kind), dict) else None) or ""
         if env and os.environ.get(env):
             msg = msg.replace(os.environ[env], "[redacted]")
+    conf = model.c.get(kind) if isinstance(model.c.get(kind), dict) else {}
+    msg = conn_words(DL_CLIENT_LABELS[kind], msg, conf.get("url"), kind)[:600]
     print(f"  FAILED {label}: {msg}")
     print(f"TEST KEY: FAILED {kind}")
     return 1
 
 
-def _test_arr_key(slot, key):
+def _test_arr_key(slot, key, allowed=None):
     """a Radarr/Sonarr (/api/v3) or Prowlarr (/api/v1) key: one GET /system/status with a protected (read-only)
-    client, no retries -> "Radarr 5.x answered", else raises a line in words (the key is never in it)"""
+    client, no retries -> "Radarr 5.x answered" (and, for an untested major or HolyArrs, version_words' sentence),
+    else raises: the client's error for conn_words, or ConnWords for a wrong app (the key is never in either)"""
     url = str(slot.get("url") or "").strip().rstrip("/")
     base = (re.sub(r"/api/v1\Z", "", url, flags=re.I) + "/api/v1") if slot["kind"] == "prowlarr" else api_base(url)
     try:
         st = Client(base, key, "?", slot["label"], True, retry_waits=[], timeout=15).get("/system/status")
-    except Exception as e:                                   # noqa: BLE001  said in words below
-        t = str(e).replace(key, "[redacted]")
-        if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
-            raise RuntimeError("the arr refused this key (check it in the arr: Settings → General → API Key)") \
-                from None
-        if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
-            # it answered: something else is on that port, which "not reachable" would hide
-            raise RuntimeError(f"{redact(url)[:120]}: {connect_error_words(t)}") from None
-        raise RuntimeError(f"not reachable at {redact(url)[:120]}: {redact(t)[:100]}") from None
-    if not isinstance(st, dict) or not st.get("appName"):
-        raise RuntimeError(f"{redact(url)[:120]} answered, but not as an arr (a proxy or login page?)")
+    except Exception as e:                                   # noqa: BLE001  said in words by conn_words
+        raise RuntimeError(str(e).replace(key, "[redacted]")) from None
     want = "prowlarr" if slot["kind"] == "prowlarr" else str(slot.get("app") or "").lower()
+    name = want.capitalize() or "an arr"
+    u = _conn_url(url)
+    if not isinstance(st, dict) or not st.get("appName"):
+        raise ConnWords(f"Something answered at {u}, but not as {name}: a proxy or a login page may be in front. "
+                        f"Use {name}'s own address (http://host:port, plus its URL Base if it has one). "
+                        "(no appName in /system/status)")
     got = str(st.get("appName")).lower()
     if want and got != want:
         # a Radarr slot that a Sonarr answers: the key may work there, but every job would stop on the wrong app
-        raise RuntimeError(f"{redact(url)[:120]} answered as {str(st.get('appName'))[:40]} "
-                           f"{st.get('version') or '?'}, not {want.capitalize()}: fix this library's address")
-    return f"{st.get('appName')} {st.get('version') or '?'} answered"
+        other = f"{str(st.get('appName'))[:40]} {str(st.get('version') or '?')[:30]}"
+        raise ConnWords(f"{u} is {other}, not {name}. Fix this library's address. (appName: "
+                        f"{str(st.get('appName'))[:40]})")
+    said = f"{st.get('appName')} {st.get('version') or '?'} answered"
+    w, key_name = version_words(got, st.get("version"), st, allowed)
+    return f"{said}. {w}" + (f" ({key_name})" if key_name else "") if w else said
 
 
 def cmd_test_key(model, args):
@@ -38395,7 +38752,7 @@ def main(argv=None):
 
     def p(name, **kw):
         sp = sub.add_parser(name, **kw)
-        sp.add_argument("--only", nargs="+")
+        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries")
         sp.add_argument("--exclude", nargs="+", metavar="NAME",
                         help="leave these libraries out (the opposite of --only)")
         sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
@@ -38404,10 +38761,11 @@ def main(argv=None):
                                      help="read every arr, Lidarr and Prowlarr: health, settings, sync, file loss")
     p("fleet")
     p("plan")
-    sp = p("apply"); sp.add_argument("planfile")
+    sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
+    sp.add_argument("planfile", help="the plan file that plan printed")
     sp.add_argument("--confirm-deletes", action="store_true",
                     help="needed when the plan deletes a format that still has a non-zero score somewhere")
-    p("verify")
+    p("verify", description="Check that test releases score as the config expects. Read only; the upgrade search runs only after it passes.")
     p("drift")
     p("audit")
     sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
@@ -38616,10 +38974,14 @@ def main(argv=None):
     sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
-    sp = p("restore"); sp.add_argument("dir"); sp.add_argument("--apply", action="store_true")
+    sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
+    sp.add_argument("dir", help="the backup folder to restore from")
+    sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
     sp.add_argument("--understood", action="store_true", help="with --apply: you read the dry run")
-    sp = p("sweep"); sp.add_argument("--apply", action="store_true"); sp.add_argument("--batch", type=int)
-    sp.add_argument("--pause", type=int); sp.add_argument("--max-batches", type=int, default=0)
+    sp = p("sweep", description="The upgrade search: searches for better copies, a few at a time. A dry run unless --apply.")
+    sp.add_argument("--apply", action="store_true", help="run the searches (without this it is a dry run)")
+    sp.add_argument("--batch", type=int, help="searches per batch")
+    sp.add_argument("--pause", type=int, help="seconds to wait between batches"); sp.add_argument("--max-batches", type=int, default=0)
     sp.add_argument("--preview", type=int, nargs="?", const=10, metavar="N",
                     help="list the next N targets per lane and what holds them; no indexer call, no write")
     sp.add_argument("--probe", type=int, metavar="N",

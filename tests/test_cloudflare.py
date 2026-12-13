@@ -286,7 +286,7 @@ class Fleet(Base):
         page = S.render_fleet(rep)
         self.assertIn("Cloudflare cache", page)
         self.assertIn("38.8%", page)
-        self.assertIn("eztv.wf (7.5 min)", page)
+        self.assertIn("<li>eztv.wf <span class=mut>(7.5 min)</span></li>", page)
         fs = S.fleet_summary(rep)
         self.assertEqual(fs["cloudflare"], {"hit_rate": 0.388, "error": None, "backoff": ["eztv.wf"]})
         junk = S.clean_report("fleet", {"cloudflare": {"findings": "x", "backoff": [1, {"host": "a"}]}})

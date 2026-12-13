@@ -18,6 +18,8 @@ RETIRED = (
     r"\bon Backups\b", r"\bBackups page\b", r"\bBackups → Restore", r"To fix → Quarantine", r"`/dict`, a Profiles tab",
     r"System → About\b", r"\bChanges page\b", r"\bPlex page\b", r"\bform on Search\b", r"\*\*Search\*\* page",
     r"TRaSH page\b", r"\bTier ladder\b", r"\bSearch page\b", r"`/fleet`",
+    # the wizard's tab is Setup wizard; Status shows "Config check: passed", never the CLI's VERIFY PASSED
+    r"\*\*Guided setup\*\*", r"(?:wait for|Watch for|must say|once|until) `?\*{0,2}VERIFY PASSED",
 )
 
 

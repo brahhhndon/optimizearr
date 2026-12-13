@@ -279,7 +279,7 @@ class TasksAndLogs(unittest.TestCase):
         h = S.run_dots("audit", j)
         self.assertEqual(h.count("class='rdot"), 2)
         self.assertIn("href='/system/logs?job=audit#run-20261204-0400'", h)
-        self.assertIn("failed (exit 2)", h)
+        self.assertIn("failed (exit code 2)", h)
         self.assertEqual(S.run_dots("audit", {}), "")
         self.assertIn("#run-20261204-0400", S.render_jobs({"audit": dict(j, enabled=True, rc=2, last="x")}, None,
                                                          log_links=True))

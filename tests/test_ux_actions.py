@@ -370,7 +370,7 @@ class SaveWhileStaged(unittest.TestCase):
         html = S.render_config_tab("integrations", v, True)
         self.assertIn("Some saves here are off for now", html)
         self.assertIn("href='/changes'", html)
-        self.assertIn("Discard staged changes…", html)
+        self.assertNotIn("Discard staged changes…", html)
         saves = re.findall(r"<form[^>]*action='/settings/config'.*?</form>", html, re.S)
         self.assertTrue(saves)
         for f in saves:

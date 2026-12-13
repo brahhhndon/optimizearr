@@ -50,7 +50,7 @@ class ChangesInWords(unittest.TestCase):
         pl = {"at": "2026-12-09T10:00:00", "rc": 0, "edits": []}
         html = S.render_changes(changes_cs(plan=pl, plan_details={"libraries": [PLAN_LIB]}), CHOICES)
         self.assertIn("<b>radarr</b> · 1 format updated, 1 profile changed</summary>", html)
-        self.assertIn("<details class=planlib open>", html)                     # short: open in place
+        self.assertIn("<details class=planlib><summary>", html)                 # folded: the summary says it
         self.assertNotIn("formats adopted (renamed)", html)                     # the table of zeros is gone
         self.assertIn("<section id=plan class='step st-done'><!--nofold-->", html)
 
@@ -105,7 +105,7 @@ QUIET_LIB = {"instance": "radarr-4k", "app": "radarr", "mode": "protect", "prote
 class ProfilesMarkDifferences(unittest.TestCase):
     def test_config_not_arr_is_marked_and_counted(self):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
-        self.assertIn("<td class=chg>60 <span class='pill p-warn'>will change on Apply</span></td>", html)
+        self.assertIn("<td class=chg>60 <span class='pill p-warn'>after Apply</span></td>", html)
         self.assertIn("1 setting differs: the next Apply sets it", html)
         self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 differ</span></a>", html)
         self.assertIn("href='#lib-radarr-cmp'", html)                           # Managed column links the table
@@ -113,9 +113,11 @@ class ProfilesMarkDifferences(unittest.TestCase):
 
     def test_three_score_columns_and_commas(self):
         html = S.render_profiles({"libraries": [PROF_LIB]})
-        self.assertIn("<th class=num title='Minimum Custom Format Score'>Min score</th>", html)
-        self.assertIn(">Upgrade until score</th><th class=num title='Minimum Custom Format Score Increment'>Min upgrade "
-                      "step</th>", html)
+        # each header links to Help's entry; the arr's own setting name is the link's hover text
+        self.assertIn("<th class=num><a class=gl href='/help#min-score' title='Minimum Custom Format Score'>Min score"
+                      "</a></th>", html)
+        self.assertIn(">Upgrade until score</a></th><th class=num><a class=gl href='/help#min-score' "
+                      "title='Minimum Custom Format Score Increment'>Min upgrade step</a></th>", html)
         self.assertIn("class=num><div class=v>5,600</div>", html)                 # cards on phones: data-label
         self.assertIn("data-label='Quality cutoff' class=q><div class=v>Bluray-1080p</div>", html)
 
@@ -221,7 +223,7 @@ def sched_view(**kw):
 class ScheduleFolds(unittest.TestCase):
     def test_jobs_fold_by_kind_with_on_counts(self):
         html = S.render_config_tab("schedule", sched_view(), True)
-        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class=mut>2 of 2 on</span>", html)
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class=mut>2 of 2 on", html)  # all fold
         self.assertIn("<b>Writers: they change things</b>", html)
         self.assertIn("<details class=sched><summary><b>Library reports</b>", html)
         # Plex isn't set up: its jobs wait in their own fold with the way to set it up
@@ -233,7 +235,7 @@ class ScheduleFolds(unittest.TestCase):
     def test_backup_job_names_say_whose(self):
         """the two arr backups name what they keep; the General section is Config backups; ids stay"""
         self.assertEqual(S.job_label("backup")[0], "Format and profile backup")
-        self.assertIn("used by Changes → Undo an apply", S.job_label("backup")[1])
+        self.assertIn("for Undo an apply", S.job_label("backup")[1])
         self.assertEqual(S.job_label("arr-settings")[0], "Arr connections snapshot")
         self.assertIn("backup", S.JOB_ORDER)
         self.assertIn("arr-settings", S.JOB_ORDER)
@@ -332,7 +334,7 @@ class LibrariesTab(unittest.TestCase):
 
     def test_remove_is_a_table_and_examples_agree(self):
         html = S.render_instance_forms(self.view())
-        self.assertIn("<table class=rmlib><tr><td><b>radarr</b>", html)
+        self.assertIn("<table class=rmlib><tr id='rmlib-radarr'><td><b>radarr</b>", html)
         self.assertIn("placeholder='radarr-4k'", html)
         self.assertIn("radarr-4k: RADARR_4K_API_KEY", html)
 
@@ -399,7 +401,7 @@ class SetupPage(unittest.TestCase):
         st = {"checklist": self.CL, "setup_na": {"guards working": "fixed addresses", "private trackers": "no client"},
               "jobs": {}}
         html = S.render_setup(st)
-        self.assertIn("3 of 6 done (2 steps not needed here)", html)                # not needed isn't counted
+        self.assertIn("3 of 6 done, 3 to go (and 2 steps not needed here)", html)                # not needed isn't counted
         self.assertIn("<span class='pill p-mut'>not needed</span>", html)
         self.assertIn("<span class=mut>after step 4</span>", html)
         self.assertEqual(html.count("class=cur"), 1)
@@ -474,7 +476,8 @@ class WizardSteps(unittest.TestCase):
 
     def test_review_warns_without_profiles_and_names_the_step(self):
         html = S._wiz_review({"libs": {}, "jobs": ["backup"]}, self.ctx())
-        self.assertIn("films: no quality profile named, so nothing will be scored", html)
+        self.assertIn("films, shows-anime are Managed but no quality profile is picked", html)
+        self.assertIn("href='/wizard?step=4'", html)
         self.assertEqual(S.wizard_err_step("films: quality profile Fjord not found", {}, {}), 4)
         self.assertEqual(S.wizard_err_step("qBittorrent: an address first", {}, {}), 5)
         self.assertEqual(S.wizard_err_step("name: letters, digits", {}, {}), 2)

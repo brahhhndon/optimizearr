@@ -135,9 +135,10 @@ class StagedPaths(unittest.TestCase):
                                    True)
         self.assertNotIn("<fieldset disabled", free)
         self.assertNotIn("Some saves here are off", free)
-        self.assertIn("Saving here goes ahead", free)
-        # the banner's Discard comes back to this tab
-        self.assertIn("name='back' value='/settings?tab=schedule'", locked)
+        self.assertIn("Saving here is fine", free)
+        # one next action: Review on Changes (Discard is on Changes, not a red button here)
+        self.assertIn("href='/changes'>Review on Changes</a>", locked)
+        self.assertNotIn("Discard staged changes…", locked)
 
 
 class StagedSaves(Base):
@@ -158,7 +159,7 @@ class StagedSaves(Base):
         self.assertTrue(self.svc.changes_status()["plan"]["stale"])            # the old plan can't be applied
         # a save of the key the staged change sets waits for it
         key = self.svc.pending_edits()[0]["key"]
-        with self.assertRaisesRegex(ValueError, "staged on Changes sets decisions"):
+        with self.assertRaisesRegex(ValueError, "waiting on Changes sets the same thing"):
             self.svc.save_config(lambda c: c.setdefault("decisions", {}).update({key: False}), "test")
 
     def test_managed_to_read_only_saves_at_once(self):

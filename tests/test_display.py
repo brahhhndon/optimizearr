@@ -47,7 +47,8 @@ class Matrix(unittest.TestCase):
                                                           "roots": "/b"}}}}
         html = S.render_matrix(rep)
         table, phone = html.split("<div class=mxphone>", 1)
-        self.assertEqual(table.count("libraries disagree on this"), 2)       # both sides, roots not flagged
+        flagged = table.split("<details class=hmore>", 1)[0]                  # the flagged columns, before Every setting
+        self.assertEqual(flagged.count("libraries disagree on this"), 2)     # both sides, roots not flagged
         self.assertEqual(phone.count("libraries disagree on this"), 2)       # the phone cards say the same
         self.assertIn("0 cells differ from their kind's majority; 2 where libraries of a kind split evenly", html)
         self.assertIn("<table class=matrix>", html)
@@ -110,12 +111,12 @@ class ConfirmBeforeRemove(D.HttpBase):
         ck = self.login()
         self.req("POST", "/settings/key", ck, {"env": "SEERR_API_KEY", "value": TS.KEY})
         page = self.req("GET", "/settings", ck)[1].decode()
-        self.assertRegex(page, "<button class='del' aria-label='Remove the saved [^']*…'>Remove…</button>")
+        self.assertRegex(page, "<button class='small' aria-label='Remove the saved [^']*…'>Remove…</button>")
         code, body, _ = self.req("POST", "/settings/remove", dict(ck, Accept="text/html"), {"env": "SEERR_API_KEY"})
         body = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("dlg-bad", body)                                          # the red confirm
-        self.assertIn("<button class='danger'>Remove</button>", body)
+        self.assertRegex(body, "<button class='danger'>Remove the [^<]*</button>")
         self.assertIn("name=confirmed value=1", body)
         self.assertNotIn(TS.KEY, body)
         self.assertIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys"))   # nothing removed yet
@@ -140,7 +141,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         page = self.req("GET", "/settings?tab=integrations", ck)[1].decode()        # Webhooks: on Integrations
         self.assertIn(">Rotate…</button>", page)
         self.assertIn("<button class='del'>Remove…</button>", page)
-        for action, label in (("remove", "Remove"), ("rotate", "Rotate")):
+        for action, label in (("remove", "Remove the Radarr webhook"), ("rotate", "Make a new Radarr URL")):
             code, body, _ = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": action})
             body = body.decode()
             self.assertEqual(code, 200)
@@ -223,6 +224,10 @@ class Words(unittest.TestCase):
         self.assertEqual(S.summary_text("apply refuses"), "Apply refuses")
         self.assertEqual(S.summary_text("5 change(s) planned across 3 instance(s); 0 format delete(s)"),
                          "5 changes planned across 3 libraries; 0 format deletes")
+        self.assertEqual(S.summary_text("VERIFY PASSED - sweep unlocked for this exact tool/data/config."),
+                         "Config check passed: the upgrade search may run.")
+        self.assertEqual(S.summary_text("VERIFY FAILED - the sweep is locked. Why: radarr: not reachable"),
+                         "Config check failed: the upgrade search waits. Why: radarr: not reachable")
         self.assertEqual(S.summary_text("1 instance(s)"), "1 library")
         self.assertEqual(S.summary_text("2 instances"), "2 libraries")
 
@@ -240,7 +245,8 @@ class Words(unittest.TestCase):
     def test_dates_have_no_t_and_a_year(self):
         about = S.render_about({"versions": {"tool": "1.0.0", "tool_sha": "abc"}, "verify_passed": "2026-12-08T02:24:00",
                                 "now": "2026-12-08T13:00:00"}, {})
-        self.assertIn("<th>Optimizearr</th><td>1.0.0 (sha abc)</td>", about)
+        self.assertIn("<th>Optimizearr</th><td>1.0.0</td>", about)                # the sha is in the fold
+        self.assertIn("<li>Optimizearr: abc</li>", about)
         self.assertIn("2026-12-08 02:24", about)
         self.assertNotIn("2026-12-08T", about)
         cell = S.when_cell("2026-12-08T12:50:00", datetime.datetime(2026, 12, 8, 13, 0))

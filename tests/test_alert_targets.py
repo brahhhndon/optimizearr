@@ -109,7 +109,7 @@ class SpacePauseAlert(C.ServiceBase):
         self.held(svc, {})
         svc._settle_problems()
         self.assertNotIn(self.KEY, svc.problems)
-        self.assertTrue(any("resolved" in x for x in self.sent), self.sent)
+        self.assertTrue(any(": fixed: " in x for x in self.sent), self.sent)
 
     def test_turned_off_with_no_state_file_resolves_and_unreadable_keeps(self):
         svc = self.svc()
@@ -145,7 +145,7 @@ class SameCauseOneCard(unittest.TestCase):
         broken, *_ = S.status_lists(self.st(jobs, probs))
         self.assertEqual(len(broken), 2, broken)                          # the radarr card, and the lone sonarr one
         card = broken[0]
-        self.assertIn("radarr unreachable · 4 jobs failed", card)
+        self.assertIn("radarr isn&#x27;t answering · 4 jobs failed", card)
         self.assertIn("Library audit", card)
         self.assertIn("href='/apps'", card)
         self.assertIn("href='/system/tasks'", card)

@@ -91,7 +91,7 @@ class Toolbar(unittest.TestCase):
         b = toolbar(S.page("Apps", ""))
         self.assertIn("<form class='inline tba' method=post action='/jobs/run'>", b)
         self.assertIn("style='--ic:url(/ui/refresh.svg)'", b)
-        self.assertIn("aria-label='Check again'", b)
+        self.assertIn("aria-label='Check again: run the Apps check now'", b)   # visible words first
         self.assertIn(".toolbar .tb form.tba>button{", S.CSS)
         for ic in ("refresh", "verify", "drift", "stop", "plan", "discard", "remove", "block", "open", "monitored",
                    "unmonitored"):
@@ -106,9 +106,9 @@ class RefreshLimit(C.ServiceBase):
         self.assertEqual(svc.run_now("fleet", S.TOOLBAR_REFRESH_EVERY), "fleet queued")
         svc.queue.clear()
         self.clock.advance(seconds=60)
-        with self.assertRaisesRegex(ValueError, "once per 2 minutes"):
+        with self.assertRaisesRegex(ValueError, "once every 2 minutes"):
             svc.run_now("fleet", S.TOOLBAR_REFRESH_EVERY)
-        with self.assertRaisesRegex(ValueError, "once per 2 minutes"):       # Run now: the same words, same wait
+        with self.assertRaisesRegex(ValueError, "once every 2 minutes"):       # Run now: the same words, same wait
             svc.run_now("fleet")
         self.clock.advance(seconds=61)
         self.assertEqual(svc.run_now("fleet"), "fleet queued")
@@ -416,7 +416,7 @@ class Confirm(unittest.TestCase):
                       "this file of X?</h2><div class=dlg-b><p>body</p>", html)   # the body's heading shows once
         self.assertNotIn("role=dialog", html)
         f = html.index("<div class=dlg-f>")
-        self.assertLess(html.index(">Cancel</a>", f), html.index("<button class='danger'>Delete the file</button>", f))
+        self.assertLess(html.index(">Cancel, back to To fix</a>", f), html.index("<button class='danger'>Delete the file</button>", f))
         self.assertEqual(html.count("name=confirmed"), 1)
         self.assertIn("<input type=hidden name=confirmed value=1>", html)
         self.assertIn("value='a&#x27;b'", html)
@@ -458,7 +458,7 @@ class DiskSpace(C.ServiceBase):
         st = svc.status()
         self.assertTrue(any(r["location"] == "radarr root folder" for r in st["disk"]))
         self.assertNotIn("<section id=disk>", S.render(st))                       # Status: a summary
-        self.assertIn("<section id=disk><h2>Disk space</h2>", S.render_storage({}, {}, disk=st["disk"]))
+        self.assertIn("id=disk><b>Disk space:</b>", S.render_storage({}, {}, disk=st["disk"]))  # no total: one line
         svc._guards_cache = (0, ([{"guard": "cache", "detail": "cache is 50% full, 9 GB free", "free_bytes": 9e9}],
                                  None))
         rows = svc.disk_space()

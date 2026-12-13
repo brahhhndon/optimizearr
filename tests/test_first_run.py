@@ -1,7 +1,7 @@
 """A new owner's first run: the shipped examples load as the docs say to edit them, a missing overlay is an empty
 one (without lifting OUTBOUND MOVES SUPPRESSED where titles are at stake), a fresh arr's "name the profiles to
 score" hint, and the error messages a first run meets."""
-import contextlib, copy, io, json, os, shutil, socket, sys, tempfile, time, unittest
+import contextlib, copy, io, json, os, re, shutil, socket, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -323,10 +323,86 @@ class SetupPage(C.ServiceBase):
         self.assertEqual(svc.jobs["drift"]["summary"][:15], "DRIFT: radarr: ")
         st = svc.status()
         row = next(x for x in st["checklist"] if x[0] == "VERIFY PASSED")
-        self.assertIn('"score_profiles": ["HD-1080p"]', row[2])
+        # the page's own words, built from the library names: never arrtool's config key or JSON line
+        self.assertIn("radarr has no quality profile picked for scoring", row[2])
+        self.assertIn("Settings → Libraries", row[2])
+        self.assertNotIn("score_profiles", row[2])
+        self.assertNotIn("in the config", row[2])
         it = next(i for i in svc.fix_items() if i["area"] == "drift")
         self.assertEqual(it["what"], "No quality profile is scored yet")
-        self.assertIn("'Any', 'HD-1080p'", it["detail"])
+        self.assertEqual(it["detail"], row[2])
+        # a library the config doesn't have is never named (the line is the arr's output, not a trusted list)
+        self.runner.lines = {"drift": ["DRIFT:", line.replace("radarr:", "<b>x</b>:")]}
+        svc.run_job("drift")
+        self.assertIsNone(svc.score_profiles_hint())
+
+    def test_no_hint_names_the_config_file_a_key_or_a_clock_time(self):
+        svc = self.service(rcs={"drift": 1})
+        svc.run_job("drift")
+        for row in svc.status()["checklist"]:
+            for bad in ("in the config", "score_profiles", "instances.json", ".json"):
+                self.assertNotIn(bad, row[2], row)
+            self.assertNotRegex(row[2], r"\b\d\d:\d\d\b", row)
+        self.assertEqual(svc.job_when("fleet"), "every 6 hours")
+        self.assertEqual(svc.job_when("audit"), "nightly")
+
+
+class SetupNumbers(C.ServiceBase):
+    def test_the_wizard_done_page_numbers_the_steps_as_setup_does(self):
+        st = self.service().status()
+        self.assertTrue(st["setup_na"])                       # some steps aren't needed here: numbers skip them
+        setup = S.render_setup(st)
+        nums = dict((t, int(n)) for n, t in re.findall(r"<span class=sr>(\d+)\. </span><a href='[^']*'>([^<]+)</a>",
+                                                         setup))
+        done = S.render_wizard_done(st, {}, None)
+        got = re.findall(r"<li value=(\d+)><a href='[^']*'>([^<]+)</a>", done)
+        self.assertTrue(got)
+        for n, t in got:
+            self.assertEqual(nums[t], int(n), t)
+        self.assertIn("Settings → General → Config backups", done)
+        self.assertNotIn("state/config-backups", done)
+
+    def test_setup_says_more_steps_come_once_a_library_is_managed(self):
+        st = self.service().status()
+        st["setup_na"] = dict(st["setup_na"], **{"naming fixed": S.SETUP_NOT_MANAGED + ": x",
+                                                 "x264 text required": S.SETUP_NOT_MANAGED + ": x"})
+        self.assertIn("More steps appear once a library is Managed (Fix the file names and Require x264 in the "
+                      "name)", S.render_setup(st))
+        st["setup_na"].pop("naming fixed")
+        st["setup_na"].pop("x264 text required")
+        self.assertNotIn("More steps appear", S.render_setup(st))
+
+
+class StatusWhileSettingUp(unittest.TestCase):
+    def verdict(self, cl, na=None):
+        st = {"checklist": cl, "setup_na": na or {}, "jobs": {"audit": {"enabled": True, "rc": 0}}}
+        with mock.patch.object(S, "status_lists", return_value=([], [], [], {"problems": 0, "decide": 0,
+                                                                              "said_above": 0}, 0)), \
+                mock.patch.object(S, "library_checked", return_value=True):
+            return S.needs_you_html(st)
+
+    def test_not_all_good_while_a_needed_step_is_open(self):
+        h = self.verdict([["page password", True, ""], ["naming fixed", False, ""], ["sweep enabled", False, ""]])
+        self.assertNotIn("All good", h)
+        self.assertIn("Setting up: <em>2</em> steps left.", h)
+        self.assertIn("href='/naming'>Fix the file names →</a>", h)
+        # a step not needed here isn't counted; with none left it is All good
+        h = self.verdict([["page password", True, ""], ["private trackers", False, ""]],
+                         na={"private trackers": "no torrent client"})
+        self.assertIn("All good", h)
+
+    def test_the_tiles_say_where_the_search_is_turned_on_and_what_is_scheduled(self):
+        st = {"checklist": [["sweep enabled", False, ""]], "jobs": {"audit": {"enabled": True, "rc": 0},
+                                                                     "fleet": {"enabled": True, "rc": 0}},
+              "sweep": {"enabled": False, "state": "off"}}
+        with mock.patch.object(S, "library_checked", return_value=True):
+            h = S.status_tiles(st)
+        self.assertIn("Setup&#x27;s last step turns it on", h)
+        self.assertNotIn("off in the config", h)
+        self.assertIn("2 reports scheduled", h)
+        st["jobs"]["sweep"] = {"enabled": True}
+        with mock.patch.object(S, "library_checked", return_value=True):
+            self.assertIn("3 jobs scheduled", S.status_tiles(st))
 
 
 class Intro(unittest.TestCase):

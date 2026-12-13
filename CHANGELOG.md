@@ -3,6 +3,475 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.2
+
+Plainer words everywhere on the page, a rebuilt Apps step in the setup wizard, and a page for every action that opens on a one-line answer.
+
+Setup wizard and Setup
+
+- **Each app's key field is in its own row on step 5.** Pick an app (or let Look for apps pick what it found) and its key
+  field is right there: a one-line field with the key's state (Saved ✓ or not saved yet), qBittorrent's user name
+  and password, one per Bazarr. Keys are typed in the step's form and saved with Next, Back or Update; a blank field
+  changes nothing and a saved key is never shown back. A refused key says why on its row and keeps the other picks
+  and typed addresses. The separate Keys and passwords section and the Show key slots button are gone; Update shows
+  the field of a pick changed on the page. The same one-line fields are on the integration cards.
+- **Look for apps picks what it found**, so the key fields show at once. An app set to Not now stays so on the next
+  look.
+- **Optional logins say so.** A download client's user name and password (qBittorrent, Transmission, Deluge,
+  rTorrent, NZBGet) read "Optional: leave blank if it doesn't ask for a login" on step 5 and Settings → Keys instead
+  of "not set: the jobs fail", and aren't listed as keys still needed. When the client is known to ask for one
+  (qBittorrent answering 403 to Look for apps, or a refused login in the Apps check) the row, Review and the Save
+  confirm say so.
+- **The tab is called Setup wizard**, as every button and page that leads to it already said ("Guided setup" before).
+- **Step 3 asks what each library is first:** "What may Optimizearr change in each library?" with its table leads,
+  then Files, then Languages. Each language choice is two sentences; the details fold under More.
+- **Steps 5 and 6 agree on queue cleaning:** step 5 says it only lists stuck downloads until you turn removals on,
+  step 6 lists it as "Queue cleaning (report only)", and the Queue page's private-trackers question says the same.
+- **A Managed library with no quality profile picked** gets a note on step 5 and on Review ("its plan will score
+  nothing", with a link to step 4); Next and Save still go on. Read the profiles stays the primary button on step 4
+  until it has run.
+- **Step 2 (static connection):** Add one by hand asks for a "Name for its key (optional)", made from the library's
+  name when blank, and says the key itself goes on Settings → Keys. The In the config now table's header reads Type,
+  not mode. A static connection's suggested addresses (from Radarr's and Sonarr's own download clients) can be picked
+  on step 5; Next refused them before.
+- **Bazarr's row is shorter:** each server's libraries fold under one line ("serves: radarr, sonarr · change"),
+  with that server's key field under it; a typed address gets its libraries once Update or Next keeps it.
+- **Private trackers:** the Others field's example reads "e.g. MyTracker (Prowlarr)", so it doesn't look like an entry.
+  The indexers Prowlarr marks private or semi-private come first (ticked), those whose privacy isn't known next
+  (unticked), and the public ones are folded under "Public indexers (no ratio to keep)".
+- **The wizard returns a refused step to the step that raised it**, not one guessed from the words in the error (a
+  library called reports-4k no longer lands on the Reports step), and a write error such as a read-only config
+  folder reads "Not saved: Optimizearr can't write to ...", with the exact error kept.
+- **Setup's hints say where on the page:** the library step offers the setup wizard or Settings → Libraries (the
+  config file's path is on About), the connect step names Settings → Libraries and Keys, the plan step says to read
+  What Apply changes and press Apply…, and a library with no quality profile picked is named with where to pick
+  one. Times come from each job's schedule ("every 6 h", "nightly"), not fixed clock times.
+- **Setup's count:** while no library is Managed, Setup says more steps appear once one is (the naming fix and
+  Require x264). The wizard's done page numbers Still to do as Setup does and names Settings → General → Config
+  backups for the old config.
+- **Status while setting up** says "Setting up: N steps left. Next: …" instead of "All good." The Upgrade search
+  tile reads "Setup's last step turns it on" while it is off, the Tasks tile "N reports scheduled", and the Audit
+  box names the Library audit and its next run.
+- **Settings → Schedule** warns on its confirm, as Setup does, when the upgrade search is turned on before the
+  naming fix and Require x264 steps are done (the confirm still saves).
+- **Safety checks on Settings → General → Connection.** One row each for the upgrade search's cache, mover and
+  parity checks: "Read it from <path>" or "This server has none: don't wait for it". A default Unraid install
+  (Host /var/run left empty) no longer needs a hand edit of instances.json to finish Setup's safety-checks step.
+  Turning a check off is a red confirm that names what stops being checked; the download queue, disk, indexer and
+  arr health checks can't be turned off there. Setup, Status and the Upgrade search's Safety checks point at it.
+
+Libraries and apps
+
+- **A library whose appdata folder is gone** (deleted, or an archived copy added before 1.0.1 skipped those) says so
+  on Setup, Status, Apps, To fix and in doctor, with the fix: remove it on Settings → Libraries (the link opens its
+  Remove… row; nothing is removed for you), instead of "not reachable" with Run now and Keys.
+- **A removed library is no longer named** by the last Apps check, rename preview or Lidarr report as not reachable:
+  the pages read those lists for the libraries the config has now, so Setup's step is no longer held open by it.
+- **Libraries named "_archive-…" are shown.** 1.0.0's first start could add archived appdata copies under names
+  starting with "_"; the tool reads them as libraries, but Settings → Libraries hid them as comments, so they kept
+  being flagged with no way to remove them. They are now listed, marked "archived copy", with Remove….
+- **An untested Radarr/Sonarr major is said up front**: Test, Apps and the Settings → Libraries row say "Optimizearr
+  was tested with Radarr 7, so it reads this library but changes nothing in it until you allow Radarr 8", the key
+  `decisions.allow_untested_arr_versions` in small text (no page field; the version gate is unchanged). HolyArrs and
+  the read-only apps are said the same way ("This is HolyArrs, not Radarr…").
+
+Changes, Apply and Undo
+
+- **Changes to apply says what Apply does.** Once there is a plan, a **What Apply changes** card leads the page:
+  a line per library in plain words (formats added and taken over, Upgrades Allowed, and about how many x264 files
+  would then rank below an x265 copy, with the estimated size change), a note under a Managed library whose name
+  suggests concerts, music or sports, the things to look at first, what Apply does and doesn't do (no media file is
+  deleted, moved or downloaded; what Undo puts back), the next steps and the one Apply… button. Each library's plan
+  and the Estimate are folded; the estimate lists ranks best first (six, then "N more"), explains files with no rank
+  once, and says sizes as "about 5.9 TB smaller", "about 189 GB larger" or "about the same size" (it showed
+  "~-189.0 GB"). Each library's estimate is one table (Name, Files, Size, Est. change) with the ranks and what would
+  upgrade as two row groups, so the numbers line up, and every library's table has the same column widths.
+- **Keep your own formats.** A format this tool didn't build that still carries a score (a tier set of your own, MP4, a
+  TRaSH set) has **Keep it scored as it is**, **Stop scoring it** or **Decide later** (the default), and **Keep all
+  of these** per library; a library's own format the plan would rename into the ladder or delete has **Keep this one
+  instead**. Each is a staged change (`keep_formats`, or the new `zero_formats`: 0 in the profiles it scores, as a
+  planned change). A kept format is no longer adopted into the ladder; its points stack with the ladder's.
+- **Choosing for a leftover format:** Look at these first opens with a rule of thumb (a format that ranks groups or
+  codecs: Stop scoring it; one added for something else: keep it), the config keys last. The format deletes table
+  says what is removed, what "Still scored" means and that Undo an apply puts them back; kept formats read "kept
+  scored" instead of "(keep_formats)".
+- **After a good Apply, Changes leads with the result:** the Applied and checked card sits where What Apply changes
+  was, says no file was touched, and its button names Setup's next step ("Next: Fix the file names →"), or says
+  setup is done. Add a change stays folded whenever nothing is staged, and the "Read / Look / Apply…" line no longer
+  repeats the steps' numbers.
+- **No estimate yet** (no Library audit file list) is a line with the audit's Run now, not a ⚠ to look at. A plan
+  with nothing to apply says "Nothing to apply: Radarr and Sonarr already match." and has no Apply… button.
+- **Changes → Last Apply is a sentence.** "Every change was written and read back…", "Nothing was applied: the settings
+  or the rank data changed after this plan was made. Press Run plan again…"; apply's printed line is in the fold, now
+  called "What Apply printed, line by line (last 60)". Apply's refusals lead plain (format deletes, an upgrade search
+  from the command line, a settings file changed since the plan).
+- **The config check reads as words everywhere.** Tasks and Changes showed arrtool's raw "VERIFY PASSED - sweep
+  unlocked for this exact tool/data/config." line; they now say "Config check passed: the upgrade search may run." or
+  "Config check failed: the upgrade search waits. Why: …", without the command line's prefix. Changes, Undo an apply
+  and the Restore confirm say "the config check", not "verify".
+- **Undo an apply says "backup"** (not "snapshot" or "pre-apply"), and the Activity log points to Changes → Undo an
+  apply, not a Backups page. Undo from the Activity log returns there, and its journals fold opens when one has an
+  Undo button.
+- **Restore…'s confirm opens with the effect:** "Restoring would change 14 custom formats in radarr…", lists each
+  warning, and folds the dry run under "The dry run's own output (what you are ticking that you read)"; a refused dry
+  run says "Nothing was restored" and the button names the library.
+- **Naming fix** shows an example file name now and after (the format tokens fold) and the pilot's confirm lists
+  its files now and after; the pilot button waits ("After step 2: the pilot uses the new format.") until the format
+  is set, so it can't rename with the old one; no preview yet says "press Preview the renames".
+- **Naming → Rename the next batch…** says what can go wrong (a media server may treat a renamed file as new), what
+  stays, that there is no undo button, and lists the first titles in a Details fold. Its tick says so too; the button
+  names the number ("Rename up to 25 titles").
+
+The action and report pages
+
+- **The action pages open with a plain answer.** Upgrades, Upgrade search, Why not, a title's page, Leaving Soon,
+  the Queue, Space hogs, Copies side by side, Storage ideas, Naming fix and Find each start with one line saying
+  what is going on and whether anything needs you; the detail (per-library tables, Why not's search table, Leaving
+  Soon's rules, queue cleaning's schedule) folds under it.
+- **Each report page opens on one line that answers it:** To fix (per tab), Wanted, Plex, Mis-scored files,
+  Indexers, Profiles, Ranks and What if say what this is, how things stand and the one next step.
+- **Upgrades and upgrade search** count imports against the 30 days in the heading; Give up? offers Keep the copy
+  you have or one Skip 90 days button; search lanes and hit rates read in words ("about 1 in 5 searches finds a
+  better copy: that's normal"); the static-connection safety checks say once what they need.
+- **Upgrades says "29 better, 1 worse, 3 same score, 8 first copies, ≈ +2,133 points per upgrade"** with a one-line
+  key under it, instead of "up / down / same / new" explained only on hover.
+- **The upgrade search says its state in words everywhere.** Status, Tasks and Upgrade search read one helper:
+  "searching", "between runs: it starts again by itself at 14:20", "stopped by you", "paused while the nightly config
+  check runs", and "held" (was "error") with "Why: radarr: a test release didn't score as expected" when the config
+  check failed; the check's own line is kept in small text. `sweep_state` in /api/status keeps its values.
+- **A title's page** says its verdict (upgraded when, from which codec, score against target) instead of a ring
+  for a movie; Keep this copy there lands back on the title with a link to Changes; "below cutoff" reads "not at
+  target yet".
+- **Leaving Soon**: a staged Keep shows "waiting on Changes" with its link; each rule is one sentence, folded; with
+  nothing past the grace period, Turn delete on… is a small button on one line. "Why is it in, or not?" shows one
+  heading and a row per rule ("passes" or "this is the rule that keeps it out") with the check's own output folded.
+- **Queue**: a download that needs you shows Import… first and the rest in More; Import…'s confirm names the title
+  and lists each file. The repeated "would be removed" box is one line in an About fold.
+- **Storage**: one disk line when no total is known; Copies side by side has a summary table, folds closed and
+  can hide 4K pairs; Delete this copy… says what it frees and which copy stays; Storage ideas says the torrent
+  buttons' off note once at the top with its link, and Hide moves into More; Quarantine and Integrity explain
+  themselves in words.
+- **To fix → Suggestions' rank picker starts on the suggested rank** (low quality, or the rank the release-group
+  watcher suggests, marked "(suggested)"), never on the top rank; with no suggestion it starts on a blank "pick a
+  rank…" the form won't send. Changes → Add a change → Move a group starts on "pick a rank…" too, and Stage refuses
+  a move with no rank.
+- **To fix:** queue rows say the arr's reason in plain words ("Radarr says: …" in small print under it); the review
+  card puts its red buttons under Other actions and has a way back to the list; Sonarr rows with no episode open the
+  title; a section's own "Review one by one" goes when the tab's Review all is there. Alerts not cleared says what
+  Status says.
+- **Plex:** the snapshot card agrees with the jobs table; the jobs table is last, folded.
+- **Apps:** the settings matrix shows only the settings where a library stands out, every setting folded under it;
+  a health cell with warnings says how many instead of OK. **Profiles:** only the rows Apply changes, the rest
+  folded; in-sync libraries fold. **Tasks:** a job with findings links to them; job ids show on hover.
+- **Long lists read as lists.** Apps' summary is a headline ("14 apps checked · 16 things to look at") and a short
+  table, one row per app linking to its section, not-reachable ones first, the rest folded past eight. Its Not
+  reachable box lists one library a line with its fix; an arr message naming a run of indexers lists them; archived
+  instances and Cloudflare back-offs fold or list. The same on Status' Apps tile (no name cut mid-word), Indexers'
+  Prowlarr sync (one name a line) and fake-sending groups, and Storage (a disk many libraries share, and libraries
+  with the same reason for no Stage button, fold their names). A Jobs Result that lists many libraries shows one
+  short line and how many more, with each part on its own line under it.
+- **Settings:** each tab opens on its own line (no page-wide About box); the staged-changes note is one sentence;
+  Schedule folds every group, marks the recommended read-only jobs, shows each job's timing as one line with
+  Change…, and says which jobs wait for an app. Integrations and Notifications say what "Name for its …" fields are.
+- **Rules → Queue cleaning** offers only torrent indexers as private trackers (never a Usenet one), and the client
+  removal setting reads as what happens when cleaning removes something.
+- **Help** starts with "Where is what" and a README link; its words are sorted A–Z. Tasks' About tab reads About
+  and support. **About** puts checksums in a fold and says what the connection means. Help's glossary has the words
+  pages use most: the arrs, indexer, grab and import, monitored, blocklist, RSS, Findings, held, report only, the
+  upgrade search's states, and a Buttons entry (a button ending in … asks first; one without acts at once and deletes
+  nothing). Headwords lose their internal word ("Apps", not "Apps (fleet)"); it is at the end of the definition
+  instead. Help opens with the buttons rule, and the footer links to it.
+- **Every page's About box lists its words,** now also on Upgrade search, Apps, Tasks, Logs, Activity log, Undo an
+  apply, Naming fix, Trends, Wanted, Explain a release, Plex, Jellyfin / Emby, Settings, Find and a title's page.
+- **Error pages:** an unknown host name (421) gets a page with the one thing to do; Keys' Remove… is no longer red;
+  Import settings shows each part in words with its JSON folded.
+- **First-run pages name the task, not its id.** An empty page reads "The Upgrade report fills this page; its next
+  run is in 16 h", and the other empty pages (Storage, Jellyfin / Emby, Plex, Lidarr, Undo an apply, Mis-scored
+  files) use the same names. Logs list each log by its name with the file beside it. Each log page shows the job's
+  last result above the log and a "How to read this log" key; the plan's text, the plan log and a Restore or naming
+  step's output say what they are and how the command-line hints map to buttons.
+- **Buttons off for want of a page password say so on the page:** one line above the first table ("The buttons on
+  this page are off until the page has a password…") with a Set a page password link; the hover text stays.
+- **Status words:** a date fix run that only listed is "report only" (was "dry run"); a safety check reads "says
+  wait" or "couldn't check" (was "waiting" / "error"); Run again reads "Check apps again" / "Check Plex again"; the
+  toolbar's Check again tells a screen reader what it runs ("Check again: run the Apps check now").
+- **Meaning that lived only in a tooltip is on the page too:** resolved and replaced rows say a newer file arrived;
+  a skipped title says how to stop skipping; Explain's "rejected" says below the profile's minimum score; the read
+  only pill on a title links to Help; the sidebar says "off" / "not set up" in a small word, not a dot; the Activity
+  log shows each row's HTTP call; Setup's Hide says "until a step changes"; Profiles' score headers link to Help;
+  Schedule shows each job's config key; the row menus' Skip and Hide lines say what they leave alone.
+- **Names, headers, labels and empty states in words.** Buttons, headings and screen-reader labels name a job by its
+  label, not its id: "Start the torrents paused for low space…" and "…for the mover…", "Last Plex date fix run",
+  "Jellyfin / Emby check", "Deleted file check", "the next Queue cleaning run". Settings → Schedule announces each
+  time, day and hours control as "<job name>: time of day", shows `service.jobs.<job>` as small code, and puts the
+  pause jobs' config keys in a "Config file keys" fold. Settings → Rules says "Strikes before a stuck download may be
+  removed", "Slow: counts as stuck when the time left is over this many days", "Watched, then not played for
+  (days)". Headers say their unit: Apps → Settings ("Propers and repacks", "Recycle Bin: days kept", "RSS check,
+  minutes", "Minimum free space (MB)"), Indexers ("average answer time (ms)", "typical hours to import", flags in
+  words: slow, nothing grabbed, failing, backed off by Prowlarr, with the legend under the table), Profiles →
+  Quality sizes ("Your config", GB per hour worked out in decimal like every other GB), file sizes in KB and MB. A
+  library's type, not its config value, is shown where a note named its mode; Libraries' "Mode" column is "Type",
+  Apps' "instance" column is "library", Tasks' heading is "Tasks", and Schedule's group summaries say how many of the
+  group are recommended. Empty lists say why and what fills them (no library: Settings → Libraries or the setup
+  wizard; Storage with a filter on: Show all; Wanted; Leaving Soon sync; Rules). Small label fixes: action columns
+  have a screen-reader header, "More about this", "Library audit", the variant pill says what the variant keeps, an
+  unknown codec says "codec unknown".
+
+Errors and refusals, in plain words
+
+- **Test the connection says the same sentence for every app**, on the page and from `test-key` / `test-client`:
+  what happened, what to do, then the exact error in brackets, e.g. "Radarr refused the key. Copy it again from Radarr
+  (Settings → General → API Key) and save it on Settings → Keys. (… HTTP 401 …)", "Nothing answered at
+  http://radarr:7878. Is Radarr running, and is the port right? ([Errno 111] Connection refused)", "No key for Plex
+  is saved yet. Paste it on Settings → Keys. (PLEX_TOKEN … is not set)". A login page in front of Seerr, Bazarr,
+  SABnzbd, Plex, Jellyfin or Emby is said as "A web page answered", not as a JSON error; a qBittorrent 403 on login
+  names its ban after failed logins. The address is shown without any login in it, and no key is ever printed. The
+  refused-key line in doctor, plan and verify gives the real code (401 or 403) and the same instruction as Test.
+- **Settings → Keys shows a failed test plain first**, the exact error under it in small grey (folded when long), with
+  a link to the address when that is what to check; the setup wizard's key rows do the same. A missing token or key
+  reads "No key is saved for it" for arrtool's "environment variable … is not set" too (Plex, Tautulli, Seerr), and
+  the jobs that stopped on it run again once a key tests OK.
+- **Every app or library error leads with what happened and what to do**, then the exact error: one small grey line
+  when it is short, a fold named "The exact error" when it is long (kept whole, not cut at 300 characters). Status,
+  Tasks, To fix, the logs' What to do, the red banner after a button and every page panel that reads an app use the
+  same words, with a "Check its address · its key" link where it helps. A refusal the page wrote itself reads as before.
+- **Errors that had no plain line get one:** an app's own error (HTTP 500), one starting up or behind a proxy (502,
+  503, 504; a proxy's 504 on Test is said as a proxy that can't reach the app, not as a timeout), an address it
+  doesn't know (404), an untrusted https certificate, an answer that isn't JSON or was cut short, a full or read-only
+  disk, a permission problem ("can't read or write", not just "read").
+- **The right cause, not a near one:** a title id such as `/movie/403` is no longer read as a refused key; a login
+  page or a redirect says a web page answered (not "refused its key" or "not answering"); a name that doesn't resolve
+  keeps the library's name and gets its "Check its address" link.
+- **A crash says it is a bug** ("It stopped on an error inside Optimizearr itself"), with the support bundle; a
+  permission, disk or app error is no longer called a bug in Optimizearr. A page or action that failed inside
+  Optimizearr shows the error's type and the service log's time.
+- **arrtool's refusals in the page's words.** "is protected" reads "… is a Read only library, so Optimizearr doesn't
+  import downloads into it"; a version the tool wasn't tested on, "… is already running", "Plex isn't set up yet",
+  "Tick the box on the confirm page first" and a library no longer in the settings say so plainly. The tool's own
+  line stays underneath; the command line prints exactly what it did.
+- **A row button that fails names the button and the title on every error**, and a failure with no reason says what
+  its exit code means ("it refused or couldn't read something") instead of "queue-remove failed" or "why-not printed
+  something that is not a result". A timeout says whether the request may still finish. `act` turns an arr's HTTP 4xx
+  into a STOP line "radarr refused it: Movie 9 does not exist (POST /command: HTTP 400)" (5xx: "answered with an
+  error of its own") instead of ending as a crash with only "search failed" on the page.
+- **A button that sends two things says when the first went through**: Unblock and search whose search is refused
+  reads "Part of it went through: 1 change was made first (the Activity log lists it); then radarr refused the next
+  one: …", never "refused it" alone. The refusal for an unticked Remove with files quotes the box the page showed; To
+  fix's Apply failed row ends on "run plan again", like its button.
+- **"Not done" pages.** A refused button is "Not done", a page that can't be shown "Can't show this". A button sent
+  from another address, a form that didn't arrive whole and an address that only works from a button say what to do;
+  the words for an API caller stay as the exact error. Python's own refusals (431, 414, 501) add one plain sentence.
+- **Run now refusals name the job and say when it can run again** ("Apps check was already started from this
+  page at 14:02 … wait until 14:12"); "is off" names Settings → Schedule, with the config key small. Busy buttons say
+  nothing was sent ("3 buttons are already running. Try again in a moment; nothing was sent for this one.").
+- **Safe mode leads with what it means and the fix** (Roll back… puts the last working settings back); a JSON error
+  reads "instances.json, line 24: a comma is missing just before this point", the parser's text small. Buttons in
+  safe mode no longer repeat the cause.
+- **Import refusals say the file couldn't be read as that tool's settings.**
+- **Status: one row per failure.** Queue cleaning's safety stop no longer shows a second "Queue cleaning failed"
+  row; a failed Apply leads with the plain words, the arr's line as the exact error; the Apps check's count reads
+  "1 warning across 2 libraries", with no zero counts.
+- **Tasks shows a failed job's error in words** with the same links as Status, and its exit code under it (a phone
+  can't read the pill's hover text); a failed job's pill says what happened before the exit code (on hover), and
+  Tasks explains the run dots. A run that failed without an error line says what its exit code means instead of
+  "exit 2".
+- **Job result lines say what happened.** A crash reads "It stopped on an error inside Optimizearr itself", a safety
+  stop "Stopped itself, nothing removed", a time-out "Library audit took longer than 60 minutes and was stopped", a
+  refusal "Refused: …", a block "Nothing was written: …". A library name keeps its lower case ("binhex-radarr: 48
+  differences from your settings"), a job is named by its label, and arrtool's own words (invariants, desired state,
+  `--apply`, "sweep run finished", "LQ candidates") read as the page's. The command line prints what it always printed.
+- **A refused Settings save says "This wasn't saved" and what to change.** The config check's lines ("config:
+  instance radarr mode must be tiered, ladder, addon or protect") now name the library as "library" with the page's
+  type names (Managed, Language guards only, Read only); a job's schedule names the job and Settings → Schedule. The
+  tool's exact line stays after it. The same words show on the "config refused" alert and on the pages that can't
+  load the config. Anything refused before is still refused.
+- **The Changes form refusals use the page's words** ("Rank: pick one of the ranks in the list."), a save blocked by
+  a change waiting on Changes names what both set and has a link to Changes, Schedule's refusals name the job by its
+  label, and a form from an old page says "This page is out of date: reload it and press the button again."
+
+Confirm pages
+
+- **Confirm pages have a fixed place for what happens, what stays and the undo.** Under the heading (and any red
+  warning), "What happens:", "What stays as it is:" and "Undo:" come in that order before any table; ids, config keys
+  and commands sit in a Details fold. Cancel says where it goes ("Cancel, back to Settings → Schedule"), and the
+  browser tab names what is being confirmed instead of "Confirm". This covers every Settings, switch, roll back,
+  viewer, mute, webhook, key, Naming, Apply, Save the setup and Discard confirm, and every row and torrent confirm
+  (Monitor, Remove from the queue, Delete or Replace a file, Force import, Import, Add to Radarr/Sonarr, Unblock,
+  Rename, Put the date back, Refresh, the Apps fixes, every torrent button, the quarantine moves, Undo this run,
+  Relabel and Queue → Remove the flagged downloads). Job ids (`mover-pause`, `space-pause`, `plex-addedat`) and the
+  arr's field names are gone from the headings. No tick box, cap or gate changed.
+- **Settings saves say what they save.** "Save the schedule?" with a "Save the schedule" button instead of "Save these
+  settings? / Schedule." and "Save"; the page says nothing is changed in Radarr, Sonarr or your files, and the undo is
+  Settings → General → Config backups → Roll back… (removed saved keys aren't in that backup, and the page says so).
+  When the form matches the config there is no Save button. Removing a library names its type in words ("Radarr,
+  Read only").
+- **Schedule's red confirm** says in words what the upgrade search does (looks for a better copy, a few at a time, and
+  repairs the names of files it just imported), what a queue-cleaning removal does to a torrent's files, and what stays
+  (jobs you didn't tick, Read only libraries).
+- **Leaving Soon's Delete ticked…** is a standard confirm: the red line says the titles and their files are deleted,
+  the undo says where a Recycle Bin can bring them back and where they are gone for good, `deleteFiles=true` moves to
+  the Details fold, and the no-Recycle-Bin tick is a sentence ("I understand radarr has no Recycle Bin: its files are
+  gone for good").
+- **Buttons say what they do and carry the object and the count.** The queue-cleaning switch's turn-off reads "Keep
+  them in the client"; a client's reads "Turn Deluge's buttons off"; "Roll back to NAME's settings", "Save the
+  setup", "Remove the viewer token", "Mute for 7 days", "Remove the Plex webhook", "Make a new Plex URL", "Remove 3
+  torrents", "Delete 3 torrents and their files", "Import 2 files", "Rename 4 files", "Add to Radarr". The tick boxes
+  are sentences; Remove with files' tick names the one outcome that applies (files deleted for good, or moved to the
+  quarantine). The checks are the same.
+- **The six Apps fixes name their effect.** "Turn off the indexer NAME in Prowlarr?" / "Turn it off" replaces
+  "Change Enabled in Prowlarr?" / "Change it"; the arr's own wording is the detail line.
+- **Viewer token, password, webhook and key removals** say they can't be undone and what stops working, without
+  "HTTP 401/404" in the main sentence. Mute names the alert in words (its key in small print).
+- **Roll backs and Apply** say "Optimizearr's settings go back to how they were at NAME" and what stays (Radarr and
+  Sonarr, saved keys, staged changes), without "model check" or "atomic". Apply says what its backup, writes, read-back
+  and config check do and that no file is downloaded, renamed or deleted.
+
+Notifications and dashboards
+
+- **Push titles and bodies changed** (alert keys, levels, `notify.levels`, `only` and mutes did not). Every kind has
+  a title in words: "New release groups to rank", "Settings changed in Radarr/Sonarr", "TRaSH's group lists
+  changed", "New on To fix (from the Apps check)", "Optimizearr hit an error of its own", where they read as the raw
+  key before. Bodies drop arrtool's capitals ("GROUPS REPORT:", "FLEET:") and "exited with code", and end with what
+  to do ("Place them on Changes."). **A filter on the old title text needs updating.**
+- **"Fixed" instead of "resolved":** "Optimizearr: fixed: Config check" / "The config check passed; it had been open
+  for 2 h. The upgrade search may run." (was "resolved: Config check failed" with "verify passed"); the reasons name
+  checks, not job ids.
+- **High alerts say what to do:** queue cleaning's safety stop ("it wanted to remove 12 of radarr's downloads at once
+  (the limit is 10). Nothing was removed there."), torrents still stopped after the mover or low space, the Apps
+  check's summary (health checks in words, "serious finding" for danger), the upgrade search stopped or waiting, the
+  disk forecast and the scheduler's own error; each keeps its raw detail last.
+- **The daily digest** is titled "Optimizearr daily digest: 4 updates, 2 problems still open", names each kind in
+  words ("- Fixed: Config check: …", no "key: key:" doubling) and lists Leaving Soon's titles one per line. Household
+  targets get "Leaving soon: new this week" (one line per title) and a requester "Leaving soon: titles you
+  requested". A target without details reads "A job failed: Apps check." (was "Something failed: Apps check
+  failed.").
+- **Send test and the Delivery log say what a failure means:** 401/403 (token or webhook URL wrong or revoked), 404
+  (webhook deleted or URL cut short), 400 (Telegram's chat id, Pushover's user key), 429, 5xx and unreachable; the
+  status stays, and the URL is never shown. "State can't be saved" links to About.
+- **`/api/summary` gains `open_problems_text` and `failing_jobs_text`** (the problems and failing jobs in the page's
+  words); `open_problems` and `failing_jobs` are unchanged ids. docs/dashboards.md's Home Assistant and Homepage
+  examples use the new fields; docs/notifications.md says "the config check failing (alert key `verify failed`)".
+
+Docs and the Unraid template
+
+- **A glossary in the docs.** `docs/glossary.md` is written by `tools/gen_docs.py` from the page's Help glossary, plus
+  Hardlink, PUID and PGID, Remux, Reverse proxy and RSS grabs, so the two can't drift (a test checks it). The README
+  links it from its first screen and Documentation table.
+- **README's first screen says what it does in plain words**, explains custom formats and scores, and says how to back
+  out (every library starts Read only; **Undo an apply** puts Radarr and Sonarr back). "Is it safe?" drops the
+  reviewer words; `TZ` and `PUID`/`PGID` say why they are set.
+- **diagnostics.md starts with "What the page says, and what to do"**: a refused key, "It didn't answer", a failed
+  config check, the upgrade search waiting, an out-of-date plan, "Its own state can't be saved" and a lost password.
+  `doctor` now has its container command and the page places that show the same checks.
+- **Commands have a container form and a page place.** commands.md opens with the `docker exec` line, its table has an
+  "On the page" column, and the guides that show a command point to it.
+- **Lost password: five numbered steps** in status-page.md, matching the login page: no restart is needed (the page
+  reads `secrets.json` on every request, and opening Settings makes the new setup code). The setup code's place on
+  Unraid (the Logs button, `state/setup-code.txt`) is named.
+- **The docs and the Unraid template match the page.** The upgrade search's steps (docs/upgrade-search.md, the FAQ,
+  switching) put the naming fix and Require x264 first; the mover, cache and parity choices point to Settings →
+  General → Connection → Safety checks, with the config keys as a footnote; "Config check: passed" replaces `VERIFY
+  PASSED` outside the command line; the TRaSH and Recyclarr answers are written around the Changes choices; the
+  first Apply's effect and Undo an apply → Restore… are said up front. The template's descriptions and Overview lose
+  "edit instances.json" and jargon (no default, path or mode changed). The FAQ, the Compose example and
+  `instances.example.json`'s notes say the page's word first (upgrade search, rank, library, config check).
+- **Smaller doc fixes.** install.md's Compose steps say "from step 5" (that is Apply), and its size-guard line quotes
+  the real message; status-page.md names "Its own state can't be saved".
+
+For contributors
+
+- **A broken demo for review.** `python3 docs/screenshots/make.py --broken` serves the screenshot demo with things
+  failing: three libraries down (connection refused, a refused key, HTTP 500), a failed job and a timed-out one, a
+  failed config check, Apply and queue-clean safety stop, an unwritable state folder, a failed delivery and a flash on
+  load. It talks to no network, and the README shots don't use it.
+
+Fixes before release
+
+Errors that were already in words, kept in those words.
+
+- **A job stopped because an arr is down names that arr.** Its row read "Refused isn't answering", with a link to a
+  library called Refused; it now reads "radarr isn't answering: is it running?", the same as a button, with
+  arrtool's own line as the exact error. A version or Read only refusal on a job row is said as on a button, never as
+  "Something went wrong … open an issue".
+- **A button the app refused keeps its whole sentence.** "Part of it went through: 1 change was made first (the
+  Activity log lists it); then radarr refused the next one: …" stays as it is, and so does "radarr refused it: Movie 9
+  does not exist". The request and its HTTP code are the exact error under it. A refusal with no words of the app's
+  own no longer comes out with broken brackets; a 404 there says the item may have gone since the page was read.
+- **A proxy's 502, 503 or 504 on a button's write** says the write may or may not have gone through and to look in the
+  app before pressing again. Its journal row says "unknown" (may have been applied), not "error", so Undo counts it.
+- **Transmission, Deluge, SABnzbd and NZBGet errors name that client**, with a link to its card, not qBittorrent's.
+- **Smaller fixes.** Tautulli's "Invalid apikey" and SABnzbd's "API Key Incorrect" read as a refused key; a 504 is
+  "starting up, or a proxy can't reach it" everywhere; Status' setup line says "can't be read" for libraries that are
+  down, not "isn't answering" whatever the cause; a path at the end of a sentence no longer gets two full stops;
+  Settings → Keys no longer says "in the brackets" where it shows none; a row button with no name of its own leads
+  with the title, not "That button of …"; queue cleaning's stop is said once on Status and ends without its config
+  key; a key that is too short says a whole API key is usually 32 characters (the Deluge password advice is only for
+  passwords); a newer Prowlarr says to wait for an Optimizearr update, and a newer Radarr or Sonarr names the exact
+  value to add ("radarr 8"), never a value the config check refuses.
+
+Daily pages that said two things at once now say one.
+
+- **Apps counts the same everywhere**: the heading, the Status tile and the sidebar badge all count one thing per app
+  (each library that can't be read counts on its own, the indexers one), and System's badge is the sum of the badges
+  under it. A library that answered with an error (a refused key, an error of its own) reads "can't be read", not
+  "not reachable".
+- **To fix, Alerts**: the hint names the button the row really has ("press Check config again", "press Queue"), and
+  "Free some space on it" says "on that disk".
+- **Indexers**: the suggestion says what its button sets (the lowest, 50) and that the suggested number is set by hand;
+  the footnote follows whether the page shows that button.
+- **A title's verdict follows the upgrade search**: a title the search skipped or gave up on no longer reads "still
+  looks for a better release".
+- **Upgrades fits a phone**: its per-library summary is cards, not a table wider than the screen.
+- **Smaller wording fixes**: Remove… on a library still named in Leaving Soon names the page to change, not a config
+  key; "Turn on and run now…" waiting on staged edits no longer describes a button that is not shown; the Plex date fix
+  card no longer says "Nothing has run yet" beside a last run, and its Jobs fold lines up; Keep this copy on a title
+  page no longer says "added to Changes" before it is pressed, and reads "Stage: Keep this copy" on Leaving Soon too;
+  Storage says "2 libraries have no Efficient profile yet".
+- **Keep all of these with nothing left to keep** says so and stages nothing, instead of "Staged: 0 format choices";
+  a format already kept is not staged again.
+- **A saved estimate of another shape** (edited by hand, or from another version) no longer makes Changes answer with
+  an error, and an estimate that is not a number reads "unknown" instead of "about nan GB larger".
+- The screenshot demo agrees with itself: the config check's summary says why, Import… and Force import… name the
+  right title and list a file, the slow indexer has its answer time, and Wanted and Trends count the same titles.
+
+Saved keys and the safety checks.
+
+
+- **Switching Connection from Local to Static asks first, in red**: it stops the cache, mover and parity checks, so it
+  gets the same danger confirm and tick box as turning one off under Safety checks, and the page refuses the save
+  without the tick.
+- **Removing a library takes its saved key with it**, as an Integrations card's Remove… does: Remove… on Settings →
+  Libraries and Stop checking on Apps name the key on their confirm page and take it out of `secrets.json`, unless
+  another library or app still uses it. The Remove… confirm says the library is taken out in one line, not one
+  "→ not set (default)" line per setting.
+- **Settings → Keys lists saved keys nothing uses**, each with Remove…: a key saved on the setup wizard's Apps step
+  whose Save never ran, or one left from a library taken out by hand. No saved key is out of the page's reach.
+- The Settings lock turns off the right library row when a library's name has a dot (`radarr.4k`).
+
+First-run pages say what they did.
+
+
+- **A LAN address is no longer called "the example".** Only the Docker names (`radarr`, `sonarr`) get "same as the
+  example: check it" on step 2, on Review and on the Save confirm; `192.168.1.10` can be a real server.
+- **Suggest addresses and Find libraries say when they found nothing to pick or add** instead of claiming addresses
+  were picked or "tick the ones to add".
+- **Back on a wizard step says when a typed value was not kept** (an address without `http://`), instead of dropping it
+  without a word.
+- **The Estimate names the lane whose GB figure is unknown** and counts the same files the estimate measures from.
+- **Keep all of these** sits beside a note, and formats that rank codecs or groups (x265, Tier) are marked "Stop
+  scoring it is usual".
+- Step 2: each address hint has its app's port, "Add one by hand" hides the key-row name under More and points at the
+  table for the key; Review's "table above" only appears when there is a list; Status says "Setup 1 of 7 done"; step 6's
+  integrity scan names `storage.path_map` and the empty Media share path instead of "Settings → Storage".
+
+Config checks.
+
+- **A comment inside `instances` is refused in plain words.** Every entry under `instances` is a library, so a note
+  there (a string, a null, a list) now stops the config with "instance _x must be an object ..., put a note outside
+  instances" instead of a message that listed the string's letters.
+- **`zero_formats` and `delete_cfs` can't name the same format.** A format is either scored 0 and left in place or
+  deleted, so the config is refused with a message naming it, as for `keep_formats` beside either of them.
+
 ## Version 1.0.1
 
 Fixes and plainer words in the setup wizard, mostly for a fresh Unraid install.

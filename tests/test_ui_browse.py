@@ -298,7 +298,7 @@ class Render(unittest.TestCase):
         self.assertIn("Pilot &lt;b&gt;", h)
         self.assertIn("S01E02", h)
         self.assertIn("1 missing", h)
-        self.assertIn("1 below cutoff", h)
+        self.assertIn("1 not at target yet", h)
         self.assertIn("not aired yet", h)
         self.assertIn("name='episode' value='102'", h)
         self.assertIn("value='episode-releases'", h)
@@ -317,7 +317,7 @@ class Render(unittest.TestCase):
         self.assertIn("href='/title?lib=radarr&amp;id=5'", h)
         self.assertIn("Heat &lt;1995&gt;", h)
         self.assertIn("<table class=cards><tr><td data-label='Page'", h)          # "On other pages" as cards
-        self.assertIn("<p class=mut>Not on Upgrades, To fix.</p>", h)                    # zero-match pages: one line
+        self.assertIn("<p class=mut>Not looping and nothing on To fix.</p>", h)       # zero-match pages: one line
         self.assertIn("There is no audit yet", S.render_find("zzz", [], [], {}, ([], 0)))
 
     def test_poster_img_only_valid(self):
@@ -332,7 +332,7 @@ class Render(unittest.TestCase):
         for n in S.JOB_ORDER + ["sweep"]:
             self.assertIn(n, S.JOB_BLURB, n)
         h = S.render_jobs({"verify": {"enabled": True}}, None)
-        self.assertIn("<b>Config check</b> <code class=mut>verify</code>", h)
+        self.assertIn("<b title='job id: verify'>Config check</b>", h)
         for n in ("audit", "fleet", "posters", "backup-check", "plex-check"):
             self.assertTrue(S.turn_on_ok(n), n)
         for n in ("queue-clean", "sweep", "repair-imports", "plex-addedat", "media-addedat", "leaving-soon", "apply",
@@ -435,7 +435,7 @@ class Render(unittest.TestCase):
                             tab="calendar")
         self.assertIn("<tr class='day today'>", h)                                # grouped by day, today marked
         self.assertLess(h.index("Soon"), h.index("Later"))
-        self.assertIn("sonarr didn't answer: boom &lt;x&gt;", h)
+        self.assertIn("sonarr didn't answer: <span class=errp>boom &lt;x&gt;</span>", h)
         self.assertIn("All libraries</a>", h)
         h = S.render_wanted(None, None, ["radarr"], libs)
         self.assertIn("Pick a library", h)

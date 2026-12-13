@@ -1,26 +1,51 @@
 # Diagnostics
 
-Three questions, answered here: why won't `doctor` pass, why did the arr grab that release, and why does a file
-score differently from the release it came from. For one title's whole story (its lane, what holds it and the
+Four questions, answered here: what does the page's message mean, why won't `doctor` pass, why did the arr grab that
+release, and why does a file score differently from the release it came from. For one title's whole story (its lane, what holds it and the
 releases the arr rejected) the page's **Why not** form is faster: [why-not.md](why-not.md). On a first run, start
-with [Common doctor failures](#common-doctor-failures).
+with the first section below. Words you don't know: [glossary.md](glossary.md).
 
-## Common doctor failures
+## What the page says, and what to do
+
+The page's words first, the command-line line (if there is one) second. Nothing here is broken beyond what it says,
+and none of these delete anything.
+
+| The page says | What it means | What to do |
+|---|---|---|
+| **"… refused its key"** (HTTP 401) | The app answered, but didn't accept the API key | Copy the key again from the app (Settings → General → Security → API Key) and paste it on **Settings → Keys**; it is tested at once |
+| **"… isn't answering"** (connection refused or timed out; `doctor`: `configured but not reachable`) | Nothing answered at that address from inside the container | Check the app is running, then its address on **Settings → Libraries**: the server's LAN IP and port (`http://192.168.1.10:7878`), not `localhost` |
+| **"Config check failed"** (`VERIFY FAILED`) | A test release no longer scores the way your config expects, most often because a format or score was edited in Radarr or Sonarr. Nothing is deleted; the upgrade search waits | Press **Check for edits** on Status, then **Run plan** and **Apply…** on Changes to apply. Why it waits: [upgrade-search.md](upgrade-search.md#when-it-waits) |
+| **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Connection → Safety checks** |
+| **"Plan is out of date"** (`this plan was made with a different tool/data/config/overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
+| **"Its own state can't be saved"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
+| The page asks for a password you lost | Only you can set a new one | Five steps in [status-page.md](status-page.md#lost-the-password) |
+| **Safe mode** (a banner; nothing runs) | The config was refused at start | [Safe mode](#safe-mode-the-config-was-refused-at-start) below |
+
+## The same checks from a terminal: `doctor`
+
+On the page the same checks show as **Status → Problems**, **Setup**'s open steps and **Apps**. `doctor` itself has no
+page button. To run it in the container (`-u` is your PUID:PGID):
+
+```bash
+docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor
+```
+
+### Common doctor failures
 
 Each `DOCTOR FAILED` line, and what fixes it:
 
 | The line starts with | What it means | Fix |
 |---|---|---|
-| `NAME: configured but not reachable at URL` | Nothing answered at that address from where the tool runs | Check the `url` in `instances.json` (`http://`, the right port, the LAN IP or a shared Docker network) and that the app is running |
-| `NAME: score_profiles names profile(s) that don't exist` | A profile name in `score_profiles` isn't in that arr | Copy a name from the list it prints, exactly |
-| `cache guard cannot be evaluated` (or `mover`, `parity`) | The upgrade search's Unraid safety check can't read its source, so the upgrade search would wait forever | Mount what it names (`/mnt/cache`, `/var/run`, `/proc/mdstat`), or add the guard to `sweep.skip_guards` if the server doesn't have one (a pools-only server: `"parity"`) |
+| `NAME: configured but not reachable at URL` | Nothing answered at that address from where the tool runs | Check the library's address on **Settings → Libraries** (`url` in `instances.json`: `http://`, the right port, the LAN IP or a shared Docker network) and that the app is running |
+| `NAME: score_profiles names profile(s) that don't exist` | A profile name in `score_profiles` isn't in that arr | On **Settings → Libraries**, tick the quality profiles to score, or copy a name from the list it prints, exactly |
+| `cache guard cannot be evaluated` (or `mover`, `parity`) | The upgrade search's Unraid safety check can't read its source, so the upgrade search would wait forever | On **Settings → General → Connection → Safety checks** pick **Read it from** the path (`/host/cache`, `/host/run/mover.pid`, `/proc/mdstat`; the Unraid template mounts them), or **This server has none** if the server doesn't have one (a pools-only server: parity). In the config that is `sweep.skip_guards` (`"parity"`) |
 | `disk guard cannot be evaluated` | A `sweep.disk_guards` path isn't visible here | Mount the path, or remove it from `disk_guards` |
 | `cloudflare guard cannot be evaluated` | The cookie cache doesn't answer | Check `cloudflare.url`, or set `cloudflare.fail_closed: false` |
 | `state_dir … is not writable` | The service can't write its state folder | Set `PUID`/`PGID` to the folder's owner, or `chown` the config folder to the uid it prints |
 | `NAME: Radarr N is newer than this tool was tested on` | A newer major version than tested: writes are refused there | Wait for an Optimizearr update. Listing it in `decisions.allow_untested_arr_versions` is your call |
 | `NAME: HolyArrs is not supported (...): read-only` | The instance names itself HolyArrs in `/system/status` (`instanceName` or `packageAuthor`) though it answers as Radarr/Sonarr | Nothing is written there, whatever `allow_untested_arr_versions` says; reads (doctor, fleet, audit) still work. Point the config at the real Radarr/Sonarr |
 | `NAME is Sonarr v5: set decisions.season_pack_release_types to [3, 4]` | Multi-season packs wouldn't get the season-pack bonus | Set it as the line says |
-| `plex: …` or `plex.sections: Plex has no section …` | The Plex block can't be read, or names a library Plex doesn't have | Check `PLEX_TOKEN` and `plex.url`; copy a section name from the list it prints |
+| `plex: …` or `plex.sections: Plex has no section …` | The Plex block can't be read, or names a library Plex doesn't have | Check the Plex key and address on **Settings → Integrations → Plex** (`PLEX_TOKEN`, `plex.url`); copy a section name from the list it prints |
 | `NAME: …` from the invariants | The plan you'd get would break a tier rule on your data | Usually a `score_overrides` value: undo the last change; [tiers.md](tiers.md) lists the rules |
 
 `WARNING` lines (Analyse video files off, renamed files scoring lower) don't fail `doctor`, but read them before the
@@ -50,7 +75,7 @@ The service looks at the file every minute: as soon as it loads, the service res
 
 ## Reading the output
 
-- **`doctor`** checks Python, connectivity, app versions, and whether the *desired* state would pass the invariants on your data. Fix every `DOCTOR FAILED` line before planning.
+- **`doctor`** checks Python, connectivity, app versions, and whether the state the config asks for would pass the invariants (the rank rules this tool refuses to break, listed [below](#invariants-checked-before-apply-on-the-simulated-result-and-after-apply-on-live)) on your data. Fix every `DOCTOR FAILED` line before planning.
 - **`plan`** prints, per instance:
   - formats to create, update or delete, with old→new names when it adopts your existing formats
   - score changes per profile
@@ -59,7 +84,7 @@ The service looks at the file every minute: as soon as it loads, the service res
   - size-floor raises and settings changes
 
   - at the end, a `FORMAT DELETES` block with every format the plan deletes. A `!!` line still has a non-zero score in some profile (any instance read, Read only ones too); `apply` refuses such a plan unless you add `--confirm-deletes`.
-  - formats the tool didn't build stay unless `decisions.delete_unmanaged_formats` is on: the plan lists them in a "not deleted" note. With it on, it deletes formats scored 0 everywhere and old copies of formats it replaces (`1080p`, `NF`, `IMAX`, ...), these only when their conditions look like the old format. An instance's `keep_formats` list (format names) is never deleted; its `delete_cfs` list always is.
+  - formats the tool didn't build stay unless `decisions.delete_unmanaged_formats` is on: the plan lists them in a "not deleted" note. With it on, it deletes formats scored 0 everywhere and old copies of formats it replaces (`1080p`, `NF`, `IMAX`, ...), these only when their conditions look like the old format. An instance's `keep_formats` list (format names) is never deleted nor adopted into the ladder; its `delete_cfs` list always is. Its `zero_formats` list (formats the tool didn't build) is set to 0 in every profile it scores, as a planned change.
 
   **Look out for deletes of formats you still use, and for any change on a library you meant to keep Read only.**
 - **`apply`:**
@@ -137,15 +162,15 @@ Movie/Series Editor (it moves files on disk; check your media server afterwards)
 
 ## Invariants checked (before apply, on the simulated result, and after apply, on live)
 
-- Protected instances have zero planned writes.
-- Lossless variants score the zeroed tiers at 0 and keep the rest. Efficient variants have their compact scores and cutoff 2200. Keep variants have upgrades off.
+- Read only libraries (`protect`) have zero planned writes.
+- Lossless variants score the zeroed ranks (tiers) at 0 and keep the rest. Efficient variants have their compact scores and cutoff 2200. Keep variants have upgrades off.
 - The Large x264 format exists, has the configured minimum size and, on Sonarr, the season-pack exclusion.
 - x264 Tier 2 contains every group the data lists for it. This guards against a stale list being re-added.
 - No x264 format matches a known x265 title.
 - Season pack (prefer) has the same score in every profile.
 - Every block format exists at its block score in every scored profile (−10000; HDR/DV at 1080p −20000), and still blocks: the best tier with every bonus can't lift it to the minimum score.
 - No size floor is lowered (unless `size_floor_exact` is on, or `quality_sizes` sets that quality's `min`).
-- x265 tier gaps are 500 or more.
+- The gaps between x265 ranks (tiers) are 500 or more.
 
 ## Rollback
 

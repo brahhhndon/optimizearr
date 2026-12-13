@@ -6,6 +6,8 @@ the upgrade backlog with a burn-down and an ETA, and free space with a forecast 
 **Upgrades** measures what each import really saved, from the arr's own history. The **Weekly report** puts the week
 on one page and on your phone. Before any of it, **Estimate** works out from your own files what the plan could save.
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 **On this page:** [Before you apply: Estimate](#before-you-apply-estimate) · [Trends](#trends) ·
 [Disk forecast](#disk-forecast) · [Space saved](#space-saved) · [Weekly report](#weekly-report) ·
 [Indexers](#indexers) · [On a dashboard](#on-a-dashboard)
@@ -25,7 +27,7 @@ guess, and the page labels every number an estimate.
 - **x265 share,** with the codec mix: the number that should rise as the upgrade search works.
 - **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
   should fall to near zero after the naming fix.
-- **Cutoff unmet,** with a burn-down: "412 → 371 in 14 days, about 19 weeks at this rate". The ETA is the last 14
+- **Cutoff unmet,** with a burn-down: "412 → 371 in 14 days, about 19 weeks at this pace". The ETA is the last 14
   days' pace, so it moves as the search speeds up or a batch of new titles arrives.
 - **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
 - **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.

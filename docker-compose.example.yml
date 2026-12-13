@@ -20,7 +20,7 @@ services:
     image: ghcr.io/brahhhndon/optimizearr:latest
     container_name: optimizearr
     restart: unless-stopped
-    stop_grace_period: 70s          # lets a sweep finish its batch on `docker compose down`
+    stop_grace_period: 70s          # lets the upgrade search finish its batch on `docker compose down`
     environment:
       - TZ=UTC                      # your time zone, e.g. America/New_York: job times are local to it
       - PUID=1000                   # the owner of ./optimizearr-config
@@ -29,15 +29,15 @@ services:
       # Settings → Keys; a blank variable never hides a key saved there)
       - RADARR_API_KEY=${RADARR_API_KEY:-}
       - SONARR_API_KEY=${SONARR_API_KEY:-}
-      # optional: page login token, Plex (plex-check, plex-snapshot, and plex-addedat, which sets a locked
-      # "date added" on upgraded items) and Tautulli (sweep order, read-only)
+      # optional: page login token, Plex (the Plex check, the dates snapshot and the date fix, which puts the original
+      # "date added" back on upgraded items) and Tautulli (read-only: the upgrade search takes watched titles first)
       # - OPTIMIZEARR_TOKEN=${OPTIMIZEARR_TOKEN}
       # - PLEX_TOKEN=${PLEX_TOKEN}
       # - TAUTULLI_API_KEY=${TAUTULLI_API_KEY}
     volumes:
       - ./optimizearr-config:/config
-      # optional, for storage-audit, torrent-audit and integrity-scan (read-only is enough). Quarantine (quarantine.enabled)
-      # moves files, so it needs this read/write: drop the :ro only if you turn it on.
+      # optional, for the Storage page's folder checks, the torrent checks and the file integrity scan (read-only is enough).
+      # Quarantine moves files (and is off until you turn it on), so it needs this read/write: drop the :ro only if you turn it on.
       # - /path/to/media:/host/media:ro
     ports:
       - "8484:8484"

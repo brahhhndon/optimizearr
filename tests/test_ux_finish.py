@@ -74,7 +74,7 @@ class PlanInWords(unittest.TestCase):
         self.assertIn(("2 titles", "move from a to b"), rows)
         html = S.render_plan_rows({"rows": rows, "text": "UPDATE CF <x>"})
         self.assertIn("<th>What</th><th>Change</th>", html)
-        self.assertIn("The plan's own text</summary><pre>UPDATE CF &lt;x&gt;", html)
+        self.assertIn("</p><pre>UPDATE CF &lt;x&gt;", html)
 
     def test_odd_input_never_raises(self):
         self.assertEqual(S.plan_rows({"cf_create": "nope", "moves": [1, None]}), [])
@@ -85,8 +85,8 @@ class PlanInWords(unittest.TestCase):
 class SmallPieces(unittest.TestCase):
     def test_guard_pill(self):
         self.assertEqual(S.guard_pill("ok"), "<span class='pill p-ok'>OK</span>")
-        self.assertIn("p-find'>waiting", S.guard_pill("wait"))
-        self.assertIn("p-bad'>error", S.guard_pill("error"))
+        self.assertIn("p-find'>says wait", S.guard_pill("wait"))         # this check is why the search waits
+        self.assertIn("p-bad'>couldn&#x27;t check", S.guard_pill("error"))   # the reading failed
         self.assertIn("p-mut'>&lt;x&gt;", S.guard_pill("<x>"))
 
     def test_about_box_links_its_words(self):

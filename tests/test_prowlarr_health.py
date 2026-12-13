@@ -226,8 +226,8 @@ class Page(unittest.TestCase):
         self.assertIn("&lt;script&gt;x&lt;/script&gt;", html)
         self.assertNotIn("<script", html)
         self.assertIn("&lt;b&gt;404", html)
-        self.assertIn("<b class=warn>SLOW</b>", html)
-        self.assertIn("<b class=bad>FAILING</b>", html)
+        self.assertIn("<b class=warn>slow</b>", html)
+        self.assertIn("<b class=bad>failing</b>", html)
         self.assertIn("backoff eztv.wf 7.5 min", html)
         self.assertIn("uindex.org (bypass 5.5 h)", html)
 

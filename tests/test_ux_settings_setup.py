@@ -114,13 +114,16 @@ class InlineKeys(unittest.TestCase):
     def test_view_carries_the_rows_and_the_wizard_lists_them(self):
         v = {"blocks": {"seerr": {"url": "http://s"}}, "key_rows": self.ROWS}
         self.assertIn("name=env value='CLEANTREE_SEERR'", S.render_integration_forms(v))
-        html_ = S.wizard_key_forms({"key_rows": self.ROWS}, set(S.INTEGRATION_ORDER))
-        self.assertIn("action='/settings/key'", html_)
-        self.assertEqual(S.wizard_key_forms({"key_rows": self.ROWS}, {"arr"}), "")
-        step = S.render_wizard(5, {}, {"auth": True, "cfg": {"connection": {"method": "local"}},
+        step = S.render_wizard(5, {}, {"auth": True, "cfg": {"connection": {"method": "local"},
+                                                             "seerr": {"url": "http://s"}},
                                        "key_rows": self.ROWS})
-        # the key forms sit after the wizard's own form: forms never nest
-        self.assertLess(step.index("</form>", step.index("name=step value=5")), step.index("keyform"))
+        # an app in the config: its key field is in its own row, in the step's form (one form, nothing nested)
+        row = step[step.index("<tr id='app-seerr'>"):]
+        row = row[:row.index("</tr>")]
+        self.assertIn("Connected", row)
+        self.assertIn("name='cfgkey~CLEANTREE_SEERR'", row)
+        self.assertLess(step.index("cfgkey~CLEANTREE_SEERR"), step.index("</form>", step.index("name=step value=5")))
+        self.assertNotIn("keyform", step)
 
 
 class StartTheJobs(SC.Base):
@@ -171,7 +174,11 @@ class Connection(SC.Base):
         con = self.file()["connection"]
         self.assertEqual((con["method"], con["appdata"], con["host"]), ("local", appdata, "10.0.0.5"))
         self.assertTrue(os.listdir(os.path.join(self.svc.state_dir, "config-backups")))   # the old file is kept
-        self.save({"section": "connection", "conn_method": "static"})
+        # back to Static stops the cache, mover and parity checks: refused without the danger confirm's tick
+        h = self.save({"section": "connection", "conn_method": "static"})[2]
+        self.assertIn("error=", h.get("Location", ""))
+        self.assertEqual(self.file()["connection"]["method"], "local")
+        self.save({"section": "connection", "conn_method": "static", "understood": "1"})
         self.assertEqual(self.file()["connection"]["method"], "static")
         self.assertEqual(self.file()["connection"]["appdata"], appdata)                 # the rest of it stays
         for bad in ({"conn_method": "ssh"}, {"conn_method": "local"},

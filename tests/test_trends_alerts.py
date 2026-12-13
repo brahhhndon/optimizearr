@@ -121,7 +121,7 @@ class Alerts(C.ServiceBase):
         self.assertTrue(svc.resolve("verify failed", "verify passed"))
         self.assertFalse(svc.resolve("verify failed"))
         self.assertEqual([lv for _, lv in self.got], ["high", "high", "high", "resolved"])
-        self.assertIn("resolved", self.got[-1][0])
+        self.assertIn(": fixed: ", self.got[-1][0])
         self.assertEqual(svc.problems, {})
 
     def test_verify_pass_resolves_and_job_crash_twice_is_high(self):
@@ -155,7 +155,7 @@ class Alerts(C.ServiceBase):
         svc.last_digest = None
         now = self.clock().replace(hour=9)
         svc._maybe_digest(now)
-        self.assertIn("daily digest: 2 waiting", self.got[-1][0])
+        self.assertIn("daily digest: 2 updates", self.got[-1][0])
         n = len(self.got)
         svc._maybe_digest(now)
         self.assertEqual(len(self.got), n)

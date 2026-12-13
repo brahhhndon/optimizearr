@@ -295,8 +295,8 @@ class Refresh(MS.Base):
         self.assertIn("ms-refresh", S.CONFIRM_ACTS)
         self.assertIn("ms-refresh", T.SAFE_ACTIONS)
         self.assertNotIn("ms-refresh", S.RUN_NOW)
-        txt = S.act_confirm_text({"do": "ms-refresh", "server": self.KIND, "title": "<Alpha>"}, None)
-        self.assertIn("Undo: none, it only rescans", txt)
+        txt = S.confirm_flat(S.act_confirm_text({"do": "ms-refresh", "server": self.KIND, "title": "<Alpha>"}, None))
+        self.assertIn("<b>Undo:</b> none needed", txt)
         self.assertIn("&lt;Alpha&gt;", txt)
         self.assertEqual(S.ms_refresh_acts(self.KIND, "../x", "t"), [])
         html = S.ms_row_acts(self.KIND, {"rk": self.a, "section_key": MS.LIB_M, "title": "Alpha",

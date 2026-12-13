@@ -85,7 +85,7 @@ class SpaceResumeToFix(SC.Page):
         it = item()
         self.assertEqual([(a["do"], a["target"]) for a in it["acts"]], [("qbit-space-resume", "space")])
         text = json.dumps(it, ensure_ascii=False)
-        self.assertIn("Start them now (space-pause)…", text)
+        self.assertIn("Start the torrents paused for low space…", text)
         self.assertNotIn("its next run starts every one", text)
         # the page's one date style, never the raw ISO string
         self.assertNotIn("2026-12-10T12:00", it["detail"])

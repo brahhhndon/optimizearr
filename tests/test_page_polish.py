@@ -97,7 +97,7 @@ class Phone(unittest.TestCase):
 
 class DangerConfirms(unittest.TestCase):
     def test_delete_file_has_the_red_banner_and_says_the_undo(self):
-        t = S.act_confirm_text({"do": "delete-file", "title": "Heat", "instance": "radarr", "path": "/m/h.mkv"})
+        t = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "title": "Heat", "instance": "radarr", "path": "/m/h.mkv"}))
         self.assertIn("<div class='banner bad' role=alert><b>Couldn't read radarr's Recycle Bin setting just now.</b>", t)
         self.assertIn("the file is gone for good", t)
 
@@ -109,11 +109,11 @@ class DangerConfirms(unittest.TestCase):
         page = S.render_ls_delete_confirm("delete", {"rows": [{"title": "Alpha", "size": 1e9}], "recycle": {"r": "/b"},
                                                      "cap": 10}, ["r:k"], False)
         self.assertIn("At most 10 titles a press", page)
-        q = S.client_confirm_text({"do": "qbit-remove-done-files"}, {"rows": [{"ok": True, "name": "x"}], "cap": 3})
+        q = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done-files"}, {"rows": [{"ok": True, "name": "x"}], "cap": 3}))
         self.assertIn("At most 3 items a press (<code>qbit_writes.max_per_confirm</code>)", q)
-        e = S.client_confirm_text({"do": "quarantine-expire"}, {"rows": [], "cap": 5, "expire_days": 30})
+        e = S.confirm_flat(S.client_confirm_text({"do": "quarantine-expire"}, {"rows": [], "cap": 5, "expire_days": 30}))
         self.assertIn("<code>quarantine.max_per_confirm</code>", e)
-        self.assertNotIn("a press", S.client_confirm_text({"do": "qbit-remove-done"}, {"rows": []}))
+        self.assertNotIn("a press", S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done"}, {"rows": []})))
 
 
 class EmptyStates(unittest.TestCase):
@@ -130,7 +130,7 @@ class EmptyStates(unittest.TestCase):
 
     def test_keys_empty_state_names_the_arrs(self):
         out = S.render_settings([], True, tab="keys")
-        self.assertIn("A Radarr or Sonarr instance with a static connection", out)
+        self.assertIn("A Radarr or Sonarr library with a static connection", out)
 
     def test_settings_tab_row_and_names_its_section(self):
         # the sections are the sidebar's Settings group and, on the page, a tab row as every hub has
@@ -236,7 +236,7 @@ class MismatchesTidy(unittest.TestCase):
         h = S.render_mismatches(mm, lambda *a: [], ic=self.ic(), libs=libs, q={})
         for n in libs:
             fid = S.section_form_id("mm", n)
-            self.assertIn(f"<section class=fold id='s-{fid}'><details>", h)       # several libraries: closed
+            self.assertIn(f"<section class=fold id='s-{fid}'><details open>", h)  # a short list: every library open
             self.assertEqual(h.count(f"id={fid} ") + h.count(f"id='{fid}'"), 1)   # only the form carries the id
         self.assertLess(h.index("s-" + S.section_form_id("mm", "radarr")), h.index("id=broken "))  # naming first
         one = S.render_mismatches({"at": "x", "instances": {"radarr": mm["instances"]["radarr"]}}, lambda *a: [],

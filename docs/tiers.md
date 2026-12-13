@@ -7,6 +7,8 @@ change would score your own files before you make it, use **What if**, and to se
 **Explain** ([why-not.md](why-not.md)). The upgrade search's x264 lane is what turns these ranks into smaller files
 ([upgrade-search.md](upgrade-search.md)); when a grab looks wrong, [diagnostics.md](diagnostics.md#why-did-it-grab-that).
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 This page lists every rank and every score, and why each sits where it does. The page and these docs call them
 ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
 [Changing the ranks on your server](#changing-the-ranks-on-your-server) below.

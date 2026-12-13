@@ -37,14 +37,15 @@ class PublicAndTitles(unittest.TestCase):
         b = S.public_body("Optimizearr: daily digest: 3 waiting, 2 still open", "- new release groups: Foo", "low",
                           "digest")
         self.assertEqual(b, "3 things waited for the digest; 2 problems still open. Details are on the status page.")
-        self.assertIn("Something failed: Plex check failed",
+        self.assertIn("A job failed: Plex check.",
                       S.public_body("t", "Plex: timed out", "low", "job failed: plex-check"))
         self.assertNotIn("Movie", S.public_body("t", "Movie (2001) looped", "low", "upgrade loops"))
 
     def test_titles_and_bodies_in_words(self):
         self.assertEqual(S.alert_title("verify failed"), "Config check failed")
         self.assertEqual(S.alert_title("job failed: plex-check"), "Plex check failed")
-        self.assertEqual(S.alert_title("new release groups"), "new release groups")       # no words: the key
+        self.assertEqual(S.alert_title("new release groups"), "New release groups to rank")
+        self.assertEqual(S.alert_title("something new"), "something new")       # no words: the key
         body = S.alert_push_text("job failed: plex-check", "plex-check exited with code 2: ABORT: Plex: "
                                  "<urlopen error timed out>")
         self.assertNotIn("exited with code", body)
@@ -115,7 +116,7 @@ class ServiceFlows(C.ServiceBase):
         self.assertIn("Optimizearr: Apply failed", self.sent)
         svc.resolve("apply from the page failed", "the next Apply passed")
         self.assertNotIn("apply from the page failed", svc.problems)
-        self.assertIn("Optimizearr: resolved: Apply failed", self.sent)
+        self.assertIn("Optimizearr: fixed: Apply", self.sent)
 
     def test_digest_preview_follows_the_send_rule(self):
         svc = self.service(jobs={})
@@ -125,7 +126,7 @@ class ServiceFlows(C.ServiceBase):
         self.assertIn("Nothing would be sent", S.render_notify_preview(pv))
         self.assertFalse(svc.send_digest(self.clock()))
         svc.problems["fleet problems"]["since"] = S.iso(self.clock() - datetime.timedelta(days=4))
-        self.assertIn("0 waiting, 1 still open", svc.notify_preview()["digest"]["title"])
+        self.assertIn("0 updates, 1 problem still open", svc.notify_preview()["digest"]["title"])
 
     def test_weekly_push_counts_every_tab_and_says_the_cut(self):
         svc = self.service(jobs={})
@@ -157,8 +158,8 @@ class ServiceFlows(C.ServiceBase):
                                                                                           "HTTP 401"])):
             ok, words, _ = svc.wizard_key_test("radarr", "bad-key-1234567", draft)
         self.assertFalse(ok)
-        self.assertIn("not saved", words)
-        self.assertIn("The key saved before is unchanged", words)
+        self.assertIn("the typed key wasn't kept", words)
+        self.assertIn("the one saved before is unchanged", words)
         self.assertEqual(svc._store()["keys"][env]["value"], "good-key-123456")
         with mock.patch.object(type(svc), "test_key", lambda self, e, draft=None: (True, ["OK radarr API key: ok"])):
             ok, _, _ = svc.wizard_key_test("radarr", "new-key-12345678", draft)
@@ -233,7 +234,7 @@ class Stale(unittest.TestCase):
                                                             "now": now, "every_s": 86400}):
             h = S.stale_report_html("queue-clean", "2026-12-02T09:00:00")
             self.assertIn("older than it should be", h)
-            self.assertIn("connection refused", h)
+            self.assertIn("isn&#x27;t answering: is it running?", h)       # the error in words
             self.assertEqual(S.stale_report_html("queue-clean", "2026-12-10T09:00:00"), "")
         with mock.patch.object(S, "JOB_INFO_FN", lambda n: {"enabled": False, "now": now, "every_s": 86400}):
             self.assertIn("is off", S.stale_report_html("audit", "2026-12-01T09:00:00"))
@@ -274,8 +275,8 @@ class Estimate(unittest.TestCase):
         sim = {"instances": {"radarr": {"mix": [], "lanes": {"x264": {"files": 4, "size_gb": 40.0,
                                                                       "est_saved_gb": None}}}}}
         h = S.render_simulate(sim)
-        self.assertIn("Est. saved is unknown in radarr", h)
-        self.assertIn("5 or more files on each side", h)
+        self.assertIn("Est. change is unknown where one side has fewer than 5 files", h)
+        self.assertIn("radarr, x264 files that would upgrade to x265: 4 files to upgrade", h)
 
 
 class ConfigWords(unittest.TestCase):

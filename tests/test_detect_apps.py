@@ -73,10 +73,22 @@ class Detect(unittest.TestCase):
         self.assertNotIn("bazarr", rows)                               # no folder, no answer
         self.assertNotIn("radarr", rows)
         # only the connection's host, only plain http, only the fixed paths
-        paths = {p for paths in T.DETECT_PROBES.values() for p, _ in paths}
+        paths = {p for paths in T.DETECT_PROBES.values() for p, _ in paths} | set(T.DETECT_LOGIN_PROBES.values())
         for u in seen:
             self.assertTrue(u.startswith("http://10.0.0.2:"), u)
             self.assertIn("/" + u.split("/", 3)[3], paths)
+
+    def test_qbit_login_from_its_version_answer(self):
+        """qBittorrent answers /api/v2/app/version without a login only when it asks for none: 403 means it asks"""
+        for st, want in ((403, True), (200, False), (500, None)):
+            def get(u, st=st):
+                if u.endswith("/api/v2/app/version"):
+                    return st, {}, "v5.0.0" if st == 200 else "Forbidden"
+                if u == "http://10.0.0.2:8080/":
+                    return 200, {}, "<title>qBittorrent WebUI</title>"
+                raise OSError("refused")
+            rows = {r["block"]: r for r in T.detect_apps(model(), folders=[], get=get)}
+            self.assertEqual(rows["qbit"]["found"][0].get("login"), want, st)
 
     def test_no_host_no_probe(self):
         m = model()

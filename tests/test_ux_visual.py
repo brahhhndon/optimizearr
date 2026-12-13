@@ -166,7 +166,8 @@ class Confirm(unittest.TestCase):
         h = S.render_confirm("Confirm", "<h2>Remove X?</h2><p>b</p>", "/act", {"do": "queue-remove"}, "Remove it",
                              "/queue", danger=True)
         self.assertIn("<section class='dlg dlg-bad' aria-labelledby=dlg-h><h2 class=dlg-h id=dlg-h>Remove X?</h2>", h)
-        self.assertEqual(h.count("Remove X?"), 1)       # shown once: the card heading, not the body again
+        # shown once in the page: the card heading, not the body again (and once more as the browser tab's title)
+        self.assertEqual(h.split("</head>", 1)[1].count("Remove X?"), 1)
         self.assertNotIn("role=dialog", h)
 
 

@@ -574,7 +574,7 @@ class Pages(CH.Base):
                 {"date": "2026-12-01", "release": "R", "tier": "x265 Prof", "score": 5200}]}]}}})
         body = self.req("GET", "/upgrades")[1]
         self.assertIn(b"Fast Five", body)
-        self.assertIn("+250</b> per upgrade".encode(), body)               # 500 over 2 upgrades
+        self.assertIn("+250</b> points per upgrade".encode(), body)               # 500 over 2 upgrades
         self.write("trash-watch.json", {"at": "t", "notes": [], "rows": [
             {"group": "ZZBAD", "trash": ["radarr/lq"], "ours": [], "kind": "new_lq", "note": "n", "new": True},
             {"group": "ZZGOOD", "trash": ["radarr/hd-bluray-tier-02"], "ours": [], "kind": "unknown_tier",

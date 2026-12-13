@@ -46,23 +46,33 @@ host; every other check above still does, plus any `sweep.disk_guards` you add.
 
 ## Turning it on
 
-1. **Pass Check config first.** The upgrade search starts only after **Check config** (`verify`) passes for the
-   config in use. Press it on **Status**, or let **Apply…** run it for you; with nothing to apply (every library Read
-   only) it passes at once. A failed nightly check stops the search again until one passes.
-2. **Check the safety checks.** **Upgrades → Upgrade search** lists each one; on Unraid, cache, mover and parity must
-   say OK. If one says it can't be read, `doctor` says what to mount. In the container the template mounts the pool
-   and `connection.cache_pool` is its path inside (`/host/cache`).
-   - *No parity (a pools-only server):* add `"parity"` to `sweep.skip_guards`.
+1. **Finish Setup's naming and x264 steps first (a Managed library).** Do **Fix the file names**, then **Require x264
+   in the name**. Until then the search may replace good files whose names lack the codec. Setup shows its **Turn on**
+   button only once both are done; **Settings → Schedule** warns with the same sentence but lets you go ahead. A
+   library that is Read only or Language guards only has no such steps.
+2. **Pass Check config.** The upgrade search starts only after the config check passes for the config in use. Press
+   **Check config** on **Status**, or let **Apply…** run it for you; with nothing to apply (every library Read only)
+   it passes at once. A failed nightly check stops the search again until one passes.
+3. **Check the safety checks.** **Upgrades → Upgrade search** lists each one; on Unraid, cache, mover and parity must
+   say OK. If one says it can't be read, open **Settings → General → Connection → Safety checks**: each of the
+   cache, mover and parity rows is either **Read it from** a path or **This server has none: don't wait for it**
+   (a red confirm names what stops being checked). The Unraid template's paths are the other way to make one
+   readable: its **Download cache pool** is `/host/cache` inside the container, its empty **Host /var/run** gives the
+   mover check `/host/run/mover.pid`, and the parity check reads `/proc/mdstat`. Setup's **Safety checks working** step
+   says which one is open.
+   - *No parity (a pools-only server):* pick **This server has none** on the parity row.
    - *SSH connection:* set `sweep.cache_pool` to the download pool's path on the server (e.g. `"/mnt/downloads"`;
      `doctor` lists the pools).
    - *Not Unraid:* the cache, mover and parity checks show n/a; every other check above runs. Add `sweep.disk_guards`
      for a free-space floor on a path you choose.
-3. **See what it would do.** **Upgrades → Upgrade search** shows the lanes, what is waiting and each safety check,
+   - For command-line users the page writes these keys: `connection.cache_pool`, `connection.mover_pid`,
+     `connection.mdstat` and the `"cache"`, `"mover"` and `"parity"` entries of `sweep.skip_guards`.
+4. **See what it would do.** **Upgrades → Upgrade search** shows the lanes, what is waiting and each safety check,
    with the search still off (from the daily `search-report`; **Run now** refreshes it). For a full dry run from a
    terminal: `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json sweep
    --preview` (`-u` is your PUID:PGID; on the command line, `python3 arrtool.py sweep --preview`). It searches nothing
    and saves nothing.
-4. **Turn it on** on **Settings → Schedule** (Upgrade search; a danger confirm, because it writes on its own), or set `service.jobs.sweep.enabled: true`.
+5. **Turn it on** on **Settings → Schedule** (Upgrade search; a danger confirm, because it writes on its own), or set `service.jobs.sweep.enabled: true`.
    Watch it for a week: **Upgrade search** shows its last searches, **Upgrades** what came in and what it saved, and
    **Trends** the backlog shrinking ([trends.md](trends.md)).
 
@@ -71,6 +81,10 @@ host; every other check above still does, plus any `sweep.disk_guards` you add.
 Nothing it already grabbed is undone.
 
 ## The settings most people change
+
+On the page, **Settings → Schedule → Upgrade search** has quiet hours, titles per batch, minutes between batches and
+searches a day. The rest are config keys in `instances.json` (Unraid: `/mnt/user/appdata/optimizearr/instances.json`;
+the page picks up an edit within a minute, with no restart):
 
 ```json
 "sweep": {

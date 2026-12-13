@@ -84,6 +84,13 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
+  - **Format choices on Changes** (`POST /changes/format-choice`, `instance`, `name`, `choice` = keep | zero |
+    later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool) stage the
+    library's `keep_formats` / `zero_formats` in the pending `instances.json`. Only a Managed library, and only a
+    format the last good plan named for it (not built by this tool and still scored, or one of the library's own the
+    plan renames or deletes) or one its config already lists; zero is refused for the library's own formats. Nothing
+    reaches an arr until Run plan → Apply: `zero_formats` sets those scores to 0 as planned profile changes, and
+    `keep_formats` keeps a format from being adopted, renamed or deleted. Undo: Decide later or Unstage.
   - **TRaSH "I disagree on purpose"** (`POST /changes/ack`, `key`, `on=1`) stages adding
     one `kind:group` key to `trash_watch.acknowledged` in the pending `instances.json`; **Un-acknowledge** (`on=0`,
     TRaSH compare's Acknowledged view) stages taking one out. The key is checked against the last trash-watch
@@ -190,14 +197,34 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   queue-clean, the sweep, apply, repair-imports, plex-addedat, media-addedat, leaving-soon or detect-deletions).
 - **Stop checking** (danger confirm, below) takes a library the last fleet run could not reach and that is
   marked `"archived": true` (or named `_archive…`) out of this tool's config through the same save (`save_config`); its **Put it back…** restores that one backup while nothing else in the config changed.
+  Its saved key that no other library or app names is removed from `secrets.json` right after the save
+  (`keys_going_after`, then `wizard_drop_unused_keys`), as Integrations' Remove… does: the confirm page names it,
+  and Put it back… doesn't bring it back (save it again on Keys).
 - **Libraries → Add one by hand / Remove a library…** (`instance_add`, `instance_remove`) are the same config save. Add writes
   one Radarr or Sonarr entry in `mode: "protect"` (a name `INSTANCE_NAME_RX` allows, no `..`, not taken; an http(s)
   address; with a static connection a key variable `_ENV_NAME` allows, never a key). Remove takes one entry out and is
-  refused for the last library or while another block still names it; its confirm page says what stops. Neither
-  contacts the arr. Undo: Remove (or Add) again, or Config backups → Roll back.
+  refused for the last library or while another block still names it; its confirm page says what stops, in one
+  line for the library (its keys in Details). Remove's saved key that no other library or app names is removed from
+  `secrets.json` right after the save (`keys_going_after`, then `wizard_drop_unused_keys`), named on the confirm page
+  and said in the service log by its variable name only. Neither contacts the arr. Undo: Remove (or Add) again, or
+  Config backups → Roll back (a removed key is saved again on Settings → Keys).
 - **General → Connection** (`connection`) is the same config save: it sets `connection.method` to `static` or
   `local` and, for local, `appdata` (a full path, no `..`, a folder this container sees with an app's `config.xml`
-  in it) and `host` (`_HOST_RX`, required for local); every other key of the block (the guard paths) is kept. No key is a field. Undo: save the old values again, or Config backups → Roll back.
+  in it) and `host` (`_HOST_RX`, required for local); every other key of the block (the guard paths) is kept. No key is a field. Switching to `static` from another method while any of the cache, mover or parity checks isn't already
+  in `sweep.skip_guards` (`conn_static_guards_off`) stops those checks, so it is the Safety checks' red danger confirm
+  (`conn_static_confirm_text`) with the same tick box (`HOST_GUARDS_UNDERSTOOD`), which the service checks. Undo: save the old values again, or Config backups → Roll back.
+- **General → Connection: Safety checks** (`host_guards`, `host_guards_mutation`) is the same config save (confirm
+  page, staged-clash check, model check, backup, service log line). One row each for the upgrade search's cache,
+  mover and parity checks: **Read it from** a path sets only `connection.cache_pool`, `connection.mover_pid` or
+  `connection.mdstat` (local connection only; a full path, no `..`, one this container can read: the cache pool a
+  folder, the mover's folder there and not empty, mdstat a file; a path sent back unchanged isn't checked again) and
+  takes that name out of `sweep.skip_guards`; **This server has none: don't wait for it** adds `cache`, `mover` or
+  `parity` to `sweep.skip_guards`. Nothing else: the form is refused whole for any other field
+  (`HOST_GUARD_FORM_KEYS`), so the download queue, disk, indexer, arr health and every other guard can never be
+  skipped from the page, and no other key of either block changes. A save that adds a skip is a red danger confirm
+  naming what stops being checked, with a tick box (`understood`) the service checks; taking a skip out or setting a
+  path is a plain confirm. Nothing is skipped by default. Undo: pick Read it from again, or Config backups → Roll
+  back.
 - **Rules → Leaving Soon → Libraries** (`ls_libraries`) is the same config save: per Radarr/Sonarr library that isn't
   Read only, `leaving_soon.libraries.<name>`'s `section`, `server` (always written, so the library never follows a
   default that moves when a media server is added or removed) and the two day rules (`watched_more_than_days`,
@@ -212,13 +239,20 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Libraries → Start the jobs** (`start_jobs`) is the same config save: it removes the first start's `_seeded_by`
   line and nothing else (refused when it is gone). Libraries stay in their modes and no writer switch changes. Undo:
   Config backups → Roll back.
-- **Key fields in the integration cards and the wizard** are not a new write: each is its own form posting to the
-  Keys gate (`/settings/key`, `env` and `value` only), which saves only a variable the config already uses. The
-  wizard's step 5 key field for an app picked there (`POST /wizard`, `go=appkey`, `Service.wizard_app_key`) saves
-  only a variable the config will name after Save (`secret_slots` of the wizard's preview, for an app not yet in the
-  config), bound to the address picked, as every saved key is; it is tested after Save. The value is never shown
-  back or logged. qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are such variables: the
-  wizard names them in the qbit block (`user_env`, `pass_env`) only once one was saved there.
+- **Key fields in the integration cards and the wizard** are not a new write. A card's field is its own form posting
+  to the Keys gate (`/settings/key`, `env` and `value` only), which saves only a variable the config already uses.
+  On the wizard's step 5 each app row holds its key fields inside the step's own form, and they are saved when that
+  form is posted with Next, Back or Update (`POST /wizard`, `go=next|back|update`, `step=5`;
+  `Service.wizard_step_keys`), after the step's picks are in the draft; a blank field changes nothing.
+  `appkey~VAR` (an app picked there) goes through the step-5 key gate, `Service.wizard_app_key`, the same function
+  and checks as before: it saves only a variable the config will name after Save (`secret_slots` of the wizard's
+  preview, for an app not yet in the config), bound to the address picked, as every saved key is, and it is tested
+  after Save. `cfgkey~VAR` (an app already in the config) goes through the Keys gate's own `save_key` and test. A
+  refused key is said on its row by variable and reason (kept in memory only, never in the draft) and the step stays,
+  its picks and typed addresses kept. The value is never shown back, logged, put in a redirect, or kept in the draft
+  or the typed-fields copy (`WIZ_TYPED_RX`). qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are
+  such variables and optional: the wizard names them in the qbit block (`user_env`, `pass_env`) only once one was
+  saved there, so a blank login never reaches the config.
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
   (`instance_add`, `general`, `integration`, `integration_many`, `job_on` for a read-only job only), each checked
   by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
@@ -274,7 +308,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   connection**; only those three kinds, only once the block has an address) it runs `arrtool.py test-client KIND`:
   one allowlisted version read through the client's read-only class. Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
-  danger confirm (`confirmed=1`); only a name already saved there. Undo: save the key again on Keys.
+  danger confirm (`confirmed=1`); only a name already saved there. Keys also lists the saved keys no setting names
+  (`unused_key_rows`: a library or app taken out by hand, or one saved on the wizard's step 5 whose Save never ran),
+  names and dates only, each with this same Remove…, so no saved key is out of the page's reach. Undo: save the key
+  again on Keys.
 - **Status → Hide** on the Setup line (`POST /status/hide-setup`, no fields) writes only the page's own
   `state/setup-banner.json` (the setup progress it was hidden at). It comes back when a step is done or undone.
 
@@ -846,8 +883,8 @@ stored group, so these score as the wrong group.
     its switch `qbit_writes.space_pause.enabled` is off while the job still runs, it starts the recorded hashes
     qBittorrent still shows as stopped, and only those. A start that fails, or is held because its client's switch
     went off, is a high alert. SABnzbd and NZBGet are never touched. Turning the job itself off
-    (`service.jobs.space-pause.enabled`) leaves the torrents it stopped stopped. Undo: To fix → Storage ideas → **Start them
-    now (space-pause)…** (`qbit-space-resume`, `act_space_resume`, a plain confirm page with its `--preview` list; only while
+    (`service.jobs.space-pause.enabled`) leaves the torrents it stopped stopped. Undo: To fix → Storage ideas → **Start the
+    torrents paused for low space…** (`qbit-space-resume`, `act_space_resume`, a plain confirm page with its `--preview` list; only while
     its client's switch is on): under space-pause's own lock it starts only the hashes `state/space-pause.json` holds that
     qBittorrent shows as stopped (`pausedDL`, `stoppedDL`), through the same `torrents/start` / `torrents/resume`
     shape (`QbitWriter(..., pause_ok="space")`), journaled under one batch; one gone or started by hand is dropped.
@@ -870,7 +907,7 @@ stored group, so these score as the wrong group.
     qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped. A start that fails, or
     is held because its client's switch went off, is a high alert. Without `--apply` it prints what it would do.
     Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → qBittorrent: torrents
-    to tidy → **Start them now (mover-pause)…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
+    to tidy → **Start the torrents paused for the mover…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
     now.
 - **Queue removal** (`queue-review --apply`, `queue-clean --apply`, the page's Remove…): after the owner has seen the
   list (run without `--apply` first: it re-checks the queue). One queue-clean runs at a time (`queue-clean.lock`); a
@@ -1028,7 +1065,8 @@ stored group, so these score as the wrong group.
 Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
 mode refuses every one of them except where noted. Each write is journaled through `journaled_write` (or the
 client's own journal): an "attempt" row before it is sent, then "ok", "error" or "unknown", each row with only the
-fields written and the values before (never the full record).
+fields written and the values before (never the full record). A 502, 503 or 504 answer is "unknown": a proxy or a
+starting app said it, and the arr may have applied the write.
 
 - **Labels** (`labels-YYYYmmdd-HHMMSS.jsonl`): `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record
   read just before with only `releaseGroup` changed (`write_label`), and only while the stored group is still what
@@ -1048,7 +1086,7 @@ fields written and the values before (never the full record).
 - **repair-names** (`scenenames-…jsonl`): `PUT` of one file record with only `sceneName` changed, to a name the arr's
   own `/parse` scores as the intended tier; read back. Undo: `undo-labels JOURNAL --apply`.
 - **undo-labels**: puts back the `old` values of a labels, scenenames or rename journal's `PUT` rows that were
-  applied ("ok", or "unknown": no answer), never an "attempt" or "error" row; an older journal without phases row by
+  applied ("ok", or "unknown": no answer, or a gateway's 502/503/504), never an "attempt" or "error" row; an older journal without phases row by
   row. Only a record still as the run left it changes back. Its own writes go in `undo-labels-…/journal.jsonl`.
 - **rename-apply** (`rename-…jsonl`; protected libraries only with `"rename": true`):
   - `--set-format`: `PUT /config/naming/<id>`, the arr's record with only the naming keys `naming_target` sets

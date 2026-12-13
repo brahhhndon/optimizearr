@@ -125,7 +125,8 @@ class AllLibraries(unittest.TestCase):
         self.assertIn("The first page (50) of each library", h)
         self.assertLess(h.index("Drunk History"), h.index("Hacksaw Ridge"))    # 2026-10-07 before 2026-10-01
         self.assertLess(h.index("Hacksaw Ridge"), h.index("Undated"))          # no date: last
-        self.assertIn("kids didn't answer: timed out", h)
+        self.assertIn("kids took too long to answer", h)       # the library named, in words
+        self.assertIn("The exact error: <code>timed out</code>", h)
         self.assertNotIn("cutoff: boom", h)                                   # the other list's error stays there
         h = S.render_wanted(None, None, ["radarr", "sonarr"], LIBS, every=self.reads(), sort="title")
         self.assertLess(h.index("Drunk History"), h.index("Hacksaw Ridge"))

@@ -319,12 +319,12 @@ class Queue(unittest.TestCase):
         # QW29, QW30, QW31
         f = {"do": "queue-remove", "instance": "radarr", "title": "Harbor Lights", "release": "Harbor.Lights.x264-Q",
              "queue": "9"}
-        h = S.act_confirm_text(f, {"protocol": "torrent", "why": "far too small: 212 MB", "private": True})
+        h = S.confirm_flat(S.act_confirm_text(f, {"protocol": "torrent", "why": "far too small: 212 MB", "private": True}))
         self.assertIn("<h2>Remove Harbor Lights and delete its downloaded files?</h2>", h)
         self.assertIn("<code class=rel>Harbor.<wbr>Lights.<wbr>x264-Q</code>", h)
         self.assertIn("Why it's on the list:</b> far too small: 212 MB", h)
         self.assertIn("Its tracker is private", h)
-        u = S.act_confirm_text(f, {"protocol": "usenet"})
+        u = S.confirm_flat(S.act_confirm_text(f, {"protocol": "usenet"}))
         self.assertIn("Wanted → Manual Import", u)
 
 
@@ -341,7 +341,10 @@ class Wanted(unittest.TestCase):
 
     def test_rows_without_buttons_say_where(self):
         # QW42
-        self.assertIn("search it in Sonarr", S.wanted_acts("sonarr", "sonarr", {"item": 3}, "/wanted", LIBS))
+        # a series row with no episode to search opens the title's page (its Search buttons), never a dead end
+        self.assertIn("href='/title?lib=sonarr&amp;id=3'>Open the title</a>",
+                      S.wanted_acts("sonarr", "sonarr", {"item": 3}, "/wanted", LIBS))
+        self.assertIn("search it in Sonarr", S.wanted_acts("sonarr", "sonarr", {"item": 0}, "/wanted", LIBS))
 
     def test_dates_read_as_words(self):
         # QW44

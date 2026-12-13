@@ -432,7 +432,7 @@ def profilarr_ops(built, profile, data_version, warn):
         lines += insert("quality_profile_custom_formats", ("quality_profile_name", "custom_format_name", "arr_type",
                                                            "score"),
                         [(pname, cf, app, sc) for (cf, app), sc in sorted(p["scores"].items())])
-    pcd = {"name": "optimizearr", "version": "1.0.0",
+    pcd = {"name": "optimizearr", "version": T.VERSION,
            "description": f"Optimizearr custom formats and scores. {MARK}; do not edit.",
            "arr_types": sorted(built), "dependencies": {PCD_SCHEMA[0]: PCD_SCHEMA[1]},
            "authors": [{"name": "Optimizearr"}], "license": "MIT",

@@ -69,8 +69,7 @@ class Upgrades(unittest.TestCase):
 
     def test_heading_follows_the_filter_and_explains_the_gap(self):
         h = self.page()
-        self.assertIn("<h2>Imports <span class=mut>(2)</span></h2>", h)
-        self.assertIn("count all 30 days", h)
+        self.assertIn("<h2>Latest imports <span class=mut>(2 of 41 in 30 days)</span></h2>", h)   # the gap, in the heading
         self.assertIn("<div class='qf sub' role=navigation aria-label='Kind'>", h)
         self.assertIn("<h2>Files that grew <span class=mut>(1)</span></h2>", S.render_upgrade_titles(upgrades(), {"show": "grew"}, LIBS, NOW))
 
@@ -165,11 +164,11 @@ class Mismatches(unittest.TestCase):
         self.assertIn("class=sel><div class=v><input type=checkbox", h)
 
     def test_rename_confirm_footers_match(self):
-        self.assertIn("Undo: none by button", S.bulk_rename_confirm_text([(("radarr", 25, None), "Glass Harbor",
-                                                                             [{"old": "a", "new": "b"}])], []))
-        self.assertIn("<details class=rnfold open>", S.bulk_rename_confirm_text(
+        self.assertIn("<b>Undo:</b> none by button", S.confirm_flat(S.bulk_rename_confirm_text([(("radarr", 25, None), "Glass Harbor",
+                                                                             [{"old": "a", "new": "b"}])], [])))
+        self.assertIn("<details class=rnfold open>", S.confirm_flat(S.bulk_rename_confirm_text(
             [(("radarr", 25, None), "Glass Harbor", [{"old": "a", "new": "b"}]),
-             (("radarr", 26, None), "Paper Moons", [{"old": "c", "new": "d"}])], []))
+             (("radarr", 26, None), "Paper Moons", [{"old": "c", "new": "d"}])], [])))
 
 
 def naming(**kw):
@@ -212,7 +211,10 @@ class NamingFix(unittest.TestCase):
         self.assertIn("<ins> [{MediaInfo VideoCodec}]-{Release Group}</ins>", h)
 
     def test_pilot_suggestion_and_undo_link(self):
-        self.assertIn("(suggested) Glass Harbor", S.render_naming(naming()))
+        st = naming()
+        self.assertNotIn("(suggested) Glass Harbor", S.render_naming(st))        # step 2 first, when a format is pending
+        st["run"] = {"kind": "rename-format", "rc": 0, "at": "2099-01-01T00:00:00"}
+        self.assertIn("(suggested) Glass Harbor", S.render_naming(st))
         self.assertIn("<a href='/backups'>", S.naming_confirm_text("rename-format", naming(), {}))
 
 
@@ -392,7 +394,7 @@ class Find(unittest.TestCase):
 
     def test_zero_match_pages_are_one_line(self):
         h = S.render_find("lantern", [], [("Queue", "/queue", 0), ("Mismatches", "/mismatches", 0)], LIBS, ([], 0))
-        self.assertIn("Not on Queue, Mismatches, To fix.", h)
+        self.assertIn("needs you: it&#x27;s not in the queue, not mis-scored and nothing on To fix.", h)
 
     def test_says_when_the_hit_is_in_the_details(self):
         item = {"ignored": False, "what": "Dark Water", "detail": "Dark.Water.x265-SEV.mkv", "library": "sonarr",

@@ -441,7 +441,7 @@ class Page(SC.Page):
         page = self.req("POST", "/act", self.html(ck), {"do": "qbit-remove-done", "target": H1,
                                                         "back": "/fix?area=torrents"})[1].decode()
         self.assertNotIn("name=understood", page)
-        self.assertIn("their files stay on the disk", page)
+        self.assertIn("The downloaded files stay on the disk", page)
 
     def test_never_scheduled_or_run_now(self):
         for j, args in S.JOB_ARGS.items():

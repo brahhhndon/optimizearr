@@ -677,6 +677,12 @@
        "_why": {}
       }
      }
+    },
+    "zero_formats": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
     }
    },
    "patternProperties": {

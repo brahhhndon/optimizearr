@@ -26,72 +26,75 @@ start with the guides: [upgrade-search.md](upgrade-search.md) and [queue-cleanin
 Every write command is a dry run without `--apply`. "Writes" names what a command can change once you add `--apply`
 (or what it sends, for the page's own commands).
 
-| Command | What it does | Reads or writes |
-|---|---|---|
-| **Setup and checks** | | |
-| `doctor` | Checks connections, versions, safety checks and the config | Reads |
-| `fleet` | The Apps check: every arr's health, settings and siblings | Reads |
-| `audit` | How your files score today | Reads |
-| `plan` | Every change the config would make, as a plan file | Reads |
-| `apply PLAN` | Writes exactly that plan, backed up first | Writes formats, profiles, naming |
-| `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads |
-| `drift` | Edits made in the arrs since the last apply | Reads |
-| `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) |
-| `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes |
-| `backup-check` | Opens each arr's newest backup and checks its database | Reads |
-| `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Arr connections snapshot) | Reads |
-| `import --from TOOL FILE` | Another tool's settings as Optimizearr settings | Reads |
+> **In the container**, run any command like this (here `doctor`; `-u` is your PUID:PGID):
+> `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; the last column says where. "Tasks and logs: NAME" is the
+> job as **System → Tasks and logs** lists it (**Run now** there for the read-only ones).
+
+| Command | What it does | Reads or writes | On the page |
+|---|---|---|---|
+| `doctor` | Checks connections, versions, safety checks and the config | Reads | Status, To fix and Setup show the same findings; no button runs it |
+| `fleet` | The Apps check: every arr's health, settings and siblings | Reads | Tasks and logs: Apps check |
+| `audit` | How your files score today | Reads | Tasks and logs: Library audit |
+| `plan` | Every change the config would make, as a plan file | Reads | Changes to apply → **Run plan** |
+| `apply PLAN` | Writes exactly that plan, backed up first | Writes formats, profiles, naming | Changes to apply → **Apply…** |
+| `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads | Tasks and logs: Config check |
+| `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in the arrs |
+| `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
+| `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes | Changes to apply → Undo an apply |
+| `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Arr backup check |
+| `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Arr connections snapshot) | Reads | Tasks and logs: Arr connections snapshot |
+| `import --from TOOL FILE` | Another tool's settings as Optimizearr settings | Reads | Settings → Import settings |
 | **Formats, ranks and groups** | | |
-| `explain --title NAME` | What the arr and the formats make of a release name | Reads |
-| `what-if` | How scores would change if a group moved rank | Reads (offline) |
-| `trash-watch` / `dict-watch` | Your group lists against TRaSH's / Dictionarry's | Reads |
-| `groups-report` | Grabbed release groups no rank knows | Reads |
-| `group-audit` | Files whose stored release group is wrong | Reads |
-| `profile-templates` | TRaSH's and Dictionarry's quality-profile templates | Reads |
-| `hygiene-audit` | Unused tags, import lists, seasons that won't be grabbed | Reads |
-| `lidarr-report` | Each Lidarr's profiles and sizes | Reads |
-| `overlay-pin` | Adds TVDB/TMDB ids to `overlay.json` entries | Writes `overlay.json` |
+| `explain --title NAME` | What the arr and the formats make of a release name | Reads | Ranks → Explain a release |
+| `what-if` | How scores would change if a group moved rank | Reads (offline) | Ranks → What if |
+| `trash-watch` / `dict-watch` | Your group lists against TRaSH's / Dictionarry's | Reads | Tasks and logs: TRaSH compare / Dictionarry compare |
+| `groups-report` | Grabbed release groups no rank knows | Reads | Tasks and logs: New release groups |
+| `group-audit` | Files whose stored release group is wrong | Reads | Tasks and logs: Release group check |
+| `profile-templates` | TRaSH's and Dictionarry's quality-profile templates | Reads | Tasks and logs: Profile templates |
+| `hygiene-audit` | Unused tags, import lists, seasons that won't be grabbed | Reads | Tasks and logs: Tags, import lists and new seasons |
+| `lidarr-report` | Each Lidarr's profiles and sizes | Reads | Tasks and logs: Lidarr profiles |
+| `overlay-pin` | Adds TVDB/TMDB ids to `overlay.json` entries | Writes `overlay.json` | Command line only |
 | **Naming and labels** | | |
-| `rename-plan` / `rename-apply` | The naming fix: preview, set the format, pilot, batch | Writes naming, renames files |
-| `repair-names` | Scene names for files a rename can't fix | Writes scene names |
-| `repair-imports` | Recent imports that lost their release group | Writes groups, renames |
-| `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames |
-| `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels |
-| `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels |
-| `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes |
+| `rename-plan` / `rename-apply` | The naming fix: preview, set the format, pilot, batch | Writes naming, renames files | Mis-scored files → Naming fix |
+| `repair-names` | Scene names for files a rename can't fix | Writes scene names | Command line only |
+| `repair-imports` | Recent imports that lost their release group | Writes groups, renames | Tasks and logs: Repair imports |
+| `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames | Command line only |
+| `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
+| `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels | Command line only |
+| `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Command line only |
 | **Upgrade search** | | |
-| `sweep` | The upgrade search | Sends searches |
-| `search-report` | Lanes, skipped titles, give-ups, rejections | Reads |
-| `why-not --title NAME` | Why one title hasn't upgraded | Reads |
-| `upgrade-report` | What upgraded, what went down, looping titles | Reads |
-| `load-report` | Each library's RSS load on the indexers | Reads |
-| `scorecard` | Indexer and release-group scorecard | Reads |
-| `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads |
+| `sweep` | The upgrade search | Sends searches | Upgrades → Upgrade search |
+| `search-report` | Lanes, skipped titles, give-ups, rejections | Reads | Tasks and logs: Search report |
+| `why-not --title NAME` | Why one title hasn't upgraded | Reads | Upgrades → Upgrade search → Why hasn't this title upgraded? |
+| `upgrade-report` | What upgraded, what went down, looping titles | Reads | Tasks and logs: Upgrade report |
+| `load-report` | Each library's RSS load on the indexers | Reads | Command line only |
+| `scorecard` | Indexer and release-group scorecard | Reads | Tasks and logs: Indexer scorecard |
+| `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads | Command line only |
 | **Queue and download clients** | | |
-| `queue-clean` | Queue cleaning: stuck, fake and failed downloads | Removes downloads |
-| `queue-review` | Queue downloads not worth keeping | Removes downloads |
-| `import-as` | Imports a stuck download as the title you name | Imports |
-| `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads |
-| `torrent-audit` | Orphaned, unregistered, cross-seeded and done-seeding torrents | Reads |
-| `qbit-tag` / `qbit-signals` | Tracker tags; dead, noHL and tracker-error tags | Writes torrent tags |
-| `qbit-category` | Moves finished torrents to another category | Writes torrent categories |
-| `space-pause` / `mover-pause` | Stops torrents while space is low / before the mover | Stops and starts torrents |
-| `usenet-audit` | SABnzbd and NZBGet problems | Reads |
+| `queue-clean` | Queue cleaning: stuck, fake and failed downloads | Removes downloads | Queue |
+| `queue-review` | Queue downloads not worth keeping | Removes downloads | Queue |
+| `import-as` | Imports a stuck download as the title you name | Imports | Queue → **Import…** |
+| `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads | Command line only |
+| `torrent-audit` | Orphaned, unregistered, cross-seeded and done-seeding torrents | Reads | Tasks and logs: Torrent check |
+| `qbit-tag` / `qbit-signals` | Tracker tags; dead, noHL and tracker-error tags | Writes torrent tags | Tasks and logs: Tag torrents by tracker / Tag dead and unlinked torrents |
+| `qbit-category` | Moves finished torrents to another category | Writes torrent categories | Tasks and logs: Move finished torrents' category |
+| `space-pause` / `mover-pause` | Stops torrents while space is low / before the mover | Stops and starts torrents | Tasks and logs: Pause torrents when space is low / Pause torrents for the mover |
+| `usenet-audit` | SABnzbd and NZBGet problems | Reads | Tasks and logs: Usenet check |
 | **Files and storage** | | |
-| `storage-audit` | Duplicates, untracked files, disk used twice | Reads |
-| `import-check` | Files whose media info says they are broken | Reads |
-| `integrity-scan` | ffprobe each file once | Reads |
-| `hdr-audit` | 2160p HDR problems | Reads |
-| `detect-deletions` | Refreshes titles that lost files outside the arr | Sends Refresh |
+| `storage-audit` | Duplicates, untracked files, disk used twice | Reads | Tasks and logs: Storage check |
+| `import-check` | Files whose media info says they are broken | Reads | Tasks and logs: Broken file check |
+| `integrity-scan` | ffprobe each file once | Reads | Tasks and logs: File integrity scan |
+| `hdr-audit` | 2160p HDR problems | Reads | Tasks and logs: 4K HDR check |
+| `detect-deletions` | Refreshes titles that lost files outside the arr | Sends Refresh | Tasks and logs: Deleted file check |
 | **Media servers, subtitles and requests** | | |
-| `plex-check` / `media-check` | Arr files against Plex / Jellyfin or Emby | Reads |
-| `plex-snapshot` / `media-snapshot` | Records every item's date added | Reads |
-| `plex-addedat` / `media-addedat` | Puts upgraded titles' date added back | Writes dates |
-| `now-playing` | What the media servers play now | Reads |
-| `watch-audit` | Keep this copy, Efficient and 4K ideas from watch history | Reads |
-| `leaving-soon` | Leaving Soon's titles; syncs the collection | Writes the collection |
-| `sub-audit` | Titles with no subtitle in your language; Bazarr health | Reads |
-| `requests-audit` | Why each open Seerr request isn't there yet | Reads |
+| `plex-check` / `media-check` | Arr files against Plex / Jellyfin or Emby | Reads | Tasks and logs: Plex check / Jellyfin / Emby check |
+| `plex-snapshot` / `media-snapshot` | Records every item's date added | Reads | Tasks and logs: Plex dates snapshot / Jellyfin / Emby dates snapshot |
+| `plex-addedat` / `media-addedat` | Puts upgraded titles' date added back | Writes dates | Tasks and logs: Plex date fix / Jellyfin / Emby date fix |
+| `now-playing` | What the media servers play now | Reads | Media server → Media servers |
+| `watch-audit` | Keep this copy, Efficient and 4K ideas from watch history | Reads | Tasks and logs: Watch history ideas |
+| `leaving-soon` | Leaving Soon's titles; syncs the collection | Writes the collection | Media server → Leaving Soon |
+| `sub-audit` | Titles with no subtitle in your language; Bazarr health | Reads | Tasks and logs: Subtitle check |
+| `requests-audit` | Why each open Seerr request isn't there yet | Reads | Tasks and logs: Requests check |
 
 The status page runs nine more, which print one JSON line for it; run by hand they do the same:
 
@@ -184,7 +187,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 - `cross-seed-trigger` lists the torrent imports the upgrade search caused that cross-seed would be asked to search, and sends nothing. With `cross_seed.trigger_after_upgrade` on (off by default), the upgrade search asks cross-seed itself (`POST /api/webhook`, one info hash at a time, at most `cross_seed.max_per_hour`); see [write-gates.md](write-gates.md#download-clients).
 - The upgrade search also waits while an arr has a download-client, root-folder or import health error, runs a backup or update, or has many searches queued, and skips titles already downloading. queue-clean removes nothing from a library whose download client is in error.
 - `sweep.protected_libraries` lists Read only libraries whose Missing and Cutoff Unmet lists the upgrade search searches anyway, with the arr's own search commands and nothing else (no x264 or cf_score lane, no refresh, no grab, no setting changed). `verify` isn't needed for them; see [the FAQ](FAQ.md) for using only the upgrade search.
-- `sweep.skip_guards` turns off the cache, mover or parity guard on a server that has none of that thing (no cache pool, not Unraid): list them, for example `["mover", "parity"]`. Without it a local or ssh-discovery connection waits on a guard it can't read, and `doctor` says so. A guard you configured but that can't be read still holds the sweep.
+- `sweep.skip_guards` (the page's **Settings → General → Connection → Safety checks** writes it: **This server has none: don't wait for it**) turns off the cache, mover or parity guard on a server that has none of that thing (no cache pool, not Unraid): list them, for example `["mover", "parity"]`. Without it a local or ssh-discovery connection waits on a guard it can't read, and `doctor` says so. A guard you configured but that can't be read still holds the sweep.
 - `sweep.cache_pool` (the SSH connection only) has no default: set it to your download pool's path as the SSH session sees it, for example `"/mnt/downloads"` (`doctor` lists the pools it finds). In the container (local connection) the pool is `connection.cache_pool` instead, its path inside the container (`/host/cache` with the Unraid template). Besides its percent-full limit, the upgrade search also waits when what is still downloading (the queues' `sizeleft`) plus the next batch would leave less than `sweep.pool_margin_gb` (50) free there; `"pool_guard": false` turns that off. It also waits while a library's root folder has less free space than that arr's own "minimum free space when importing" plus `sweep.root_free_margin_gb` (10): the arr would refuse the imports (`"root_free_guard": false` turns it off). `fleet` warns about the same thing. `sweep.disk_guards` adds disk-fullness checks that work with any connection method.
 - **Cloudflare indexers (optional):** with `"cloudflare": {"proxy": true, "solver_url": "http://byparr:8191"}` the container also runs a cookie cache in front of Byparr or FlareSolverr on port 8191; point Prowlarr's FlareSolverr proxy at it. It reuses solved cookies, runs one solve per site at a time and backs off a failing site, and the upgrade search waits during a backoff. It's off by default and needs nothing else. See [docs/cloudflare.md](cloudflare.md).
 - With a `tautulli` block (`TAUTULLI_API_KEY` in the environment), or a `jellyfin` or `emby` block whose watch history is on (plays of the last 365 days; with Tautulli too, the latest play wins), the upgrade search searches titles watched in the last 90 days first and never-watched ones last; each lane keeps its own order within those groups. Only an order: nothing is proposed for deletion, and the watch data stays in a hashed cache on your server.
@@ -287,8 +290,8 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 - `qbit-tag [--apply]` adds each torrent's missing tracker tag in qBittorrent and Transmission (Tag by tracker on a schedule: the tracker's host only, newest first, at most `qbit_writes.max_per_confirm` a run; it never removes a tag). Without `--apply` it prints what it would tag; `--apply` needs a torrent client's buttons on (`qbit_writes.enabled`, or `writes` in its block), and the service passes it only when `service.jobs.qbit-tag.apply` is true too. Off by default; each run is one Undo on To fix. See [download-clients.md](download-clients.md).
 - `qbit-signals [--apply]` tags dead torrents (no seeders, or unregistered, for `checks` runs in a row), ones with no library hardlink (noHL) and ones whose trackers all fail, in qBittorrent and Transmission (`qbit_writes.signals`). Tags only: it never removes a torrent, a tag or a file. Report only until `service.jobs.qbit-signals.apply` and a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block); each run is one Undo on To fix.
 - `qbit-category [--apply]` moves finished torrents no arr still queues from one category to another (`qbit_writes.category_moves.rules`), never a cross-seed's shared files; the category (a label in Deluge or rTorrent; Transmission has none) must exist. Report only until `qbit_writes.category_moves.enabled`, a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`; each run is one Undo on To fix.
-- `space-pause [--apply]` stops downloading torrents while free space is under `qbit_writes.space_pause.pause_below_gb` and starts exactly those again above `resume_above_gb` (or at the next run after `qbit_writes.space_pause.enabled` is turned off; turning the job off on Schedule leaves them stopped). Off by default; without `--apply` it prints what it would do. To fix offers **Start them now (space-pause)…**.
-- `mover-pause [--apply]` stops the seeding torrents whose files are on the Unraid cache shortly before the mover's start and starts exactly those again once the mover is done (`qbit_writes.mover_pause`). Off by default; without `--apply` it prints what it would do. To fix offers **Start them now (mover-pause)…**. See [download-clients.md](download-clients.md#mover-pause-unraid).
+- `space-pause [--apply]` stops downloading torrents while free space is under `qbit_writes.space_pause.pause_below_gb` and starts exactly those again above `resume_above_gb` (or at the next run after `qbit_writes.space_pause.enabled` is turned off; turning the job off on Schedule leaves them stopped). Off by default; without `--apply` it prints what it would do. To fix offers **Start the torrents paused for low space…**.
+- `mover-pause [--apply]` stops the seeding torrents whose files are on the Unraid cache shortly before the mover's start and starts exactly those again once the mover is done (`qbit_writes.mover_pause`). Off by default; without `--apply` it prints what it would do. To fix offers **Start the torrents paused for the mover…**. See [download-clients.md](download-clients.md#mover-pause-unraid).
 - **Force import…** on the Queue page, for a download the arr blocked only as a sample or as matched by id: the confirm page lists each file and the title the arr matched, then the arr imports it in copy mode (the download stays). Refused on Read only libraries, and for a Usenet download unless its download client in the arr has Remove Completed off. Undo: none (delete the file in the arr).
 - `queue_clean.strike_rules` (strikes and hours per private/public tracker and new/upgrade, first match wins), `queue_clean.ignore_clients` (the arr's download-client names never touched) and `queue_clean.quiet_hours` (`HH:MM-HH:MM`: the scheduled run removes nothing then) tune queue-clean.
 - `storage-audit` says, for each file stored twice (on To fix's stored-twice rows), why it isn't hardlinked: library and download on different file systems or mounts, the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another download imported it.

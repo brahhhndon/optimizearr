@@ -171,17 +171,20 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (the arr's Int
                   "relabel": ("Relabeling the files you confirmed, each read again first", "up to a few minutes")}
 # the Working… page's heading: the action, as its button said it
 def act_error_words(f, e):
-    """a row button's error names the button and the title, and where to look: "Import of CleanTree: radarr
-    didn't answer in time; it may still be importing. Check the Activity log." / "Rename… of CleanTree: couldn't reach
-    radarr. Check Apps." Other errors (refusals) keep their own words"""
+    """a row button's error leads with the button and the title, then the plain words, the exact error after them
+    (said_with): "Import of CleanTree: radarr took too long to answer. The request was sent and may still finish: …" /
+    "Rename of CleanTree: couldn't reach radarr. Check Apps." A refusal this code wrote keeps its own words"""
     f = f if isinstance(f, dict) else {}
     do, lib = str(f.get("do") or ""), str(f.get("instance") or "the arr")[:100]
     name = act_wait_name(f) or str(f.get("label") or "").rstrip("…. ") or "That button"
     title = str(f.get("title") or "")[:120]
-    lead = f"{name} of {title}: " if title else f"{name}: "
+    # a button with no name of its own (most row buttons post no label): the title alone leads, never "That button"
+    lead = (f"{name} of {title}: " if name != "That button" else f"{title}: ") if title else \
+        f"{name}: " if name != "That button" else ""
     if isinstance(e, subprocess.TimeoutExpired):
-        return lead + f"{lib} didn't answer in time; it may still be working on it. Check the Activity log."
-    why = arrtool.redact(e)
+        return (lead + said_mid(timeout_words(lib, wrote=do not in ACT_READS))) if lead else \
+            timeout_words(lib, wrote=do not in ACT_READS)
+    why, detail = split_said(arrtool.redact(e))
     if re.match(r"^not found / not reachable: ", why):
         rest = why.split(": ", 1)[1]
         # one part per library ("radarr (…); sonarr (…)"), each worded on its own
@@ -196,7 +199,240 @@ def act_error_words(f, e):
         if down:
             said.append(f"{'Couldn' if said else 'couldn'}'t reach {'; '.join(down)}. Check Apps.")
         return lead + " ".join(said)
-    return why                          # a refusal's own words already say what and why
+    if not lead or why.startswith(name) or why.startswith(lead.strip()):
+        if not lead and not detail:
+            why, detail = said_parts(why, lib if lib != "the arr" else None)
+        return said_with(why, detail)                   # it names the button already (too_soon_words)
+    if not detail:
+        plain, detail = said_parts(why, lib if lib != "the arr" else None)
+        why = plain
+    return said_with(lead + said_mid(why), detail)
+
+
+def short_key_words(slot):
+    """why a key or password under 8 characters is refused, for its kind of slot: an API key that short is a partial
+    copy (copy all of it again, from where the app shows it); a password that short couldn't be hidden in the logs
+    (Deluge's stock one, "deluge", is too short); anything else, copy it whole"""
+    slot = slot if isinstance(slot, dict) else {}
+    label = str(slot.get("label") or "")
+    if label.endswith("password"):
+        return ("that is too short for a password (8 characters or more): Optimizearr can't hide one that short in "
+                "its logs. Set a longer password in the app first (Deluge's stock one, deluge, is too short), then "
+                "save that one here")
+    if label.endswith("API key") or "API key (" in label:
+        kind = slot.get("app") or ("radarr" if slot.get("kind") == "arr" else slot.get("kind")) or ""
+        where = arrtool.CONN_KEY_WHERE.get(kind)                 # Radarr and Sonarr show it in the same place
+        return ("that is too short for an API key, so it is probably part of one (an API key is usually 32 "
+                "characters). Copy all of it" + (f" from the app's {where}" if where else " from the app") +
+                ", then paste it again")
+    what = label if re.match(r"^[A-Za-z][\w .:()-]{0,60}\Z", label) else "key"
+    return f"that is too short for a {what} (8 characters or more): copy all of it from the app, then paste it again"
+
+
+# the row buttons that only read (a timeout there changed nothing); every other one sent something
+ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview")
+
+# a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
+# break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
+EXACT_SEP = "\nThe exact error: "
+
+
+def said_with(plain, detail=""):
+    """the plain sentence and the exact error as one message (a raise, a flash): split_said reads it back"""
+    p, d = str(plain or "").strip(), str(detail or "").strip()
+    return f"{p}{EXACT_SEP}{d}" if d and d.strip(" .") != p.strip(" .") else p
+
+
+def split_said(text):
+    """(plain, exact error) of a message said_with made; (the text, "") for any other"""
+    t = str(text or "")
+    if EXACT_SEP in t:
+        p, d = t.split(EXACT_SEP, 1)
+        return p.strip(), d.strip()
+    return t.strip(), ""
+
+
+# raw tool or Python output (an "http://" in a sentence is not): said_parts puts only this in words
+_SAID_RAW_RX = re.compile(r"\[Errno|<urlopen|Traceback|\b[A-Z]\w*(?:Error|Exception)\b|\bSTOP:|\bBLOCKED:|CRASHED|[{}]|"
+                          r"/api/|exited with code|\bHTTP (?:Error )?\d{3}\b|\berrno\b|\bconnection refused\b|"
+                          r"\btimed out\b", re.I)
+# "Remove of Dune: radarr: DELETE …": a lead in plain words (a button, "the test failed") before a raw error
+_SAID_LEAD_RX = re.compile(r"^([A-Za-z][^:\n]{0,80}? [^:\n]{1,80}): (\S.*)\Z", re.S)
+
+
+# a page button's refusal as arrtool's cmd_act words it ("radarr refused it: Movie 9 does not exist (POST /command:
+# HTTP 400)", "Part of it went through: 1 change was made first …; then radarr refused the next one (…)"): already
+# said for a person, so never classed again. The plain sentence is the line up to its bracket, kept whole (what went
+# through, which app refused, its own words); the bracket (the request and its HTTP code) is the exact error
+_ACT_SAID_RX = re.compile(r"^(?:STOP:\s*)?((?:Part of it went through: .{1,400}?; then )?.{0,200}?"
+                          r"\b(?:refused (?:it|the next one)|answered with an error of its own|"
+                          r"may or may not have done (?:it|the next one))\b.{0,400}?)\s*"
+                          r"\(((?:[A-Za-z]+ )?(?:GET|PUT|POST|DELETE) \S{1,120}: HTTP (\d{3})|"
+                          r"[A-Za-z]+ \S{1,120}: HTTP (\d{3})|HTTP (\d{3}))\)\s*\Z", re.S)
+
+
+def act_said_parts(text):
+    """(plain, exact error) of a cmd_act line (_ACT_SAID_RX), or None for any other text. A request the app didn't
+    know (HTTP 404) with no words of its own says the likely reason: the item went since the page was read"""
+    m = _ACT_SAID_RX.match(str(text or "").strip())
+    if not m:
+        return None
+    plain = m.group(1).strip().rstrip(":;,")
+    code = m.group(3) or m.group(4) or m.group(5)
+    plain += "" if plain.endswith((".", "?", "!")) else "."
+    if code == "404" and re.search(r"\brefused (?:it|the next one)\.\Z", plain):
+        plain += " It may have been removed in the app since this page was read."
+    return plain[:1].upper() + plain[1:] if plain.startswith("Part") else plain, m.group(2)
+
+
+def said_parts(text, lib=None, app=None):
+    """(plain, exact error) for a message that may be raw tool or Python output: cmd_act's refusals kept as they are
+    (act_said_parts), arrtool's STOP / BLOCKED lines through stop_line_words, raw output through error_words (a lead
+    in plain words kept in front), a sentence this code wrote as it is, with no exact error"""
+    t = str(text or "").strip()
+    p, d = split_said(t)
+    if d:
+        return p, d
+    act = act_said_parts(t)
+    if act:
+        return act
+    st = stop_line_words(t)
+    if st:
+        return st, re.sub(r"^STOP:\s*", "", t)
+    m = _SAID_LEAD_RX.match(t)
+    lead, rest = (m.group(1), m.group(2)) if m and not _ERR_RAWISH_RX.search(m.group(1)) else ("", t)
+    if lead:
+        st = stop_line_words(rest)
+        if st:
+            return f"{lead[:1].upper()}{lead[1:]}: {said_mid(st)}", re.sub(r"^STOP:\s*", "", rest)
+        act = act_said_parts(rest)
+        if act:
+            return f"{lead[:1].upper()}{lead[1:]}: {said_mid(act[0])}", act[1]
+    if not _SAID_RAW_RX.search(rest):
+        return t, ""
+    # a sentence that names several causes ("radarr refused the connection, sonarr refused its key") is said as it is:
+    # one class for it would invent a single cause
+    kinds = {error_words(x, app, lib).kind for x in re.split(r"[;,] (?=[A-Za-z][\w.-]{0,40} )", rest) if x.strip()}
+    if len(kinds & set(ERROR_WORDS)) > 1:
+        return t, ""
+    ew = error_words(rest, app, lib)
+    if not ew.detail or ew.kind in ("unknown", "said"):
+        return t, ""                    # no class it knows: the line as it is, never a made-up cause
+    plain = ew.said + (f" {ew.fix_text}" if ew.fix_text and ew.kind in ("bug", "unknown") else "")
+    return (f"{lead[:1].upper()}{lead[1:]}: {said_mid(plain)}" if lead else plain), ew.detail
+
+
+# arrtool's refusals (its STOP: and BLOCKED: lines) in the page's words. arrtool's lines stay as they are (tests and
+# AGENTS.md rely on them); the page says them this way and keeps the line itself as the exact error
+_STOP_LIB = r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})"
+_STOP_PROTECT_RX = re.compile(r"^(?:[\w-]+: )?" + _STOP_LIB + r" is protected\b(.*)\Z", re.S)
+_STOP_BLOCKED_RX = re.compile(r"^BLOCKED: (?:GET|PUT|POST|DELETE) \S+ on (protected instance )?" + _STOP_LIB +
+                              r"(?:: (.*)| \(.*\))?\Z", re.S)
+_STOP_RUNNING_RX = re.compile(r"^([a-z][a-z0-9-]{1,40}) is running now \(another run holds its lock\)")
+_STOP_NOBLOCK_RX = re.compile(r'^no "?([a-z]+)"?(?:, "?[a-z]+"? or "?[a-z]+"?)? block\b')
+_STOP_NOTLIB_RX = re.compile(r"^(?:[\w-]+: )?(?:instance )?" + _STOP_LIB +
+                             r"(?:: not a library| is not) in the config\b")
+_STOP_NEWER_RX = re.compile(r"^(\w+) (\S+) is newer than this tool was tested on \((\w+ \d+)\)")
+# what a Read only library refuses, by the words of its refusal: (what it doesn't do there)
+STOP_PROTECT_VERBS = (("import", "import downloads into"), ("add the title", "add titles to"),
+                      ("renamed", "rename files in"), ("rename", "rename files in"), ("replaced", "replace files in"),
+                      ("groups are never changed", "relabel files in"))
+
+
+def stop_line_words(line):
+    """one arrtool refusal line ("STOP: …" or the text after it) in the page's words, or None when it isn't one of
+    the shapes the page knows (the caller then shows the line as it is)"""
+    t = re.sub(r"^\s*(?:STOP:\s*)+", "", str(line or "")).strip()
+    if not t:
+        return None
+    m = _STOP_BLOCKED_RX.match(t)
+    if m:
+        lib, why = m.group(2), (m.group(3) or "").strip()
+        if m.group(1):
+            return stop_line_words(f"{lib} is protected")
+        n = _STOP_NEWER_RX.match(why)
+        if n:
+            why = (f"it runs {n.group(1)} {n.group(2)}, newer than the {n.group(3)} Optimizearr was tested on, so it "
+                   "writes nothing there yet")
+        elif "is read-only in this tool" in why:
+            why = f"{why.split(' is read-only', 1)[0]} is read only in Optimizearr: it is read, never written"
+        elif why.startswith("HolyArrs is not supported"):
+            why = "it is HolyArrs, which Optimizearr only reads"
+        elif "not one of the page's safe commands" in why:
+            why = "that request isn't one the page may send there"
+        return f"{lib}: {why.rstrip('.') or 'refused'}. Nothing was sent."
+    m = _STOP_PROTECT_RX.match(t)
+    if m:
+        verb = next((v for w, v in STOP_PROTECT_VERBS if w in m.group(2)), "change anything in")
+        return (f"{m.group(1)} is a Read only library, so Optimizearr doesn't {verb} it. Do it in Radarr or Sonarr "
+                "itself, or change the library's type on Settings → Libraries.")
+    m = _STOP_RUNNING_RX.match(t)
+    if m:
+        try:
+            name = job_label(m.group(1))[0]
+        except Exception:
+            name = m.group(1)
+        return f"{name} is already running. Try again when it has finished; nothing was sent."
+    m = _STOP_NOBLOCK_RX.match(t)
+    if m:
+        app = ("A media server (Plex, Jellyfin or Emby)" if " or " in t.split("block", 1)[0]
+               else _app_word(m.group(1)) or m.group(1).capitalize())
+        return f"{app} isn't set up yet. Add it on Settings → Integrations."
+    if re.search(r"--apply needs --understood\b", t):
+        return "Tick the box on the confirm page first. Nothing was changed."
+    m = _STOP_NOTLIB_RX.match(t)
+    if m:
+        return (f"{m.group(1)} isn't a library in the settings (any more). Reload the page; if it was renamed, use "
+                "its new name.")
+    if t.startswith("safe mode:"):
+        return SAFE_MODE_REFUSAL
+    return None
+
+
+def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
+    """the one place a failed arrtool run becomes page words -> a said_with message: its last STOP / BLOCKED line in
+    the page's words (stop_line_words; error_words for raw output), else the exit code in words (exit_words). The
+    line itself, or "{cmd}: exit code N", is the exact error. button: the lead ("Why not"); wrote: the run may have
+    sent something (says "Nothing more was sent" only when it can't have)"""
+    lines = [x.strip() for x in str(output or "").splitlines() if x.strip()]
+    line = next((x for x in reversed(lines) if re.search(r"\bSTOP:|\bBLOCKED:|is running now \(another run", x)),
+                None)
+    lead = f"{button}: " if button else ""
+    if line is None:
+        rc_ = f"exit code {rc}" if rc is not None else "no exit code"
+        what = exit_words(rc)
+        tail = "" if wrote else " Nothing was changed."
+        return said_with(f"{lead}{what[:1].upper() if not lead else what[:1]}{what[1:]}.{tail}",
+                         f"{cmd}: {rc_}" if cmd else rc_)
+    raw = arrtool.redact(re.sub(r"^.*?\bSTOP:\s*", "", line, count=1)).strip()[:ERR_DETAIL_MAX]
+    plain, detail = said_parts(raw, lib)
+    # a sentence keeps its case (a library's name too); after a lead its first ordinary word goes lower case
+    return said_with(lead + (said_mid(plain) if lead else plain), detail)
+
+
+def tool_garbled_words(cmd, button=None, wrote=False):
+    """arrtool answered, but not with what the page reads (no JSON, the wrong record) -> a said_with message"""
+    lead = f"{button}: " if button else ""
+    return said_with(f"{lead}{'o' if lead else 'O'}ptimizearr got an answer it couldn't read from its own tool. "
+                     f"{'Nothing more was sent' if wrote else 'Nothing was changed'}. Try again; if it repeats, "
+                     "download the support bundle (System → About).", f"{cmd}: the output is not what the page reads")
+
+
+# Run plan and Apply, as a refusal names them ("Run plan is running: wait for it to finish")
+PLAN_APPLY_WORDS = {"plan": "Run plan", "apply": "Apply"}
+
+
+def import_refused_words(source):
+    """an import whose file the tool couldn't read: which tool's file, and that nothing changed"""
+    tool = getattr(arrtool, "IMPORT_LABEL", {}).get(source) or str(source)
+    return f"The file couldn't be read as a {tool} settings file. Nothing was changed."
+
+
+def busy_words(what, n=None):
+    """a button refused because others like it are still running: nothing was sent"""
+    if n:
+        return f"{n} buttons are already running. Try again in a moment; nothing was sent for this one."
+    return f"Another {what} is running. Try again in a moment; nothing was sent for this one."
 
 
 ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interactive Search", "import": "Import",
@@ -757,7 +993,7 @@ def tool_json(text):
     try:
         return json.loads(text)
     except ValueError as e:
-        raise RuntimeError(f"the tool printed something that isn't JSON ({e.msg})") from None
+        raise RuntimeError(tool_garbled_words("the tool") + f" (output not JSON: {e.msg})") from None
 
 
 def job_failing(name, j):
@@ -970,6 +1206,56 @@ def delivery_result(resp, err=None):
     return f"HTTP {code}" if isinstance(code, int) else "sent"
 
 
+# a target's kind as a sentence names it (the Send test flash and the Delivery log's second line)
+TARGET_KIND_WORDS = {"ntfy": "ntfy", "discord": "Discord", "apprise": "Apprise", "webhook": "The webhook",
+                     "gotify": "Gotify", "pushover": "Pushover", "telegram": "Telegram", "slack": "Slack",
+                     "custom": "The notifier", "other": "The target", "-": "The target"}
+_DELIVERY_HTTP_RX = re.compile(r"^HTTP (\d{3})\Z")
+_DELIVERY_ERR_RX = re.compile(r"^error: ([A-Za-z_][A-Za-z0-9_.]{0,60})\Z")
+# errors that mean the address wasn't reached at all (no answer, no name, refused, cut off)
+DELIVERY_UNREACHED = {"URLError", "TimeoutError", "timeout", "gaierror", "ConnectionRefusedError",
+                      "ConnectionResetError", "ConnectionAbortedError", "RemoteDisconnected", "OSError",
+                      "socket.timeout", "socket.gaierror", "BrokenPipeError", "IncompleteRead"}
+
+
+def delivery_words(result, kind=None):
+    """what a delivery result (delivery_result's "HTTP 404", "error: URLError") means, in words, for the Send test
+    flash and the Delivery log: "" for a success or a mute. Built from the status and the error's kind only, so it
+    never carries the target's URL; the status itself ends the sentence (the expert's line)"""
+    r = str(result or "").strip()
+    name = TARGET_KIND_WORDS.get(str(kind or "").lower(), "The target")
+    low = "the" + name[3:] if name.startswith("The ") else name
+    m = _DELIVERY_HTTP_RX.match(r)
+    if m:
+        code = int(m.group(1))
+        if code < 300:
+            return ""
+        if code in (401, 403):
+            return (f"{name} refused it: the token or webhook URL is wrong or was revoked. Save it again on "
+                    f"Settings → Keys. ({r})")
+        if code == 404:
+            return f"{name} doesn't know this address: the webhook was deleted, or the URL is cut short. ({r})"
+        if code == 400:
+            what = {"telegram": "check the chat id", "pushover": "check the user key"}.get(
+                str(kind or "").lower(), "check the target's settings")
+            return f"{name} didn't accept the message: {what}. ({r})"
+        if code == 429:
+            return f"{name} is rate-limiting; it will work again shortly. ({r})"
+        if code >= 500:
+            return f"{name} had an error of its own. Try again later. ({r})"
+        return f"{name} answered with an error. ({r})"
+    m = _DELIVERY_ERR_RX.match(r)
+    if m:
+        err = m.group(1)
+        if err in DELIVERY_UNREACHED:
+            return (f"Couldn't reach {low}: is the address right, and can this container reach the internet? "
+                    f"({err})")
+        if "SSL" in err or "Certificate" in err:
+            return f"Couldn't make a secure connection to {low}: its certificate wasn't accepted. ({err})"
+        return f"Sending to {low} failed; the Service log has the line. ({err})"
+    return ""
+
+
 _DISCORD_MD = re.compile(r"([\\*_~`|>\[\]()#<])")
 
 
@@ -981,7 +1267,7 @@ def discord_escape(text):
 DISCORD_COLOR = {"high": 0xD83C3E, "resolved": 0x2E9E5B, "low": 0x3B82C4}     # an embed's side bar, by severity
 
 
-_DIGEST_TITLE_RX = re.compile(r"daily digest: (\d{1,6}) waiting, (\d{1,6}) still open")
+_DIGEST_TITLE_RX = re.compile(r"daily digest: (\d{1,6}) (?:waiting|updates?), (\d{1,6}) (?:problems? )?still open")
 
 
 def public_body(title, msg, level, key=None, base_url=None):
@@ -1001,27 +1287,40 @@ def public_body(title, msg, level, key=None, base_url=None):
                 f"{plural(int(m.group(2)), 'problem')} still open" + tail)
     words, href, _ = alert_fix(k)
     if href and level in ("high", "low", "resolved"):
-        lead = {"high": "A problem needs you", "resolved": "A problem was resolved"}.get(
-            level, "Something failed" if k.startswith("job failed: ") else "Something changed")
-        return f"{lead}: {words}" + tail
+        job = k.startswith("job failed: ")
+        lead = {"high": "A problem needs you", "resolved": "Fixed"}.get(
+            level, "A job failed" if job else "Something changed")
+        return f"{lead}: {alert_noun(k) if (job and level == 'low') or level == 'resolved' else words}" + tail
     return {"high": "A problem needs you", "resolved": "A problem was resolved",
             "low": "Something changed"}.get(level, "Something changed") + tail
 
 
 def alert_title(key):
-    """a push's title for an alert key: the page's words for it ("Config check failed", "Plex check failed"),
-    or the key as it is when the page has none"""
+    """a push's title for an alert key: the page's words for it ("Config check failed", "Plex check failed"), "Fixed:
+    Config check" for a digest's "resolved: verify failed", or the key as it is when the page has none"""
     k = str(key or "")
+    if k.startswith("resolved: "):
+        return f"Fixed: {alert_noun(k[len('resolved: '):])}"
     words, href, _ = alert_fix(k)
     if k.startswith("sweep waiting") and ":" in k:
         return f"{words}: {k.split(':', 1)[1].strip()}"
     return words if href else k
 
 
+# the arr's own lines keep their words: titles and counts (Leaving Soon's lists, a requester's notice)
+_PUSH_AS_IS = ("leaving soon: ", "resolved: ", LS_FOR)
+
+
 def alert_push_text(key, msg):
-    """the details a push carries: the error in plain words (plain_error) for a kind the page knows, as Status shows
-    it; any other alert's message as it is"""
-    return plain_error(msg) if alert_fix(key)[1] else str(msg)
+    """the details a push carries: the message in plain words (plain_error: no "FLEET:" or "audit exited with code
+    2:" lead), as Status shows it, then the kind's one "what to do" sentence (alert_do). Leaving Soon's title lists
+    and resolved texts as they are"""
+    k = str(key or "")
+    t = str(msg or "") if k.startswith(_PUSH_AS_IS) else plain_error(msg)
+    do = alert_do(k)
+    if do and do not in t:
+        t = t.rstrip() + ("" if not t or t.rstrip().endswith((".", "!", "?")) else ".") + (" " if t else "") + do
+    return t
 
 
 LINKLESS_TARGETS = ("telegram", "slack", "apprise", "discord", "webhook")     # no click link of their own
@@ -1313,7 +1612,7 @@ def quarantine_mount_fix(roots):
     where = ", ".join(roots) or "/host/media"
     return (f"Make the mount at {where} read/write. Unraid: Docker → optimizearr → Edit → that path's Access Mode → "
             "Read/Write, then Apply. Docker compose: drop :ro from that volume. Kubernetes: media.readOnly: false. "
-            "Only quarantine needs it: storage-audit, torrent-audit and integrity-scan work read-only.")
+            "Only quarantine needs it: the Storage check, Torrent check and Integrity scan work read-only.")
 _HOST_PREFIX = re.compile(r"^/host/")
 
 
@@ -1611,27 +1910,61 @@ def safe_mode_config(path):
     return cfg
 
 
+# a JSON parser's complaint in words, by its start: (what is wrong at that point)
+JSON_ERROR_WORDS = (("Expecting ',' delimiter", "a comma is missing just before this point, or a quote isn't closed"),
+                    ("Expecting ':' delimiter", "a colon is missing after a name"),
+                    ("Expecting property name", "a name must be in double quotes here (often a comma too many before "
+                                                "a closing brace)"),
+                    ("Expecting value", "a value is missing here (often a comma too many, or the file is empty)"),
+                    ("Unterminated string", "a quote isn't closed"),
+                    ("Extra data", "there is more text after the end of the settings"),
+                    ("Invalid control character", "a line break or a tab inside quotes"),
+                    ("Invalid \\escape", "a backslash inside quotes needs to be doubled"))
+_JSON_WHY_RX = re.compile(r"^(?P<path>\S*?([^/\s]+\.json)) is not valid JSON: (?P<msg>.+?): line (?P<line>\d+) column "
+                          r"(?P<col>\d+)")
+# every refusal in safe mode says this (the banner at the top of each page has the cause and the fix)
+SAFE_MODE_REFUSAL = ("Safe mode is on: the settings file can't be read, so this is off. The red box at the top of the "
+                     "page says what is wrong and how to put the last working settings back.")
+
+
+def safe_mode_why_words(why):
+    """what is wrong with the refused config, in words: a JSON error as "instances.json, line 24: a comma is missing…",
+    an OS error through friendly_error, anything else as it is"""
+    t = str(why or "").strip()
+    m = _JSON_WHY_RX.match(t)
+    if m:
+        what = next((w for k, w in JSON_ERROR_WORDS if m.group("msg").startswith(k)), m.group("msg"))
+        return f"{m.group(2)}, line {m.group('line')}: {what}"
+    if _ERRNO_RX.search(t) or _ERR_PERM_RX.search(t):
+        return friendly_error(t)
+    return t
+
+
 def safe_mode_html():
-    """the red banner every page shows in safe mode ("" otherwise)"""
+    """the red banner every page shows in safe mode ("" otherwise): what it means and the easiest fix first, then
+    what is wrong in words, then the exact text small"""
     try:
         info = SAFE_MODE_FN()
     except Exception:
         info = None
     if not info:
         return ""
+    why = str(info.get("why") or "")
     if info.get("restarting"):
         state = ("<p><b>The config loads again:</b> the service is restarting on it to leave safe mode. Reload this "
                  "page in a few seconds.</p>")
     else:
-        state = ("<p>Put a good config back with <a href='/settings?tab=general#config-backups'>Settings → General → "
-                 "Roll back…</a> (Config backups), or fix the file by hand. As soon as the file loads, the service "
-                 "restarts itself on it within a minute and leaves safe mode; restarting the container does the "
-                 "same.</p>")
-    return (f"<section class=bad id=safe-mode role=alert><h2>Safe mode: the config was refused at start</h2>"
-            f"<p><code>{_e(info.get('path'))}</code>: {_e(info.get('why'))}</p>"
-            "<p>Nothing runs until it loads: every scheduled job, the upgrade search, webhooks, Run now and every "
-            "button that changes something are off, and no arrtool write runs. The Cloudflare cache is not "
-            f"started. Pages show a stand-in config with no libraries.</p>{state}</section>")
+        state = ("<p>Or fix the file by hand. As soon as it loads, the service restarts itself on it within a minute "
+                 "and leaves safe mode; restarting the container does the same.</p>")
+    words = safe_mode_why_words(why)
+    exact = f"{info.get('path')}: {why}" if info.get("path") else why
+    return (f"<section class=bad id=safe-mode role=alert><h2>Safe mode: the settings file can't be read</h2>"
+            "<p><span class=errp>Everything is paused, and nothing is lost. Easiest fix: "
+            "<a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last working "
+            f"settings back.</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
+            "<p class=mut>Until it loads, nothing runs: every scheduled job, the upgrade search, webhooks, Run now and "
+            "every button that changes something are off, and no arrtool write runs. The Cloudflare cache is not "
+            "started. Pages show a stand-in config with no libraries.</p></section>")
 
 
 # ================================================================= scheduler
@@ -1891,6 +2224,10 @@ def cfg_view(cfg):
     return dict(cfg, **{k: {} for k in bad}) if bad else cfg
 
 
+# a drift line "<library>: no quality profile carries format scores. [score_profiles names …]" (arrtool.invariants)
+_NO_SCORED_PROFILE_RX = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,63}): no quality profile carries format scores\."
+                                   r"\s*(score_profiles names )?")
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -1935,6 +2272,8 @@ class Service:
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
         STAGED_FN = lambda: bool(self.pending_edits())   # noqa: E731
+        global ALLOWED_VERSIONS_FN
+        ALLOWED_VERSIONS_FN = lambda: allowed_versions(self.cfg)   # noqa: E731
         global SAVED_SECRET_FN
         NAV_OFF_FN, JOB_INFO_FN, SAVED_SECRET_FN = self.off_pages, self.job_brief, self.saved_secret
         global THEME_FN, TOOLBAR_STATE_FN
@@ -1973,6 +2312,7 @@ class Service:
         self.notifier = notifier or self._ntfy
         self.lock = threading.RLock()
         self.pending_lock = threading.RLock()    # stage/unstage/discard/plan snapshot: one at a time
+        self.wizard_key_errs = {}               # step 5: {variable: why its key was refused}, never a value
         self.flash = collections.OrderedDict()  # error id -> message, so /changes?error= shows only our own text
         self.typed = collections.OrderedDict()  # id -> (block, {field: text}): a refused card's typed values
         self.logs = {}
@@ -2047,7 +2387,7 @@ class Service:
         return {"why": self.safe_mode, "path": self.config_path, "restarting": bool(self.restart_wanted)}
 
     def _safe_mode_act(self, args, timeout, stdin=None):
-        raise RuntimeError(f"safe mode: no command runs while the config is refused ({self.safe_mode})")
+        raise RuntimeError(said_with(SAFE_MODE_REFUSAL, f"safe mode: no command runs ({self.safe_mode})"))
 
     def _safe_mode_tick(self):
         """tick in safe mode: no job, upgrade search, webhook, digest or alert; only a look at the config file. Once
@@ -2141,12 +2481,12 @@ class Service:
             add("torrents", None, "space-pause", f"{plural(len(held), 'torrent')} stopped while free space was low",
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
-                "space-pause starts them again once free space is back above its limit. "
-                "Start them now (space-pause)… starts them now (turning space-pause off leaves them stopped)."
+                "Pausing for low space starts them again once free space is back above its limit. "
+                "Start the torrents paused for low space… starts them now (turning that pause off leaves them stopped)."
                 + ("" if arrtool.qbit_writes_conf(self.cfg or {})["any"] else
                    " Its button is off: %s (turned on at %s); or start them in the torrent client."
                    % torrent_off_words(self.cfg)),
-                acts=[{"do": "qbit-space-resume", "target": "space", "label": "Start them now (space-pause)…"}]
+                acts=[{"do": "qbit-space-resume", "target": "space", "label": "Start the torrents paused for low space…"}]
                 if arrtool.qbit_writes_conf(self.cfg or {})["any"] else None,
                 files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200])
         sg = load(arrtool.SIGNALS_STATE)
@@ -2306,8 +2646,8 @@ class Service:
         self.config_refused = err
         if err:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the config is refused: {err}\n")
-            self.alert("config refused", f"Every job refuses the config: {err}. Fix the file (or roll back to a "
-                       "backup on Settings → General → Config backups); the page picks the edit up within a minute.")
+            self.alert("config refused", f"{config_refusal_words(err, 'file')} Fix the file, or roll back to a "
+                       "backup on Settings → General → Config backups; the page picks the edit up within a minute.")
         else:
             self.resolve("config refused", "the config passes its check")
 
@@ -2504,7 +2844,8 @@ class Service:
             if getattr(self.notifier, "__func__", None) is Service._ntfy and \
                     any(any(str(key).startswith(p) for p in target_only(t) or ())
                         for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)):
-                self._send(f"Optimizearr: {key}", msg, "household", key)      # a household target: now, not later
+                self._send(LS_HOUSEHOLD_TITLE.get(key) or f"Optimizearr: {alert_title(key)}", msg, "household",
+                           key)      # a household target: now, not later
         else:
             self._send(f"Optimizearr: {alert_title(key)}", alert_push_text(key, msg), level, key)
         self.save()
@@ -2518,7 +2859,7 @@ class Service:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} requester notice {h}\n")
             if any(isinstance(t, dict) and target_takes(t, key)
                    for t in (self.cfg.get("notify") or {}).get("targets") or []):
-                self._send("Optimizearr: Leaving Soon", msg, "household", key)
+                self._send(LS_REQUESTER_TITLE, msg, "household", key)
 
     def _settle_problems(self):
         """problems whose own check can no longer pass: the job or the upgrade search was turned off, or the config reads
@@ -2539,7 +2880,7 @@ class Service:
     def _settle_space_pause(self, key):
         """space-pause is turned off, so it never runs again to resolve its own alert. Its state holds no
         torrent it stopped: resolved. Otherwise the problem stays up and names them (no push: To fix's Start them
-        now (space-pause)… or qBittorrent starts them, and the next tick resolves it). An unreadable state keeps it."""
+        the torrents paused for low space… or qBittorrent starts them, and the next tick resolves it). An unreadable state keeps it."""
         try:
             with open(os.path.join(self.state_dir, arrtool.SPACE_PAUSE_STATE), encoding="utf-8") as fh:
                 st = json.load(fh)
@@ -2551,12 +2892,12 @@ class Service:
         if not isinstance(held, dict):
             return
         if not held:
-            self._resolve(key, "space-pause is turned off and holds no stopped torrents")
+            self._resolve(key, "Pausing for low space is turned off and holds no stopped torrents")
             return
         names = [str(v.get("name") or h) if isinstance(v, dict) else str(h) for h, v in sorted(held.items())]
-        msg = (f"space-pause is turned off and still holds {plural(len(names), 'torrent')} it stopped: "
+        msg = (f"Pausing for low space is turned off and still holds {plural(len(names), 'torrent')} it stopped: "
                + ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
-               + ". Start them with To fix → Start them now (space-pause)…, or in the torrent client.")[:400]
+               + ". Start them with To fix → Start the torrents paused for low space…, or in the torrent client.")[:400]
         msg = arrtool.redact(msg)
         p = self.problems.get(key)
         if p is not None and p.get("msg") != msg:
@@ -2575,19 +2916,17 @@ class Service:
         now = self.clock()
         self.alerts.pop(key, None)
         lasted = fmt_duration((now - (parse_iso(p.get("since")) or now)).total_seconds())
-        msg = f"{key}: resolved after {lasted}" + (f" ({why})" if why else "")
-        self.log("service").write(f"{now:%m-%d %H:%M} RESOLVED {msg}\n")
+        self.log("service").write(f"{now:%m-%d %H:%M} RESOLVED {key}: resolved after {lasted}"
+                                  + (f" ({why})" if why else "") + "\n")
+        body = resolved_text(key, lasted, why)
         if self.quiet(now):
-            self._to_digest(now, f"resolved: {key}", msg)
+            self._to_digest(now, f"resolved: {key}", body)
         else:
-            words = alert_title(key)
             if "sent_to" in p and getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(key):
                 if not hasattr(self, "_resolved_to"):
                     self._resolved_to = {}
                 self._resolved_to[key] = list(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
-            self._send(f"Optimizearr: resolved: {words}", f"{words}: resolved after "
-                       + ("under a minute" if lasted == "0 min" else lasted) + (f" ({why})" if why else ""),
-                       "resolved", key)
+            self._send(f"Optimizearr: fixed: {alert_noun(key)}", body, "resolved", key)
         self.save()
         return True
 
@@ -2650,7 +2989,8 @@ class Service:
                      if v.get("days_left") is not None and v["days_left"] < days)
         if low:
             self.alert("disk running out", "; ".join(f"{n}: about {d:.0f} days left" for d, n in low[:6]) +
-                       " at the last 30 days' rate (linear; a share's free space is the sum across its disks)")
+                       " at the last 30 days' rate (linear; a share's free space is the sum across its disks). "
+                       "Free some space, or let the upgrade search shrink files (Storage).")
         else:
             self.resolve("disk running out", "the forecast is above " + f"{days:g} days")
 
@@ -2805,7 +3145,9 @@ class Service:
                         (now - sw["wait_since"]).total_seconds() > GUARD_WAIT_ALERT:
                     self.alert(f"sweep waiting: {sw['wait_guard']}",
                                f"The upgrade search has waited on the {sw['wait_guard']} safety check since "
-                               f"{sw['wait_since']:%m-%d %H:%M}: {sw['reason']}")
+                               f"{sw['wait_since']:%m-%d %H:%M}: {str(sw['reason']).rstrip('.')}. Nothing is "
+                               "wrong unless that really takes this long; the search goes on by itself when the "
+                               "check clears.")
                 return
             lines = p.snapshot() if hasattr(p, "snapshot") else list(getattr(p, "lines", []))
             sw["proc"] = None
@@ -2816,8 +3158,10 @@ class Service:
                 why = next((x for x in reversed(lines) if "STOP:" in x), None) or (lines[-1] if lines else f"exit {rc}")
                 self._block(why.strip())
                 sw["state"], sw["reason"] = "error", sw["blocked"]
-                self.alert("sweep stopped on an error", f"The upgrade search exited with code {rc}: {sw['blocked']}. It stays "
-                                                        f"stopped until verify passes.")
+                why = plain_error(sw["blocked"]).rstrip(".")
+                self.alert("sweep stopped on an error", f"The upgrade search stopped: {why}. It starts again after the "
+                                                        "next config check passes (Status → Check config again). "
+                                                        f"(exit {rc})")
             sw["wait_guard"] = sw["wait_since"] = None
             if os.path.exists(self.stop_file) and not sw["user_stopped"]:
                 os.remove(self.stop_file)
@@ -2898,11 +3242,11 @@ class Service:
             if name in ("qbit-signals", "qbit-category") and self.qbit_job_apply_hold(name) is None:
                 extra = ["--apply"]
             if extra and name == "queue-clean" and (self.jobs.get("drift") or {}).get("rc") == 1:
-                extra += ["--hold-not-upgrade", "the last drift found the live formats differ from the config"]
+                extra += ["--hold-not-upgrade", "the last Edits in the arrs check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
             rc, lines = self.runner.run(name, self.flags() + JOB_ARGS[name] + extra, self.log(name),
                                         should_abort=should_abort)
         except Exception as e:
-            rc, lines = 99, [f"could not run {name}: {e}"]
+            rc, lines = 99, [f"{job_label(name)[0]} could not start: {e}"]
             self.log(name).write(lines[0] + "\n")
         finally:
             self.running = None
@@ -2949,7 +3293,7 @@ class Service:
                 if resume:
                     self.log("service").write(f"{end:%m-%d %H:%M} nightly verify passed: the upgrade search stopped from the "
                                               "status page resumes\n")
-                self.resolve("verify failed", "verify passed")
+                self.resolve("verify failed", "the config check passed")
                 self.resolve("apply from the page failed", "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
@@ -2961,9 +3305,9 @@ class Service:
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
             self.alert("arr settings changed", summ)        # low: once a day per key; the list is on To fix
         elif name == "fleet" and rc == 1 and summ.startswith("FLEET:"):
-            self.alert("fleet problems", summ)
+            self.alert("fleet problems", fleet_alert_words(summ))
         elif name == "fleet" and rc == 0:
-            self.resolve("fleet problems", "the fleet check is clean")
+            self.resolve("fleet problems", "the Apps check found nothing")
         elif name == "groups-report" and rc == 1:
             self.alert("new release groups", summ)
         elif name == "upgrade-report" and rc == 1 and summ.startswith("UPGRADE REPORT:"):
@@ -2980,7 +3324,7 @@ class Service:
                              ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
                 found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
                 if found:
-                    self.alert(key, SECRET_RX.sub("[redacted]", " | ".join(found))[:400], "digest")
+                    self.alert(key, SECRET_RX.sub("[redacted]", "\n".join(found))[:400], "digest")
             # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
             for x in lines:
                 m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,600})\Z", x.strip())
@@ -2990,15 +3334,17 @@ class Service:
             self.alert("Dictionarry lists changed", summ)
         elif name == "queue-clean" and rc == 1 and any(x.startswith("SAFETY STOP") for x in lines):
             stop = next(x for x in reversed(lines) if x.startswith("SAFETY STOP"))
-            self.alert("queue clean safety stop", SECRET_RX.sub("[redacted]", stop.strip())[:300])
+            self.alert("queue clean safety stop", queue_stop_words(SECRET_RX.sub("[redacted]", stop.strip())[:300]))
         elif name == "mover-pause" and rc == 1 and any(x.startswith(("MOVER PAUSE RESUME FAILED",
                                                                        "MOVER PAUSE RESUME HELD")) for x in lines):
             mp = next(x for x in reversed(lines) if x.startswith(("MOVER PAUSE RESUME FAILED", "MOVER PAUSE RESUME HELD")))
-            self.alert("mover pause: torrents still stopped", SECRET_RX.sub("[redacted]", mp.strip())[:300])
+            self.alert("mover pause: torrents still stopped",
+                       pause_held_words(SECRET_RX.sub("[redacted]", mp.strip())[:300], "mover"))
         elif name == "space-pause" and rc == 1 and any(x.startswith(("SPACE PAUSE RESUME FAILED",
                                                                        "SPACE PAUSE RESUME HELD")) for x in lines):
             sp = next(x for x in reversed(lines) if x.startswith(("SPACE PAUSE RESUME FAILED", "SPACE PAUSE RESUME HELD")))
-            self.alert("space pause: torrents still stopped", SECRET_RX.sub("[redacted]", sp.strip())[:300])
+            self.alert("space pause: torrents still stopped",
+                       pause_held_words(SECRET_RX.sub("[redacted]", sp.strip())[:300], "space"))
         elif name == "queue-clean" and rc == 0 and any(x.startswith("GRAB LOOP NEW:") for x in lines):
             gl = next(x for x in reversed(lines) if x.startswith("GRAB LOOP NEW:"))
             self.alert("grab loops", SECRET_RX.sub("[redacted]", gl.strip())[:300])
@@ -3011,17 +3357,17 @@ class Service:
             self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0,
                                    runs=(runs_before + [run])[-JOB_RUNS_KEPT:])
         if failed and not self.config_unedited():        # a fresh install's jobs fail until the config is edited
-            self.alert(f"job failed: {name}", f"{name} exited with code {rc}: {summ}")
+            self.alert(f"job failed: {name}", f"{summ or 'it gave no reason'} (exit code {rc})")
         if not failed:
-            self.resolve(f"job failed: {name}", "it ran again")
+            self.resolve(f"job failed: {name}", "it ran again without an error")
             if name == "queue-clean" and not any(x.startswith("SAFETY STOP") for x in lines):
-                self.resolve("queue clean safety stop", "queue-clean ran without stopping")
+                self.resolve("queue clean safety stop", "queue cleaning ran without stopping itself")
             if name == "mover-pause" and rc == 0 and (any(x.startswith("MOVER PAUSE: started") for x in lines) or
                                                        (lines and lines[0].endswith("; 0 torrents held"))):
-                self.resolve("mover pause: torrents still stopped", "mover-pause started them again")
+                self.resolve("mover pause: torrents still stopped", "the torrents were started again")
             if name == "space-pause" and rc == 0 and (any(x.startswith("SPACE PAUSE: started") for x in lines) or
                                                        any(x.endswith("; 0 torrents held") for x in lines[:1])):
-                self.resolve("space pause: torrents still stopped", "space-pause started them again")
+                self.resolve("space pause: torrents still stopped", "the torrents were started again")
             if name == "audit":
                 self.disk_check()
                 self.housekeep()
@@ -3445,6 +3791,8 @@ class Service:
                 materialize_cformat(cfg["instances"][e["instance"]], e)
             elif e["kind"] == "mode":
                 set_library_mode(cfg, e["instance"], e["mode"], e.get("ladder"), e.get("pack"))
+            elif e["kind"] == "fmtkeep":
+                materialize_fmtkeep(cfg["instances"][e["instance"]], e)
             elif e["kind"] == "ack":
                 tw = cfg.get("trash_watch") if isinstance(cfg.get("trash_watch"), dict) else collections.OrderedDict()
                 cfg["trash_watch"] = tw
@@ -3466,29 +3814,31 @@ class Service:
         k = edit.get("kind")
         if k == "move":
             if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", edit.get("group") or ""):
-                raise ValueError("group: letters, digits and . _ + - only (up to 40)")
+                raise ValueError("Group: use letters, digits and . _ + - only (up to 40 characters).")
             if edit.get("tier") == arrtool.RANK_SHIPPED:
                 # back to this version's rank: only for a group with a move of the owner's, live or staged
                 mv = self.materialize_moves(self.pending_edits()) or arrtool.new_rank_moves()
                 if not any(g.lower() == edit["group"].lower() for g in mv["moves"]) and not any(
                         g.lower() == edit["group"].lower() for g in self.live_moves()["moves"]):
                     raise ValueError(f"{edit['group']} has no rank move of yours: it has this version's rank already")
+            elif not edit.get("tier"):
+                raise ValueError("Pick a rank for the group first: nothing was staged")
             elif edit.get("tier") not in choices["tiers"]:
-                raise ValueError(f"tier: one of {', '.join(choices['tiers'])}")
+                raise ValueError("Rank: pick one of the ranks in the list.")
             edit = {"kind": "move", "group": edit["group"], "tier": edit["tier"]}
         elif k == "score":
             if edit.get("instance") not in choices["libraries"]:
-                raise ValueError(f"library: one of {', '.join(choices['libraries'])}")
+                raise ValueError("Library: pick one of your libraries from the list.")
             if edit.get("key") not in choices["libraries"][edit["instance"]]:
-                raise ValueError("score: not a score name of that library")
+                raise ValueError("Score: pick one of that library's scores from the list.")
             v = edit.get("value")
             if v not in (None, ""):
                 try:
                     v = int(v)
                 except (TypeError, ValueError):
-                    raise ValueError("value: a whole number, or empty to remove the override")
+                    raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
                 if not -20000 <= v <= 20000:
-                    raise ValueError("value: between -20000 and 20000")
+                    raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
             edit = {"kind": "score", "instance": edit["instance"], "key": edit["key"], "value": None if v in (None, "") else v}
         elif k == "overlay":
             edit = self._overlay_edit(edit)
@@ -3496,6 +3846,8 @@ class Service:
             edit = self._profile_edit(edit)
         elif k == "ack":
             edit = self._ack_edit(edit)
+        elif k == "fmtkeep":
+            edit = self._fmtkeep_edit(edit)
         elif k == "import":
             edit = self._import_edit(edit)
         elif k == "mode":
@@ -3506,10 +3858,10 @@ class Service:
                 return edits
         elif k == "decision":
             if edit.get("key") not in choices["decisions"]:
-                raise ValueError(f"decision: one of {', '.join(choices['decisions'])}")
+                raise ValueError("Setting: pick one of the settings in the list.")
             edit = {"kind": "decision", "key": edit["key"], "enabled": edit.get("enabled") in (True, "on", "true", "1")}
         else:
-            raise ValueError("unknown change")
+            raise ValueError(STALE_FORM)
         edits = [e for e in self.pending_edits() if self._edit_key(e) != self._edit_key(edit)] + [edit]
         if k == "move" and self.tiers_legacy() and not self._converting(edits):
             # an old full copy is in use: a move goes into rank-moves.json, so the copy's own moves come along as
@@ -3608,7 +3960,7 @@ class Service:
         i = ((self.cfg or {}).get("instances") or {}).get(n) or {}
         app = APP_NAMES.get(i.get("app"), "the arr")
         if e["mode"] is None:
-            return (f"{n}: back to {inst_mode_words(i)}: the staged mode change is taken out "
+            return (f"{n}: back to {inst_mode_words(i)}: the staged type change is taken out "
                     "of Changes") if self.mode_staged(n) else ""
         extra = ""
         if e["mode"] == "tiered" and i.get("mode") != "tiered":
@@ -3625,10 +3977,10 @@ class Service:
         set in the file), read only or managed with one of the config's ladders. mode None: back to the live one"""
         n = edit.get("instance")
         i = ((self.cfg or {}).get("instances") or {}).get(n)
-        if not isinstance(i, dict) or str(n).startswith("_"):
+        if not config_library(n, i):
             raise ValueError("library: one in the config")
         if lib_kind(i) is None:
-            raise ValueError(f"{n}: its mode is changed in the file only")
+            raise ValueError(f"{n}: its type is changed in the file only")
         mode, lad, pack = edit.get("mode"), edit.get("ladder"), edit.get("pack")
         if mode is None:
             return {"kind": "mode", "instance": n, "mode": None, "ladder": None}
@@ -3656,6 +4008,45 @@ class Service:
             else set()
         return ({k for k in now if TRASH_ACK_RX.match(k)}, {k for k in acked if TRASH_ACK_RX.match(k)})
 
+    def fmtkeep_choices(self):
+        """{library: {format name: "foreign" | "own"}}: the formats the last good plan reports for a Managed library,
+        that the owner may keep scored, stop scoring (foreign only) or leave for later, plus the ones the config
+        already keeps or zeroes (so a choice can be taken back)"""
+        out = collections.defaultdict(dict)
+        pd = self.plan_details() or {}
+        for f in pd.get("foreign") or []:
+            if isinstance(f, dict) and f.get("name"):
+                out[str(f.get("instance"))][str(f["name"])] = "foreign"
+        for lib in pd.get("libraries") or []:
+            for o in lib.get("own") or [] if isinstance(lib, dict) else []:
+                if o.get("name") and o.get("why") != "retired format":
+                    out[str(lib.get("instance"))].setdefault(str(o["name"]), "own")
+        for n, ic in ((self.cfg or {}).get("instances") or {}).items():
+            if isinstance(ic, dict):
+                for key in ("keep_formats", "zero_formats"):
+                    for x in ic.get(key) or [] if isinstance(ic.get(key), list) else []:
+                        out[n].setdefault(str(x), "config")
+        return out
+
+    def _fmtkeep_edit(self, edit):
+        """keep a format scored as it is (keep_formats), stop scoring it (zero_formats: a format this tool didn't
+        build, 0 in the profiles it scores) or decide later (out of both): only a Managed library's format the last
+        plan named, or one its config lists already"""
+        n, name, choice = edit.get("instance"), str(edit.get("name") or ""), edit.get("choice")
+        ic = ((self.cfg or {}).get("instances") or {}).get(n)
+        if not isinstance(ic, dict) or ic.get("mode") != "tiered":
+            raise ValueError("library: a Managed library of this config")
+        if choice not in FMTKEEP_WORDS:
+            raise ValueError(f"choice: one of {', '.join(FMTKEEP_WORDS)}")
+        if not 0 < len(name) <= 120 or re.search(r"[\x00-\x1f\x7f]", name):
+            raise ValueError("format: a format name, up to 120 characters")
+        kind = self.fmtkeep_choices().get(n, {}).get(name)
+        if kind is None:
+            raise ValueError(f"{name} is not a format the last plan named for {n}: run plan again")
+        if choice == "zero" and kind == "own":
+            raise ValueError(f"{name} is one of the formats the plan takes over: keep it, or let the plan replace it")
+        return {"kind": "fmtkeep", "instance": n, "key": name, "choice": choice}
+
     def _ack_edit(self, edit):
         """TRaSH "I disagree on purpose" (on) or Un-acknowledge (off): the key must be a row the last trash-watch
         listed (on) or an entry of trash_watch.acknowledged (off)"""
@@ -3674,7 +4065,7 @@ class Service:
         n, v = edit.get("instance"), edit.get("variant")
         if n not in ov:
             raise ValueError(f"library: Keep/Efficient can be staged only for {', '.join(ov) or 'no library'} "
-                             "(not protected, and the variant is in its features)")
+                             "(not Read only, and it has that variant)")
         if v not in ov[n]:
             raise ValueError(f"variant: one of {', '.join(ov[n])}")
         if len(str(edit.get("title") or "")) > 300:
@@ -3849,7 +4240,7 @@ class Service:
             raise ValueError("pick the file first")
         if len(data) > arrtool.IMPORT_MAX_DB_BYTES or (data[:16] != arrtool.SQLITE_MAGIC and
                                                          len(data) > arrtool.IMPORT_MAX_BYTES):
-            raise ValueError("the file is too large to be a settings file (1 MiB, 8 MiB for a database)")
+            raise ValueError("the file is too large to be a settings file (1 MB, 8 MB for a database)")
         args = [sys.executable, ARRTOOL] + self.flags() + ["import", "--from", source, "-", "--json"]
         libs = self.import_options()
         for app in ("radarr", "sonarr"):
@@ -3867,18 +4258,21 @@ class Service:
         try:
             r = self._run_import(args, data)
         except subprocess.TimeoutExpired:
-            raise ValueError(f"reading the file took longer than {IMPORT_TIMEOUT} s")
+            raise ValueError(said_with(f"Reading the file took too long, so nothing was imported. Nothing was changed.",
+                                       f"import --from {source}: over {IMPORT_TIMEOUT} s"))
         out = (r.stdout or b"").decode("utf-8", "replace") if isinstance(r.stdout, bytes) else (r.stdout or "")
         err = (r.stderr or b"").decode("utf-8", "replace") if isinstance(r.stderr, bytes) else (r.stderr or "")
         if r.returncode != 0:
             why = [x.split("STOP:", 1)[1].strip() for x in err.splitlines() if "STOP:" in x]
-            raise ValueError(arrtool.redact(why[-1] if why else f"the import failed (exit {r.returncode})")[:400])
+            raise ValueError(said_with(import_refused_words(source),
+                                       arrtool.redact(why[-1] if why else f"import --from {source}: exit code "
+                                                      f"{r.returncode}")[:ERR_DETAIL_MAX]))
         try:
             res = json.loads(out.strip().splitlines()[-1])
         except (ValueError, IndexError):
-            raise ValueError("the import printed no result")
+            raise ValueError(said_with(import_refused_words(source), f"import --from {source}: printed no result"))
         if not isinstance(res, dict) or not isinstance(res.get("proposal"), dict):
-            raise ValueError("the import printed no result")
+            raise ValueError(said_with(import_refused_words(source), f"import --from {source}: printed no result"))
         scrub_import_result(res)
         rec = {"id": secrets.token_hex(8), "at": iso(self.clock()), "source": source, "result": res}
         self._write_json(os.path.join(self.state_dir, IMPORT_PROPOSAL), rec)
@@ -4387,6 +4781,7 @@ class Service:
     def key_rows(self):
         """the Settings table: one row per variable the config uses, with where its value comes from. No value."""
         store, rows, seen = self._store(), [], {}
+        asked = self.login_asked_kinds()
         for s in arrtool.secret_slots(self.cfg):
             if s["env"] in seen:
                 seen[s["env"]]["labels"].append(s["label"])
@@ -4394,6 +4789,8 @@ class Service:
             r = {"env": s["env"], "kind": s["kind"], "labels": [s["label"]], "urls": arrtool.slot_urls(self.cfg, s["env"]),
                  "state": arrtool.saved_key_state(self.cfg, store, s["env"]),
                  "saved": ((store.get("keys") or {}).get(s["env"]) or {}).get("saved")}
+            if key_is_optional(r) and r["kind"] in asked:
+                r["login_asked"] = True
             t = self.key_test_result(s["env"])
             # the last test, if it ran after the key was saved: a refused key stays said after the flash is gone
             if t and (not r["saved"] or str(t.get("at") or "") >= str(r["saved"])):
@@ -4401,6 +4798,18 @@ class Service:
             seen[s["env"]] = r
             rows.append(r)
         return rows
+
+    def login_asked_kinds(self):
+        """the download clients known to ask for a login: the Apps check's last row for one refused with HTTP 401 or
+        403 (reports only, nothing is read here)"""
+        try:
+            fl = self.report("fleet") or {}
+            rows = fl.get("download_clients") if isinstance(fl, dict) else None
+            return {r["kind"] for r in rows if isinstance(r, dict) and r.get("kind") in LOGIN_OPTIONAL_KINDS
+                    and not r.get("ok") and re.search(r"\b(?:401|403)\b", str(r.get("why") or ""))} \
+                if isinstance(rows, list) else set()
+        except Exception:                                   # noqa: BLE001  only words
+            return set()
 
     def key_env_for(self, kind, name=None):
         """the variable that holds a library's (kind "arr", name) or an app's (kind, a config block) key: its name only,
@@ -4430,15 +4839,23 @@ class Service:
             return []
         have = {s["env"] for s in arrtool.secret_slots(cfg)}
         store, rows = self._store(), []
+        asked = self.login_asked_kinds() | {
+            a.get("block") for a in (self.detect_cached() or {}).get("apps") or [] if isinstance(a, dict)
+            and any(isinstance(x, dict) and x.get("login") is True and x.get("address") in
+                    (lambda p: p if isinstance(p, list) else [p])((draft.get("apps") or {}).get(a.get("block")))
+                    for x in a.get("found") or [])}
         for sl in arrtool.secret_slots(new):
             if sl["env"] in have or sl["kind"] not in (draft.get("apps") or {}) or \
                     any(r["env"] == sl["env"] for r in rows):
                 continue
             login = sl["env"] in WIZ_LOGIN_ENVS.get(sl["kind"], {}).values()
-            rows.append({"env": sl["env"], "kind": sl["kind"],
-                         "labels": [f"{sl['label']} at {sl['url']}" + (" (only if its web UI asks for a login)"
-                                                                        if login else "")],
-                         "url": sl["url"], "state": arrtool.saved_key_state(new, store, sl["env"]), "login": login})
+            r = {"env": sl["env"], "kind": sl["kind"], "label": sl["label"],
+                 "labels": [f"{sl['label']} at {sl['url']}" + (" (only if its web UI asks for a login)"
+                                                                if login else "")],
+                 "url": sl["url"], "state": arrtool.saved_key_state(new, store, sl["env"]), "login": login}
+            if login and sl["kind"] in asked:
+                r["login_asked"] = True
+            rows.append(r)
         return rows
 
     def wizard_app_key(self, env, value, draft):
@@ -4454,8 +4871,7 @@ class Service:
         # a user name may be short, as on Settings → Keys (save_key); a key or password may not
         user = rows[env].get("login") and env == WIZ_LOGIN_ENVS.get(rows[env]["kind"], {}).get("user_env")
         if len(value) < 8 and not user:
-            raise ValueError("that is too short for a key or password (8 characters or more): output could not "
-                             "hide it")
+            raise ValueError(short_key_words(rows[env]))
         if rows[env].get("login"):
             draft = dict(draft, logins=sorted(set(draft.get("logins") or []) | {rows[env]["kind"]}))
         new = wizard_preview(draft, self.cfg or {})[0]
@@ -4469,6 +4885,48 @@ class Service:
         self.log("service").write(f"{self.clock():%m-%d %H:%M} {env} was saved in the setup wizard\n")
         return rows[env]
 
+    def wizard_step_keys(self, f, draft):
+        """step 5's key fields, posted with the step's form (Next, Back, Update) once its picks are in the draft:
+        appkey~ENV through wizard_app_key (an app picked here: the variable the saved config will name, for the
+        address picked), cfgkey~ENV through the Keys gate (save_key, then its test) for an app already in the config.
+        A blank field changes nothing. -> (saved variable names, {variable: why it was refused}, words); the
+        refusals name the variable and the reason, never the value"""
+        saved, errs, words = [], {}, []
+        cfg_apps = {r["env"] for r in self.key_rows() if r.get("kind") in INTEGRATION_ORDER}
+        for k in sorted(f):
+            pre = next((p for p in WIZ_ROW_KEY_PREFIX.values() if k.startswith(p)), None)
+            v = str(f.get(k) or "").strip()
+            if not pre or not v:
+                continue
+            env = k[len(pre):]
+            if not _wiz_env_ok(env):
+                continue
+            try:
+                if pre == WIZ_ROW_KEY_PREFIX["pick"]:
+                    row = self.wizard_app_key(env, v, draft)
+                    st = self.wizard_load()
+                    d2 = dict(st.get("draft") or draft, started=True)
+                    if row.get("login"):              # a login saved: Save names its variables in the config
+                        d2["logins"] = sorted(set(d2.get("logins") or []) | {row["kind"]})
+                    self.wizard_store(dict(st, draft=d2, appkeys=list(st.get("appkeys") or []) + [env]))
+                    saved.append(env)
+                else:
+                    if env not in cfg_apps:
+                        raise ValueError("that is not a key of an app on this step")
+                    self.save_key(env, v)
+                    ok, lines = self.test_key(env)
+                    if ok:
+                        self.after_key_ok()
+                        saved.append(env)
+                        words.append(key_test_words(lines))
+                    else:
+                        errs[env] = "Saved, but its test failed. " + (key_test_words(lines) or KEY_TEST_TIMEOUT)
+            except ValueError as e:
+                errs[env] = arrtool.redact(str(e))[:200]
+        with self.lock:
+            self.wizard_key_errs = dict(errs)
+        return saved, errs, " ".join(w for w in words if w)
+
     def block_keys_going(self, name, mutate):
         """Remove… on an Integrations card: the saved keys (variable names only) of that block that the config would
         no longer name after mutate, so its confirm page can say they go too"""
@@ -4481,6 +4939,34 @@ class Service:
         used = {s_["env"] for s_ in arrtool.secret_slots(after)}
         saved = (self._store().get("keys") or {})
         return sorted(e for e in mine - used if e in saved)
+
+    def keys_going_after(self, mutate):
+        """Remove… on Settings → Libraries and Stop checking: the saved keys (variable names only) the config names
+        now and would no longer name after mutate, so the confirm page can say they go too (block_keys_going's rule
+        for a library: a key another library or app still names stays)"""
+        cfg = self.cfg if isinstance(self.cfg, dict) else {}
+        now = {s_["env"] for s_ in arrtool.secret_slots(cfg)}
+        if not now:
+            return []
+        after = copy.deepcopy(cfg)
+        mutate(after)
+        used = {s_["env"] for s_ in arrtool.secret_slots(after)}
+        saved = (self._store().get("keys") or {})
+        return sorted(e for e in now - used if e in saved)
+
+    def unused_key_rows(self):
+        """Settings → Keys' second table: keys saved in secrets.json that no setting names (a library or app taken out
+        by hand, or a key saved on the setup wizard's step 5 whose Save hasn't run), so none is left where the page
+        can't see or remove it. [{env, saved, wizard}]: names and dates only, never a value"""
+        used = {s_["env"] for s_ in arrtool.secret_slots(self.cfg or {})}
+        try:
+            keys = self._store().get("keys") or {}
+            st = self.wizard_load()
+        except (ValueError, OSError):
+            return []
+        pending = set(st.get("appkeys") or [])
+        return [{"env": str(e), "saved": (v.get("saved") if isinstance(v, dict) else None), "wizard": e in pending}
+                for e, v in sorted(keys.items(), key=lambda kv: str(kv[0])) if e not in used]
 
     def wizard_drop_unused_keys(self, envs, why="saved in the setup wizard for an app its Save didn't connect"):
         """the wizard's Save: a key saved on step 5 whose app the saved config doesn't name (set to Not now after it
@@ -4513,10 +4999,8 @@ class Service:
         user = any(s["env"] == env and s["label"].endswith("user name") for s in arrtool.secret_slots(self.cfg))
         if len(value) < 8 and not user:
             # kept on purpose: redaction hides only values of 8+ characters (arrtool.add_secret), so a shorter one
-            # would show in logs and journals. 4-5: say what to do instead (Deluge's stock password is "deluge")
-            raise ValueError("that is too short for a key or password (8 characters or more): output could not "
-                             "hide it. Set a longer password in the app first (Deluge's stock one, deluge, is too "
-                             "short), then save that one here")
+            # would show in logs and journals
+            raise ValueError(short_key_words(next(s for s in arrtool.secret_slots(self.cfg) if s["env"] == env)))
         arrtool.add_secret(value)
         with self.secrets_lock:
             d = self._store()
@@ -4610,8 +5094,9 @@ class Service:
                     # goes ahead, and the staged files are made again from the new config below
                     clash = self._staged_clash(cur, new, edits)
                     if clash:
-                        raise ValueError(f"a change staged on Changes sets {clash} too: apply or discard it first, "
-                                         "so the two don't overwrite each other")
+                        raise ValueError("This wasn't saved: a change waiting on Changes sets the same thing "
+                                         f"({clash_words(clash)}). Apply or discard it there first, then save "
+                                         "again, so the two don't overwrite each other.")
                 self.config_model_check(new)                           # ValueError says what is wrong
                 text = json.dumps(new, indent=2, ensure_ascii=False) + "\n"
                 now = self.clock()
@@ -4692,13 +5177,15 @@ class Service:
 
     def stop_checking(self, n):
         """take one unreachable old copy out of this tool's own config (save_config: checked, backed up, reloaded).
-        Never touches the arr. -> the backup's name (its undo puts it back)"""
+        Never touches the arr. Its saved key goes too, unless another library or app still names it. -> (the
+        backup's name (its undo puts it back), the saved keys removed)"""
         self.stop_checking_check(n)
         what = f"Stop checking {n}"
         self._fix_journal(what, {"do": "stop-checking", "instance": n}, "attempt")
 
         def mutate(c):
             (c.get("instances") or {}).pop(n, None)
+        going = self.stop_checking_keys(n)
         try:
             changed = self.save_config(mutate, f"stop checking {n} (taken out of instances)")
         except (ValueError, OSError) as e:
@@ -4709,7 +5196,19 @@ class Service:
             raise ValueError(f"{n} is not in the config any more")
         b = changed if isinstance(changed, str) else self.last_config_backup
         self._fix_journal(what, {"do": "stop-checking", "instance": n, "backup": b}, "ok")
-        return b
+        # its saved key goes with it (secrets.json holds only keys the config names), as Remove… does
+        gone = self.wizard_drop_unused_keys(going, why=f"its library was taken out by Stop checking ({n})") \
+            if going else []
+        return b, gone
+
+    def stop_checking_keys(self, n):
+        """the saved keys Stop checking n would remove (names only), for its confirm page"""
+        def mutate(c):
+            (c.get("instances") or {}).pop(n, None)
+        try:
+            return self.keys_going_after(mutate)
+        except (ValueError, OSError):
+            return []
 
     def _stop_backup(self, n, backup):
         """(the backup's config, the config now) for Stop checking's undo, checked: the journal's own backup for n,
@@ -4859,8 +5358,12 @@ class Service:
                                            "low", "test", (self.cfg.get("notify") or {}).get("base_url")))
             self.note_delivery(kind, "test", "low", delivery_result(r))
         except Exception as e:
-            self.note_delivery(kind, "test", "low", delivery_result(None, e))
-            raise ValueError(f"the test failed: {arrtool.redact(e)}"[:300])
+            res = delivery_result(None, e)
+            self.note_delivery(kind, "test", "low", res)
+            # the words first (built from the status alone, never the URL), then the exact error, redacted
+            words = delivery_words(res, kind)
+            raise ValueError((f"The test didn't arrive. {words + ' ' if words else ''}"
+                              f"The exact error: {arrtool.redact(e)}")[:400])
         return f"Test sent to the {t.get('type') or 'ntfy'} target."
 
     def test_key(self, env, draft=None):
@@ -4873,15 +5376,15 @@ class Service:
         try:
             r = self.key_runner([sys.executable, ARRTOOL] + self.flags() + ["test-key", env] + draft_url_args(draft))
         except subprocess.TimeoutExpired:
-            return False, ["the test timed out (60 s)"]
+            return False, [KEY_TEST_TIMEOUT]
         finally:
             self.key_test_lock.release()
-        lines = [SECRET_RX.sub("[redacted]", x.strip())[:200] for x in (r.stdout or "").splitlines()
+        lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE] for x in (r.stdout or "").splitlines()
                  if x.strip().startswith(("OK", "FAILED", "SAVED", "TEST KEY"))]
         if r.returncode not in (0, 1) and not lines:
-            lines = [SECRET_RX.sub("[redacted]", x.strip())[:200]
+            lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE]
                      for x in (r.stdout + (r.stderr or "")).splitlines() if "STOP:" in x][-1:] or \
-                    [f"the test failed (exit {r.returncode})"]
+                    [key_test_exit_words(r.returncode)]
         if not draft:
             self.note_key_test(env, r.returncode == 0, key_test_words(lines))
         return r.returncode == 0, lines
@@ -4896,7 +5399,8 @@ class Service:
             except (OSError, ValueError):
                 d = {}
             d = d if isinstance(d, dict) else {}
-            d[str(env)] = {"at": iso(self.clock()), "ok": bool(ok), "words": arrtool.redact(str(words or ""))[:200]}
+            d[str(env)] = {"at": iso(self.clock()), "ok": bool(ok),
+                           "words": arrtool.redact(str(words or ""))[:KEY_TEST_LINE]}
             try:
                 arrtool.write_json_atomic(p, d)
             except OSError:
@@ -4928,15 +5432,15 @@ class Service:
         try:
             r = self.key_runner([sys.executable, ARRTOOL] + self.flags() + ["test-client", kind])
         except subprocess.TimeoutExpired:
-            return False, ["the test timed out (60 s)"]
+            return False, [KEY_TEST_TIMEOUT]
         finally:
             self.key_test_lock.release()
-        lines = [SECRET_RX.sub("[redacted]", x.strip())[:200] for x in (r.stdout or "").splitlines()
+        lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE] for x in (r.stdout or "").splitlines()
                  if x.strip().startswith(("OK", "FAILED", "TEST KEY"))]
         if r.returncode not in (0, 1) and not lines:
-            lines = [SECRET_RX.sub("[redacted]", x.strip())[:200]
+            lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE]
                      for x in (r.stdout + (r.stderr or "")).splitlines() if "STOP:" in x][-1:] or \
-                    [f"the test failed (exit {r.returncode})"]
+                    [key_test_exit_words(r.returncode)]
         return r.returncode == 0, lines
 
     @staticmethod
@@ -5307,7 +5811,10 @@ class Service:
 
     def config_model_check(self, new):
         """the checks a Settings save runs: the service block, then the arrtool model on a temporary copy"""
-        service_config(new)
+        try:
+            service_config(new)
+        except ValueError as e:
+            raise ValueError(config_refusal_words(str(e))) from None
         # a file of its own per call: a rollback preview and a Settings save can check at the same time
         fd, chk = tempfile.mkstemp(prefix=".config-check-", suffix=".json", dir=self.state_dir)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -5316,7 +5823,7 @@ class Service:
             arrtool.Model(data_path=self.data_path, config_path=chk, overlay_path=self.overlay_path,
                           need_overlay=False, moves_path=self.moves_path)
         except arrtool.Abort as e:
-            raise ValueError(f"that would make the config fail to load: {e}")
+            raise ValueError(config_refusal_words(str(e)))
         finally:
             try:
                 os.remove(chk)
@@ -5433,7 +5940,7 @@ class Service:
             arrtool.Model(data_path=IMAGE_TIERS, config_path=self.config_path, overlay_path=self.overlay_path,
                           need_overlay=False, moves_path=chk)
         except arrtool.Abort as e:
-            raise ValueError(f"that would make the config fail to load: {e}")
+            raise ValueError(config_refusal_words(str(e)))
         finally:
             try:
                 os.remove(chk)
@@ -5619,7 +6126,7 @@ class Service:
         button (flash_text checks its shape); both chosen by this code, never by a request"""
         with self.lock:
             k = hashlib.sha256(f"{msg}{time.time()}{os.getpid()}".encode()).hexdigest()[:12]
-            self.flash[k] = flash_text(arrtool.redact(msg)[:300], fix, undo)
+            self.flash[k] = flash_text(arrtool.redact(msg)[:ERR_DETAIL_MAX + 600], fix, undo)
             while len(self.flash) > 20:
                 self.flash.popitem(last=False)
         return k
@@ -5650,20 +6157,28 @@ class Service:
     def run_now(self, name, every=RUN_NOW_EVERY):
         """the page's Run now: queue one read-only job (RUN_NOW only). -> what happened, for the page. every: the
         seconds between two starts from the page (a toolbar's Refresh passes TOOLBAR_REFRESH_EVERY)"""
+        label = job_label(name)[0] if isinstance(name, str) else "That job"
         if name not in RUN_NOW or name not in JOB_ARGS:
-            raise ValueError(f"'{name}' can't be run from the page")
+            raise ValueError(said_with(f"{label} can't be started from the page with Run now: it changes things, so it "
+                                       "runs only on its schedule or from its own button.", f"job id: {str(name)[:40]}")
+                             if name in JOB_ARGS or name in PLAN_APPLY_WORDS else
+                             said_with("That can't be started from the page: it isn't a job the page knows.",
+                                       f"job id: {str(name)[:40]}"))
         if getattr(self, "safe_mode", None):
-            raise ValueError(f"safe mode: Run now is off while the config is refused ({self.safe_mode})")
+            raise ValueError(SAFE_MODE_REFUSAL)
         if self.job_spec(name).get("enabled") is False:
-            raise ValueError(f"{name} is off: turn it on under Settings → Schedule (service.jobs.{name}.enabled)")
+            raise ValueError(said_with(f"{label} is off. Turn it on under Settings → Schedule.",
+                                       f"service.jobs.{name}.enabled"))
         now = self.clock()
         with self.lock:
             if name in self.queue or self.running == name:
                 return f"{name} is already queued"
             last = self.run_now_at.get(name)
             if last is not None and (now - last).total_seconds() < every:
-                raise ValueError(f"{name} was started from the page at {last:%H:%M}: once per "
-                                 f"{every // 60} minutes")
+                nxt = last + datetime.timedelta(seconds=every)
+                raise ValueError(f"{label} was already started from this page at {last:%H:%M}. It can be started once "
+                                 f"every {plural(max(1, every // 60), 'minute')}: wait until {nxt:%H:%M}, or watch it "
+                                 "on Tasks.")
             self.run_now_at[name] = now
             self.queue.append(name)
             self.manual.add(name)
@@ -5870,22 +6385,26 @@ class Service:
         if plan_id is not None and plan_id != pr.get("at"):
             return "this is not the plan the page showed (a newer plan ran): reload Changes and read it first"
         if pr.get("confirm_deletes"):
-            return ("this plan deletes formats that still carry a score: the page never passes --confirm-deletes. "
-                    "Read the FORMAT DELETES block and run the command on the server")
+            return said_with("This plan would delete formats that still have a score, so Apply is not offered here. "
+                             "Read the list under FORMAT DELETES in the plan; if you agree, run the command shown "
+                             "there on the server",
+                             "this plan deletes formats that still carry a score: the page never passes "
+                             "--confirm-deletes. Read the FORMAT DELETES block and run the command on the server")
         if self.sweep_alive():
             return "the upgrade search is running: stop it after its batch on the Status page, then apply"
         pid = self.sweep_lock_held()
         if pid:
-            return (f"an upgrade search holds sweep.lock (pid {pid}; one run from the CLI?): let it end or stop it, "
-                    "then apply")
+            return said_with("an upgrade search started outside the page (from the command line?) is still running: "
+                             "let it end or stop it, then apply", f"sweep.lock is held by pid {pid}")
         busy = self.running if self.running in ("plan", "apply") else None
         if busy == "apply" and at_run:
             busy = None
         if busy or "plan" in self.queue:
-            return f"{busy or 'plan'} is running: wait for it to finish"
+            return f"{PLAN_APPLY_WORDS[busy or 'plan']} is running: wait for it to finish, then apply"
         stale = self._promote_stale(pr)
         if stale:
-            return f"{stale} changed since the plan (edited by hand?): run plan again so nothing is overwritten"
+            return said_with("a settings file changed since the plan was made (edited by hand?): run plan again so "
+                             "nothing is overwritten", f"{stale} changed since the plan")
         return None
 
     def queue_apply(self, plan_id, who):
@@ -5957,7 +6476,7 @@ class Service:
                                    passed=iso(start) if rc == 0 else prev.get("passed"))
         if rc == 0:
             self.sweep["blocked"] = None
-            self.resolve("verify failed", "verify passed after Apply")
+            self.resolve("verify failed", "the config check after Apply passed")
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
             self.alert("verify failed", f"Config check after Apply failed: {verify_reason(lines, summ)}. The "
@@ -5974,7 +6493,8 @@ class Service:
         try:
             why = self.apply_refusal(plan_id, at_run=True)
             if why:
-                res.update(rc=None, summary="refused: " + why)
+                p_, d_ = split_said(why)
+                res.update(rc=None, summary="refused: " + p_ + (f" ({d_})" if d_ else ""))
                 self.apply_result = res
                 self.log("service").write(f"{start:%m-%d %H:%M} Apply refused when it came to run: {why}\n")
                 self.save()
@@ -6040,7 +6560,7 @@ class Service:
             return "a restore or rename from the page is already waiting or running"
         busy = self.running if self.running in ("plan", "apply") else None
         if busy or "apply" in self.queue:
-            return f"{busy or 'apply'} is running: wait for it to finish"
+            return f"{PLAN_APPLY_WORDS[busy or 'apply']} is running: wait for it to finish"
         return None
 
     def page_write_refusal(self, kind, meta, at_run=False):
@@ -6056,7 +6576,8 @@ class Service:
                 return "the upgrade search is running: stop it after its batch on the Status page, then try again"
             pid = self.sweep_lock_held()
             if pid:
-                return f"an upgrade search holds sweep.lock (pid {pid}): let it end or stop it, then try again"
+                return said_with("an upgrade search started outside the page (from the command line?) is still "
+                                 "running: let it end or stop it, then try again", f"sweep.lock is held by pid {pid}")
         if kind == "restore":
             return self.restore_refusal(meta.get("backup"), meta.get("instance"))
         if kind in ("rename-format", "rename-pilot", "rename-batch"):
@@ -6098,7 +6619,8 @@ class Service:
         self.log("service").write(f"{self.clock():%m-%d %H:%M} page {kind}: "
                                   f"{'exit ' + str(res['rc']) if res['rc'] is not None else res.get('summary')}\n")
         if kind != "rename-plan" and res["rc"] not in (0, None):
-            self.alert("page restore or rename failed", res.get("summary") or f"{kind} exit {res['rc']}", "low")
+            self.alert("page restore or rename failed", res.get("summary") or
+                       f"the {kind} stopped with an error (exit code {res['rc']})", "low")
         self.save()
         return res["rc"]
 
@@ -6133,7 +6655,7 @@ class Service:
         if why:
             raise ValueError(why)
         if not self.act_slots.acquire(blocking=False):
-            raise BlockingIOError(f"{ACT_AT_ONCE} commands are already running; try again in a moment")
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
         try:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + self.restore_args(name, instance), 180)
         finally:
@@ -6144,7 +6666,7 @@ class Service:
     # the naming fix: rename-plan -> set the format -> one pilot, checked by the owner -> capped batches
     def naming_state(self):
         rp = arrtool.read_json_quiet(os.path.join(self.state_dir, "rename-plan.json"))
-        rp = rp if isinstance(rp, dict) else None
+        rp = current_libs_only(rp, self.cfg) if isinstance(rp, dict) else None
         pilots = arrtool.read_json_quiet(os.path.join(self.state_dir, arrtool.RENAME_PILOT))
         pilots = pilots if isinstance(pilots, dict) else {}
         checked = arrtool.read_json_quiet(os.path.join(self.state_dir, RENAME_CHECKED))
@@ -6171,6 +6693,20 @@ class Service:
                 return ("rename a pilot and tick that you checked it in your media server first: nothing is renamed "
                         "in bulk before that")
         return None
+
+    def naming_pilot_files(self, i):
+        """the pilot title's rename preview, for its confirm page: [{"old", "new"}] from act rename --preview (reads
+        only), or None when it can't be read"""
+        try:
+            t = self.naming_state()["order"][i]
+            p, rc = self.act_preview({"do": "rename", "instance": str(t.get("instance") or ""),
+                                      "item": str(_int(t.get("id"))), "title": str(t.get("title") or "")[:200]})
+        except (ValueError, IndexError, KeyError, RuntimeError, BlockingIOError, OSError,
+                subprocess.TimeoutExpired):
+            return None
+        if rc != 0 or not isinstance(p, dict):
+            return None
+        return [x for x in p.get("files") or [] if isinstance(x, dict)][:50]
 
     def naming_args(self, kind, meta):
         if kind == "rename-plan":
@@ -6259,7 +6795,9 @@ class Service:
                         "scored": scored.get((n, c.get("id")), [])}
                        for n, inst in insts.items() for c in inst["ops"]["cf_delete"]]
             libs = [{"instance": n, "changes": arrtool.count_ops(inst["ops"]), "text": arrtool.describe(inst["ops"]),
-                     "summary": plan_summary(inst["ops"]), "rows": plan_rows(inst["ops"])}
+                     "summary": plan_summary(inst["ops"]), "rows": plan_rows(inst["ops"]),
+                     "mode": inst["ops"].get("mode"), "upgrades_on": plan_upgrades_on(inst["ops"]),
+                     "own": [o for o in inst["ops"].get("own_replaced") or [] if isinstance(o, dict)]}
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()
                        for f in inst["ops"].get("foreign_scored") or [] if isinstance(f, dict)]
@@ -6305,7 +6843,7 @@ class Service:
         if instance and instance not in (self.cfg.get("instances") or {}):
             raise ValueError("library: not one in the config")
         if not self.explain_lock.acquire(blocking=False):
-            raise BlockingIOError("another explain is running; try again in a moment")
+            raise BlockingIOError(busy_words("Explain"))
         try:
             # "--title=…": a release name starting with "-" was read as an option
             args = [sys.executable, ARRTOOL] + self.flags() + ["explain", f"--title={title}", "--json"] + \
@@ -6314,8 +6852,7 @@ class Service:
         finally:
             self.explain_lock.release()
         if r.returncode != 0:
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x), "explain failed")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why.replace("STOP:", "").strip()))
+            raise RuntimeError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="explain"))
         return tool_json(r.stdout.strip().splitlines()[-1])
 
     def why_not(self, title, season=None):
@@ -6334,7 +6871,7 @@ class Service:
         else:
             season = None
         if not self.explain_lock.acquire(blocking=False):
-            raise BlockingIOError("another lookup is running; try again in a moment")
+            raise BlockingIOError(busy_words("title lookup"))
         try:
             # "--title=…": a name starting with "-" is not read as an option
             args = [sys.executable, ARRTOOL] + self.flags() + ["why-not", f"--title={title}", "--json"] + \
@@ -6345,12 +6882,10 @@ class Service:
         out = r.stdout or ""
         start = next((i for i, line in enumerate(out.splitlines()) if line.startswith("{")), None)
         if r.returncode not in (0, 1) or start is None:
-            why = next((x for x in reversed((out + (r.stderr or "")).splitlines()) if "STOP:" in x),
-                       f"why-not failed (exit {r.returncode})")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why.replace("STOP:", "").strip())[:400])
+            raise RuntimeError(stop_words(out + (r.stderr or ""), rc=r.returncode, cmd="why-not"))
         res = tool_json("\n".join(out.splitlines()[start:]))
         if not isinstance(res, dict):
-            raise RuntimeError("why-not printed something that is not a result")
+            raise RuntimeError(tool_garbled_words("why-not"))
         return res
 
     # -- /title: one movie or series (a read-only arrtool subprocess, like why-not: keys never enter this process)
@@ -6364,7 +6899,7 @@ class Service:
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")):
             raise ValueError("id: the arr's id for the movie or series")
         if not self.explain_lock.acquire(blocking=False):
-            raise BlockingIOError("another lookup is running; try again in a moment")
+            raise BlockingIOError(busy_words("title lookup"))
         try:
             args = [sys.executable, ARRTOOL] + self.flags() + ["title-info", f"--instance={lib}", f"--item={item}"] + \
                 (["--why-not"] if why else [])
@@ -6372,12 +6907,10 @@ class Service:
         finally:
             self.explain_lock.release()
         if r.returncode != 0:
-            why_ = next((x for x in reversed(((r.stdout or "") + (r.stderr or "")).splitlines()) if "STOP:" in x),
-                        f"title-info failed (exit {r.returncode})")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why_.replace("STOP:", "").strip())[:400])
+            raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="title-info"))
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or res.get("instance") != lib or res.get("id") != int(item):
-            raise RuntimeError("title-info printed something that is not this title")
+            raise RuntimeError(tool_garbled_words("title-info"))
         return res
 
     def title_context(self, lib, item, title="", year=None, app=None):
@@ -6493,6 +7026,8 @@ class Service:
     def _ui_extras_init(self):
         global POSTER_FN, TITLE_NAME_FN, NOW_PLAYING_FN
         POSTER_FN, TITLE_NAME_FN, NOW_PLAYING_FN = self.poster_exists, self.title_name, self.now_playing
+        global COPIES_KEPT_FN
+        COPIES_KEPT_FN = self.copies_kept
         self.find_cache = (None, None)        # (snapshot mtime, index)
         self.find_lock = threading.Lock()
         self.extras_lock = threading.Lock()   # one Wanted read at a time
@@ -6707,7 +7242,7 @@ class Service:
         if hit and now - hit[0] < WANTED_TTL:
             return hit[1]
         if not self.extras_lock.acquire(blocking=False):
-            raise BlockingIOError("another Wanted read is running; try again in a moment")
+            raise BlockingIOError(busy_words("Wanted read"))
         try:
             args = [sys.executable, ARRTOOL] + self.flags() + ["wanted", f"--instance={lib}", f"--page={page_n}",
                                                                 f"--sort={sort}"]
@@ -6715,12 +7250,10 @@ class Service:
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
-            why_ = next((x for x in reversed(((r.stdout or "") + (r.stderr or "")).splitlines()) if "STOP:" in x),
-                        f"wanted failed (exit {r.returncode})")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why_.replace("STOP:", "").strip())[:400])
+            raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="wanted"))
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or res.get("instance") != lib:
-            raise RuntimeError("wanted printed something that is not this library")
+            raise RuntimeError(tool_garbled_words("wanted"))
         with self.lock:                        # two page requests may finish at once
             self.wanted_cache[(lib, page_n, sort)] = (now, res)
             for k in [k for k, v in self.wanted_cache.items() if now - v[0] >= WANTED_TTL]:
@@ -6737,18 +7270,16 @@ class Service:
         if hit and not fresh and now - hit[0] < DISCOVER_TTL:
             return hit[1]
         if not self.extras_lock.acquire(blocking=False):
-            raise BlockingIOError("another read is running; try again in a moment")
+            raise BlockingIOError(busy_words("read from the apps"))
         try:
             r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + ["discover"] + host_args(host))
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
-            why_ = next((x for x in reversed(((r.stdout or "") + (r.stderr or "")).splitlines()) if "STOP:" in x),
-                        f"discover failed (exit {r.returncode})")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why_.replace("STOP:", "").strip())[:400])
+            raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="discover"))
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not isinstance(res.get("found"), list):
-            raise RuntimeError("discover printed something that is not its list")
+            raise RuntimeError(tool_garbled_words("discover"))
         with self.lock:
             self.discover_cache = (now, res)
         return res
@@ -6769,18 +7300,16 @@ class Service:
         if hit and not fresh and now - hit[0] < DISCOVER_TTL:
             return hit[1]
         if not self.extras_lock.acquire(blocking=False):
-            raise BlockingIOError("another read is running; try again in a moment")
+            raise BlockingIOError(busy_words("read from the apps"))
         try:
             r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + ["detect-apps"] + host_args(host))
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
-            why_ = next((x for x in reversed(((r.stdout or "") + (r.stderr or "")).splitlines()) if "STOP:" in x),
-                        f"detect-apps failed (exit {r.returncode})")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why_.replace("STOP:", "").strip())[:400])
+            raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="detect-apps"))
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not isinstance(res.get("apps"), list):
-            raise RuntimeError("detect-apps printed something that is not its list")
+            raise RuntimeError(tool_garbled_words("detect-apps"))
         with self.lock:
             self.detect_cache = (now, res)
         return res
@@ -6808,19 +7337,17 @@ class Service:
         if hit and not fresh and hit[1] == names and now - hit[0] < DISCOVER_TTL:
             return hit[2]
         if not self.extras_lock.acquire(blocking=False):
-            raise BlockingIOError("another read is running; try again in a moment")
+            raise BlockingIOError(busy_words("read from the apps"))
         try:
             r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() +
                                     ["profile-usage", "--names", ",".join(names)] + extra)
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
-            why_ = next((x for x in reversed(((r.stdout or "") + (r.stderr or "")).splitlines()) if "STOP:" in x),
-                        f"profile-usage failed (exit {r.returncode})")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why_.replace("STOP:", "").strip())[:400])
+            raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="profile-usage"))
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not isinstance(res.get("libraries"), dict):
-            raise RuntimeError("profile-usage printed something that is not its list")
+            raise RuntimeError(tool_garbled_words("profile-usage"))
         with self.lock:
             self.profile_usage_cache = (now, names, res)
         return res
@@ -6899,7 +7426,9 @@ class Service:
                 "key_rows": self.key_rows() if self.auth_on() else [],
                 "app_slots": self.wizard_app_slots((self.wizard_load() or {}).get("draft") or {})
                 if self.auth_on() else [],
-                "lib_keys": self.wizard_lib_keys() if self.auth_on() else {}}
+                "lib_keys": self.wizard_lib_keys() if self.auth_on() else {},
+                "key_errs": dict(getattr(self, "wizard_key_errs", None) or {}),
+                "public_indexers": self.public_indexer_names()}
 
     def arr_dl_kinds(self):
         """{"arr_dl_kinds": the download client kinds Radarr's and Sonarr's own download clients use, "arr_dl_read":
@@ -6958,8 +7487,11 @@ class Service:
                 self._save_store(d)
             self.log("service").write(f"{self.clock():%m-%d %H:%M} {env}: the typed key failed its test and was not "
                                       "kept\n")
-            words = (f"{name}: not saved, the test failed" + (f" ({words.rstrip('.')})" if words else "") + ". "
-                     + ("The key saved before is unchanged." if prev else "No key is saved for it yet."))
+            # the library's name, what happened to the typed key, then the test's own sentence (its label left out:
+            # the name already says which)
+            said = re.sub(r"^[^:.()]{1,80} failed the test: ", "", words or "") or "Its test failed."
+            words = (f"{name}: the typed key wasn't kept" + ("; the one saved before is unchanged. " if prev else
+                                                             ", and no key is saved for it yet. ") + said)
         if ok and name not in urls:
             self.after_key_ok()            # the config's own address: the jobs can use it now
         url = str((wizard_cfg(self.cfg or {}, urls).get("instances") or {}).get(name, {}).get("url") or "")
@@ -7142,7 +7674,28 @@ class Service:
                 rep = json.load(fh)
         except (OSError, ValueError):
             return None
-        return clean_report(kind, rep)
+        return current_libs_only(clean_report(kind, rep), self.cfg, kind)
+
+    def copies_kept(self, inst, item, file):
+        """Delete this copy…'s confirm words, from storage-audit's file list (no arr call): the file's size and the
+        other libraries' copies of the same title that stay -> {"frees": bytes or None, "keeps": [(library, quality,
+        bytes)]}, or {} when the list doesn't have it"""
+        d = self.storage_files() or {}
+        rows = [r for r in d.get("files") or [] if isinstance(r, dict)]
+        me = next((r for r in rows if r.get("lib") == inst and _int(r.get("item")) == _int(item)
+                   and _int(r.get("file")) == _int(file)), None)
+        if not me:
+            return {}
+        k = "tmdb" if me.get("app") == "radarr" else "tvdb"
+        tid = me.get(k)
+        by = collections.OrderedDict()
+        if isinstance(tid, int) and tid > 0:
+            for r in rows:
+                if r.get("app") == me.get("app") and r.get(k) == tid and r.get("lib") != inst:
+                    by.setdefault(str(r.get("lib")), []).append(r)
+        keeps = [(n, str(max(rs, key=lambda r: _int(r.get("size"))).get("quality") or ""),
+                  sum(_int(r.get("size")) for r in rs)) for n, rs in by.items()]
+        return {"frees": me.get("size") if isinstance(me.get("size"), (int, float)) else None, "keeps": keeps[:4]}
 
     def storage_files(self):
         """storage-audit's file list (storage-files.json.gz), read again only when the file changed"""
@@ -7328,6 +7881,10 @@ class Service:
                           "next": iso(self.next.get("leaving-soon"))}
         rep = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
         out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) else None
+        # titles staged as Keep this copy and not applied yet: their rows say so instead of offering Keep again
+        out["staged_keep"] = sorted({f"{e.get('instance')}:{_int(e.get('item'))}" for e in self.pending_edits()
+                                     if e.get("kind") == "overlay" and e.get("variant") == "Keep"
+                                     and _int(e.get("item")) > 0})
         d = os.path.join(self.state_dir, "journals")
         try:
             names = [f for f in os.listdir(d) if LS_JOURNAL_RX.match(f)]
@@ -7380,17 +7937,16 @@ class Service:
 
     def _ls_delete_exec(self, args, timeout):
         if not self.act_slots.acquire(blocking=False):
-            raise BlockingIOError(f"{ACT_AT_ONCE} commands are already running; try again in a moment")
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
         try:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + args, timeout)
         finally:
             self.act_slots.release()
         if r.returncode != 0:
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x), "ls-delete failed")
-            raise ValueError(arrtool.redact(why.replace("STOP:", "").strip())[:900])
+            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="ls-delete", wrote=True))
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
-            raise RuntimeError("ls-delete printed something that is not a result")
+            raise RuntimeError(tool_garbled_words("ls-delete", wrote=True))
         return res
 
     def ls_delete_preview(self, args):
@@ -7469,15 +8025,14 @@ class Service:
     def _undo_exec(self, args, timeout):
         """an --undo --page run with fixed arguments as a subprocess (the keys stay in arrtool) -> its last line"""
         if not self.act_slots.acquire(blocking=False):
-            raise BlockingIOError(f"{ACT_AT_ONCE} commands are already running; try again in a moment")
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
         try:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + args, timeout)
         finally:
             self.act_slots.release()
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict):
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if x.strip()), "the undo failed")
-            raise ValueError(arrtool.redact(why.replace("STOP:", "").strip())[:600])
+            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="undo", wrote=True))
         if res.get("busy"):
             raise BlockingIOError("another run of that job is going: try again when it has finished (nothing changed)")
         return res
@@ -7601,7 +8156,7 @@ class Service:
         if lib not in (conf.get("libraries") or {}) or lib not in ((self.cfg or {}).get("instances") or {}):
             raise ValueError("library: one of the Leaving Soon libraries")
         if not self.explain_lock.acquire(blocking=False):
-            raise BlockingIOError("another explain is running; try again in a moment")
+            raise BlockingIOError(busy_words("Explain"))
         try:
             r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() +
                                     ["leaving-soon", f"--title={title}", "--only", lib])
@@ -7609,8 +8164,7 @@ class Service:
             self.explain_lock.release()
         lines = [arrtool.redact(x) for x in (r.stdout or "").splitlines()]
         if not any(x.startswith("LEAVING SOON TITLE:") for x in lines):
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x), "the check failed")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", arrtool.redact(why.replace("STOP:", "").strip()))[:400])
+            raise RuntimeError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="leaving-soon --title"))
         start = next((i for i, x in enumerate(lines) if x.startswith("## ") or x.startswith("LEAVING SOON TITLE:")),
                      0)
         return [SECRET_RX.sub("[redacted]", x) for x in lines[start:]][:400]
@@ -7630,16 +8184,14 @@ class Service:
     def _queue_bulk_exec(self, extra):
         """queue-clean with fixed arguments as a subprocess (the keys stay in arrtool) -> its last line's JSON"""
         if not self.act_slots.acquire(blocking=False):
-            raise BlockingIOError(f"{ACT_AT_ONCE} commands are already running; try again in a moment")
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
         try:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["queue-clean"] + extra, QUEUE_BULK_TIMEOUT)
         finally:
             self.act_slots.release()
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x or "running now" in x),
-                       "queue-clean failed")
-            raise ValueError(arrtool.redact(why.replace("STOP:", "").strip())[:600])
+            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote=True))
         return res
 
     def queue_bulk_preview(self):
@@ -7674,7 +8226,7 @@ class Service:
             raise ValueError("the confirm page's count doesn't match its list: nothing was removed")
         args = ["--apply", "--only-ids=" + ",".join(ids), f"--max={len(ids)}", "--understood"]
         if (self.jobs.get("drift") or {}).get("rc") == 1:      # as the job: the live formats differ from the config
-            args += ["--hold-not-upgrade", "the last drift found the live formats differ from the config"]
+            args += ["--hold-not-upgrade", "the last Edits in the arrs check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
         return args
 
     def queue_bulk(self, args):
@@ -7707,7 +8259,7 @@ class Service:
             msg += f" Failed {len(errs)}: " + "; ".join(str(x.get("error") or "")[:80] for x in errs[:2]) + "."
         if res.get("safety_stop"):
             msg += " Safety stop: " + "; ".join(map(str, res["safety_stop"]))[:200] + "."
-        return {"ok": not errs, "message": msg + " Each removal is in the queue-clean journal."}
+        return {"ok": not errs, "message": msg + " Each removal is in the Activity log (Queue cleaning)."}
 
     def queue_clean_command(self):
         return self.wrap([["python3", ARRTOOL] + self.flags() + ["queue-clean", "--apply"]])
@@ -7950,7 +8502,9 @@ class Service:
             if not isinstance(icfg, dict):
                 raise ValueError("library: not one in the config")
             if icfg.get("app") not in ("radarr", "sonarr"):
-                raise ValueError(f"{inst} is read-only in this tool")
+                app = APP_NAMES.get(icfg.get("app"), str(icfg.get("app") or "an app"))
+                raise ValueError(f"{inst} is {app}, which Optimizearr only reads: these fix buttons are for Radarr and "
+                                 "Sonarr. Nothing was sent.")
             if do == "mm-episode-title" and icfg.get("app") != "sonarr":
                 raise ValueError("Episode Title Required is a Sonarr setting")
             args.append(f"--instance={inst}")
@@ -7988,18 +8542,17 @@ class Service:
         # every preview counts against the commands running at once (an import's plan reads the queue, the files
         # and the arr's parse of each, like any other)
         if not self.act_slots.acquire(blocking=False):
-            raise BlockingIOError(f"{ACT_AT_ONCE} commands are already running; try again in a moment")
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
         try:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + args, 240 if preview else 90)
         finally:
             self.act_slots.release()
         if preview:
             if r.returncode != 0:
-                why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x), "it failed")
-                return arrtool.redact(why.replace("STOP:", "").strip())[:300], r.returncode
+                return stop_words(r.stdout + r.stderr, rc=r.returncode, cmd=f"{f.get('do')} --preview"), r.returncode
             res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
             if not isinstance(res, dict) or not isinstance(res.get("preview"), dict):
-                return "the preview printed something that is not a result", 2
+                return tool_garbled_words(f"{f.get('do')} --preview"), 2
             if f.get("do") in arrtool.CLIENT_ACTIONS:      # the confirm page says the cap the service enforces
                 cap = (arrtool.quarantine_conf(self.cfg or {}) if f.get("do") in arrtool.QUARANTINE_ACTIONS
                        else arrtool.qbit_writes_conf(self.cfg or {}))["max_per_confirm"]
@@ -8107,7 +8660,9 @@ class Service:
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 res, err = None, act_error_words(f, e)
             except Exception as e:                         # noqa: BLE001  logged; the page says it failed
-                res, err = None, "it failed; see service.log"
+                res, err = None, act_error_words(f, said_with(
+                    "it stopped on an error inside Optimizearr. Nothing more was sent; the service log has the details.",
+                    f"{type(e).__name__} · service log {self.clock():%m-%d %H:%M}"))
                 self.log("service").write(f"button {f.get('do')} failed: {arrtool.redact(repr(e))}\n")
             with self.lock:
                 job.update(res=res, err=err, done=True)
@@ -8138,7 +8693,9 @@ class Service:
             args = args + ["--apply"]
         if do in arrtool.DANGER_ACTIONS:
             if f.get("understood") != "1":
-                raise ValueError(f"tick \"{danger_check(do)}\" first: nothing was changed")
+                # the same sentence the confirm page's box showed (Remove with files names where the files go)
+                raise ValueError(f"tick \"{danger_check(do, arrtool.qbit_quarantine_mode(self.cfg or {}))}\" "
+                                 "first: nothing was changed")
             args = args + ["--understood"]
         if do == "delete-file" and f.get("understood") == "1":
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
@@ -8159,11 +8716,12 @@ class Service:
             while self.act_times and (now - self.act_times[0]).total_seconds() > ACT_BURST[1]:
                 self.act_times.popleft()
             if len(self.act_times) >= ACT_BURST[0]:
-                raise BlockingIOError(f"{ACT_BURST[0]} commands in {ACT_BURST[1] // 60} minutes; wait a few minutes")
+                raise BlockingIOError(f"That's {ACT_BURST[0]} buttons in {ACT_BURST[1] // 60} minutes, the most this page sends. Wait a "
+                                      "few minutes; nothing was sent for this one.")
         with self.lock:
             limited()
         if not self.act_slots.acquire(blocking=False):      # refused here: no stamp, so a retry isn't held back
-            raise BlockingIOError(f"{ACT_AT_ONCE} commands are already running; try again in a moment")
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
         try:
             with self.lock:                                 # stamped only once a slot is ours
                 limited()
@@ -8184,10 +8742,9 @@ class Service:
             with self.lock:                                 # a failed command may be sent again at once
                 if self.act_at.get(key) == now:
                     del self.act_at[key]
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x),
-                       f"{do} failed" + (": see the output in service.log" if do == "import" else ""))
-            why = arrtool.redact(why.replace("STOP:", "").strip())
-            self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {why}\n")
+            why = stop_words(r.stdout + r.stderr, rc=r.returncode, cmd=do, wrote=do not in ACT_READS)
+            self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: "
+                                      f"{split_said(why)[1] or why}\n")
             raise RuntimeError(why)
         self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: ok\n")
         if do == "import":
@@ -8196,7 +8753,7 @@ class Service:
             return {"ok": True, "message": arrtool.redact(last.strip())[:300]}
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
-            raise RuntimeError(f"{do} printed something that is not a result")
+            raise RuntimeError(tool_garbled_words(do, wrote=True))
         if do in ("queue-remove", "queue-grab"):
             self.mark_queue_acted(f, "removed just now" if do == "queue-remove" else "grabbed just now")
         if do == "ls-keep":
@@ -8281,7 +8838,7 @@ class Service:
         if instance and instance not in (self.cfg.get("instances") or {}):
             raise ValueError("library: not one in the config")
         if not self.explain_lock.acquire(blocking=False):
-            raise BlockingIOError("another explain is running; try again in a moment")
+            raise BlockingIOError(busy_words("Explain"))
         try:
             args = [sys.executable, ARRTOOL] + self.flags() + ["explain", "--json"] + \
                 [f"--title={t}" for t in titles] + (["--offline"] if offline else []) + \
@@ -8290,11 +8847,10 @@ class Service:
         finally:
             self.explain_lock.release()
         if r.returncode != 0:
-            why = next((x for x in reversed((r.stdout + r.stderr).splitlines()) if "STOP:" in x), "explain failed")
-            raise RuntimeError(SECRET_RX.sub("[redacted]", why.replace("STOP:", "").strip()))
+            raise RuntimeError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="explain"))
         res = tool_json(r.stdout.strip().splitlines()[-1])
         if not isinstance(res, dict):
-            raise RuntimeError("explain printed something that is not a result")
+            raise RuntimeError(tool_garbled_words("explain"))
         if "results" not in res:                       # one title: the single-result shape
             res = {"results": [res], "fixtures": arrtool.fixture_entries(None, [res])}
         return res
@@ -8318,7 +8874,7 @@ class Service:
             except (re.error, RecursionError, OverflowError) as e:
                 raise ValueError(f"regex does not compile: {e}") from None
         if not self.sandbox_lock.acquire(blocking=False):
-            raise BlockingIOError("another sandbox check is running; try again in a moment")
+            raise BlockingIOError(busy_words("sandbox check"))
         try:
             builds = self._sandbox_builds(instance)
             rows = []
@@ -8419,7 +8975,7 @@ class Service:
         import platform
         import zipfile
         if not self.bundle_lock.acquire(blocking=False):
-            raise BlockingIOError("a support bundle is being made; try again in a moment")
+            raise BlockingIOError("A support bundle is being made. Try again in a moment; it takes a few seconds.")
         try:
             titles = set()
             if not include_titles:
@@ -8600,13 +9156,13 @@ class Service:
             return None
         got = getattr(self, "simulate_cache", None)
         if got and got[0] == key:
-            return got[1]
+            return clean_estimate(got[1])
         try:
             doc = self._read_json(os.path.join(self.state_dir, self.SIMULATE_FILE))
         except (OSError, ValueError):
             doc = None
         if isinstance(doc, dict) and doc.get("key") == key and isinstance(doc.get("estimate"), dict):
-            self.simulate_cache = (key, dict(doc["estimate"]))
+            self.simulate_cache = (key, clean_estimate(doc["estimate"]))
             return self.simulate_cache[1]
         return {"pending": True}
 
@@ -8646,13 +9202,29 @@ class Service:
                 and not named)
 
     def score_profiles_hint(self):
-        """the drift job's "no quality profile carries format scores" line (a fresh Radarr/Sonarr: name the profiles
-        to score), with the live profile names it lists; None when no library says so"""
+        """the drift job's "no quality profile carries format scores" lines (a fresh Radarr/Sonarr) in the page's own
+        words: the library names come from those lines, never arrtool's sentence (it names a config key and a JSON
+        line). None when no library says so"""
         dj = self.jobs.get("drift") or {}
         rows = [str(x) for x in dj.get("score_profiles") or []]
         if not rows or dj.get("rc") != 1:
             return None
-        return SECRET_RX.sub("[redacted]", " ".join(rows))[:600]
+        cfg_i = (self.cfg or {}).get("instances") or {}
+        unnamed, named = [], []
+        for r in rows:
+            m = _NO_SCORED_PROFILE_RX.match(r)
+            if not m or m.group(1) not in cfg_i:
+                continue
+            (named if m.group(2) else unnamed).append(m.group(1))
+        out = []
+        if unnamed:
+            out.append(f"{', '.join(unnamed[:4])} {'has' if len(unnamed) == 1 else 'have'} no quality profile picked "
+                       "for scoring. Pick the profile your titles use on Settings → Libraries (or the wizard's step "
+                       "4), then Run plan on Changes.")
+        if named:
+            out.append(f"{', '.join(named[:4])}: the picked profile carries no scores yet. Run plan on Changes, then "
+                       "Apply.")
+        return " ".join(out) or None
 
     def drift_stale(self):
         """the last drift result predates what it is about: the config changed after it ran (it read the old one,
@@ -8691,11 +9263,31 @@ class Service:
                             "<a href='/naming'>Fix the names first →</a>"))
         return out
 
+    def job_when(self, name):
+        """how often a job runs, from its schedule, with no clock time (the owner may move it): "every 6 h",
+        "nightly", "daily", "weekly"; "nightly" when the schedule can't be read"""
+        try:
+            spec = self.job_spec(name)
+        except Exception:                    # noqa: BLE001
+            spec = {}
+        if isinstance(spec.get("every_hours"), (int, float)) and spec["every_hours"] > 0:
+            return every_hours_words(spec["every_hours"])
+        if spec.get("weekday") in WEEKDAYS:
+            return "weekly"
+        m = _HHMM.match(spec["at"]) if isinstance(spec.get("at"), str) else None
+        if m and 7 <= int(m.group(1)) < 20:
+            return "daily"
+        return "nightly"
+
     def checklist(self, st):
         """first-run steps, each [label, done, what to do next]. The status page shows them until all are done."""
         fl = self.report("fleet") or {}
         inst = fl.get("instances") or {}
         unreach = [str(x) for x in fl.get("unreachable") or []]
+        errs_ = fl.get("connect_errors") if isinstance(fl.get("connect_errors"), dict) else {}
+        # a library whose appdata folder is gone: no address or key fixes it, so the step says to remove it
+        gone = [n for n in unreach if "appdata folder is gone" in str(errs_.get(n) or "")]
+        st["gone_libs"] = gone
         guards = st.get("guards") or []
         # "n/a": a static connection (no Unraid cache, mover or parity to read) or a guard turned off in
         # sweep.skip_guards. Nothing to wait for, so the step is done; only a guard that can't be read waits.
@@ -8722,25 +9314,31 @@ class Service:
                                               "every page then asks for it"],
             ["config edited", not self.config_unedited() and not getattr(self, "config_refused", None),
              f"the config is refused: {self.config_refused}" if getattr(self, "config_refused", None) else
-             "on Settings, Libraries: pick the libraries to manage, name the quality profile(s) their titles use, and "
-             f"press Start the jobs at the top (or edit {self.config_path}; the page picks it up within a minute)"
+             # the config file's path is on About this page, not here: the two ways on the page come first
+             "run the setup wizard (seven short steps). Or do it by hand on Settings → Libraries: pick the "
+             "libraries to manage, name the quality profile(s) their titles use, and press Start the jobs at the top"
              if (self.cfg or {}).get("_seeded_by") else
              # after the wizard's Save there is no Start the jobs: what keeps this step open is the example setup
              # itself (every library Read only, no quality profile named)
              "make one library Managed and name the quality profile(s) its titles use: setup wizard steps 3 and 4, "
-             f"or Settings → Libraries (or edit {self.config_path}; the page picks it up within a minute)"],
+             "or by hand on Settings → Libraries"],
             # done once it ran through (exit 1 is "new findings", a finished run); a failed run says why
             ["fleet job ran", (jobs.get("fleet") or {}).get("rc") in (0, 1),
-             ("the last Apps check failed: " + plain_error((jobs.get("fleet") or {}).get("summary") or
-                                                          f"exit {(jobs.get('fleet') or {}).get('rc')}"))
-             if (jobs.get("fleet") or {}).get("rc") not in (None, 0, 1) else "runs at start, then every 6 h"],
+             ("the last Apps check failed: " + said_mid(last_run_words("fleet", jobs.get("fleet")).said))
+             if (jobs.get("fleet") or {}).get("rc") not in (None, 0, 1) else
+             f"runs at start, then {self.job_when('fleet')}; Run now starts it"],
             ["every library reachable", bool(inst) and not unreach,
-             ("not reachable: " + ", ".join(unreach)) if unreach else
-             "waits for the Apps check (runs at start, then every 6 h): check urls and keys in the config"],
+             ("; ".join(x for x in (
+                 ("its appdata folder is gone (deleted or archived), so remove it on Settings → Libraries: "
+                  + ", ".join(gone)) if gone else "",
+                 ("not reachable: " + ", ".join(n for n in unreach if n not in gone)) if len(gone) < len(unreach)
+                 else "") if x)) if unreach else
+             "waiting for the Apps check (it runs at start; Run now starts it). If a library can't be reached, fix "
+             "its address on Settings → Libraries or its key on Settings → Keys"],
             ["first audit done", st.get("audit") is not None,
-             "runs on its own at 04:00, or press Run now"],
-            ["VERIFY PASSED", bool(st.get("verify_passed")), sp or "press Apply on Changes; the config check then runs "
-             "on its own at 03:30 and marks this done"],
+             f"runs on its own {self.job_when('audit')}, or press Run now"],
+            ["VERIFY PASSED", bool(st.get("verify_passed")), sp or "on Changes: read What Apply changes, then press "
+             "Apply…; the config check runs right after and marks this done"],
             ["naming fixed", edited and not unnamed, ("after the first Apps check reads each library's naming "
              "format") if unread else ("file names without codec or group: " + ", ".join(unnamed) +
              ". Preview, set the format, check one title, then rename the rest, step by step on Naming fix")
@@ -8750,7 +9348,9 @@ class Service:
               x264_loss_words(self.x264_losses() if not x264_text and not unnamed else {}))
              if edited else "after the config step"],
             ["guards working", bool(guards) and not waiting,
-             ("waiting: " + ", ".join(str(w) for w in waiting)) if waiting else
+             # a check that can't be read: what is wrong and the two ways out (Settings → General → Connection)
+             " ".join(guard_gap_words(g) for g in guards if g.get("state") not in ("ok", "n/a") and guard_not_set_up(g))
+             or ("waiting: " + ", ".join(str(w) for w in waiting)) if waiting else
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "list them on Settings → Rules → Queue cleaning rules, or answer No"],
@@ -8915,7 +9515,10 @@ class Service:
                 "upgrades_7d": ups, "x265_pct": round(x265 / files, 1) if files else None,
                 "saved_gb_30d": round(sum(saved) / 1e9, 1) if saved else None,
                 "cutoff_unmet": sum(v["cutoff_now"] or 0 for v in libs.values()), "open_alerts": open_alerts,
-                "failing_jobs": failing, "open_problems": sorted(self.problems_now()),
+                "failing_jobs": failing, "open_problems": (probs := sorted(self.problems_now())),
+                # the same two in the page's words, for a dashboard or a phone (the two above are stable ids)
+                "failing_jobs_text": [job_label(n)[0] for n in failing],
+                "open_problems_text": [alert_title(k) for k in probs],
                 "to_fix": sum((tf := self._safe_fix_counts()).values()), "to_fix_by_area": tf,
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
@@ -9147,21 +9750,26 @@ class Service:
 
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
-                gate=None, go=None):
+                gate=None, go=None, arr_says=None):
             items.append({"id": f"{area}:{lib or '-'}:{ident}", "area": area, "library": lib, "what": what,
                           "detail": detail, "fix": fix, "cmd": cmd, "link": link, "overlay": overlay})
             for k_, v_ in (("files", files), ("kind", kind), ("path", path), ("arr_path", arr_path), ("ext", ext),
                            ("acts", acts), ("snooze", snooze), ("means", means), ("stage", stage), ("rule", rule),
-                           ("gate", gate), ("go", go)):
+                           ("gate", gate), ("go", go), ("arr_says", arr_says)):
                 if v_:
                     items[-1][k_] = v_
         for k, p in sorted(self.problems_now().items()):
             words, href, label = alert_fix(k)
             job = problem_job(k)
-            add("problem", None, k, sentence(words), plain_error(re.sub(
-                r"^(?:Nightly verify|Config check(?: after Apply)?) failed: ", "", str(p.get("msg") or ""))),
-                ("Open its log (the button on the row) and fix what it says" if href else "Fix what it says") +
-                (", then press Run again" if job else "") + "; the row clears itself when its check passes.",
+            # the same words as Status → Broken now (problem_words): the plain line, then the exact error
+            ew = problem_words(k, p.get("msg"))
+            how = ew.fix_text.rstrip(". ")
+            add("problem", None, k, sentence(words),
+                ew.said + (f" The exact error: {ew.detail}" if ew.detail else ""),
+                (how if how else "Open its log (the button on the row) and fix what it says" if "/system/logs" in str(href)
+                 else f"Press {label} on the row to go where it is fixed, and fix what it says" if href and label else
+                 "Fix what it says") + (f", then press {RUN_AGAIN_WORDS.get(job, 'Run again')}" if job else "") +
+                "; the row clears itself when its check passes.",
                 link=href or "/", go=label or None)
             if job:
                 items[-1]["run"] = job
@@ -9169,11 +9777,15 @@ class Service:
         qmarks = self.queue_marks(q.get("at"))
         for r in q.get("rows") or []:
             if r.get("category") == "needs_you":
+                raw = str(r.get("detail") or r.get("release") or "")
+                plain_ = queue_reason_words(raw, r.get("instance"))
                 add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
-                    str(r.get("title") or "?"), str(r.get("detail") or r.get("release") or ""),
-                    "Import… shows what it would import and asks first (when the arr's only objection is the match); "
-                    "otherwise import it by hand: Radarr/Sonarr → Activity → Queue → Manual Import.",
-                    link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))
+                    str(r.get("title") or "?"), plain_ or raw,
+                    "These finished downloading, but Radarr/Sonarr didn't import them. Import… shows what it would "
+                    "import and asks first; a row without it is imported by hand in the arr (Activity → Queue → Manual "
+                    "Import).",
+                    link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
+                    arr_says=raw if plain_ else None)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
             for r in q.get("rows") or []:
                 if r.get("category") == "needs_you" or r.get("removed") or not (r.get("act") or _strikes_out(r)):
@@ -9182,8 +9794,8 @@ class Service:
                 why = "a fake" if cat == "fake" else "its strikes ran out"
                 add("queue", r.get("instance"), "rm:" + str(r.get("downloadId") or r.get("id") or r.get("title")),
                     str(r.get("title") or "?"), f"Would be removed ({why}): {r.get('detail') or r.get('release') or ''}",
-                    "Queue cleaning only reports, so it stays until you remove it: Remove and blocklist… takes it out "
-                    "and lets the arr search for another copy (each asks first).",
+                    "Queue cleaning would remove these, but it only reports for now. Remove and blocklist… takes one "
+                    "out and lets the arr search for another copy (asks first).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))
         dj = self.jobs.get("drift") or {}
         if dj.get("rc") == 1 and not self.drift_stale():
@@ -9364,7 +9976,7 @@ class Service:
             d = detail.get(str(name).lower()) or {}
             add("newgroups", None, str(name).lower(), str(name), new_group_detail(d),
                 "Stage it in a rank or as low quality, or leave it unranked: a group nothing ranks scores 0.",
-                link="/changes", go="Open Changes", stage=new_group_stage(name, d) or new_group_pick(name))
+                link="/changes", go="Open Changes", stage=new_group_stage(name, d) or new_group_pick(name, d))
             if str(name).lower() in moves:
                 items[-1]["staged"] = tier_word(moves[str(name).lower()])
                 items[-1].pop("stage", None)
@@ -9658,7 +10270,7 @@ class Service:
             web = base if base.startswith(("http://", "https://")) else ""
             if v.get("bazarr_note"):
                 add("subscore", n, "note", f"{n}: Bazarr scores not read", str(v["bazarr_note"]),
-                    "Check that Bazarr answers; the next sub-audit reads it again.")
+                    "Check that Bazarr answers; the next Subtitle check reads it again.")
             for r in v.get("low_scores") or [] if isinstance(v.get("low_scores"), list) else []:
                 if not isinstance(r, dict) or _int(r.get("id")) <= 0:
                     continue
@@ -10031,7 +10643,7 @@ class Service:
                 "torrent client. "
                 "Nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
-                       f"{_num(r.get('per_gb_month')):.3f}/GB/month · idle {_num(r.get('idle_days')):.0f} d"
+                       f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
                        for r in low][:200])
         for r in rows("unregistered"):
             acts = None
@@ -10099,7 +10711,7 @@ class Service:
                     "is unknown whether the change was made. Check these torrents in the client; Undo is not offered "
                     "for them.", files=[str(q.get("name")) for q in rs][:100])
         # mover-pause: the torrents it stopped for the Unraid mover and still holds (it starts them itself once the
-        # mover is done; Start them now (mover-pause)… starts them now)
+        # mover is done; Start the torrents paused for the mover… starts them now)
         try:
             with open(os.path.join(self.state_dir, arrtool.MOVER_PAUSE_STATE), encoding="utf-8") as fh:
                 mp = json.load(fh)
@@ -10111,9 +10723,9 @@ class Service:
             add("torrents", None, "mover-pause", f"{plural(len(held), 'torrent')} stopped for the Unraid mover",
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
-                "mover-pause starts them again once the mover is done (or after its longest hold, "
-                "qbit_writes.mover_pause.max_pause_hours). Start them now (mover-pause)… starts them now." + off,
-                acts=[{"do": "qbit-mover-resume", "target": "mover", "label": "Start them now (mover-pause)…"}] if on else None,
+                "Pausing for the mover starts them again once the mover is done (or after its longest hold, "
+                "max_pause_hours in the config file). Start the torrents paused for the mover… starts them now." + off,
+                acts=[{"do": "qbit-mover-resume", "target": "mover", "label": "Start the torrents paused for the mover…"}] if on else None,
                 files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200])
         self._torrent_job_fix_items(add)
         # quarantine: torrent-audit's orphaned files, the moves Undo can take back, and the mount
@@ -10122,7 +10734,7 @@ class Service:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
-                f"{gb_words(o.get('gb'))}, {o.get('age_days')} d old · in a torrent folder, no torrent has it" +
+                f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent has it" +
                 (" (hardlinked: the library may still use it)" if o.get("hardlinked") else ""),
                 "Left behind by a removed torrent. Check it, then quarantine it (a file) or delete it by hand.",
                 kind="orphaned in a torrent folder", path=short_path(o["path"]),
@@ -10235,7 +10847,7 @@ class Service:
         if new and not first:
             by = collections.Counter(FIX_AREAS[i["area"]] for i in new)
             msg = "; ".join(f"{k}: {v}" for k, v in by.most_common()) + ". First: " + \
-                "; ".join(f"{i['what']}" for i in new[:3]) + ". See To fix."
+                "; ".join(f"{i['what']}" for i in new[:3]) + "."
             self.alert(f"new to fix: {job or 'scan'}", msg, "low")
         self.save()
         return new
@@ -10375,11 +10987,11 @@ class Service:
             pass
         # one count (apps_look): Apps' "N things to look at", flagged indexers included, and Indexers' own number
         probs, bad, ix = apps_look(self.report("fleet"), self.libs())
-        # the flagged indexers have Indexers' own badge beside Apps; counting them under Apps too made
-        # System's sum count them twice
-        own = [p for p in probs if not str(p[0]).startswith("/indexers")] if ix else probs
-        if own:
-            badges["/apps"] = (len(own), "bad" if bad else "warn")
+        # the same number Apps' heading and Status' Apps tile say (one per app, the flagged indexers one row), so the
+        # sidebar's Indexers badge is left off while Apps holds it (nav_html) and System's sum stays the sum of what shows
+        n_look = look_count(probs, (self.report("fleet") or {}).get("unreachable"))
+        if n_look:
+            badges["/apps"] = (n_look, "bad" if bad else "warn")
         if ix:
             badges["/indexers"] = (ix, "warn")
         with self.lock:
@@ -10418,11 +11030,11 @@ class Service:
         if str(((self.cfg or {}).get("connection") or {}).get("method") or "static") == "static":
             out["guards working"] = arrtool.STATIC_GUARDS_WORDS
         insts = [i for n, i in ((self.cfg or {}).get("instances") or {}).items()
-                 if isinstance(i, dict) and not str(n).startswith("_") and i.get("app") in INSTANCE_APPS]
+                 if config_library(n, i) and i.get("app") in INSTANCE_APPS]
         if insts and not any(i.get("mode") == "tiered" for i in insts):
             # the naming fix and "x264 in the name" serve the Managed ladder's scores; a Language guards only or
             # Read only library keeps its own naming and formats
-            why = "no library is Managed: this step serves the x265 ladder's scores, and your own naming stays"
+            why = SETUP_NOT_MANAGED + ": this step serves the x265 ladder's scores, and your own naming stays"
             out["naming fixed"] = why
             out["x264 text required"] = why
         return out
@@ -10437,9 +11049,9 @@ class Service:
     def private_trackers_note(self):
         """the Queue page's banner while the question is open, else """""
         return "" if self.private_trackers_answered() else (
-            "Do you use private trackers? Queue cleaning removes a stuck torrent from the download client, and a "
-            "torrent that stops seeding hurts your ratio there. Torrents stay when qBittorrent marks them private or "
-            "Prowlarr lists their indexer as private. If you use a private tracker that isn't in Prowlarr, list it.")
+            "Do you use private trackers? " + queue_trackers_words(queue_removals_on(self.cfg)) + " Torrents also "
+            "stay when qBittorrent marks them private or Prowlarr lists their indexer as private: list a private "
+            "tracker that isn't in Prowlarr.")
 
     def private_indexer_names(self):
         """the Prowlarr indexers its own list marks private or semi-private (the Apps check's rows), as the arrs name
@@ -10454,6 +11066,17 @@ class Service:
                 and isinstance(r.get("name"), str) and r["name"].strip() and r.get("privacy") in
                 ("private", "semiPrivate") and r.get("protocol") == "torrent"} if isinstance(ih, list) else set()
 
+    def public_indexer_names(self):
+        """the Prowlarr torrent indexers its own list marks public (no ratio to keep), as the arrs name them. Reads
+        reports only; an indexer whose privacy isn't known is in neither this nor private_indexer_names"""
+        fl = self.report("fleet") or {}
+        pr = fl.get("prowlarr") if isinstance(fl, dict) else None
+        ih = pr.get("indexer_health") if isinstance(pr, dict) else None
+        ih = ih.get("rows") if isinstance(ih, dict) else []
+        return {f"{r['name'].strip()} (Prowlarr)"[:100] for r in ih if isinstance(r, dict)
+                and isinstance(r.get("name"), str) and r["name"].strip() and r.get("privacy") == "public"
+                and r.get("protocol") == "torrent"} if isinstance(ih, list) else set()
+
     def indexer_names(self):
         """indexer names as Radarr/Sonarr give them (the queue check's rows, Prowlarr's from the Apps check): the
         private-trackers field's suggestions. Reads reports only."""
@@ -10466,8 +11089,10 @@ class Service:
         ih = pr.get("indexer_health") if isinstance(pr, dict) else None
         ih = ih.get("rows") if isinstance(ih, dict) else []
         for r in ih if isinstance(ih, list) else []:
+            # torrent indexers only: a Usenet one (or one whose protocol the report doesn't say) is never offered as
+            # a private tracker
             if isinstance(r, dict) and isinstance(r.get("name"), str) and r["name"].strip() and \
-                    r.get("protocol") != "usenet":
+                    r.get("protocol") == "torrent":
                 names.add(f"{r['name'].strip()} (Prowlarr)")
         return sorted(x[:100] for x in names if x)[:60]
 
@@ -10645,12 +11270,26 @@ def digest_message(digest, problems):
     2000, cuts the list instead), then each waiting item"""
     items = sorted(digest, key=lambda d: d["at"])
     head = ("Still open: " + ", ".join(alert_title(k) for k in sorted(problems)))[:500] + "\n" if problems else ""
-    body = "\n".join(f"- {d['key']}: {d['msg'][:200]}" for d in items)
+    body = "\n".join(digest_line(d.get("key"), d.get("msg")) for d in items)
     if len(body) > 3500 - len(head):
         body = body[:3500 - len(head)].rsplit("\n", 1)[0] + "\n… and more on the status page"
     # the title counts both (it said "(0)" over a list of open problems)
-    return (f"Optimizearr: daily digest: {len(items)} waiting, {len(problems)} still open",
+    return (f"Optimizearr daily digest: {plural(len(items), 'update')}, {plural(len(problems), 'problem')} still open",
             (head + body).rstrip("\n"))
+
+
+def digest_line(key, msg):
+    """one digest item: the kind in words, then its message in words ("- Fixed: Config check: The config check
+    passed; it had been open for 2 h."). A list (Leaving Soon's titles) goes one per line under it"""
+    k, t = str(key or ""), str(msg or "")
+    if k.startswith("resolved: "):
+        t = re.sub(r"^" + re.escape(k[len("resolved: "):]) + r": ", "", t)     # a resolved text saved before 1.0.2
+    lines = [x.strip() for x in t.split("\n") if x.strip()]
+    if len(lines) > 1:
+        do = alert_do(k)
+        return (f"- {alert_title(k)}:" + "".join(f"\n  · {plural_fix(x)[:200]}" for x in lines[:8])
+                + (f"\n  {do}" if do else ""))
+    return f"- {alert_title(k)}: {alert_push_text(k, lines[0] if lines else '')[:300]}"
 
 
 RECENT_FEED_MAX = 12
@@ -11277,7 +11916,8 @@ footer,main .content p:not(.help),section>p{max-width:120ch}section.empty p{max-
 p,li,dd,.help,.mut,.fhelp,td div.mut,.howto{text-wrap:pretty}
 h1,h2,h3,summary h2,summary{text-wrap:balance}
 .howto{width:fit-content;max-width:min(100%,130ch);box-sizing:border-box}.howto p{max-width:none}
-section.fleetsum p{margin:0 0 4px}div.fleetlib{margin-top:14px}div.fleetlib h3{margin:0 0 6px}
+section.fleetsum p{margin:0 0 4px}table.fsum{width:auto;min-width:min(100%,420px);margin:6px 0 2px}
+table.fsum td{padding:3px 14px 3px 0;overflow-wrap:anywhere}section.fleetsum details.hmore,td details.hmore{margin:2px 0 4px}section.fleetsum details.hmore>summary,td details.hmore>summary{padding-left:0}td details.hmore ul.alist{margin:4px 0 0}details.hmore.flat{margin:4px 0}details.hmore.flat>summary{padding-left:0}div.fleetlib{margin-top:14px}div.fleetlib h3{margin:0 0 6px}
 a.norefresh{font-size:12.5px;color:var(--link);margin-left:4px;white-space:nowrap}
 /* links that read as text get a dotted underline; sort links a 24px target (WCAG 2.5.8) */
 a.mut,td a.mut{text-decoration:underline dotted;text-underline-offset:2px}
@@ -11364,15 +12004,23 @@ def help_list(points, more=None, lead=None):
     if pts:
         out += "<ul class=help>" + "".join(f"<li>{_help_h(p)}</li>" for p in pts) + "</ul>"
     if tail:
-        out += ("<details class=hmore><summary>More</summary><ul class=help>" +
+        out += ("<details class=hmore><summary>More about this</summary><ul class=help>" +
                 "".join(f"<li>{_help_h(p)}</li>" for p in tail) + "</ul></details>")
     return out
+
+
+# a job's run that only listed what it would do: "report only" (Help's word; "dry run" is said only beside a command),
+# linked to its Help entry
+REPORT_ONLY_PILL = "<a class='pill p-mut' href='/help#report-only'>report only</a>"
 
 
 def guard_pill(state):
     """a safety check's state as a pill: ok green, wait amber, error red, n/a grey (a word in a pill, never colour
     alone)"""
-    word = {"ok": "OK", "wait": "waiting", "n/a": "not used here", "error": "error"}.get(state, str(state or "?"))
+    # "says wait": this check is why the upgrade search waits now; "couldn't check": the reading failed (the row's
+    # detail says why), not that the check said no
+    word = {"ok": "OK", "wait": "says wait", "n/a": "not used here", "error": "couldn't check"}.get(state,
+                                                                                               str(state or "?"))
     pc = {"ok": "p-ok", "wait": "p-find", "error": "p-bad"}.get(state, "p-mut")
     return f"<span class='pill {pc}'>{_e(word)}</span>"
 
@@ -11535,6 +12183,25 @@ def materialize_cformat(ic, e):
     ic["custom_formats"] = lst
 
 
+# a format choice on Changes: (button words, staged words)
+FMTKEEP_WORDS = collections.OrderedDict((
+    ("keep", ("Keep it scored as it is", "keep {name} scored as it is")),
+    ("zero", ("Stop scoring it", "stop scoring {name}: 0 in the profiles it scores")),
+    ("later", ("Decide later", "decide later about {name}: the plan leaves it as it is"))))
+
+
+def materialize_fmtkeep(ic, e):
+    """one format choice into a library's config: in keep_formats, in zero_formats, or in neither (later)"""
+    for key in ("keep_formats", "zero_formats"):
+        cur = [x for x in ic.get(key) or [] if x != e["key"]] if isinstance(ic.get(key), list) else []
+        if e["choice"] == {"keep_formats": "keep", "zero_formats": "zero"}[key]:
+            cur.append(e["key"])
+        if cur:
+            ic[key] = cur
+        else:
+            ic.pop(key, None)
+
+
 def describe_edit(e):
     """one staged edit in words; an edit with a missing or odd key (a hand edit, another version) is shown as its raw
     JSON, never a page error"""
@@ -11585,6 +12252,8 @@ def _describe_edit(e):
                 f"{e['instance']}: make it {KIND_WORDS[e['pack']]} (instances.json)" if e.get("pack") in KIND_WORDS
                 else f"{e['instance']}: make it Language guards only (instances.json)" if e["mode"] == "addon" else
                 f"{e['instance']}: make it Managed, {ladder_words(e.get('ladder'))} ladder (instances.json)")
+    if e["kind"] == "fmtkeep":
+        return f"{e['instance']}: {FMTKEEP_WORDS[e['choice']][1].format(name=e['key'])} (instances.json)"
     if e["kind"] == "ack":
         return (f"TRaSH: stop listing {e['key']} (trash_watch.acknowledged, instances.json)" if e["on"] else
                 f"TRaSH: list {e['key']} again (out of trash_watch.acknowledged, instances.json)")
@@ -11616,7 +12285,7 @@ def tier_word(t):
     return TIER_LABELS.get(t) or f"x265 {t}"
 
 
-def tier_options(tiers, cur=""):
+def tier_options(tiers, cur="", suggested=""):
     """<option>s for a rank picker, best first: 'x265 Prof · 5,200' (the score is the stable key: the ladder numbers
     its rows per library); low quality and no rank last"""
     sc = tiers_data().get("scores") or {}
@@ -11627,7 +12296,8 @@ def tier_options(tiers, cur=""):
         score = f" · {sc[t]:,}" if isinstance(sc.get(t), (int, float)) else ""
         out.append((t, f"{tier_word(t)}{score}"))
     out += [(t, tier_word(t)) for t in tiers if t in ("lq", "none")]
-    return "".join(f"<option value='{_e(t)}'{' selected' if t == cur else ''}>{_e(lbl)}</option>" for t, lbl in out)
+    return "".join(f"<option value='{_e(t)}'{' selected' if t == cur else ''}>{_e(lbl)}"
+                   f"{' (suggested)' if suggested and t == suggested else ''}</option>" for t, lbl in out)
 
 
 # the Score override list: each format key in words, grouped (anything not listed falls in "Other")
@@ -11757,9 +12427,9 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes"), ("/backup
                                        ("/profiles/lidarr", "Lidarr"))),
             ("/media", "Media servers", (("/media?server=plex", "Plex"), ("/media?server=jellyfin", "Jellyfin"),
                                          ("/media?server=emby", "Emby"))),
-            ("/setup", "Setup", (("/setup", "Steps"), ("/wizard", "Guided setup"))),
+            ("/setup", "Setup", (("/setup", "Steps"), ("/wizard", "Setup wizard"))),
             ("/system/tasks", "Tasks and logs", (("/system/tasks", "Tasks"), ("/system/logs", "Logs"),
-                                                 ("/system/about", "About"))))
+                                                 ("/system/about", "About and support"))))
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
 HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Upgrades": "/upgrades", "Search": "/search",
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
@@ -11977,7 +12647,8 @@ CSS += ("section td:first-child,section th:first-child{padding-left:10px}"
         ".ustats{padding:6px 0;gap:6px 10px}.ust{display:inline-flex;flex-direction:column;align-items:flex-start;"
         "min-width:84px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;font-size:12.5px;"
         "color:var(--mut)}.ust>b{font-size:18px;color:var(--hi);font-variant-numeric:tabular-nums}"
-        ".ust>b.ok{color:var(--ok)}.ust>b.bad{color:var(--bad)}"
+        ".ust>b.ok{color:var(--ok)}.ust>b.bad{color:var(--bad)}p.ukey{font-size:12.5px;margin:2px 0 10px}"
+        "p.nopass{margin:0 0 12px}code.jkey{font-size:11.5px;color:var(--mut)}div.call code{font-size:11.5px}"
         # More under help bullets: one marker (its ▸/▾), not the fold chevron as well
         "details.hmore>summary::before{display:none}"
         # eight Status tiles fit one row on a laptop screen (no tile left alone on a second row)
@@ -11987,8 +12658,10 @@ CSS += ("section td:first-child,section th:first-child{padding-left:10px}"
         "form button.amber:hover,button.amber:hover{background:var(--amber)!important}")
 CSS += ("button.amber,a.btn.amber{background:var(--amber);border-color:var(--amber);color:var(--onfill);font-weight:500}"
         "button.amber:hover,a.btn.amber:hover{background:var(--amber)}.dlg-warn .dlg-h{background:var(--amber)}"
-        ".wt{color:var(--mut);font-size:12px;font-weight:400}.fresh{font-size:13px}ul.staged{list-style:none;padding:0;margin:0 0 8px}ul.staged li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}ul.staged li:last-child{border:0}.old{opacity:.55}pre.plantext{white-space:pre-wrap}ul.plancounts{margin:6px 0;padding-left:18px}details.planlib>summary{font-size:14px}"
+        ".wt{color:var(--mut);font-size:12px;font-weight:400}.fresh{font-size:13px}ul.staged{list-style:none;padding:0;margin:0 0 8px}ul.staged li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}ul.staged li:last-child{border:0}.old{opacity:.55}pre.plantext{white-space:pre-wrap}ul.plancounts{margin:6px 0;padding-left:18px}section.applysum{border-left:3px solid var(--ok)}section.applysum h2{margin:0 0 8px}ul.applylibs,ul.applywarn{margin:0 0 10px;padding-left:18px}ul.applylibs>li,ul.applywarn>li{margin:6px 0;line-height:1.5;overflow-wrap:anywhere}ul.applylibs .warn{margin-top:2px;font-size:13.5px}ul.fmtrows{list-style:none;padding:0;margin:6px 0 0}ul.fmtrows>li{padding:5px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}ul.fmtrows .acts{display:flex;flex-wrap:wrap;gap:6px;margin:0}ul.applywarn>li>form.inline{margin-left:6px}ol.nextsteps{display:flex;flex-wrap:wrap;gap:6px 22px;margin:12px 0 6px;padding-left:18px;font-weight:600}details.applyfacts{margin:10px 0}details.ownfmt{margin:4px 0}details.ownfmt>summary{font-size:14px}details.applyfacts>summary{font-weight:600}details.applyfacts ul{margin-top:6px}table.simtab td:first-child{overflow-wrap:anywhere}table.simtab{table-layout:fixed;width:100%}table.simtab th:nth-child(1){width:44%}table.simtab th:nth-child(2){width:14%}table.simtab th:nth-child(3){width:20%}tr.tsub th{text-align:left;padding-top:12px;color:var(--hi);font-size:13px;border-bottom:0;width:auto}table.cards tr.tsub{border-top:0;padding:10px 0 0}table.cards tr.tsub th{display:block}details.planlib>summary{font-size:14px}"
         "button[disabled]{opacity:.55;cursor:not-allowed}")
+# ---- Changes after Apply: the next-steps line under What Apply changes is a plain list (the steps carry the numbers)
+CSS += "\nul.nextsteps{display:flex;flex-wrap:wrap;gap:6px 22px;margin:12px 0 6px;padding-left:18px;font-weight:600}"
 # ---- Status says each thing once, and the sidebar matches the pages
 CSS += (
     # the verdict: one big line in the state's colour on a soft tint, the per-area chips under it
@@ -12012,11 +12685,10 @@ CSS += (
     "@media (max-width:760px){#recent tr:nth-child(n+5){display:none}}"
     # the footer's version line
     "footer .ver{display:block;margin-top:4px}"
-    # sidebar: labels on one line, one type size for sections and links, a grey dot for "not set up", grey progress
+    # sidebar: labels on one line, one type size for sections and links, a small grey word for "off" / "not set up", grey progress
     "nav .links a{white-space:nowrap}nav .links a>.n{flex:none}"
     "nav summary.gp{font-size:14px;font-weight:500}"
-    "nav .links a .offw{display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;"
-    "background:var(--mut);flex:none}"
+    "nav .links a .offw{display:inline;margin-left:6px;font-size:11.5px;font-weight:400;color:var(--mut);flex:none}"
     "nav .n.mut{background:var(--surf2);color:var(--sidetext);font-weight:500}"
     ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}"
     # the phone menu's button says Close while the menu is open
@@ -12049,6 +12721,16 @@ CSS += ("\nhtml{scroll-padding-top:132px}@media (max-width:760px){html{scroll-pa
 CSS += ("\np.flashfix{margin:6px 0 0}p.flashfix form.inline{margin-left:4px}"
         ".fixline{display:block;margin-top:4px;font-weight:400}details.icard:target{box-shadow:0 0 0 2px "
         "color-mix(in srgb,var(--focus) 55%,transparent)}")
+# ---- an untested Radarr/Sonarr version, HolyArrs or a read-only app, said under its version (Apps, Libraries)
+CSS += "\n.vnote{font-size:13px;margin-top:3px;max-width:42em;overflow-wrap:anywhere}.vnote code{font-size:12px}"
+# a failed key test on its Keys row: the key cell stays on one line, its test's words wrap under it
+CSS += "\ntable.keyst td .errbox{white-space:normal;min-width:16em;max-width:52em;margin:6px 0 0}"
+# ---- an error: the plain words first (.errp), the exact error after them, small and grey (.errd), folded when long
+CSS += ("\n.errd{display:block;margin-top:3px;color:var(--mut);font-size:12.5px;font-weight:400;"
+        "overflow-wrap:anywhere}.errd code{font-size:12px;white-space:pre-wrap;color:inherit}"
+        "details.errd>summary{cursor:pointer;color:var(--mut)}details.errd[open]>summary{margin-bottom:2px}"
+        "div.errbox{margin:10px 0}div.errbox .errp a,.bad .errp a,.warn .errp a{color:inherit;"
+        "text-decoration:underline}div.jerr{font-size:13.5px;margin-top:2px}")
 CSS += ("\np.wcount{margin:0 0 6px;color:var(--mut);font-size:13px}"
         "ol.wsteps{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:0 0 14px;padding:0;counter-reset:none}"
         "ol.wsteps li{flex:1 1 0;min-width:0;padding:6px 8px;border-top:4px solid var(--line2);color:var(--mut);"
@@ -12089,6 +12771,21 @@ CSS += ("\np.wcount{margin:0 0 6px;color:var(--mut);font-size:13px}"
         "div.keyforms form.keyform{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 8px;margin:10px 0}"
         "div.keyforms form.keyform label{display:flex;flex-direction:column;gap:3px;margin:0}"
         "div.keyforms form.keyform input{width:30ch;max-width:100%;box-sizing:border-box}"
+        # a key field is one line wherever it sits: inside a stacked label the row rule's flex basis would be its
+        # height (a tall box), so the field takes its own size there
+        "form.keyform label>input,div.wkey input{flex:none;height:auto}"
+        # step 5: each app row's key fields, under its address
+        "div.wkeys{margin-top:8px;display:flex;flex-direction:column;gap:6px}"
+        "div.wkey{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}"
+        "div.wkey label{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0}"
+        "div.wkey input{width:36ch;max-width:100%;box-sizing:border-box}"
+        "div.wkey .kl{font-weight:500}div.wkey>div.bad{flex-basis:100%;font-size:13px}"
+        "p.wupd{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}"
+        "details.wpub{margin-top:6px}details.wpub>summary{cursor:pointer;font-size:13px}"
+        "details.jres>summary{cursor:pointer;font-size:13px}ul.jlines{margin:4px 0 0;padding-left:18px;font-size:13px}"
+        "ul.jlines li{margin:1px 0}"
+        "details.wserve{margin:2px 0 6px 22px;font-size:13.5px}details.wserve>summary{cursor:pointer}"
+        "details.wserve .wserves{margin-left:0}details.wserve+div.wkeys{margin:0 0 8px 22px}"
         "@media (max-width:700px){table.wmodes{width:100%}table.wmodes tr.whead{display:none}"
         "table.wmodes tr.wwhy td:first-child{display:none}form.wform table.wmodes td{padding:2px 0;border:0}"
         "form.wform table.wmodes td.wlib{padding-top:10px;margin-top:6px;border-top:1px solid var(--line)}"
@@ -12633,6 +13330,21 @@ nav div.sub>a{display:flex}
 a.tl{display:inline-block;padding:12px 0;margin:-6px 0}
 :where(details>summary){padding-block:10px}}
 """
+# ---- round 16, report pages and Settings: a page's or tab's plain answer, the arr's own words in small print ----
+CSS += """
+/* a page's (or a Settings tab's) plain answer: the first line under its tabs, a size up from the body text */
+p.pans{font-size:16px;line-height:1.45;margin:4px 0 12px;color:var(--text)}p.pans>b{color:var(--hi)}
+div.arrsays{font-size:12px;margin-top:2px}
+/* Help's "where is what" list: the page name, then what it is for */
+dl.where{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}dl.where dt{font-weight:600}
+dl.where dd{margin:0;color:var(--mut)}
+@media (max-width:760px){dl.where{grid-template-columns:1fr}dl.where dd{margin:0 0 8px}}
+/* a Schedule row's chosen timing, its controls one click away */
+details.when>summary{cursor:pointer}
+.pill.p-rec{border-color:var(--line);color:var(--mut)}
+/* the error pages' one sentence and way back */
+section.errp p{font-size:16px}
+"""
 # layout and accessibility: no new colours
 CSS += """
 /* a Queue row's buttons on one line; its state pill one line, in a column wide enough for it */
@@ -12801,6 +13513,33 @@ table.cards td.when label{display:flex;flex-wrap:wrap;align-items:center;gap:6px
 table.cards td.when label :is(input[type=time],input[type=number],select){width:auto!important;flex:0 1 auto;
 min-width:0;margin:0}table.cards td.when input[type=number]{max-width:6em}}
 """
+# ---- round 16, action pages: a page's one-line plain answer, its small summary tables, phone stacking ----
+CSS += """
+/* a page's plain answer: the first line under its tabs, a size up from the body text */
+p.pans{font-size:16px;line-height:1.45;margin:4px 0 12px;color:var(--text)}p.pans>b{color:var(--hi)}
+table.usum{max-width:640px;margin:0 0 14px}table.cpsum{margin:0 0 14px}
+/* Copies side by side on a phone: a copy's Delete button wraps inside its column, never past the card */
+@media (max-width:760px){table.sbs button{white-space:normal;max-width:100%;text-align:center}
+table.sbs td form.inline{display:block;max-width:100%}}
+/* a series' episodes on a phone: one compact block each (number and title, then the file), its Search menu at the
+   right; the air date and the cell labels stay off */
+@media (max-width:760px){section.seasons table.eps tr:not(:first-child){display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+column-gap:8px;row-gap:2px;align-items:center;padding:6px 0}
+section.seasons table.eps tr>td{display:block;padding:0;font-weight:400}section.seasons table.eps tr>td::before{display:none}
+section.seasons table.eps td:first-child{grid-column:1;grid-row:1;font-weight:600}
+section.seasons table.eps td.ept{grid-column:2;grid-row:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+section.seasons table.eps td.epa{display:none}
+section.seasons table.eps td.epm{grid-column:1/3}
+section.seasons table.eps td.epf{grid-column:1/3}
+section.seasons table.eps td.act{grid-column:3;grid-row:1/span 3;align-self:center}}
+details.uwhy{margin:8px 0 0}
+ul.lsr{margin:4px 0 10px;padding-left:18px}
+"""
+# Settings → General → Connection: the cache, mover and parity rows (one fieldset each, the path beside "Read it from")
+CSS += ("\nfieldset.hguard{border:1px solid var(--line);border-radius:6px;margin:0 0 10px;padding:8px 12px;min-width:0}"
+        "fieldset.hguard>legend{font-weight:600;color:var(--hi);padding:0 4px}"
+        "fieldset.hguard>label.tick{display:inline-block;margin:2px 12px 2px 0}"
+        "fieldset.hguard>input{max-width:100%;margin:2px 12px 2px 0}fieldset.hguard>p.help{margin:4px 0 0}")
 # the ladder ramp: a tier (its key in data/tiers.json "scores") -> the colour token of its mark. x265 runs emerald to
 # periwinkle by rank, x264 amber to sand, blocked or low quality red; anything else is the "unknown" slate
 LADDER_TOKEN = {"prof": "t1", "sev": "t2", "sartre": "t3", "qxr": "t4", "edge": "t4", "taoe": "t5", "tigole": "t5",
@@ -13105,6 +13844,8 @@ def nav_html(current=None, fix_count=None, badges=None):
         n = bspan(int(fix_count), "bad", plural(int(fix_count), "problem") + " to fix") \
             if u == "/fix" and fix_count else ""
         b = badge(u)
+        if u == "/indexers" and badge("/apps"):
+            b = None            # Apps' number already holds the flagged indexers: said once, so System's sum is exact
         if b:
             one, many = BADGE_WORDS.get(u, ("thing to look at", "things to look at"))
             n = bspan(b[0], b[1], plural(b[0], one, many))
@@ -13118,8 +13859,8 @@ def nav_html(current=None, fix_count=None, badges=None):
         if u in off and u != here:
             word = "off" if " is off" in str(off[u]) else "not set up"
             dim = f" class=off title='{_e(off[u])}'"
-            # a grey dot, not words that wrap the line; the reason is the link's hover text
-            n += f" <span class=offw aria-hidden=true></span><span class=sr>({word})</span>"
+            # a small grey word a phone shows too (the full reason is the link's hover text)
+            n += f" <span class=offw>{word}</span>"
         return f"<a href='{u}'{cur}{dim}>{_e(t)}{n}</a>"
     sec = nav_section(current)
 
@@ -13301,7 +14042,7 @@ def cardify(body):
 
 # the tables cardify takes: plain ones, Storage's Space hogs, To fix's lists, Settings → Libraries, and the per-library
 # tables that share one column layout (Profiles, Leaving Soon, Templates) (their own class kept)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs))?>(.*?)</table>", re.S)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum))?>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -13346,7 +14087,7 @@ EXPORT_FORMATS = {"csv": "text/csv; charset=utf-8", "json": "application/json"}
 def export_links(path, **params):
     """"Download CSV · JSON" for a table, with the page's filters and sort"""
     return ("<p class=mut>Download this list: "
-            + " · ".join(f"<a href='{_e(page_url(path, **dict(params, fmt=f)))}'>{f.upper()}</a>" for f in EXPORT_FORMATS)
+            + " · ".join(f"<a href='{_e(page_url(path, **dict(params, fmt=f)))}' aria-label='Download this list as {f.upper()}'>{f.upper()}</a>" for f in EXPORT_FORMATS)
             + "</p>")
 
 
@@ -13455,9 +14196,20 @@ def disk_rows(guards, lib_free):
         if isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0:
             by.setdefault(f, []).append(n)
     for f, ns in by.items():
-        rows.append({"location": ", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else ""), "free": f,
+        # a few libraries named in the cell; more are counted, their names in a fold (disk_location_html)
+        rows.append({"location": (", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else "")) if len(ns) <= 3
+                     else f"root folders of {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
                      "total": None, "pct": None})
     return rows
+
+
+def disk_location_html(r):
+    """a Disk space row's location: its words, and the libraries a shared disk serves folded under them"""
+    ns = r.get("libs") if isinstance(r.get("libs"), list) else []
+    if not ns:
+        return _e(r.get("location"))
+    return (f"<details class=hmore><summary>{_e(r.get('location'))}</summary><ul class=alist>"
+            + "".join(f"<li>{_e(n)}</li>" for n in ns) + "</ul></details>")
 
 
 def _gb(b):
@@ -13467,9 +14219,13 @@ def _gb(b):
 
 
 def render_disk(rows):
-    """Disk Space: Location | Free | Total | a usage bar (green under 80%, amber to 90%, red above)"""
+    """Disk Space: Location | Free | Total | a usage bar (green under 80%, amber to 90%, red above). When no row knows
+    its total there is no bar to draw: one line with the free space per location"""
     if not rows:
         return ""
+    if not any(isinstance(r.get("pct"), int) or r.get("total") is not None for r in rows):
+        return ("<p class='mut diskline' id=disk><b>Disk space:</b> " + " · ".join(
+            f"{_gb(r.get('free'))} free <span class=mut>({_e(r.get('location'))})</span>" for r in rows[:6]) + "</p>")
     out = ["<section id=disk><h2>Disk space</h2><table><tr><th>location</th><th class=num>free space</th>"
            "<th class=num>total space</th><th>usage</th></tr>"]
     for r in rows:
@@ -13481,7 +14237,7 @@ def render_disk(rows):
         else:
             bar = "<span class=mut>total unknown (the arr reports free space only)</span>"
         approx = "≈ " if r.get("total") is not None else ""
-        out.append(f"<tr><td>{_e(r.get('location'))}</td><td class=num>{_gb(r.get('free'))}</td>"
+        out.append(f"<tr><td>{disk_location_html(r)}</td><td class=num>{_gb(r.get('free'))}</td>"
                    f"<td class=num>{approx}{_gb(r.get('total'))}</td><td>{bar}</td></tr>")
     out.append("</table><p class=mut>Turns amber at 80% used and red above 90%. From the last safety check readings and "
                "each library's last audit; no extra disk or arr call. A total marked ≈ is worked out from the free "
@@ -13605,9 +14361,14 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         return page_url("/upgrades", **dict(keep, within=within or None, show=show or None, sort=key, dir=d)) + "#titles"
     head = {"down": "Downgrades", "grew": "Files that grew"}.get(show, "Imports")
     days = _int(rep.get("days")) if isinstance(rep, dict) else 0
-    out = [f"<section id=titles><h2>{head} <span class=mut>({len(rows)})</span></h2>{pills}"
-           f"<p class=mut>The latest imports each library's report keeps; the numbers under each library below count "
-           f"all {days or 30} days.</p>"]
+    insts_ = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
+    total = sum(_int(r.get("imports")) for r in insts_.values() if isinstance(r, dict))
+    if head == "Imports" and not (within or q.get("q") or q.get("lib")) and total > len(rows):
+        # the two counts say what each counts in the heading itself
+        h2 = (f"<h2>Latest imports <span class=mut>({len(rows)} of {total:,} in {days or 30} days)</span></h2>")
+    else:
+        h2 = f"<h2>{head} <span class=mut>({len(rows)})</span></h2>"
+    out = [f"<section id=titles>{h2}{pills}"]
     if not rows:
         out.append("<p class=mut>No import matches these filters.</p></section>")
         return "".join(out)
@@ -13671,6 +14432,29 @@ SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 SETUP_CODE_RX = re.compile(r"[A-Z2-9]{4}(?:-[A-Z2-9]{4}){3}\Z")
 
 
+# a button that is off because the page has no password: its title (kept for hover), and the one visible line page()
+# puts above the page's first table when any such button is on it (a phone shows no title, and a disabled button
+# shows none anywhere)
+NOPASS_TIP = "Set a page password on Settings first: these buttons reach Radarr and Sonarr"
+NOPASS_TIP_ONE = "Set a page password on Settings first: this button reaches Radarr and Sonarr"
+NOPASS_TIP_UNDO = "Set a page password on Settings first: an undo changes another app"
+NOPASS_LINE = ("The buttons on this page are off until the page has a password, because they reach Radarr and "
+               "Sonarr.")
+
+
+def nopass_html(html):
+    """page()'s one visible line when the page holds a button that is off for want of a page password, else """""
+    try:
+        if PAGE_AUTH_FN():
+            return ""
+    except Exception:
+        return ""
+    if "title='Set a page password on Settings first" not in html:
+        return ""
+    return (f"<p class='warn nopass'>{_e(NOPASS_LINE)} <a href='/settings?tab=login'>Set a page password →</a> "
+            "<a class=mut href='/help#buttons'>About the buttons</a></p>")
+
+
 def access_note():
     auth = PAGE_AUTH_FN()
     return (f"Login: a token ({TOKEN_ENV})." if auth == "token" else
@@ -13712,7 +14496,8 @@ PAGE_INTRO = {
               "first), or import them in the arr. Remove… takes a stuck download out, after a confirm page."),
     "Upgrades": ("Every file Radarr/Sonarr replaced or added in the last 30 days, how much better it scored, and "
                  "titles that went round in circles. Use it to check last night's upgrades. Read only, apart from the "
-                 "buttons.",
+                 "buttons. Scores are the ones Radarr/Sonarr recorded when each file was imported or replaced "
+                 "(size-based formats included); where it recorded none, this tool's formats score the names.",
                  "Check the flagged titles; stage Keep this copy for one you don't want replaced (where its "
                  "library has a Keep profile)."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. Read only, apart from the "
@@ -13766,8 +14551,8 @@ PAGE_INTRO = {
     "Logs": ("Each job's log, newest lines last. Read only.", "Open a job's log when its result says failed."),
     "Activity log": ("Everything this tool did or noticed, newest first. Use it to see what changed and to undo it. "
                      "Read only, apart from its Undo buttons (each asks first).", "Filter by kind to find one thing."),
-    "Undo an apply": ("Snapshots of the arr settings taken before each apply, and the arrs' own backups, checked. "
-                      "Use a snapshot to undo an apply.", "Restore… shows its dry run and asks first."),
+    "Undo an apply": ("Backups of the arr settings taken before each apply, and the arrs' own backups, checked. "
+                      "Use a backup to undo an apply.", "Restore… shows its dry run and asks first."),
     "Settings": ("This tool's own settings: keys, login, schedule, notifications, libraries and the apps it "
                  "connects to. Nothing here writes to Radarr/Sonarr.",
                  "Each form says what it changes: a config save shows a confirm page first, keeps the old file "
@@ -13779,7 +14564,7 @@ PAGE_INTRO = {
     "Profiles": ("Each library's quality, delay and release profiles as Radarr/Sonarr have them now, next to what "
                  "this tool's config asks for.",
                  "Read them; to have the tool manage one, stage it below. It goes live only through Changes: plan, "
-                 "read, Apply. Read-only libraries can't be staged here."),
+                 "read, Apply. Read only libraries can't be staged here."),
     "Rank ladder": ("Every rank this tool sorts releases by, highest score first, with the groups in it and the score "
                     "in each variant profile. Read only.",
                     "Find a group; its chip opens What if, to see what moving it would change."),
@@ -13797,20 +14582,26 @@ PAGE_INTRO = {
     "Find": ("Every title in your Radarr and Sonarr libraries that matches what you typed, from the last library "
              "audit. Read only.",
              "Open a title to see its files, history and buttons."),
+    "Title": ("One movie or show: its files and how they score, its history in the arr, and where the upgrade "
+              "search stands with it.",
+              "Search now and Rescan files act at once; a button ending in … shows what it will do and asks first."),
 }
 
 
 # the jargon each page uses, linked to its Help entry from the page's About box (where a newcomer looks first)
 PAGE_GLOSS = {
-    "Status": (("upgrade search", "upgrade-search"), ("safety checks", "safety-checks"), ("mover", "mover-and-parity"),
-               ("config check", "config-check")),
-    "To fix": (("problems", "problems"), ("hide", "hide"), ("skip in upgrade search", "skip-in-upgrade-search"), ("looping titles", "looping-titles"),
+    "Status": (("the arrs", "arr"), ("upgrade search", "upgrade-search"), ("safety checks", "safety-checks"),
+               ("mover", "mover-and-parity"), ("config check", "config-check"), ("Findings", "findings"),
+               ("held", "held")),
+    "To fix": (("problems", "problems"), ("buttons", "buttons"), ("hide", "hide"),
+               ("skip in upgrade search", "skip-in-upgrade-search"), ("looping titles", "looping-titles"),
                ("mis-scored file", "mis-scored-file")),
     "Queue": (("strike", "strike"), ("cross-seed", "cross-seed"), ("private trackers", "private-trackers"),
-              ("delay profile", "delay-profile"), ("Remove Failed", "remove-failed")),
+              ("delay profile", "delay-profile"), ("blocklist", "blocklist"), ("Remove Failed", "remove-failed")),
     "Upgrades": (("upgrade search", "upgrade-search"), ("rank", "release-group-rank"), ("skip in upgrade search", "skip-in-upgrade-search")),
     "Mismatches": (("mis-scored file", "mis-scored-file"), ("custom format", "custom-format-and-score")),
-    "Indexers": (("low quality", "low-quality"), ("rank", "release-group-rank")),
+    "Indexers": (("indexer", "indexer"), ("RSS", "rss"), ("low quality", "low-quality"),
+                 ("rank", "release-group-rank")),
     "Changes": (("stage", "stage"), ("plan and Apply", "plan-and-apply"), ("overlay", "overlay"),
                 ("Keep and Efficient", "keep-this-copy-and-efficient")),
     "What if": (("rank", "release-group-rank"), ("ladder", "ladder")),
@@ -13820,7 +14611,30 @@ PAGE_GLOSS = {
                  ("variants", "variants")),
     "Leaving Soon": (("grace period", "grace-period"), ("Keep this copy and Hold out", "keep-this-copy-and-hold-out")),
     "Storage": (("quarantine", "quarantine"), ("x265 and x264", "x265-and-x264")),
-    "Setup": (("read only and managed", "read-only-and-managed"), ("config check", "config-check")),
+    "Setup": (("the arrs", "arr"), ("read only and managed", "read-only-and-managed"), ("config check", "config-check")),
+    "Search": (("upgrade search states", "upgrade-search-states"), ("lanes", "lanes"), ("safety checks", "safety-checks"),
+               ("cutoff", "cutoff"), ("indexer", "indexer"), ("skip in upgrade search", "skip-in-upgrade-search")),
+    "Apps": (("the arrs", "arr"), ("apps", "apps"), ("indexer", "indexer"), ("Remove Failed", "remove-failed")),
+    "Tasks": (("Findings", "findings"), ("held", "held"), ("report only", "report-only"),
+              ("config check", "config-check"), ("upgrade search states", "upgrade-search-states")),
+    "Logs": (("Findings", "findings"), ("held", "held"), ("report only", "report-only")),
+    "Activity log": (("activity log and backups", "activity-log-and-backups"), ("overnight", "overnight"),
+                     ("buttons", "buttons")),
+    "Undo an apply": (("activity log and backups", "activity-log-and-backups"), ("plan and Apply", "plan-and-apply")),
+    "Naming fix": (("mis-scored file", "mis-scored-file"), ("custom format", "custom-format-and-score"),
+                   ("release-group rank", "release-group-rank")),
+    "Trends": (("x265 share", "x265-share"), ("mis-scored file", "mis-scored-file"), ("cutoff", "cutoff")),
+    "Wanted": (("wanted", "wanted"), ("cutoff", "cutoff"), ("monitored", "monitored")),
+    "Explain a release": (("custom format and score", "custom-format-and-score"), ("rank", "release-group-rank"),
+                          ("min score", "min-score"), ("low quality", "low-quality")),
+    "Plex": (("the arrs", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
+    "Jellyfin / Emby": (("the arrs", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
+    "Settings": (("connection", "connection"), ("read only and managed", "read-only-and-managed"),
+                 ("safety checks", "safety-checks"), ("report only", "report-only"), ("decision", "decision")),
+    "Find": (("monitored", "monitored"), ("read only and managed", "read-only-and-managed")),
+    "Title": (("buttons", "buttons"), ("monitored", "monitored"), ("Interactive Search", "interactive-search"),
+              ("grab and import", "grab-and-import"), ("skip in upgrade search", "skip-in-upgrade-search"),
+              ("read only", "read-only-and-managed")),
 }
 
 
@@ -13928,8 +14742,11 @@ def toolbar_actions(title, back=None):
             hint = {"/api/stop-sweep": "Stop the upgrade search after its current batch",
                     "/changes/plan": "Run the plan (read-only on the arrs)"}.get(target, label)
         hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in fields.items())
+        # the screen reader hears what it runs too (its visible words first, WCAG 2.5.3): "Check again: run the
+        # Apps check now"
+        aria = f"{label}: run the {job_label(target)[0]} now" if kind == "job" else label
         out.append(f"<form class='inline tba' method=post action='{_e(action)}'>{hidden}<button "
-                   f"style='--ic:url(/ui/{_e(ic)}.svg)' title='{_e(hint)}' aria-label='{_e(label)}'>{_e(label)}"
+                   f"style='--ic:url(/ui/{_e(ic)}.svg)' title='{_e(hint)}' aria-label='{_e(aria)}'>{_e(label)}"
                    "</button></form>")
     return "".join(out)
 
@@ -14031,6 +14848,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
                 refresh = 15
                 break
     every = 60 if refresh is True else int(refresh or 0)
+    tbar = "" if bare else toolbar_links(title, tools, current if current in MEDIA_TAB_BACKS else None, intro)
     try:
         theme = THEME_FN()
     except Exception:
@@ -14050,10 +14868,11 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='Find a title or paste a release name' "
             f"aria-label='Find a title or a release name'></form>{HEADER_LINKS}</header>"
             f"<main id=main tabindex=-1{page_current_attr(current)}><div class=toolbar><h1>{_e(h1 or title)}</h1>{intro_html(intro or title)}"
-            f"{toolbar_links(title, tools, current if current in MEDIA_TAB_BACKS else None, intro)}</div>"
-            f"<div class=content>{safe_mode_html()}{page_flash_html(body)}{hub_tabs(title, current)}{body}</div></main>"
-            f"<footer>Changes happen only when you press a button, and risky ones ask first. Nothing deletes media on "
-            f"its own. "
+            f"{tbar}</div>"
+            f"<div class=content>{safe_mode_html()}{page_flash_html(body)}{hub_tabs(title, current)}"
+            f"{'' if bare else nopass_html(tbar + body)}{body}</div></main>"
+            f"<footer>Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … "
+            f"asks first</a>. Nothing deletes media on its own. "
             f"{_e(access_note())}<span class=ver>Optimizearr {_e(arrtool.VERSION)} · "
             f"<a href='/system/about'>About</a></span></footer></body></html>"))
 
@@ -14237,7 +15056,7 @@ def plural(n, word, many=None):
 
 
 _PLURAL_RX = re.compile(r"\b(\d[\d,]*) ((?:[A-Za-z][\w-]* ){0,3}[A-Za-z][\w-]*?)\((e?s)\)")
-_SHOUT_RX = re.compile(r"^(?:OK |WARN(?:ING)? |FAIL(?:ED)? )?([A-Z][A-Z0-9 /_-]*[A-Z0-9])(?::\s*|\s*$)")
+_SHOUT_RX = re.compile(r"^(?:OK |WARN(?:ING)? |FAIL(?:ED)? )?([A-Z][A-Z0-9 /_-]*[A-Z0-9])(?:\s*\([^)]*\))?(?::\s*|\s*$)")
 _SHOUT_STATE = re.compile(r"\b(PASSED|FAILED|OK|WARN|WARNING|HELD|SKIPPED|ERROR|DONE)\b")
 
 
@@ -14307,12 +15126,92 @@ def plural_fix(text):
     return _PLURAL_RX.sub(one, str(text or ""))
 
 
+def _timed_out_words(m):
+    """"audit ran past its 30-minute limit and was stopped" with the job's name, not its id"""
+    job, n = m.group(1), m.group(2)
+    label = job_label(job)[0] if job in JOB_BLURB else job
+    return (f"{label} took longer than {n} minutes and was stopped. Raise its limit on Settings → Schedule if the "
+            "library is large.")
+
+
+def _could_not_run_words(m):
+    job = m.group(1)
+    return f"{job_label(job)[0] if job in JOB_BLURB else job} couldn't start: {m.group(2)}"
+
+
+def _queue_clean_page_words(m):
+    """"QUEUE CLEAN (the page's 3): 2 removed, 1 skipped, 0 failed" for the page's own Remove"""
+    picked, done, skipped, failed = (_int(m.group(i)) for i in (1, 2, 3, 4))
+    out = f"Removed {done} of the {picked} you picked"
+    if skipped:
+        out += f"; {skipped} skipped"
+    if failed:
+        out += f"; {failed} failed"
+    return out
+
+
+# arrtool's own shouting lines, by what they say, in words (first match wins; before the generic prefix rule). The
+# CLI keeps its words: this is the page's reading of them
+SUMMARY_PREFIXES = (
+    (re.compile(r"CRASHED\b.*", re.S), "It stopped on an error inside Optimizearr itself: a bug, not a setting. Its "
+                                        "log has the error; the support bundle (System → About) is what to attach "
+                                        "to an issue."),
+    (re.compile(r"TIMED OUT:\s*([A-Za-z0-9_-]+) ran past its (\d+(?:\.\d+)?)-minute limit and was stopped\.?"),
+     _timed_out_words),
+    (re.compile(r"[Cc]ould not run ([A-Za-z0-9_-]+): (.*)", re.S), _could_not_run_words),
+    (re.compile(r"STOP: safe mode: not run while the config is refused\b.*", re.S),
+     "Not run: the settings file has an error, so every job waits. Fix it on Status."),
+    (re.compile(r"SAFETY STOP(?: \([^)]*\))?:\s*"), "Stopped itself, nothing removed: "),
+    (re.compile(r"QUEUE CLEAN \(the page's (\d+)\): (\d+) removed, (\d+) skipped, (\d+) failed"),
+     _queue_clean_page_words),
+    (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
+    (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
+    (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
+     "This plan would break a rank rule, so nothing was written: "),
+    (re.compile(r"BLOCKED before any write:\s*"), "Nothing was written: "),
+    (re.compile(r"DOCTOR OK\b"), "Setup check passed"),
+    (re.compile(r"DOCTOR FAILED:?\s*"), "Setup check failed: "),
+    (re.compile(r"STOP:\s*"), "Refused: "),
+)
+
+
 def summary_text(text):
-    """a job's one-line report for the page: the shouting prefix arrtool prints ('GROUPS REPORT: ', 'FLEET: ',
-    'OK LEAVING SOON: ') dropped, a status in it ('VERIFY PASSED') in sentence case, and proper plurals. Display
-    only: the CLI and the saved summary keep arrtool's words"""
+    """a job's one-line report for the page: arrtool's shouting prefix ('GROUPS REPORT: ', 'FLEET: ', 'OK LEAVING
+    SOON: ') dropped, the ones that say what happened (SAFETY STOP, TIMED OUT, CRASHED, STOP, BLOCKED) in words, a
+    status in it ('VERIFY PASSED') in sentence case, and proper plurals. Display only: the CLI and the saved summary
+    keep arrtool's words"""
     t = str(text or "").strip()
-    m = _SHOUT_RX.match(t)
+    # the Apps check's count line reads as Status words it: "1 warning across 2 libraries. 3 libraries couldn't be read"
+    if _FLEET_SUM_RX.match(t):
+        w = fleet_alert_words(t).replace("Apps check: ", "", 1)
+        return w[:1].upper() + w[1:]
+    # the service's own wrapper around the check's line ("verify failed (VERIFY FAILED - the sweep is locked. Why:
+    # ...)", "verify failed after Apply (...)")
+    head = "Config check failed"
+    mw = re.match(r"(?i:verify failed)( after Apply)?\s*\((.*)\)\s*\Z", t, re.S)
+    if mw:
+        head = "Config check after Apply failed" if mw.group(1) else "Config check failed"
+        t = mw.group(2).strip()
+        if not t.startswith("VERIFY"):
+            why = "it stopped on an error (exit %s)" % t[5:] if re.fullmatch(r"exit \d+", t) else summary_text(t)
+            return plural_fix(f"{head}: the upgrade search waits. Why: {why}")
+    # arrtool's two verify lines ("VERIFY PASSED - sweep unlocked ...", "VERIFY FAILED - the sweep is locked. Why: ...")
+    # are the Config check's result here
+    mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
+    if mv and t[mv.end():].strip():
+        if mv.group(1) == "PASSED":
+            return "Config check passed: the upgrade search may run."
+        why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
+        why = re.sub(r"^Why:\s*", "", why)
+        return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")
+    done = False
+    for rx, words in SUMMARY_PREFIXES:
+        m = rx.match(t)
+        if m:
+            t = ((words(m) if callable(words) else words) + t[m.end():]).rstrip()
+            done = True
+            break
+    m = None if done else _SHOUT_RX.match(t)
     if m and len(re.sub(r"[^A-Z]", "", m.group(1))) >= 2 and not re.search(r"[a-z]", m.group(1)):
         rest = t[m.end():]
         if _SHOUT_STATE.search(m.group(1)):          # the prefix says how it went: keep it, in sentence case
@@ -14320,7 +15219,10 @@ def summary_text(text):
             t = head + (": " + rest if rest else "")
         elif rest:
             t = rest
-    if re.match(r"[a-z]{2,}\b", t):
+    # a capital for a word, not for a name that is followed by a colon ("binhex-radarr: 48 differences") or is a
+    # library's ("radarr-4k", "sonarr")
+    if re.match(r"[a-z]{2,}\b", t) and not re.match(r"[A-Za-z0-9_.-]+:", t) \
+            and not re.match(r"(?:radarr|sonarr|lidarr|readarr|whisparr)\b|[a-z]+[-_][\w-]+\b", t):
         t = t[0].upper() + t[1:]
     # "3 instance(s)", "3 instances", "1 instance": the plural from the number ("(s)" is plural_fix's, not ours)
     t = re.sub(r"\b(\d+) instance(?:\(s\)|s)?(?![\w(])",
@@ -14331,10 +15233,40 @@ def summary_text(text):
     return plural_fix(t)
 
 
+def _fleet_health_words(m):
+    n = _int(m.group(1))
+    return f"{n} app health {'error' if n == 1 else 'errors'} across {m.group(2)} librar"
+
+
 SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"^Verify failed\b"), "Config check failed"),
+                 (re.compile(r"\b[Nn]o drift: live matches desired state and all invariants hold"),
+                  "No edits in the arrs: every format and score matches your settings"),
                  (re.compile(r"\bNo drift\b"), "No edits in the arrs"),
                  (re.compile(r"\bno drift\b"), "no edits in the arrs"),
+                 (re.compile(r"(\d+) change(?:s|\(s\))? planned; invariants ok on the planned state\.?"),
+                  r"\1 changes planned; the result was checked against the rank rules."),
+                 (re.compile(r"(\d+) differences? from desired state"), r"\1 differences from your settings"),
+                 (re.compile(r"(\d+) downloads?(?:\(s\))? would be removed \(add --apply\)"),
+                  r"\1 downloads would be removed once queue cleaning is turned on"),
+                 (re.compile(r"would be undone \(add --apply\)"), "would be undone (a preview: nothing was changed)"),
+                 (re.compile(r"^[Dd]ry run \(add --apply\).*", re.S), "Nothing was changed: this was the preview."),
+                 (re.compile(r"[Ss]weep run finished \(state saved; run again to continue\)"),
+                  "The upgrade search finished its round."),
+                 (re.compile(r"^Missing in plex (\d+), stale (\d+)\b"), r"\1 missing in Plex, \2 stale"),
+                 (re.compile(r"^Missing in plex (\d+)\b"), r"\1 missing in Plex"),
+                 (re.compile(r"^Stale (\d+)\b"), r"\1 stale"),
+                 (re.compile(r"^Clean\Z"), "Nothing wrong found"),
+                 (re.compile(r"^Off \(qbit_writes\.space_pause\.enabled\); nothing held"),
+                  "Off (turn it on in Settings → Rules); nothing paused"),
+                 (re.compile(r"^Needs storage\.path_map \([^)]*\); nothing scanned"),
+                  "Nothing scanned: tell it where the arrs' folders are in this container (Settings → Integrations "
+                  "→ Storage; storage.path_map)"),
+                 (re.compile(r"(\d+) put back, (\d+) FAILED"), r"\1 dates put back, \2 failed"),
+                 (re.compile(r"\b(\d+) FAILED\b"), r"\1 couldn't be changed"),
+                 (re.compile(r"\b(\d+) danger\b"), r"\1 serious"),
+                 (re.compile(r"(\d+) health errors?(?:\(s\))? on (\d+) librar"), _fleet_health_words),
+                 (re.compile(r"(\d+) LQ candidate(?:\(s\)|s)?"), r"\1 groups that may be low quality"),
                  (re.compile(r"\b(\d+) snoozed\b"), r"\1 skipped in upgrade search"))
 
 
@@ -14403,16 +15335,19 @@ _ERRNO_RX = re.compile(r"\[Errno (\d+)\] ([^:]+): '([^']+)'")
 # a host name that doesn't resolve (Linux, macOS and musl words)
 _DNS_FAIL_RX = re.compile(r"name or service not known|nodename nor servname|temporary failure in name resolution|"
                           r"no address associated with hostname|\[Errno -[23]\]|\[Errno 8\]|getaddrinfo failed", re.I)
-DNS_FAIL_WORDS = ("its host name doesn't resolve from this container: use the server's LAN address (e.g. "
-                  "http://192.168.1.10:7878), or put the arrs on the same Docker network as this container")
+DNS_FAIL_WORDS = ("its host name doesn't resolve from this container: use the server's LAN address (an IP such as "
+                  "192.168.1.10, with the app's port), or put it on the same Docker network as this container")
+# what is left of urllib's wrapper just before the matched DNS words ("<urlopen error [Errno -2] ")
+_DNS_WRAP_RX = re.compile(r"(?:<urlopen error\s*)?(?:\[Errno -?\d{1,5}\]\s*)?\Z")
 
 
 def friendly_error(text):
     """an OS error in words: "[Errno 2] No such file or directory: '/host/cache'" -> can't see /host/cache …; a name
-    that doesn't resolve -> what to use instead"""
+    that doesn't resolve -> what to use instead, after the name of what said it ("radarr: its host name …")"""
     t = str(text or "")
-    if _DNS_FAIL_RX.search(t):
-        return DNS_FAIL_WORDS
+    d = _DNS_FAIL_RX.search(t)
+    if d:
+        return _DNS_WRAP_RX.sub("", t[:d.start()]) + DNS_FAIL_WORDS
     m = _ERRNO_RX.search(t)
     if not m:
         return t
@@ -14422,7 +15357,7 @@ def friendly_error(text):
                 "container's settings (Unraid: Edit → Add another Path)" if path.startswith("/host") else
                 f"{path} doesn't exist")
     elif code == "13":
-        hint = f"no permission to read {path} (check the container's PUID/PGID)"
+        hint = f"no permission to read or write {path} (check the container's PUID/PGID)"
     else:
         hint = f"{m.group(2).lower()}: {path}"
     return t[:m.start()] + hint + t[m.end():]
@@ -14432,14 +15367,44 @@ def friendly_error(text):
 # its key" link to its row on Settings → Keys (#key-<ENV>)
 KEY_ENV_FN = lambda kind, name=None: None   # noqa: E731
 STAGED_FN = lambda: False   # noqa: E731  the running Service: does Changes hold staged edits (a config save waits)?
+# the running Service's decisions.allow_untested_arr_versions (words only: the version gate in arrtool decides)
+ALLOWED_VERSIONS_FN = lambda: ()   # noqa: E731
+
+
+def allowed_versions(cfg):
+    """decisions.allow_untested_arr_versions of a config, as a tuple of "radarr 8" strings"""
+    d = (cfg or {}).get("decisions") if isinstance(cfg, dict) else None
+    v = d.get("allow_untested_arr_versions") if isinstance(d, dict) else None
+    return tuple(str(x) for x in v) if isinstance(v, list) else ()
+
+
+def version_note_html(app, ver, holyarrs=False):
+    """an untested major version, HolyArrs or a read-only app said up front (Apps, Settings → Libraries), with the
+    config key in small text: the version gate itself is arrtool's, unchanged. "" when there is nothing to say"""
+    try:
+        allowed = ALLOWED_VERSIONS_FN()
+    except Exception:                                    # noqa: BLE001  only words
+        allowed = ()
+    w, key = arrtool.version_words(app, ver, {"instanceName": "HolyArrs"} if holyarrs else None, allowed)
+    if not w:
+        return ""
+    return (f"<div class='warn vnote'>{_e(w)}" + (f" <small class=mut><code>{_e(key)}</code></small>" if key else "")
+            + "</div>")
 _ENV_ANCHOR_RX = re.compile(r"^[A-Z][A-Z0-9_]{1,63}\Z")
 _LIB_ANCHOR_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
-_ERR_UNSET_RX = re.compile(r"environment variables? not set|\bno key for\b", re.I)
+# a key or token that isn't saved: "environment variable(s) not set", "no key for", and arrtool's "environment variable
+# PLEX_TOKEN (the Plex token) is not set" / "(the Seerr API key) is not set"
+_ERR_UNSET_RX = re.compile(r"environment variables? not set|\bno key for\b|environment variables? [A-Z][A-Z0-9_]{0,63}"
+                           r"(?: \([^)]{0,80}\))? is not set|\(the [^()]{0,40}(?:key|token|password)\) is not set", re.I)
 _ERR_EXPORT_RX = re.compile(r"\.?\s*Export (?:it|them) before running, or save the key on the page's Settings\.?", re.I)
-_ERR_KEY_RX = re.compile(r"\b(401|403)\b|unauthori[sz]ed|forbidden|api key|wrong key|invalid key", re.I)
-_ERR_DOWN_RX = re.compile(r"refused|timed out|timeout|urlerror|name or service not known|nodename nor servname|"
-                          r"no route to host|network is unreachable|unreachable|could not connect|"
-                          r"connection reset|remote end closed|errno 111|errno 113|getaddrinfo", re.I)
+# a refused key: an HTTP 401/403 status (never a bare number: "GET /api/v3/movie/403: HTTP 404" is a title's id), or
+# the words for it. "api key" alone is not one: arrtool's "got a web page … check the API key" is a proxy or login page
+_ERR_KEY_RX = re.compile(r"\bHTTP (?:Error )?40[13]\b|unauthori[sz]ed|forbidden|wrong (?:api ?)?key|invalid (?:api ?)?key|"
+                         r"refused (?:the|this|its) key|api ?key (?:incorrect|required|invalid)", re.I)
+_ERR_DOWN_RX = re.compile(r"connection refused|refused to connect|timed out|timeout|urlerror|name or service not known|"
+                          r"nodename nor servname|no route to host|network is unreachable|unreachable|could not connect|"
+                          r"connection reset|connection aborted|remote end closed|errno 111|errno 113|getaddrinfo|"
+                          r"not reachable|not answering|no answer|didn't answer", re.I)
 # the apps an error may name, and their card on Settings → Integrations (for "Check its address")
 ERROR_APP_CARD = {"qbit": "qbit", "transmission": "transmission", "deluge": "deluge", "rtorrent": "rtorrent",
                   "sab": "sab", "nzbget": "nzbget", "plex": "plex", "jellyfin": "jellyfin",
@@ -14449,20 +15414,118 @@ ERROR_APP_CARD = {"qbit": "qbit", "transmission": "transmission", "deluge": "del
 # the apps that log in with a user name and password, not a key
 ERROR_LOGIN_APPS = ("qbit", "transmission", "deluge", "rtorrent", "nzbget")
 
+# error_words' classes, tested in this order (the first that matches wins). A web page or a redirect is tested before a
+# refused key and a refused connection: arrtool's words for both say "refused" or "API key" and mean neither
+_ERR_WEBPAGE_RX = re.compile(r"got a web page|a login page or a reverse proxy|redirected (?:to|from)|<html|"
+                             r"returned html", re.I)
+_ERR_LOGIN_RX = re.compile(r"\blogin (?:was )?refused|\blogin failed|wrong (?:user|password)|bad credentials|"
+                           r"user ?name or password", re.I)
+_ERR_TIMEOUT_RX = re.compile(r"timed out|\btimeout\b|took too long", re.I)
+_ERR_TLS_RX = re.compile(r"certificate[_ ]verify[_ ]failed|certificate has expired|self[- ]signed certificate|"
+                         r"\[ssl[:\]]|\bssl: |wrong version number|tlsv1 alert|hostname mismatch", re.I)
+_ERR_DOWN_ONLY_RX = re.compile(r"connection refused|refused to connect|errno 111|errno 113|no route to host|"
+                               r"network is unreachable|unreachable|could not connect|connection reset|"
+                               r"connection aborted|remote end closed|urlerror|configured but not reachable|"
+                               r"not reachable at|^\S{1,60}: not reachable\b|not answering|no answer|"
+                               r"didn't answer", re.I | re.M)
+_ERR_HTTP_RX = re.compile(r"\bHTTP (?:Error )?([1-5]\d\d)\b")
+_ERR_NOTJSON_RX = re.compile(r"expecting value|not (?:a )?json|isn't json|jsondecodeerror|incompleteread|"
+                             r"not an xml-rpc answer|"
+                             r"unterminated string|extra data: line|badstatusline|cut short", re.I)
+_ERR_DISK_RX = re.compile(r"\[Errno (?:28|30|122)\]|no space left|read-only file system|disk quota", re.I)
+_ERR_PERM_RX = re.compile(r"\[Errno 13\]|permission denied|PermissionError|no permission to read", re.I)
+_ERR_MISSING_RX = re.compile(r"\[Errno 2\]|no such file or directory|FileNotFoundError|can't see /host", re.I)
+_ERR_PATH_RX = re.compile(r"'(/[^']{1,300})'|(?<![\w/])(/(?:config|host|data|mnt|state)[^\s:;,'\")]{0,300})")
+# text that is raw tool or Python output, not a sentence this code or arrtool wrote for a person
+_ERR_RAWISH_RX = re.compile(r"\[Errno|\bHTTP\b|<urlopen|Traceback|\b[A-Z]\w*(?:Error|Exception)\b|\bSTOP:|"
+                            r"\bBLOCKED:|CRASHED|[{}]|/api/|exited with code|\berrno\b", re.I)
+# a word before ": " that names no app (the start of an error line, not who said it)
+_ERR_NOT_WHO = {"error", "abort", "stop", "blocked", "http", "https", "config", "service", "state", "journal",
+                "warning", "fail", "failed", "crashed", "note", "refused"}
+_ERR_WHO_RX = re.compile(r"^([A-Za-z][\w.-]{0,40}): ")
+# who sent a request the error is about, further in: "Apply failed: radarr: PUT /customformat/12: HTTP 500"
+_ERR_WHO_REQ_RX = re.compile(r"(?:^|: )([A-Za-z][\w.-]{0,40}): (?:GET|PUT|POST|DELETE|HEAD) /")
+# a job that ran past its own time limit: not an app that was slow (its words say it)
+_ERR_JOB_LIMIT_RX = re.compile(r"ran past its [\w -]{0,30}limit", re.I)
+ERR_SHORT = 100              # an exact error up to this long is one small grey line; a longer one folds
+ERR_DETAIL_MAX = 2000        # the exact error is kept whole up to this (a long arr answer, a traceback's tail)
+SUPPORT_HREF = "/system/about#support"
 
-def error_fix_html(err, app=None, lib=None):
-    """an app's or a library's error, escaped (an OS error in words, friendly_error), then one line on what to do with
-    links to the exact place: a refused key → its row on Keys; a refused or timed-out connection → its address
-    (the library's row on Settings → Libraries, or the app's card on Integrations). app: an ERROR_APP_CARD key or
-    "prowlarr"; lib: a library name. Every address is built here from those names, never taken from the error."""
-    text = friendly_error(str(err or "").strip())
-    # a key that isn't saved is not a refused key, and the command line's "Export it…" means nothing on a page
-    unset = _ERR_UNSET_RX.search(text)
-    if unset:
-        text = _ERR_EXPORT_RX.sub("", text).rstrip(" .") + "."
-    out = _e(text)
+# each class: (what happened, said after the name of what said it; the rest of the sentence). {kind: (head, tail)}
+ERROR_WORDS = {
+    "webpage": ("answered with a web page, not its API",
+                ": a login page or a reverse proxy is in front of it. Point the address at the app itself "
+                "(http://host:port, plus its URL Base if it has one)."),
+    "redirect": ("sent the request on to another address",
+                 ", so this isn't the app's own address. Use the final address: the app itself (http://host:port, "
+                 "plus its URL Base if it has one)."),
+    "login": ("refused the login", " (or it asks for one and none is set)."),
+    "key": ("refused its key", " (or a proxy in front of it wants its own login)."),
+    "timeout": ("took too long to answer", ": is it running, and not busy with something heavy?"),
+    "dns": ("can't be found by its host name from this container",
+            ": use the server's LAN address (an IP such as 192.168.1.10, with the app's port), or put it on the same "
+            "Docker network as this container."),
+    "tls": ("has an https certificate this container doesn't trust",
+            " (self-signed, or the wrong name). Use the plain http:// LAN address instead."),
+    "down": ("isn't answering", ": is it running?"),
+    "notfound": ("doesn't know that address",
+                 ". Usually the URL Base is missing or wrong. If the address is right, the title or download was "
+                 "removed in the app since this page was read."),
+    "starting": ("is starting up, or a proxy in front of it can't reach it", ". Wait a minute and check again."),
+    "apperror": ("answered with an error of its own",
+                 ". It is running, so the address and key are right: look at its own log (System → Logs in the "
+                 "app), then check again."),
+    "refusedreq": ("refused the request", ". Its own words are in the exact error."),
+    "notjson": ("sent an answer that isn't what it normally sends",
+                ": a login page or a proxy answered, or the answer was cut short. Check again; if it repeats, point "
+                "the address at the app itself."),
+    "host": ("refused this address as a host name",
+             ": add it to the app's allowed hosts (its Settings → General), or use its IP."),
+}
+# the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
+ERROR_APP_KINDS = frozenset(ERROR_WORDS)
+
+
+class ErrorWords(collections.namedtuple("ErrorWords", "kind head tail fix detail")):
+    """an error in words (error_words): kind (key, login, unset, down, timeout, dns, tls, webpage, redirect, notfound,
+    starting, apperror, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
+    head + tail, the plain sentence (text, not escaped; head is what happened, said in bold where a row leads with
+    it); fix, html: what to do, with links built from checked names only; detail, the exact error (text), "" when the
+    plain sentence is the error itself"""
+
+    @property
+    def said(self):
+        """the plain sentence as text (a push, a To fix row, a flash)"""
+        return f"{self.head}{self.tail}"
+
+    @property
+    def fix_text(self):
+        """the fix as text, its links' words kept"""
+        return html.unescape(re.sub(r"<[^>]{0,400}>", "", self.fix or "")).strip()
+
+
+def _clean_error(text):
+    """the error with the tool's own wrapping off: no "audit exited with code 2:" or "ABORT:" lead, urllib's
+    "<urlopen error [Errno 111] Connection refused>" as "connection refused", "HTTP Error 502: Bad Gateway" as
+    "HTTP 502 bad gateway". The exact error error_words keeps (friendly_error's words are the plain line's)"""
+    t = _LEAD_RX.sub("", _EXITED_RX.sub("", str(text or "").strip()))
+    t = _URLOPEN_RX.sub(lambda m: (lambda r: r[:1].lower() + r[1:])(m.group(1).strip()), t)
+    t = _HTTP_ERR_RX.sub(lambda m: f"HTTP {m.group(1)} {m.group(2).strip().lower()}", t)
+    return summary_text(t) if re.match(r"[A-Z][A-Z ]{2,40}:", t) else t
+
+
+def _app_word(app):
+    """an app's name for a sentence ("qBittorrent"), from its Integrations card; None for an unknown key"""
+    if app == "prowlarr":
+        return "Prowlarr"
+    ed = INTEGRATION_EDITORS.get(app) if isinstance(app, str) else None
+    return ed[0].split(" (")[0] if ed else None
+
+
+def _error_links(app, lib):
+    """(where its address is set, where its key is saved): built from checked names only, never from an error"""
     lib = lib if isinstance(lib, str) and _LIB_ANCHOR_RX.match(lib) else None
-    card = ERROR_APP_CARD.get(app or "")
+    card = ERROR_APP_CARD.get(app or "") if isinstance(app, str) else None
     try:
         env = KEY_ENV_FN("arr", lib) if lib else KEY_ENV_FN(app, None) if app else None
     except Exception:
@@ -14475,27 +15538,373 @@ def error_fix_html(err, app=None, lib=None):
         where = f"/settings?tab=libraries#lib-{lib}"
     else:
         where = "/settings?tab=libraries"
-    if unset and "old address" in text:
-        hint = f"<a href='{_e(keys)}'>Save it again on Settings → Keys</a>."
-    elif unset:
-        hint = f"No key is saved for it: <a href='{_e(keys)}'>save it on Settings → Keys</a>."
-    elif _ERR_KEY_RX.search(text) and app in ERROR_LOGIN_APPS:
-        # a client that takes a user name and password: its card names the variables, Keys holds the secrets
-        hint = (f"The login was refused (or it asks for one): <a href='{_e(where)}'>check the user and password "
-                f"variables on its card</a>, then <a href='/settings?tab=keys'>save both on Settings → Keys</a>.")
-    elif _ERR_KEY_RX.search(text):
-        hint = (f"The key was refused: <a href='{_e(keys)}'>check the key on Settings → Keys</a> (paste it again "
-                "there; it is tested at once).")
-    elif _ERR_DOWN_RX.search(text):
-        hint = (f"It didn't answer: is it running? <a href='{_e(where)}'>Check its address</a> · "
-                f"<a href='{_e(keys)}'>its key</a>.")
-    elif "allowed host" in text.lower():
-        hint = "The app refused this address: add it to the app's allowed hosts (its Settings → General)."
-    elif _ERR_CONN_SETUP_RX.search(text):
-        hint = f"<a href='{CONN_FIX_HREF}'>Set the server address on Settings → General → Connection</a>."
+    return where, keys
+
+
+def _error_kind(text, app=None, clean=None):
+    """the class of an error (cleaned and raw text joined), first match in error_words' order; clean: the cleaned
+    text alone, which decides whether an error no class knows is raw output or already a sentence"""
+    t = text
+    clean = text if clean is None else clean
+    if "appdata folder is gone" in t:
+        return "gone"
+    if _ERR_UNSET_RX.search(t):
+        return "unset"
+    if _ERR_CONN_SETUP_RX.search(t):
+        return "setup"
+    if _ERR_WEBPAGE_RX.search(t):
+        return "redirect" if re.search(r"\bredirected (?:to|from)\b", t, re.I) and \
+            not re.search(r"got a web page", t, re.I) else "webpage"
+    if _ERR_LOGIN_RX.search(t) or (app in ERROR_LOGIN_APPS and _ERR_KEY_RX.search(t)):
+        return "login"
+    if _ERR_KEY_RX.search(t):
+        return "key"
+    if "allowed host" in t.lower():
+        return "host"
+    if _ERR_JOB_LIMIT_RX.search(t):
+        return "said"
+    gw = _ERR_HTTP_RX.search(t)
+    if gw and gw.group(1) in ("502", "503", "504"):
+        return "starting"           # a gateway's answer (504 too): the same cause conn_words gives, before "timeout"
+    if _ERR_TIMEOUT_RX.search(t):
+        return "timeout"
+    if _DNS_FAIL_RX.search(t) or "host name doesn't resolve" in t:
+        return "dns"
+    if _ERR_TLS_RX.search(t):
+        return "tls"
+    if _ERR_DOWN_ONLY_RX.search(t):
+        return "down"
+    code = _ERR_HTTP_RX.search(t)
+    if code:
+        c = int(code.group(1))
+        if c == 404:
+            return "notfound"
+        if c in (502, 503, 504):
+            return "starting"
+        if c >= 500:
+            return "apperror"
+        if 400 <= c < 500:
+            return "refusedreq"
+    if re.search(r"bad gateway|service unavailable|gateway time-?out", t, re.I):
+        return "starting"
+    if _ERR_DISK_RX.search(t):
+        return "disk"
+    if _ERR_PERM_RX.search(t):
+        return "permission"
+    if _ERR_MISSING_RX.search(t):
+        return "missing"
+    if _ERR_NOTJSON_RX.search(t):
+        return "notjson"
+    if looks_like_bug(t):
+        return "bug"
+    return "unknown" if _ERR_RAWISH_RX.search(clean) else "said"
+
+
+# arrtool's own refusal lines in a job's error: "STOP: …" (main's, connect's "not found / not reachable: …") and
+# "BLOCKED: …" (a write gate). Safe mode's line keeps summary_text's words
+_ERR_STOP_RX = re.compile(r"^\s*(?:STOP:(?!\s*safe mode:)|BLOCKED: )")
+_NOT_FOUND_RX = re.compile(r"^not found / not reachable: (.+?)(?: \(--app \w{1,20} leaves out the other app\))?\Z", re.S)
+_NOT_FOUND_PART_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})(?: \((.+)\))?\Z", re.S)
+
+
+def _stop_error_words(line, app=None, lib=None):
+    """a STOP / BLOCKED line as ErrorWords, read the way a page button reads it: never "STOP" or "Refused" taken for
+    an app's name. A refusal stop_line_words knows is said in its words; connect's "not found / not reachable:
+    radarr (connection refused)" names each library and its cause, the line (without "STOP: ") as the exact error;
+    any other line is classed without its prefix. None: not one of these (error_words goes on as before)"""
+    t = re.sub(r"^\s*(?:STOP:\s*)+", "", str(line or "")).strip()
+    if not t:
+        return None
+    st = stop_line_words(t)
+    if st:
+        return ErrorWords("said", st, "", "", t[:ERR_DETAIL_MAX] if t.strip(" .") != st.strip(" .") else "")
+    nf = _NOT_FOUND_RX.match(t)
+    if nf:
+        words = []
+        for part in re.split(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))", nf.group(1)):
+            c = _NOT_FOUND_PART_RX.match(part.strip())
+            if not c:
+                return None
+            ew = error_words(c.group(2) or "not reachable", None, c.group(1))
+            if ew.kind not in ERROR_WORDS and ew.kind != "gone":
+                # a sentence of arrtool's own ("answers as qBittorrent, not Radarr/Sonarr: check its address")
+                ew = ErrorWords(ew.kind, f"{c.group(1)}: {said_mid(ew.said)}", "", ew.fix, "")
+            words.append(ew)
+        first = words[0]
+        if len(words) == 1:
+            return first._replace(detail=t[:ERR_DETAIL_MAX])
+        same = len({w.kind for w in words}) == 1
+        rest = " ".join(w.said for w in words[1:])
+        return ErrorWords(first.kind if same else "said", first.head, f"{first.tail} {rest}",
+                          "<a href='/apps'>Open Apps</a>: each library's row says the same." if same else "",
+                          t[:ERR_DETAIL_MAX])
+    rest = re.sub(r"^BLOCKED:\s*", "", t)
+    nr = re.match(r"^([A-Za-z][\w.-]{0,40}) (?:not read|could not be read): ", rest)
+    if nr and not (app or lib):         # "qBittorrent not read: …": that app's words and card
+        app = next((k for k in ERROR_APP_CARD if (_app_word(k) or "").lower() == nr.group(1).lower()), None)
+    return error_words(rest, app, lib)
+
+
+def error_words(text, app=None, lib=None):
+    """an error as the owner reads it -> ErrorWords: plain words first (what happened, what to do, with links), the
+    exact error kept whole as detail. app: an ERROR_APP_CARD key or "prowlarr"; lib: a library name. A class it
+    doesn't know says so and shows the exact text: never a made-up cause"""
+    raw = str(text or "").strip()
+    said, exact = split_said(raw)
+    if exact:                      # already in words (stop_words, said_with): the exact error picks the class and fix
+        ew = error_words(exact, app, lib)
+        return ErrorWords(ew.kind if ew.kind not in ("unknown",) else "said", said, "",
+                          ew.fix if ew.kind in ERROR_WORDS and ew.kind != "notjson" else "", exact[:ERR_DETAIL_MAX])
+    body = _LEAD_RX.sub("", _EXITED_RX.sub("", raw))
+    if _ERR_STOP_RX.match(body):
+        ew = _stop_error_words(body, app, lib)
+        if ew:
+            return ew
+    clean = _clean_error(raw)
+    lib_ = lib if isinstance(lib, str) and _LIB_ANCHOR_RX.match(lib) else None
+    app_ = app if isinstance(app, str) and (app in ERROR_APP_CARD or app == "prowlarr") else None
+    unset = _ERR_UNSET_RX.search(clean)
+    if unset:
+        # a key that isn't saved is not a refused key, and the command line's "Export it…" means nothing on a page
+        clean = _ERR_EXPORT_RX.sub("", clean).rstrip(" .") + "."
+    kind = _error_kind(f"{clean}\n{raw}", app_, clean)
+    # the exact error: the cleaned text (a crash keeps arrtool's own line and the traceback's last lines)
+    detail = (raw if kind == "bug" else clean)[:ERR_DETAIL_MAX]
+    where, keys = _error_links(app_, lib_)
+    who = lib_ or _app_word(app_)
+    if not who:
+        m = _ERR_WHO_RX.match(clean)
+        who = m.group(1) if m and m.group(1).lower() not in _ERR_NOT_WHO else None
+        r = None if who else _ERR_WHO_REQ_RX.search(clean)
+        who = who or (r.group(1) if r and r.group(1).lower() not in _ERR_NOT_WHO else None)
+    addr = f"<a href='{_e(where)}'>Check its address</a>"
+    support = (f"<a href='{SUPPORT_HREF}'>download the support bundle</a> (System → About) and open an issue")
+    fix = ""
+    if kind in ERROR_WORDS:
+        head, tail = ERROR_WORDS[kind]
+        head = f"{who or 'It'} {head}"
+        fix = {"key": f"<a href='{_e(keys)}'>Check the key on Settings → Keys</a> (paste it again there; it is tested "
+                      "at once).",
+               "login": f"<a href='{_e(where)}'>Check the user and password variables on its card</a>, then "
+                        "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
+               "down": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
+               "timeout": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
+               "starting": "", "apperror": "", "refusedreq": "", "host": ""}.get(kind, f"{addr}.")
+        if kind == "notjson" and not (lib_ or app_):
+            fix = ""
+    elif kind == "gone":
+        head, tail = "Its appdata folder is gone (deleted or archived).", ""
+        fix = ("<a href='/settings?tab=libraries" + (f"&amp;remove={_e(lib_)}#rmlib-{_e(lib_)}" if lib_ else "#find")
+               + "'>Remove it on Settings → Libraries</a>.")
+        detail = "" if clean.strip(" .") == "Its appdata folder is gone (deleted or archived)" else detail
+    elif kind == "unset" and "old address" in clean:
+        head, tail, detail = clean, "", ""             # arrtool's own words already say it
+        fix = f"<a href='{_e(keys)}'>Save it again on Settings → Keys</a>."
+    elif kind == "unset":
+        head, tail = "No key is saved for it.", ""
+        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>."
+    elif kind == "setup":
+        head, tail = "It needs the server's connection settings", ", and one is missing or wrong."
+        fix = f"<a href='{CONN_FIX_HREF}'>Set the server address on Settings → General → Connection</a>."
+    elif kind in ("disk", "permission", "missing"):
+        p = _ERR_PATH_RX.search(raw) or _ERR_PATH_RX.search(clean)
+        path = (p.group(1) or p.group(2)) if p else None
+        path = path[:-1] if path and path.endswith(".") and not path.endswith("..") else path   # a sentence's stop
+        if kind == "disk":
+            head, tail = f"The disk that holds {path or '/config'} is full or read-only", "."
+            fix = "Free some space on that disk (or fix its permissions), then try again."
+        elif kind == "permission":
+            head, tail = f"Optimizearr can't read or write {path or 'a file it needs'}", "."
+            fix = ("Check that it is mapped read-write and owned by the container's user (PUID/PGID).")
+        elif path and path.startswith("/host"):
+            head, tail = f"Optimizearr can't see {path}", ": it isn't mapped into the container."
+            fix = "Add a path mapping for it on the container's settings (Unraid: Edit → Add another Path)."
+        else:
+            head, tail = f"{path or 'A file or folder it needs'} doesn't exist", "."
+    elif kind == "bug":
+        head, tail = "It stopped on an error inside Optimizearr itself", ": a bug, not a setting."
+        fix = (f"Its log has the error; the <a href='{SUPPORT_HREF}'>support bundle</a> (System → About) is what to "
+               "attach to an issue.")
+    elif kind == "unknown":
+        head, tail = "Something went wrong", ". The exact error is below."
+        fix = f"If it repeats, {support}."
+    else:                                               # already a sentence for a person: it is the plain line
+        head, tail, detail = friendly_error(clean), "", ""
+    if detail and detail.strip(" .") == f"{head}{tail}".strip(" ."):
+        detail = ""
+    return ErrorWords(kind, head, tail, fix, detail)
+
+
+def error_detail_html(detail):
+    """the exact error under a plain line: one small grey line when short, a fold named "The exact error" when long"""
+    d = str(detail or "").strip()
+    if not d:
+        return ""
+    if len(d) <= ERR_SHORT:
+        return f"<small class=errd>The exact error: <code>{_e(d)}</code></small>"
+    return f"<details class=errd><summary>The exact error</summary><code>{_e(d)}</code></details>"
+
+
+def error_html(ew, strong=False, after_head=""):
+    """an ErrorWords as html: the plain sentence and its fix first, the exact error after it (error_detail_html).
+    strong: the head in bold (a row that leads with it); after_head: text added inside the bold ("· 3 jobs failed")"""
+    head = _e(ew.head) + (_e(after_head) if after_head else "")
+    head = f"<b>{head}</b>" if strong else head
+    fix = f" {ew.fix}" if ew.fix else ""
+    return f"<span class=errp>{head}{_e(ew.tail)}{fix}</span>{error_detail_html(ew.detail)}"
+
+
+def error_fix_html(err, app=None, lib=None):
+    """an app's or a library's error as html (error_html of error_words): the plain words and one line on what to do,
+    with links to the exact place (a refused key → its row on Keys; no answer → its address, the library's row on
+    Settings → Libraries or the app's card on Integrations), then the exact error. app: an ERROR_APP_CARD key or
+    "prowlarr"; lib: a library name. Every address is built from those names, never taken from the error"""
+    return error_html(error_words(err, app, lib))
+
+
+def lib_error_html(name, err):
+    """a library that didn't answer a read: its error in words ("kids took too long to answer: …"); an error with no
+    class of its own keeps "{name} didn't answer:" before it, so the library is always named"""
+    ew = error_words(err, lib=name)
+    return error_html(ew) if ew.kind in ERROR_WORDS else f"{_e(name)} didn't answer: {error_html(ew)}"
+
+
+# a refused config save or a config the jobs refuse, in the page's words (config_refusal_words)
+CFG_SAVE_LEAD = "This wasn't saved: with it, the settings would stop loading. Nothing was changed."
+CFG_FILE_LEAD = "The settings file doesn't pass its check, so every job waits."
+CFG_LOAD_LEAD = "Optimizearr can't load its settings or tier data."
+CFG_LEADS = {"save": CFG_SAVE_LEAD, "file": CFG_FILE_LEAD, "load": CFG_LOAD_LEAD}
+CFG_TYPE_WORDS = {"tiered": "Managed", "ladder": "Managed", "addon": "Language guards only", "protect": "Read only"}
+_CFG_JOB_FIELDS = {"at": "the time must be HH:MM, for example 03:30",
+                   "weekday": "the day must be mon to sun, and it needs a time",
+                   "every_hours": "the hours between runs must be above 0",
+                   "timeout_min": "the time limit must be a number of minutes above 0"}
+_CFG_RULES = (
+    (re.compile(r"^instance (\S+) mode must be tiered, ladder, addon or protect"),
+     lambda m: f"library {m.group(1)}: its type must be Managed, Language guards only or Read only."),
+    (re.compile(r"^instance (\S+) has unknown keys (\[.*\])"),
+     lambda m: f"library {m.group(1)} has settings Optimizearr doesn't know: {m.group(2)}."),
+    (re.compile(r"^instance (\S+) app must be radarr or sonarr"),
+     lambda m: f"library {m.group(1)}: its app must be Radarr or Sonarr."),
+    (re.compile(r"^unknown fleet key\(s\) (\[.*\])"),
+     lambda m: f"the Apps check has settings Optimizearr doesn't know: {m.group(1)}."),
+    (re.compile(r"^unknown (\w+) key\(s\) (\[.*\])"),
+     lambda m: f"{m.group(1)} has settings Optimizearr doesn't know: {m.group(2)}."),
+    (re.compile(r"^service: unknown key\(s\) (\[.*\])"),
+     lambda m: f"the service block has settings Optimizearr doesn't know: {m.group(1)}."),
+    (re.compile(r"^ladder (\S+) names unknown tier '(.*)'"),
+     lambda m: f"the ladder {m.group(1)} names a tier Optimizearr doesn't know: '{m.group(2)}'."),
+    (re.compile(r"^instance (\S+) names unknown ladder tier '(.*)'"),
+     lambda m: f"library {m.group(1)} names a tier Optimizearr doesn't know: '{m.group(2)}'."),
+    (re.compile(r"^service\.jobs\.([a-z0-9-]+)\.(at|weekday|every_hours|timeout_min)\b"),
+     lambda m: f"Settings \u2192 Schedule, {job_label(m.group(1))[0]}: {_CFG_JOB_FIELDS[m.group(2)]}."),
+    (re.compile(r"^service\.jobs: unknown job '([^']*)'"),
+     lambda m: f"the settings name a job Optimizearr doesn't have: '{m.group(1)}'."),
+)
+
+
+def config_refusal_words(msg, mode="save"):
+    """a config the model check refused (or the service block refused), in the page's words. mode "save": a Settings
+    save that was refused, "file": the config on disk that every job refuses, "load": a page that can't load it. The
+    plain lines come first (what happened, then which library or setting, with the page's own type names); the
+    tool's exact line is kept after them: nothing is dropped, nothing is invented for a line it doesn't know"""
+    raw = re.sub(r"^(STOP:\s*)", "", " ".join(str(msg or "").split())).strip() or "the config check failed"
+    line = re.sub(r"^config:\s*", "", raw)
+    line = line.replace("that would make the config fail to load: ", "")
+    line = re.sub(r"^config:\s*", "", line)
+    specific = None
+    for rx, say in _CFG_RULES:
+        m = rx.match(line)
+        if m:
+            specific = say(m)
+            break
+    if specific is None:
+        # no rule of its own: the line with the tool's words for a library and a type swapped for the page's
+        specific = re.sub(r"\binstance (?=[A-Za-z0-9_.-])", "library ", line)
+        specific = re.sub(r"\((mode )(tiered|ladder|addon|protect)\)",
+                          lambda m: f"({CFG_TYPE_WORDS[m.group(2)]} library)", specific)
+        specific = specific[:1].upper() + specific[1:]
+        if not specific.endswith((".", "!", "?")):
+            specific += "."
+    specific = specific[:1].upper() + specific[1:]
+    exact = "" if specific.rstrip(".") == raw.rstrip(".") else f" The exact line: {raw}"
+    return f"{CFG_LEADS.get(mode, CFG_SAVE_LEAD)} {specific}{exact}"
+
+
+def refusal_text(e):
+    """a refusal's text for a page: the message as it is, but an OS error (the config folder can't be written, the
+    disk is full) in words, with the exact error kept"""
+    if not isinstance(e, OSError):
+        return str(e)
+    ew = error_words(str(e))
+    if ew.kind in ("unknown", "bug"):
+        return f"Not saved: {str(e)}"
+    t = f"Not saved: {ew.said} {ew.fix_text}".strip()
+    return f"{t} The exact error: {ew.detail}" if ew.detail else t
+
+
+def clash_words(path):
+    """a config key path a staged change sets, in words ("radarr's score overrides"); the key stays in brackets"""
+    parts = str(path).split(".")
+    if len(parts) >= 3 and parts[0] == "instances":
+        what = f"{parts[1]}'s {' '.join(parts[2:]).replace('_', ' ')}"
+    elif len(parts) >= 3 and parts[:2] == ["service", "jobs"]:
+        what = f"the {job_label(parts[2])[0]} schedule"
     else:
-        return out
-    return f"{out}<span class=fixline> {hint}</span>"
+        what = "the setting " + " ".join(parts).replace("_", " ")
+    return f"{what}; {path}" if path != "the same settings" else path
+
+
+STALE_FORM = "This page is out of date: reload it and press the button again."
+
+
+def exit_words(rc):
+    """a run's exit code in words, for a run that ended without a line saying why"""
+    try:
+        rc = int(rc)
+    except (TypeError, ValueError):
+        return "it stopped without saying why"
+    if rc == 2:
+        return "it refused or couldn't read something"
+    if rc == 3:
+        return "it stopped on an error inside Optimizearr itself"
+    if rc == 124:
+        return "it ran past its time limit"
+    if rc < 0 or rc in (130, 137, 143):
+        return "it was stopped"
+    return "it stopped on an error"
+
+
+def timeout_words(lib, wrote=False):
+    """an app that took too long: for a read, nothing is shown and nothing changed; for a write, it was sent and may
+    still finish (so look before pressing it again)"""
+    who = str(lib or "The app")
+    if wrote:
+        return (f"{who} took too long to answer. The request was sent and may still finish: check the Activity log "
+                "before pressing it again.")
+    return f"{who} took too long to answer, so nothing is shown. Nothing was changed. Try again in a minute."
+
+
+def last_run_words(job, info):
+    """a job's failed last run as ErrorWords: its stored error in words, or, with no error line, its exit code in
+    words ("it stopped without saying why"), the code itself as the exact error"""
+    info = info if isinstance(info, dict) else {}
+    summ = str(info.get("summary") or "").strip()
+    if summ and _QSTOP_RX.match(summ):
+        # queue cleaning's SAFETY STOP line: what it wanted and that nothing was removed, the line as the exact error
+        return error_words(queue_stop_page_words(queue_stop_words(summ)))._replace(detail=summ)
+    if summ:
+        return error_words(summ, job_error_app(job, summ))
+    rc = info.get("rc")
+    return ErrorWords("exit", exit_words(rc), " (its log has the last lines).", "",
+                      f"exit code {rc}" if rc is not None else "")
+
+
+def said_mid(text):
+    """an error sentence put after "…failed: ": its first word in lower case when it is an ordinary word (a library's
+    or an app's name keeps its case)"""
+    t = str(text or "")
+    return t[0].lower() + t[1:] if re.match(r"(?:It|Something|The|No|A|An)\b", t) else t
 
 
 # a local connection with no server address, or an appdata folder that isn't there: fixed on General → Connection
@@ -14539,7 +15948,7 @@ ALERT_FIX = {
     "queue clean safety stop": ("Queue cleaning stopped itself", "/queue", "Queue"),
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
-    "state not writable": ("Its own state can't be saved", "/system/logs?job=service", "Service log"),
+    "state not writable": ("Its own state can't be saved", "/system/about", "About"),
     "sweep stopped on an error": ("The upgrade search stopped", "/system/logs?job=sweep", "Its log"),
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
@@ -14547,8 +15956,43 @@ ALERT_FIX = {
     "upgrade loops": ("Looping titles", "/upgrades", "Upgrades"),
     "drift found": ("Edits in the arrs", "/fix?area=drift", "To fix"),
     "fleet problems": ("App problems", "/apps", "Apps"),
+    "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
+    "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
+    "new release groups": ("New release groups to rank", "/changes", "Changes"),
+    "TRaSH lists changed": ("TRaSH's group lists changed", "/fix?area=trash", "To fix"),
+    "Dictionarry lists changed": ("Dictionarry's group lists changed", "/fix?area=dict", "To fix"),
+    "leaving soon: new": ("Leaving Soon: new in the collection", "/leaving-soon", "Leaving Soon"),
+    "leaving soon: due": ("Leaving Soon: leaving within days", "/leaving-soon", "Leaving Soon"),
+    "leaving soon: shrink": ("Leaving Soon: could shrink instead", "/leaving-soon", "Leaving Soon"),
 }
 _ALERT_JOB_RX = re.compile(r"^job failed: ([a-z0-9-]{1,40})\Z")
+_NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
+
+# a kind's name as a noun, for "fixed: Config check" (default: its words above without a trailing " failed")
+ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusing the config",
+              "state not writable": "Saving its own state", "sweep stopped on an error": "Upgrade search",
+              "service error": "Scheduler error", "fleet problems": "App problems"}
+# what the owner does about each kind: the last sentence of its push and of its digest line
+ALERT_DO = {
+    "verify failed": "Its log says which check failed.",
+    "drift found": "Open To fix → Edits in the arrs to put them back, or keep them.",
+    "fleet problems": "Open Apps.",
+    "upgrade loops": "Open Upgrades to see which titles keep coming back.",
+    "grab loops": "Open Queue to see which downloads keep coming back.",
+    "arr settings changed": "Nothing to do if you made these changes; if not, see To fix.",
+    "new release groups": "Place them on Changes.",
+    "TRaSH lists changed": "Look at the differences on To fix; nothing changes on its own.",
+    "Dictionarry lists changed": "Look at the differences on To fix; nothing changes on its own.",
+    "disk running out": "Free some space, or let the upgrade search shrink files (Storage).",
+    "service error": "If this repeats, it is a bug: the container log has the details.",
+    "apply from the page failed": "Run plan again on Changes, then Apply.",
+    "page restore or rename failed": "The Activity log has the details.",
+}
+# a resolved problem's effect, after "X passes again"
+ALERT_AFTER = {"verify failed": "The upgrade search may run.",
+               "sweep stopped on an error": "It searches again on its own.",
+               "config unreadable": "Queue removals and the upgrade search work again.",
+               "config refused": "The jobs run again."}
 
 
 def alert_fix(key):
@@ -14561,7 +16005,134 @@ def alert_fix(key):
         return (f"{job_label(m.group(1))[0]} failed", f"/system/logs?job={m.group(1)}", "Its log")
     if k.startswith("sweep waiting"):
         return ("The upgrade search is waiting", "/search#safety", "Safety checks")
+    m = _NEW_TO_FIX_RX.match(k)
+    if m and (m.group(1) in JOB_ORDER or m.group(1) == "scan"):
+        src = "" if m.group(1) == "scan" else f" (from the {job_label(m.group(1))[0]})"
+        return (f"New on To fix{src}", "/fix", "To fix")
     return (k, "", "")
+
+
+def alert_noun(key):
+    """a kind as a noun: "Config check" for "verify failed", "Plex check" for "job failed: plex-check" (for the
+    "fixed: …" push and the digest's Fixed lines); the key itself when the page has no words for it"""
+    k = str(key or "")
+    if k in ALERT_NOUN:
+        return ALERT_NOUN[k]
+    if k.startswith("sweep waiting"):
+        return "Upgrade search waiting"
+    words, href, _ = alert_fix(k)
+    return re.sub(r" failed\Z", "", words) if href else k
+
+
+# Leaving Soon's pushes to a household target (no product name needed there) and to one requester
+LS_HOUSEHOLD_TITLE = {"leaving soon: new": "Leaving soon: new this week",
+                      "leaving soon: due": "Leaving soon: last days",
+                      "leaving soon: shrink": "Leaving soon: could shrink instead"}
+LS_REQUESTER_TITLE = "Leaving soon: titles you requested"
+
+
+def resolved_text(key, lasted, why=""):
+    """a resolved push's body: what passed, how long the problem was open, and what that allows again ("The config
+    check passed; it had been open for 2 h. The upgrade search may run.")"""
+    w = str(why or "").strip().rstrip(".")
+    took = "under a minute" if lasted == "0 min" else lasted
+    head = sentence(w) if w else f"{alert_noun(key)} is fixed"
+    after = ALERT_AFTER.get(str(key or ""), "")
+    return f"{head}; it had been open for {took}." + (f" {after}" if after else "")
+
+
+_FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|s)?, (\d+) health error(?:\(s\)|s)? on "
+                           r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
+
+
+def fleet_alert_words(summ):
+    """the Apps check's FLEET line as a push reads it: "Apps check: 1 serious finding, 2 warnings, 1 app health error
+    across 3 libraries. New: radarr, an indexer is failing." (the arr's check name through health_words); a line
+    in another shape as it is"""
+    t = str(summ or "").strip()
+    m = _FLEET_SUM_RX.match(t)
+    if not m:
+        return t
+    d, w, h, n, new = (int(x or 0) for x in m.groups()[:5])
+    down = int(m.group(8) or 0)
+    # only what it found: "1 warning across 2 libraries", never "0 serious findings, 0 app health errors"
+    parts = [plural(x, word) for x, word in ((d, "serious finding"), (w, "warning"), (h, "app health error")) if x]
+    out = "Apps check: " + (f"{', '.join(parts)} across {plural(n, 'library', 'libraries')}." if parts else
+                            f"nothing wrong on the {plural(n, 'library', 'libraries')} it read.")
+    if down:
+        out += (f" {plural(down, 'library', 'libraries')} couldn't be read: "
+                f"{'its row' if down == 1 else 'their rows'} on Status {'says' if down == 1 else 'say'} why.")
+    if new and m.group(6):
+        what = m.group(7)
+        what = "an app health error" if what == "health" else health_words(what) if what.endswith("Check") else what
+        out += f" New: {m.group(6)}, {what}" + (f" (and {new - 1} more)" if new > 1 else "") + "."
+    elif new:
+        out += f" {plural(new, 'new one')}."
+    return out
+
+
+_QSTOP_RX = re.compile(r"^SAFETY STOP(?: \(nothing removed there\))?:\s*(.*)\Z")
+_QSTOP_ONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+) downloads would go \(limit (\d+)\)\Z")
+
+
+def queue_stop_words(line):
+    """queue cleaning's SAFETY STOP line as the owner reads it: what it wanted, that nothing was removed, where to
+    look, and the limit's key last ("… (queue_clean.max_removals 10)")"""
+    t = str(line or "").strip()
+    m = _QSTOP_RX.match(t)
+    if not m:
+        return t
+    said, raw = [], []
+    for part in [x.strip() for x in m.group(1).split(";") if x.strip()]:
+        o = _QSTOP_ONE_RX.match(part)
+        if o:
+            said.append(f"{o.group(2)} of {o.group(1)}'s downloads at once (the limit is {o.group(3)})")
+        else:
+            raw.append(part)
+    what = "; ".join(said) if said else "more downloads than the limit allows"
+    return (f"Queue cleaning stopped itself: it wanted to remove {what}. Nothing was removed there. Look at Queue; "
+            "raise the limit on Settings → Rules only if that many are really stuck."
+            + (f" ({'; '.join(raw)})" if raw else "") + " (queue_clean.max_removals)")
+
+
+def queue_stop_page_words(text):
+    """queue_stop_words' sentence on a page row, which is already headed "Queue cleaning stopped itself": that head
+    and the config key at the end left out (the sentence names Settings → Rules). A push keeps both"""
+    t = re.sub(r"^Queue cleaning stopped itself: ", "", str(text or "").strip())
+    t = re.sub(r" \(queue_clean\.max_removals\)\Z", "", t)
+    return t[:1].upper() + t[1:]
+
+
+_PAUSE_HELD_RX = re.compile(r"^(MOVER|SPACE) PAUSE RESUME (HELD|FAILED):\s*(.*)\Z", re.S)
+
+
+def pause_held_words(line, which):
+    """mover-pause's or space-pause's RESUME HELD / FAILED line: plain first ("Torrents paused for the mover could not
+    be started again"), then the job's own sentence, then where to start them"""
+    t = str(line or "").strip()
+    m = _PAUSE_HELD_RX.match(t)
+    if not m:
+        return t
+    why = "for the mover" if which == "mover" else "while space ran low"
+    rest = m.group(3).strip().rstrip(".")
+    where = "" if "start them" in rest.lower() else \
+        (" Start them on To fix → Start the torrents paused for the mover…, or in the torrent client." if which == "mover"
+         else " Start them on To fix → Start the torrents paused for low space…, or in the torrent client.")
+    return f"Torrents paused {why} could not be started again: {rest}.{where} ({m.group(1)} PAUSE RESUME {m.group(2)})"
+
+
+def alert_do(key):
+    """the one "what to do" sentence a kind's push ends with ("" when it has none)"""
+    k = str(key or "")
+    if k in ALERT_DO:
+        return ALERT_DO[k]
+    if _ALERT_JOB_RX.match(k):
+        return "Its log says what stopped it; the next good run clears this."
+    if _NEW_TO_FIX_RX.match(k):
+        return "Open To fix."
+    if k.startswith("leaving soon: "):
+        return "Open Leaving Soon to keep any of them."
+    return ""
 
 
 def alert_fix_html(key, msg=None):
@@ -14578,30 +16149,55 @@ def alert_fix_html(key, msg=None):
 RECHECK_APPS = "recheck-apps"
 # an open problem's own check: its row's Run again runs this job (never the Apps check for every problem)
 PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift"}
-RUN_AGAIN_WORDS = {"verify": "Check config again", "fleet": "Re-check apps", "drift": "Check for edits again",
-                   "plex-check": "Re-check Plex"}
+# a problem that is its job's failure said in more words: Status shows one row for both
+PROBLEM_OF_JOB = {"queue clean safety stop": "queue-clean", "fleet problems": "fleet"}
+RUN_AGAIN_WORDS = {"verify": "Check config again", "fleet": "Check apps again", "drift": "Check for edits again",
+                   "plex-check": "Check Plex again"}
 # a job whose errors are about one app: its error gets that app's "Check its address · its key" line
 JOB_ERROR_APP = {"plex-check": "plex", "plex-snapshot": "plex", "leaving-soon": "plex", "plex-addedat": "plex",
                  "queue-clean": "qbit", "torrent-audit": "qbit", "mover-pause": "qbit", "requests-audit": "seerr",
                  "sub-audit": "bazarr"}
 
 
+# the download clients a job's error may be about, by the name its line uses ("STOP: Transmission not read: …")
+JOB_ERROR_CLIENTS = {"torrent-audit": ("qbit", "transmission", "deluge", "rtorrent"), "usenet-audit": ("sab", "nzbget")}
+
+
 def job_error_app(job, msg=""):
     """the app whose card a job's error links to: JOB_ERROR_APP's, except Leaving Soon's when its error names Jellyfin
-    or Emby (its library uses that server, not Plex)"""
+    or Emby (its library uses that server, not Plex), and the torrent and Usenet audits' the client their error names
+    first (Transmission's, not qBittorrent's)"""
     if job == "leaving-soon":
         for k in arrtool.MS_KINDS:
             if re.search(rf"\b{arrtool.MS_LABEL[k]}\b", str(msg or "")):
                 return k
+    if job in JOB_ERROR_CLIENTS:
+        t = str(msg or "")
+        named = [(m.start(), k) for k in JOB_ERROR_CLIENTS[job]
+                 for m in [re.search(rf"\b{re.escape(_app_word(k) or k)}\b", t, re.I)] if m]
+        if named:
+            return min(named)[1]
     return JOB_ERROR_APP.get(job)
 
 
 _URLOPEN_RX = re.compile(r"<urlopen error (?:\[Errno -?\d{1,5}\] )?([^<>]{1,200})>")
 _HTTP_ERR_RX = re.compile(r"HTTP Error (\d{3}): ([A-Za-z ]{1,40})")
-_EXITED_RX = re.compile(r"^[a-z0-9-]{1,40} exited with code -?\d{1,4}: ")
+# "audit exited with code 2: " and "The upgrade search exited with code 2: ": the lead of a stored job error
+_EXITED_RX = re.compile(r"^(?:[a-z0-9-]{1,40}|The [A-Za-z ]{1,40}) exited with code -?\d{1,4}: ")
 _LEAD_RX = re.compile(r"^(?:ABORT|ERROR|error|Error):\s*")
-_PY_BUG_RX = re.compile(r"Traceback \(most recent call last\)|^(?:[A-Z][A-Za-z]{2,40}(?:Error|Exception)|KeyError|"
-                        r"IndexError|TypeError|AttributeError|NameError|ValueError): ")
+# a Python exception by name, dotted or not ("KeyError: ", "json.decoder.JSONDecodeError: "), on any line
+_PY_BUG_RX = re.compile(r"Traceback \(most recent call last\)|^(?:[a-z_][\w]{0,40}\.){0,4}(?:[A-Z][A-Za-z]{2,40}"
+                        r"(?:Error|Exception)|KeyError|IndexError|TypeError|AttributeError|NameError|ValueError): ",
+                        re.M)
+# not a bug: an OS error, an HTTP status, or an exception that means an app, a disk or a client (arrtool's own
+# QbitError / TorrentClientError say a torrent client refused or didn't answer)
+_NOT_BUG_RX = re.compile(r"\[Errno -?\d{1,5}\]|\bHTTP (?:Error )?\d{3}\b|\b(?:OSError|PermissionError|"
+                         r"FileNotFoundError|IsADirectoryError|NotADirectoryError|TimeoutError|ConnectionError|"
+                         r"ConnectionRefusedError|ConnectionResetError|ConnectionAbortedError|BrokenPipeError|"
+                         r"JSONDecodeError|QbitError|TorrentClientError|URLError|HTTPError|IncompleteRead|"
+                         r"RemoteDisconnected|SSLError|SSLCertVerificationError|BlockingIOError)\b")
+# arrtool's last line for an uncaught exception (its traceback is above it)
+_CRASHED_RX = re.compile(r"^\s*CRASHED\b", re.M)
 
 
 _VERIFY_FAIL_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): ")
@@ -14633,7 +16229,7 @@ def verify_reason(lines, summ):
                 if lib else w.replace(": configured but not reachable", ": not reachable"))
     if not said:
         # never a made-up cause: a bare VERIFY FAILED with nothing to go on points at its log
-        return "it gave no reason (its log on Tasks → verify says more)" if t else "it didn't finish"
+        return "it gave no reason (the Config check log on Tasks says more)" if t else "it didn't finish"
     return "; ".join(said)
 
 
@@ -14649,16 +16245,20 @@ def _strikes_out(r):
 def plain_error(text):
     """an error as the owner reads it: no "audit exited with code 2:" or "ABORT:" prefix, and urllib's
     "<urlopen error [Errno 111] Connection refused>" as "connection refused" (an OS error in words, friendly_error)"""
-    t = _LEAD_RX.sub("", _EXITED_RX.sub("", str(text or "").strip()))
-    t = _URLOPEN_RX.sub(lambda m: m.group(1).strip().lower(), t)
-    t = _HTTP_ERR_RX.sub(lambda m: f"HTTP {m.group(1)} {m.group(2).strip().lower()}", t)
-    return friendly_error(summary_text(t) if re.match(r"[A-Z][A-Z ]{2,40}:", t) else t)
+    return friendly_error(_clean_error(text))
 
 
 def looks_like_bug(text):
-    """a Python exception, not an app that is down: nothing the owner can fix in a setting"""
-    t = plain_error(text)
-    return bool(_PY_BUG_RX.search(t)) and not (_ERR_DOWN_RX.search(t) or _ERR_KEY_RX.search(t))
+    """a Python exception, not an app that is down, a refused key, a full disk or a permission: nothing the owner can
+    fix in a setting. arrtool's CRASHED line is one"""
+    raw = str(text or "")
+    if _NOT_BUG_RX.search(raw):
+        return False
+    if _CRASHED_RX.search(raw):
+        return True
+    t = plain_error(raw)
+    return bool(_PY_BUG_RX.search(raw) or _PY_BUG_RX.search(t)) and not (
+        _ERR_DOWN_RX.search(t) or _ERR_KEY_RX.search(t) or _NOT_BUG_RX.search(t))
 
 
 def problem_job(key):
@@ -14669,35 +16269,60 @@ def problem_job(key):
     return job if job in RUN_NOW else None
 
 
-def problem_html(key, msg, back="/"):
-    """an open problem's message and buttons, the same on Status → Broken now and To fix → Alerts not cleared: the error
-    in plain words with its "check its address / key" line, a hint when it is a bug, Run again (its own job: Check
-    config again for the config check, Re-check apps for the Apps check) and the page where it is fixed"""
+def problem_words(key, msg):
+    """an open problem's message as ErrorWords (error_words), the same on Status → Broken now and To fix → Alerts not
+    cleared: a failed config check as verify_reason's words; a job's error with its app's links; a bug says so"""
     k = str(key or "")
     m = _ALERT_JOB_RX.match(k)
-    job = problem_job(k)
     app = job_error_app(m.group(1), msg) if m else None
-    text = plain_error(msg)
+    text = str(msg or "")
+    if k == "fleet problems" or (m and m.group(1) == "fleet"):
+        text = re.sub(r"^fleet exited with code \d+:\s*", "", text)
+        if _FLEET_SUM_RX.match(text.strip()):
+            # the row is headed "Apps check failed": its count in words, the FLEET line itself as the exact error
+            said = re.sub(r"^Apps check: ", "", fleet_alert_words(text))
+            return ErrorWords("said", said[:1].upper() + said[1:], "", "", text.strip())
     if k == "verify failed":
+        text = plain_error(msg)
         text = re.sub(r"^(?:Nightly verify|Verify after Apply from the page|Config check(?: after Apply)?) failed: ",
                       "", text)
         text = re.sub(r"\.?\s*The upgrade search (?:stays stopped|waits until it passes)\.?$", "", text)
         text = verify_reason([], text.rstrip(" .")) + ". The upgrade search waits until it passes."
-    body = error_fix_html(text, app)
+    if k == "apply from the page failed":
+        text = re.sub(r"^(?:apply failed|APPLY FAILED):\s*", "", text.strip(), flags=re.I)
+    if k == "queue clean safety stop":
+        text = queue_stop_page_words(text)
+    ew = error_words(text, app)
+    if k == "apply from the page failed":
+        # its button is Run plan again, so the words end there too, not on "check again" (as on Status)
+        ew = ew._replace(tail=ew.tail.replace("then check again.", "then run plan again."))
+    if ew.kind == "bug" and not m:
+        # only a job's own run is "a bug in Optimizearr"; another alert's words are said as they are
+        ew = ew._replace(kind="unknown", head="Something went wrong", tail=". The exact error is below.",
+                         fix=f"If it repeats, <a href='{SUPPORT_HREF}'>download the support bundle</a> (System → "
+                             "About) and open an issue.")
+    if k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
+        ew = ew._replace(fix="Usually a format or score was edited in the arr: Check for edits, then <a "
+                             "href='/changes#plan'>Run plan and Apply</a> puts it back.")
+    return ew
+
+
+def problem_html(key, msg, back="/"):
+    """an open problem's message and buttons, the same on Status → Broken now and To fix → Alerts not cleared
+    (problem_words): the error in plain words with its "check its address / key" line, a hint when it is a bug, the
+    exact error after them, Run again (its own job: Check config again for the config check, Re-check apps for the
+    Apps check) and the page where it is fixed"""
+    k = str(key or "")
+    job = problem_job(k)
+    ew = problem_words(k, msg)
+    body = error_html(ew)
     if k == "verify failed":
         # one line per library, not one long run-on sentence
-        reasons = text[:-len(" The upgrade search waits until it passes.")].rstrip(".").split("; ")
-        if len(reasons) > 1 and all(r.endswith("didn't score as expected") for r in reasons):
+        reasons = ew.said[:-len(" The upgrade search waits until it passes.")].rstrip(".").split("; ")
+        if ew.kind == "said" and len(reasons) > 1 and all(r.endswith("didn't score as expected") for r in reasons):
             body = ("<span class=vlist>" + "".join(f"<span>{_e(r)}</span>" for r in reasons) + "</span>"
-                    "<span class=vlast>The upgrade search waits until it passes.</span>")
-    if m and looks_like_bug(msg):
-        body += ("<span class=fixline> This looks like a bug in Optimizearr, not a setting: <a "
-                 "href='/system/about#support'>download the support bundle</a> and open an issue, then Run it "
-                 "again.</span>")
-    elif k == "verify failed" and "didn't score as expected" in text and \
-            not (_ERR_DOWN_RX.search(text) or _ERR_KEY_RX.search(text)):
-        body += ("<span class=fixline> Usually a format or score was edited in the arr: Check for edits, then "
-                 "<a href='/changes#plan'>Run plan and Apply</a> puts it back.</span>")
+                    "<span class=vlast>The upgrade search waits until it passes.</span>"
+                    + (f"<span class=fixline>{ew.fix}</span>" if ew.fix else ""))
     _, href, label = alert_fix(k)
     j = JOB_INFO_FN(job) if job else None
     btn = run_now_cell(job, j, back, RUN_AGAIN_WORDS.get(job, "Run again"), "small") if j else ""
@@ -14705,6 +16330,30 @@ def problem_html(key, msg, back="/"):
         btn = f"<span class='pill p-run'>{'running now' if j.get('running') else 'queued'}</span>"
     link = f"<a class='btn small' href='{_e(href)}'>{_e(label)}</a>" if href else ""
     return body, btn + link
+
+
+# a report's lists of libraries it couldn't read: a library taken out of the config since then is no longer said
+REPORT_LIB_LISTS = ("unreachable", "unreachable_ro", "not_read")
+REPORT_LIB_MAPS = ("connect_errors", "unread")
+
+
+def current_libs_only(rep, cfg, kind=None):
+    """a stored report as the current config reads it: the libraries it couldn't reach or read, only those the
+    config still has (a library the config doesn't list but discovery found keeps its Apps row: that isn't a list
+    of failures). A removed library counts as resolved, so a Setup
+    step, Status, To fix or Apps never names it after Remove…. The report file itself is left as it is"""
+    insts = (cfg or {}).get("instances") if isinstance(cfg, dict) else None
+    if not isinstance(rep, dict) or not isinstance(insts, dict):
+        return rep
+    have = set(insts)
+    out = dict(rep)
+    for k in REPORT_LIB_LISTS:
+        if isinstance(out.get(k), list):
+            out[k] = [x for x in out[k] if not isinstance(x, str) or x in have]
+    for k in REPORT_LIB_MAPS:
+        if isinstance(out.get(k), dict):
+            out[k] = {n: v for n, v in out[k].items() if n in have}
+    return out
 
 
 def unreachable_links(names, errors=None):
@@ -14719,7 +16368,11 @@ def unreachable_links(names, errors=None):
             out.append(_e(n))
             continue
         if errors.get(n):
-            out.append(f"{_e(n)} <span class=mut>({error_fix_html(plain_error(errors[n]), lib=n)})</span>")
+            # the error in words, the exact error under it (a block: never inside brackets, which would leave a
+            # stray ")" on a line of its own); a class that doesn't name the library gets its name first
+            ew = error_words(errors[n], lib=n)
+            out.append(error_html(ew, strong=True) if ew.kind in ERROR_WORDS else
+                       f"<b>{_e(n)}</b>: {error_html(ew)}")
             continue
         try:
             env = KEY_ENV_FN("arr", n)
@@ -14847,11 +16500,13 @@ def empty_state(title, what, job=None, back="/", extra=""):
             nx = info.get("next")
             if info.get("rc") not in (None, 0) and not info.get("key_fixed"):
                 # it ran and failed: say why and where it is fixed, not "next run in 6 h" as if nothing happened
-                out.append("<p class=bad>The last run failed: " + error_fix_html(
-                    plain_error(info.get("summary") or f"exit {info.get('rc')}"),
-                    job_error_app(job, info.get("summary"))) + "</p>")
-            out.append(f"<p class=mut>Filled in by the {_e(job)} job" +
-                       (f", next run {when_text(nx, local_dt(info.get('now')))}" if nx else "") + ".</p>")
+                ew = last_run_words(job, info)
+                out.append("<div class='bad errbox'>The last run failed: " + error_html(ew._replace(
+                    head=said_mid(ew.head))) +
+                           ("" if info.get("summary") else
+                            f" <a href='/system/logs?job={_e(job)}'>Its log</a>") + "</div>")
+            out.append(f"<p class=mut>The {_e(job_label(job)[0])} fills this page" +
+                       (f"; its next run is {when_text(nx, local_dt(info.get('now')))}" if nx else "") + ".</p>")
             if info.get("run_now"):
                 wait = _int(info.get("run_now_wait"))
                 out.append(f"<p><button disabled>Run now in {max(1, -(-wait // 60))} min</button></p>" if wait > 0
@@ -14870,13 +16525,20 @@ def post_form(action, fields, label, cls="", aria=None):
             "</form>")
 
 
-def overlay_buttons(ov, instance, item=None, title="", year=None):
+def overlay_buttons(ov, instance, item=None, title="", year=None, back=None):
     """"Stage: Keep this copy" / "Stage: Efficient (prefer smaller)" for a title, where that library takes them (ov: overlay_choices).
     The page resolves the TVDB/TMDB id itself when the form comes back; these fields only name the title."""
     if not ov or instance not in ov:
         return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
               "year": "" if year is None else year}
+    if back and TITLE_BACK_RX.match(str(back)):
+        # from a title page: the button comes back to it with a flash naming what waits on Changes
+        fields["back"] = back
+        return ("<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v),
+                                                       f"Stage: {VARIANT_BUTTON.get(v, v)}", "small")
+                                             for v in ov[instance])
+                + "</div>")      # what waits on Changes is said once, in the flash the press comes back with
     return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v), f"Stage: {VARIANT_BUTTON.get(v, v)}",
                                                    "small") for v in ov[instance]) + "</div>"
 
@@ -15220,25 +16882,28 @@ APP_NAMES = {"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readar
 ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "release", "queue", "blocklist", "file",
               "after", "download", "path", "episode", "blk", "files", "rk", "section", "days", "key", "year", "server",
               "target", "value", "understood", "profile", "monitored")
-UNDERSTOOD = "I understand this can't be undone"
+UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
 DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this arr the file is gone for good"
 # the danger confirms of the qBittorrent and quarantine buttons
-CLIENT_UNDERSTOOD = {"qbit-remove-done-files": "I understand the files leave the torrent folders (into the quarantine "
-                                              "when it is on, otherwise deleted for good)",
-                     "qbit-remove-unreg-files": "I understand the files leave the torrent folders (into the quarantine "
-                                                "when it is on, otherwise deleted for good)",
-                     "quarantine": "I understand these files leave the library folders",
+# Remove with files: the tick names the one outcome that applies (the quarantine is on, or the files are deleted)
+REMOVE_FILES_DELETED = "I understand these torrents are removed and their files are deleted for good"
+REMOVE_FILES_QUARANTINED = "I understand these torrents are removed and their files move to the quarantine"
+CLIENT_UNDERSTOOD = {"qbit-remove-done-files": REMOVE_FILES_DELETED,
+                     "qbit-remove-unreg-files": REMOVE_FILES_DELETED,
+                     "quarantine": "I understand these files move out of the library folders into the quarantine",
                      "quarantine-expire": arrtool.QUARANTINE_EXPIRE_UNDERSTOOD,
                      "replace-corrupt": arrtool.REPLACE_CORRUPT_UNDERSTOOD}
-CLIENT_CONFIRM_LABEL = {"qbit-remove-done": "Remove", "qbit-remove-done-files": "Remove with files",
-                        "qbit-remove-unreg": "Remove", "qbit-remove-unreg-files": "Remove with files",
-                        "qbit-skip-files": "Skip the files", "qbit-tag-tracker": "Tag them", "qbit-tag-obsolete": "Tag them",
-                        "qbit-recheck": "Recheck", "qbit-undo": "Undo", "qbit-mover-resume": "Start them",
-                        "qbit-space-resume": "Start them",
+# the fallback words; client_button_label adds the count and the object
+CLIENT_CONFIRM_LABEL = {"qbit-remove-done": "Remove the torrents", "qbit-remove-done-files": "Delete the torrents and files",
+                        "qbit-remove-unreg": "Remove the torrents", "qbit-remove-unreg-files": "Delete the torrents and files",
+                        "qbit-skip-files": "Skip the files", "qbit-tag-tracker": "Tag the torrents",
+                        "qbit-tag-obsolete": "Tag the torrents",
+                        "qbit-recheck": "Recheck the torrent", "qbit-undo": "Undo the change",
+                        "qbit-mover-resume": "Start the torrents", "qbit-space-resume": "Start the torrents",
                         "qbit-unlimit-seed": "Seed without limit",
-                        "quarantine": "Move to quarantine",
-                        "quarantine-undo": "Move back", "quarantine-expire": "Delete them for good"}
+                        "quarantine": "Move the files to quarantine",
+                        "quarantine-undo": "Move the files back", "quarantine-expire": "Delete the files for good"}
 
 
 def delete_file_blocklist_box(preview):
@@ -15263,13 +16928,17 @@ def add_title_confirm_text(f, p):
     """what Add to Radarr/Sonarr… does: the folder, the root folder it is under, the arr's matches (picked below)"""
     lib = _e(f.get("instance", ""))
     arr = "Radarr" if p.get("app") == "radarr" else "Sonarr"
-    return (f"<h2>Add this folder to {lib}?</h2><table><tr><th>folder</th><td><code>{_e(p.get('arr_path'))}</code>"
-            f"</td></tr><tr><th>root folder</th><td><code>{_e(p.get('root'))}</code></td></tr><tr><th>files</th><td>"
-            f"{_e(plural(_int(p.get('files')), 'untracked file'))}, {_e(p.get('gb'))} GB</td></tr><tr><th>looked up as"
-            f"</th><td>{_e(p.get('term'))}</td></tr></table><p>{arr} adds the title you pick below with this folder as "
-            "its path, in the quality profile you pick, and <b>searches for nothing</b>. Then refresh the title in "
-            f"{arr} so it reads the files already there. A title {lib} already has is not offered.</p>"
-            f"<p><b>Undo:</b> by hand: {_e(p.get('undo') or arrtool.ADD_TITLE_UNDO)}.</p>")
+    return confirm_text(
+        f"<h2>Add this folder to {lib}?</h2><p>{arr} starts tracking this folder as the title you pick below. A title "
+        f"{lib} already has is not offered.</p><table><tr><th>folder</th><td><code>{_e(p.get('arr_path'))}</code>"
+        f"</td></tr><tr><th>root folder</th><td><code>{_e(p.get('root'))}</code></td></tr><tr><th>files</th><td>"
+        f"{_e(plural(_int(p.get('files')), 'untracked file'))}, {_e(p.get('gb'))} GB</td></tr><tr><th>looked up as"
+        f"</th><td>{_e(p.get('term'))}</td></tr></table>",
+        does=f"{arr} adds the title you pick below, with this folder as its path and the quality profile you pick. "
+             f"It <b>searches for nothing</b>: nothing is downloaded. Afterwards, open the title in {arr} and press "
+             "Refresh so it finds the files already in the folder.",
+        keeps="Every file in the folder: none is moved, renamed or deleted.",
+        undo=f"by hand: {_e(p.get('undo') or arrtool.ADD_TITLE_UNDO)}.")
 
 
 def add_title_inputs(p):
@@ -15312,24 +16981,28 @@ def replace_corrupt_confirm_text(f, p):
     days = _int(p.get("recycle_days"))
     if rb:
         gone = ("<div class='banner bad' role=alert><b>The file is deleted</b> into the arr's Recycle Bin (<code>"
-                f"{_e(rb)}</code>" + (f"; the arr empties it after {days} days" if days else "") + "). <b>Undo:</b> "
-                "move it back from the Recycle Bin, then Refresh the title in the arr; the search can't be taken "
-                "back.</div>")
+                f"{_e(rb)}</code>" + (f"; the arr empties it after {days} days" if days else "") + ").</div>")
+        undo = "move it back from the Recycle Bin, then Refresh the title in the arr; the search can't be taken back."
     else:
         gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> This arr has no Recycle Bin "
-                "(Settings → Media Management), so there is <b>no undo</b>.</div>")
+                "(Settings → Media Management).</div>")
+        undo = "none: with no Recycle Bin the file can't be brought back, and the search can't be taken back."
     season = p.get("season")
-    then = (f"Then the arr searches for season {_int(season)} again." if season is not None else
-            "Then the arr searches for the movie again.")
+    then = (f"searches for season {_int(season)} again" if season is not None else "searches for the movie again")
     kind = str(p.get("kind") or "").replace("_", " ")
     freed = p.get("freed_words")
-    return (f"<h2>Replace the corrupt file of {what}?</h2><p>In <b>{lib}</b>: <code>{_e(p.get('file') or '')}</code>"
-            f" <span class=mut>({_e(size_text(p.get('size')))})</span></p>"
-            f"<p><b>Why:</b> the integrity scan found it {_e(kind or 'failing to decode')}"
-            + (f": <code>{_e(p.get('error'))}</code>" if p.get("error") else "") + "</p>" + gone +
-            f"<p>{_e(then)} One file a confirm. The file, the scan's finding and the arr's record are checked again "
-            "right before the delete, and both steps are journaled (Activity log).</p>"
-            + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else ""))
+    return confirm_text(
+        f"<h2>Replace the corrupt file of {what}?</h2><p>In <b>{lib}</b>: <code>{_e(p.get('file') or '')}</code>"
+        f" <span class=mut>({_e(size_text(p.get('size')))})</span></p>"
+        "<p>The file check couldn't play this file through, so it is probably damaged.</p>" + gone
+        + "<p>One file at a time. The file, the scan's finding and the arr's record are checked again right before "
+          "the delete, and both steps are written to the Activity log.</p>"
+        + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else ""),
+        does=f"The arr deletes this file, then {then}.",
+        keeps="The title and its other files.",
+        undo=undo,
+        detail=f"Found: {_e(kind or 'failing to decode')}" + (f": <code>{_e(p.get('error'))}</code>"
+                                                              if p.get("error") else ""))
 
 
 def force_import_confirm_text(f, p):
@@ -15343,17 +17016,21 @@ def force_import_confirm_text(f, p):
         for x in p.get("files") or [] if isinstance(x, dict))
     left = "".join(f"<li><code>{_e(str(x.get('file') or ''))}</code>: {_e(str(x.get('why') or ''))}</li>"
                    for x in p.get("left_out") or [] if isinstance(x, dict))
-    return (f"<h2>Force import into {_e(p.get('target') or f.get('title') or '')}?</h2>"
-            f"<p>In <b>{lib}</b>. The arr blocked this download only because it took the file for a sample, or matched "
-            "the title by id. It imports these files as the arr itself matched them (its own title"
-            f"{' and episodes' if any(isinstance(x, dict) and x.get('episodes') for x in p.get('files') or []) else ''}"
-            "):</p><table><tr><th>File</th><th>Quality</th><th>Size</th><th>Episodes</th>"
-            f"<th>Blocked as</th></tr>{rows}</table>"
-            + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else "") +
-            "<div class='banner warn' role=alert><b>Copy mode:</b> the arr hardlinks or copies each file into the "
-            "library; the download itself is never moved or deleted. A Usenet download is refused unless its "
-            "download client has Remove Completed off in the arr. <b>Undo:</b> none here: delete the imported file "
-            "in the arr (Delete the file) if it was wrong.</div>")
+    return confirm_text(
+        f"<h2>Force import into {_e(p.get('target') or f.get('title') or '')}?</h2>"
+        f"<p>In <b>{lib}</b>. This download finished, but the arr wouldn't bring it into the library, because it "
+        "thought the file was a sample or wasn't sure of the title. This tells the arr to import it anyway, as the "
+        "title"
+        f"{' and episodes' if any(isinstance(x, dict) and x.get('episodes') for x in p.get('files') or []) else ''}"
+        " below:</p><table><tr><th>File</th><th>Quality</th><th>Size</th><th>Episodes</th>"
+        f"<th>Blocked as</th></tr>{rows}</table>"
+        + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else ""),
+        does="Each file listed below is copied into the title's folder, or linked so it takes no extra space.",
+        keeps="The download itself, in the download client; a torrent keeps seeding.",
+        undo="none from this page. If it was the wrong file, delete it in the arr (the title → Files → Delete).",
+        detail="Copy mode: the download itself is never moved or deleted. A Usenet download is refused unless its "
+               "download client has Remove Completed off in the arr. The last column is the reason the arr gave "
+               "for blocking it (Sample, MatchedToMovieById).")
 
 
 def gb_words(v, unit="GB"):
@@ -15387,17 +17064,30 @@ def force_import_check(preview):
                          "arr (Activity → Queue → Manual Import)")
 
 
-CLIENT_UNDERSTOOD["force-import"] = "I understand the arr imports these files as they are, and nothing here undoes it"
+CLIENT_UNDERSTOOD["force-import"] = ("I understand the arr imports these files as they are, and nothing on this page "
+                                     "undoes it")
 
 
-def danger_check(do):
-    """the words of a danger confirm's required tick box"""
+def danger_check(do, quarantine=None):
+    """the words of a danger confirm's required tick box. quarantine: for Remove with files, whether the quarantine is
+    on (the files move) or off (they are deleted); None keeps the one sentence the server's refusal quotes"""
+    if quarantine and do in ("qbit-remove-done-files", "qbit-remove-unreg-files"):
+        return REMOVE_FILES_QUARANTINED
     return CLIENT_UNDERSTOOD.get(do, UNDERSTOOD)
-STOP_UNDERSTOOD = "I understand it leaves this tool's config"
-FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test now", "arr-retest": "Test now", "prowlarr-sync": "Sync now",
-                     "indexer-disable": "Change it", "indexer-priority": "Change it",
-                     "indexer-reject-blocklisted": "Change it", "delay-protocol": "Change it", "mm-propers": "Change it",
-                     "mm-episode-title": "Change it", "indexer-delete": "Delete the indexer"}
+
+
+def stop_understood(name=""):
+    """the Stop checking tick: what leaves, and that the app itself is not touched"""
+    return (f"I understand Optimizearr stops reading {name} (nothing changes in the app itself)" if name else
+            "I understand Optimizearr stops reading this library (nothing changes in the app itself)")
+
+
+STOP_UNDERSTOOD = stop_understood()
+FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "Test the indexers now",
+                     "prowlarr-sync": "Sync the indexers now",
+                     "indexer-disable": "Turn it off", "indexer-priority": "Lower its priority",
+                     "indexer-reject-blocklisted": "Turn it on", "delay-protocol": "Prefer it", "mm-propers": "Stop it",
+                     "mm-episode-title": "Allow it", "indexer-delete": "Delete the indexer"}
 ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search: can take a minute or two",
             "subs": "Bazarr searches its providers for this title now",
             "sab-resume": "Starts SABnzbd's downloads again", "grab": "Sends this release to your download client",
@@ -15412,8 +17102,8 @@ ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search
             "queue-grab": "Skips the delay profile's wait: the download client gets it now",
             "unblock": "Shows the blocklist entry, then asks", "rename": "Shows the new file names, then asks",
             "plex-refresh": "Plex re-reads this item's metadata now",
-            "plex-fix-date": "Shows the date plex-addedat would put back, then asks",
-            "ms-fix-date": "Shows the date media-addedat would put back, then asks",
+            "plex-fix-date": "Shows the date Plex would get back, then asks",
+            "ms-fix-date": "Shows the date the media server would get back, then asks",
             "ms-refresh": "Asks first, then the media server re-reads this item's metadata",
             "nzbget-resume": "Starts NZBGet's downloads again",
             "ls-keep": "Holds it out of Leaving Soon now and stages Keep this copy on Changes (no Plex or arr change)",
@@ -15439,8 +17129,8 @@ ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search
             "qbit-tag-tracker": "Shows the tags, then asks", "qbit-tag-obsolete": "Shows the tag, then asks",
             "qbit-recheck": "The torrent client checks this torrent's files again, after you confirm",
             "qbit-undo": "Shows what goes back, then asks",
-            "qbit-mover-resume": "Shows the torrents mover-pause stopped, then asks",
-            "qbit-space-resume": "Shows the torrents space-pause stopped, then asks",
+            "qbit-mover-resume": "Shows the torrents stopped for the Unraid mover, then asks",
+            "qbit-space-resume": "Shows the torrents stopped because the disk was nearly full, then asks",
             "qbit-unlimit-seed": "Shows each torrent's limits now, then asks; Undo only where no arr could remove it",
             "quarantine": "Shows where each file goes, then asks (a tick box); Undo moves them back",
             "quarantine-undo": "Shows what goes back, then asks",
@@ -15449,21 +17139,59 @@ ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search
 
 # a confirm body's own first heading: the card shows it once, as its own <h2>
 _DLG_H2_RX = re.compile(r"^\s*<h2>.*?</h2>", re.S)
+# the red or amber alerts a confirm body opens with: they stay above What happens / What stays / Undo
+_DLG_ALERTS_RX = re.compile(r"^(?:\s*<div class='banner [a-z]+' role=alert>.*?</div>)+", re.S)
+# the three fixed lines of a confirm, in this order (the keyword slots of render_confirm)
+CONFIRM_SLOTS = (("does", "What happens:"), ("keeps", "What stays as it is:"), ("undo", "Undo:"))
+# pages a confirm's Cancel goes back to that aren't in the sidebar under their own name
+CONFIRM_BACK_EXTRA = {"/title": "the title", "/fix/review": "To fix", "/why-not": "Upgrade search",
+                      "/wizard": "the setup wizard"}
+
+
+def _html_words(h):
+    """the plain text of a bit of the page's own HTML (a heading): tags dropped, entities read, spaces joined"""
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", "", str(h or ""))).split())
+
+
+def confirm_back_words(back):
+    """the name of the page a confirm's Cancel goes back to ("Settings → Schedule", "Leaving Soon"), from the fixed
+    page lists only (never from the request's own text); "" when it isn't a page the sidebar knows"""
+    url = str(back or "").partition("#")[0]
+    path, _, query = url.partition("?")
+    if path == "/settings":
+        tab = urllib.parse.parse_qs(query).get("tab", [""])[0]
+        tab = SETTINGS_TAB_MOVED.get(tab, (tab,))[0]
+        name = dict(SETTINGS_TABS).get(tab)
+        return f"Settings → {name}" if name else "Settings"
+    tabs = {u: n for _, _, ts in HUB_TABS for u, n in ts}
+    return (tabs.get(url) or dict(NAV).get(path) or tabs.get(path) or CONFIRM_BACK_EXTRA.get(path)
+            or (dict(NAV).get(NAV_HUB.get(path, NAV_SUB.get(path, ""))) or ""))
 
 
 def render_confirm(title, body, action, fields, label, back, danger=False, tone=None, alt=None, check=None, inputs="",
-                   current=None):
+                   current=None, does=None, keeps=None, undo=None, detail=None):
     """the "are you sure?" page every higher-risk button goes through: a dialog card with what happens, Cancel on the
     left and the button on the right. The header bar is red for a delete or a queue removal (danger), green for
-    Apply, blue for the rest (monitor, import, settings); it shows the body's first <h2>."""
+    Apply, blue for the rest (monitor, import, settings); it shows the body's first <h2>.
+    does / keeps / undo (HTML the caller escaped, like body) are the three fixed lines, shown in this order under the
+    heading and any alert the body opens with, before its tables: "What happens:", "What stays as it is:", "Undo:"
+    (say "none: this can't be undone" where that is true). detail: ids, journal names, config keys and commands, in a
+    "Details" fold at the end. body keeps the rest (the lead, tables, banners). label None: nothing to confirm (no
+    button; the link reads "Back to …")."""
     hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in fields.items()
                      if k != "confirmed") + "<input type=hidden name=confirmed value=1>"
     tone = tone if tone in ("bad", "pri", "info", "warn") else "bad" if danger else "pri" if action == APPLY_POST \
         else "info"
     m = re.match(r"\s*<h2>(.*?)</h2>", body, re.S)
     head = m.group(1) if m else _e(title)
+    rest = _DLG_H2_RX.sub("", body, count=1)
+    alerts = _DLG_ALERTS_RX.match(rest)
+    alerts, rest = (alerts.group(0), rest[alerts.end():]) if alerts else ("", rest)
+    vals = {"does": does, "keeps": keeps, "undo": undo}
+    lines = "".join(f"<p class=dlg-{k}><b>{w}</b> {vals[k]}</p>" for k, w in CONFIRM_SLOTS if vals[k])
+    fold = f"<details class=fold><summary>Details</summary>{detail}</details>" if detail else ""
     second = ""
-    if alt:                    # (label, fields to change): a second way to confirm, e.g. Unblock and search
+    if alt and label:          # (label, fields to change): a second way to confirm, e.g. Unblock and search
         f2 = dict(fields, **alt[1])
         h2 = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in f2.items()
                      if k != "confirmed" and v not in (None, "")) + "<input type=hidden name=confirmed value=1>"
@@ -15476,14 +17204,46 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
         current = str(back or "").partition("#")[0].partition("?")[0] or None
     # a red confirm shows a warning sign; the bin only on one that deletes files
     dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files)\b", str(label)) else ""
-    # every confirm has the same plain head ("Confirm", no hub tabs or toolbar), whichever page it came
-    # from; the browser tab still names what it confirms
-    return page("Confirm", h1="Confirm", doc_title=None if title == "Confirm" else title, current=current,
+    where = confirm_back_words(back)
+    cancel = (("Cancel, back to " if label else "Back to ") + where) if where else ("Cancel" if label else "Back")
+    button = (f"{second}<form class=inline method=post action='{_e(action)}'>{hidden}{inputs}{tick}<button "
+              f"class='{CONFIRM_BUTTON.get(tone, 'pri')}'>{_e(label)}</button></form>" if label else "")
+    # every confirm has the same plain head ("Confirm", no hub tabs or toolbar), whichever page it came from; the
+    # browser tab names what it confirms (the heading's words when the caller's title is the bare "Confirm")
+    return page("Confirm", h1="Confirm", doc_title=(_html_words(head) or None) if title == "Confirm" else title,
+                current=current,
                 body=f"<section class='dlg dlg-{tone}{dele}' aria-labelledby=dlg-h><h2 class=dlg-h id=dlg-h>"
-                       f"{head}</h2><div class=dlg-b>{_DLG_H2_RX.sub('', body, count=1)}</div><div class=dlg-f>"
-                       f"<a class=btn href='{_e(back)}'>Cancel</a>{second}<form class=inline method=post "
-                       f"action='{_e(action)}'>{hidden}{inputs}{tick}<button "
-                       f"class='{CONFIRM_BUTTON.get(tone, 'pri')}'>{_e(label)}</button></form></div></section>")
+                       f"{head}</h2><div class=dlg-b>{alerts}{lines}{rest}{fold}</div><div class=dlg-f>"
+                       f"<a class=btn href='{_e(back)}'>{_e(cancel)}</a>{button}</div></section>")
+
+
+def confirm_lines(does=None, keeps=None, undo=None, detail=None):
+    """render_confirm's three fixed lines and its Details fold, for a confirm body that is built whole (HTML the caller
+    escaped): "What happens:", "What stays as it is:", "Undo:" in that order, then the fold"""
+    vals = {"does": does, "keeps": keeps, "undo": undo}
+    return ("".join(f"<p class=dlg-{k}><b>{w}</b> {vals[k]}</p>" for k, w in CONFIRM_SLOTS if vals[k])
+            + (f"<details class=fold><summary>Details</summary>{detail}</details>" if detail else ""))
+
+
+class ConfirmText(str):
+    """a confirm page's body (HTML) that also carries render_confirm's keyword slots in .slots (does, keeps, undo,
+    detail): code that only wants the body still gets a plain string, _act_post passes the slots on"""
+    slots = {}
+
+
+def confirm_text(body, **slots):
+    """body plus the three fixed lines and the Details fold of render_confirm (empty ones are dropped)"""
+    t = ConfirmText(body)
+    t.slots = {k: v for k, v in slots.items() if v and k in ("does", "keeps", "undo", "detail")}
+    return t
+
+
+def confirm_flat(t):
+    """a ConfirmText's body and its slots as one string, the way the page shows them top to bottom (for tests and
+    anything that wants all of a confirm's words)"""
+    sl = getattr(t, "slots", {}) or {}
+    return (str(t) + "".join(f"<p><b>{w}</b> {sl[k]}</p>" for k, w in CONFIRM_SLOTS if sl.get(k))
+            + (f"<details><summary>Details</summary>{sl['detail']}</details>" if sl.get("detail") else ""))
 
 
 # the bulk confirm's groups, by what the removal does to each download
@@ -15529,22 +17289,29 @@ def render_queue_bulk_confirm(p):
                        "<th>why</th><th>also</th></tr>" + "".join(rs) + "</table>")
     n = len(rows)
     body = (f"<h2>Remove these {plural(n, 'download')}?</h2>"
-            + "".join(f"<section class=bad><p><b>Safety stop</b> on the last run, nothing removed in {_e(s)}. Check "
-                      "why so many downloads look bad before removing them.</p></section>"
+            + "".join(f"<section class=bad><p><b>Queue cleaning stopped itself</b> on its last run in {_e(s)}, because "
+                      "too many downloads looked bad at once (its safety stop); nothing was removed. Check why "
+                      "so many downloads look bad before removing them.</p></section>"
                       for s in p.get("safety_stop") or []) +
             "<p>A fresh check of the queue just now flags each of them. Right before each removal it is checked "
             "again: a download that finished, moved on or is flagged for another reason by then is skipped, not "
-            "removed. Usenet downloads only leave the queue; torrents on private trackers stay seeding.</p>"
+            "removed. Blocklisted means the arr won't grab that same release again.</p>"
             + "".join(trs)
             + (f"<p class=warn>{p['more']} more are flagged: they are not on this list and stay for now (at most "
-               f"{QUEUE_BULK_MAX} per confirm). Press the button again afterwards.</p>" if p.get("more") else "")
-            + "<p><b>Undo:</b> none here. A blocklisted release can be taken off the arr's blocklist (Activity → "
-            "Blocklist), and the title searched again; deleted torrent files are gone. Each removal is written to "
-            "the queue-clean journal first.</p>")
+               f"{QUEUE_BULK_MAX} per confirm). Press the button again afterwards.</p>" if p.get("more") else ""))
     inputs = "".join(f"<input type=hidden name=id value='{_e(x['id'])}'>" for x in rows if x.get("id") is not None) + \
         f"<input type=hidden name=n value='{n}'>"
-    return render_confirm("Remove flagged downloads", body, QUEUE_BULK_POST, {}, f"Remove {plural(n, 'download')}",
-                          "/queue", danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs)
+    return render_confirm(
+        "Remove flagged downloads", body, QUEUE_BULK_POST, {}, f"Remove {plural(n, 'download')}", "/queue",
+        danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs,
+        does="Each download listed below leaves the arr's queue now. A torrent also leaves the download client with "
+             "its files, unless it is still seeding or another torrent shares them; a Usenet download only leaves "
+             "the queue.",
+        keeps="Usenet downloads' files in the download client, and torrents on private trackers (they stay "
+              "seeding).",
+        undo="none from here. A blocklisted release can be taken off the arr's blocklist (Activity → Blocklist) and "
+             "the title searched again; deleted torrent files are gone.",
+        detail="Each removal is written to the Activity log (Queue cleaning) first.")
 
 
 def render_undo_confirm(p):
@@ -15554,20 +17321,25 @@ def render_undo_confirm(p):
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b></td><td>{_e(x.get('change'))}</td>"
                   f"<td>{_e(x.get('from'))} → {_e(x.get('to'))}</td></tr>" for x in rows)
     n = len(rows) + _int(p.get("more"))
+    run = journal_words(p.get("journal"))
     body = (f"<h2>Undo this run: put back {plural(n, 'change')} to {_e(p.get('label'))}?</h2>"
-            f"<p>From the journal <code>{_e(p.get('journal'))}</code>. A dry run just now found each of these still as "
-            "the run left it. Right before each change it is read again: an item that changed since (by you, or the "
-            "server) is left alone.</p>"
+            f"<p>{_e(run)}. Each item below is still as that run left it (checked just now). Right before each "
+            "change it is read again: an item that changed since (by you, or the server) is left alone.</p>"
             "<table><tr><th>title</th><th>what</th><th>now → after the undo</th></tr>" + trs + "</table>"
             + (f"<p class=mut>{p['more']} more are not listed here; the undo covers them too.</p>" if p.get("more")
                else "")
-            + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or [])
-            + "<p><b>Undo of this:</b> none by button. The undo writes its own journal (Activity log), and the items "
-            "it puts back are held: the job leaves them as they are until the title changes again (an upgrade, or "
-            "your rules for Leaving Soon).</p>")
-    inputs = f"<input type=hidden name=journal value='{_e(p.get('journal'))}'>"
-    return render_confirm("Undo this run", body, UNDO_POST, {}, f"Undo {plural(n, 'change')}", p.get("back") or "/",
-                          danger=True, check=UNDO_UNDERSTOOD, inputs=inputs)
+            + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or []))
+    inputs = f"<input type=hidden name=journal value='{_e(p.get('journal'))}'>" + (
+        f"<input type=hidden name=back value='{_e(p['back'])}'>" if p.get("back") in UNDO_EXTRA_BACKS else "")
+    return render_confirm(
+        "Undo this run", body, UNDO_POST, {}, f"Undo {plural(n, 'change')}", p.get("back") or "/",
+        danger=True, check=UNDO_UNDERSTOOD, inputs=inputs,
+        does="Each item below goes back to how it was before that run.",
+        keeps="Everything that run did not touch, and anything that changed since the run.",
+        undo="none by button. The undo writes its own entry in the Activity log, and the items it puts back are kept "
+             "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
+             "for Leaving Soon).",
+        detail=f"Journal <code>{_e(p.get('journal'))}</code>")
 
 
 def render_relabel_confirm(p):
@@ -15575,23 +17347,30 @@ def render_relabel_confirm(p):
     undo, and the danger confirm's tick box. Only the To fix row's id goes back; arrtool reads each file again."""
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
-                  f"<td>{_e(x.get('from') or '(nothing)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
+                  f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
     n = len(rows) + _int(p.get("more"))
-    body = (f"<h2>Relabel {plural(n, 'file')} in {_e(p.get('library'))}: {_e(p.get('stored') or '(nothing)')} → "
+    lib = _e(p.get("library"))
+    body = (f"<h2>Fix the release group of {plural(n, 'file')} in {lib}: {_e(p.get('stored') or '(none)')} → "
             f"{_e(p.get('found'))}?</h2>"
-            "<p>Each file's name ends in the group below, but the arr stored another one, and formats score the "
-            "stored group. This changes only the stored release group of each file (the arr's own field); no file "
-            "is renamed, moved or deleted. Right before each change the file is read again: one whose group changed "
-            f"since is left alone. At most {RELABEL_MAX} files a confirm.</p>"
-            "<table><tr><th>title and file</th><th>stored now → after</th></tr>" + trs + "</table>"
-            + (f"<p class=mut>{_int(p['more'])} more are not listed here; the relabel covers them too, up to the cap."
+            f"<p>{lib} remembers who released each file (its release group), and a file's score depends on it. For "
+            "these files it remembered a different name than the one in the file name, so they score wrong. Right "
+            f"before each change the file is read again: one whose group changed since is left alone. At most "
+            f"{RELABEL_MAX} files a confirm.</p>"
+            "<table><tr><th>title and file</th><th>remembered now → after</th></tr>" + trs + "</table>"
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here; this covers them too, up to the cap."
                "</p>" if p.get("more") else "")
-            + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or [])
-            + "<p><b>Undo:</b> no button. Every change is journaled first (journals/labels-….jsonl, named in the "
-            "result); <code>undo-labels JOURNAL --apply</code> puts back each group still as this left it.</p>")
+            + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or []))
     inputs = f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
-    return render_confirm("Relabel files", body, RELABEL_POST, {}, f"Relabel {plural(n, 'file')}", "/fix?area=group",
-                          danger=True, check=RELABEL_UNDERSTOOD, inputs=inputs)
+    return render_confirm(
+        "Relabel files", body, RELABEL_POST, {}, f"Fix the group of {plural(n, 'file')}", "/fix?area=group",
+        danger=True, check=RELABEL_UNDERSTOOD, inputs=inputs,
+        does=f"This corrects what {lib} remembers as each file's release group.",
+        keeps="The files themselves: nothing is renamed, moved or deleted.",
+        undo="not from the page. Each change is written to the Activity log first, and one command puts back each "
+             "group that is still as this left it (it is in Details).",
+        detail="<code>python3 arrtool.py undo-labels JOURNAL --apply</code> (in the container: <code>docker exec "
+               "optimizearr python3 arrtool.py undo-labels JOURNAL --apply</code>). The journal is "
+               "<code>journals/labels-….jsonl</code>, named in the result.")
 
 
 # the confirm button's look for each header tone: red where files or a blocklist are at stake, amber where the change
@@ -15611,11 +17390,42 @@ def queue_remove_kind(f, preview):
 
 
 QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and delete its files",
-                      "blocklist": "Remove, delete its files and blocklist", "unknown": "Remove it"}
+                      "blocklist": "Remove, delete its files and blocklist", "unknown": "Remove it from the queue"}
 
 
 def delete_file_label(f):
     return "Replace file" if f.get("after") == "search" else "Delete this copy"
+
+
+ACT_BUTTON_LABEL = {"unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
+                    "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
+                    "replace-corrupt": "Delete the file and search"}
+
+
+def act_button_label(f, preview):
+    """a higher-risk button's confirm button: the verb and the object, with the count where the page knows it"""
+    do = f.get("do")
+    p = preview if isinstance(preview, dict) else {}
+    if do == "queue-remove":
+        return QUEUE_REMOVE_LABEL[queue_remove_kind(f, preview)]
+    if do == "delete-file":
+        return delete_file_label(f)
+    if do in arrtool.CLIENT_ACTIONS:
+        return client_button_label(do, p)
+    if do in arrtool.FIX_ACTIONS:
+        return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS else FIX_CONFIRM_LABEL.get(do, "Confirm")
+    if do == "force-import":
+        return f"Import {plural(len([x for x in p.get('files') or [] if isinstance(x, dict)]), 'file')}"
+    if do == "import":
+        n = len([ln for ln in str(preview or "").splitlines() if IMPORT_LINE_RX.match(ln)])
+        return f"Import {plural(n, 'file')}" if n else "Import this download"
+    if do == "rename":
+        return f"Rename {plural(len([x for x in p.get('files') or [] if isinstance(x, dict)]), 'file')}"
+    if do == "add-title":
+        return "Add to Radarr" if p.get("app") == "radarr" else "Add to Sonarr"
+    if do == "ms-refresh":
+        return f"Refresh in {arrtool.MS_LABEL.get(f.get('server'), 'the media server')}"
+    return ACT_BUTTON_LABEL.get(do, "Confirm")
 
 
 def delete_file_bin(preview):
@@ -15628,46 +17438,107 @@ def delete_file_bin(preview):
 def discard_confirm_text(staged):
     """Changes → Discard staged changes…: what goes"""
     return (f"<h2>Discard {plural(len(staged), 'staged change')}?</h2><ul>" +
-            "".join(f"<li>{_e(d)}</li>" for d in staged) +
-            "</ul><p>They are taken out of /config/pending/. Your live config, Radarr and Sonarr are not touched.</p>"
-            "<p><b>Undo:</b> none. Stage them again to get them back.</p>")
+            "".join(f"<li>{_e(d)}</li>" for d in staged) + "</ul>" + confirm_lines(
+                does="These changes are taken out of the staging folder. They were never applied.",
+                keeps="Your live settings, Radarr and Sonarr are not touched.",
+                undo="none. Stage them again to get them back.", detail="The folder is <code>/config/pending/</code>."))
+
+
+IMPORT_LINE_RX = re.compile(r"^\s*IMPORT (.+?) \((\d+(?:\.\d+)?) GB, ([^)]*)\)(?: (.*?))? -> (.+)$")
+
+
+def import_confirm_text(f, preview):
+    """Import…'s confirm: the title in the heading, each file the import would bring in as a row (file → title ·
+    quality · size), anything it refuses, what happens afterwards and the undo. The import command's own output stays
+    in the Details fold"""
+    lib = _e(f.get("instance", ""))
+    title = str(f.get("title") or "")
+    txt = str(preview or "")
+    rows, refused = [], []
+    for ln in txt.splitlines():
+        m = IMPORT_LINE_RX.match(ln)
+        if m:
+            rows.append(f"<tr><td><code>{wrap_name(m.group(1))}</code></td><td>{_e(m.group(5))}"
+                        + (f" <span class=mut>{_e(m.group(4))}</span>" if m.group(4) else "")
+                        + f"</td><td>{_e(m.group(3))}</td><td class=num>{_e(m.group(2))} GB</td></tr>")
+        elif ln.strip().startswith("REFUSED "):
+            refused.append(ln.strip()[len("REFUSED "):])
+    head = f"<h2>Import {_e(title)} into {lib}?</h2>" if title else f"<h2>Import this download into {lib}?</h2>"
+    if rows:
+        body = ("<p>Nothing has been imported yet. These files go in:</p><table><tr><th>file</th><th>as</th>"
+                "<th>quality</th><th class=num>size</th></tr>" + "".join(rows) + "</table>")
+    else:
+        body = f"<p>What the import would do (nothing has been imported yet):</p><pre>{_e(txt)}</pre>"
+    if refused:
+        body += "<p class=warn>Refused:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in refused[:20]) + "</ul>"
+    return confirm_text(
+        head + body,
+        does="The arr copies each file into the title's folder, or links it so it takes no extra space (a hardlink).",
+        keeps="The download itself stays in the download client (a torrent keeps seeding).",
+        undo="delete the imported file in the arr (the title → Files).",
+        detail=f"The import command's output:<pre>{_e(txt)}</pre>" if rows else "")
+
+
+def copies_kept_html(f, freed_said=False):
+    """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay, from the
+    storage report"""
+    try:
+        k = COPIES_KEPT_FN(str(f.get("instance") or ""), f.get("item"), f.get("file")) or {}
+    except Exception:
+        k = {}
+    bits = []
+    if not freed_said and isinstance(k.get("frees"), (int, float)) and k["frees"] > 0:
+        bits.append(f"Frees <b>{_e(size_text(k['frees']))}</b>.")
+    keeps = [x for x in k.get("keeps") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+    if keeps:
+        bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", {_e(q)}" if q else "") + f", {_e(size_text(b))}"
+                                          for n, q, b in keeps) + ".")
+    return f"<p>{' '.join(bits)}</p>" if bits else ""
 
 
 def act_confirm_text(f, preview=None):
-    """what a higher-risk button will do, in words, for its confirm page"""
+    """what a higher-risk button will do, in words, for its confirm page. A ConfirmText: the body, and in .slots the
+    What happens / What stays / Undo lines and the Details fold that render_confirm shows under the heading"""
     what = _e(f.get("title") or f"#{f.get('item')}") + (f" season {_e(f['season'])}" if f.get("season") else "")
     lib = _e(f.get("instance", ""))
     do = f.get("do")
     if do in ("monitor", "unmonitor"):
-        return (f"<h2>{'Monitor' if do == 'monitor' else 'Unmonitor'} {what}?</h2><p>In <b>{lib}</b>. " +
-                ("The arr looks for it again in its RSS feed and its own searches (monitoring alone starts no search; "
-                 "press Search for one now)." if do == "monitor" else
-                 "The arr stops searching for it and upgrading it. Its files stay.") + "</p>")
+        mon = do == "monitor"
+        return confirm_text(
+            f"<h2>{'Monitor' if mon else 'Unmonitor'} {what}?</h2><p>In <b>{lib}</b>.</p>",
+            does=("The arr starts watching for this title again: it downloads it when a release shows up. It doesn't "
+                  "search right now (press Search for that)." if mon else
+                  "The arr stops searching for it and upgrading it."),
+            keeps="Its files and its other settings." if mon else "Its files stay.",
+            undo=("unmonitor it again here or in the arr." if mon else
+                  "monitor it again here (Monitor…) or in the arr (the title → Monitored)."))
     if do == "queue-remove":
         rel = what if f.get("title") else _e(f.get("release") or "this download")
         proto = (preview or {}).get("protocol") if isinstance(preview, dict) else None
         bl = f.get("blocklist") == "1"
-        torrent = ("The torrent and its downloaded files are removed from the download client, unless another "
-                   "torrent shares those files (a cross-seed): then only the arr's queue entry goes and the torrent "
-                   "keeps seeding" + (". It is blocklisted so the arr won't grab it again, and the arr searches for "
-                                      "another release" if bl else "") + ".")
-        usenet = ("This is a Usenet download: it is only dropped from the arr's queue. The download client keeps it "
-                  "and its files, and it is never blocklisted.")
-        body = torrent if proto == "torrent" else usenet if proto == "usenet" else (
+        torrent = ("The torrent and its downloaded files are removed from the download client" +
+                   (". It is blocklisted so the arr won't grab it again, and the arr searches for another release"
+                    if bl else "") + ".")
+        usenet = ("This is a Usenet download: it is only dropped from the arr's queue. It is never blocklisted.")
+        does = torrent if proto == "torrent" else usenet if proto == "usenet" else (
             "If it is a torrent: " + torrent[0].lower() + torrent[1:] + " If it is a Usenet download: it is only "
-            "dropped from the arr's queue; the download client keeps it and its files, and it is never blocklisted.")
+            "dropped from the arr's queue, and it is never blocklisted.")
+        keeps = ("The download client keeps the download and its files." if proto == "usenet" else
+                 "A torrent whose files another torrent shares (a cross-seed) is not removed from the client: "
+                 "only the arr's queue entry goes and it keeps seeding." + (
+                     "" if proto == "torrent" else " A Usenet download's files stay in the client."))
         kind = queue_remove_kind(f, preview)
         head = {"usenet": f"Take {rel} off the queue?",
                 "torrent": f"Remove {rel} and delete its downloaded files?",
                 "blocklist": f"Remove {rel}, delete its downloaded files and blocklist it?",
                 "unknown": (f"Remove {rel}, delete its downloaded files and blocklist it?" if bl else
                             f"Remove {rel} from the queue?")}[kind]
-        undo = {"usenet": "<b>Undo:</b> nothing is lost: the download client still has it. To bring it in, use the "
-                          "arr's Wanted → Manual Import, pointed at the client's completed folder.",
-                "torrent": "<b>Undo:</b> none for the deleted files. The arr can search for the title again.",
-                "blocklist": "<b>Undo:</b> the blocklist entry can be removed in the arr (Activity → Blocklist, or this "
-                             "page's Unblock); the deleted files can't be brought back.",
-                "unknown": "<b>Undo:</b> none for files the client deletes" + (
+        undo = {"usenet": "nothing is lost: the download client still has it. To bring it in, use the arr's Wanted → "
+                          "Manual Import, pointed at the client's completed folder.",
+                "torrent": "none for the deleted files. The arr can search for the title again.",
+                "blocklist": "the blocklist entry can be removed in the arr (Activity → Blocklist, or this page's "
+                             "Unblock); the deleted files can't be brought back.",
+                "unknown": "none for files the client deletes" + (
                     "; the blocklist entry can be removed in the arr (Activity → Blocklist)." if bl else
                     ". The arr can search for the title again.")}[kind]
         pv = preview if isinstance(preview, dict) else {}
@@ -15675,43 +17546,53 @@ def act_confirm_text(f, preview=None):
         priv = ("<p class=mut>Its tracker is private: removing it ends its seeding, which may count against your "
                 "ratio.</p>" if pv.get("private") else "")
         rel_line = (f"<p class=mut><code class=rel>{_wb(f.get('release'))}</code></p>" if f.get("release") else "")
-        return f"<h2>{head}</h2>{rel_line}{why}{priv}<p>In <b>{lib}</b>. {body}</p><p>{undo}</p>"
+        return confirm_text(f"<h2>{head}</h2>{rel_line}{why}{priv}<p>In <b>{lib}</b>.</p>",
+                            does=_e(does), keeps=_e(keeps), undo=_e(undo))
     if do == "delete-file":
-        then = ("Then the arr searches for a new copy." if f.get("after") == "search" else
-                "Then the title is unmonitored in this library, so it isn't downloaded again. Other libraries' copies "
-                "stay.")
+        search = f.get("after") == "search"
+        does = ("The arr deletes this file, then searches for a new copy." if search else
+                "The arr deletes this file, then stops watching the title in this library (unmonitors it), so it "
+                "isn't downloaded again.")
+        keeps = ("The title itself and its other files." if search else
+                 "The title in the arr, and other libraries' copies.")
         freed = (preview or {}).get("freed_words") if isinstance(preview, dict) else None
         bl = (preview or {}).get("blocklist") if isinstance(preview, dict) else None
-        if isinstance(bl, dict) and f.get("after") == "search":
-            then += (f" <b>Blocklist:</b> you may also blocklist the release it came from (<code>"
+        extra = ""
+        if isinstance(bl, dict) and search:
+            extra = (f"<p><b>Blocklist:</b> you may also blocklist the release it came from (<code>"
                      f"{_e(bl.get('release'))}</code>{', ' + _e(bl.get('indexer')) if bl.get('indexer') else ''}), "
                      "so the arr doesn't grab that one again: tick the box below. The arr marks that grab failed; the "
-                     "torrent stays in the download client. Undo: remove it from the arr's Activity → Blocklist (the "
-                     "page's Unblock)." if bl.get("ok") else
-                     f" <span class=mut>The release can't be blocklisted from here: {_e(bl.get('why'))}.</span>")
+                     "torrent stays in the download client. To take it back, remove it from the arr's Activity → "
+                     "Blocklist (the page's Unblock).</p>" if bl.get("ok") else
+                     f"<p class=mut>The release can't be blocklisted from here: {_e(bl.get('why'))}.</p>")
         rb = delete_file_bin(preview)
         days = (preview or {}).get("recycle_days") if isinstance(preview, dict) else None
         if rb:
             gone = ("<div class='banner warn' role=alert><b>The file is deleted</b> into the arr's Recycle Bin "
                     f"(<code>{_e(rb)}</code>" + (f"; the arr empties it after {_int(days)} days" if _int(days) else "")
-                    + "). <b>Undo:</b> move it back from the Recycle Bin, then Refresh the title in the arr.</div>")
+                    + ").</div>")
+            undo = "move it back from the Recycle Bin, then Refresh the title in the arr."
         elif rb == "":
             gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> This arr has no Recycle Bin "
-                    "set (Settings → Media Management), so there is no undo. Tick the box below to go ahead.</div>")
+                    "set (Settings → Media Management). Tick the box below to go ahead.</div>")
+            undo = "none: with no Recycle Bin the file can't be brought back."
         else:
             gone = (f"<div class='banner bad' role=alert><b>Couldn't read {lib}'s Recycle Bin setting just now.</b> "
                     "If it has one, the file goes there and you can restore it; if it has none, the file is gone for "
                     "good. Tick the box below only if that's OK (Settings → Media Management in the arr shows "
                     "it).</div>")
-        head = (f"Replace {what}'s file? The arr deletes it, then searches for a new copy." if f.get("after") == "search"
-                else f"Delete this copy of {what}? The arr deletes it, then unmonitors the title here.")
-        return (f"<h2>{head}</h2><p>In <b>{lib}</b>: <code>{_e(f.get('path') or '')}"
-                f"</code></p>{gone}<p>{then}</p>" + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else ""))
+            undo = ("if the arr has a Recycle Bin, move the file back from it and Refresh the title; if it has none, "
+                    "there is no undo.")
+        head = f"Replace {what}'s file?" if search else f"Delete this copy of {what}?"
+        return confirm_text(
+            f"<h2>{head}</h2><p>In <b>{lib}</b>: <code>{_e(f.get('path') or '')}</code></p>{gone}{extra}"
+            + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
+            + (copies_kept_html(f, bool(isinstance(freed, str) and freed)) if f.get("after") == "unmonitor" else ""),
+            does=does, keeps=keeps, undo=undo)
     if do == "force-import":
         return force_import_confirm_text(f, preview if isinstance(preview, dict) else {})
     if do == "import":
-        return (f"<h2>Import this download into {lib}?</h2><p>What import-as would do (nothing has been imported yet):"
-                f"</p><pre>{_e(preview or '')}</pre>")
+        return import_confirm_text(f, preview)
     p = preview if isinstance(preview, dict) else {}
     if do in arrtool.REPLACE_ACTIONS:
         return replace_corrupt_confirm_text(f, p)
@@ -15722,85 +17603,107 @@ def act_confirm_text(f, preview=None):
     if do == "add-title":
         return add_title_confirm_text(f, p)
     if do == "unblock":
-        return (f"<h2>Unblock this release for {what}?</h2><p>In <b>{lib}</b>, from the arr's blocklist:</p>"
-                f"<table><tr><th>release</th><td>{_e(p.get('release'))}</td></tr><tr><th>blocklisted</th><td>"
-                f"{_when(p.get('date'))}</td></tr><tr><th>reason</th><td>"
-                f"{_e(p.get('message') or '?')}</td></tr><tr><th>indexer</th><td>{_e(p.get('indexer'))} "
-                f"{proto_pill(p.get('protocol'))}</td></tr></table><p>The arr forgets this one entry, so it may "
-                "grab that release again. <b>Unblock and search</b> also searches for the title now. Nothing else on the "
-                "blocklist changes.</p>")
+        return confirm_text(
+            f"<h2>Unblock this release for {what}?</h2><p>In <b>{lib}</b>, from the arr's blocklist:</p>"
+            f"<table><tr><th>release</th><td>{_e(p.get('release'))}</td></tr><tr><th>blocklisted</th><td>"
+            f"{_when(p.get('date'))}</td></tr><tr><th>reason</th><td>"
+            f"{_e(p.get('message') or '?')}</td></tr><tr><th>indexer</th><td>{_e(p.get('indexer'))} "
+            f"{proto_pill(p.get('protocol'))}</td></tr></table>",
+            does="The arr forgets this one entry, so it may grab that release again. <b>Unblock and search</b> also "
+                 "searches for the title now.",
+            keeps="Nothing else on the blocklist changes.",
+            undo="none from here. If the arr grabs that release again, remove it from the queue with Remove… and tick "
+                 "blocklist.")
     if do == "rename":
         files = [x for x in p.get("files") or [] if isinstance(x, dict)]
         if not files:
             return (f"<h2>Nothing to rename for {what}</h2><p>In <b>{lib}</b>, the arr's rename preview lists no "
                     "file: the names already match its naming format.</p>")
-        return (f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p>In <b>{lib}</b>, as the arr's own "
-                "rename preview shows (its naming format). Only these files; the arr renames them on disk.</p>"
-                "<table><tr><th>now</th><th>after</th></tr>" + "".join(
-                    f"<tr><td class=mut>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
-                + f"</table>{RENAME_FOOT}")
-    if do == "plex-fix-date":
-        return (f"<h2>Put back the date added of {_e(p.get('title') or f.get('title') or '')}?</h2>"
-                f"<p>In Plex section <b>{_e(p.get('section'))}</b> (from {_e(p.get('instance'))}), as plex-addedat "
-                f"would: Plex has <b>{_date(p.get('old'))}</b> (the upgrade on {_date(p.get('upgraded'))}); it goes "
-                f"back to <b>{_date(p.get('new'))}</b> (from the {_e(p.get('source'))}), locked so a later scan keeps "
-                "it, then read back. Journaled like plex-addedat, so its undo covers it.</p>")
+        return confirm_text(
+            f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p>In <b>{lib}</b>, as the arr's own "
+            "rename preview shows (its naming format). Only these files.</p>"
+            "<table><tr><th>now</th><th>after</th></tr>" + "".join(
+                f"<tr><td class=mut>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
+            + "</table>", does=RENAME_DOES, keeps=RENAME_KEEPS, undo=RENAME_UNDO)
+    if do in ("plex-fix-date", "ms-fix-date"):
+        sv = "Plex" if do == "plex-fix-date" else _e(arrtool.MS_LABEL.get(f.get("server"), "the media server"))
+        cmd = "plex-addedat" if do == "plex-fix-date" else "media-addedat"
+        field = "Plex library" if do == "plex-fix-date" else f"{sv} library"
+        return confirm_text(
+            f"<h2>Put the date added of {_e(p.get('title') or f.get('title') or '')} back?</h2>"
+            f"<p>When this title was upgraded on {_date(p.get('upgraded'))}, {sv} started showing it as newly added "
+            f"({_date(p.get('old'))}).</p>",
+            does=f"This sets its date added back to <b>{_date(p.get('new'))}</b>, the day it first arrived"
+                 + (", and locks it so a later scan keeps it" if do == "plex-fix-date" else "")
+                 + f", then reads it back from {sv}.",
+            keeps=f"The file, its watched state and everything else in {sv}.",
+            undo="Activity log → this run → Undo this run… puts the newer date back.",
+            detail=f"{field} <b>{_e(p.get('section'))}</b> (from {_e(p.get('instance'))}); the date comes from the "
+                   f"{_e(p.get('source'))}; written to the {cmd} journal; only the field DateCreated changes.")
     if do == "ms-refresh":
         sv = arrtool.MS_LABEL.get(f.get("server"), "the media server")
-        return (f"<h2>Refresh {_e(f.get('title') or 'this item')} in {_e(sv)}?</h2>"
-                f"<p>{_e(sv)} re-reads this one item's metadata and images (only what is missing or changed; nothing "
-                "is replaced), and only in a library the config's sections list. Journaled. Undo: none, it only "
-                "rescans.</p>")
-    if do == "ms-fix-date":
-        sv = arrtool.MS_LABEL.get(f.get("server"), "the media server")
-        return (f"<h2>Put back the date added of {_e(p.get('title') or f.get('title') or '')}?</h2>"
-                f"<p>In {_e(sv)} library <b>{_e(p.get('section'))}</b> (from {_e(p.get('instance'))}), as "
-                f"media-addedat would: {_e(sv)} has <b>{_date(p.get('old'))}</b> (the upgrade on "
-                f"{_date(p.get('upgraded'))}); it goes back to <b>{_date(p.get('new'))}</b> (from the "
-                f"{_e(p.get('source'))}), then read back. Only this item's DateCreated changes. Journaled like "
-                "media-addedat, so its undo covers it.</p>")
+        return confirm_text(
+            f"<h2>Refresh {_e(f.get('title') or 'this item')} in {_e(sv)}?</h2>",
+            does=f"{_e(sv)} looks at this one title again and fills in missing artwork or details. Nothing is "
+                 "replaced or deleted.",
+            keeps="Every file, and the details and images it already has.",
+            undo="none needed.",
+            detail="Only in the libraries listed under Settings → Integrations.")
     return f"<p>{_e(do)}</p>"
 
 
 def client_confirm_text(f, p):
-    """the confirm page of a qBittorrent button or a quarantine move: every torrent or file
-    as read just now, what happens to it, and why one is left alone"""
+    """the confirm page of a torrent client button or a quarantine move: every torrent or file as read just now, what
+    happens to it, and why one is left alone. A ConfirmText: the three lines ride in .slots"""
     do = f.get("do")
     rows = [r for r in p.get("rows") or [] if isinstance(r, dict)] if isinstance(p.get("rows"), list) else []
     ok = [r for r in rows if r.get("ok")]
     if do == "quarantine-expire":
         gb = sum(_int(r.get("size")) for r in ok)
         head = f"<h2>Delete {plural(len(ok), 'expired file')} from the quarantine for good?</h2>"
-        intro = ("<div class='banner bad' role=alert><b>This can't be undone.</b> Each file below is deleted from the "
-                 f"disk for good ({_e(_gb(gb))}): no Recycle Bin, no Undo, and Move back can't bring it back. Only "
-                 f"files in a <code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code> folder older than "
-                 f"quarantine.expire_days ({_int(p.get('expire_days'))} days) are deleted; each is checked again right "
-                 "before. A folder left empty is removed too.</div>")
+        days = _int(p.get("expire_days"))
+        intro = ("<div class='banner bad' role=alert><b>These files are deleted for good.</b> Each file below is "
+                 f"deleted from the disk ({_e(_gb(gb))}): no Recycle Bin, and Move back can't bring it back. Only "
+                 f"files that have been in the quarantine longer than {days} days are deleted "
+                 "<small>(quarantine.expire_days)</small>; each is checked again right before. A folder left empty "
+                 "is removed too.</div>")
         tab = "<table><tr><th>file</th><th>quarantined</th><th>size</th><th>result</th></tr>" + "".join(
             f"<tr><td>{_e(short_path(r.get('path')))}</td><td>{_e(r.get('day'))} ({_int(r.get('age_days'))} days)</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>"
             + ("<b>deleted</b>" + (" (another link to it stays, so no space comes back)" if _int(r.get("links")) > 1
                                    else "") if r.get("ok") else "left alone: " + _e(r.get("why")))
             + "</td></tr>" for r in rows) + "</table>"
-        return head + intro + tab + client_cap_line(p, "quarantine.max_per_confirm")
+        return confirm_text(
+            head + intro + tab + client_cap_line(p, "quarantine.max_per_confirm"),
+            does="Each expired file below is deleted from the disk.",
+            keeps="Files that are not past the limit yet, and everything in the library.",
+            undo="none: nothing can bring these files back.",
+            detail=f"Only files in a <code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code> folder are deleted.")
     if do in ("quarantine", "quarantine-undo"):
         back = do == "quarantine-undo"
         head = (f"<h2>Move {plural(len(ok), 'file')} back from the quarantine?</h2>" if back else
                 f"<h2>Move {plural(len(ok), 'file')} into the quarantine?</h2>")
-        intro = ("<p>Each file goes back to exactly where it was (one rename on the same disk). A file whose old place "
-                 "is taken again stays in the quarantine.</p>" if back else
+        intro = ("" if back else
                  "<div class='banner bad' role=alert><b>These files leave the library folders.</b> Each is moved (one "
-                 f"rename on the same disk, never copied) into <code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code> "
-                 "at the top of its media folder, keeping its path below that. Nothing is deleted: Undo (To fix → "
-                 "Storage) moves them back.</div>")
+                 "rename on the same disk, never copied) into the quarantine folder at the top of its media folder, "
+                 "keeping its path below that.</div>")
         tab = "<table><tr><th>file</th><th>to</th><th>size</th><th>result</th></tr>" + "".join(
             f"<tr><td>{_e(short_path(r.get('src')))}</td><td class=mut>{_e(short_path(r.get('dst') or ''))}</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{'moved' if r.get('ok') else 'left alone: ' + _e(r.get('why'))}"
             + (" <span class=mut>(its subtitle: goes with it)</span>" if r.get("sidecar_of") else "")
             + "</td></tr>" for r in rows) + "</table>"
-        return head + intro + tab + client_cap_line(p, "quarantine.max_per_confirm")
+        return confirm_text(
+            head + intro + tab + client_cap_line(p, "quarantine.max_per_confirm"),
+            does=("Each file goes back to exactly where it was (one rename on the same disk)." if back else
+                  "Each file below moves into the quarantine, where it waits to be put back or deleted."),
+            keeps=("A file whose old place is taken again stays in the quarantine." if back else
+                   "Nothing is deleted or copied."),
+            undo=("move them into the quarantine again from To fix → Storage." if back else
+                  "Undo (To fix → Storage) moves them back."),
+            detail=f"The quarantine folder is <code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code>.")
     words = arrtool.QBIT_WORDS.get(do, do)
     files = do in arrtool.QBIT_DANGER_ACTIONS
+    n = len(ok)
     # 4-1: the client(s) these rows are in, by name (a row without one is qBittorrent's)
     kinds = sorted({str(r.get("client") or "qbit") for r in rows},
                    key=lambda k: arrtool.TORRENT_CLIENT_KINDS.index(k) if k in arrtool.TORRENT_CLIENT_KINDS else 9)
@@ -15809,47 +17712,90 @@ def client_confirm_text(f, p):
     where = " and ".join([", ".join(cnames[:-1]), cnames[-1]] if len(cnames) > 1 else cnames)
     cl = _e(cnames[0] if len(cnames) == 1 else "the torrent client")
     Cl = _e(cnames[0] if len(cnames) == 1 else "The torrent client")
-    head = f"<h2>{_e(words)}: {plural(len(ok), 'torrent')} in {_e(where)}?</h2>"
+    cl_by_hand = _e(cnames[0] if len(cnames) == 1 else "its client")
+    tor = plural(n, "torrent")
+    head = f"<h2>{_e(words)}: {tor} in {_e(where)}?</h2>"
     intro = ""
-    if files and p.get("quarantine"):
-        intro = ("<div class='banner bad' role=alert><b>Files marked “to the quarantine” leave the torrent folders:"
-                 "</b> " f"{Cl} removes the torrent only, then each file is moved (never copied) into the "
-                 "quarantine folder on the same disk. <b>Undo</b> on To fix moves the files back; the torrent itself "
-                 "can't come back (add it to " f"{cl if len(cnames) == 1 else 'its client'} again by hand). Empty expired… deletes them for good once "
-                 "they are past <code>quarantine.expire_days</code>. A torrent whose files another torrent shares "
-                 "(cross-seed), the library links to (hardlinks), or that can't all be moved loses only the torrent; "
-                 "its files stay.</div>")
-    elif files:
-        intro = ("<div class='banner bad' role=alert><b>Files marked “deleted” are deleted for good:</b> " f"{Cl} "
-                 "removes them from the disk, with no Recycle Bin. A torrent whose files another torrent shares "
-                 "(cross-seed) or the library links to (hardlinks) loses only the torrent; its files stay.</div>")
-    elif do.startswith("qbit-remove"):
-        intro = f"<p>The torrents leave {cl}; their files stay on the disk.</p>"
+    does = keeps = undo = detail = ""
+    if files:
+        expire = _int(p.get("expire_days"))
+        later = (f"once they have been there {expire} days" if expire > 0 else
+                 "once they have been there longer than the quarantine's limit")
+        if p.get("quarantine"):
+            head = f"<h2>Remove {tor} from {_e(where)} and move their files to the quarantine?</h2>"
+            intro = ("<div class='banner bad' role=alert><b>Files marked “to the quarantine” leave the torrent "
+                     f"folders:</b> {Cl} removes the torrent only, then each file is moved (never copied) into the "
+                     "quarantine folder on the same disk.</div>")
+            does = f"{Cl} removes each torrent, and its files move to the quarantine folder."
+            keeps = ("A torrent whose files another torrent shares (cross-seed), the library links to (hardlinks), or "
+                     "that can't all be moved loses only the torrent; its files stay.")
+            undo = ("Undo on To fix moves the files back; the torrent itself can't come back (add it to "
+                    f"{cl_by_hand} again by hand). Empty expired… deletes the files for good {later}.")
+        else:
+            head = f"<h2>Remove {tor} from {_e(where)} and delete their files?</h2>"
+            intro = ("<div class='banner bad' role=alert><b>Files marked “deleted” are deleted for good:</b> "
+                     f"{Cl} removes them from the disk, with no Recycle Bin.</div>")
+            does = f"{Cl} removes each torrent and deletes its downloaded files from the disk."
+            keeps = ("A torrent whose files another torrent shares (cross-seed) or the library links to (hardlinks) "
+                     "loses only the torrent; its files stay.")
+            undo = ("none: the files are gone for good and the torrent can't come back by button (add it to "
+                    f"{cl_by_hand} again by hand).")
+    elif do == "qbit-remove-done":
+        head = f"<h2>Remove {plural(n, 'finished torrent')} from {_e(where)}?</h2>"
+        does = (f"{Cl} forgets each torrent. Each has seeded as long as your seeding rules ask (its seed goal).")
+        keeps = "The downloaded files stay on the disk, and the library's copy is not touched."
+        undo = (f"none by button. The files are still there: add the torrent to {cl_by_hand} again by hand and it "
+                "rechecks them.")
+    elif do == "qbit-remove-unreg":
+        head = f"<h2>Remove {plural(n, 'torrent')} their tracker no longer lists?</h2>"
+        does = (f"The tracker answered “unregistered”: it deleted the torrent, so it can't seed any more. {Cl} "
+                "forgets each one.")
+        keeps = "The downloaded files stay on the disk, and the library's copy is not touched."
+        undo = (f"none by button. The files are still there: add the torrent to {cl_by_hand} again by hand and it "
+                "rechecks them.")
     elif do == "qbit-skip-files":
-        intro = (f"<p>{Cl} stops downloading these files (priority “do not download”). Undo puts each file's "
-                 "old priority back.</p>")
+        head = f"<h2>Stop downloading unwanted files of {tor} in {_e(where)}?</h2>"
+        does = f"{Cl} stops downloading the files listed below (priority “do not download”)."
+        keeps = "Everything already downloaded; the torrents keep running."
+        undo = "Undo puts each file's old priority back."
     elif do in ("qbit-tag-tracker", "qbit-tag-obsolete"):
-        intro = f"<p>{Cl} adds the tag; nothing else changes. Undo takes the tag off again.</p>"
+        head = f"<h2>Tag {tor} in {_e(where)}?</h2>"
+        does = f"{Cl} adds the tag shown below; nothing else changes."
+        keeps = "The torrents, their files and their other tags."
+        undo = "Undo takes the tag off again."
+    elif do == "qbit-recheck":
+        head = f"<h2>Recheck {tor} in {_e(where)}?</h2>"
+        does = (f"{Cl} reads this torrent's files again and compares them with what the torrent expects. A torrent "
+                "with missing or damaged pieces downloads them again; while it checks it doesn't seed.")
+        keeps = "Every file: nothing is deleted."
+        undo = "none needed."
     elif do == "qbit-unlimit-seed":
-        intro = help_list(
-            ["Its share-limit action stays as it is. No limit is lowered.",
-             Html("<b>Undo</b> puts the old limits back only while every arr has Remove Completed off and the old "
-                  "limits wouldn't put the torrent at its seed goal at once. An arr removes a stopped torrent at its "
-                  "goal, with its files.")],
-            lead=f"{cnames[0] if len(cnames) == 1 else 'The torrent client'} sets each torrent's ratio, seeding-time and "
-                 "inactive-seeding limits to none, so it keeps seeding until you stop or remove it.")
+        head = f"<h2>Seed {tor} without a limit in {_e(where)}?</h2>"
+        does = (f"{Cl} sets each torrent's ratio, seeding-time and inactive-seeding limits to none, so it keeps "
+                "seeding until you stop or remove it.")
+        keeps = ("What the client does when a limit is reached (pause, remove) is not changed. No limit is "
+                 "lowered.")
+        undo = ("usually yes (To fix → Undo). It is refused when putting the old limit back would make the torrent "
+                "count as finished right away, because Radarr or Sonarr would then remove it and its files.")
+        detail = "Undo needs Remove Completed off in every arr's download client settings."
     elif do == "qbit-undo":
-        intro = (f"<p>Undoes change <code>{_e(p.get('batch'))}</code>: tags come off, file priorities and share "
-                 "limits go back.</p>")
+        head = f"<h2>Undo the last change to {tor} in {_e(where)}?</h2>"
+        does = ("Tags this page added come off, files it told the client to skip download again, and seeding limits "
+                "go back to what they were.")
+        keeps = "Nothing is removed."
+        undo = "this is itself the undo; to redo a change, press its button again."
+        detail = f"Change id <code>{_e(p.get('batch'))}</code>"
     elif do == "qbit-mover-resume":
-        head = f"<h2>Start {plural(len(ok), 'torrent')} that mover-pause stopped?</h2>"
-        intro = (f"<p>{Cl} starts these torrents again, as mover-pause would once the Unraid mover is done. Only "
-                 f"the torrents it stopped and {cl} shows as stopped now; nothing else changes.</p>")
+        head = f"<h2>Start {tor} that were stopped for the Unraid mover?</h2>"
+        does = (f"{Cl} starts these torrents again, as the pause for the mover would once the Unraid mover is done.")
+        keeps = (f"Only the torrents it stopped and {cl} shows as stopped now are started; nothing else changes.")
+        undo = f"none; stop them again in {cl}."
     elif do == "qbit-space-resume":
-        head = f"<h2>Start {plural(len(ok), 'torrent')} that space-pause stopped?</h2>"
-        intro = (f"<p>{Cl} starts these torrents again, as space-pause would once free space is back. Only the "
-                 f"torrents it stopped and {cl} shows as stopped now; nothing else changes. Check the free "
-                 "space first: they fill the disk again.</p>")
+        head = f"<h2>Start {tor} that were stopped because the disk was nearly full?</h2>"
+        does = (f"{Cl} starts these torrents again, as the pause for low space would once free space is back. Check "
+                "the free space first: they fill the disk again.")
+        keeps = (f"Only the torrents it stopped and {cl} shows as stopped now are started; nothing else changes.")
+        undo = f"none; stop them again in {cl}."
 
     def result(r):
         if not r.get("ok"):
@@ -15870,6 +17816,8 @@ def client_confirm_text(f, p):
             was = f"ratio {share_limit_text(b.get('ratio_limit'))}, time {share_limit_text(b.get('seeding_time_limit'), True)}"
             return ("no ratio or time limit (now " + _e(was) + ")" if do == "qbit-unlimit-seed" else
                     "limits back to " + _e(was))
+        if do in ("qbit-mover-resume", "qbit-space-resume"):
+            return "start it again"
         return _e(words.lower())
     multi = kinds != ["qbit"]   # 4-1: a client column once a row is in another client than qBittorrent
     tab = ("<table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
@@ -15880,7 +17828,27 @@ def client_confirm_text(f, p):
                + f"<td>{_e(r.get('category'))}</td><td>{_e(r.get('tracker'))}"
                f"</td><td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{result(r)}</td></tr>"
                for r in rows) + "</table>")
-    return head + intro + tab + client_cap_line(p, "qbit_writes.max_per_confirm")
+    return confirm_text(head + intro + tab + client_cap_line(p, "qbit_writes.max_per_confirm"),
+                        does=does, keeps=keeps, undo=undo, detail=detail)
+
+
+def client_button_label(do, p):
+    """the confirm button of a torrent client or quarantine page: the verb, the object and how many"""
+    rows = [r for r in (p or {}).get("rows") or [] if isinstance(r, dict) and r.get("ok")] \
+        if isinstance((p or {}).get("rows"), list) else []
+    n = len(rows)
+    tor = plural(n, "torrent")
+    q = bool((p or {}).get("quarantine"))
+    return {"qbit-remove-done": f"Remove {tor}", "qbit-remove-unreg": f"Remove {tor}",
+            "qbit-remove-done-files": f"Remove {tor}, files to quarantine" if q else f"Delete {tor} and their files",
+            "qbit-remove-unreg-files": f"Remove {tor}, files to quarantine" if q else f"Delete {tor} and their files",
+            "qbit-skip-files": f"Skip files in {tor}", "qbit-tag-tracker": f"Tag {tor}",
+            "qbit-tag-obsolete": f"Tag {tor}", "qbit-recheck": f"Recheck {tor}",
+            "qbit-undo": f"Undo the change to {tor}", "qbit-mover-resume": f"Start {tor}",
+            "qbit-space-resume": f"Start {tor}", "qbit-unlimit-seed": f"Seed {tor} without limit",
+            "quarantine": f"Move {plural(n, 'file')} to quarantine",
+            "quarantine-undo": f"Move {plural(n, 'file')} back",
+            "quarantine-expire": f"Delete {plural(n, 'file')} for good"}.get(do, CLIENT_CONFIRM_LABEL.get(do, "Confirm"))
 
 
 def share_limit_text(v, minutes=False):
@@ -15897,8 +17865,8 @@ def share_limit_text(v, minutes=False):
 def client_cap_line(p, key):
     """the per-press cap under a batch confirm (the service and arrtool both enforce it)"""
     cap = _int(p.get("cap"))
-    return (f"<p class=mut>At most {plural(cap, 'item')} a press (<code>{_e(key)}</code>); the page and the command it runs "
-            "both refuse more.</p>") if cap > 0 else ""
+    return (f"<p class=mut>At most {plural(cap, 'item')} a press (<code>{_e(key)}</code>); the page and the command it "
+            "runs both refuse more.</p>") if cap > 0 else ""
 
 
 def queue_mark(r, marks):
@@ -16020,7 +17988,7 @@ def key_snooze(key, libs, snoozed=False):
     parts = str(key or "").rsplit(":", 2)
     if len(parts) != 3 or not re.match(r"^\d{1,9}\Z", parts[1]):
         return None
-    return snooze_target(parts[0], None, parts[1], parts[2], key, libs, snoozed)
+    return snooze_target(parts[0], None, parts[1], parts[2], search_key_label(key), libs, snoozed)
 
 
 def snooze_menu(t, back, inline=False):
@@ -16041,7 +18009,8 @@ def snooze_menu(t, back, inline=False):
            f"for a while; nothing changes in the arr'><span class=mut>{what}:</span> " + "".join(
                act_form(dict(base, do=do, days=d, label="Skip for good" if d == "forever" else f"Skip {d} days",
                              aria=f"{what} {'for good' if d == 'forever' else f'for {d} days'}"),
-                        back, "small") for d in arrtool.SNOOZE_DAYS) + "</div>")
+                        back, "small") for d in arrtool.SNOOZE_DAYS)
+           + " <span class=mut>nothing changes in the arr</span></div>")
     if inline:
         return row
     return row_menu(f"sn|{t['instance']}|{t['item']}|{'*' if whole else t['season']}", t["title"], [[row]], what)
@@ -16072,8 +18041,7 @@ def act_form(a, back, cls=""):
     """one safe-command button (POST /act). Without a page password the button is off: it reaches the arrs. A
     secondary action with an "icon" is a compact icon button; its words stay as aria-label, title and hidden text."""
     if not PAGE_AUTH_FN():
-        return (f"<button class='{_e(cls)}' disabled title='Set a page password on Settings first: these buttons "
-                f"reach your arrs'>{_e(a['label'])}</button>")
+        return f"<button class='{_e(cls)}' disabled title='{_e(NOPASS_TIP)}'>{_e(a['label'])}</button>"
     hidden = "".join(f"<input type=hidden name='{k}' value='{_e(a[k])}'>" for k in ACT_FIELDS if a.get(k))
     hidden += f"<input type=hidden name=back value='{_e(back)}'>" if back else ""
     if a.get("icon") and a.get("icon") in UI_ICONS:
@@ -16123,8 +18091,7 @@ FIX_GATES = (RELABEL_POST,)
 def gate_form(action, fields, label, cls="del"):
     """a button that opens a gate's confirm page (its dry run); off until a page password is set"""
     if not PAGE_AUTH_FN():
-        return (f"<button class='{_e(cls)}' disabled title='Set a page password on Settings first: this button "
-                f"reaches your arrs'>{_e(label)}</button>")
+        return f"<button class='{_e(cls)}' disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(label)}</button>"
     return post_form(action, fields, label, cls)
 
 
@@ -16138,7 +18105,7 @@ def fix_hide_row(item_id, back="", title=""):
             "row:</span> " + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
                                        aria=f"Hide {t} for 30 days") +
             post_form("/fix/ignore", dict({"id": item_id, "days": "forever"}, **bk), "Hide for good", "small",
-                      aria=f"Hide {t} for good") + "</div>")
+                      aria=f"Hide {t} for good") + " <span class=mut>only here; nothing else changes</span></div>")
 
 
 # the mis-scored causes a rename fixes (the name lacks the codec or the group); a group with no rank is placed instead
@@ -16152,8 +18119,7 @@ def fix_rename_form(picks, back, more=False):
     label = (f"Rename the first {n} titles…" if more else
              "Rename…" if n == 1 else f"Rename these {n} titles…")
     if not PAGE_AUTH_FN():
-        return (f"<button class='pri rowpri' disabled title='Set a page password on Settings first: this button reaches "
-                f"your arrs'>{_e(label)}</button>")
+        return f"<button class='pri rowpri' disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(label)}</button>"
     sel = "".join(f"<input type=hidden name=sel value='{_e(p)}'>" for p in picks[:BULK_RENAME_MAX])
     bk = f"<input type=hidden name=back value='{_e(back)}'>" if back and act_back(back) == back else ""
     return (f"<form class=inline method=post action='{BULK_RENAME_POST}'>{sel}{bk}<button class='pri rowpri' title='The next "
@@ -16188,8 +18154,12 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
     if st and st.get("action") in CHANGE_POSTS and isinstance(st.get("fields"), dict) and st.get("pick"):
         # a rank to pick, then Stage (the Changes form, its group filled in)
         hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in st["fields"].items())
-        out.append(f"<form class=inline method=post action='{_e(st['action'])}'>{hidden}<select name=tier "
-                   f"aria-label='rank for {_e(st['fields'].get('group', ''))}'>{tier_options(st['pick'])}</select> "
+        cur = st.get("default") if st.get("default") in st["pick"] else ""
+        opts = tier_options(st["pick"], cur, suggested=cur)
+        if not cur:                      # no suggestion: a blank first choice the browser won't send (required)
+            opts = "<option value='' selected disabled>pick a rank…</option>" + opts
+        out.append(f"<form class=inline method=post action='{_e(st['action'])}'>{hidden}<select name=tier required "
+                   f"aria-label='rank for {_e(st['fields'].get('group', ''))}'>{opts}</select> "
                    f"<button class='{'small' if out else 'pri'}'>{_e(st.get('label') or 'Stage')}</button></form>")
     elif st and st.get("action") in CHANGE_POSTS and isinstance(st.get("fields"), dict):   # staged on Changes: plan → Apply
         out.append(post_form(st["action"], st["fields"], st.get("label") or "Stage it", "small" if out else "pri"))
@@ -16239,10 +18209,16 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
             shown = 2
     first, rest = out[:shown], out[shown:]
     if flat:
-        # the review card has room: every button in a row, a delete last, no menu
-        return "".join(first + [x for x in rest if not is_del(x)] + [x for x in rest if is_del(x)])
-    if hide and not rest:
+        # the review card has room: the safe buttons in a row; the ones whose confirm removes or deletes (red) fold
+        # under "Other actions", so the recommended one is the loud one
+        safe_ = [x for x in out if not is_del(x)]
+        dels_ = [x for x in out if is_del(x)] if safe_ else [x for x in rest if is_del(x)]
+        return "".join(safe_ if safe_ else first) + (
+            "<details class=rvother><summary>Other actions</summary><div class=acts>" + "".join(dels_) +
+            "</div></details>" if dels_ else "")
+    if hide and not rest and i.get("area") not in FIX_TABS["storage"][1]:
         # Hide this row as the only other action: its own buttons beside the first, not alone in a More menu
+        # (Storage ideas keeps it in More: its rows are long already)
         return "".join(first) + hide.replace("<div class=mrow", "<div class='mrow inl'", 1)
     # with other actions, Hide this row goes in the More menu with them: its first button, then More
     rest += [hide] if hide else []
@@ -16251,6 +18227,45 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
     dels = [x for x in rest if is_del(x)]
     change = [x for x in rest if x not in look and x not in rows and x not in dels]
     return "".join(first) + row_menu("fx|" + str(i.get("id")), i.get("what"), [look, change, rows, dels])
+
+
+# the torrent buttons' "off" sentence as the Storage ideas rows carry it (fix_items' words), said once at the top
+_TORRENT_OFF_RX = re.compile(r"\s*No (?:Remove… )?buttons?: (?:qBittorrent's|the torrent) buttons are off \(turned on "
+                             r"at (?:" + re.escape(QBIT_SWITCH_WHERE) + "|" + re.escape(TORRENT_SWITCH_WHERE) + r")\)\.")
+_GB_RX = re.compile(r"(\d+(?:\.\d+)?) GB")
+
+
+def storage_ideas_head(live, items):
+    """To fix → Storage ideas: one line with how many ideas and about how much space they could free (a duplicate
+    counts its smaller copy), the torrent buttons' off-note once with its place, and the rows without that sentence
+    -> (html, items)"""
+    gb = 0.0
+    for i in live:
+        if i.get("area") != "storage":
+            continue
+        nums = [float(x) for x in _GB_RX.findall(str(i.get("detail") or ""))]
+        if nums:
+            gb += min(nums) if str(i.get("id") or "").split(":")[2:3] == ["dup"] else nums[0]
+    off = False
+    out_items = []
+    for i in items:
+        f = str(i.get("fix") or "")
+        if i.get("area") in FIX_TABS["storage"][1] and (QBIT_SWITCH_WHERE in f or TORRENT_SWITCH_WHERE in f):
+            off = True
+            f = _TORRENT_OFF_RX.sub("", f)
+            # what is left names the place once, short (the note at the top has the button's name)
+            f = f.replace(QBIT_SWITCH_WHERE, "see the note at the top").replace(TORRENT_SWITCH_WHERE,
+                                                                               "see the note at the top")
+            i = dict(i, fix=f)
+        out_items.append(i)
+    size = f", up to about {num_text(round(gb, 1))} GB to free" if gb >= 0.1 else ""
+    html_ = (f"<p class=pans><b>{plural(len(live), 'idea')}{size}.</b> Nothing here is removed for you: each row says "
+             "what to do.</p>" if live else "")
+    if off:
+        html_ += ("<p class='warn tbtnoff'>The torrent client's buttons are off, so torrent rows here have no Remove… "
+                  "or Start… button. <a class='btn small' href='/settings?tab=integrations&amp;open=qbit#int-qbit'>"
+                  "Open Settings → Integrations</a> <span class=mut>(each asks first there)</span></p>")
+    return html_, out_items
 
 
 def fix_howto(area, shared, back):
@@ -16264,11 +18279,11 @@ def fix_howto(area, shared, back):
     when = f"<span class=mut>checked {when_text(j.get('last'))}</span> " if j and j.get("last") else ""
     if not shared and not btn:
         return ""
-    what = ("<b>What to do:</b> " + prose_html(shared) if shared else
-            "<span class=mut>Each group below says what to do.</span>")
+    what = "<b>What to do:</b> " + prose_html(shared) if shared else ""
     cmd = fix_area_cmd(area) if shared else ""
     old = stale_report_html(job, j.get("last")) if j and j.get("last") else ""
-    return f"<div class=howto><div>{old}<p>{what}</p>{cmd}</div><div class=acts>{when}{btn}</div></div>"
+    return (f"<div class=howto><div>{old}{f'<p>{what}</p>' if what else ''}{cmd}</div><div class=acts>{when}{btn}</div>"
+            "</div>")
 
 
 def fix_lib_match(i, lib):
@@ -16323,7 +18338,7 @@ LIB_MEMORY_AGE = 90 * 86400
 
 def fix_lib_picker(libs, lib, area, tab):
     """To fix: a GET form that shows one library's rows (or all)"""
-    names = sorted(n for n in (libs or {}) if not str(n).startswith("_"))
+    names = sorted(n for n in (libs or {}) if config_library(n, (libs or {}).get(n)))
     if len(names) < 2:
         return ""
     keep = (f"<input type=hidden name=area value='{_e(area)}'>" if area else
@@ -16365,6 +18380,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     f"Showing hidden rows · <a href='/fix?{'area=' + _e(area) if area else 'tab=' + tab}'>"
                     "Hide them again</a>")
     out = [bar, fix_lib_picker(libs, lib, area, tab)]
+    if not area:
+        out.append(fix_tab_lead(tab, counts, areas))
     if tab == "problems" and not area and tabs["problems"] >= FIX_REVIEW_MIN:
         out.append(f"<p class=rvall><a class='btn rvall' href='/fix/review?area={FIX_REVIEW_ALL}'>Review all "
                    f"{tabs['problems']} one by one</a> <span class=mut>(one card per screen)</span></p>")
@@ -16389,6 +18406,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     if more:
         out.append("<p class='mut arealinks2'>" + " · ".join(more) + "</p>")
     if tab == "storage":
+        # the plain answer, and the torrent buttons' "off" said once here instead of on every row
+        head_, items = storage_ideas_head([i for i in live if i["area"] in areas], items)
+        out.insert(2, head_)
         out.append("<p class=mut>Browse the whole library on <a href='/storage'>Storage</a>: the biggest files, GB per "
                    "hour, files not in x265 yet, <a href='/storage?view=copies'>copies side by side</a> and the "
                    "<a href='/storage?view=quarantine'>quarantine</a>.</p>")
@@ -16473,7 +18493,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                             page=p if p > 1 else "") if area else page_url("/fix", tab=tab, ignored=ig)
         live_n = sum(1 for r in rows if not r["ignored"])
         review = (f"<p class=rv><a href='/fix/review?area={_e(a)}'>Review one by one →</a> <span class=mut>one "
-                  "card at a time, with Next and Hide</span></p>") if live_n >= FIX_REVIEW_MIN else ""
+                  "card at a time, with Next and Hide</span></p>") if live_n >= FIX_REVIEW_MIN and not (
+            tab == "problems" and not area and tabs["problems"] >= FIX_REVIEW_MIN) else ""
         here = flash_html(note) if a == flash_at else ""
         if here:
             flash_at = ""                                    # shown: not again at the end
@@ -16493,7 +18514,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if i.get("resolved"):
                 new += (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(i['resolved']))}, "
                         "after the report that found this; the next run of its check drops it'>resolved since the "
-                        "scan</span>")
+                        "scan</span> <span class=mut>a newer file arrived; this row goes at the next check</span>")
             if i.get("staged"):
                 new += (f" <a class='pill p-ok' href='/changes' title='Staged on Changes: it is placed when that change "
                         f"is applied'>staged: move to {_e(i['staged'])}</a>")
@@ -16535,6 +18556,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             elif cb:
                 cb = f"<label class='mut pick'>{cb}<span class=sr>Select</span></label> "
             means = f"<div class=means>What it means: {_e(i['means'])}</div>" if i.get("means") else ""
+            if i.get("arr_says"):
+                means += f"<div class='mut arrsays'>{_e(arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
             out.append(f"<tr id='{rid}'{' class=ign' if i['ignored'] else ''}><td class=pk>{pick}{cb}</td><td>"
                        f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                        f"{' · ' if i['library'] and i['detail'] else ''}{_e(plural_fix(i['detail'])[:400])}</div>{means}{path}{advice}"
@@ -16575,6 +18598,34 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
 # /help: the words this app uses, once each, in plain language. Each entry has an id (/help#<id>) that pages link
 # their first use of the word to (gloss_link).
 GLOSSARY = (
+    ("Arr (the arrs)", "Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download and file "
+     "your movies and shows. Optimizearr never downloads anything itself; it changes settings in the arrs and asks "
+     "them to search."),
+    ("Indexer", "A site the arrs search for releases (a Usenet indexer or a torrent tracker). Prowlarr is the app "
+     "that keeps the list of them for every arr. Too many searches can get you banned, which is why the upgrade "
+     "search is slow."),
+    ("Grab and import", "Grab: the arr sends a release to the download client. Import: the finished download is "
+     "moved into your library, replacing the old file if there was one."),
+    ("Monitored", "The arr only looks for releases of a monitored title. Unmonitor… stops it looking; the files "
+     "stay."),
+    ("Blocklist", "The arr's list of releases it must not grab again."),
+    ("RSS", "The arr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a "
+     "search for one title."),
+    ("Findings", "A job's result: it worked and found something for you to look at. Not a failure."),
+    ("Held", "A job's result: it ran but did nothing this time because a safety rule said wait (the reason is "
+     "beside it). It tries again at its next run; nothing is wrong unless it stays held for days."),
+    ("Report only", "A job that lists what it would do and changes nothing. It changes things only after you tick "
+     "its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry "
+     "run."),
+    ("Buttons (… asks first)", "A button whose name ends in … shows what it will do on the next page (a preview) "
+     "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of "
+     "those deletes anything. A grey button is off; the line at the top of the page says why (most often: the page "
+     "has no password yet, and these buttons reach the arrs)."),
+    ("Upgrade search states", "Searching: it is searching now. Waiting: between batches; the next one starts at "
+     "the time shown. Between runs: the last run finished and it starts again by itself. Stopped by you: you "
+     "pressed Stop upgrade search; it starts again after the next nightly config check passes. Paused: the config "
+     "check is running, or a plan is being applied. Held: the config check failed, so the search waits until it "
+     "passes. Off: turn it on under Settings → Schedule."),
     ("Library", "One Radarr or Sonarr app, for example radarr or radarr-4k."),
     ("Connection (static or local)", "How Optimizearr finds the arrs. Static: a fixed list, each library's address "
      "and key typed in (anywhere). Local (Unraid): it reads each app's address and key from its appdata folder, can "
@@ -16583,7 +18634,7 @@ GLOSSARY = (
     ("Language guards", "Formats that keep a library from grabbing a release in the wrong language (dubbed only, "
      "foreign only, not the original language). A Managed library gets them with its ladder; a library set to "
      "Language guards only gets just these and keeps its own formats."),
-    ("Read only and Managed (library modes)", "Whether this tool may change a library's formats and scores. Read "
+    ("Read only and Managed (library type)", "Whether this tool may change a library's formats and scores. Read "
      "only: never changed by plan and Apply; reports still read it and the page's one-title buttons (Search now, "
      "Rescan files) still work. Managed: its formats and scores follow the ladder after you apply a plan. Language "
      "guards only: the library keeps its own formats; only the language guards are added. Managed (4K) and Managed "
@@ -16610,20 +18661,22 @@ GLOSSARY = (
      "the name lacks the codec or the release group."),
     ("Low quality (LQ)", "Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so the arr "
      "never grabs them; LQ, last resort scores just below zero, so the arr takes one only when nothing better is out."),
-    ("Upgrade search (sweep)", "A slow, steady search for better copies of titles below their cutoff, a few per "
+    ("Upgrade search", "A slow, steady search for better copies of titles below their cutoff, a few per "
      "hour, like the arr's own Cutoff Unmet search but paced so indexers don't ban you. It pauses while a safety "
-     "check says no."),
+     "check says no. In logs and the config file: sweep."),
     ("Lanes", "The upgrade search splits its daily searches four ways, each with its own share: x264 files, x265 "
      "files well below their profile's best rank, the arr's cutoff-unmet list and its missing list."),
-    ("Safety checks (guards)", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
+    ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
      "cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, "
-     "those three don't run; the queue, free space, health, indexer and cap checks do)."),
+     "those three don't run; the queue, free space, health, indexer and cap checks do). Each shows OK, says wait "
+     "(it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards."),
     ("Mover and parity", "Unraid's mover copies new files from the fast cache to the array; a parity check reads "
      "every disk. Both make the server slow, so the upgrade search waits for them."),
-    ("Config check (verify)", "Checks that the custom formats and scores in Radarr/Sonarr match what this tool set "
-     "up, and that its sample release names score as expected. Runs nightly and right after each Apply."),
-    ("Edits in the arrs (drift)", "A format, score or profile was edited in the arr since the last apply. The "
-     "next plan shows how to put it back, or you keep the edit."),
+    ("Config check", "Checks that the custom formats and scores in Radarr/Sonarr match what this tool set "
+     "up, and that its sample release names score as expected. Runs nightly and right after each Apply. In logs "
+     "and the config file: verify."),
+    ("Edits in the arrs", "A format, score or profile was edited in the arr since the last apply. The "
+     "next plan shows how to put it back, or you keep the edit. In logs and the config file: drift."),
     ("Stage", "Add a change to the list on Changes instead of sending it to the arr. Nothing changes until you run "
      "the plan, read it and press Apply. Unstage takes one back; Discard staged changes… drops them all."),
     ("Decision", "One of the tool's optional choices (decisions in the config file), set on Changes with the "
@@ -16664,7 +18717,8 @@ GLOSSARY = (
      "period the plan offers to unmonitor them, and you apply it or stage Keep this copy. Nothing is deleted unless "
      "you turn Delete on and then delete each title yourself, behind a confirm page."),
     ("Grace period", "The days a title stays on Leaving Soon before anything is offered."),
-    ("Apps (fleet)", "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings."),
+    ("Apps", "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. In "
+     "logs and the config file: fleet."),
     ("Activity log and backups", "Every write this tool makes is logged with what was there before, so it can be "
      "undone. Before each Apply, a snapshot of each arr's settings is saved; Undo an apply (on Changes) puts it "
      "back. Config backups (Settings → General) are copies of this tool's own config file."),
@@ -16680,8 +18734,9 @@ GLOSSARY = (
     ("Remove Failed", "An arr setting (Settings → Download Clients) that deletes a failed download's files from the "
      "download client. A blocklisted download counts as failed, so this tool never blocklists a Usenet download, and "
      "blocklists a shared (cross-seeded) torrent only when Remove Failed is known to be off."),
-    ("Staged changes (kept in /config/pending)", "Staged changes are kept in /config/pending (instances.json, "
-     "rank-moves.json, overlay.json) until you plan and Apply them or discard them. Nothing in the arrs changes until you plan and Apply them on Changes."),
+    ("Staged changes", "Changes you staged and haven't applied yet. Nothing in the arrs changes until you plan "
+     "and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, "
+     "rank-moves.json, overlay.json)."),
     ("Wanted", "The arr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
 )
 
@@ -16704,9 +18759,10 @@ def gloss_link(word, gid, title=""):
 
 
 def help_index():
-    """Help's in-page index: one link per first letter, to the first word under it (LY40)"""
+    """Help's in-page index: one link per first letter, to the first word under it (LY40); the words are listed A–Z,
+    so a letter's chip lands on all its words"""
     seen = {}
-    for t, _ in GLOSSARY:
+    for t, _ in glossary_az():
         k = t[:1].upper()
         if k.isalpha() and k not in seen:
             seen[k] = gloss_id(t)
@@ -16714,10 +18770,35 @@ def help_index():
             "".join(f"<a class=chip href='#{_e(i)}'>{_e(k)}</a>" for k, i in sorted(seen.items())) + "</div>")
 
 
+def glossary_az():  # the glossary as Help lists it: A–Z, case ignored
+    return sorted(GLOSSARY, key=lambda x: x[0].lower())
+
+
+REPO_URL = "https://github.com/brahhhndon/optimizearr"
+# Help's "where is what": each part of the sidebar, what it is for (the page names as the sidebar says them)
+HELP_WHERE = (("Status", "/", "How things are right now, and the one list of what needs you. Start here each day."),
+              ("To fix", "/fix", "Everything that needs a person: problems first, then suggestions and storage ideas."),
+              ("Changes to apply", "/changes", "What this tool will change in Radarr/Sonarr: stage, plan, read, "
+                                               "Apply. Nothing reaches the arrs before Apply."),
+              ("Library pages", "/upgrades", "Reports (Upgrades, Wanted, Storage, Trends…): they read. A button "
+                                             "ending in … on them asks first."),
+              ("Settings", "/settings", "This tool's own setup: keys, libraries, schedule, notifications, apps."),
+              ("Setup", "/setup", "First time? The steps in order, and the setup wizard."))
+
+
 def render_help():
-    return page("Help", "<section><p>The words this page uses, in plain language. The full guide is the README in "
-                "the repository.</p>" + help_index() + "<dl class=gloss>" +
-                "".join(f"<dt id='{_e(gloss_id(t))}'>{_e(t)}</dt><dd>{_e(d)}</dd>" for t, d in GLOSSARY) +
+    where = ("<section id=where><h2>Where is what</h2><dl class=where>" + "".join(
+        f"<dt><a href='{_e(u)}'>{_e(n)}</a></dt><dd>{_e(d)}</dd>" for n, u, d in HELP_WHERE) + "</dl>"
+        f"<p class=mut>The full guide is the <a href='{REPO_URL}#readme' rel='noopener noreferrer'>README</a>, with "
+        f"more in the <a href='{REPO_URL}/tree/main/docs' rel='noopener noreferrer'>docs folder</a>.</p></section>")
+    return page("Help", "<p class=pans><b>New here?</b> <a href='/setup'>Setup</a> walks you through it; the words "
+                "every page uses are explained below.</p>"
+                "<p><b>Buttons:</b> a button whose name ends in … shows what it will do on the next page and asks "
+                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
+                "nothing. A grey button is off: the line at the top of its page says why. "
+                "<a href='#buttons'>More under Buttons</a>.</p>" + where +
+                "<section id=words><h2>Words, A–Z</h2>" + help_index() + "<dl class=gloss>" +
+                "".join(f"<dt id='{_e(gloss_id(t))}'>{_e(t)}</dt><dd>{_e(d)}</dd>" for t, d in glossary_az()) +
                 "</dl></section>"
                 "<p class=mut>Stuck, or found a bug? <a href='/system/about#help'>About → Get help</a>.</p>")
 
@@ -16792,20 +18873,21 @@ def whatif_rows(rows):
 
 def render_whatif(r, tiers, group, tier):
     data = bool(r.get("files_at") or r.get("grabs_at"))
-    out = [whatif_form(tiers, group, tier), whatif_codec_note(r, tier)]
+    out = [whatif_lead(r, group, tier), whatif_form(tiers, group, tier), whatif_codec_note(r, tier)]
     for m in r["moves"]:
-        now = ", ".join(tier_word(t) for t in m["now"] or [])
+        now = ", ".join(dict.fromkeys(whatif_pos_word(t) for t in m["now"] or []))
         out.append(f"<p>{_e(m['group'])} is now in: {_e(now or 'no rank or list')}</p>")
     # where the numbers come from, each with its way to fill it in
     grabs_btn = ("" if r.get("grabs_at") or not r.get("files_at") else " " +
                  post_form("/jobs/run", {"job": "groups-report", "back": "/what-if"}, "Read recent grabs", "small"))
     out.append(f"<p class=mut>Files as of {when_text(r['files_at']) if r['files_at'] else 'never'} (library audit) · "
-               f"grabs as of {when_text(r['grabs_at']) if r['grabs_at'] else 'never'} (release-group report)"
+               + (f"grabs as of {when_text(r['grabs_at'])} (release-group report)" if r['grabs_at'] else
+                  "no release-group report yet, so recent grabs aren't counted") +
                f"{grabs_btn}</p>")
     for note in r["notes"]:
         out.append(f"<p class=warn>{_e(note)}</p>")
     if not r["instances"] and not r["notes"]:
-        out.append("<p>No tiered library in the snapshot.</p>")
+        out.append("<p>No Managed library in the last library audit.</p>")
     unused = []
     involved = 0
     for n, res in r["instances"].items():
@@ -16831,7 +18913,10 @@ def render_whatif(r, tiers, group, tier):
                    "compare. Run the audit first (it only reads):</p>" +
                    post_form("/jobs/run", {"job": "audit", "back": "/what-if"}, "Run the library audit") + "</section>")
     elif involved:
-        out.append("<section>" + post_form("/changes/move", {"group": group, "tier": tier}, "Stage this move", "pri") +
+        # a move that only makes files score lower isn't pushed: Stage is a plain button then
+        tot = whatif_totals(r)
+        loud = "" if tot["down"] and not tot["up"] else "pri"
+        out.append("<section>" + post_form("/changes/move", {"group": group, "tier": tier}, "Stage this move", loud) +
                    " <span class=mut>adds it to the staged changes on the Changes page; nothing is applied</span>"
                    "</section>")
     else:
@@ -16998,8 +19083,10 @@ def job_pill(name, j):
     what = "timed out" if rc == 124 else ("stopped" if rc == 1 and name == "queue-clean" and not fails
                                           else "failed")
     times = f" {fails} times in a row" if fails > 1 else ""
-    # the exit code is for a bug report, not for reading: it is the hover text
-    return "failed", f"<span class='pill p-bad' title='exit code {_int(rc)}'>{_e(what)}{times}</span>"
+    # the exit code is for a bug report, not for reading: it is the hover text, after a plain sentence
+    tip = ("It ran out of time and was stopped" if rc == 124 else "The job stopped with an error") + \
+        f" (exit code {_int(rc)}); its log has the details"
+    return "failed", f"<span class='pill p-bad' title='{_e(tip)}'>{_e(what)}{times}</span>"
 
 
 JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "findings": 3, "ok": 4, "never": 5}
@@ -17036,7 +19123,7 @@ def run_dots(name, j):
     for r in runs:
         kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
         t = local_dt(r["at"])
-        tip = f"{t:%b %d %H:%M}: {RUN_DOT_WORDS[kind]}" + (f" (exit {r.get('rc')})" if kind == "failed" else "")
+        tip = f"{t:%b %d %H:%M}: {RUN_DOT_WORDS[kind]}" + (f" (exit code {r.get('rc')})" if kind == "failed" else "")
         out.append(f"<a class='rdot rd-{kind}' title='{_e(tip)}' aria-label='{_e(tip)}' "
                    f"href='{_e(page_url('/system/logs', job=name))}#{run_anchor(r['at'])}'></a>")
     return "<span class=rdots>" + "".join(out) + "</span>"
@@ -17086,6 +19173,43 @@ def needs_app_html(app, torrent_any=False):
             f"<a href='/settings?tab=integrations&amp;open={_e(app)}#int-{_e(app)}'>set it up →</a>")
 
 
+JOB_RESULT_SHORT = 90         # a Result cell longer than this folds its parts under one short line
+
+
+def job_result_html(summary):
+    """a job's Result cell: its one-line report, or when that is a long run-on list ("binhex-radarr: 48 differences
+    from desired state; binhex-radarr-disney: 49 …"), one short line (the first part and how many more) with every
+    part on its own line in a fold"""
+    t = summary_text(summary)
+    if len(t) <= JOB_RESULT_SHORT:
+        return f"<div class=mut>{_e(t)}</div>" if t else ""
+    head, sep, rest = t.partition(": ") if re.match(r"[^;:]{1,40}: [^;]*;", t) and \
+        not re.match(r"[\w.-]+: \d", t) else ("", "", t)
+    parts = [x.strip() for x in re.split(r";\s+", rest) if x.strip()]
+    if len(parts) < 2:
+        return (f"<details class=jres><summary class=mut>{_e(t[:JOB_RESULT_SHORT - 10].rstrip())}…</summary>"
+                f"<div class=mut>{_e(t)}</div></details>")
+    first = parts[0] if len(parts[0]) <= JOB_RESULT_SHORT - 20 else parts[0][:JOB_RESULT_SHORT - 21].rstrip() + "…"
+    return (f"<details class=jres><summary class=mut>{_e(head + sep)}{_e(first)} <span class=nw>· {len(parts) - 1} more"
+            "</span></summary><ul class='mut jlines'>" + "".join(f"<li>{_e(x)}</li>" for x in parts) + "</ul></details>")
+
+
+def job_failed_html(name, j):
+    """a failed job's Result cell on Tasks: its error in plain words with the fix links (error_words, as Status says
+    it), then the exact error with the exit code, which a phone can't read from the pill's hover text"""
+    # the config check's "VERIFY FAILED - the sweep is locked." in words, as Status says it (verify_reason)
+    ew = problem_words("verify failed", j.get("summary")) if name == "verify" and (j or {}).get("summary") else \
+        last_run_words(name, j)
+    if name == "verify" and (j or {}).get("summary") and not ew.detail:
+        ew = ew._replace(detail=str(j["summary"])[:ERR_DETAIL_MAX])
+    if ew.head.startswith(("it ", "something ")):
+        ew = ew._replace(head=ew.head[0].upper() + ew.head[1:])
+    rc = (j or {}).get("rc")
+    if ew.kind != "exit" and rc is not None:
+        ew = ew._replace(detail=f"{ew.detail} · exit code {_int(rc)}" if ew.detail else f"exit code {_int(rc)}")
+    return f"<div class=jerr>{error_html(ew)}</div>"
+
+
 def render_jobs(jobs, now, log_links=False, configured=None):
     """the Status page's Jobs panel: a pill per job, failing and running first, its log in its row, off jobs folded.
     A job whose app isn't set up (configured: the config blocks present) is folded with the off ones and offers its
@@ -17097,7 +19221,7 @@ def render_jobs(jobs, now, log_links=False, configured=None):
         (on if live else off).append((JOB_RANK.get(kind, 9), i, n, j, kind, pill))
     on.sort(key=lambda x: (x[0], x[1]))
     counts = collections.Counter(x[4] for x in on)
-    head = ("<tr><th>job</th><th>result</th><th>last run</th><th class=num>took</th><th>next</th><th></th></tr>")
+    head = ("<tr><th>job</th><th>result</th><th>last run</th><th class=num>took</th><th>next</th><th><span class=sr>Actions</span></th></tr>")
 
     def row(x, is_on=True):
         _, _, n, j, kind, pill = x
@@ -17116,7 +19240,8 @@ def render_jobs(jobs, now, log_links=False, configured=None):
                f"<a class=mut href='/settings?tab=schedule#job-{_e(n)}' title='Turn it on: Settings → Schedule'>off</a>")
         act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on else "")
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{job_name_html(n, tail=tail)}{log}</td>"
-                f"<td>{pill}<div class=mut>{_e(summary_text(j.get('summary')))}</div>"
+                f"<td>{pill}{job_failed_html(n, j) if kind == 'failed' else job_result_html(j.get('summary'))}"
+                f"{job_findings_link(n, kind)}"
                 + ("<div class=mut><b>Probably fixed:</b> a key was saved and tested since; it runs again on its "
                    "next turn.</div>" if j.get("key_fixed") else "")
                 + f"</td><td>{when_cell(j.get('last'), now)}</td>"
@@ -17128,8 +19253,9 @@ def render_jobs(jobs, now, log_links=False, configured=None):
                       if counts[k])
     # every job that is on is counted, as the Status page's Tasks tile counts them ("N jobs on")
     tally = f"{plural(len(on), 'job')} on" + (f": {tally}" if tally else "")
-    out = [f"<section id=jobs><h2>Jobs</h2><p class=mut>{_e(tally)}. Findings = the report "
-           "found something to look at; the job itself worked.</p><table>" + head + "".join(row(x) for x in on) +
+    out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}. Findings = the report "
+           "found something to look at; the job itself worked. The dots after a job are its last runs, oldest first: "
+           "green worked, amber found something, red failed; each links to that run in the log.</p><table>" + head + "".join(row(x) for x in on) +
            "</table>"]
     if off:
         waiting = sum(1 for x in off if x[3].get("enabled") and job_missing_app(x[2], configured))
@@ -17153,11 +19279,15 @@ def _lib_named(lib, text):
     return bool(re.search(r"(?<![\w-])" + re.escape(str(lib)) + r"(?![\w-])", str(text or "")))
 
 
-def _why_down(err):
-    """an arr or app that failed its check, in a few words: the key refused, or not answering (and why)"""
+def _why_down(err, app=None, lib=None):
+    """an arr or app that failed its check, in a few words (error_words' head without the name: "refused its key",
+    "isn't answering", "answered with a web page, not its API"), and the error in plain words"""
     t = plain_error(err)
-    if _ERR_KEY_RX.search(t):
-        return "refused its key", t
+    ew = error_words(err, app, lib)
+    if ew.kind == "gone":
+        return "has no appdata folder any more", t
+    if ew.kind in ERROR_WORDS:
+        return ERROR_WORDS[ew.kind][0], t
     return "isn't answering", t
 
 
@@ -17171,14 +19301,33 @@ def _also_failing(tied):
     return f"<span class='fixline mut'>{_e(said)} failed because of it too. Check again runs them again.</span>"
 
 
-# a guard that can't be evaluated (its path unset or unreadable: arrtool's "cannot …"), and what sets it up
+# a guard that can't be evaluated (its path unset or unreadable: arrtool's "cannot …"): what is wrong is the reading's
+# own detail; these are the two ways out, both on Settings → General → Connection → Safety checks (GUARD_SETUP_HREF)
+# where the Unraid template's advanced paths are edited
+TEMPLATE_EDIT_WORDS = "Unraid → Docker → Optimizearr → Edit → Show more settings"
 GUARD_SETUP_WORDS = {
-    "cache": "Set connection.cache_pool to the cache pool's folder (mounted read-only), or add \"cache\" to "
-             "sweep.skip_guards if this server has no cache.",
-    "mover": "Set connection.mover_pid (mount /var/run read-only), or add \"mover\" to sweep.skip_guards.",
-    "parity": "Set connection.mdstat (/proc/mdstat), or add \"parity\" to sweep.skip_guards if this server has no "
-              "Unraid parity.",
-    "disk": "Check the paths in sweep.disk_guards: each must be a folder this tool can see."}
+    "cache": "Either fill in the template's Download cache pool path (" + TEMPLATE_EDIT_WORDS + ") and restart, "
+             "then pick Read it from /host/cache under Settings → General → Connection → Safety checks; or pick This "
+             "server has none there. Until one is done the upgrade search waits.",
+    "mover": "Either fill in the template's Host /var/run path (" + TEMPLATE_EDIT_WORDS + ") and restart, then "
+             "pick Read it from /host/run/mover.pid under Settings → General → Connection → Safety checks; or pick "
+             "This server has none there. Until one is done the upgrade search waits.",
+    "parity": "Pick Read it from /proc/mdstat under Settings → General → Connection → Safety checks, or, if this "
+              "server has no Unraid parity, This server has none. Until one is done the upgrade search waits.",
+    "disk": "Check the paths in sweep.disk_guards in /config/instances.json: each must be a folder this tool can see."}
+GUARD_SETUP_HREF = "/settings?tab=general#safety-checks"
+
+
+def guard_gap_words(g):
+    """a check that can't be read, in words: what is wrong, then the two ways out. The cache, mover and parity
+    checks are named plainly (arrtool's detail names config keys; the Upgrade search's table keeps it)"""
+    name = str(g.get("guard") or "")
+    head = (f"The {GUARD_NAMES[name]} check can't be read" if name in GUARD_NAMES else
+            str(friendly_error(g.get("detail")) or name).rstrip("."))
+    return f"{head}. {GUARD_SETUP_WORDS.get(name, '')}".strip()
+
+
+GUARD_NAMES = {"cache": "cache pool", "mover": "mover", "parity": "parity"}
 
 
 def guard_not_set_up(g):
@@ -17193,7 +19342,9 @@ def _same_cause(fails):
     for n, msg in fails.items():
         t = plain_error(msg).strip().rstrip(".")
         if t and not looks_like_bug(msg):
-            by.setdefault(t.lower(), (t, []))[1].append(n)
+            # the card reads the error itself (a STOP line as a button reads it), only the job's own lead taken off
+            by.setdefault(t.lower(), (_LEAD_RX.sub("", _EXITED_RX.sub("", str(msg).strip())).rstrip("."), []))[1] \
+                .append(n)
     return sorted(((t, sorted(ns)) for t, ns in by.values() if len(ns) > 1), key=lambda x: (-len(x[1]), x[0]))
 
 
@@ -17201,31 +19352,32 @@ _CAUSE_LIB_RX = re.compile(r"^([A-Za-z0-9][\w.-]{0,40}):\s")
 
 
 def _same_cause_html(cause, names):
-    """one card for jobs that failed the same way: "radarr unreachable · 10 jobs failed", the jobs by name, the
-    error and its fix line (its address and key, built from names, never from the error)"""
+    """one card for jobs that failed the same way: "radarr isn't answering · 10 jobs failed", the error's plain words
+    and fix line (its address and key, built from names, never from the error), the exact error, the jobs by name"""
     m = _CAUSE_LIB_RX.match(cause)
-    who = m.group(1) if m else None
-    if who and _ERR_KEY_RX.search(cause):
-        head = f"{who} refused its key"
-    elif who and _ERR_DOWN_RX.search(cause):
-        head = f"{who} unreachable"
-    else:
-        head = "Same error"
-    labels = [job_label(n)[0] for n in names]
+    who = m.group(1) if m and m.group(1).lower() not in _ERR_NOT_WHO else None
     lib = who if who and _LIB_ANCHOR_RX.match(who) and who.lower() not in ERROR_APP_CARD else None
     app = who.lower() if who and who.lower() in ERROR_APP_CARD else None
-    return (f"<b>{_e(head)} · {len(names)} jobs failed</b>: {error_fix_html(cause, app, lib)}"
-            f"<span class='fixline mut'>Failed: {_e(', '.join(labels))}. " +
-            ("Fix the cause first: each one fails the same way until then. " if _ERR_CONN_SETUP_RX.search(cause)
+    ew = error_words(cause, app, lib)
+    if ew.kind not in ERROR_WORDS:
+        # no "radarr …" head to lead with: the jobs' count first, then the words
+        ew = ew._replace(head=f"{len(names)} jobs failed the same way", tail=": " + said_mid(ew.said))
+        card = error_html(ew, strong=True)
+    else:
+        card = error_html(ew, strong=True, after_head=f" · {len(names)} jobs failed")
+    labels = [job_label(n)[0] for n in names]
+    return (card + f"<span class='fixline mut'>Failed: {_e(', '.join(labels))}. " +
+            ("Fix the cause first: each one fails the same way until then. " if ew.kind == "setup"
              else "") + "Each one's Run again is on <a href='/system/tasks'>Tasks</a>.</span>")
 
 
 def _same_cause_btn(cause):
     """the page where a shared cause is fixed: Apps for an app that is down or refused its key, General → Connection
     for a missing server address, else Tasks"""
-    if _ERR_CONN_SETUP_RX.search(cause):
+    kind = error_words(cause).kind
+    if kind == "setup":
         return f"<a class='btn small' href='{CONN_FIX_HREF}'>Open Connection</a>"
-    if _ERR_KEY_RX.search(cause) or _ERR_DOWN_RX.search(cause):
+    if kind in ERROR_WORDS:
         return "<a class='btn small' href='/apps'>Open Apps</a>"
     return "<a class='btn small' href='/system/tasks'>Open Tasks</a>"
 
@@ -17258,7 +19410,7 @@ def status_lists(st):
     errs = fl.get("connect_errors") or {}
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
-        why, err = _why_down(errs.get(lib) or "")
+        err = errs.get(lib) or ""
         tied = [p for p in problems if p["key"] not in used and (_lib_named(lib, p.get("msg")) or (
             p["key"] == "fleet problems" and "not reachable" in str(p.get("msg") or "")))]
         tied += [{"key": f"job failed: {n}", "msg": j.get("summary")} for n, j in jobs.items()
@@ -17269,13 +19421,13 @@ def status_lists(st):
         if any(p["key"] == "verify failed" for p in tied):
             used.add("job:verify")
         also = _also_failing(tied)
-        detail = error_fix_html(err, lib=lib) if err else (
-            f"<span class=fixline>{unreachable_links([lib])}</span>")
-        broken.append(row("bad", f"<b>{_e(lib)} {_e(why)}</b>{': ' if err else ''}{detail}" +
-                          also, recheck_form()))
+        # the plain words lead in bold ("radarr isn't answering"), the fix and the exact error after them
+        detail = error_html(error_words(err, lib=lib), strong=True) if err else (
+            f"<b>{_e(lib)} isn't answering</b><span class=fixline>{unreachable_links([lib])}</span>")
+        broken.append(row("bad", detail + also, recheck_form()))
     for c in list(fl.get("clients_down") or [])[:10]:
         name = str(c.get("client") or "A download client")
-        _, err = _why_down(c.get("error") or "")
+        err = c.get("error") or ""
         app = client_card(name)
         tied = [p for p in problems if p["key"] not in used and (
             (p["key"] == "fleet problems" and "download client" in str(p.get("msg") or "")) or
@@ -17285,13 +19437,22 @@ def status_lists(st):
                  and f"job failed: {n}" not in [p["key"] for p in tied]]
         used.update(p["key"] for p in tied)
         used.update(f"job:{p['key'][len('job failed: '):]}" for p in tied if p["key"].startswith("job failed: "))
-        broken.append(row("bad", f"<b>{_e(name)} isn't answering</b>{': ' if err else ''}" +
-                          error_fix_html(err or "not answering", app) + _also_failing(tied), recheck_form()))
+        ew = error_words(err or "not answering", app)
+        ew = ew if err else ew._replace(detail="")
+        if ew.kind not in ERROR_WORDS:
+            ew = ew._replace(head=f"{name} isn't answering", tail=": " + said_mid(ew.said) if err else "")
+        broken.append(row("bad", error_html(ew._replace(head=ew.head.replace("It ", f"{name} ", 1) if
+                                                         ew.head.startswith("It ") else ew.head), strong=True) +
+                          _also_failing(tied), recheck_form()))
     ap = st.get("apply_failed")
     if ap:
         used.add("apply from the page failed")
-        broken.append(row("bad", "<b>Apply failed</b>: " + _e(re.sub(r"^apply failed:\s*", "", summary_text(
-            plain_error(ap)), flags=re.I)) + "<span class=fixline>Some changes may "
+        # the plain words first ("radarr answered with an error of its own"), arrtool's line as the exact error
+        ew = error_words(re.sub(r"^(?:apply failed|APPLY FAILED):\s*", "", str(ap).strip(), flags=re.I))
+        # its button is Run plan again, so the words end there too, not on "check again"
+        ew = ew._replace(tail=ew.tail.replace("then check again.", "then run plan again."))
+        broken.append(row("bad", "<b>Apply failed</b>: " + error_html(ew._replace(head=said_mid(ew.head))) +
+                          "<span class=fixline>Some changes may "
                           "have gone through and others not. Run plan again: it lists what is still different.</span>",
                           "<a class='btn small' href='/changes#plan'>Run plan again</a>"))
     ra = st.get("restored_after_apply")
@@ -17323,6 +19484,8 @@ def status_lists(st):
         used.add(f"job:{k[len('job failed: '):]}" if k.startswith("job failed: ") else k)
         if k == "verify failed":
             used.add("job:verify")
+        if PROBLEM_OF_JOB.get(k):                   # its job's own failed row would say the same again
+            used.add(f"job:{PROBLEM_OF_JOB[k]}")
         body, btns = problem_html(k, p.get("msg") or "")
         broken.append(row("bad", f"<b>{_e(alert_fix(k)[0])}</b> <span class=mut>since "
                           f"{when_text(p.get('since'))}</span>: {body}", btns))
@@ -17350,8 +19513,9 @@ def status_lists(st):
                 # the upgrade search
                 if sweep_on:
                     broken.append(row("dec", f"<b>{_e(str(g.get('guard')).capitalize())} check not set up</b>: "
-                                      f"{_e(g.get('detail') or '')}. {_e(GUARD_SETUP_WORDS.get(str(g.get('guard')), ''))}"
-                                      " The upgrade search waits until it is.",
+                                      f"{_e(guard_gap_words(g))}",
+                                      f"<a class='btn small' href='{GUARD_SETUP_HREF}'>Set it up</a>"
+                                      if str(g.get("guard")) in HOST_GUARD_ROWS else
                                       "<a class='btn small' href='/search#safety'>Safety checks</a>"))
                 continue
             broken.append(row("bad", f"<b>Disk nearly full</b>: {_e(g.get('detail') or g.get('guard'))}. The upgrade "
@@ -17395,6 +19559,14 @@ def restore_config_note(kept=None):
             "instances.json). Roll the config back too (Settings → General → Config backups"
             + (f": {', '.join(names)}" if names else "") + "), or stage the moves back on Changes. Until one of "
             "those is done, the nightly config check fails and the upgrade search waits.")
+
+
+def setup_left(st):
+    """the setup steps still open that apply here (Setup's count), in Setup's order; [] once setup is done or when no
+    checklist was built"""
+    na = st.get("setup_na") or {}
+    return [x[0] for x in st.get("checklist") or [] if isinstance(x, (list, tuple)) and len(x) >= 2 and not x[1]
+            and x[0] not in na]
 
 
 def needs_you_html(st):
@@ -17442,6 +19614,13 @@ def needs_you_html(st):
         verdict = ("<b>Not checked yet.</b> <span class=vsub>The library audit, the Apps check and the config check "
                    "haven't finished yet, so there is nothing to report"
                    + (f" ({busy} running or queued now)" if busy else "") + f".{step}</span>")
+    elif setup_left(st):
+        # nothing broken, but setup steps that apply here are still open: not "All good" yet
+        left = setup_left(st)
+        cls = "info"
+        verdict = (f"<b>Setting up: <em>{len(left)}</em> {'step' if len(left) == 1 else 'steps'} left.</b> "
+                   f"<span class=vsub>Nothing is broken. Next: <a href='{_e(SETUP_STEP_PAGE.get(left[0], '/setup'))}'>"
+                   f"{_e(SETUP_STEPS.get(left[0], (left[0],))[0])} →</a></span>")
     else:
         cls = "ok"
         day = st.get("sweep_day") or {}
@@ -17464,15 +19643,16 @@ def needs_you_html(st):
                      + "".join(decide))
     if waiting and not staged:
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
-        items.append("<li class=th>Last step</li><li class=step><span class=tdw><b>Plan and apply</b>: the plan "
+        items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
+                     "<b>Plan and apply</b>: the plan "
                      f"({plural(waiting, 'change')}) is ready to read. Nothing is written until Apply is pressed and "
                      "confirmed.</span><span class=tda><a class='btn small' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
     if staged:
-        items.append("<li class=th>Last step</li><li class=step><span class=tdw><b>Plan and apply</b> the "
+        items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
+                     "<b>Plan and apply</b> the "
                      f"{plural(staged, 'staged change')}: the plan shows what each would change in the arrs, and "
-                     "nothing is written until Apply is pressed and confirmed. <span class=mut>The owner's step: "
-                     "if you are minding the server for someone, leave it.</span></span><span class=tda><a "
+                     "nothing is written until Apply is pressed and confirmed.</span><span class=tda><a "
                      "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
@@ -17506,6 +19686,15 @@ def summary_look(fl):
     return probs, bad, ix
 
 
+def apps_tile_words(worst, one, fl):
+    """the Apps tile's line under its count: the libraries not reachable counted (a long name cut mid-word read as
+    a broken line), else the worst row's words, cut at a word"""
+    if str(worst[0]) == "unreachable":
+        return plural(len(fl.get("unreachable") or []), "library", "libraries") + " not reachable"
+    t = one or str(worst[1])
+    return t if len(t) <= 40 else t[:40].rsplit(" ", 1)[0].rstrip(":,·") + "…"
+
+
 def status_tiles(st):
     """the Status page's dashboard: one tile per thing worth a glance, each a link to its page"""
     s = st.get("strip") or {}
@@ -17535,19 +19724,22 @@ def status_tiles(st):
     if sw.get("stop_requested") and sw.get("enabled"):
         tile("/search#sweep", "Upgrade search", "stopping", "after this batch", "warn")
     elif not sw.get("enabled"):
-        tile("/search#sweep", "Upgrade search", state, "off in the config", "warn")
+        tile("/search#sweep", "Upgrade search", state, "Setup's last step turns it on" if setup_left(st) else
+             "turn it on on Settings → Schedule", "warn")
     elif sw.get("blocked"):
-        tile("/search#sweep", "Upgrade search", "stopped", "until the config check passes", "bad",
-             summary_text(sw["blocked"]))
+        word, plain, _d = sweep_reason_words("error", sw["blocked"])
+        tile("/search#sweep", "Upgrade search", word, "until the config check passes", "bad", plain)
     elif state in ("error", "stopped"):
-        tile("/search#sweep", "Upgrade search", state, summary_text(sw.get("reason") or "")[:60], "bad",
-             summary_text(sw.get("reason") or ""))
+        word, plain, _d = sweep_reason_words(state, sw.get("reason"))
+        tile("/search#sweep", "Upgrade search", word, plain[:60], "bad" if state == "error" else "warn", plain)
     elif state in ("waiting", "paused"):
-        why = str(sw.get("waiting_on") or "") or summary_text(sw.get("reason") or "")
-        tile("/search#sweep", "Upgrade search", state, f"on {why}"[:60] if why else "", "warn", why)
+        word, plain, _d = sweep_reason_words(state, sw.get("reason"))
+        why = str(sw.get("waiting_on") or "") or plain
+        tile("/search#sweep", "Upgrade search", word, f"on {why}"[:60] if sw.get("waiting_on") else plain[:60],
+             "warn", why)
     else:
-        tile("/search#sweep", "Upgrade search", state, f"{plural(n24, 'search', 'searches')} in 24 h" if n24 else "",
-             "ok")
+        tile("/search#sweep", "Upgrade search", sweep_reason_words(state, "")[0],
+             f"{plural(n24, 'search', 'searches')} in 24 h" if n24 else "", "ok")
     fl = st.get("fleet")
     if fl:
         # what Apps lists in its "N things to look at" (apps_look, flagged indexers included): the same numbers
@@ -17565,8 +19757,8 @@ def status_tiles(st):
                    and not (r0["health_errors"] or r0["danger"] or _int(r0.get("health_warnings")))
                    and r0.get("warn_checks") else "")
             tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
-                 f"{len(probs)} to look at",
-                 " · ".join([(one or str(worst[1]))[:40]] + ([ixs] if ixs else [])), "bad" if bad else "warn",
+                 f"{look_count(probs, fl.get('unreachable'))} to look at",
+                 " · ".join([apps_tile_words(worst, one, fl)] + ([ixs] if ixs else [])), "bad" if bad else "warn",
                  " · ".join([str(t) for _, t in probs] + [wm for wm in [next(
                      (f"{r['instance']}: {r['warn_msgs'][0]}" for r in fl.get("rows") or [] if r.get("warn_msgs")),
                      "")] if wm]))
@@ -17586,11 +19778,14 @@ def status_tiles(st):
     failing = sorted(n for n, j in jobs.items() if (j.get("enabled") or n == "verify")
                      and job_pill(n, j)[0] == "failed" and not j.get("key_fixed"))
     ran = library_checked(jobs)
-    n_on = sum(1 for n, j in jobs.items() if j.get("enabled") and not job_missing_app(n, st.get("configured")))
+    on = [n for n, j in jobs.items() if j.get("enabled") and not job_missing_app(n, st.get("configured"))]
+    n_on = len(on)
+    # "reports" while every job on only reads; "jobs" once a writer is among them
+    word = "report" if not any(n in SCHEDULE_WRITERS or n == "sweep" for n in on) else "job"
     tile(f"/system/tasks#job-{_e(failing[0])}" if failing else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else "all OK" if ran else "not run yet",
          ", ".join(job_label(n)[0] for n in failing[:3]) if failing else
-         plural(n_on, "job") + " on" if n_on or not jobs else "all jobs off",
+         plural(n_on, word) + " scheduled" if n_on or not jobs else "all jobs off",
          "bad" if failing else "ok" if ran else "warn")
     # the x265 share is the hero's gauge (one copy of each number)
     if s.get("saved_gb_30d"):
@@ -17656,16 +19851,17 @@ def render_sweep_task(st):
     if not sw.get("enabled"):
         nxt = "<span class=mut>off</span> (<a href='/settings?tab=schedule#job-sweep'>Settings → Schedule</a>)"
     elif sw.get("state") == "waiting":
-        nxt = f"when it can: {_e(sw.get('reason') or 'waiting')}"
+        nxt = _e(sweep_reason_words("waiting", sw.get("reason"))[1])
     elif st.get("sweep_quiet"):
         nxt = f"continuously, except quiet hours {_e(st['sweep_quiet'])}"
     else:
         nxt = "continuously while on"
     state = str(sw.get("state") or "?")
+    word, plain, detail = sweep_reason_words(state, sw.get("reason"))
     return ("<section id=job-sweep><h2>Upgrade search</h2><table><tr><th>state</th><th>last search</th>"
-            "<th class=num>searches (24 h)</th><th class=num>grabs (24 h)</th><th>next</th><th></th></tr>"
-            f"<tr><td><b class='{_cls(state)}'>{_e(state)}</b>"
-            f"<div class=mut>{_e(summary_text(sw.get('reason')) if sw.get('reason') else '')}</div></td>"
+            "<th class=num>searches (24 h)</th><th class=num>grabs (24 h)</th><th>next</th><th><span class=sr>Actions</span></th></tr>"
+            f"<tr><td><b class='{_cls(state)}'>{_e(word)}</b>"
+            f"<div class=mut>{_e(plain if sw.get('reason') else '')}</div></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
             f"<td class=num>{_int(day.get('searches'))}</td><td class=num>{_int(day.get('grabs'))}</td>"
             f"<td>{nxt}</td><td><a href='/search#sweep'>Upgrade search</a> · <a href='/system/logs?job=sweep'>log</a></td></tr>"
@@ -17693,10 +19889,71 @@ def render_recent_searches(rows, now=None, libs=None):
     return "".join(out)
 
 
-def sweep_pill(state):
-    """the upgrade search's state as a pill (running green, waiting or stopping amber, off grey)"""
+_SWEEP_PAUSE_REASONS = {
+    "nightly verify": "Paused while the nightly config check runs.",
+    "a plan is being applied from the page": "Paused while a plan is applied from the page.",
+    "a restore or rename runs from the page": "Paused while a restore or rename runs from the page."}
+
+
+def sweep_reason_words(state, reason):
+    """the upgrade search's state and the reason the service stored for it, in words: (pill word, plain sentence,
+    detail). The stored state values ("off", "stopped", "paused", "error", "waiting", "running", "stopping") and the
+    reasons stay as they are (/api/status and the saved state use them); Status, Tasks and Upgrade search all read
+    them through here, so one state is one sentence on every page. detail: the stored text when it says more than the
+    sentence does ("" when the sentence is all of it)"""
+    st, raw = str(state or ""), str(reason or "").strip()
+    if st == "running":
+        return "searching", "Searching for better copies now.", ""
+    if st == "off":
+        return "off", "Off: turn it on under Settings → Schedule.", ""
+    if st == "stopping":
+        return ("stopping", "Finishing its batch before the nightly config check." if "verify" in raw
+                else "Finishing its current batch, then stopping.", "")
+    if st == "error":
+        mw = re.match(r"(?i:verify failed)(?: after Apply)?\s*\((.*)\)\s*\Z", raw, re.S)
+        inner = mw.group(1).strip() if mw else raw
+        if inner.startswith("VERIFY FAILED"):
+            why = verify_reason([], inner)
+            return ("held", "Stopped: the config check failed, so the upgrade search waits until it passes."
+                    + (f" Why: {why}." if why else ""), "The check's own line: " + inner)
+        if mw:
+            why = "it stopped on an error (%s)" % inner if re.fullmatch(r"exit \d+", inner) else summary_text(inner)
+            return ("held", "Stopped: the config check failed, so the upgrade search waits until it passes. "
+                    f"Why: {why.rstrip('.')}.", "The check's own line: " + raw)
+        if not raw:
+            return "error", "Stopped on an error. It starts again after the next config check passes.", ""
+        what = summary_text(re.sub(r"^STOP:\s*", "", raw)).rstrip(".")
+        what = what[:1].lower() + what[1:] if re.match(r"[A-Z][a-z]", what) else what
+        return ("error", f"Stopped on an error: {what}. It starts again after the next config check passes.",
+                "" if raw.lower() in f"stopped on an error: {what}".lower() else raw)
+    if st == "paused":
+        if raw in _SWEEP_PAUSE_REASONS:
+            return "paused", _SWEEP_PAUSE_REASONS[raw], ""
+        return ("paused", "Paused: the settings file has an error, so the upgrade search waits until it reads "
+                "again." if raw else "Paused.", raw)
+    if st == "waiting":
+        m = re.fullmatch(r"restarts at (\d{1,2}:\d{2})", raw)
+        if m:
+            return "between runs", f"Between runs: it starts again by itself at {m.group(1)}.", ""
+        plain = summary_text(raw)
+        said = "Waiting: " + (plain[:1].lower() + plain[1:] if re.match(r"[A-Z][a-z]", plain) else plain) \
+            if raw else "Waiting."
+        return "waiting", said, ("" if raw.lower() in said.lower() else raw)
+    if st == "stopped":
+        if raw == "ended cleanly":
+            return "between runs", "Finished its round; it starts again by itself.", ""
+        if raw.startswith("stopped from the status page"):
+            return ("stopped by you", "Stopped by you: it starts again after the next nightly config check "
+                    "passes.", "")
+    plain = summary_text(raw)
+    return st or "?", plain, ("" if plain == raw else raw)
+
+
+def sweep_pill(state, word=None):
+    """the upgrade search's state as a pill (running green, waiting or stopping amber, off grey). word: what the pill
+    says (sweep_reason_words' first part); the colour follows the stored state"""
     pc = {"running": "p-ok", "waiting": "p-find", "stopping": "p-find", "paused": "p-find", "error": "p-bad"}
-    return f"<span class='pill {pc.get(state, 'p-mut')}'>{_e(state or '?')}</span>"
+    return f"<span class='pill {pc.get(state, 'p-mut')}'>{_e(word or state or '?')}</span>"
 
 
 def sweep_progress_html(sw, day=None):
@@ -17723,7 +19980,11 @@ def render_sweep_block(st, libs=None):
             "paused": ("/settings?tab=general#config-backups", "Config backups"),
             "error": ("/system/logs?job=verify&level=error", "Config check log")}.get(sw.get("state"))
     shown = "stopping" if sw.get("stop_requested") and sw.get("enabled") else sw.get("state")
-    out.append(f"<p>{sweep_pill(shown)} {_e(sw.get('reason') or '')}"
+    word, plain, detail = sweep_reason_words(shown, sw.get("reason"))
+    if sfix and shown == "paused" and sw.get("reason") in _SWEEP_PAUSE_REASONS:
+        sfix = None                                  # a pause for the check or an apply needs nothing from the owner
+    out.append(f"<p>{sweep_pill(shown, word)} {_e(plain)}"
+               + (f" <small class=mut>{_e(detail)}</small>" if detail else "")
                + (f" <a class='btn small' href='{_e(sfix[0])}'>{_e(sfix[1])}</a>" if sfix else "") + "</p>")
     if sw.get("targets") is not None:
         out.append(f"<p>{sweep_progress_html(sw, st.get('sweep_day'))}</p>")
@@ -17733,7 +19994,7 @@ def render_sweep_block(st, libs=None):
         out.append(f"<details><summary>Last {plural(len(sw['searches']), 'search', 'searches')}</summary><pre>"
                    + _e("\n".join(sw["searches"])) + "</pre></details>")
     if sw.get("state") in ("running", "waiting") and sw.get("enabled") and not sw.get("stop_requested"):
-        out.append("<form method=post action='/api/stop-sweep'><button class=amber title='The search finishes the "
+        out.append("<form method=post action='/api/stop-sweep'><button title='The search finishes the "
                    "batch it is on, then stays stopped until the next nightly config check passes'>Stop upgrade "
                    "search</button> <span class=mut>Ends after the current batch and stays stopped until the next "
                    "nightly config check passes. Nothing it already grabbed is undone. To stop "
@@ -17753,8 +20014,8 @@ def render_sweep_activity(sw):
     if not (sw.get("libraries") or sw.get("held")):
         return ""
     out = [f"<section id=searches-30d><h2>Last {_e(sw.get('days'))} days</h2><table><tr>"
-           "<th>library</th><th class=num>searches</th><th class=num>grabbed at the minimum rank</th>"
-           "<th class=num>hit rate</th><th class=num>titles left</th></tr>"]
+           "<th>library</th><th class=num>searches</th><th class=num>upgrades found</th>"
+           "<th class=num>found per search</th><th class=num>titles left</th></tr>"]
     for n, v in sorted((sw.get("libraries") or {}).items()):
         s_, g_ = _int(v.get("searches")), _int(v.get("grabbed"))
         rate = f"{g_ * 100 / s_:.0f}%" if s_ else "-"
@@ -17778,6 +20039,48 @@ def render_sweep_activity(sw):
     return "".join(out)
 
 
+def give_up_skip(t, back):
+    """Give up?'s second choice: Skip it for 90 days, one button; an already-skipped title says so (Stop skipping is
+    on Skipped in upgrade search, not here)"""
+    if not t:
+        return ""
+    if t.get("snoozed"):
+        return "<span class='pill p-off'>skipped</span>"
+    return act_form(dict(t, do="snooze-series" if t.get("series") else "snooze", days="90", label="Skip 90 days",
+                         aria=f"Skip in upgrade search for 90 days: {str(t.get('title') or '')[:200]}"), back, "small")
+
+
+def search_summary_html(st, activity):
+    """Upgrade search's plain answer: running or not, how often a search finds a better copy (with "that's normal"),
+    titles left and about how long at today's pace"""
+    sw = (st or {}).get("sweep") or {}
+    state = "stopping" if sw.get("stop_requested") and sw.get("enabled") else str(sw.get("state") or "")
+    libs_ = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
+    s_ = sum(_int(v.get("searches")) for v in libs_.values() if isinstance(v, dict))
+    g_ = sum(_int(v.get("grabbed")) for v in libs_.values() if isinstance(v, dict))
+    head = {"running": "Running normally", "waiting": "Waiting for a safety check",
+            "stopping": "Stopping after this batch", "off": "Off", "paused": "Paused",
+            "error": "Stopped: the config check failed"}.get(state, "")
+    bits = []
+    if s_ and g_:
+        n = max(1, round(s_ / g_))
+        bits.append(f"about 1 in {n} searches finds a better copy"
+                    + (" (that's normal)" if 3 <= n <= 30 else ""))
+    elif s_:
+        bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days, no better copy found yet")
+    left = _int(sw.get("remaining"))
+    if sw.get("targets") is not None:
+        per_h = _int(((st or {}).get("sweep_day") or {}).get("searches")) / 24
+        days = left / per_h / 24 if per_h >= 0.5 else None
+        eta = ("" if days is None or not left else ", under a day to go" if days < 1
+               else f", about {round(days)} day{'s' if round(days) != 1 else ''} to go")
+        bits.append(f"{left:,} titles left{eta}")
+    if not head and not bits:
+        return ""
+    lead = f"<b>{_e(head)}</b>" + (": " if head and bits else "") + "; ".join(bits)
+    return f"<p class=pans>{lead[0].upper() + lead[1:] if not head else lead}.</p>"
+
+
 def render_safety(guards, sw):
     """Status' safety checks: when every one says OK, one line with the readings and the table folded under it;
     otherwise the table, open. Each row says when that check makes the upgrade search wait"""
@@ -17785,9 +20088,13 @@ def render_safety(guards, sw):
     static = any(str(g.get("detail") or "").startswith("static connection") for g in guards)
     waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check runs",
              "queue": "the download queue is busy", "disk": "a watched disk is too full"}
+    def detail(g):
+        # a static connection's "can't run here" is said once, under the table, not on every row
+        d = str(g.get("detail") or "")
+        return "needs Unraid: can't run here" if d.startswith("static connection") else friendly_error(d)
     rows = "".join(f"<tr><td>{_e(g['guard'])}</td><td>{guard_pill(g['state'])}</td>"
                    f"<td class=mut>{_e(waits.get(str(g['guard']).split()[0].lower(), 'it says no'))}</td>"
-                   f"<td>{_e(friendly_error(g['detail']))}</td></tr>" for g in guards)
+                   f"<td>{_e(detail(g))}</td></tr>" for g in guards)
     if sw.get("waiting_on"):
         rows += (f"<tr><td colspan=4 class=warn>upgrade search waiting on {_e(sw['waiting_on'])} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
@@ -17795,7 +20102,11 @@ def render_safety(guards, sw):
     table = ("<table><tr><th>check</th><th>state</th><th>waits when</th><th>detail</th></tr>" + rows + "</table>" +
              (f"<p class=mut>Checked at {_e(at[:5])}; read again at most once a minute. A full cache empties when "
               "Unraid's mover runs (Unraid: Main → Move).</p>" if at else ""))
-    note = (f"<p class=mut>{_e(arrtool.STATIC_GUARDS_WORDS)}</p>" if static else "")
+    note = (f"<p class=mut>{_e(arrtool.STATIC_GUARDS_WORDS)} A free-space limit works with any connection: set it in "
+            "the config file (<code>sweep.disk_guards</code>).</p>" if static else "")
+    if any(guard_not_set_up(g) and str(g.get("guard")) in HOST_GUARD_ROWS for g in guards):
+        note += (f"<p>A check it can't read keeps the search waiting: <a href='{GUARD_SETUP_HREF}'>set the cache, mover and "
+                 "parity checks on Settings → General → Connection →</a></p>")
     used = [g for g in guards if g.get("state") != "n/a"]
     if used and all(g.get("state") == "ok" for g in used) and not sw.get("waiting_on"):
         brief = " · ".join(f"{g['guard']}: {str(friendly_error(g.get('detail')) or '')[:36]}" for g in used
@@ -17818,9 +20129,12 @@ def render_status_audit(a, job=None):
     mix is on Trends. With no audit yet, its Run now"""
     if not a:
         if job and (job.get("running") or job.get("queued")):        # not "runs nightly" while it is queued
-            return f"<section id=audit><h2>Audit</h2>{job_busy_line('audit', job)}</section>"
+            return f"<section id=audit><h2>Library audit</h2>{job_busy_line('audit', job)}</section>"
         rn = run_now_cell("audit", job or {}, "/", "Run the audit now") if job else ""
-        return f"<section id=audit><h2>Audit</h2><p class=mut>No audit yet: it runs nightly.</p>{rn}</section>"
+        nx = parse_iso((job or {}).get("next"))
+        when = f"next at {nx:%H:%M}" if nx else "nightly"
+        return (f"<section id=audit><h2>Library audit</h2><p class=mut>No audit yet: the {_e(job_label('audit')[0])} runs "
+                f"{when}.</p>{rn}</section>")
     libs, total, n, with_ = [], 0, 0, 0
     for lib, v in sorted(a["libraries"].items(), key=lambda kv: (kv[1]["protected"], -(kv[1]["misscored"] or 0))):
         if v["protected"]:
@@ -17836,7 +20150,7 @@ def render_status_audit(a, job=None):
     found = (f"<a href='/mismatches'>{plural(total, 'mis-scored file')}</a> in "
              f"{plural(n, 'library', 'libraries') if with_ == n else f'{with_} of {n} libraries'}" if n else
              f"mis-scored files not checked. {RO_NOT_SCORED_HTML}")
-    return (f"<section id=audit><h2>Audit</h2><p><span title='{_e(a.get('file') or '')}'>"
+    return (f"<section id=audit><h2>Library audit</h2><p><span title='{_e(a.get('file') or '')}'>"
             f"{when_text(when) if when else _e(a.get('file') or '')}</span>: {found}"
             "</p><ul class=alist>" + "".join(libs) + "</ul></section>")
 
@@ -17850,19 +20164,26 @@ def render(st, libs=None):
         counted = [x for x in cl if x[0] not in (st.get("setup_na") or {})]
         done = sum(1 for x in counted if x[1])
         nxt = next(x for x in cl if not x[1])
-        down = list((st.get("fleet") or {}).get("unreachable") or [])
+        gone_ = set(st.get("gone_libs") or [])
+        down = [x for x in (st.get("fleet") or {}).get("unreachable") or [] if x not in gone_]
         # the next step's own page (one hop, not two), and Setup's warning when it applies; a step undone
         # because an app is down says that (Broken now has its row), not "Connect to every library"
         sw_ = setup_sweep_warning(cl)
-        step = (f"{_e(', '.join(str(x) for x in down[:3]))} isn't answering: is it running? Its row is under Broken "
-                "now. " if nxt[0] == "every library reachable" and down else
+        step = (f"{_e(', '.join(sorted(gone_)[:3]))}: its appdata folder is gone, so remove it on <a href="
+                "'/settings?tab=libraries#find'>Settings → Libraries</a>. " if nxt[0] == "every library reachable"
+                and gone_ else
+                # no cause here: Broken now says each one's (a refused key is not an app that is down)
+                f"{_e(', '.join(str(x) for x in down[:3]))} can't be read: "
+                f"{'its row is' if len(down) == 1 else 'their rows are'} under Broken now. "
+                if nxt[0] == "every library reachable" and down else
                 f"next, <a href='{_e(SETUP_STEP_PAGE.get(nxt[0], '/setup'))}'>"
                 f"{_e(SETUP_STEPS.get(nxt[0], (nxt[0],))[0])} →</a> ")
         # the line and Hide on one row (Hide at its right end), Setup's warning on a line of its own
-        out.append(f"<section class='warn setup1'><div class=s1top><span><b>Setup {done} of {len(counted)}:</b> {step}"
+        out.append(f"<section class='warn setup1'><div class=s1top><span><b>Setup {done} of {len(counted)} done:</b> {step}"
                    "<a class=mut href='/setup'>all steps</a></span>"
                    f"<form class=inline method=post action='{_e(SETUP_HIDE_POST)}'><button class=small title='Hidden, "
-                   "it comes back when a step is done or undone. Setup stays in the sidebar.'>Hide</button></form>"
+                   "it comes back when a step is done or undone. Setup stays in the sidebar.'>Hide</button> <span class=mut>until "
+                   "a step changes</span></form>"
                    "</div>" + (f"<div class=warn>{_e(sw_)}</div>" if sw_ else "") + "</section>")
     sec = st.get("security") or {}
     if sec.get("proxy_seen") and not sec.get("token") and not sec.get("password"):
@@ -17923,9 +20244,12 @@ def render(st, libs=None):
         out.append(f"<section class=warn><p>The upgrade search is waiting{since}: {named}. It goes on by itself when "
                    "that is done. <a href='/search#safety'>Safety checks →</a></p></section>")
     if sw_on and gaps:
-        out.append("<section class=warn><p>The upgrade search waits on a check that isn't set up: " + "; ".join(
-            f"{_e(g.get('detail') or g.get('guard'))} ({_e(GUARD_SETUP_WORDS.get(str(g.get('guard')), ''))})"
-            for g in gaps) + " It doesn't go on by itself. <a href='/search#safety'>Safety checks →</a></p></section>")
+        # what is wrong (the reading), then the two ways out, both on Settings → General → Connection
+        out.append("<section class=warn><p>The upgrade search waits on a check that isn't set up.</p><ul>" + "".join(
+            f"<li>{_e(guard_gap_words(g))}</li>" for g in gaps) + "</ul><p>"
+            + (f"<a class='btn small' href='{GUARD_SETUP_HREF}'>Settings → General → Connection</a> " if any(
+                str(g.get("guard")) in HOST_GUARD_ROWS for g in gaps) else "")
+            + "<a href='/search#safety'>Safety checks →</a></p></section>")
     out.append(render_recent_upgrades(st.get("recent_upgrades"), st.get("now"), libs, limit=RECENT_UPGRADES_SHOWN))
     out.append(now_playing_html(st.get("now_playing")))
     return page("Status", "".join(out), refresh=30 if busy else False, current="/")
@@ -17950,10 +20274,9 @@ SETUP_STEPS = {
                            "in the name, so a mislabeled file can't pass as one."),
     "guards working": ("Safety checks working", "The upgrade search waits on these: the download queue everywhere, "
                        "and the cache, mover and parity on Unraid."),
-    "private trackers": ("Private trackers?", "Do you use private trackers? Removing a torrent from the download "
-                         "client stops it seeding, and on a private tracker that hurts your ratio. Torrents already "
-                         "stay when qBittorrent marks them private or Prowlarr lists their indexer as private; list "
-                         "any others, so queue cleaning only takes them off the arr's queue."),
+    "private trackers": ("Private trackers?", "Do you use private trackers? If yes, list them: queue cleaning then "
+                         "never deletes their torrents, so your ratio is safe. (Ones qBittorrent or Prowlarr already "
+                         "mark private are kept anyway.)"),
     "sweep enabled": ("Turn on the upgrade search", "A slow, steady search for better copies, paced for your "
                       "indexers."),
     "fleet job ran": ("First Apps check", "Health and risky settings for every arr."),
@@ -17970,17 +20293,24 @@ PRIVATE_TRACKERS_ID = "setup:private-trackers"      # "No private trackers" on S
 PRIVATE_TRACKERS_HREF = "/settings?tab=rules&amp;open=queue_clean#int-queue_clean"
 
 
-def setup_sweep_warning(cl):
+def setup_sweep_warning(cl, turning_on=False):
     """the upgrade search on before the naming and x264 steps (it may grab files the tiers can't tell apart yet), in
-    words; '' when it isn't. Setup and the Status banner say the same"""
+    words; '' when it isn't. Setup and the Status banner say the same; turning_on: Settings → Schedule's confirm for
+    turning it on says it before the save (a warning only: the save still goes ahead once confirmed)"""
     okd = {x[0]: x[1] for x in cl or [] if isinstance(x, (list, tuple)) and len(x) >= 2}
     open_ = [w for k, w in (("naming fixed", "naming"), ("x264 text required", "x264")) if not okd.get(k, True)]
-    if not (okd.get("sweep enabled") and open_):
+    if not ((okd.get("sweep enabled") or turning_on) and open_):
         return ""
-    return (f"The upgrade search is on before the {' and '.join(open_)} "
+    return (f"{'Turning the upgrade search on' if turning_on else 'The upgrade search is on'} before the "
+            f"{' and '.join(open_)} "
             f"step{'s are' if len(open_) > 1 else ' is'} done: until then, it may "
             + " or ".join([x for k, x in (("naming", "replace good files whose names lack the codec"),
                                           ("x264", "grab x264 without x264 in the name")) if k in open_]) + ".")
+
+
+# the reason Setup gives a step that waits for a Managed library (Service.setup_not_needed); render_setup says that
+# more steps appear once one is
+SETUP_NOT_MANAGED = "no library is Managed"
 
 
 # setup steps whose button shows while an earlier step is still open: the answer depends on no other step
@@ -17999,6 +20329,11 @@ def setup_action(key, st):
                     "<a href='/settings?tab=libraries'>Settings → Libraries →</a>")
         return ("<a class='btn pri' href='/settings?tab=libraries&amp;find=1#find'>Find libraries</a> "
                 "<a href='/settings?tab=libraries'>Settings → Libraries →</a>")
+    gone = [n for n in st.get("gone_libs") or [] if isinstance(n, str) and _LIB_ANCHOR_RX.match(n)]
+    if key == "every library reachable" and gone:
+        # the real fix: the owner's Remove… on Settings → Libraries (nothing is removed for them)
+        return " ".join(f"<a class='btn small' href='/settings?tab=libraries&amp;remove={_e(n)}#rmlib-{_e(n)}'>"
+                        f"Remove {_e(n)} on Settings → Libraries</a>" for n in gone[:3]) + " <a href='/apps'>Apps</a>"
     if key in ("every library reachable", "fleet job ran"):
         return (run_now_cell("fleet", jobs.get("fleet") or {}, "/setup") or "<span class=mut>running…</span>") + \
             " <a href='/settings?tab=keys'>Keys</a> · <a href='/apps'>Apps</a>"
@@ -18011,7 +20346,8 @@ def setup_action(key, st):
     if key == "x264 text required":
         return "<a href='/changes?decision=require_x264_text#decision'>Stage it on Changes, Run plan, then Apply…</a>"
     if key == "guards working":
-        return "<a href='/search#safety'>See them on Upgrade search</a>"
+        return (f"<a class='btn pri' href='{GUARD_SETUP_HREF}'>Set them up</a> "
+                "<a href='/search#safety'>See them on Upgrade search</a>")
     if key == "private trackers":
         return ("<a class='btn pri' href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list them</a> " +
                 post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
@@ -18073,12 +20409,16 @@ def render_setup(st):
     th = "<tr><th>State</th><th>Step</th><th class=act><span class=sr>Action</span></th></tr>"
     all_done = bool(cl) and not open_rows
     n_na = len(done_rows) - done            # the folded rows are the done steps and the ones not needed
+    # the steps that wait for a Managed library: the count grows when one is, so say so before it does
+    later = [SETUP_STEPS.get(k, (k,))[0] for k in na if str(na[k]).startswith(SETUP_NOT_MANAGED)]
     head = (all_clear(f"Set up: all {len(counted)} steps done", "Everything runs on its own now. "
                       "<a href='/'>Status</a> shows how it is going.") if all_done else
             f"<div class=setg>{arc_gauge(done / len(counted) * 100 if counted else None, 'steps done', f'{done}/{len(counted)}', 110, 'sm')}"
-            f"<p class=mut>{done} of {len(counted)} done"
-            + (f" ({plural(len(cl) - len(counted), 'step')} not needed here)" if len(cl) > len(counted) else "")
-            + ". Work down the list; the next step has the button.</p></div>")
+            f"<p class=mut>{done} of {len(counted)} done, {len(counted) - done} to go"
+            + (f" (and {plural(len(cl) - len(counted), 'step')} not needed here)" if len(cl) > len(counted) else "")
+            + ". Work down the list; the next step has the button."
+            + (f" More steps appear once a library is Managed ({_e(' and '.join(later))})." if later else "")
+            + "</p></div>")
     # the upgrade search on before the naming and x264 steps: it may grab files the tiers can't tell apart yet
     sw_ = setup_sweep_warning(cl)
     warn = f"<section class=warn><p>{_e(sw_)}</p></section>" if sw_ else ""
@@ -18272,6 +20612,11 @@ def wizard_clean(raw):
         dr["jobs"] = list(dict.fromkeys(jobs))
     if d.get("started") is True:
         dr["started"] = True
+    # the apps a Look for apps already picked for you once (found, not in the config): a later look doesn't pick
+    # them again, so a Not now stays
+    lk = [b for b in d.get("looked") or [] if b in WIZARD_APP_BLOCKS] if isinstance(d.get("looked"), list) else []
+    if lk:
+        dr["looked"] = sorted(set(lk))
     lg = [b for b in d.get("logins") or [] if b in WIZ_LOGIN_BLOCKS] if isinstance(d.get("logins"), list) else []
     if lg:
         dr["logins"] = sorted(set(lg))
@@ -18519,11 +20864,39 @@ def wizard_preview(draft, cfg):
     forms = wizard_forms(draft, cfg)
     try:
         for f in forms:
+            cur = f
             m, _what = config_mutation(f, work)
             m(work)
     except ValueError as e:
-        return work, forms, str(e)
+        return work, forms, WizErr(str(e), wizard_form_step(cur))
     return work, forms, None
+
+
+class WizErr(str):
+    """a wizard refusal's text, with the step of the form that raised it (never guessed from the words)"""
+    step = None
+
+    def __new__(cls, text, step=None):
+        self = super().__new__(cls, text)
+        self.step = step
+        return self
+
+
+def wizard_form_step(f):
+    """the wizard step a form (wizard_forms) was built from: a new library or an address 2, modes and language
+    guards 3, quality profiles 4, an app or the private trackers 5, a report 6"""
+    s = f.get("section")
+    if s == "instance_add":
+        return 2
+    if s in ("integration", "integration_many"):
+        return 5
+    if s == "job_on":
+        return 6
+    if any(k.startswith(("lgshown~", "llshown~", "mode_")) for k in f):
+        return 3
+    if any(k.startswith("spshown~") for k in f):
+        return 4
+    return 2
 
 
 def wizard_notes_no_trackers(draft, noted):
@@ -18672,13 +21045,14 @@ def addon_writes_words(n, inst, usage=None):
             + ". Its own formats and scores are not touched.")
 
 
-def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None):
+def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):
     """what Save changes, grouped for Review and the confirm page (one builder, so the two never differ):
     {"modes": [(mode words, [library])] (every library's mode after Save, when a mode changes), "libs": [sentence],
     "caveats": [sentence] (what each new type does to the library's own formats, and the tools to stop first),
     "apps": [{app, url, env, envs, saved, login}], "trackers": [sentence], "reports": [report name],
     "other": [sentence]}. saved_envs: the key variables that already have a key (saved on the page, on step 5, or
-    set on the container); usage: the last Read the profiles (the formats a library already scores)"""
+    set on the container); usage: the last Read the profiles (the formats a library already scores); asked: the
+    download clients known to ask for a login (their optional login is then said as needed)"""
     cfg = cfg or {}
     items = wizard_word_items(draft, cfg, noted)
     g = {"modes": [], "libs": [], "caveats": [], "apps": [], "trackers": [], "reports": [], "other": []}
@@ -18729,7 +21103,8 @@ def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None):
                 g["apps"].append({"app": name + (f" {k + 1}" if len(urls) > 1 else ""), "url": u,
                                   "env": envs[0] if envs else None, "envs": envs,
                                   "saved": bool(envs) and all(e in saved for e in envs), "serves": sv,
-                                  "login": "step5" if data["block"] in WIZ_LOGIN_BLOCKS and not envs else
+                                  "login": ("asked" if data["block"] in set(asked or ()) else "step5")
+                                  if data["block"] in WIZ_LOGIN_BLOCKS and not envs else
                                   "card" if data["block"] in WIZ_LOGIN_CARD and not envs else None,
                                   "block": data["block"]})
         elif grp == "tracker":
@@ -18772,13 +21147,15 @@ def wizard_groups_html(g):
                 + ("<span class='pill p-ok'>Saved</span>" if a["saved"] else
                    " ".join(f"<code>{_e(e)}</code>" for e in a.get("envs") or [a["env"]]) + " <span class=mut>not "
                    "saved yet</span>" if a["env"] else
-                   f"<span class=mut>if {_e(a['app'])} asks for a login, add it on <a href='/wizard?step=5#keys'>"
-                   "step 5</a></span>" if a.get("login") == "step5" else
+                   f"<span class=mut>optional: if {_e(a['app'])} asks for a login, add it on <a "
+                   f"href='/wizard?step=5#app-{_e(a['block'])}'>step 5</a></span>" if a.get("login") == "step5" else
+                   f"<span class=bad>{_e(a['app'])} asked for a login: add its user name and password on <a "
+                   f"href='/wizard?step=5#app-{_e(a['block'])}'>step 5</a></span>" if a.get("login") == "asked" else
                    "<span class=mut>a login, if it asks for one: on its card after Save</span>"
                    if a.get("login") == "card" else "<span class=mut>none needed</span>")
                 + "</td></tr>" for a in g["apps"]) + "</table>")
             if any(a["env"] and not a["saved"] for a in g["apps"]):
-                out.append("<p class=help>A key not saved yet goes on <a href='/wizard?step=5#keys'>step 5</a> now, or "
+                out.append("<p class=help>A key not saved yet goes on <a href='/wizard?step=5#apps'>step 5</a> now, or "
                            "on <a href='/settings?tab=keys'>Settings → Keys</a> after Save.</p>")
         out.append("".join(f"<p>{_e(t)}</p>" for t in g["trackers"]))
     if g["reports"]:
@@ -18801,7 +21178,9 @@ def wizard_groups_summary(g):
         out.append("Libraries: no change")
     out += g.get("caveats") or []
     if g["apps"]:
+        asked = [a["app"] for a in g["apps"] if a.get("login") == "asked"]
         out.append(f"Connects {plural(len(g['apps']), 'app')}: " + ", ".join(a["app"] for a in g["apps"])
+                   + "".join(f"; {x} asked for a login: add its user name and password on step 5" for x in asked)
                    + ("; the keys not saved yet go on Settings → Keys" if any(a["env"] and not a["saved"]
                                                                             for a in g["apps"]) else ""))
     out += g["trackers"]
@@ -18848,7 +21227,7 @@ def wizard_auto_open(cfg, state):
         return False
     insts = (cfg or {}).get("instances") if isinstance((cfg or {}).get("instances"), dict) else {}
     return bool((cfg or {}).get("_seeded_by")) or \
-        not any(isinstance(i, dict) and not str(n).startswith("_") for n, i in insts.items())
+        not any(config_library(n, i) for n, i in insts.items())
 
 
 def _wiz_found_libs(found, cfg):
@@ -18958,7 +21337,7 @@ def wizard_update(step, f, draft, ctx):
         for b in WIZARD_APP_BLOCKS:
             if isinstance(cfg.get(b), (dict, list)) and cfg.get(b) or b == "prowlarr" and not _wiz_static(cfg):
                 continue      # already connected (its card on Settings changes it), or read from appdata (Prowlarr)
-            xs = [] if _wiz_static(cfg) else _found_addresses(found[b]) if b in found else []
+            xs = wiz_found_xs(found.get(b), cfg)
             typed = str(f.get(f"appurl~{b}", "")).strip().rstrip("/")
             if typed:
                 if not (block_url_ok(b, typed) or b == "rtorrent" and _scgi_url_ok(typed, need_port=False)) or \
@@ -19125,7 +21504,7 @@ def _wiz_action(i, go, label, cls=""):
 def _wiz_page(i, body, msg="", err="", refresh=False, warn=frozenset()):
     top = ""
     if err:
-        top += f"<section class=bad id=msg role=alert><p>{_e(err)}</p></section>"
+        top += f"<section class=bad id=msg role=alert>{flash_err_html(err)}</section>"
     elif msg:
         top += f"<section class=ok id=msg role=status><p>{_e(msg)}</p></section>"
     # Not now belongs to the step's form when there is one, so it keeps this page's edits as Back does
@@ -19199,10 +21578,11 @@ def _wiz_libraries(draft, ctx):
                        f"autocomplete=off aria-label='{_e(n)} API key' placeholder='paste its API key'> "
                        f"<button name=go value='key~{_e(n)}'>Save and test</button>")
             else:
-                key = "<span class=mut>the config names no key variable for it</span>"
+                key = ("<span class=mut>no key slot: this library's block in /config/instances.json names no key "
+                       "variable (<code>api_key_env</code>), so the page can't hold its key</span>")
             rows.append(f"<tr><td>{_e(n)}</td><td data-label=App>{_e(APP_NAMES.get(i['app'], i['app']))}</td><td data-label=Address><input "
                         f"name='url~{_e(n)}' value='{_e(u)}' maxlength=200 aria-label='{_e(n)} address' "
-                        "placeholder='http://192.168.1.10:7878'>"
+                        f"placeholder='http://192.168.1.10:{WIZ_APP_PORT.get(i['app'], 7878)}'>"
                         + (" <span class='pill p-find'>same as the example: check it</span>" if ex else "")
                         + f"</td><td class=wkey data-label='API key'>{key}</td></tr>")
         addr_rows = ("<table class='wlibs cards'><tr><th>Library</th><th>App</th><th>Address</th>"
@@ -19216,7 +21596,7 @@ def _wiz_libraries(draft, ctx):
                           Html("To take a library out, use Remove… on <a href='/settings?tab=libraries'>Settings → "
                                "Libraries</a> (it asks first).")]))
     elif insts:
-        out.append("<h3>In the config now</h3><table><tr><th>library</th><th>app</th><th>mode</th></tr>" + "".join(
+        out.append("<h3>In the config now</h3><table><tr><th>Library</th><th>App</th><th>Type</th></tr>" + "".join(
             f"<tr><td>{_e(n)}</td><td>{_e(i['app'])}</td><td>{_e(mode_words(i.get('mode'), i.get('ladder')))}</td></tr>"
             for n, i in sorted(insts.items())) + "</table><p class=help>To take one out, use Remove… on "
             "<a href='/settings?tab=libraries'>Settings → Libraries</a> (it asks first).</p>")
@@ -19235,12 +21615,14 @@ def _wiz_libraries(draft, ctx):
             "<h3>Add one by hand</h3>"
             f"<form method=post action='{WIZARD_POST}'><input type=hidden name=step value=2>"
             "<input type=hidden name=go value=addhand><label>Name <input name=new_name maxlength=60 required "
-            "placeholder=radarr></label> <label>App <select name=new_app><option>radarr</option><option>sonarr"
+            "placeholder=radarr_4k></label> <label>App <select name=new_app><option>radarr</option><option>sonarr"
             "</option></select></label> <label>Address <input name=new_url maxlength=200 required "
-            "placeholder='http://192.168.1.10:7878'></label> <label>Variable with its key <input name=new_key_env "
-            "maxlength=60 placeholder=RADARR_API_KEY></label> <button>Add</button></form>"
-            "<p class=help>Type the variable's <b>name</b>, not the key: save the key itself on "
-            "<a href='/settings?tab=keys'>Settings → Keys</a> after Save.</p>")
+            "placeholder='http://192.168.1.10:7878'></label> <button>Add</button> "
+            "<details class='hmore flat'><summary>More</summary><label>Name for its key row (optional) <input "
+            "name=new_key_env maxlength=60 placeholder=RADARR4K_API_KEY></label><p class=help>Only a label, made "
+            "from the library's name when left blank. Never the key itself.</p></details></form>"
+            "<p class=help>Once it is added, its row appears in the table above with a field for its API key: "
+            "paste the key there, then Save and test.</p>")
         return "".join(out)
     found = ctx.get("found")
     host = wizard_host(draft, cfg)
@@ -19308,7 +21690,8 @@ def _wiz_host_field(draft, ctx):
             "changes it later).</p></section>")
 
 
-WIZ_EXAMPLE_HOSTS = ("radarr", "sonarr", "192.168.1.10", "host")
+WIZ_APP_PORT = {"radarr": 7878, "sonarr": 8989}         # the usual port, for step 2's address example
+WIZ_EXAMPLE_HOSTS = ("radarr", "sonarr", "host")      # Docker-network names only: a LAN address can be the real one
 # step 2's key pill per library: the key's state for the address typed there, and its last test
 WIZ_KEY_PILL = {"env": ("p-ok", "from the container's variable"), "works": ("p-ok", "saved, works"),
                 "failed": ("p-bad", "saved, test failed"), "saved": ("p-ok", "saved"),
@@ -19391,15 +21774,17 @@ WIZ_LOSSLESS = ("Keep lossless audio where you have it",
 # in its own language (Korean audio on a Korean film) is never one of them (arrtool's "Not original language")
 WIZ_LANG_NO = ("Mostly English (recommended)",
                "A film or show in another language is still grabbed in its original language, for watching with "
-               "subtitles. Dubbed releases (tagged with a language that isn't the original's, or Russian, Ukrainian "
-               "or MULTi) are refused in Managed and Language guards only libraries, and dual-audio releases (an "
-               "extra language track) are refused or score far lower, so one without the extra track wins. A library "
-               "with anime in its name keeps them allowed.")
+               "subtitles. Dubbed releases are refused and dual-audio ones lose out.",
+               "Dubbed means tagged with a language that isn't the original's, or Russian, Ukrainian or MULTi: refused "
+               "in Managed and Language guards only libraries. Dual-audio releases (an extra language track) are "
+               "refused or score far lower, so one without the extra track wins. A library with anime in its name "
+               "keeps them allowed.")
 WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K-drama…)",
-                "Dubbed and dual-audio releases can be grabbed: the language guards are off in Managed and Language "
-                "guards only libraries. Use this when most of what you watch isn't in English, or you want an English "
-                "dub. Polish voice-overs and releases tagged with another language's code stay refused, so a Language "
-                "guards only library then adds just those two blocks.")
+                "Dubbed and dual-audio releases can be grabbed: the language guards are off. Use this when most of "
+                "what you watch isn't in English, or you want an English dub.",
+                "This applies to Managed and Language guards only libraries. Polish voice-overs and releases tagged "
+                "with another language's code stay refused, so a Language guards only library then adds just those "
+                "two blocks.")
 
 
 def _wiz_taste(draft, ctx):
@@ -19411,32 +21796,11 @@ def _wiz_taste(draft, ctx):
     radio = lambda name, val, cur, label, why: (  # noqa: E731
         f"<label class=wchoice><input type=radio name={name} value={val}{' checked' if cur == val else ''}> "
         f"<b>{_e(label)}</b><span class=mut>{_e(why)}</span></label>")
-    # one way, said in a sentence (a lone radio button read as a choice that isn't there)
-    out = [f"<fieldset><legend>Files <span class=mut>(Managed libraries)</span></legend>"
-           f"<input type=hidden name=files value={files}>"
-           f"<p><b>{_e(WIZ_FILES_LEAD[0])}</b> <span class=mut>{_e(WIZ_FILES_LEAD[1])}</span></p>"
-           # the Lossless copy is the owner's call, here
-           "<input type=hidden name=llshown value=1><label class=wchoice><input type=checkbox name=lossless value=on"
-           f"{' checked' if _wc(ctx, 'lossless', draft.get('lossless') is not False) else ''}> <b>{_e(WIZ_LOSSLESS[0])}</b>"
-           f"<span class=mut>{_e(WIZ_LOSSLESS[1])}</span></label>"
-           "<p class=help>Want to keep one particular big file? Later, on <a href='/upgrades'>Upgrades</a> (or Find, "
-           "To fix), press <b>Keep this copy</b> on that title. That works once its library is Managed. A library "
-           "that isn't Managed keeps its files as they are, whatever is set here.</p>",
-           "</fieldset><fieldset><legend>Languages <span class=mut>(Managed and Language guards only libraries)"
-           "</span></legend>",
-           radio("originals", "no", orig, WIZ_LANG_NO[0], WIZ_LANG_NO[1]),
-           radio("originals", "yes", orig, WIZ_LANG_YES[0], WIZ_LANG_YES[1]),
-           radio("originals", "mixed", orig, "Leave each library as it is",
-                 "Some libraries have the language guards on and some off; Settings → Libraries sets them "
-                 "one by one.") if draft.get("originals") == "mixed" else "",
-           "</fieldset><fieldset><legend>How careful</legend><p class=help>Read only changes nothing. The other types "
-           "let a plan you review set formats and scores: nothing is written until you press Apply on Changes, and "
-           "Settings → Libraries changes any library later.</p>"
-           "<p>Not sure? Take the Suggested picks: Managed for your main Radarr and Sonarr, Managed (4K) or (anime) "
-           "where the name says so, Read only for the rest.</p><ul class=wpick>"
-           + "".join(f"<li><b>{_e(h)}</b>: pick this for {_e(why)}</li>" for h, why in WIZ_PICK_IF)
-           + "</ul><table class=wmodes><tr class=whead><th>Library</th>"
-           + "".join(f"<th>{_e(h)}</th>" for h, _why in WIZ_PICK_IF) + "</tr>"]
+    # what each library may be comes first (the one choice that differs per library), then Files, then Languages
+    out = ["<fieldset><legend>What may Optimizearr change in each library?</legend>"
+           "<p class=help>Not sure? Take the Suggested picks: Managed for your main Radarr and Sonarr, Managed (4K) or "
+           "(anime) where the name says so, Read only for the rest.</p><table class=wmodes><tr class=whead>"
+           "<th>Library</th>" + "".join(f"<th>{_e(h)}</th>" for h, _why in WIZ_PICK_IF) + "</tr>"]
     any_sugg = False
     usage = ctx.get("usage") if isinstance(ctx.get("usage"), dict) else None
     for n, app, here in wizard_libraries(draft, cfg):
@@ -19454,7 +21818,7 @@ def _wiz_taste(draft, ctx):
         # the ladder a Managed library gets is the config's (the app's usual one); the choice just says Managed
         radio_ = lambda val, label: (f"<label><input type=radio name='mode~{_e(n)}' value={val}"  # noqa: E731
                                      f"{' checked' if want == val else ''}> {label}</label>")
-        no_lad = "<span class=mut>no ladder in the config</span>"
+        no_lad = "<span class=mut>not offered for this app here</span>"
         sg = wiz_suggest(n, app, insts.get(n) or {"app": app}, cfg)
         offered = dict(kinds_offered(n, insts.get(n) or {"app": app}))
         four_k = "uhd" in offered
@@ -19481,7 +21845,32 @@ def _wiz_taste(draft, ctx):
             out.append(f"<tr class=wwhy><td></td><td colspan=4 class=mut>{_e(n)}: {_e(t)}</td></tr>")
     out.append("</table>" + ("<p><button name=go value=suggest>Use the suggestions</button> <span class=mut>sets "
                              "each library to its Suggested choice; nothing is saved until the last step</span></p>"
-                             if any_sugg else "") + "</fieldset>" + kinds_help(pick=False))
+                             if any_sugg else "")
+               + "<p class=help>Read only changes nothing. The other types let a plan you review set formats and "
+               "scores: nothing is written until you press Apply on Changes, and Settings → Libraries changes any "
+               "library later.</p><ul class=wpick>"
+               + "".join(f"<li><b>{_e(h)}</b>: pick this for {_e(why)}</li>" for h, why in WIZ_PICK_IF)
+               + "</ul>" + kinds_help(pick=False) + "</fieldset>")
+    # Files: one way, said in a sentence (a lone radio button read as a choice that isn't there)
+    out += [f"<fieldset><legend>Files <span class=mut>(Managed libraries)</span></legend>"
+            f"<input type=hidden name=files value={files}>"
+            f"<p><b>{_e(WIZ_FILES_LEAD[0])}</b> <span class=mut>{_e(WIZ_FILES_LEAD[1])}</span></p>"
+            # the Lossless copy is the owner's call, here
+            "<input type=hidden name=llshown value=1><label class=wchoice><input type=checkbox name=lossless value=on"
+            f"{' checked' if _wc(ctx, 'lossless', draft.get('lossless') is not False) else ''}> "
+            f"<b>{_e(WIZ_LOSSLESS[0])}</b><span class=mut>{_e(WIZ_LOSSLESS[1])}</span></label>"
+            "<p class=help>Want to keep one particular big file? Later, on <a href='/upgrades'>Upgrades</a> (or Find, "
+            "To fix), press <b>Keep this copy</b> on that title. That works once its library is Managed. A library "
+            "that isn't Managed keeps its files as they are, whatever is set here.</p></fieldset>",
+            "<fieldset><legend>Languages <span class=mut>(Managed and Language guards only libraries)</span></legend>",
+            radio("originals", "no", orig, WIZ_LANG_NO[0], WIZ_LANG_NO[1]),
+            radio("originals", "yes", orig, WIZ_LANG_YES[0], WIZ_LANG_YES[1]),
+            radio("originals", "mixed", orig, "Leave each library as it is",
+                  "Some libraries have the language guards on and some off; Settings → Libraries sets them "
+                  "one by one.") if draft.get("originals") == "mixed" else "",
+            "<details class=hfold><summary>More</summary>"
+            f"<p><b>{_e(WIZ_LANG_NO[0])}</b>: {_e(WIZ_LANG_NO[2])}</p>"
+            f"<p><b>{_e(WIZ_LANG_YES[0])}</b>: {_e(WIZ_LANG_YES[2])}</p></details></fieldset>"]
     return _wiz_form(3, "".join(out))
 
 
@@ -19549,7 +21938,8 @@ def _wiz_profiles(draft, ctx):
            "the most titles is ticked for you when nothing is picked yet.</p>",
            "<div class=findpanel><h3>Read the profiles</h3><p class=help>Asks each library for its quality profiles "
            "and counts the titles on each. It only reads.</p>"
-           + _wiz_action(4, "profiles", "Read the profiles" if not usage else "Read again", "pri") + "</div>"]
+           + (_wiz_action(4, "profiles", "Read the profiles", "pri") if not usage else
+              _wiz_action(4, "profiles", "Read again")) + "</div>"]
     host_warn = (f"<section class=warn><p>{_e(WIZ_NO_HOST)}: this container reads each library's key from its "
                  "appdata folder, but it doesn't know the address they answer at yet. <a "
                  "href='/wizard?step=2#host'>Step 2: Libraries</a></p></section>"
@@ -19595,7 +21985,7 @@ def _wiz_profiles(draft, ctx):
                         "placeholder='comma separated'></label>")
         else:
             err = (u or {}).get("error")
-            body.append((f"<p class=mut>Couldn't read it: {error_fix_html(err, lib=n)}</p>" if err else "")
+            body.append((f"<div class='mut errbox'>Couldn't read it: {error_fix_html(err, lib=n)}</div>" if err else "")
                         + f"<label>Profile names <input name='ptext~{_e(n)}' maxlength=400 value='{_e(_wt(ctx, f'ptext~{n}', ', '.join(cur)))}' "
                           "placeholder='HD-1080p, Ultra-HD'></label>")
         body.append("</fieldset>")
@@ -19621,6 +22011,16 @@ def wiz_name_fold(names, one, many, note=""):
             + "</details>")
 
 
+def queue_trackers_words(removals_on):
+    """what queue cleaning does to a private tracker's torrent, the same on wizard steps 5 and 6 and the Queue page:
+    it only lists until its removals are turned on"""
+    return (("Queue cleaning removes stuck downloads: a removed torrent stops seeding, which hurts your ratio on a "
+             "private tracker." if removals_on else
+             "Queue cleaning only lists stuck downloads until you turn removals on. If you do, a removed torrent stops "
+             "seeding, which hurts your ratio on a private tracker.")
+            + " List those trackers and their torrents always stay.")
+
+
 def _wiz_apps(draft, ctx):
     cfg = ctx.get("cfg") or {}
     det = ctx.get("detected") if isinstance(ctx.get("detected"), dict) else None
@@ -19628,6 +22028,12 @@ def _wiz_apps(draft, ctx):
              and a.get("block") in WIZARD_APP_BLOCKS}
     chosen = draft.get("apps") or {}
     out = []
+    try:
+        new, _forms, err = wizard_preview(draft, cfg)
+    except Exception:                                   # noqa: BLE001  the note is only a hint
+        new, err = None, True
+    if not err:
+        out.append(wiz_noprofile_note(new))
     nohost = wizard_host(draft, cfg) == ""
     if _wiz_static(cfg):
         out.append("<section class=info><p>" + conn_static_html("apps", "type the address of each app you use below")
@@ -19647,7 +22053,7 @@ def _wiz_apps(draft, ctx):
                    "asking each usual address who it is. "
                    "It never reads their files and never sends a password.</p>"
                    + _wiz_action(5, "detect", "Look for apps" if not det else "Look again", "pri") + "</div>")
-    body = []
+    body = ["<span id=apps></span>"]
     arr_kinds = set(ctx.get("arr_dl_kinds") or [])
     for title, blocks in INTEGRATION_GROUPS[:3]:
         body.append(f"<h3 class=igrp>{_e(title)}</h3>" + (f"<p class='mut igwhat'>{_e(INTEGRATION_GROUP_WHAT[title])}</p>"
@@ -19658,28 +22064,22 @@ def _wiz_apps(draft, ctx):
             cur = cfg.get(b)
             if b in DL_CARD_KINDS and not (cur or b in found or b in chosen or b in arr_kinds):
                 continue     # Transmission, Deluge, rTorrent: offered when an arr uses one (or it is found or set)
-            if isinstance(cur, dict) and cur.get("url") or isinstance(cur, list):
+            connected = isinstance(cur, dict) and cur.get("url") or isinstance(cur, list)
+            if connected:
                 cell = "<span class='pill p-ok'>Connected</span>"
             else:
                 cell = wiz_app_cell(b, found.get(b), chosen.get(b), cfg, dict(ctx, draft=draft), nohost, det)
-            body.append(f"<tr><td><b>{_e(name)}</b><div class=mut>{_e(INTEGRATION_WHAT.get(b, ''))}</div></td>"
-                        f"<td>{cell}</td></tr>")
+            cell += wiz_row_keys(b, ctx, bool(connected), b in chosen)
+            body.append(f"<tr id='app-{_e(b)}'><td><b>{_e(name)}</b><div class=mut>"
+                        f"{_e(INTEGRATION_WHAT.get(b, ''))}</div></td><td>{cell}</td></tr>")
         body.append("</table>")
-    noslot = [INTEGRATION_EDITORS[b][0] for b in (draft.get("apps") or {})
-              if b in INTEGRATION_EDITORS and not cfg.get(b) and b not in {r.get("kind") for r in ctx.get("app_slots") or []}]
-    if noslot and ctx.get("app_slots") is not None:
-        body.append("<p class=mut>" + _e(", ".join(noslot)) + ": no key slot here; a login, if its web UI asks for "
-                    "one, is set on its card on <a href='/settings?tab=integrations'>Settings → Integrations</a> after "
-                    "Save.</p>")
-    if ctx.get("app_slots") or any(r.get("kind") in INTEGRATION_ORDER for r in ctx.get("key_rows") or []):
-        body.append("<p class=help>Keys aren't part of this form: save each one in its own field under <a "
-                    "href='#keys'>Keys and passwords</a> below, or on <a href='/settings?tab=keys'>Settings → Keys</a> "
-                    "after Save.</p>")
-    else:
-        body.append("<p class=help>Pick an app above, then press <b>Show key slots</b>: its key slot appears "
-                    "here.</p>")
-    body.append("<p><button name=go value=keys>Show key slots</button> <span class=mut>keeps the picks and shows "
-                "a key field for each app picked</span></p>")
+    # the picks the key fields follow are the draft's: a pick changed on the page shows its field after Update (the
+    # hidden copy of Next comes first in the form, so Enter still means Next)
+    body.append("<p class='wupd mut'><button class=wquiet name=go value=update>Update</button> Changed a pick or "
+                "typed a new address? Press Update to show its key field.</p>"
+                "<p class=help>A key typed in a row is saved when you press Next, Back or Update (a blank field "
+                "changes nothing) and is never shown again; after Save, <a href='/settings?tab=keys'>Settings → "
+                "Keys</a> tests and changes them.</p>")
     hidden = [INTEGRATION_EDITORS[b][0] for b in DL_CARD_KINDS
               if not (cfg.get(b) or b in found or b in chosen or b in arr_kinds)]
     if hidden:
@@ -19696,30 +22096,68 @@ def _wiz_apps(draft, ctx):
         picked = set(draft.get("tracker_list") or [])
         fresh = not draft.get("trackers")               # nothing answered yet: tick what Prowlarr marks private
         tl = _wt(ctx, "tracker_list", "\n".join(x for x in draft.get("tracker_list") or [] if x not in sugg))
-        ticks = "".join(
-            f"<label class=nw><input type=checkbox name='trk~{k}'"
-            f"{' checked' if _wc(ctx, f'trk~{k}', x in picked or (fresh and x in priv)) else ''}> {_e(x)}"
-            + (" <span class='pill p-warn'>private</span>" if x in priv else "") + "</label> "
-            for k, x in enumerate(sugg))
+        pub = set(ctx.get("public_indexers") or ()) - priv
+
+        def tick(k, x):
+            return (f"<label class=nw><input type=checkbox name='trk~{k}'"
+                    f"{' checked' if _wc(ctx, f'trk~{k}', x in picked or (fresh and x in priv)) else ''}> {_e(x)}"
+                    + (" <span class='pill p-warn'>private</span>" if x in priv else "") + "</label> ")
+        # the private ones first (ticked for you), then those whose privacy isn't known (unticked); the public ones,
+        # with no ratio to keep, folded away. Each keeps its number, so the step reads the same ticks
+        order = sorted(enumerate(sugg), key=lambda kx: (kx[1] not in priv, kx[0]))
+        ticks = "".join(tick(k, x) for k, x in order if x not in pub)
+        pubs = [(k, x) for k, x in order if x in pub]
+        if pubs:
+            opened = any(x in picked for _k, x in pubs)
+            ticks += (f"<details class=wpub{' open' if opened else ''}><summary>Public indexers (no ratio to keep) "
+                      f"<span class=mut>{len(pubs)}</span></summary>" + "".join(tick(k, x) for k, x in pubs)
+                      + "</details>")
         body.append(
-            "<fieldset><legend>Private trackers?</legend><p class=help>Queue cleaning removes a stuck torrent from "
-            "the download client, and a torrent that stops seeding hurts your ratio on a private tracker. List those "
-            "trackers' indexer names and their torrents stay seeding.</p>"
+            "<fieldset><legend>Private trackers?</legend><p class=help>"
+            + _e(queue_trackers_words(queue_removals_on(cfg))) + "</p>"
             f"<label class=wchoice><input type=radio name=trackers value=none{' checked' if t == 'none' else ''}> "
             "<b>No private trackers</b></label>"
             f"<label class=wchoice><input type=radio name=trackers value=list{' checked' if t == 'list' else ''}> "
             "<b>Yes, these:</b></label>"
             + (f"<div class=wticks>{ticks}</div><p class=mut>Your indexers, as Radarr and Sonarr name them; the ones "
-               "Prowlarr marks private are ticked for you. Others:</p>" if sugg else "")
-            + "<textarea name=tracker_list rows=3 cols=40 maxlength=5000 placeholder='ExampleTracker (Prowlarr)&#10;"
-            f"AnotherTracker' aria-label='Private tracker indexer names, one a line'>{_e(tl)}</textarea>"
+               "Prowlarr marks private or semi-private are ticked for you, and those it doesn't mark either way are "
+               "listed with them, unticked. Others:</p>" if sugg else "")
+            + "<textarea name=tracker_list rows=2 cols=40 maxlength=5000 placeholder='e.g. MyTracker (Prowlarr)' "
+            f"aria-label='Private tracker indexer names, one a line'>{_e(tl)}</textarea>"
             "<p class=mut>The indexer's name as Radarr or Sonarr show it (Settings → Indexers), one per line. "
             "Ticking or typing one picks Yes, these.</p>"
             + "<p class=mut>Leave both unpicked to decide later (Setup keeps asking).</p></fieldset>")
-    return "".join(out) + _wiz_form(5, "".join(body), after=wizard_key_forms(ctx, set(INTEGRATION_ORDER), 5))
+    return "".join(out) + _wiz_form(5, "".join(body))
 
 
 WIZ_CUSTOM_PORT = "On a custom port? Type its address, e.g. http://192.168.1.10:{port}"
+
+
+def wiz_found_xs(row, cfg):
+    """the addresses step 5 offers for one app from the last Look for apps (a static connection looks around nowhere:
+    only what an arr's own settings name is suggested)"""
+    return [x for x in _found_addresses(row) if not _wiz_static(cfg) or x.get("via")] if isinstance(row, dict) else []
+
+
+def wizard_preselect(draft, detected, cfg):
+    """after Look for apps: each app it found that isn't in the config and wasn't offered before is picked in the
+    draft at its first address (Bazarr: each address found), as the radios show it, so its key field is there at
+    once. An app already offered once (looked) keeps what was picked for it, Not now included. -> the new draft"""
+    d = copy.deepcopy(draft or {})
+    apps, looked = dict(d.get("apps") or {}), set(d.get("looked") or [])
+    for a in (detected or {}).get("apps") or [] if isinstance(detected, dict) else []:
+        b = a.get("block") if isinstance(a, dict) else None
+        if b not in WIZARD_APP_BLOCKS or b in looked or (cfg or {}).get(b) or \
+                b == "prowlarr" and not _wiz_static(cfg):
+            continue
+        xs = [x["address"].rstrip("/") for x in wiz_found_xs(a, cfg)]
+        if not xs:
+            continue
+        looked.add(b)
+        if b not in apps:
+            apps[b] = (xs[:INTEGRATION_MANY_MAX] if len(xs) > 1 else xs[0]) if b in arrtool.LIST_OK_SECTIONS else xs[0]
+    d["apps"], d["looked"], d["started"] = apps, sorted(looked), True
+    return wizard_clean({"draft": d})["draft"]
 
 
 def wiz_app_cell(b, row, chosen, cfg, ctx, nohost, det):
@@ -19728,7 +22166,7 @@ def wiz_app_cell(b, row, chosen, cfg, ctx, nohost, det):
     Not now. With nothing found, the field alone, beside why (not found, its folder didn't answer, no address yet)"""
     name = INTEGRATION_EDITORS[b][0]
     # a static connection looks around nowhere: only what an arr's own settings name is suggested
-    xs = [x for x in _found_addresses(row) if not _wiz_static(cfg) or x.get("via")] if row else []
+    xs = wiz_found_xs(row, cfg)
     many = b in arrtool.LIST_OK_SECTIONS
     picked = chosen if isinstance(chosen, list) else [chosen] if isinstance(chosen, str) and chosen else []
     found_addrs = [x["address"] for x in xs]
@@ -19743,20 +22181,26 @@ def wiz_app_cell(b, row, chosen, cfg, ctx, nohost, det):
     served = (ctx.get("draft") or {}).get("bazarr_libs") or {}
 
     def serves(slot, addr):
-        """the libraries one Bazarr serves: a tick box each (its subtitles count for those), none ticked for you"""
-        if not libs:
+        """the libraries one Bazarr serves, folded: the summary names them ("serves: radarr, sonarr · change"), the
+        tick boxes inside (its subtitles count for those; none ticked for you, and the fold is open while none is),
+        then that server's key field. A typed address gets them once it is in the draft (after Update or Next)"""
+        if not libs or not addr:
             return ""
-        mine = served.get(addr) or []
-        return ("<div class=wserves><span class=mut>serves:</span> " + " ".join(
-            f"<label class=nw><input type=checkbox name='bzlib~{slot}~{_e(n)}'{' checked' if _wc(ctx, f'bzlib~{slot}~{n}', n in mine) else ''}> "
-            f"{_e(n)}</label>" for n in libs) + "</div>")
+        on = [n for n in libs if _wc(ctx, f"bzlib~{slot}~{n}", n in (served.get(addr) or []))]
+        summ = (f"serves: {_e(', '.join(on))} <span class=mut>· change</span>" if on else
+                "serves: no library yet <span class=mut>· pick</span>")
+        keys = "".join(wiz_key_field(r, WIZ_ROW_KEY_PREFIX["pick"], (ctx.get("key_errs") or {}).get(r["env"], ""))
+                       for r in ctx.get("app_slots") or [] if r.get("kind") == b and r.get("url") == addr)
+        return (f"<details class=wserve{'' if on else ' open'}><summary>{summ}</summary><div class=wserves>" + " ".join(
+            f"<label class=nw><input type=checkbox name='bzlib~{slot}~{_e(n)}'{' checked' if n in on else ''}> "
+            f"{_e(n)}</label>" for n in libs) + "</div></details>" + (f"<div class=wkeys>{keys}</div>" if keys else ""))
     if xs and many:
         return ("".join(f"<label class=wchoice><input type=checkbox name='appk~{b}~{k}'"
                         f"{' checked' if _wc(ctx, f'appk~{b}~{k}', x['address'] in picked) else ''}> Use {_e(x['address'])}{ver(x)}</label>"
-                        + serves(k, x["address"]) for k, x in enumerate(xs))
-                + f"<label class=wchoice>Another address: {field}</label>" + serves("t", other)
-                + "<span class=mut>none ticked: not now; each one ticked or typed is its own server, with its own "
-                  "key. Tick the libraries each one serves: its subtitles count for those.</span>")
+                        + serves(k, x["address"] if x["address"] in picked else "") for k, x in enumerate(xs))
+                + f"<label class=wchoice>Another address: {field}</label>"
+                + serves("t", other if other in picked else "")
+                + "<span class=mut>Each one ticked or typed is its own server, with its own key; none: not now.</span>")
     if xs:
         cur = _wt(ctx, f"app~{b}", next((str(k) for k, x in enumerate(xs) if x["address"] in picked),
                                         "other" if other else ""))
@@ -19784,7 +22228,7 @@ def wiz_app_cell(b, row, chosen, cfg, ctx, nohost, det):
         why = "<span class=mut>Not found" + ("" if det else " yet") + ".</span>"
     hint = "" if _wiz_static(cfg) else f"<div class=mut>{_e(WIZ_CUSTOM_PORT.format(port=port))}</div>"
     return (why + ("<div>" if why else "") + field + " <span class=mut>blank: not now</span>"
-            + ("</div>" if why else "") + hint + (serves("t", other) if many else ""))
+            + ("</div>" if why else "") + hint + (serves("t", other if other in picked else "") if many else ""))
 
 
 def wiz_prowlarr_cell(found, nohost):
@@ -19809,42 +22253,67 @@ def wiz_prowlarr_cell(found, nohost):
     return "<span class=mut>Not found.</span>" + why
 
 
-def wizard_key_forms(ctx, kinds, step=None):
-    """the keys the config already names for these apps, each with its own field (outside the wizard's form: it
-    posts to the Keys gate, /settings/key, and comes back to this step), in the config's order (saving one
-    doesn't move the rows)."""
-    rows = [r for r in ctx.get("key_rows") or [] if r.get("kind") in kinds]
-    picked = ctx.get("app_slots") or [] if step == 5 else []
-    if not rows and not picked:
+# step 5's key field per app row: a key typed there goes with the step's form (Next, Back, Update)
+WIZ_ROW_KEY_PREFIX = {"pick": "appkey~", "cfg": "cfgkey~"}
+WIZ_KEY_SAVED = {"saved": ("p-ok", "Saved ✓"), "env": ("p-ok", "from the container's variable"),
+                 "moved": ("p-warn", "saved for another address: type it again"), "unset": ("p-warn", "not saved yet")}
+
+
+def wiz_key_field(r, prefix, err=""):
+    """one key's single-line field in its app's row: its name, the state (a saved key is never shown back) and, when
+    it was refused, why. Never a value"""
+    user = r.get("login") and str(r.get("env", "")).endswith("_USER") or str(r.get("label") or "").endswith("user name")
+    if r.get("state") == "unset" and key_is_optional(dict(r, labels=[r.get("label") or ""])):
+        cls, what = key_state_words(dict(r, labels=[r.get("label") or ""]))
+        pill = f"<span class={'bad' if cls == 'bad' else 'mut'}>{_e(what)}</span>"
+    else:
+        cls, what = WIZ_KEY_SAVED.get(r.get("state"), ("p-warn", "not saved yet"))
+        pill = f"<span class='pill {cls}'>{_e(what)}</span>"
+    lbl = str(r.get("label") or r["env"])
+    if r.get("kind") in arrtool.LIST_OK_SECTIONS and r.get("url"):
+        lbl = f"API key for {r['url']}"          # one per server: its address says which
+    return (f"<div class=wkey><label><span class=kl>{_e(lbl)}</span> <input type={'text' if user else 'password'} "
+            f"name='{prefix}{_e(r['env'])}' autocomplete={'off' if user else 'new-password'} spellcheck=false "
+            f"maxlength=512 size=36 aria-label='{_e(lbl)} ({_e(r['env'])})' placeholder='"
+            f"{'type it to save' if r.get('state') in (None, 'unset', 'moved') else 'type a new one to replace it'}'>"
+            f"</label> {pill}" + (f"<div class='bad errbox' role=alert>{conn_test_html(err, r.get('kind'))}</div>"
+                                  if err else "") + "</div>")
+
+
+def wiz_row_keys(b, ctx, connected, picked):
+    """the key fields of one app's row on step 5: for an app in the config, its keys as Settings → Keys has them (saved
+    through the Keys gate); for one picked in the draft, the keys the saved config will name (the step-5 key gate).
+    An app picked with no key says so; one not picked shows nothing"""
+    errs = ctx.get("key_errs") or {}
+    if connected:
+        rows = [r for r in ctx.get("key_rows") or [] if r.get("kind") == b]
+        rows = [dict(r, label=" / ".join(r.get("labels") or [r["env"]])) for r in rows]
+        prefix = WIZ_ROW_KEY_PREFIX["cfg"]
+    elif picked:
+        if b in arrtool.LIST_OK_SECTIONS:
+            return ""                     # each server's key sits under it, in the cell (wiz_app_cell)
+        rows = [r for r in ctx.get("app_slots") or [] if r.get("kind") == b]
+        prefix = WIZ_ROW_KEY_PREFIX["pick"]
+    else:
         return ""
-    return ("<section class=wkeys id=keys><h3>Keys and passwords</h3>"
-            + ("<p class=help>For the apps already in the config. Each one is saved and tested on its own, at the "
-               "address the config has for it now.</p>" + inline_key_forms(rows, step) if rows else "")
-            + ("<p class=help>For the apps picked above: each key is saved for the address picked, under the "
-               "variable the config will name, and tested after Save (Settings → Keys).</p>"
-               + wizard_app_key_forms(picked) if picked else "")
-            + "</section>")
-
-
-def wizard_app_key_forms(rows):
-    """a password field per key of an app picked on step 5, each its own form (forms can't nest) posting to the
-    wizard (go=appkey): env and value only"""
-    out = []
-    for r in rows:
-        cls, what = KEY_STATE.get(r.get("state"), ("mut", ""))
-        out.append("<form class='inline keyform' method=post action='/wizard'><input type=hidden name=step value=5>"
-                   f"<input type=hidden name=go value=appkey><input type=hidden name=env value='{_e(r['env'])}'>"
-                   f"<label><span class=kl>{_e(' / '.join(r.get('labels') or [r['env']]))} <code>{_e(r['env'])}</code> "
-                   f"<span class={cls}>{what}</span></span><input type={'text' if r.get('login') and r['env'].endswith('_USER') else 'password'} "
-                   f"name=value autocomplete=off aria-label='{_e(r['env'])}' placeholder='paste it here'></label> "
-                   "<button>Save</button></form>")
-    return "<div class=keyforms>" + "".join(out) + "</div>" if out else ""
+    if b == "prowlarr" and not _wiz_static(ctx.get("cfg") or {}):
+        return ""                         # its key is read from its appdata folder (the cell says so)
+    if not rows:
+        if connected:
+            return ""
+        return ("<div class='wkeys mut'>" + (
+            f"No key. A login, if its web UI asks for one, goes on its card on <a href='/settings?tab=integrations'>"
+            "Settings → Integrations</a> after Save." if b in WIZ_LOGIN_CARD else
+            "No key needed." if ctx.get("app_slots") is not None else "") + "</div>")
+    return "<div class=wkeys>" + "".join(wiz_key_field(r, prefix, errs.get(r["env"], "")) for r in rows) + "</div>"
 
 
 # what a report needs besides being turned on, said beside its tick box on step 6
 WIZ_JOB_NEEDS = {"integrity-scan": "It needs your media mounted in this container (the Compose file's /host/media "
-                                   "line; Unraid's template has it) and the folders mapped on Settings → Storage; "
-                                   "without them it scans nothing."}
+                                   "line; on Unraid's template, fill in its empty Media share path) and "
+                                   "<code>storage.path_map</code> in the config file naming where the arrs' folders are "
+                                   "mounted here (the <a href='/storage'>Storage page</a> shows the block to "
+                                   "paste); without them it scans nothing."}
 
 
 def _wiz_jobs(draft, ctx):
@@ -19853,8 +22322,12 @@ def _wiz_jobs(draft, ctx):
     picked = set(draft.get("jobs") or [])
     on = [n for n in ("fleet", "audit", "upgrade-report", "import-check", "storage-audit", "queue-clean")
           if _wiz_job_on(cfg, n)]
-    out = ["<p class=help>These already run on their own and only read: "
-           + _e(", ".join(job_label(n)[0] for n in on)) + ".</p><h3>More reports you can turn on</h3><table>"]
+    qc_on = queue_removals_on(cfg)
+    reads = [job_label(n)[0] + (" (report only)" if n == "queue-clean" else "") for n in on
+             if not (n == "queue-clean" and qc_on)]
+    out = ["<p class=help>These already run on their own and only read: " + _e(", ".join(reads)) + "."
+           + (" Queue cleaning runs too, and removes stuck downloads." if "queue-clean" in on and qc_on else "")
+           + "</p><h3>More reports you can turn on</h3><table>"]
     for n, need in WIZARD_JOBS:
         if need and not any(b in final for b in need.split("|")):
             continue
@@ -19902,6 +22375,21 @@ def wiz_save_warnings(new):
     return out
 
 
+def wiz_noprofile_note(new):
+    """a note (never a refusal) for each Managed library of the wizard's preview with no quality profile picked:
+    its plan would score nothing. Step 5 and Review show it; Next and Save still go on"""
+    noprof = [n for n, i in sorted(((new or {}).get("instances") or {}).items())
+              if isinstance(i, dict) and i.get("mode") == "tiered" and not i.get("score_profiles")]
+    if not noprof:
+        return ""
+    one = len(noprof) == 1
+    who = _e(", ".join(noprof)) if len(noprof) <= WIZ_NAMES_SHOWN else f"{len(noprof)} libraries"
+    return (f"<section class=warn><p>{who} {'is' if one else 'are'} Managed but no quality profile is picked, so "
+            f"{'its plan' if one else 'their plans'} will score nothing. <a href='/wizard?step=4'>Step 4: Profiles "
+            "→</a></p>" + (wiz_name_fold(noprof, "library", "libraries") if len(noprof) > WIZ_NAMES_SHOWN else "")
+            + "</section>")
+
+
 def _wiz_review(draft, ctx):
     cfg = ctx.get("cfg") or {}
     new, forms, err = wizard_preview(draft, cfg)
@@ -19911,12 +22399,8 @@ def _wiz_review(draft, ctx):
         k = wizard_err_step(err, draft, cfg)
         out.append(f"<section class=bad role=alert><p>This can't be saved yet: {_e(err)}</p><p><a class='btn small' "
                    f"href='/wizard?step={k}'>Go to step {k}: {_e(WIZARD_STEPS[k - 1][2])}</a></p></section>")
-    noprof = [n for n, i in sorted(((new or {}).get("instances") or {}).items())
-              if isinstance(i, dict) and i.get("mode") == "tiered" and not i.get("score_profiles")] if not err else []
-    if noprof:
-        out.append("<section class=warn><p>" + "".join(
-            f"{_e(n)}: no quality profile named, so nothing will be scored. " for n in noprof) +
-            "<a href='/wizard?step=4'>Step 4: Profiles</a></p></section>")
+    if not err:
+        out.append(wiz_noprofile_note(new))
     for w in wiz_save_warnings(new) if not err else []:
         out.append(f"<section class=warn><div>{w}</div></section>")
     if ctx.get("staged"):
@@ -19927,13 +22411,17 @@ def _wiz_review(draft, ctx):
         saved = {r["env"] for r in list(ctx.get("key_rows") or []) + list(ctx.get("app_slots") or [])
                  if r.get("state") in ("saved", "env")}
         out.append("<h3>What Save changes</h3>" + wizard_groups_html(
-            wizard_groups(draft, cfg, ctx.get("no_trackers"), saved, usage=ctx.get("usage"))))
+            wizard_groups(draft, cfg, ctx.get("no_trackers"), saved, usage=ctx.get("usage"),
+                          asked={r.get("kind") for r in ctx.get("app_slots") or [] if r.get("login_asked")})))
     else:
         out.append("<p>Nothing to change: the config already says all of this.</p>")
     rows = wizard_diff(cfg, new) if forms and not err else []
     if rows:
+        g_ = wizard_groups(draft, cfg, ctx.get("no_trackers"), set(), usage=ctx.get("usage"))
+        real = ("the lists above have the real ones" if g_["apps"] or g_["trackers"] else
+                "the list above has the real ones" if g_["modes"] or g_["libs"] else "")
         out.append("<details class=hfold><summary>The config change, line by line <span class=mut>(addresses "
-                   "shown as host-1, host-2…; the table above has the real ones)</span></summary><table><tr><th>setting"
+                   "shown as host-1, host-2…" + ("; " + real if real else "") + ")</span></summary><table><tr><th>setting"
                    "</th><th>now</th><th>after Save</th></tr>" + "".join(
                        f"<tr><td><code>{_e(r['key'])}</code></td><td>{_e(diff_value_words(r['key'], r['old']))}</td>"
                        f"<td>{_e(diff_value_words(r['key'], r['new']))}</td></tr>" for r in rows) + "</table></details>")
@@ -19948,7 +22436,10 @@ def _wiz_review(draft, ctx):
 
 
 def wizard_err_step(err, draft, cfg):
-    """the wizard step a refusal belongs to: a profile -> 4, an app or tracker -> 5, a report -> 6, else 2"""
+    """the wizard step a refusal belongs to: the step of the form that raised it (wizard_preview). A text that didn't
+    come from a form is placed by its words: a profile -> 4, an app or tracker -> 5, a report -> 6, else 2"""
+    if getattr(err, "step", None) in range(2, 7):
+        return err.step
     e = str(err).lower()
     if "profile" in e:
         return 4
@@ -19972,16 +22463,21 @@ def render_wizard(i, draft, ctx, msg="", err=""):
     return _wiz_page(i, body, msg, err, warn=wiz_warn_steps(draft, ctx) if i > 2 else frozenset())
 
 
-def wizard_confirm_body(draft, cfg, noted=False, saved_envs=(), usage=None):
+def wizard_confirm_body(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):
     words = wizard_words(draft, cfg, noted)
     try:
         new, _forms, err = wizard_preview(draft, cfg)
     except Exception:                                   # the confirm page still shows; the save checks again
         new, err = None, True
     warn = "".join(f"<div class=warn>{w}</div>" for w in wiz_save_warnings(new)) if not err else ""
-    lines = wizard_groups_summary(wizard_groups(draft, cfg, noted, saved_envs, usage)) if words else []
+    lines = wizard_groups_summary(wizard_groups(draft, cfg, noted, saved_envs, usage, asked)) if words else []
     return ("<h2>Save the setup?</h2>" + warn + "<ul class=wwords>" + "".join(f"<li>{_e(w)}</li>" for w in lines)
-            + "</ul>" + WIZ_SAVE_STEPS)
+            + "</ul>" + confirm_lines(
+                does="Optimizearr's own settings file is written once. Then it reads your libraries (the Apps check, "
+                     "the library audit and Upgrades) and makes a plan.",
+                keeps="Nothing is sent to Radarr or Sonarr until you press Apply on Changes.",
+                undo="the old settings are kept: <a href='/settings?tab=general#config-backups'>Settings → General → "
+                     "Config backups</a> rolls them back."))
 
 
 def read_only_libs(cfg):
@@ -19989,7 +22485,7 @@ def read_only_libs(cfg):
     report, skips the first (arrtool's model.protected: mode "protect")"""
     ro, managed = [], []
     for n, c in ((cfg or {}).get("instances") or {}).items():
-        if isinstance(c, dict) and not str(n).startswith("_"):
+        if config_library(n, c):
             (ro if c.get("mode") == "protect" else managed).append(n)
     return ro, managed
 
@@ -20024,8 +22520,9 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
     busy = [n for n in WIZARD_FIRST_LOOK if (jobs.get(n) or {}).get("running") or (jobs.get(n) or {}).get("queued")]
     plan = plan or {}
     unscored = dict(unscored or ())
-    out = ["<section class=ok id=msg role=status><h2>Saved</h2><p>The config is written (the old one is in "
-           "state/config-backups). Nothing was sent to an arr.</p></section>"]
+    out = ["<section class=ok id=msg role=status><h2>Saved</h2><p>The config is written. Nothing was sent to an arr. "
+           "The old one is kept: <a href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> "
+           "rolls it back.</p></section>"]
     if busy:
         out.append("<section class=info><h2>Reading your libraries…</h2><p>" + _e(", ".join(
             job_label(n)[0] for n in busy)) + " running. This page reloads until they're done.</p></section>")
@@ -20064,7 +22561,8 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
             out.append("<section><h2>What it found</h2><p class=mut>The audit hasn't written a result yet; Status shows "
                        "it when it has.</p></section>")
     # a key saved for an address the Save changed is as missing as one never saved
-    need = [r for r in keys or [] if r.get("state") in ("unset", "moved")]
+    need = [r for r in keys or [] if r.get("state") in ("unset", "moved")
+            and not (r.get("state") == "unset" and key_is_optional(r) and not r.get("login_asked"))]
     if need:
         out.append("<section class=warn><h2>Keys still needed</h2><p>Nothing that needs these can read its app "
                    "until the key is saved:</p><ul>" + "".join(
@@ -20095,13 +22593,22 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
         out.append("<section class=warn><h2>Next: the plan</h2><p>The plan stopped before it was ready: Changes shows "
                    "why, with Run plan to try again.</p><p><a class='btn pri' href='/changes#plan'>Open Changes</a>"
                    "</p></section>")
-    left = [(k, h) for k, ok, h in st.get("checklist") or [] if not ok]
+    # numbered as Setup numbers them: the steps not needed here have no number, the rest run 1 … N
+    na = st.get("setup_na") or {}
+    left, n = [], 0
+    for k, ok, h in st.get("checklist") or []:
+        if k in na:
+            continue
+        n += 1
+        if not ok:
+            left.append((n, k, h))
     if left:
         # the library step says why it is still open (right after the wizard it would read as done)
         out.append("<section><h2>Still to do</h2><ol>" + "".join(
-            f"<li><a href='{_e(SETUP_STEP_PAGE.get(k, '/setup'))}'>{_e(SETUP_STEPS.get(k, (k, ''))[0])}</a>"
+            f"<li value={i}><a href='{_e(SETUP_STEP_PAGE.get(k, '/setup'))}'>{_e(SETUP_STEPS.get(k, (k, ''))[0])}</a>"
             + (f" <span class=mut>{_e(h)}</span>" if k == "config edited" else "") + "</li>"
-            for k, h in left) + "</ol><p><a href='/setup'>Setup</a> keeps this list.</p></section>")
+            for i, k, h in left) + "</ol><p><a href='/setup'>Setup</a> keeps this list, with the same numbers.</p>"
+            "</section>")
     return page("Setup wizard", "".join(out), refresh=10 if busy or plan.get("busy") else False,
                 h1="Setup wizard: done", current="/wizard")
 
@@ -20167,22 +22674,24 @@ def log_what_to_do(job, lines):
     errs = [x for x in run if LOG_ERROR_RX.search(x) and not re.search(r"\b0 fail", x)]
     if not errs:
         return log_next_steps(job, lines)
-    last = plain_error(re.sub(r"^\d\d-\d\d \d\d:\d\d(:\d\d)? ", "", errs[-1].strip()))
+    last = re.sub(r"^\d\d-\d\d \d\d:\d\d(:\d\d)? ", "", errs[-1].strip())
     app = job_error_app(job, last)
-    if looks_like_bug("\n".join(errs)) or any(x.startswith("Traceback") for x in errs):
-        what = ("It stopped on an error in Optimizearr itself, not on a setting: <a href='/system/about#support'>"
-                "download the support bundle</a> and open an issue. Run it again from Tasks first; it may pass.")
-    elif _ERR_KEY_RX.search(last) or _ERR_DOWN_RX.search(last):
-        what = error_fix_html(last, app).split("<span class=fixline>", 1)[-1].replace("</span>", "") + \
-            " Then run it again from Tasks."
-    elif job == "verify":
+    ew = error_words(last, app)
+    if looks_like_bug("\n".join(errs)) or any(x.startswith("Traceback") for x in errs) or ew.kind == "bug":
+        what = ("It stopped on an error inside Optimizearr itself: a bug, not a setting. <a href='/system/about#support'>"
+                "Download the support bundle</a> and open an issue. Run it again from Tasks first; it may pass.")
+    elif job == "verify" and ew.kind in ("said", "unknown"):
         what = ("A test release didn't score as expected: usually a format or score was edited in the arr. Press "
                 "Check for edits, then <a href='/changes#plan'>Run plan and Apply</a> on Changes puts it back; the "
                 "config check runs again after Apply.")
+    elif ew.kind not in ("said", "unknown"):
+        # the class's own words and links (a refused key, no answer, a web page, a full disk …)
+        what = f"<span class=errp>{_e(ew.said)}{' ' + ew.fix if ew.fix else ''}</span> Then run it again from Tasks."
     else:
         what = "Read the last red lines below; when it is fixed, run it again from Tasks."
     down = "".join(f"<p>{x}</p>" for x in log_down_steps(lines))
-    return (f"<section class=warn><p><b>What to do:</b> {what}</p>{down}<p class=mut>Last error: {_e(last[:300])}</p>"
+    return (f"<section class=warn><p><b>What to do:</b> {what}</p>{down}<p class=mut>Last error: "
+            f"<code>{_e(plain_error(last)[:ERR_DETAIL_MAX])}</code></p>"
             f"<p><a class='btn small' href='/system/tasks#job-{_e(job)}'>Open it on Tasks</a></p></section>")
 
 
@@ -20217,7 +22726,29 @@ def log_next_steps(job, lines):
         if out else ""
 
 
-def render_logs(state_dir, job=None, now=None, level="", q=""):
+LOG_LEGEND = ("<details class=logkey><summary>How to read this log</summary><ul>"
+              "<li><b>=====</b> starts a run, with its date.</li>"
+              "<li><b>[ok]</b> a test release scored as expected. <b>[FAIL]</b> it didn't: the next line lists the "
+              "formats it got, the ones missing and the ones it shouldn't have. <b>??</b> it couldn't be checked.</li>"
+              "<li><b>note:</b> for your information. <b>STOP:</b> the command refused or gave up, and says why. "
+              "<b>CRASHED:</b> it stopped on an error in Optimizearr itself.</li>"
+              "<li><b>CF</b> = custom format. <b>CREATE CF</b> = a format the plan would add. <b>!!</b> = a format that "
+              "would be deleted while a profile still scores it.</li>"
+              "<li>\"dry run (add --apply)\" and \"apply with: …\" are the command line's hints; on the page the "
+              "button does that.</li></ul></details>")
+
+
+def log_last_result(job, j):
+    """above a log: the job's last result in one line (a pill and its summary), from the service's jobs"""
+    if not isinstance(j, dict):
+        return ""
+    kind, pill = job_pill(job, j)
+    said = summary_text(j.get("summary")) if j.get("summary") else ""
+    when = f" {_when(j.get('last'))}" if j.get("last") else ""
+    return (f"<p class=pans><b>Last result:</b> {pill}{when}" + (f" · {_e(said[:300])}" if said else "") + "</p>")
+
+
+def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
     """/system/logs: one row per log; ?job=NAME its last lines (redacted, as everywhere), ?level=error and ?q= to
     narrow them"""
     d = os.path.join(state_dir, "logs")
@@ -20229,7 +22760,7 @@ def render_logs(state_dir, job=None, now=None, level="", q=""):
             body = (f"<p class=mut><a href='/system/logs'>All logs</a></p><section class=empty><h2>Nothing logged yet"
                     f"</h2><p>{_e(job_label(job)[0])} hasn't written a log yet: <a href='/system/tasks#job-{_e(job)}'>"
                     "run it from Tasks</a>, then come back here.</p></section>")
-            return page(f"Log: {job}", body, h1=f"Logs · {job}")
+            return page(f"Log: {job_label(job)[0]}", body, h1=f"Logs · {job_label(job)[0]}")
         html_, kept = log_view(lines, level, q)
         pills = " · ".join(
             f"<a{' class=cur aria-current=true' if level == v else ''} href='{_e(page_url('/system/logs', job=job, level=v or None, q=q or None))}'>{w}</a>"
@@ -20240,15 +22771,15 @@ def render_logs(state_dir, job=None, now=None, level="", q=""):
                 f"value='{_e(q)}' placeholder='find in this log'><button>Find</button>"
                 + (f" <a href='{_e(page_url('/system/logs', job=job, level=level or None))}'>clear</a>" if q else "")
                 + "</form>")
-        body = (log_what_to_do(job, lines) +
-                f"<p class=mut><a href='/system/logs'>All logs</a> · the last {LOG_LINES} lines of {_e(job)}.log, "
+        body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines) +
+                f"<p class=mut><a href='/system/logs'>All logs</a> · the last {LOG_LINES} lines of the {_e(job_label(job)[0])} log ({_e(job)}.log), "
                 "newest at the bottom. Each line starts with its time; each run with a ===== line and its date.</p>"
-                + f"<p class=pills>{pills}</p>" + form
+                + LOG_LEGEND + f"<p class=pills>{pills}</p>" + form
                 + (f"<section><pre class=full>{html_}</pre></section>" if kept or not (level or q) else
                    "<section class=empty><h2>No line matches</h2><p>Nothing in the last "
                    f"{LOG_LINES} lines" + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
-        return page(f"Log: {job}", body, h1=f"Logs · {job}")
+        return page(f"Log: {job_label(job)[0]}", body, h1=f"Logs · {job_label(job)[0]}")
     rows = []
     for n in log_names():
         p = os.path.join(d, f"{n}.log")
@@ -20257,7 +22788,9 @@ def render_logs(state_dir, job=None, now=None, level="", q=""):
         except OSError:
             continue
         when = datetime.datetime.fromtimestamp(st_.st_mtime).isoformat(timespec="seconds")
-        rows.append(f"<tr><td><a href='/system/logs?job={_e(n)}'>{_e(n)}</a></td><td>{when_text(when, now)}</td>"
+        nm = job_label(n)[0]
+        idn = f" <span class=mut>{_e(n)}.log</span>" if nm != n else ""
+        rows.append(f"<tr><td><a href='/system/logs?job={_e(n)}'>{_e(nm)}</a>{idn}</td><td>{when_text(when, now)}</td>"
                     f"<td>{st_.st_size / 1024:.0f} KB</td></tr>")
     body = ("<section><table><tr><th>log</th><th>last written</th><th>size</th></tr>" + "".join(rows) +
             "</table><p class=mut>Each log keeps about 5 MB and three old copies. Keys and tokens are blanked.</p>"
@@ -20268,12 +22801,14 @@ def render_logs(state_dir, job=None, now=None, level="", q=""):
 
 def render_about(st, info):
     v = st.get("versions") or {}
-    rows = (("Optimizearr", f"{v.get('tool')} (sha {v.get('tool_sha')})"),
-            ("Release-group data", f"{v.get('data_version')} (sha {v.get('data_sha')})"),
-            ("Config", f"{info.get('config')} (sha {v.get('config_sha')})"),
+    # the SHAs (for a bug report) go in the fold under the table, not after every value
+    rows = (("Optimizearr", f"{v.get('tool')}"),
+            ("Release-group data", f"{v.get('data_version')}"),
+            ("Config", f"{info.get('config')}"),
             ("State folder", f"{info.get('state')}" + (f", {st['state_mb']} MB" if st.get("state_mb") is not None
                                                         else "")),
-            ("Connection to the arrs", st.get("connection") or "api"),
+            ("Connection to the arrs", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
+                                                            str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),
             ("Last config check passed", when_plain(st["verify_passed"]) if st.get("verify_passed") else "never"),
             ("Python", info.get("python")),
@@ -20288,7 +22823,9 @@ def render_about(st, info):
     # its own h1, the name the footer, Help and Settings → Keys use; the Tasks · Logs · About tabs stay
     return page("About", "<section><img class=about-logo src='/logo.svg' alt='Optimizearr' width=220><table>" +
                 "".join(f"<tr><th>{_e(k)}</th><td>{_e(x)}</td></tr>" for k, x in rows) +
-                upd + "</table></section>" + get_help + support_bundle_html(info.get("bundle")) + support,
+                upd + "</table><details class=hmore><summary>Checksums (for a bug report)</summary><ul class=mut>"
+                f"<li>Optimizearr: {_e(v.get('tool_sha'))}</li><li>Release-group data: {_e(v.get('data_sha'))}</li>"
+                f"<li>Config: {_e(v.get('config_sha'))}</li></ul></details></section>" + get_help + support_bundle_html(info.get("bundle")) + support,
                 h1="About", doc_title="About")
 
 
@@ -20314,18 +22851,100 @@ SUPPORT_LINKS = (("Buy Me a Coffee", "https://buymeacoffee.com/brahhhndon"),
                  ("thanks.dev", "https://thanks.dev/u/gh/brahhhndon"))
 
 
-def render_apply_state(ap):
-    """the last Apply from the page, or the one running now"""
+# ---- Changes after a good Apply: the next Setup step the applied card names, and the config check's words
+def setup_next_step(st):
+    """the first open Setup step in Setup's order as (title, page); () when every needed step is done"""
+    na = (st or {}).get("setup_na") or {}
+    for x in (st or {}).get("checklist") or []:
+        if isinstance(x, (list, tuple)) and len(x) >= 2 and x[0] not in na and not x[1]:
+            return SETUP_STEPS.get(x[0], (str(x[0]),))[0], SETUP_STEP_PAGE.get(x[0], "/setup")
+    return ()
+
+
+def verify_why(summary):
+    """a failed config check's reason without arrtool's "VERIFY FAILED - the sweep is locked. Why:" lead"""
+    s = str(summary or "")
+    m = re.search(r"\bWhy:\s*(.+)", s)
+    return m.group(1) if m else "" if s.upper().startswith("VERIFY") else s
+
+
+def apply_card(ap, nxt=None, libs=None):
+    """the all-clear card after a good Apply whose config check passed, else "". nxt: Setup's next step as (title,
+    page), () when setup is done, None when not known (a link to Setup); libs: the libraries the plan wrote to"""
+    ok = ap.get("rc") == 0 and ap.get("verify_rc") == 0 and not ap.get("promote_error") and \
+        not (ap.get("running") or ap.get("queued"))
+    rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
+    if not ok or not ap.get("at") or rb:
+        return ""
+    libs = [str(x) for x in libs or []]
+    where = (" in " + _e(", ".join(libs[:-1]) + " and " + libs[-1] if len(libs) > 1 else libs[0])) if libs else ""
+    line = (f"Applied {_when(ap['at'])} ({_e(ap.get('by'))}) and checked: the formats and scores are live{where}, the "
+            "config check passed, and no file was touched." +
+            (f" Now live: {_e(', '.join(ap['promoted']))}." if ap.get("promoted") else ""))
+    if nxt:
+        btn = f"<a class='btn small nav' href='{_e(nxt[1])}'>Next: {_e(nxt[0])} →</a>"
+    elif nxt == ():
+        btn = "Setup is done: <a href='/'>Status</a> shows how it is going."
+    else:
+        btn = "<a class='btn small nav' href='/setup'>Next: Setup's next step →</a>"
+    return (f"<div class=allclear role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
+            f"<p>{line}</p><p>{btn}</p></div></div>")
+
+
+def _apply_changed_words(m):
+    return f"Nothing was applied: {m.group(1).strip()} was edited after this plan was made. Run plan again."
+
+
+def _apply_blocked_words(m):
+    return "Nothing was applied: " + m.group(1).strip().rstrip(".") + "."
+
+
+# the last line apply printed, by what it says, in words (first match wins; the line itself stays in the fold under
+# "What Apply printed"). The page's own refusals ("refused: ...") already read as sentences
+APPLY_WORDS = (
+    (re.compile(r"(?:STOP:\s*)?APPLY OK\b"),
+     "Every change was written and read back, and a fresh plan finds nothing left to change."),
+    (re.compile(r"(?:STOP:\s*)?this plan was made with a different tool/data/config/overlay"),
+     "Nothing was applied: the settings or the rank data changed after this plan was made. Press Run plan again, "
+     "read it, then Apply."),
+    (re.compile(r"(?:STOP:\s*)?(\S.*?) changed since the plan was made"), _apply_changed_words),
+    (re.compile(r"(?:STOP:\s*)?BLOCKED before any write:\s*(.*?)(?:\s*Nothing was applied\.)?\Z", re.S),
+     _apply_blocked_words),
+    (re.compile(r"(?:STOP:\s*)?POST-APPLY CHECKS FAILED"),
+     "The changes were written, but a check afterwards failed. Read the lines below; Undo an apply has Restore…."),
+    (re.compile(r"refused: the upgrade search is running\b"),
+     "Nothing was applied: the upgrade search is in the middle of a batch. Press Stop upgrade search, wait a "
+     "minute, then Apply again."),
+    (re.compile(r"refused:\s*(.*)", re.S), lambda m: "Nothing was applied: " + m.group(1).strip()),
+)
+
+
+def apply_words(summary):
+    """the last Apply's printed last line as a sentence. A line this table doesn't know goes through summary_text, so
+    it is never invented"""
+    t = str(summary or "").strip()
+    for rx, words in APPLY_WORDS:
+        m = rx.match(t)
+        if m:
+            return words(m) if callable(words) else words
+    return summary_text(t)
+
+
+def render_apply_state(ap, nxt=None, lead=False, libs=None):
+    """the last Apply from the page, or the one running now. lead: its all-clear card is at the top of the page
+    already, so step 3 keeps the plain line"""
     if ap.get("running") or ap.get("queued"):
-        return "<p class=warn>Applying the plan (backups, write, read-back, then verify)… this page refreshes</p>"
+        return ("<p class=warn>Applying the plan (backups, write, read-back, then the config check)… this page "
+                "refreshes</p>")
     if not ap.get("at"):
         return ""
     ok = ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and not ap.get("promote_error")
     out = [f"<p>Last Apply {_when(ap['at'])} ({_e(ap.get('by'))}): "
-           f"<b class={'ok' if ok else 'bad'}>{'applied' if ok else 'failed'}</b> {_e(ap.get('summary'))}"]
+           f"<b class={'ok' if ok else 'bad'}>{'applied' if ok else 'failed'}</b> {_e(apply_words(ap.get('summary')))}"]
     if ap.get("verify_rc") is not None:
-        out.append(f"; verify <b class={'ok' if ap['verify_rc'] == 0 else 'bad'}>"
-                   f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</b> {_e(ap.get('verify_summary'))}")
+        why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
+        out.append(f"; the config check <b class={'ok' if ap['verify_rc'] == 0 else 'bad'}>"
+                   f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</b>" + (f": {_e(why)}" if why else ""))
     if ap.get("promoted"):
         out.append(f"; now live: {_e(', '.join(ap['promoted']))}")
     if ap.get("promote_error"):
@@ -20336,22 +22955,18 @@ def render_apply_state(ap):
         # the config was rolled back after this Apply, so "live and checked" no longer holds
         out.append(f"<p class=warn>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
                    f"{_when(rb.get('at'))}): run plan to see where the arrs and the config differ.</p>")
-    elif ok and ap.get("verify_rc") == 0:     # S3: the goal state (VERIFY PASSED) gets the all-clear card
-        # in words, not the command line's ("Next: python3 arrtool.py verify" is done already)
-        line = (f"Applied {_when(ap['at'])} ({_e(ap.get('by'))}) and checked: the formats and scores are live, and "
-                "the config check passed." + (f" Now live: {_e(', '.join(ap['promoted']))}." if ap.get("promoted")
-                                              else ""))
-        out = [f"<div class=allclear role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
-               f"<p>{line}</p><p><a class='btn small nav' href='/setup'>Next: Setup's next step →</a></p></div></div>"]
+    elif ok and ap.get("verify_rc") == 0 and not lead:     # the goal state gets the all-clear card
+        out = [apply_card(ap, nxt, libs)]
     if not ok:
         # what next: the output below, the config check's log, and the arrs' own backups taken before the write
-        out.append("<p class=fixline>Read the apply output below"
+        out.append("<p class=fixline>Read what Apply printed below"
                    + (", then the <a href='/system/logs?job=verify&amp;level=error'>config check log</a>"
                       if ap.get("verify_rc") not in (0, None) else "")
                    + ". To put an arr back as it was, <a href='/backups'>Undo an apply</a> has Restore….</p>")
-    if ap.get("log"):
-        out.append(f"<details{'' if ok else ' open'}><summary>apply output (last 60 lines)</summary>"
-                   f"<pre>{_e(chr(10).join(ap['log']))}</pre></details>")
+    raw = str(ap.get("summary") or "").strip()
+    if ap.get("log") or (raw and not ok and raw != apply_words(raw)):
+        out.append(f"<details{'' if ok else ' open'}><summary>What Apply printed, line by line (last 60)</summary>"
+                   f"<pre>{_e(chr(10).join(ap.get('log') or [raw]))}</pre></details>")
     return "".join(out)
 
 
@@ -20375,8 +22990,9 @@ def plan_freshness(cs, pl):
         return "failed", "", ""
     if plan_applied(cs, pl):
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
-        return ("applied", "Applied:", "this plan was applied already, so it is live now" + ("; verify passed." if vrc == 0 else
-                                                             "; verify failed." if vrc is not None else ".") +
+        return ("applied", "Applied:", "this plan was applied already, so it is live now" + (
+                    "; the config check passed." if vrc == 0 else "; the config check failed." if vrc is not None
+                    else ".") +
                 " Stage a change, then plan it.")
     if pl.get("stale"):
         planned = pl.get("edits") or []
@@ -20429,25 +23045,30 @@ def apply_confirm_text(f, pd, cfg, other_config=False):
     dels = (pd or {}).get("deletes") or []
     head = (f"Apply {plural(total, 'change')} to {', '.join(names)}?" if names else "Apply the plan?")
     fresh = (f"<p class=warn><b>The config changed after this plan</b> (made {_when(f.get('plan', ''))}): titles moved "
-             "between profiles (Keep, Efficient) since then are not in it. Cancel and press Run plan again unless you "
+             "between profiles (Keep this copy, Efficient) since then are not in it. Cancel and press Run plan again unless you "
              "know why.</p>" if other_config else
              f"<p class=ok><b>Plan is current:</b> made {_when(f.get('plan', ''))} and it holds every staged change.</p>")
-    out = [f"<h2>{_e(head)}</h2>{fresh}<p>Backups first, then its writes to the arrs, a read-back and a config check."
-           + ("" if other_config else " Apply refuses if anything changed since the plan.") + "</p>"]
+    out = [f"<h2>{_e(head)}</h2>{fresh}", confirm_lines(
+        does="Optimizearr backs up each library's settings, then makes the changes listed below in Radarr and "
+             "Sonarr, reads them back to make sure they took, and runs the config check."
+             + ("" if other_config else " Apply refuses if anything changed since the plan."),
+        keeps="Your files: nothing is downloaded, renamed or deleted by Apply.",
+        undo="Restore… on <a href='/backups'>Undo an apply</a> puts each arr back (each library's backup is taken "
+             "right before its writes; a confirm page shows what it would change). The config files it copied in "
+             "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
+             "backups</a>.",
+        detail="The config files are <code>instances.json</code> and <code>rank-moves.json</code>, kept in "
+               "<code>state/config-backups</code>.")]
     if libs:
         out.append(render_plan_summary(pd, words=True))
     if dels:
-        out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')}.</p>")
+        out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use; the "
+                   "list is on Changes → the plan).</p>")
     if alone:
         # the page's mode words ("Managed"), not the config's ("tiered")
         out.append("<p><b>Left alone:</b> " + ", ".join(
             f"{_e(n)} ({_e(mode_words(m, ld).lower()) if m != '?' else 'nothing to change'})"
             for n, m, ld in alone) + ". Nothing is sent to them.</p>")
-    out.append("<p><b>Undo:</b> Restore… on <a href='/backups'>Undo an apply</a> puts the arr back (each library's "
-               "backup is taken right before its writes; a confirm page shows what it would change). The config "
-               "files it copied in (instances.json, rank-moves.json) are kept in state/config-backups and roll back "
-               "separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
-               "backups</a>.</p>")
     return "".join(out)
 
 
@@ -20462,7 +23083,9 @@ def render_apply_form(cs, pl):
     if (cs.get("apply") or {}).get("running") or (cs.get("apply") or {}).get("queued"):
         return ""
     if why:
-        return f"<p class=warn>Apply from the page is off: {_e(why)}.</p>"
+        p_, d_ = split_said(why)
+        return (f"<div class='warn errbox'><p><span class=errp>Apply from the page is off: {_e(said_mid(p_).rstrip('.'))}."
+                f"</span></p>{error_detail_html(d_)}</div>")
     # step 2 shows Run plan again as the page's one primary when the plan is out of date; this copy is then secondary
     again = "" if plan_freshness(cs, pl)[0] == "stale" else "pri"
     if plan_out_of_date(cs, pl):
@@ -20474,10 +23097,10 @@ def render_apply_form(cs, pl):
            "</p>" if dels else "")
     return ("<form method=post action='/changes/apply' class=applyform>"
             f"<input type=hidden name=plan value='{_e(pl.get('at'))}'>"
-            "<p>Apply the plan above: backups first, then the writes, a read-back, "
+            "<p>Apply the plan: backups first, then the writes, a read-back, "
             + ("copying the staged files into place, " if pl.get("promote") else "") +
             ("keeping the old tiers copy in state/config-backups (it is no longer read), " if pl.get("convert") else "")
-            + "and a verify." + ("" if plan_other_config(cs) else " Apply refuses if anything changed since the plan.")
+            + "and the config check." + ("" if plan_other_config(cs) else " Apply refuses if anything changed since the plan.")
             + "</p>" + ack +
             ("<p><button>Apply anyway…</button> <span class=mut>a confirm page comes next</span></p></form><p>"
              "<a href='#plan'>↑ Run plan again</a> <span class=mut>the safer way: a plan from the config as it is "
@@ -20505,6 +23128,12 @@ def plan_summary(ops):
     return {"created": len(ops.get("cf_create") or []), "adopted": adopted, "updated": len(upd) - adopted,
             "deleted": len(ops.get("cf_delete") or []), "profiles": profiles, "moves": len(ops.get("moves") or []),
             "other": max(0, total - main)}
+
+
+def plan_upgrades_on(ops):
+    """the profiles whose Upgrades Allowed this plan turns on (arrtool's own words in a profile's changes)"""
+    return [str(q.get("name")) for q in (ops.get("profile_update") or []) if isinstance(q, dict)
+            and any(str(c).startswith("Upgrades Allowed:") and "-> on" in str(c) for c in q.get("changes") or [])]
 
 
 def plan_rows(ops):
@@ -20578,7 +23207,7 @@ def render_plan_rows(lib):
     else:
         table = ("<table class=chg><tr><th>What</th><th>Change</th></tr>" + "".join(
             f"<tr><td>{_e(a)}</td><td>{_e(b)}</td></tr>" for a, b in rows) + "</table>")
-    return (table + f"<details class=plantext><summary>The plan's own text</summary><pre>{_e(lib.get('text'))}</pre></details>")
+    return (table + f"<details class=plantext><summary>The plan's own text</summary><p class=mut>The same changes as the command line prints them. CF = custom format; SIZE FLOOR = a quality's minimum size; MOVE = titles moved to another profile; note = something the plan left alone, and why.</p><pre>{_e(lib.get('text'))}</pre></details>")
 
 
 PLAN_COUNT_WORDS = {"created": ("format added", "formats added"), "adopted": ("format renamed", "formats renamed"),
@@ -20609,7 +23238,7 @@ def render_plan_summary(pd, words=False):
     fo = [f for f in pd.get("foreign") or [] if isinstance(f, dict)]
     if fo:
         rows = "".join(f"<tr><td>{_e(f.get('instance'))}</td><td>{_e(f.get('name'))}"
-                       f"{' <span class=mut>(keep_formats)</span>' if f.get('kept') else ''}</td><td>" +
+                       f"{' <span class=mut>(kept scored)</span>' if f.get('kept') else ''}</td><td>" +
                        _e("; ".join(f"{p[0]} {p[1]:+d}" for p in f.get("profiles") or []
                                     if isinstance(p, list) and len(p) == 2 and isinstance(p[1], int))) + "</td></tr>"
                        for f in fo[:200])
@@ -20617,7 +23246,8 @@ def render_plan_summary(pd, words=False):
                    f"{'carries' if len(fo) == 1 else 'carry'} a score</b> in a profile it scores. Those points add "
                    "to the rank scores, so a release can be counted twice (a TRaSH or Recyclarr set left in place "
                    "does this). The plan leaves them as they are. Set them to 0 in the arr, turn the other sync "
-                   "tool off for this library, or list them in <code>keep_formats</code> if you mean it."
+                   "tool off for this library, or press Keep it scored as it is on Changes if you mean it "
+                   "(<code>keep_formats</code>)."
                    "<table><tr><th>library</th><th>format</th><th>scores</th></tr>" + rows + "</table></div>")
     return "".join(out)
 
@@ -20626,13 +23256,88 @@ SIM_LANE_WORDS = {"x264": "x264 files that would upgrade to x265", "cf_score": "
                   "cutoff": "below the quality cutoff", "missing": "missing files"}
 
 
+def size_words(gb):
+    """a size in GB as words: TB from 1000 GB, whole GB from 10, one decimal below"""
+    gb = abs(float(gb))
+    return f"{gb / 1000:.1f} TB" if gb >= 1000 else f"{gb:.0f} GB" if gb >= 10 else f"{gb:.1f} GB"
+
+
+EST_SAME_SHARE = 0.02       # an estimated change under 2% of the files' size (or under 1 GB) is "about the same size"
+
+
+def est_saved_words(est, size_now=None):
+    """an estimate's GB saved in words: "about 5.9 TB smaller", "about 189 GB larger", "about the same size" or
+    "unknown" (never a negative number, never a doubled ~)"""
+    if not isinstance(est, (int, float)) or isinstance(est, bool) or est != est or abs(est) == float("inf"):
+        return "unknown"                       # not a number, or nan / inf: never "about nan GB larger"
+    near = max(1.0, EST_SAME_SHARE * size_now) if isinstance(size_now, (int, float)) and size_now == size_now \
+        and abs(size_now) != float("inf") else 1.0
+    if abs(est) < near:
+        return "about the same size"
+    return f"about {size_words(est)} {'smaller' if est > 0 else 'larger'}"
+
+
+def clean_estimate(est):
+    """a kept estimate (state/day-one-estimate.json) in the shape the pages read: instances a dict of libraries, each
+    with mix a list of dicts and lanes a dict of dicts, notes a list of text; anything of another shape is left out
+    (a file edited by hand or by another version must not take Changes down)"""
+    est = est if isinstance(est, dict) else {}
+    out = {k: v for k, v in est.items() if k not in ("instances", "notes")}
+    insts = est.get("instances") if isinstance(est.get("instances"), dict) else {}
+    out["instances"] = {}
+    for n, res in insts.items():
+        if not isinstance(res, dict):
+            continue
+        res = dict(res)
+        res["mix"] = [m for m in res.get("mix") if isinstance(m, dict)] if isinstance(res.get("mix"), list) else []
+        res["lanes"] = {k: v for k, v in res["lanes"].items() if isinstance(v, dict)} \
+            if isinstance(res.get("lanes"), dict) else {}
+        out["instances"][str(n)] = res
+    out["notes"] = [x for x in est["notes"] if isinstance(x, str)] if isinstance(est.get("notes"), list) else []
+    return out
+
+
+SIM_MIX_SHOWN = 6           # an estimate's ranks shown per library before "N more"
+NO_RANK = "(no rank)"
+
+
+def sim_mix_rows(mix):
+    """an estimate's ranks in ladder order (best first: by the rank's score, kept by arrtool), "(no rank)" left out
+    (said once under the tables). An estimate made before the score was kept stays in its own order."""
+    rows = [m for m in mix or [] if isinstance(m, dict) and m.get("tier") != NO_RANK]
+    if any(isinstance(m.get("score"), int) for m in rows):
+        rows.sort(key=lambda m: arrtool.ladder_key(m.get("tier"), _int(m.get("files")),
+                                                   {m.get("tier"): m.get("score")} if isinstance(m.get("score"), int)
+                                                   else {}))
+    return rows
+
+
+def grouped_table(cols, groups, cls=""):
+    """one table for row groups that share its columns: cols [(label, numeric)], groups [(subheading, [[cell html,
+    ...]], html under the group or "")]. A subheading is a row of its own (a th across the table); a column empty in
+    every row is left out; numbers right-aligned in their own column. Cards on a phone, like any table."""
+    keep = [i for i in range(len(cols)) if any(str(r[i]).strip() for _, rows, _t in groups for r in rows)]
+    w = len(keep)
+    out = ["<table" + (f" class={cls}" if cls else "") + ">" + "<tr>" + "".join(
+        f"<th{' class=num' if cols[i][1] else ''}>{_e(cols[i][0])}</th>" for i in keep) + "</tr>"]
+    for head, rows, tail in groups:
+        out.append(f"<tr class=tsub><th colspan={w}>{_e(head)}</th></tr>")
+        out += ["<tr>" + "".join(f"<td{' class=num' if cols[i][1] else ''}>{r[i]}</td>" for i in keep) + "</tr>"
+                for r in rows]
+        if tail:
+            out.append(f"<tr><td colspan={w}>{tail}</td></tr>")
+    return "".join(out) + "</table>"
+
+
 def render_simulate(sim, first=False):
-    """the plan's day-one estimate (arrtool.day_one_estimate), open before the first apply. Every number is labelled an
-    estimate; a lane the snapshot can't judge says unknown."""
+    """the plan's day-one estimate (arrtool.day_one_estimate), folded: one fold per library with its ranks in ladder
+    order (SIM_MIX_SHOWN, the rest under "N more") and what would upgrade. Every number is labelled an estimate; a lane
+    the snapshot can't judge says unknown. first: kept for callers; the fold stays closed (the summary at the top
+    says what matters)."""
     if not sim:
         return ""
-    out = [f"<details{' open' if first else ''}><summary><b>Estimate</b>: what this plan would do to your library"
-           "</summary>"]
+    out = ["<details class=estimate id=estimate><summary><b>Estimate</b>: what this plan would do to your library, "
+           "per library</summary>"]
     if sim.get("error"):
         out.append(f"<p class=warn>No estimate: {_e(sim['error'])}</p></details>")
         return "".join(out)
@@ -20643,43 +23348,85 @@ def render_simulate(sim, first=False):
     out.append(f"<p class=mut>ESTIMATE, not a promise: scored offline from the files the last audit saw "
                f"({when_text(sim.get('files_at')) if sim.get('files_at') else 'never'}), with this plan's scores and moves. Sizes come from your own "
                f"files (median per rank); real releases differ, and the upgrade search takes a few titles a day.</p>")
-    if sim.get("notes"):
-        out.append(f"<p class=mut>{plural(len(sim['notes']), 'note')} about this estimate: shown above Apply.</p>")
-    unknown, no_gb, ranked, noup = set(), [], {}, {}
+    notes = [x for x in sim.get("notes") or [] if not sim_no_snapshot(x)]
+    if any(sim_no_snapshot(x) for x in sim.get("notes") or []):
+        out.append(no_estimate_html())
+    if notes:
+        out.append(f"<p class=mut>{plural(len(notes), 'note')} about this estimate: shown at the top, under "
+                   "Look at these first.</p>")
+    unknown, no_gb, ranked, noup, no_rank = set(), [], {}, {}, {}
+    no_gb_why = []
     for n, res in (sim.get("instances") or {}).items():
+        if not isinstance(res, dict):
+            continue
         if isinstance(res.get("ranked_x265"), int):
             ranked[n] = res["ranked_x265"]
         if _int(res.get("noup_files")):
             noup[n] = _int(res.get("noup_files"))
-        out.append(f"<h3>{_e(n)}</h3><table><tr><th>Rank</th><th class=num>Files</th><th class=num>Median size</th>"
-                   "</tr>")
-        for m in (res.get("mix") or [])[:12]:
-            out.append(f"<tr><td>{_e(m.get('tier'))}</td><td class=num>{_e(m.get('files'))}</td>"
-                       f"<td class=num>{_e(m.get('median_gb'))} GB</td></tr>")
-        out.append("</table>")
-        lanes = [(lane, ln or {}) for lane, ln in (res.get("lanes") or {}).items()]
+        nr = sum(_int(m.get("files")) for m in res.get("mix") or [] if isinstance(m, dict) and m.get("tier") == NO_RANK)
+        if nr:
+            no_rank[n] = nr
+        lanes = [(lane, ln or {}) for lane, ln in (res.get("lanes") or {}).items() if isinstance(ln or {}, dict)]
+        x264 = dict(lanes).get("x264") or {}
+        head = (f" · {_int(x264.get('files')):,} x264 files would upgrade, "
+                f"{est_saved_words(x264.get('est_saved_gb'), x264.get('size_gb'))}"
+                if _int(x264.get("files")) and x264.get("est_saved_gb") is not None else
+                f" · {_int(x264.get('files')):,} x264 files would upgrade" if _int(x264.get("files")) else "")
+        out.append(f"<details class=planlib><summary><b>{_e(n)}</b>{_e(head)}</summary>")
+        rows = sim_mix_rows(res.get("mix"))
+        gl = []
+        if rows:
+            def rk(m):
+                mg = m.get("median_gb")
+                return [_e(m.get("tier")), f"{_int(m.get('files')):,}",
+                        f"{_e(mg)} GB median" if isinstance(mg, (int, float)) else "", ""]
+            more = rows[SIM_MIX_SHOWN:]
+            tail = (f"<details class='hmore flat'><summary>{len(more)} more rank{'s' if len(more) > 1 else ''}"
+                    "</summary><ul class=alist>" + "".join(
+                        f"<li>{_e(m.get('tier'))}: {plural(_int(m.get('files')), 'file')}"
+                        + (f", {_e(m.get('median_gb'))} GB median" if isinstance(m.get("median_gb"), (int, float))
+                           else "") + "</li>" for m in more) + "</ul></details>") if more else ""
+            gl.append(("Ranks, best first", [rk(m) for m in rows[:SIM_MIX_SHOWN]], tail))
+        if nr:
+            out.append(f"<p class=mut>{NO_RANK}: {plural(nr, 'file')} (see below).</p>")
         unknown.update(SIM_LANE_WORDS.get(lane, lane) for lane, ln in lanes if ln.get("files") is None)
         known = [(lane, ln) for lane, ln in lanes if ln.get("files") is not None]
         if known:
-            out.append("<table><tr><th>Would upgrade</th><th class=num>Files</th><th class=num>Size now</th>"
-                       "<th class=num>Est. saved</th></tr>")
+            up = []
             for lane, ln in known:
-                est = "unknown" if ln.get("est_saved_gb") is None else f"~{ln['est_saved_gb']} GB"
-                if ln.get("est_saved_gb") is None and n not in no_gb:
-                    no_gb.append(n)
-                out.append(f"<tr><td>{_e(SIM_LANE_WORDS.get(lane, lane))}</td><td class=num>{_e(ln.get('files'))}</td>"
-                           f"<td class=num>{_e(ln.get('size_gb'))} GB</td><td class=num>{_e(est)}</td></tr>")
-            out.append("</table>")
+                if ln.get("est_saved_gb") is None and _int(ln.get("files")):
+                    if n not in no_gb:
+                        no_gb.append(n)
+                    no_gb_why.append((n, lane, _int(ln.get("files")), ln.get("target_files"), ranked.get(n)))
+                size = ln.get("size_gb")
+                none_ = not _int(ln.get("files"))            # nothing in this lane: no size, no estimate
+                up.append([_e(SIM_LANE_WORDS.get(lane, lane)), f"{_int(ln.get('files')):,}",
+                           "-" if none_ else f"{_e(size_words(size))} now" if isinstance(size, (int, float)) else "",
+                           "-" if none_ else _e(est_saved_words(ln.get("est_saved_gb"), size))])
+            gl.append(("Would upgrade", up, ""))
+        if gl:
+            # one table per library: the ranks and what would upgrade share its columns, so Files lines up
+            out.append(grouped_table((("Name", False), ("Files", True), ("Size", True), ("Est. change", True)), gl,
+                                     "simtab"))
+        out.append("</details>")
+    if no_rank:
+        out.append(f"<p class=mut><b>{NO_RANK}</b> ({_e('; '.join(f'{n}: {c:,}' for n, c in no_rank.items()))}): files "
+                   "whose name has no release group, so no rank format matches them. The "
+                   "<a href='/naming'>Naming fix</a> helps: it renames them with their group.</p>")
     if no_gb:
         # why a GB figure is "unknown", with each library's count of files to measure from; the README's rough
         # guide stays words here, never a number in the table
         k = arrtool.SIMULATE_MIN_SAMPLE
-        have = "; ".join(f"{n} has {plural(ranked[n], 'ranked x265 file')}" for n in no_gb[:6] if n in ranked)
-        out.append(f"<p class=mut>Est. saved is unknown in {_e(', '.join(no_gb[:6]))}: an estimate needs {k} or more "
-                   f"files on each side, {k} that would upgrade and {k} already at a ranked x265 tier to measure from"
-                   + (f" ({_e(have)} to measure from yet)" if have else "")
-                   + ". As a rough guide, a careful x265 encode of a 10 GB x264 film is often 4 to 6 GB (README, How "
-                   "much space?).</p>")
+        parts = []
+        for n_, lane_, files_, target_, ranked_ in no_gb_why[:6]:
+            tgt = target_ if isinstance(target_, int) else ranked_
+            what = ("x265 files already at the upgrade-until score" if lane_ == "cf_score" else "ranked x265 files")
+            parts.append(f"{n_}, {SIM_LANE_WORDS.get(lane_, lane_)}: {plural(files_, 'file')} to upgrade"
+                         + (f" and {tgt} {what} to measure from" if isinstance(tgt, int) else ""))
+        out.append(f"<p class=mut>Est. change is unknown where one side has fewer than {k} files: "
+                   f"{_e('; '.join(parts))}. An estimate needs {k} or more files that would upgrade and {k} or more "
+                   "already at the target to measure from. As a rough guide, a careful x265 encode of a 10 GB x264 "
+                   "film is often 4 to 6 GB (README, How much space?).</p>")
     if noup:
         # files on a profile with upgrades off that the plan doesn't turn on can't upgrade: not counted
         out.append("<p class=mut>Not counted: " + _e("; ".join(
@@ -20689,6 +23436,263 @@ def render_simulate(sim, first=False):
         out.append(f"<p class=mut>Not estimated: {_e(', '.join(sorted(unknown)))} (the audit lists files, not titles "
                    "without one).</p>")
     out.append("</details>")
+    return "".join(out)
+
+
+# a Managed library whose name suggests concerts, music or sports: its files rarely have x265 releases to upgrade to
+UNUSUAL_LIB_RX = re.compile(r"concert|music|sport|snow|skate|surf|(?<![a-z])ski|fitness|workout|standup|comedy", re.I)
+
+
+def apply_lib_words(lib, est):
+    """one library's line in What Apply changes: what the plan writes, in words, then what follows for its files"""
+    sm = lib.get("summary") if isinstance(lib.get("summary"), dict) else {}
+    total = _int(lib.get("changes"))
+    if not total:
+        return "nothing changes."
+    bits = []
+    made, took, upd = _int(sm.get("created")), _int(sm.get("adopted")), _int(sm.get("updated"))
+    if made or took:
+        bits.append("adds the x265-first ladder (" + ", ".join(
+            [plural(made, "new format")] * bool(made) + [f"{took} of its own renamed into it"] * bool(took)) + ")")
+    if upd:
+        bits.append(f"updates {plural(upd, 'format')}")
+    if _int(sm.get("deleted")):
+        bits.append(f"deletes {plural(_int(sm['deleted']), 'format')} (listed under Look at these first)")
+    on = [str(x) for x in lib.get("upgrades_on") or []]
+    if on:
+        bits.append("Upgrades Allowed turns on for " + ", ".join(on[:3]) + (f" and {len(on) - 3} more" if len(on) > 3
+                                                                            else ""))
+    elif _int(sm.get("profiles")):
+        bits.append(f"changes scores in {plural(_int(sm['profiles']), 'profile')}")
+    if _int(sm.get("moves")):
+        bits.append(f"moves {plural(_int(sm['moves']), 'title')} to another profile")
+    if _int(sm.get("other")):
+        bits.append(f"{plural(_int(sm['other']), 'other change')} (sizes, naming or settings: see its details)")
+    words = "; ".join(bits) + "."
+    lanes = (est or {}).get("lanes") if isinstance((est or {}).get("lanes"), dict) else {}
+    x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
+    c = lanes.get("cf_score") if isinstance(lanes.get("cf_score"), dict) else {}
+    if _int(x.get("files")):
+        saved = est_saved_words(x.get("est_saved_gb"), x.get("size_gb"))
+        words += (f" Afterwards about {_int(x['files']):,} x264 files rank below an x265 copy, so the upgrade search "
+                  "may replace them over time" + (f" ({saved})" if saved != "unknown" else "") + ".")
+    elif _int(c.get("files")):
+        words += (f" Afterwards {_int(c['files']):,} files sit below their profile's upgrade-until score and may be "
+                  "replaced by a better copy over time.")
+    elif total <= 3:
+        words = "a small change: " + words + " Little changes for its files."
+    return words
+
+
+def apply_unusual_note(n, est):
+    """a note (not a block) under a Managed library whose name suggests concerts, music or sports"""
+    if not UNUSUAL_LIB_RX.search(str(n)):
+        return ""
+    x = ((est or {}).get("lanes") or {}).get("x264") if isinstance((est or {}).get("lanes"), dict) else None
+    k = _int((x or {}).get("files"))
+    return (f"<div class=warn>⚠ Its name suggests concerts, music or sports"
+            + (f": {k:,} x264 files would become upgrade candidates" if k else "")
+            + ". Check this library should be Managed: "
+            f"<a href='/settings?tab=libraries#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → "
+            "Libraries</a>.</div>")
+
+
+# how to choose first (the owner's rule of thumb), then what each choice does; the config keys last
+FMTKEEP_EXPLAIN = ("<b>Not sure?</b> A format that ranks release groups or codecs (TRaSH's tiers, x265 (HD)) does the "
+                   "ladder's job twice: <b>Stop scoring it</b>. One you added for something else (IMAX, a streaming "
+                   "service, Repack) is safe to keep. <b>Keep it scored as it is</b> leaves it as it is: its points "
+                   "stack with the ladder's in each profile that scores it, so a release that matches both gets both. "
+                   "<b>Stop scoring it</b> sets it to 0 in those profiles, a planned change you read in the plan "
+                   "before Apply. <b>Decide later</b> is the default: the plan leaves it as it is. Each choice is "
+                   "staged in step 1 and saved in this tool's config only when you Apply (<code>keep_formats</code>, "
+                   "<code>zero_formats</code>).")
+
+
+def fmtkeep_state(cs):
+    """{(library, format): choice} staged on Changes"""
+    return {(e.get("instance"), e.get("key")): e.get("choice") for e in cs.get("edits") or []
+            if isinstance(e, dict) and e.get("kind") == "fmtkeep"}
+
+
+def fmtkeep_buttons(n, name, now, allowed, labels=None):
+    """the choice buttons a format row shows: every allowed choice but the one it has now"""
+    lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
+    lab.update(labels or {})
+    return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c], "small",
+                             aria=f"{lab[c]}: {name} in {n}")
+                   for c in allowed if c != now)
+
+
+# names of TRaSH formats that rank release groups or codecs: they do the ladder's job, so Stop scoring is the usual pick
+FMT_LADDER_RX = re.compile(r"\btier\b|x26[45]|h\.?26[45]|hevc|\bhq\b", re.I)
+
+
+def apply_warnings(pd, notes, staged=None):
+    """the ⚠ list above Apply -> [html of one li]: per library, the formats this tool didn't build that still carry a
+    score, each with its choices (Keep it scored as it is, Stop scoring it, Decide later) and Keep all of these; then
+    the estimate's notes"""
+    staged = staged or {}
+    out = []
+    by = collections.OrderedDict()
+    for f in pd.get("foreign") or []:
+        if isinstance(f, dict) and f.get("name"):
+            by.setdefault(str(f.get("instance")), []).append(f)
+    for n, fs in by.items():
+        rows, open_ = [], 0
+        for f in fs[:200]:
+            name = str(f["name"])
+            sc = "; ".join(f"{p[0]} {p[1]:+d}" for p in f.get("profiles") or [] if isinstance(p, list) and len(p) == 2
+                           and isinstance(p[1], int))
+            now = staged.get((n, name)) or ("keep" if f.get("kept") else "zero" if f.get("zeroed") else "later")
+            word = ("staged: " if (n, name) in staged else "") + {
+                "keep": "kept scored as it is", "zero": "the plan sets it to 0" if f.get("zeroed") else
+                "stop scoring it (run plan again to see it)", "later": "the plan leaves it as it is"}[now]
+            open_ += now == "later"
+            ladder_ = bool(FMT_LADDER_RX.search(name))
+            rows.append(f"<li><span><b>{_e(name)}</b> <span class=mut>{_e(sc)}</span> "
+                        + ("<span class='pill p-warn'>ranks codecs or groups: Stop scoring it is usual</span> "
+                           if ladder_ else "") + f"· <span class="
+                        f"{'mut' if now != 'later' else 'warn'}>{_e(word)}</span></span><div class=acts>"
+                        f"{fmtkeep_buttons(n, name, now, ('keep', 'zero', 'later'))}</div></li>")
+        if not open_:
+            out.append(f"<li class=mut><b>{_e(n)}</b>: {plural(len(fs), 'format')} this tool didn't build "
+                       f"{'has' if len(fs) == 1 else 'have'} a choice already."
+                       f"<details class='hmore flat'><summary>Change it</summary><ul class=fmtrows>{''.join(rows)}"
+                       "</ul></details></li>")
+            continue
+        bulk = post_form(FMTKEEP_POST, {"instance": n, "all": "1", "choice": "keep"}, "Keep all of these", "small",
+                         aria=f"Keep all of {n}'s formats scored") if open_ > 1 else ""
+        if bulk and any(FMT_LADDER_RX.search(str(f["name"])) for f in fs[:200]):
+            bulk += (" <span class=mut>Keep all also keeps the ones marked as ranking codecs or groups, which "
+                     "double the ladder: choose those one by one.</span>")
+        out.append(f"<li><b>{_e(n)}</b>: {plural(len(fs), 'format')} this tool didn't build still "
+                   f"{'carries' if len(fs) == 1 else 'carry'} a score, so a release can be counted twice (a TRaSH or "
+                   f"Recyclarr set left in place does this). Pick for each, or decide later. {bulk}"
+                   f"<ul class=fmtrows>{''.join(rows)}</ul></li>")
+    return out + [f"<li>Before you apply: {_e(x)}</li>" for x in notes or []]
+
+
+def own_replaced_html(pd, staged=None):
+    """Your own formats the plan replaces: per library, folded, each with Keep this one instead (keep_formats: the
+    plan then leaves it as it is and builds the ladder's format beside it)"""
+    staged = staged or {}
+    out = []
+    for lib in pd.get("libraries") or []:
+        own = [o for o in lib.get("own") or [] if isinstance(o, dict) and o.get("name") and o.get("why") != "retired format"] \
+            if isinstance(lib, dict) else []
+        if not own:
+            continue
+        n = str(lib.get("instance"))
+        rows = []
+        for o in own[:100]:
+            name = str(o["name"])
+            what = (f"renamed to {o.get('to')}, into the ladder" if o.get("how") == "renamed" else
+                    f"deleted ({o.get('why')})" if o.get("why") else "deleted")
+            now = staged.get((n, name))
+            rows.append(f"<li><span><b>{_e(name)}</b> · " + (
+                "<span class=mut>staged: kept as it is (run plan again to see it)</span>" if now == "keep" else
+                f"<span class=mut>{_e(what)}</span>") + "</span><div class=acts>" + (
+                fmtkeep_buttons(n, name, now or "later", ("keep",), {"keep": "Keep this one instead"})
+                if now != "keep" else fmtkeep_buttons(n, name, "keep", ("later",), {"later": "Let the plan replace it"}))
+                + "</div></li>")
+        out.append(f"<details class=ownfmt><summary><b>{_e(n)}</b> · {plural(len(own), 'format')}</summary>"
+                   f"<ul class=fmtrows>{''.join(rows)}</ul></details>")
+    if not out:
+        return ""
+    return ("<h3>Your own formats the plan replaces</h3><p class=mut>Formats already in a library that the plan takes "
+            "over (renamed into the ladder) or deletes. <b>Keep this one instead</b> leaves yours as it is and builds "
+            "the ladder's beside it: yours then adds its points on top of the ladder's.</p>" + "".join(out))
+
+
+# ---- the estimate's "no snapshot yet" note (arrtool's words stay): a step to take, with the audit's Run now
+def sim_no_snapshot(note):
+    """arrtool simulate's note for a missing file list (it needs the Library audit first)"""
+    return str(note).startswith("no snapshot yet")
+
+
+def no_estimate_html(tag="p"):
+    """the estimate's missing file list as a step: the Library audit's Run now, back to Changes"""
+    return (f"<{tag} class='mut noest'>No estimate yet: it needs the Library audit's file list. "
+            + post_form("/jobs/run", {"job": "audit", "back": "/changes"}, "Run now", "small") + f"</{tag}>")
+
+
+def plan_has_nothing(pd, pl):
+    """a plan that writes nothing (every library has 0 changes) and copies no staged file: no Apply to press"""
+    libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
+    return bool(libs) and not sum(_int(x.get("changes")) for x in libs) and not (pd or {}).get("deletes") and \
+        not (pl or {}).get("promote") and not (pl or {}).get("convert")
+
+
+NOTHING_TO_APPLY = "Nothing to apply: Radarr and Sonarr already match."
+
+
+def render_apply_summary(cs, pd, pl, fresh, flash=""):
+    """the top of Changes once a plan is there: What Apply changes (a line per library), the ⚠ to look at (with the
+    owner's choices for formats this tool didn't build), what Apply does and doesn't do, and the next step with the
+    one Apply… button"""
+    sim = cs.get("simulate") if isinstance(cs.get("simulate"), dict) else {}
+    ests = sim.get("instances") if isinstance(sim.get("instances"), dict) else {}
+    libs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
+    lis, n_note = [], 0
+    for lib in libs:
+        n = str(lib.get("instance"))
+        est = ests.get(n) if isinstance(ests.get(n), dict) else None
+        note = apply_unusual_note(n, est) if lib.get("mode") == "tiered" and _int(lib.get("changes")) else ""
+        n_note += bool(note)
+        lis.append(f"<li><b>{_e(n)}</b> — {_e(apply_lib_words(lib, est))}{note}</li>")
+    notes = [x for x in sim.get("notes") or []
+             if not (fresh[0] == "stale" and "made from another config" in str(x)) and not sim_no_snapshot(x)]
+    warns = apply_warnings(pd, notes, fmtkeep_state(cs))
+    dels = pd.get("deletes") or []
+    n_warn = sum(1 for w in warns if not w.startswith("<li class=mut>")) + n_note + (1 if dels else 0)
+    out = [f"<section class='applysum' id=summary><h2>What Apply changes</h2>{flash}",
+           f"<ul class=applylibs>{''.join(lis)}</ul>"]
+    if warns:
+        out.append(f"<h3 class=warn>⚠ Look at these first</h3><p class=mut>{FMTKEEP_EXPLAIN}</p>"
+                   if any("fmtrows" in w for w in warns) else "<h3 class=warn>⚠ Look at these first</h3>")
+        out.append(f"<ul class=applywarn>{''.join(warns)}</ul>")
+    if any(sim_no_snapshot(x) for x in sim.get("notes") or []):
+        out.append(no_estimate_html())          # a step to take, not a ⚠
+    out.append(own_replaced_html(pd, fmtkeep_state(cs)))
+    if dels:
+        out.append(render_format_deletes(dels))
+    nothing = plan_has_nothing(pd, pl)
+    out.append("" if nothing else  # nothing to apply: what Apply does is beside the point
+               "<details class=applyfacts open><summary>What Apply does and doesn't do</summary><ul class=alist>"
+               "<li><b>Writes only what the plan lists, in Radarr and Sonarr:</b> custom formats, their scores and "
+               "quality profile settings (and any size limits, naming or title moves the plan lists). Each library "
+               "is backed up first.</li>"
+               "<li><b>No media file is deleted, moved or downloaded</b> when you press Apply.</li>"
+               "<li><b>Afterwards</b> the arrs' own RSS grabs follow the new scores. The <a href='/search#sweep'>upgrade "
+               "search</a> replaces files only if it is turned on, a few titles a day.</li>"
+               "<li><b>Undo:</b> Restore… on <a href='/backups'>Undo an apply</a> puts back each library's formats, "
+               "profiles, size limits, naming and media management settings, and which profile each title was in. "
+               "Files downloaded since stay.</li></ul></details>")
+    if nothing:
+        out.insert(2, f"<p class=ok><b>{_e(NOTHING_TO_APPLY)}</b></p>")
+    else:
+        look = f"Look at anything marked ⚠ ({n_warn})" if n_warn else "Nothing is marked ⚠"
+        # no numbers: the page's own steps (1 Staged, 2 Plan, 3 Apply) carry those
+        out.append(f"<ul class=nextsteps><li>Read the summary</li><li>{_e(look)}</li><li>Apply… (a confirm page "
+                   "comes next)</li></ul>")
+        out.append(render_apply_form(cs, pl))
+    out.append("<p class=mut>The details are below: each library's changes in <a href='#plan'>2. Plan</a>, and the "
+               "<a href='#estimate'>Estimate</a>.</p></section>")
+    return "".join(out)
+
+
+def render_format_deletes(dels):
+    """the plan's FORMAT DELETES, every line, before the Apply that asks they were read"""
+    out = [f"<div class=bad><b>FORMAT DELETES: {len(dels)}</b>. Read every line before applying.<p>These formats "
+           "are removed from Radarr/Sonarr because the ladder replaces them. <b>Still scored</b> lists the profiles "
+           "that lose their points. <a href='/backups'>Undo an apply</a> puts them back.</p>"
+           "<table><tr><th>library</th><th>format</th><th>why</th><th>still scored</th></tr>"]
+    for d in dels:
+        sc = _strs(d.get("scored"))
+        out.append(f"<tr><td>{_e(d.get('instance'))}</td><td>{'<b>!!</b> ' if sc else ''}"
+                   f"{_e(d.get('name'))}</td><td>{_e(d.get('why'))}</td><td>{_e('; '.join(sc)) or '-'}"
+                   f"</td></tr>")
+    out.append("</table></div>")
     return "".join(out)
 
 
@@ -20707,12 +23711,12 @@ def staged_edit_links(e):
     return ""
 
 
-def render_changes(cs, choices, msg="", pick=None, note="", at=None):
+def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     """pick: a decision name to preselect in the Decision form (Setup's x264 step links here with it). msg: an error,
     note: a button's result; each is shown in the step it came from (at: staged, add or plan), where the browser
-    lands, else at the top"""
+    lands, else at the top. nxt: Setup's next step (setup_next_step), named by the card after a good Apply"""
     out = []
-    at = at if at in ("staged", "add", "plan") else None
+    at = at if at in ("staged", "add", "plan", "summary") else None
     if (msg or note) and not at:
         out.append(flash_html(note, msg))
 
@@ -20743,6 +23747,21 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
 
     def line(st):
         return f"<div class='stepline{' done' if st == 'st-done' else ''}' aria-hidden=true></div>"
+    # What Apply changes: once a plan can be applied (or re-planned), at the top, with the one Apply… button
+    pd0 = cs.get("plan_details") or {}
+    busy0 = bool(pl0.get("running") or pl0.get("queued"))
+    show_sum = bool(pl0.get("at") and pl0.get("rc") == 0 and not busy0 and fresh0 != "applied" and cs.get("apply_command")
+                    and not pd0.get("error") and any(isinstance(x, dict) for x in pd0.get("libraries") or []))
+    # after a good Apply its all-clear card takes that place: the result and Setup's next step come first
+    libs0 = [str(x.get("instance")) for x in pd0.get("libraries") or []
+             if isinstance(x, dict) and _int(x.get("changes"))]
+    card = apply_card(ap0, nxt, libs0) if fresh0 == "applied" and not busy0 else ""
+    if show_sum:
+        out.append(render_apply_summary(cs, pd0, pl0, plan_freshness(cs, pl0), here("summary")))
+    elif card:
+        out.append(f"<div class=applied id=summary>{here('summary')}{card}</div>")
+    elif at == "summary" and (msg or note):
+        out.append(flash_html(note, msg))
     # 1. what is staged
     out.append(f"<section id=staged class='step {st1}'>"
                + head(1, st1, f"Staged change{'s' if n_staged != 1 else ''}"
@@ -20752,9 +23771,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
         for i, (e, d) in enumerate(zip(cs["edits"], cs["describe"])):
             out.append(f"<li><span>{_e(d)}{staged_edit_links(e)}</span>"
                        f"{post_form('/changes/remove', {'index': i}, 'Unstage', 'small')}</li>")
-        out.append(f"</ul><p class=mut>Saved; nothing changes until you Apply… in step 3 <span "
-                   f"title='/config/pending/: {_e(', '.join(cs['files']))}'>(<a href='/help#"
-                   f"{gloss_id('Staged changes (kept in /config/pending)')}'>staged changes</a>)</span>.</p>")
+        out.append(f"</ul><p class=mut>Saved; nothing changes until you press Apply… (<a href='/help#"
+                   f"{gloss_id('Staged changes (kept in /config/pending)')}'>staged changes</a>).</p>"
+                   "<details class=hfold><summary>Which files hold them</summary><p class=mut>Kept in "
+                   f"<code>/config/pending/</code>: <code>{_e(', '.join(cs['files']))}</code></p></details>")
         od = cs.get("overlay_diff") or []
         if od:
             out.append("<h3>Keep / Efficient lists</h3><table><tr><th>title</th><th>library</th>"
@@ -20768,8 +23788,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
     else:
         out.append("<p class=mut>Nothing staged. Add a change below, or stage a move from a What if page. "
                    "Running plan without a staged change checks the live config.</p>")
-    # before the first Apply the plan is the next step, not the forms: lead with it and fold the forms
+    # before the first Apply the plan is the next step: lead with it. The forms stay folded while nothing is staged
     first_use = not cs["edits"] and not (cs.get("apply") or {}).get("at")
+    fold = not cs["edits"]
     if first_use and cs["plan"].get("rc") != 0 and not (cs["plan"].get("running") or cs["plan"].get("queued")):
         stopped = _ERR_UNSET_RX.search(str(cs["plan"].get("summary") or ""))
         out.append("<p>" + post_form("/changes/plan", {}, "Run plan" + (" again" if cs["plan"].get("at") else ""),
@@ -20780,13 +23801,15 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
     # forms: adding a change is part of step 1 (staging), inside its card, so the steps read 1 → 2 → 3
     tiers = choices.get("tiers") or []
     libs = choices.get("libraries") or {}
-    opts_t = tier_options(tiers)
-    out.append("<div id=add class=addc>" + ("<details class=hfold><summary>Add a change</summary>" if first_use else
+    # no rank chosen at first: a blank choice the browser won't send (and stage refuses), never the top rank
+    opts_t = "<option value='' selected disabled>pick a rank…</option>" + tier_options(tiers)
+    out.append("<div id=add class=addc>" + (f"<details class=hfold{' open' if here('add') else ''}><summary>Add a "
+                                            "change</summary>" if fold else
                                             "<h3>Add a change</h3>") + here("add") +
                "<form class=frow method=post action='/changes/move'><b>Move a group</b><span class=ctl>"
                "<input name=group required maxlength=40 pattern='[A-Za-z0-9._+-]+' placeholder='release group' "
-               f"aria-label='release group'><span class=mut>to</span><select name=tier aria-label='rank (best first)'>{opts_t}"
-               "</select></span><button>Stage</button><span class=hint>Gives a release group a new rank. Tip: check "
+               f"aria-label='release group'><span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts_t}"
+               "</select></span><button aria-label='Stage this group move'>Stage</button><span class=hint>Gives a release group a new rank. Tip: check "
                "it on <a href='/what-if'>What if</a> first.</span></form>")
     if libs:
         lib_opts = "".join(f"<option>{_e(n)}</option>" for n in libs)
@@ -20795,7 +23818,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
         out.append("<form class=frow method=post action='/changes/score'><b>Score override</b><span class=ctl>"
                    f"<select name=instance aria-label=library>{lib_opts}</select><select name=key aria-label=format>"
                    f"{key_opts}</select><span class=mut>=</span><input name=value inputmode=numeric "
-                   "placeholder='score' aria-label=score class=w140></span><button>Stage"
+                   "placeholder='score' aria-label=score class=w140></span><button aria-label='Stage this score override'>Stage"
                    "</button><span class=hint>Sets one format's score in one library, over the default. Leave the "
                    "score blank to remove the override.</span></form>")
     if choices.get("decisions"):
@@ -20803,10 +23826,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
                            for k in choices["decisions"])
         out.append("<form class=frow id=decision method=post action='/changes/decision'><b>Decision</b><span class=ctl>"
                    f"<select name=key aria-label=decision>{dec_opts}</select><select name=enabled aria-label='on or off'>"
-                   "<option value=on>on</option><option value=off>off</option></select></span><button>Stage</button>"
+                   "<option value=on>on</option><option value=off>off</option></select></span><button aria-label='Stage this decision'>Stage</button>"
                    "<span class=hint>Turns one of the tool's optional decisions on or off.</span></form>"
                    + decision_help(choices["decisions"]))
-    out.append(("</details>" if first_use else "") + "</div></section>")
+    out.append(("</details>" if fold else "") + "</div></section>")
     out.append(conversion_html(cs.get("conversion")))
     # 2. plan
     pl = cs["plan"]
@@ -20836,70 +23859,75 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None):
         pd = cs.get("plan_details") or {}
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
-        out.append(render_plan_summary(pd))
-        dels = pd.get("deletes") or []
-        if dels:
-            out.append(f"<div class=bad><b>FORMAT DELETES: {len(dels)}</b>. Read every line before applying."
-                       "<table><tr><th>library</th><th>format</th><th>why</th><th>still scored</th></tr>")
-            for d in dels:
-                sc = _strs(d.get("scored"))
-                out.append(f"<tr><td>{_e(d.get('instance'))}</td><td>{'<b>!!</b> ' if sc else ''}"
-                           f"{_e(d.get('name'))}</td><td>{_e(d.get('why'))}</td><td>{_e('; '.join(sc)) or '-'}"
-                           f"</td></tr>")
-            out.append("</table></div>")
+        if not show_sum:
+            # with no summary at the top (a plan that can't be applied here), its warnings and deletes stay here
+            out.append(render_plan_summary(pd))
+            dels = pd.get("deletes") or []
+            if dels:
+                out.append(render_format_deletes(dels))
         plibs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
-        # the plan in words is the best part: open it when it's short enough to read in place
-        short = sum(len(x.get("rows") or []) for x in plibs) <= 15
+        if plibs:
+            out.append("<p class=mut>Each library's changes, folded: open one to read them.</p>")
+        # each library's changes, folded: What Apply changes at the top says them in a line each
         for lib in plibs:
             counts = plan_counts_words(lib.get("summary")) if isinstance(lib.get("summary"), dict) else \
                 plural(lib.get("changes"), "change")
-            out.append(f"<details class=planlib{' open' if short and _int(lib.get('changes')) else ''}><summary>"
+            out.append(f"<details class=planlib><summary>"
                        f"<b>{_e(lib.get('instance'))}</b> · {_e(counts)}</summary>{render_plan_rows(lib)}</details>")
         out.append(render_simulate(cs.get("simulate"), cs.get("first_apply")))
-        out.append(f"<details{' open' if pl.get('rc') != 0 else ''}><summary>Plan log (last 60 lines)</summary>"
-                   f"<pre class=plantext>{_e(chr(10).join(pl.get('log') or []))}</pre></details>")
+        out.append(f"<details{' open' if pl.get('rc') != 0 else ''}><summary>What the plan printed, line by line (last 60)</summary>"
+                   f"<p class=mut>Lines that say 'apply with: python3 …' are for the command line. Here the Apply… button does that.</p><pre class=plantext>{_e(chr(10).join(pl.get('log') or []))}</pre></details>")
         out.append("</div>" if busy else "")
     out.append("</section>")
     # 3. apply
     out.append(line(st2) + f"<section id=apply class='step {st3}'>" + head(3, st3, "Apply"))
-    out.append(render_apply_state(cs.get("apply") or {}))
+    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card), libs0))
     if busy:
         out.append("<p class=mut>Apply waits for the plan that's running now.</p>")
     elif fresh[0] == "applied":
-        # right after a successful Apply: the result above says applied and what verify said; nothing to apply
+        # right after a successful Apply: the result says applied and what the config check said; nothing to apply
         out.append(f"<p class=mut>{_e(fresh[2])}</p>")
     elif cs["apply_command"]:
         if fresh[0] == "stale":
             out.append(f"<p class='warn fresh'><b>{_e(fresh[1])}</b> {_e(fresh[2])}</p>")
-        for note in (cs.get("simulate") or {}).get("notes") or []:
-            if fresh[0] == "stale" and "made from another config" in str(note):
-                continue                # the line above says it
-            out.append(f"<p class=warn>Before you apply: {_e(note)}</p>")
-        out.append(render_apply_form(cs, pl))
+        nothing = plan_has_nothing(cs.get("plan_details"), pl)
+        if show_sum and nothing:
+            out.append(f"<p class=mut>{_e(NOTHING_TO_APPLY)}</p>")
+        elif show_sum:
+            # the one Apply… is in What Apply changes, at the top, with what to read before it
+            out.append("<p><a href='#summary'>↑ Apply… is at the top, under What Apply changes</a></p>")
+        else:
+            for note in (cs.get("simulate") or {}).get("notes") or []:
+                if fresh[0] == "stale" and "made from another config" in str(note):
+                    continue                # the line above says it
+                out.append(no_estimate_html() if sim_no_snapshot(note) else
+                           f"<p class=warn>Before you apply: {_e(note)}</p>")
+            out.append(f"<p class=ok><b>{_e(NOTHING_TO_APPLY)}</b></p>" if nothing else render_apply_form(cs, pl))
         # opened only when the page can't apply for a reason of the page's own (login, deletes to read), never for
         # an out-of-date plan: then the command would be the old plan's
-        out.append("<details" + (" open" if cs.get("apply_block") and fresh[0] != "stale" else "")
-                   + "><summary>Or run it on the server</summary>")
-        if cs["sweep_running"]:
-            out.append("<p class=warn>The upgrade search is running: press <i>Stop upgrade search</i> on the "
-                       "<a href='/search#sweep'>Upgrade search</a> page "
-                       "and wait for it to stop before you run this.</p>")
-        if (pl or {}).get("confirm_deletes"):
-            out.append("<p class=bad>This plan deletes formats that still carry a score. Read every <b>!!</b> line in "
-                       "the FORMAT DELETES block of the plan output above first; the command includes "
-                       "--confirm-deletes.</p>")
-        out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
-                   "read-back" + (", copies the staged files into place" if pl.get("promote") else "") +
-                   (", moves the old tiers copy to state/config-backups" if pl.get("convert") else "") +
-                   ", then verifies. Apply refuses if anything changed since the plan.</p>")
-        if (cs.get("plan_details") or {}).get("deletes"):
-            # the command shows only once the deletes are acknowledged (CSS only: the page runs no scripts)
-            out.append("<style>#ackdel:not(:checked)~.gate{display:none}</style><input type=checkbox id=ackdel>"
-                       f"<label for=ackdel> I read the {plural(len(cs['plan_details']['deletes']), 'format delete')} above"
-                       "</label><div class=gate>" + cmd_block(cs["apply_command"]) + "</div>")
-        else:
-            out.append(cmd_block(cs["apply_command"]))
-        out.append("</details>")
+        if not nothing:
+            out.append("<details" + (" open" if cs.get("apply_block") and fresh[0] != "stale" else "")
+                       + "><summary>Or run it on the server</summary>")
+            if cs["sweep_running"]:
+                out.append("<p class=warn>The upgrade search is running: press <i>Stop upgrade search</i> on the "
+                           "<a href='/search#sweep'>Upgrade search</a> page "
+                           "and wait for it to stop before you run this.</p>")
+            if (pl or {}).get("confirm_deletes"):
+                out.append("<p class=bad>This plan deletes formats that still carry a score. Read every <b>!!</b> line in "
+                           "the FORMAT DELETES block of the plan output above first; the command includes "
+                           "--confirm-deletes.</p>")
+            out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
+                       "read-back" + (", copies the staged files into place" if pl.get("promote") else "") +
+                       (", moves the old tiers copy to state/config-backups" if pl.get("convert") else "") +
+                       ", then runs the config check. Apply refuses if anything changed since the plan.</p>")
+            if (cs.get("plan_details") or {}).get("deletes"):
+                # the command shows only once the deletes are acknowledged (CSS only: the page runs no scripts)
+                out.append("<style>#ackdel:not(:checked)~.gate{display:none}</style><input type=checkbox id=ackdel>"
+                           f"<label for=ackdel> I read the {plural(len(cs['plan_details']['deletes']), 'format delete')} above"
+                           "</label><div class=gate>" + cmd_block(cs["apply_command"]) + "</div>")
+            else:
+                out.append(cmd_block(cs["apply_command"]))
+            out.append("</details>")
     else:
         out.append("<p class=mut>Run a plan first; the Apply button and the exact command appear here when it "
                    "succeeds.</p>")
@@ -20993,7 +24021,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
         said = (f"<td class=num>{_e((live or {}).get('score', ''))}</td><td>{pills}</td>" if live else
                 "<td class=num></td><td><span class=mut>not asked</span></td>")
         out.append(f"<section><h2>{_e(r.get('instance', ''))}</h2>{explain_verdict(r) if live else ''}<p>Parsed "
-                   f"group: <b>{_e(r.get('parsed_group') or '(none)')}</b></p><table><tr><th></th><th class=num>"
+                   f"group: <b>{_e(r.get('parsed_group') or '(none)')}</b></p><table><tr><th><span class=sr>Select</span></th><th class=num>"
                    f"score</th><th>formats</th></tr><tr><td>Radarr/Sonarr says</td>{said}</tr>")
         if isinstance(r.get("expected"), dict):
             e = r["expected"]
@@ -21052,7 +24080,7 @@ def _marked(title, span):
 def render_sandbox(res, titles, regex, instance, libs, arr=False, err="", batch=None):
     out = [explain_switch(True), sandbox_form(titles, regex, instance, libs, arr)]
     if err:
-        out.append(f"<section class=bad id=msg role=alert tabindex=-1>{_e(err)}</section>")
+        out.append(f"<section class=bad id=msg role=alert tabindex=-1>{flash_err_html(err)}</section>")
     if res:
         rx = res.get("regex")
         if rx:
@@ -21068,14 +24096,15 @@ def render_sandbox(res, titles, regex, instance, libs, arr=False, err="", batch=
             out.append("</section>")
         out.append("<section><h2>This tool's formats</h2>")
         if not res.get("libraries"):
-            out.append("<p class=mut>No tiered or addon library in the config: nothing to score against.</p>")
+            out.append("<p class=mut>No Managed or Language guards only library in the config: nothing to score against.</p>")
         else:
             out.append("<table class=sbx><tr><th>release</th><th>library</th><th class=tier>rank</th><th>formats</th>"
                        "<th>score per profile</th></tr>")
             for r in res.get("rows") or []:
                 fm = ", ".join(f"{f['name']} {f['score']:+,d}" for f in r["formats"]) or "(none)"
                 sc = "<br>".join(f"{_e(x['variant'])}: <b>{x['score']}</b>" +
-                                 (" <span class='pill p-bad' title='below the profile minimum'>rejected</span>"
+                                 (" <span class='pill p-bad' title='below the profile minimum'>rejected: below the profile's minimum "
+                                  "score</span>"
                                   if x["rejected"] else "")
                                  for x in r["scores"])
                 out.append(f"<tr><td>{_e(r['title'])}</td><td>{_e(r['instance'])}</td><td>{_e(r['tier'])}</td>"
@@ -21106,7 +24135,7 @@ def render_import_check(ic, lib=None):
     language"""
     ic = clean_report("import-check", ic) if ic else None
     if not ic:
-        return "<section class=mut>Broken-import check: no report yet (the import-check job writes it).</section>"
+        return "<section class=mut>Broken file check: no report yet. It runs on a schedule (Tasks has Run now).</section>"
     if lib and lib in ic["instances"]:
         ic = dict(ic, instances={lib: ic["instances"][lib]})
     per, lang_n = [], 0
@@ -21203,17 +24232,19 @@ def bulk_rename_form(sel_url, select_all, fid="brename", section=None):
             f"{sel}</span></form>")
 
 
-# the footer of both rename confirms (one title and Rename selected…)
-RENAME_FOOT = ("<p class=mut>Undo: none by button; rename the files back in the arr. A media server may show a renamed "
-               "file as new: <a href='/media?server=plex'>Media servers → Plex</a> finds those.</p>")
+# the three lines of both rename confirms (one title and Rename selected…)
+RENAME_DOES = "The arr renames these files on disk to its naming format."
+RENAME_KEEPS = "The files' contents, their folders and every other file."
+RENAME_UNDO = ("none by button; rename the files back in the arr. A media server may show a renamed file as new: "
+               "<a href='/media?server=plex'>Media servers → Plex</a> finds those.")
 
 
 def bulk_rename_confirm_text(done, refused):
     """Rename selected…: per title, the arr's own rename preview (old → new); the titles left out and why"""
     nf = sum(len(fs) for _, _, fs in done)
     out = [f"<h2>Rename {plural(nf, 'file')} of {plural(len(done), 'title')}?</h2><p>As each arr's own rename preview "
-           "shows (its naming format). Only these files; the arr renames them on disk. Each title is one Rename, "
-           "logged in the Activity log like the single button.</p>"]
+           "shows (its naming format). Only these files. Each title is one Rename, logged in the Activity log like "
+           "the single button.</p>"]
     # one fold per title (the first open), so ten titles of a season each don't make a wall before the button
     for i, ((n, _, season), title, fs) in enumerate(done):
         what = _e(title) + (f" season {_e(season)}" if season not in (None, "") else "")
@@ -21223,8 +24254,7 @@ def bulk_rename_confirm_text(done, refused):
                    + "</table></details>")
     if refused:
         out.append("<p class=mut>Left out: " + "; ".join(_e(r) for r in refused[:BULK_RENAME_MAX]) + "</p>")
-    out.append(RENAME_FOOT)
-    return "".join(out)
+    return confirm_text("".join(out), does=RENAME_DOES, keeps=RENAME_KEEPS, undo=RENAME_UNDO)
 
 
 MISMATCH_EXPORT_COLS = (("library", "library"), ("cause", "cause"), ("cause_text", "cause_text"),
@@ -21287,7 +24317,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
     srt = q.get("sort") if q.get("sort") in MISMATCH_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
     if not mm:
-        return page("Mismatches", empty_state("No mismatch report yet", "Files whose score in Radarr/Sonarr "
+        return page("Mismatches", empty_state("No mis-scored files report yet", "Files whose score in Radarr/Sonarr "
                                               "doesn't match what this tool expects, and likely re-encodes.", "audit",
                                               "/mismatches") + render_import_check(ic, q.get("lib")))
     ma, aa = local_dt(mm.get("at")), local_dt(applied_at)
@@ -21295,13 +24325,17 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
     stale = (f"<p class=warn>From before the last Apply ({when_text(applied_at)}): the files were scored against the "
              "old formats. The audit's next run shows what the new formats score; Check again runs it now.</p>"
              if before else "")
-    out = [flash_html(note, err), f"<p class=mut>from the audit {when_text(mm.get('at'))}</p>", stale,
+    out = [flash_html(note, err), mismatches_lead(mm, libs),
+           f"<p class=mut>from the audit {when_text(mm.get('at'))}</p>", stale,
            stale_report_html("audit", mm.get("at")), bar,
            export_links("/mismatches/export", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"))]
     sel_url = page_url("/mismatches", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"),
                        sort=q.get("sort") if srt else "", dir=q.get("dir") if srt else "",
                        open=q.get("open") if srt else "")
     many = len(mm["instances"]) > 1
+    # a short list opens every library: nothing to unfold to see the few files (unless one library was picked)
+    few = not (srt or q.get("lib") or q.get("open")) and sum(
+        len(r["rows"]) for r in mm["instances"].values() if isinstance(r, dict) and isinstance(r.get("rows"), list)) < 20
     clean = []
     for n, r in mm["instances"].items():
         seen = set()
@@ -21325,7 +24359,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             return page_url("/mismatches", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), sort=k, dir=nd,
                             open=n) + f"#s-{fid}"
         # one fold per library: closed when there are several, open when it is the only one, the one sorted or ticked
-        opn = not many or (bool(srt) and mine) or sa or q.get("lib") == n
+        opn = not many or few or (bool(srt) and mine) or sa or q.get("lib") == n
         rs = _int(r.get("reencode_suspects", 0))
         out.append(f"<section class=fold id='s-{_e(fid)}'><details{' open' if opn else ''}><summary><h2>{_e(n)} "
                    f"<span class=mut>({total:,})</span></h2></summary><p>{plural(total, 'mis-scored file')}"
@@ -21473,6 +24507,19 @@ def queue_act_cell(r, libs, marks, rid):
     acts = queue_acts(r, libs, marks)
     back = row_back("/queue", rid)
     main, extra = acts, []
+    if r.get("category") == "needs_you" and acts:
+        # a download waiting for a person: Import… is the one button; removing it is under More. Without Import…, why
+        imp = [a for a in acts if a.get("do") == "import"]
+        main, extra = imp, [a for a in acts if a.get("do") != "import"]
+        out = "".join(act_form(a, back, "pri") for a in main)
+        if not imp:
+            app = APP_NAMES.get(str((libs or {}).get(str(r.get("instance") or ""), {}).get("app") or ""), "the arr")
+            out += (f"<span class='mut qnoimp'>Import it in {_e(app)} → Activity → Queue → Manual Import"
+                    + (" (Import here needs the arr's Remove Completed known off for Usenet)"
+                       if r.get("protocol") == "usenet" else "") + ".</span>")
+        if extra:
+            out += row_menu(f"q|{rid}", r.get("title") or "", [[act_form(a, back) for a in extra]])
+        return out + queue_explain(r)
     if len(acts) > 2:
         main = [a for a in acts if not a.get("blocklist") and a.get("do") != "force-import"]
         extra = [a for a in acts if a.get("blocklist") or a.get("do") == "force-import"]
@@ -21504,6 +24551,28 @@ def queue_state_html(state, r, mark=None):
         nxt = (f"<div class=mut>Press Remove… again, or remove it in {_e(APP_NAMES.get(str(r.get('app') or ''), 'the arr'))}"
                " → Activity → Queue.</div>")
     return f"<span class='pill {cls}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
+
+
+def queue_summary_html(rep, by, hold, paused, acts):
+    """Queue's plain answer: how many downloads, how many in each group that needs a look (needs you first), the rest
+    fine, and what queue cleaning does with them (reports, or removes)"""
+    normal, delayed = len(rep.get("normal") or []), len(rep.get("delayed") or [])
+    parts = [f"{len(rs)} {queue_head(c).lower()}" for c, rs in by.items() if rs]
+    if delayed:
+        parts.append(f"{delayed} waiting on a delay profile")
+    total = sum(len(rs) for rs in by.values()) + normal + delayed
+    if not total:
+        return "<p class=pans><b>The queue is empty.</b> Nothing to do.</p>"
+    if not parts:
+        lead = f"{plural(total, 'download')}, all moving normally."
+    else:
+        lead = (f"{plural(total, 'download')}: {', '.join(parts)}"
+                + (f", {normal} moving normally" if normal else "") + ".")
+    mode = ("Queue cleaning removes the flagged ones." if hold is None else
+            "Queue cleaning is paused (why is below)." if paused else
+            "Queue cleaning only reports: it removes nothing.")
+    nxt = " Start with <a href='#q-needs_you'>Needs you</a>." if by.get("needs_you") else ""
+    return f"<p class=pans><b>{_e(lead)}</b> {mode}{nxt}</p>"
 
 
 def queue_head(cat):
@@ -21569,8 +24638,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     paused = bool(hold and hold.startswith("removals paused"))
     sched = "<a href='/settings?tab=schedule#job-queue-clean'>Settings → Schedule</a>"
     first_line = no_client.split(". ")[0] + "."
+    about = []                           # what queue cleaning does with them: one fold under the answer
     out = ([f"<p class=mut>{_e(first_line)} <a href='#q-setup'>Set one up ↓</a></p>"] if setup else []) + [
-        stale_report_html("queue-clean", rep.get("at")),
+        stale_report_html("queue-clean", rep.get("at")), ""]
+    about.append(
         f"<p class=mut>Checked {when_text(rep.get('at'))}. " +
            ("That run removed downloads." if applied else "That run only reported: it removed nothing.") +
            (f" Next runs: removals are on ({sched})." if hold is None else
@@ -21578,7 +24649,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # one sentence, not "Next runs: report only: …"
             " Next runs only report: nothing is removed until queue cleaning's removals are turned on "
             f"({sched})." if str(hold).startswith("report only") else
-            f" Next runs: {_e(hold)} ({sched}).") + "</p>"]
+            f" Next runs: {_e(hold)} ({sched}).") + "</p>")
+    answer_at = len(out) - 1
     out.append(bar)
     if note or err:
         out.append(flash_html(note, err))
@@ -21606,8 +24678,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     qb = rep.get("qbit") or {}
     if qb.get("configured") and not qb.get("ok"):
         why_ = plain_error(qb.get("why"))
-        fix_ = error_fix_html(why_, "qbit")
-        fix_ = fix_[fix_.index("<span class=fixline>"):] if "<span class=fixline>" in fix_ else ""
+        fix_ = error_words(qb.get("why"), "qbit").fix
+        fix_ = f"<span class=fixline>{fix_}</span>" if fix_ else ""
         notes.append(("bad", f"qBittorrent was not read ({_e(why_)}): stall strikes are frozen and every torrent is "
                              f"kept in the client this run.{fix_} <a class='btn small' "
                              "href='/settings?tab=integrations&amp;open=qbit#int-qbit'>Test qBittorrent</a>"))
@@ -21638,16 +24710,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                    f"{QUEUE_BULK_MAX} at a time).</p>" + btn + "</section>")
     elif not apply_on and acts:
         # one sentence per thing, and the command line after the rows (it is the last resort, not the first)
+        # said once, in the About fold under the page's answer (the answer counts what would go)
+        about.append("<p class=mut>" + plural(len(acts), "download") + " would be removed if removals were on; "
+                     "until then, remove one with its own Remove… below.</p>")
         why = bulk_off if isinstance(bulk_off, str) and bulk_off != "off" else ""
-        out.append("<section class=warn><p><b>" + plural(len(acts), "download") + " would be removed.</b> Nothing is "
-                   "removed on its own: queue cleaning only reports (<a href='/settings?tab=schedule#job-queue-clean'>"
-                   "Settings → Schedule</a> turns its removals on). Remove each one with its own Remove… below.</p>"
-                   # the reason folds; the place named once, as a link, and no config key as words
-                   + ("<details class=hfold><summary>Why there is no Remove the flagged downloads… button"
-                      "</summary><p class=mut>" + (
-                       "It shows once the <a href='" + PRIVATE_TRACKERS_HREF + "'>Queue cleaning "
-                       "rules</a> are set up." if "queue_clean rules" in why else f"{_e(why)}{bulk_off_link(why)}.")
-                      + "</p></details>" if why else "") + "</section>")
+        if why:
+            # why there is no bulk button: the place named once, as a link, no config key as words
+            about.append("<p class=mut>No Remove the flagged downloads… button: " + (
+                "it shows once the <a href='" + PRIVATE_TRACKERS_HREF + "'>Queue cleaning rules</a> are set up."
+                if "queue_clean rules" in why else f"{_e(why)}{bulk_off_link(why)}.") + "</p>")
         cmd_tail = ("<details><summary>Command line</summary><p class=mut>On the server: it checks the queue again "
                     "first, so a download waiting on its last strike, or a new one, can go too. Run it without "
                     "<code>--apply</code> first to see the list as of now, and not while the service's own run is "
@@ -21655,6 +24726,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     by = queue_category_order(arrtool.QUEUE_CATEGORIES)
     for r in rep["rows"]:
         by.setdefault(str(r.get("category") or "?"), []).append(r)
+    out[answer_at] = queue_summary_html(rep, by, hold, paused, acts) + (
+        "<details class='hfold qabout'><summary>About queue cleaning</summary>" + "".join(about) + "</details>")
     on = (rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("categories") or {}
     jumps = [(f"q-{c}", queue_head(c), len(rs), c in QUEUE_FIRST or any(r.get("act") for r in rs))
              for c, rs in by.items() if rs]
@@ -21702,7 +24775,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 f"could not remove: {r['error']}" if r.get("error") else \
                 ("will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
-                 r.get("waiting") or "kept")
+                 r.get("waiting") or ("waiting for you" if cat == "needs_you" else "kept"))
             if r.get("not_blocklisted"):
                 state += "; not blocklisted (kept in the client)"
             if r.get("keep_in_client"):
@@ -21887,9 +24960,11 @@ def run_now_words(job, msg, back=None):
 
 
 class FlashText(str):
-    """a flash message, plus the one fix link (a FLASH_FIXES key) and the Undo button its code named"""
+    """a flash message (its plain sentence), plus the exact error it came from (said_with's second part), the one
+    fix link (a FLASH_FIXES key) and the Undo button its code named"""
     fix = ""
     undo = None
+    detail = ""
 
 
 # the places a flash may link to: fixed addresses, picked by key. A request never supplies an address.
@@ -21899,6 +24974,7 @@ FLASH_FIXES = {
     "schedule": ("/settings?tab=schedule", "Settings → Schedule"),
     "config_backups": ("/settings?tab=general#config-backups", "Config backups"),
     "changes": ("/changes", "Changes to apply"),
+    "changes_review": ("/changes", "Review and apply on Changes →"),
     "queue_rules": ("/settings?tab=rules&open=queue_clean#int-queue_clean", "Queue cleaning rules"),
     "activity": ("/activity", "Activity log"),
     "service_log": ("/system/logs?job=service", "Service log"),
@@ -21907,7 +24983,7 @@ FLASH_FIXES = {
     "tasks": ("/system/tasks", "Tasks"),
 }
 # words in a message that name one of those places (the code's own wording), for messages raised without a fix key
-FLASH_FIX_WORDS = (("Staged as Keep this copy on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
+FLASH_FIX_WORDS = (("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
                    ("Config backups", "config_backups"),
                    ("Settings → Schedule", "schedule"),
                    ("service.jobs.", "schedule"), ("password first", "login"), ("page password", "login"),
@@ -21919,7 +24995,9 @@ _FLASH_JOB_RX = re.compile(r"^schedule:([a-z0-9-]{1,40})\Z")
 def flash_text(msg, fix="", undo=None):
     """FlashText for msg: fix kept only when it is a known key or schedule:<job> (else guessed from the words), undo
     only in its one shape: ("hide", row id, a To fix back that hide_back accepts)"""
-    t = FlashText(msg)
+    plain, detail = split_said(msg)
+    t = FlashText(plain)
+    t.detail = detail[:ERR_DETAIL_MAX]
     m = _FLASH_JOB_RX.match(str(fix or ""))
     if fix in FLASH_FIXES or (m and m.group(1) in JOB_ORDER):
         t.fix = fix
@@ -21947,13 +25025,33 @@ def flash_fix_html(t):
     return f"<p class=flashfix>{' '.join(out)}</p>" if out else ""
 
 
+def flash_err_parts(err):
+    """(plain sentence, its fix links as html, the exact error) of an error flash: a message said_with made keeps its
+    two parts; raw tool or Python output is put in words here (said_parts); a refusal this code wrote is the plain
+    sentence, with no exact error"""
+    plain, detail = str(err or ""), str(getattr(err, "detail", "") or "")
+    if not detail:
+        plain, detail = said_parts(plain)
+    ew = error_words(detail) if detail else None
+    fix = ew.fix if ew and ew.kind in ERROR_WORDS and ew.kind != "notjson" else ""
+    return plain, fix, detail
+
+
+def flash_err_html(err):
+    """an error flash's body: the plain sentence and its fix link first, the exact error under it (one small grey
+    line, or a fold "The exact error" when long). Every link is built from fixed names, never from the error"""
+    plain, fix, detail = flash_err_parts(err)
+    return f"<p><span class=errp>{_e(plain)}{' ' + fix if fix else ''}</span></p>{error_detail_html(detail)}"
+
+
 def flash_html(note="", err=""):
     """a button's result, shown at the top of the page it came back to: role=status (read out after the page loads)
     and id=msg, the anchor a button's redirect lands on. page() adds it on pages that don't show their own. A note is
-    ok (green), an error bad (red, role=alert); either may carry its fix link and an Undo (flash_fix_html)."""
+    ok (green), an error bad (red, role=alert): its plain words first, the exact error under them (flash_err_html);
+    either may carry its fix link and an Undo (flash_fix_html)."""
     return (f"<section class=ok id=msg role=status tabindex=-1><p>{_e(note)}</p>{flash_fix_html(note)}</section>"
             if note else "") + \
-        (f"<section class=bad{'' if note else ' id=msg'} role=alert tabindex=-1><p>{_e(err)}</p>"
+        (f"<section class=bad{'' if note else ' id=msg'} role=alert tabindex=-1>{flash_err_html(err)}"
          f"{flash_fix_html(err)}</section>" if err else "")
 
 
@@ -21969,7 +25067,7 @@ def page_flash_html(body):
     note, err = getattr(PAGE_FLASH, "v", None) or ("", "")
     if not (note or err) or "id=msg" in body:
         return ""
-    if (err and _e(err) in body) or (note and not err and _e(note) in body):
+    if (err and (_e(err) in body or _e(flash_err_parts(err)[0]) in body)) or (note and not err and _e(note) in body):
         return ""                      # the page's own box already says it (Settings, Changes, Backups, To fix, Queue)
     return flash_html(note, err)
 
@@ -22084,7 +25182,7 @@ HOG_EXPORT_COLS = (("library", "lib"), ("title", "title"), ("year", "year"), ("s
 def _storage_hogs(d, q):
     sf = d.get("files")
     if not sf:
-        return empty_state("No file list yet", "storage-audit (read-only, weekly) lists every library file with its "
+        return empty_state("No file list yet", "The Storage check (read-only, weekly) lists every library file with its "
                            "size, codec and run time; this page sorts them.", "storage-audit", "/storage?view=hogs",
                            d.get("setup") or "")
     libs, ov = d.get("libs") or {}, d.get("ov") or {}
@@ -22107,7 +25205,8 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide read-only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [f"<form method=get action='/storage' class=filters><input type=hidden name=view value=hogs>"
+    out = [storage_hogs_summary(sf["files"], libs),
+           f"<form method=get action='/storage' class=filters><input type=hidden name=view value=hogs>"
            + (f"<input type=hidden name=ro value=1>" if ro else "")
            + _storage_select("show", STORAGE_SHOWS.items(), show, "Show")
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in libs_all], lib, "Library")
@@ -22118,14 +25217,19 @@ def _storage_hogs(d, q):
            + (" not in x265" if show == "holdouts" else "") + f" · from the storage report, {when_text(sf.get('at'))}"
            + ro_note + ".</p>"
            + "<details class=hfold><summary>About this list</summary>"
-           + help_list(["GB per hour is the size over the run time: MediaInfo's, else ffprobe's from integrity-scan, "
-                        "else the title's runtime.",
+           + help_list(["GB/h is GB per hour of video: the size over the run time (MediaInfo's, else ffprobe's from "
+                        "the File integrity scan, else the title's runtime). A high one is a big file for its length.",
                         "Stage: Efficient asks the upgrade search for a smaller copy (Changes → plan → Apply).",
                         "A row marked replaced had a newer file imported after this list was made; the next "
                         "storage report drops it."]) + "</details>"
            + export_links("/storage/export", **dict(keep, sort=sort, dir=dd, view="hogs"))]
     if not rows:
-        out.append("<p>Nothing to show here.</p>")
+        if lib or show != "largest":
+            out.append(f"<p class=mut>Nothing matches these filters (Show: {_e(STORAGE_SHOWS[show])}; Library: "
+                       f"{_e(lib or 'all')}). <a href='{_e(page_url('/storage', view='hogs'))}'>Show all</a></p>")
+        else:
+            out.append("<p class=mut>No files to list" + (" (the ones in Read only libraries are hidden: see above)"
+                                                          if hidden else "") + ".</p>")
         return "".join(out)
     page_rows = rows[(p - 1) * per:p * per]
     # each row's buttons, or why it has none; a reason every row of a library shares is said once, above the table
@@ -22138,10 +25242,22 @@ def _storage_hogs(d, q):
     for i, r in enumerate(page_rows):
         shared.setdefault(r.get("lib"), set()).add(why_of.get(i, ""))
     shared = {n: next(iter(w)) for n, w in shared.items() if len(w) == 1 and next(iter(w))}
+    by_why = collections.OrderedDict()
     for n, w in sorted(shared.items(), key=lambda kv: str(kv[0])):
-        out.append(f"<p class=mut><b>{_e(n)}</b>: {_e(w)}, so its rows have no Stage button."
-                   + (f" Tick one for it on <a href='/settings?tab=libraries#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>"
-                      "Settings → Libraries</a>." if w == HOG_NO_EFFICIENT else "") + "</p>")
+        by_why.setdefault(w, []).append(n)
+    for w, ns in by_why.items():
+        if len(ns) == 1:
+            n = ns[0]
+            out.append(f"<p class=mut>Why some rows have no button: <b>{_e(n)}</b> {_e(w)}."
+                       + (f" Tick one for it on <a href='/settings?tab=libraries#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>"
+                          "Settings → Libraries</a>." if w == HOG_NO_EFFICIENT else "") + "</p>")
+            continue
+        # libraries with the same reason: said once, their names folded (one line each read as a wall of text)
+        out.append(f"<details class='hmore flat'><summary class=mut>Why some rows have no button: "
+                   f"{plural(len(ns), 'library', 'libraries')} {_e(re.sub(r'^has ', 'have ', w))}</summary><ul class=alist>"
+                   + "".join(f"<li>{_e(n)}</li>" for n in ns) + "</ul>"
+                   + ("<p class=mut>Tick one for each on <a href='/settings?tab=libraries'>Settings → Libraries</a>.</p>"
+                      if w == HOG_NO_EFFICIENT else "") + "</details>")
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
     out.append("<section><table class=hogs><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
@@ -22159,10 +25275,12 @@ def _storage_hogs(d, q):
             gbh += value_bar(r["gbh"], top_gbh)
         rep_at = replaced.get(f"{r.get('lib')}|{_int(r.get('item'))}")
         rep = (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(rep_at))}'>replaced since "
-               "the audit</span>") if rep_at else ""
+               f"the audit</span> <span class=mut>a newer file arrived {_e(when_plain(rep_at))}</span>") if rep_at else ""
         under = (f"<div class=mut>{_e(plural(r.get('files'), 'file'))}</div>" if by != "file" else
                  f"<div class='mut hp' title='{_e(short_path(r.get('path')))}'>{wbr_path(short_path(r.get('path')))}</div>")
-        acts = acts_of[i] or ("" if r.get("lib") in shared else f"<span class=mut>{_e(why_of.get(i, ''))}</span>")
+        w_ = why_of.get(i, "")
+        acts = acts_of[i] or ("" if r.get("lib") in shared else
+                              f"<span class=mut>{'its library ' if w_ == HOG_NO_EFFICIENT else ''}{_e(w_)}</span>")
         out.append(f"<tr{' class=gone' if rep_at else ''}><td>{title_link(_row_title(r), r.get('lib'), r.get('item'), libs)}"
                    f"{rep}{under}</td><td class='lib sc'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'))}"
                    f"<div class=mut>{_e(r.get('video'))}</div></td><td class=q>{_e(r.get('quality'))}<div class=mut>{_e(bits)}"
@@ -22171,6 +25289,20 @@ def _storage_hogs(d, q):
                    + (f"</td><td class=act>{acts}</td></tr>" if with_acts else "</td></tr>"))
     out.append("</table>" + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
     return "".join(out)
+
+
+def storage_hogs_summary(files, libs=None):
+    """Space hogs' plain answer: how much the library files take, how much of it is x264 the upgrade search shrinks
+    over time, and where to free space now"""
+    rs = [r for r in files or [] if isinstance(r, dict) and isinstance(r.get("size"), (int, float))
+          and not isinstance(r.get("size"), bool)]
+    if not rs:
+        return ""
+    total = sum(r["size"] for r in rs)
+    x264 = sum(r["size"] for r in rs if r.get("codec") == "x264")
+    shrink = (f"; {_e(size_text(x264))} of it is x264, which the upgrade search shrinks over time" if x264 else "")
+    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{shrink}. To free space now, "
+            "see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
 
 def hog_no_action(r, libs, ov, replaced=None):
@@ -22190,7 +25322,7 @@ def hog_no_action(r, libs, ov, replaced=None):
 
 
 # what the Settings → Libraries tick box is called, not the config's word for it
-HOG_NO_EFFICIENT = "no Efficient profile is ticked for this library"
+HOG_NO_EFFICIENT = "has no Efficient profile yet"
 
 
 def storage_copies(files, lib=""):
@@ -22226,6 +25358,23 @@ def copies_reclaim(g):
     return sum(each) - max(each) if each else 0
 
 
+def copies_is_4k_pair(g):
+    """a copies group where one library holds a 2160p copy and another doesn't: usually kept on purpose"""
+    def uhd(rs):
+        return any(re.search(r"2160|3840|4k|uhd", f"{r.get('res') or ''} {r.get('quality') or ''}", re.I) for r in rs)
+    marks = [uhd(rs) for rs in g["copies"].values()]
+    return any(marks) and not all(marks)
+
+
+def copies_smaller_words(g):
+    """'Delete the radarr copy: 17.0 GB back' (every library but the biggest one's), '' when nothing comes back"""
+    each = sorted(g["copies"], key=lambda n: copies_bytes(g, n))
+    back = copies_reclaim(g)
+    if not back or len(each) < 2:
+        return ""
+    return f"Delete the {', '.join(each[:-1])} cop{'y' if len(each) == 2 else 'ies'}: {_gb2(back)} back"
+
+
 def _counted(vals):
     c = collections.Counter(v for v in vals if v)
     return ", ".join(f"{k} ×{n}" if n > 1 else str(k) for k, n in c.most_common(4)) or "-"
@@ -22234,7 +25383,7 @@ def _counted(vals):
 def _storage_copies(d, q):
     sf = d.get("files")
     if not sf:
-        return empty_state("No file list yet", "storage-audit (read-only, weekly) lists every library file; this view "
+        return empty_state("No file list yet", "The Storage check (read-only, weekly) lists every library file; this view "
                            "puts the copies of a title kept in more than one library side by side.", "storage-audit",
                            "/storage?view=copies")
     libs = d.get("libs") or {}
@@ -22243,25 +25392,45 @@ def _storage_copies(d, q):
     groups = storage_copies(sf["files"], lib)
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_reclaim(g), -g["bytes"]))
+    hide4k = q.get("hide4k") == "1"
+    n4k = sum(1 for g in groups if copies_is_4k_pair(g))
+    if hide4k:
+        groups = [g for g in groups if not copies_is_4k_pair(g)]
     pages = max(1, -(-len(groups) // COPIES_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     back = page_url("/storage", view="copies", lib=lib)
-    out = [f"<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
+    # the plain answer first: how many, how much the smaller copies take, and the one choice (4K pairs on purpose)
+    back_all = sum(copies_reclaim(g) for g in groups)
+    t4k = page_url("/storage", view="copies", lib=lib or None, hide4k=None if hide4k else "1")
+    choice = ((f" Have a 4K library on purpose? <a href='{_e(t4k)}'>Hide the {plural(n4k, '4K pair')}</a>."
+               if n4k and not hide4k else
+               f" <a href='{_e(t4k)}'>Show the {plural(n4k, '4K pair')} too</a>." if hide4k and n4k else ""))
+    lead = (f"<p class=pans><b>{plural(len(groups), 'title')} in more than one library</b>"
+            + (f"; deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
+            + f".{choice}</p>" if groups else "")
+    out = [lead, f"<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
+           + (f"<input type=hidden name=hide4k value=1>" if hide4k else "")
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in lib_all], lib, "Library")
            + "<button>Filter</button></form>",
-           f"<p class=mut>{plural(len(groups), 'title')} with files in more than one library (the same TMDB or TVDB "
-           f"id), the most space you'd get back first · from the storage report, {when_text(sf.get('at'))}.</p>" + help_list(
-               ["A 4K library next to a 1080p one is usually on purpose.",
+           f"<details class=hfold><summary>About this list</summary>" + help_list(
+               [f"Titles with files in more than one library (the same TMDB or TVDB id), the most space you'd get "
+                f"back first. From the storage report, {when_plain(sf.get('at'))}.",
+                "A 4K library next to a 1080p one is usually on purpose.",
                 Html("<b>Delete this copy…</b> asks first: the arr deletes the one file (into its Recycle Bin if "
                      "it has one) and unmonitors the title in that library, so it isn't downloaded again."),
                 "A series' copy: unmonitor the series in that library, then delete its files in the arr (the title "
-                "page's Replace file… searches again)."])]
+                "page's Replace file… searches again)."]) + "</details>"]
     if not groups:
         out.append("<p>No title has files in two libraries.</p>")
         return "".join(out)
-    for gi, g in enumerate(groups[(p - 1) * COPIES_PAGE:p * COPIES_PAGE]):
+    shown = groups[(p - 1) * COPIES_PAGE:p * COPIES_PAGE]
+    out.append("<table class=cpsum><tr><th>title</th><th>copies</th><th>delete the smaller copy</th></tr>" + "".join(
+        f"<tr><td><a href='#cp-{_e(g['app'])}-{_int(g['id'])}'>{_e(_row_title(dict(g, app='radarr')))}</a></td>"
+        f"<td>{' · '.join(f'{_e(n)} {_gb2(copies_bytes(g, n))}' for n in g['copies'])}</td>"
+        f"<td>{_e(copies_smaller_words(g))}</td></tr>" for g in shown) + "</table>")
+    for gi, g in enumerate(shown):
         names = list(g["copies"])
-        head = "<tr><th></th>" + "".join(
+        head = "<tr><th><span class=sr>Select</span></th>" + "".join(
             f"<th>{title_link(n, n, g['copies'][n][0].get('item'), libs)}</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
@@ -22305,10 +25474,12 @@ def _storage_copies(d, q):
         sizes = " vs ".join(f"{_e(n)} {_gb2(copies_bytes(g, n))}" for n in names)
         back_gb = copies_reclaim(g)
         head_html = (f"{_e(_row_title(dict(g, app='radarr')))} <span class=mut>· {sizes}"
-                     + (f" · {_gb2(back_gb)} back if you keep one" if back_gb else "") + "</span>")
+                     + (f" · {_e(copies_smaller_words(g))}" if back_gb else "") + "</span>")
+        # every comparison folded: the summary table above is the list; a title opens its own
         out.append(fold_section(f"cp-{g['app']}-{_int(g['id'])}", head_html,
-                                f"<table class=sbs>{head}{body}</table>", open_=gi < 3, cls="copies"))
-    out.append(pager(lambda n: page_url("/storage", view="copies", lib=lib, page=n), p, pages))
+                                f"<table class=sbs>{head}{body}</table>", open_=False, cls="copies"))
+    out.append(pager(lambda n: page_url("/storage", view="copies", lib=lib, page=n,
+                                        hide4k="1" if hide4k else None), p, pages))
     return "".join(out)
 
 
@@ -22318,10 +25489,16 @@ def _storage_quarantine(d, q):
     exp, cap = _int(conf.get("expire_days")), _int(conf.get("max_per_confirm"))
     if not conf.get("roots"):
         # first what's wrong and how to set it, not help about folders that can't exist yet
-        return ("<section class=warn><p><b>No quarantine yet:</b> it needs to know where your media folders are. "
-                "Quarantine… then moves a file into a dated folder at the top of its media folder instead of "
-                "deleting it.</p>" + setup_snippet("storage") + "<p class=mut>Set in the config file: your media "
-                "folders, or Storage's path map (either one is enough).</p></section>")
+        # why you'd want one, the one thing it needs, where it is turned on; the file's details folded (advanced)
+        exp_w = f" and cleared after {exp} days" if exp else ""
+        return ("<section class=warn><p><b>No quarantine yet.</b> Quarantine is a safety net: files you remove are "
+                f"moved to a dated folder instead of deleted{exp_w}, so a mistake can be put back.</p>"
+                "<p>It needs to know where your media folders are, in the config file: <code>quarantine.roots</code> "
+                "(or Storage's <code>path_map</code>; either is enough). Then turn it on on "
+                "<a href='/settings?tab=general#quarantine'>Settings → General → Quarantine</a>.</p>"
+                + setup_snippet("storage").replace("<summary>Set up storage</summary>",
+                                                   "<summary>Edit the config file by hand (advanced)</summary>")
+                + "</section>")
     out = [help_list(
         [Html("<a href='/fix?tab=storage'>To fix → Storage ideas</a> has Move back… for recent moves."),
          Html(f"After {exp} days a folder is <b>expired</b> <span class=mut>(quarantine.expire_days)</span>: Empty "
@@ -22341,7 +25518,7 @@ def _storage_quarantine(d, q):
         for f in fs:
             age = _int(f.get("age_days"))
             state = ("<span class='pill p-bad'>expired</span>" if f.get("expired") else
-                     f"<span class='pill p-mut'>expires in {max(0, exp - age + 1)} d</span>")
+                     f"<span class='pill p-mut'>expires in {max(0, exp - age + 1)} days</span>")
             rows = [r for r in f.get("rows") or [] if isinstance(r, dict)]
             if f.get("expired"):
                 expired_rows += [(str(f.get("date") or ""), r) for r in rows]
@@ -22375,8 +25552,8 @@ def _storage_quarantine(d, q):
 def _storage_integrity(d, q):
     rep = d.get("integrity")
     if not rep:
-        return empty_state("No integrity scan yet", "The file integrity scan (read-only, off by default) runs ffprobe on each "
-                           "library file once and remembers it; this view shows how much it has checked.",
+        return empty_state("No integrity scan yet", "Checks every video file once for damage (read-only; it opens each "
+                           "file with ffprobe and remembers it). This view shows how much it has checked.",
                            "integrity-scan", "/storage?view=integrity")
     out = [f"<p class=mut>Last run {when_text(rep.get('at'))}. Each run checks a set number of files it hasn't "
            "seen (or that changed) <span class=mut>(integrity_scan.files_per_run)</span> and remembers the rest by "
@@ -22399,7 +25576,7 @@ def _storage_integrity(d, q):
         for n, files, done in rows:
             arr_n = lib_files.get(n)
             out.append(f"<tr><td>{_e(n)}</td><td class=num>{done}</td><td class=num>{files}"
-                       + (f" <span class=mut>(storage-audit: {_int(arr_n)})</span>" if arr_n is not None and
+                       + (f" <span class=mut>(Storage check: {_int(arr_n)})</span>" if arr_n is not None and
                           _int(arr_n) != files else "") + f"</td><td>{bar(done, files)}</td></tr>")
         tf, td = sum(r[1] for r in rows), sum(r[2] for r in rows)
         out.append(f"<tr><th>all</th><th class=num>{td}</th><th class=num>{tf}</th><th>{bar(td, tf)}</th></tr></table>")
@@ -22479,9 +25656,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                                             "30 days, and how much better each new file scored.", "upgrade-report",
                                             "/upgrades"))
     out = [flash_html(note, err), stale_report_html("upgrade-report", rep.get("at")),
-           f"<p class=mut>last {_int(rep.get('days'))} days, as of {when_text(rep.get('at'))}. Scores "
-           "are the ones Radarr/Sonarr recorded when each file was imported or replaced (size-based formats "
-           "included); where it recorded none, this tool's formats score the names.</p>", bar]
+           "", bar]
     insts = rep["instances"]
     # Looping titles: every library's looping or downgraded titles in one section, first, with each one's imports. Their
     # buttons (search, Stage, Snooze) are To fix's: one copy of each action (To fix → Looping or downgraded titles)
@@ -22494,12 +25669,13 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                          f"<span class='pill lab'>{_e(n)}</span><div class=warn>{_e('; '.join(_strs(it.get('flags'))))}"
                          f"</div></td><td>{upgrade_chain_html(it, n)}</td></tr>")
     if frows:
-        body = ("<p><a class='btn small' href='/fix?area=loops'>Fix them on To fix →</a> <span class=mut>each "
-                "with its search and Skip in upgrade search</span></p>"
+        # one line and the button; the why behind a fold (said once)
+        body = ("<p><a class='btn small' href='/fix?area=loops'>Fix them on To fix →</a></p>"
                 + fold_rows(("upgrades", "needs"), "<tr><th>title</th><th>imports, newest last</th></tr>", frows)
-                + "<p class=mut>A title imported again and again usually means two formats keep outscoring each "
-                "other, or a release keeps arriving under a new name. Each release links to Explain; "
-                "<b>Explain both</b> puts a downgrade's two releases side by side.</p>")
+                + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
+                "and again usually means two formats keep outscoring each other, or a release keeps arriving under a "
+                "new name. Each release links to Explain; <b>Explain both</b> puts a downgrade's two releases side "
+                "by side.</p></details>")
         needs = (f"<section id=needs class=warn><h2 class=warn>Looping titles <span class=mut>({nflag})</span></h2>{body}</section>")
     else:
         needs = ""
@@ -22518,12 +25694,16 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         gain = _int(r.get("score_gain"))
         sec.append("<div class='strip ustats'>"
                    + stat(r.get("imports"), "imports", tip="every file the arr imported in these days")
-                   + stat(c.get("up"), "up", "ok", "replaced by a better-scoring copy")
-                   + stat(c.get("down"), "down", "bad", "replaced by a lower-scoring copy: see Looping titles")
-                   + stat(c.get("same"), "same", tip="re-imported at the same score: a repack or proper")
-                   + stat(c.get("new"), "new", tip="a title that had no file before")
+                   + stat(c.get("up"), "better", "ok", "replaced by a better-scoring copy")
+                   + stat(c.get("down"), "worse", "bad", "replaced by a lower-scoring copy: see Looping titles")
+                   + stat(c.get("same"), "same score", tip="re-imported at the same score: a repack or proper")
+                   + stat(c.get("new"), "first copy" if _int(c.get("new")) == 1 else "first copies",
+                          tip="a title that had no file before")
                    + (f"<span class=ust title='the score gained, averaged over the upgrades'><b>≈ "
-                      f"{_e(signed(round(gain / ups)))}</b> per upgrade</span>" if gain and ups else "") + "</div>")
+                      f"{_e(signed(round(gain / ups)))}</b> points per upgrade</span>" if gain and ups else "") + "</div>"
+                   # what the words mean, in words a phone shows (the tiles' titles are hover-only)
+                   + "<p class='mut ukey'>Better / worse: the new file scores higher / lower than the one it "
+                   "replaced. Same score: a repack or proper. First copy: the title had no file before.</p>")
         sp = r.get("space") if isinstance(r.get("space"), dict) else {}
         for d in sorted(sp, key=lambda x: _int(x)):
             x = sp[d] if isinstance(sp[d], dict) else {}
@@ -22550,7 +25730,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                        + (f"<span class=ust><b>{_int(y.get('new')):,}</b> new imports</span>"
                           if _int(y.get("new")) else "")
                        + (f"<span class=ust><b class=ok>{_e(bytes_signed(_int(y.get('saved'))))}</b> saved</span>"
-                          if _int(y.get("saved")) else "") + "</div>")
+                          if _int(y.get("saved")) else "") + "</div>"
+                       "<p class='mut ukey'>An upgrade counts for the upgrade search when it arrived within a few "
+                       "days of one of its searches.</p>")
             lanes = y.get("lanes") if isinstance(y.get("lanes"), dict) else {}
             lrows = [(k, v) for k, v in lanes.items() if isinstance(v, dict) and _int(v.get("searches"))]
             if lrows:
@@ -22570,8 +25752,43 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             sec.append(f"<p><a href='#needs'>{plural(len(r['flagged']), 'title')} under Looping titles ↑</a></p>")
         lib_secs.append(fold_section("u-" + re.sub(r"[^A-Za-z0-9_-]+", "-", str(n))[:60], _e(n), "".join(sec),
                                      open_=len(insts) == 1))
+    out[2] = upgrades_summary_html(rep, insts, nflag)
     out += [needs, render_upgrade_titles(rep, q or {}, libs, now)] + lib_secs
     return page("Upgrades", "".join(out))
+
+
+# ---- round 16 (action pages): plain one-line answers at the top of a page ----
+
+def upgrades_summary_html(rep, insts, nflag):
+    """Upgrades' plain answer: how many upgrades in the report's window, the space they saved, whether anything needs
+    the owner (looping titles), then a small Library · Imports · Upgrades · Downgrades · Saved table"""
+    days = _int(rep.get("days")) or 30
+    rows, t_imp, t_up, t_down, t_saved, sized = [], 0, 0, 0, 0, False
+    for n, r in insts.items():
+        c = r.get("counts") if isinstance(r.get("counts"), dict) else {}
+        sp = r.get("space") if isinstance(r.get("space"), dict) else {}
+        keys = sorted((k for k in sp if isinstance(sp[k], dict) and _int(sp[k].get("sized"))), key=_int)
+        saved = _int(sp[keys[-1]].get("saved")) if keys else None
+        imp, up, down = _int(r.get("imports")), _int(c.get("up")), _int(c.get("down"))
+        t_imp, t_up, t_down = t_imp + imp, t_up + up, t_down + down
+        if saved is not None:
+            sized, t_saved = True, t_saved + saved
+        cell = ("-" if saved is None else f"<b class=ok>{_e(bytes_signed(saved))}</b>" if saved >= 0
+                else f"<b class=warn>grew {_e(bytes_signed(-saved))}</b>")
+        rows.append(f"<tr><td>{_e(n)}</td><td class=num>{imp:,}</td><td class=num>{up:,}</td>"
+                    f"<td class=num>{f'<b class=bad>{down:,}</b>' if down else '0'}</td><td class=num>{cell}</td></tr>")
+    saved_w = ""
+    if sized:
+        saved_w = (f", {_e(bytes_signed(t_saved))} saved" if t_saved >= 0
+                   else f"; they grew the libraries by {_e(bytes_signed(-t_saved))}")
+    nxt = (f" {plural(nflag, 'title')} keeps going back and forth: see <a href='#needs'>Looping titles</a> below."
+           if nflag else " Nothing for you to do.")
+    lead = (f"<p class=pans><b>Last {days} days: {plural(t_up, 'title')} upgraded{saved_w}.</b>{nxt} "
+            f"<span class=mut>As of {when_text(rep.get('at'))}.</span></p>")
+    table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"
+             "<th class=num>downgrades</th><th class=num>saved</th></tr>" + "".join(rows) + "</table>"
+             if len(rows) > 1 else "")
+    return lead + table
 
 
 TRASH_TIER = {"01": "t1", "02": "t2", "03": "t3"}
@@ -22654,7 +25871,7 @@ def new_group_stage(name, d):
             "label": "Stage as low quality" if t == "lq" else f"Stage as {arrtool.SUGGEST_LABELS[t]}"}
 
 
-def new_group_pick(name):
+def new_group_pick(name, d=None):
     """a new group with no suggestion gets the Changes "Move a group" form in its row (the group filled in, a
     rank to pick): the same /changes/move staging, nothing reaches the arrs until Apply. None for an odd name"""
     g = str(name or "")
@@ -22664,7 +25881,17 @@ def new_group_pick(name):
         tiers = arrtool.whatif_targets(tiers_data())
     except (KeyError, TypeError, AttributeError):
         return None
-    return {"action": "/changes/move", "fields": {"group": g}, "pick": tiers, "label": "Stage"}
+    # the picker starts on the suggested rank (the watchers' own, else what TRaSH's or Dictionarry's lists say), never
+    # on the top rank: one click on Stage must never put a group a guide calls low quality at the top of the ladder.
+    # With no suggestion it starts on "pick a rank…", which the browser won't send
+    d = d if isinstance(d, dict) else {}
+    sug = d.get("suggest")
+    if sug not in tiers:
+        s = arrtool.suggest_rank([str(x) for x in d.get("known") or [] if isinstance(x, str)]) \
+            if isinstance(d.get("known"), list) else None
+        sug = s["tier"] if s and s.get("tier") in tiers else ""
+    return {"action": "/changes/move", "fields": {"group": g}, "pick": tiers, "default": sug,
+            "label": f"Stage as {tier_word(sug) if sug != 'lq' else 'low quality'}" if sug else "Stage"}
 
 
 DICT_STAGE = {"dict_banned_ranked": ("lq", "Stage as low quality"),
@@ -22790,7 +26017,7 @@ def render_trash(rep, ack_list=None, note="", err=""):
     if ack_list:
         out.append(f"<section><h2>Acknowledged · {len(ack_list)}</h2><p class=mut>Differences you disagree with on "
                    "purpose (trash_watch.acknowledged in the config). Un-acknowledge stages taking one out; the next "
-                   "TRaSH check lists it again.</p><table><tr><th>entry</th><th></th></tr>" +
+                   "TRaSH check lists it again.</p><table><tr><th>entry</th><th><span class=sr>Actions</span></th></tr>" +
                    "".join(f"<tr><td>{_e(k)}</td><td>{trash_ack_form(k, False)}</td></tr>" for k in ack_list[:300])
                    + "</table></section>")
     return page("TRaSH lists", "".join(out))
@@ -22946,8 +26173,8 @@ CHECK_MEANS = {
     "recycle-bin": "Where deleted and replaced files go. In the wrong place they are cleaned up too soon, or "
                    "nowhere at all, so an upgrade or delete can't be undone.",
     "recycle-shared": "Two apps share one Recycle Bin; one app's cleanup deletes the other's files.",
-    "propers": "The app's own Propers setting and a Repack/Proper format both act, so a repack can win over a "
-               "better release.",
+    "propers": "The app may swap a better file for a worse one just because it's labelled PROPER or REPACK: its own "
+               "Propers setting and a Repack/Proper format both push it.",
     "hardlinks": "Imports copy files instead of hardlinking them: every download takes its space twice.",
     "naming-space": "A naming format has a space at the start or end; folders that end in a space break on "
                     "Windows/SMB shares.",
@@ -23008,6 +26235,35 @@ def _open_a(url, app):
         if url.startswith(("http://", "https://")) else ""
 
 
+LIST_MSG_MIN = 4       # a finding "words: a, b, c, d" with this many names shows them as a list
+
+
+def split_top_commas(text):
+    """'a (x, y), b' -> ['a (x, y)', 'b']: split on ", " outside brackets"""
+    out, depth, cur = [], 0, ""
+    for i, ch in enumerate(text):
+        depth += ch in "([{"
+        depth -= ch in ")]}" and depth > 0
+        if ch == "," and depth == 0 and text[i + 1:i + 2] == " ":
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    return out + [cur.strip()]
+
+
+def finding_msg_html(msg):
+    """a finding's message, escaped; one that names a run of things ("Indexers unavailable ...: A (Prowlarr),
+    B (Prowlarr), C, D") shows its words and then the names as a list, not one long line"""
+    head, sep, tail = msg.partition(": ")
+    if sep and 3 <= len(head) <= 160 and "\n" not in msg:
+        items = split_top_commas(tail.rstrip("."))
+        if len(items) >= LIST_MSG_MIN and all(0 < len(i) <= 80 for i in items):
+            return (f"{_e(head)}:<ul class=alist>" + "".join(f"<li>{_e(i)}</li>" for i in items[:30]) + "</ul>"
+                    + (f"<span class=mut>and {len(items) - 30} more</span>" if len(items) > 30 else ""))
+    return _e(msg)
+
+
 def _findings_table(fs, back=None):
     """one table of findings with fixed column widths (div.ftab), so a section's rows, and every section's tables,
     line up whatever is missing: severity | check | what it means | finding | fix. A row's fix is its text, or a link
@@ -23037,7 +26293,7 @@ def _findings_table(fs, back=None):
         out.append(f"<tr id='{rid}'><td class='{SEV_CLS.get(sev, '')}'>{_e(SEV_WORD.get(sev, sev))}</td>"
                    f"<td>{check_words_html(f.get('check'))}</td>"
                    f"<td>{_e(means)}</td>"
-                   f"<td>{_e(SECRET_RX.sub('[redacted]', str(f.get('msg') or '')))}</td>"
+                   f"<td>{finding_msg_html(SECRET_RX.sub('[redacted]', str(f.get('msg') or '')))}</td>"
                    f"<td><div class=mut>{fix}</div>{note}"
                    + (f"<div class=acts>{extra}{link}</div>" if extra or link else "") + "</td></tr>")
     out.append("</table></div>")
@@ -23128,10 +26384,10 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
             elif lib.get("mode") == "protect":
-                f["note"] = "Not a button: this library is read only here; change it in the arr."
+                f["note"] = "Not a button: this library is Read only here; change it in the arr."
             else:
-                f["note"] = (f"Not a button: this library's mode ({lib.get('mode') or 'not in the config'}) doesn't "
-                             "manage cutoff scores here; change it in the arr.")
+                f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
+                             "doesn't manage cutoff scores here; change it in the arr.")
         out.append(f)
     return out
 
@@ -23144,13 +26400,62 @@ def _fix_words(v):
     return "(not set)" if v is None else arrtool.arr_value_words(v)
 
 
-def fix_confirm_text(f, p):
-    """an Apps fix button's confirm page: the exact before -> after from act --preview"""
+FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {lib} the library, {after} the new value
+    "indexer-disable": ("Turn off the indexer {name} in Prowlarr?", "Turn it off"),
+    "indexer-priority": ("Give {name} a lower priority in Prowlarr?", "Lower its priority"),
+    "indexer-reject-blocklisted": ("Have {lib} refuse torrents you already blocklisted?", "Turn it on"),
+    "delay-protocol": ("Have {lib} prefer {after} when both are found?", "Prefer {after}"),
+    "mm-propers": ("Stop {lib} upgrading to Propers and Repacks on its own?", "Stop it"),
+    "mm-episode-title": ("Let {lib} import season packs before episode titles are known?", "Allow it"),
+}
+FIX_WHAT = {   # do -> (what happens, what stays) in words
+    "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
+                        "The indexer is not deleted; its settings stay."),
+    "indexer-priority": ("When two indexers have the same release, the arrs take it from the other one first.",
+                         "The indexer stays on, with all its other settings."),
+    "indexer-reject-blocklisted": ("The arr checks a torrent against its blocklist before it sends it to the "
+                                   "download client.", "Everything else in the library's indexer settings."),
+    "delay-protocol": ("When both a torrent and a Usenet release are found, the library waits for the preferred "
+                       "one.", "Its other delay settings."),
+    "mm-propers": ("Optimizearr's scores decide upgrades instead (a Repack still scores higher).",
+                   "Every other media management setting."),
+    "mm-episode-title": ("Season packs can be imported before each episode's title is known.",
+                         "Every other media management setting."),
+}
+
+
+def fix_parts(f, p):
+    """an Apps fix button's heading and button words, built from the action and the preview's rows (arrtool's own
+    title is the small detail line). -> (heading html, button label)"""
     do = f.get("do")
     rows = [r for r in p.get("rows") or [] if isinstance(r, dict)]
-    head = _e(p.get("title") or do)
+    spec = arrtool.FIX_FIELD_ACTIONS.get(do)
+    if not spec or not rows:
+        return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
+    after = rows[0].get("after")
+    undo = after != spec[2] and do != "delay-protocol"
+    name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
+    if undo:
+        was = _e(_fix_words(after))
+        if do == "indexer-disable":
+            return f"Turn the indexer {name} back on in Prowlarr?", "Turn it back on"
+        if do == "indexer-priority":
+            return f"Put {name}'s priority back to {was} in Prowlarr?", "Put it back"
+        return f"Put {lib}'s {_e(rows[0].get('setting'))} back to {was}?", "Put it back"
+    pro = _e(after) + "s" if after == "torrent" else _e(after)
+    head, button = FIX_HEADINGS[do]
+    return head.format(name=name, lib=lib, after=pro), button.format(after=pro)
+
+
+def fix_confirm_text(f, p):
+    """an Apps fix button's confirm page: what the button does in words, then the exact before -> after from
+    act --preview (arrtool's own title and the setting's name are the detail line)"""
+    do = f.get("do")
+    rows = [r for r in p.get("rows") or [] if isinstance(r, dict)]
+    head, _ = fix_parts(f, p)
     out = [f"<h2>{head}</h2>"]
-    if do in arrtool.FIX_DANGER_ACTIONS:
+    danger = do in arrtool.FIX_DANGER_ACTIONS
+    if danger:
         out.append("<div class='banner bad' role=alert><b>This can't be undone.</b> The indexer and its settings are "
                    "deleted from Prowlarr; it can't be added back because Prowlarr no longer has its definition.</div>")
     where = "Prowlarr" if do in arrtool.FIX_PROWLARR_ACTIONS else f"<b>{_e(f.get('instance'))}</b>"
@@ -23165,14 +26470,27 @@ def fix_confirm_text(f, p):
                            f"<td><b>{_e(_fix_words(r.get('after')))}</b></td></tr>" for r in rows) + "</table>")
     if p.get("note"):
         out.append(f"<p>{_e(p['note'])}</p>")
+    detail = f"The app's own wording: {_e(p.get('title') or do)}"
     if do in arrtool.FIX_FIELD_ACTIONS:
-        out.append(help_list(["Read again from the app before it is written and after.",
-                              "Journaled: the setting, before and after; never the record.",
-                              "Undo: Apps → Changed from this page."]))
-    elif do in arrtool.FIX_DANGER_ACTIONS:
-        out.append(help_list(["Only an indexer with no definition that is already disabled.",
-                              "Journaled: its name, kind and id.", "No undo."]))
-    return "".join(out)
+        detail += f". Setting: {_e(arrtool.FIX_FIELD_ACTIONS[do][4])} (<code>{_e(arrtool.FIX_FIELD_ACTIONS[do][1])}</code>)"
+        does, keeps = FIX_WHAT[do]
+        return confirm_text("".join(out), does=_e(does), keeps=_e(keeps),
+                            undo="Apps → Changed from this page puts the old value back. It is read again from the "
+                                 "app before it is written and after.",
+                            detail=detail + ". Written to the Activity log first: the setting, its old and new "
+                                            "value, never the record.")
+    if danger:
+        return confirm_text("".join(out), does="Prowlarr deletes this indexer and its settings.",
+                            keeps="Every other indexer. Only an indexer with no definition that is already disabled "
+                                  "can be deleted here.",
+                            undo="none.", detail=detail + ". Written to the Activity log first: its name, kind and id.")
+    if do == "prowlarr-sync":
+        return confirm_text("".join(out), does="Prowlarr sends its indexers to Radarr and Sonarr now.",
+                            keeps="Every setting in the arrs other than their synced indexers.",
+                            undo="none needed; run it again any time.", detail=detail)
+    return confirm_text("".join(out), does="The app tests each indexer listed above now. A passing test clears its "
+                                           "failure backoff.",
+                        keeps="Every setting: nothing is changed.", undo="none needed.", detail=detail)
 
 
 def fix_undo_value(v):
@@ -23211,7 +26529,7 @@ def why_not_form(title="", season=None):
     return ("<section id=why-not><h2>Why hasn't this title upgraded?</h2><form method=get action='/why-not'>"
             f"<input type=search name=title aria-label='Title' value='{_e(title)}' required maxlength={WHY_NOT_MAX} "
             "size=32 placeholder='movie or series, e.g. Heat (1995)'> season <input type=number name=season "
-            "aria-label='Season (optional)' min=0 max=999 placeholder='2' "
+            "aria-label='Season (optional)' min=0 max=999 placeholder='all' "
             f"value='{_e('' if season in (None, '') else season)}' class=w5> <button>Look it up</button></form>"
             "<p class=mut>Read-only: the same rules as the upgrade search use. Nothing is "
             "searched or changed.</p></section>")
@@ -23305,8 +26623,9 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True):
             f"{_e(t.get('instance'))}"
             + (f" · profile {_e(t.get('profile'))} ({_e(t.get('policy'))})" if t.get("profile") else "")
             + (" · <span class=warn>not monitored</span>" if t.get("monitored") is False else "") + "</span>")
-    btns = "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in why_not_acts(t, libs)) if buttons else ""
-    out.append(f"<section{'' if buttons else ' id=whynot'}><h2>{head}</h2><p><b>{_e(t.get('verdict'))}</b></p>"
+    # searching is optional here: Search now is a normal button, not the page's primary one
+    btns = "".join(act_form(a, back, "") for a in why_not_acts(t, libs)) if buttons else ""
+    out.append(f"<section{'' if buttons else ' id=whynot'}><h2>{head}</h2>{why_not_sentence(t, bool(btns))}"
                + (f"<div class=acts>{btns}</div>" if btns else "")
                + (overlay_buttons(ov, t.get("instance"), t.get("id"), str(t.get("title") or ""), t.get("year"))
                   if buttons else ""))
@@ -23324,6 +26643,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True):
         out.append("<ul>" + "".join(f"<li class=mut>{_e(n)}</li>" for n in notes) + "</ul>")
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     if tg:
+        out.append("<details class=wndet><summary>Details</summary>")
         out.append("<table><tr><th>target</th><th>lane</th><th>held now</th><th>searches</th>"
                    "<th>near misses</th><th>plan</th></tr>")
         for x in tg:
@@ -23366,9 +26686,44 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True):
             out.append(f"<tr><td>{_e(where)}<div class=mut>{_e(x.get('reason'))}</div></td>"
                        f"<td>{_e(x.get('lane'))}<div class=mut>{cap}</div></td><td>{held}</td><td>{srch}</td>"
                        f"<td>{near}</td><td>{plan}</td></tr>")
-        out.append("</table>")
+        out.append("</table></details>")
     out.append("</section>")
     return "".join(out)
+
+
+def why_not_sentence(t, buttons=False):
+    """a Why not card's answer as plain sentences: when it was last searched and what came of it, what holds it, its
+    place in line and about when the next try is; then the report's own verdict, small. The table stays under
+    Details"""
+    tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
+    verdict = f" <span class=mut>({_e(t.get('verdict'))})</span>" if t.get("verdict") else ""
+    if not tg:
+        return f"<p class=pans>It isn't on the upgrade search's list right now.{verdict}</p>"
+    x = next((y for y in tg if y.get("queued")), None) or next((y for y in tg if not y.get("skip")), None) or tg[0]
+    bits = []
+    where = f"Season {x['season']}" if x.get("season") not in (None, "") else "It"
+    if x.get("queued"):
+        bits.append(f"{where} is downloading now (it's in the queue).")
+    else:
+        if x.get("last_search"):
+            nothing = " and nothing better turned up" if _int(x.get("streak")) else ""
+            bits.append(f"{where} was last searched {_when(x.get('last_search'))}{nothing}.")
+        else:
+            bits.append(f"The upgrade search hasn't searched {'it' if where == 'It' else where} yet.")
+        pl = x.get("plan") if isinstance(x.get("plan"), dict) else {}
+        pos, per = pl.get("position"), x.get("lane_per_day")
+        if isinstance(pos, int) and pos > 0:
+            of = f" of {_int(pl.get('eligible')):,}" if pl.get("eligible") is not None else ""
+            nxt = ""
+            if isinstance(per, int) and per > 0:
+                d = -(-pos // per)
+                nxt = (", so the next try is about today or tomorrow" if d <= 1
+                       else f", so the next try is in about {d} days")
+            bits.append(f"It's {_e(ordinal(pos))}{of} in line{nxt}.")
+        elif x.get("skip"):
+            bits.append(f"It waits for now: {_e(x['skip'])}.")
+    bits.append("Nothing to do" + ("; or press <b>Search now</b> to try today." if buttons else "."))
+    return f"<p class=pans>{' '.join(bits)}{verdict}</p>"
 
 
 def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=""):
@@ -23445,8 +26800,9 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             "No search report yet", "What the upgrade search looked for today, titles it gave up on, and near "
             "misses.", "search-report", "/search") + tail_)
     now_ts = time.time()
-    out = [flash_html(note, err), top, why_not_form(), f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section><h2>Lanes today</h2><table><tr><th>lane</th>"
-           "<th>searched in 24 h</th><th>per day</th></tr>"]
+    out = [flash_html(note, err), search_summary_html(st, activity), top, why_not_form(),
+           f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section><h2>What it searches today</h2>"
+           "<table><tr><th>what</th><th>searched in 24 h</th><th>daily limit</th></tr>"]
     for k, v in (rep.get("lanes") or {}).items():
         cap = v.get("per_day")
         out.append(f"<tr><td>{_e(sweep_lane_words(k))}</td><td>{_e(v.get('today'))}</td>"
@@ -23456,9 +26812,10 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     give = rep.get("give_up") or []
     out.append(f"<section><h2>Give up? <span class=mut>{len(give)}</span></h2>")
     if give:
-        out.append("<p class=mut>Searched again and again with nothing found. For each: move it to a Keep profile, "
-                   "unmonitor it in the arr, or skip it in the upgrade search (Stop skipping, on a skipped one, lets "
-                   "it be tried again).</p><table><tr><th>title</th><th>lane</th>"
+        # one direction per row: keep the copy you have (recommended), or skip it for 90 days
+        out.append("<p class=mut>Searched again and again; nothing better exists yet. <b>Keep the copy you have</b> "
+                   "(recommended, where its library has a Keep profile), or skip it for 90 days.</p>"
+                   "<table><tr><th>title</th><th>lane</th>"
                    "<th>empty searches</th><th>top rejection</th><th class=act>Actions</th></tr>")
         for r in give[:200]:
             if not isinstance(r, dict):
@@ -23467,10 +26824,11 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             top = nr[0][0] if nr and isinstance(nr[0], list) and nr[0] else ""
             inst, item = key_item(r.get("key"))
             rid = row_id("s", r.get("key"))
-            sn = snooze_menu(key_snooze(r.get("key"), libs, _int(r.get("next")) > now_ts), row_back("/search", rid))
+            sn = give_up_skip(key_snooze(r.get("key"), libs, _int(r.get("next")) > now_ts), row_back("/search", rid))
+            keep = overlay_buttons({inst: ["Keep"]} if "Keep" in ((ov or {}).get(inst) or ()) else None, inst, item)
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), inst, item, libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(r.get('streak'))}</td>"
-                       f"<td class=mut>{_e(str(top)[:120])}</td><td>{overlay_buttons(ov, inst, item)}{sn}</td></tr>")
+                       f"<td class=mut>{_e(str(top)[:120])}</td><td>{keep}{sn}</td></tr>")
         out.append("</table>")
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
     out.append(f"</section><section><h2>Skipped in upgrade search <span class=mut>({len(sz)})</span></h2>"
@@ -23568,12 +26926,16 @@ def weeks_text(days):
     return f"about {w} week{'' if w == 1 else 's'}"
 
 
+VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: big files kept",
+                      "Lossless": "Lossless: audio kept"}
+
+
 def codec_pill(c):
     """a file's video codec as an outline label (a category, not a status): x265 green-edged, x264 amber-edged, the
     rest grey"""
     c = str(c or "")
     cls = "lab c265" if c == "x265" else "lab c264" if c == "x264" else "p-mut"
-    return f"<span class='pill {cls}'>{_e(c or '?')}</span>"
+    return f"<span class='pill {cls}'>{_e(c or 'codec unknown')}</span>"
 
 
 def tb_act(a, back, icon):
@@ -23582,7 +26944,7 @@ def tb_act(a, back, icon):
     lbl = a["label"]
     if not PAGE_AUTH_FN():
         return (f"<form class='inline tba'><button type=button disabled style='--ic:url(/ui/{_e(icon)}.svg)' "
-                f"title='Set a page password on Settings first: these buttons reach your arrs'>{_e(lbl)}</button>"
+                f"title='{_e(NOPASS_TIP)}'>{_e(lbl)}</button>"
                 "</form>")
     hidden = "".join(f"<input type=hidden name='{k}' value='{_e(a[k])}'>" for k in ACT_FIELDS if a.get(k))
     hidden += f"<input type=hidden name=back value='{_e(back)}'>"
@@ -23662,13 +27024,8 @@ def title_ladder_gauge(res):
         # the gauge says what it counts
         return arc_gauge(at / len(eps) * 100, f"{at} of {len(eps)}", size=120, cls="sm",
                          under="at cutoff")
-    cut = res.get("cutoff_score")
-    scores = [f.get("score") for f in res.get("files") or [] if isinstance(f, dict)
-              and isinstance(f.get("score"), int) and not isinstance(f.get("score"), bool)]
-    if not isinstance(cut, int) or isinstance(cut, bool) or cut <= 0 or not scores:
-        return ""
-    # "2,700 of 5,600" is wider than the ring's inside: it goes under the gauge, as a series' "at cutoff"
-    return arc_gauge(max(0, max(scores)) / cut * 100, "score", size=120, cls="sm", under=f"{max(scores):,} of {cut:,}")
+    # a movie has no ring: one look for one measure (episodes at their target). Its score is words in the verdict
+    return ""
 
 
 def title_goal_words(res):
@@ -23687,6 +27044,69 @@ def title_goal_words(res):
     return f"{q} and score {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
 
 
+IMPORT_EVENTS = ("downloadFolderImported", "movieFolderImported", "seriesFolderImported")
+
+
+def release_codec(name):
+    """x265 / x264 / '' from a release or file name"""
+    n = str(name or "")
+    if re.search(r"(?i)\b(x265|hevc|h\.?265)\b", n):
+        return "x265"
+    if re.search(r"(?i)\b(x264|avc|h\.?264)\b", n):
+        return "x264"
+    return ""
+
+
+def title_verdict_html(res, ctx=None):
+    """a title page's one-line answer under its name: what last happened to it (upgraded or added, when, from which
+    codec to which), where it stands (a movie's score against its target in words, a series' episodes at their
+    target), and whether it needs the owner (To fix or a wrong score, in Diagnostics below)"""
+    ctx = ctx or {}
+    bits = []
+    hist = [h for h in res.get("history") or [] if isinstance(h, dict) and h.get("event") in IMPORT_EVENTS
+            and local_dt(h.get("date"))] if isinstance(res.get("history"), list) else []
+    hist.sort(key=lambda h: str(h.get("date")), reverse=True)
+    if hist and (datetime.datetime.now() - local_dt(hist[0]["date"])).days <= 30:
+        h = hist[0]
+        if len(hist) > 1:
+            a, b = release_codec(hist[1].get("release")), release_codec(h.get("release"))
+            move = f" from {a} to {b}" if a and b and a != b else ""
+            bits.append(f"Upgraded {_when(h['date'])}{move}.")
+        else:
+            bits.append(f"Added {_when(h['date'])}.")
+    cut = res.get("cutoff_score")
+    cut = cut if isinstance(cut, int) and not isinstance(cut, bool) and cut > 0 else None
+    # what the upgrade search is doing with it now (the same sweep state Diagnostics lists below)
+    lists = {str(r.get("list")) for r in ctx.get("search") or [] if isinstance(r, dict)}
+    stopped = ("is skipped in the upgrade search, so it stays as it is until you stop skipping it" if "snoozed" in lists
+               else "has stopped trying it for now (see Diagnostics)" if "give_up" in lists else "")
+    if res.get("upgrades") is False:
+        bits.append("Upgrades are off for its profile, so it stays as it is.")
+    elif res.get("app") == "sonarr":
+        eps = [e for e in res.get("episodes") or [] if isinstance(e, dict) and e.get("has_file")]
+        at = sum(1 for e in eps if not e.get("cutoff_unmet"))
+        if eps:
+            bits.append(f"{at} of {len(eps)} episodes are at their target"
+                        + ("." if at == len(eps) else "; the upgrade search works on the rest." if not stopped else
+                           "; the upgrade search is skipping or has stopped trying some of the rest (see Diagnostics)."))
+    else:
+        scores = [f.get("score") for f in res.get("files") or [] if isinstance(f, dict)
+                  and isinstance(f.get("score"), int) and not isinstance(f.get("score"), bool)]
+        if not scores:
+            bits.append("No file yet.")
+        elif cut and max(scores) >= cut:
+            bits.append(f"Score {max(scores):,} reaches its target ({cut:,}): the upgrade search leaves it.")
+        elif cut and stopped:
+            bits.append(f"Score {max(scores):,} (target {cut:,}): it {stopped}." if "snoozed" in lists else
+                        f"Score {max(scores):,} (target {cut:,}): the upgrade search {stopped}.")
+        elif cut:
+            bits.append(f"Score {max(scores):,} (target {cut:,}): the upgrade search still looks for a better "
+                        "release.")
+    needs = bool(ctx.get("fix") or ctx.get("mismatch"))
+    tail = ("<b class=warn>Needs you:</b> see <a href='#diag'>Diagnostics</a> below." if needs else "Nothing to do.")
+    return f"<p class='pans tverdict'>{' '.join(bits)} {tail}</p>"
+
+
 def title_skip_pill(ctx, lib, item):
     """"Skipped in upgrade search …" for the title (a movie) or each skipped season, from the live sweep state
     (title_context reads it), so a Skip shows at once; '' when nothing is skipped"""
@@ -23701,7 +27121,9 @@ def title_skip_pill(ctx, lib, item):
         out.append(f"<span class='pill p-off' title='The upgrade search leaves it alone; Stop skipping (in its Skip in "
                    f"upgrade search menu) ends that'>{lead}skipped in upgrade search "
                    f"{_e(until)}</span>")
-    return " ".join(out[:6])
+    if out:
+        out = out[:6] + ["<span class=mut>Stop skipping (in its Skip in upgrade search menu) ends that</span>"]
+    return " ".join(out)
 
 
 def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err="", note="", err="", came=None):
@@ -23738,11 +27160,11 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     variant = str(res.get("variant") or "Standard")
     pills = [f"<span class='pill p-mut'>{_e(lib)}</span>"]
     if res.get("protected"):
-        pills.append("<span class='pill p-find' title='Read only: the tool never changes its settings; the page "
-                     "still sends safe commands'>read only</span>")
+        pills.append("<a class='pill p-find' href='/help#read-only-and-managed' title='Read only: the tool never "
+                     "changes its settings; the page still sends safe commands'>read only</a>")
     if res.get("profile"):
         pills.append(f"<span class='pill p-run'>{_e(arrtool.base_of(res['profile']))}</span>" +
-                     (f" <span class='pill {'p-ok' if variant == 'Efficient' else 'p-find'}'>{_e(variant)}</span>"
+                     (f" <span class='pill {'p-ok' if variant == 'Efficient' else 'p-find'}'>{_e(VARIANT_PILL_WORDS.get(variant, variant))}</span>"
                       if variant != "Standard" else ""))
     if res.get("status"):
         pills.append(f"<span class=mut>status: {_e(res['status'])}</span>")
@@ -23763,16 +27185,17 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         hero_acts.append(snooze_menu(snooze_target(lib, app, item, arrtool.SERIES_SKIP_SEASON, name, libs,
                                                    whole_key in snoozed), back))
         hero_acts.append("<span class=mut>One season at a time: <a href='#seasons'>Seasons</a> below.</span>")
-    hero_acts.append(overlay_buttons(ov, lib, item, name, res.get("year")))
+    hero_acts.append(overlay_buttons(ov, lib, item, name, res.get("year"), back=back))
     for r in ctx.get("plex") or []:
         if r.get("instance") is None and re.match(r"^\d{1,10}\Z", str(r.get("rk") or "")):
             hero_acts.append("".join(act_form(a, back, "small") for a in plex_refresh_acts(r["rk"], name)))
             break
     gauge = title_ladder_gauge(res)
+    verdict = title_verdict_html(res, ctx)
     out = [flash_html(note, err),
            f"<section class='hero{' hasg' if gauge else ''}'>{poster_box(lib, item, name, True)}{gauge}"
            f"<p class=pills>{title_mon_pill(mon)}{' '.join(pills)} {title_skip_pill(ctx, lib, item)}</p>"
-           + (f"<div class=path>{_e(res['path'])}</div>" if res.get("path") else "")
+           + verdict + (f"<div class=path>{_e(res['path'])}</div>" if res.get("path") else "")
            + f"<p>{_e(' · '.join(facts))}</p>" + (f"<p class=mut>{_e(' · '.join(ids))}</p>" if ids else "")
            + (f"<div class=acts>{''.join(hero_acts)}</div>" if any(hero_acts) else "") + "</section>"]
     files = [f for f in res.get("files") or [] if isinstance(f, dict)]
@@ -23875,7 +27298,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                      "</tr>" for h in hist if isinstance(h, dict)) + "</table>")
     elif hist is None:
         d.append("<p class=mut>The arr's history for this title was not read (an older arr?).</p>")
-    out.append("<section><h2>Diagnostics</h2>" + ("".join(d) if d else
+    out.append("<section id=diag><h2>Diagnostics</h2>" + ("".join(d) if d else
                                                    "<p class=mut>Nothing open for this title in the reports.</p>")
                + "<p class=mut>From the jobs' last reports and the arr's history; nothing here changes anything."
                "</p></section>")
@@ -23897,7 +27320,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     crumb = (f"<a href='{_e(came[0])}'>‹ {_e(came[1])}</a> · " if came else "") + \
         f"<span class=mut>Library › <a href='{_e(page_url('/storage', lib=lib))}' title='{_e(lib)} on Storage'>" \
         f"{_e(lib)}</a> › {_e(name + yr)}</span>"
-    return page(name + yr, f"<p class=crumb>{crumb}</p>" + "".join(out), h1=name + yr, tools="".join(tb))
+    return page(name + yr, f"<p class=crumb>{crumb}</p>" + "".join(out), h1=name + yr, tools="".join(tb), intro="Title")
 
 
 # the Rank ladder's Explain samples: the repo's fixtures (tests/fixtures.json), when the checkout has them
@@ -24098,6 +27521,7 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
         return page("Rank ladder", "".join(out), current="/tiers")
     vs = list(d.get("variants") or [])
     notes = d.get("notes") or {}
+    out.append(tiers_lead(d, lib, vs))
     out.append(help_list(
         ["A file scores its rank's format plus the smaller formats: source, service, audio, repack.",
          "The arr upgrades only when a release beats the file by the profile's min upgrade step."],
@@ -24252,7 +27676,7 @@ def profile_forms(lb):
                _fl("Allowed qualities, highest first", "<textarea name=qualities rows=4 cols=40 maxlength=3000>"
                    "</textarea>", "one per line; a group as <code>Name: q1, q2</code>. Example:<br><code>"
                    "Bluray-1080p</code><br><code>WEB 1080p: WEBDL-1080p, WEBRip-1080p</code>", True)
-               + stop + "</span><button>Stage</button>"
+               + stop + "</span><button aria-label='Stage this quality profile'>Stage</button>"
                "<span class=hint>Cutoff, upgrades, allowed qualities" + (" and language" if app == "radarr" and
                                                                           not lb.get("lang_any") else "")
                + " of a base profile; its Keep / Efficient / Lossless variants follow it. Blank fields are left as "
@@ -24268,7 +27692,7 @@ def profile_forms(lb):
                _fl("Bypass if highest quality", _fsel("bypass_if_highest_quality", LEAVE)) +
                _fl("Bypass above a score", _fsel("bypass_if_above_score", LEAVE)) +
                _fl("Bypass score", "<input name=minimum_score inputmode=numeric maxlength=8>", "the score that "
-                   "bypasses the delay") + stop + "</span><button>Stage</button>"
+                   "bypasses the delay") + stop + "</span><button aria-label='Stage this delay profile'>Stage</button>"
                "<span class=hint>Matched by its tags: if no delay profile has these tags, the plan creates one. "
                "Nothing is ever deleted.</span></form>")
     if app == "sonarr":
@@ -24281,7 +27705,7 @@ def profile_forms(lb):
                        "one term per line") +
                    _fl("Indexer", "<input name=indexer maxlength=100>", "an indexer's name; any: every indexer") +
                    _fl("Tags", "<input name=tags maxlength=300>", "comma separated") + stop +
-                   "</span><button>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats; use "
+                   "</span><button aria-label='Stage this release profile'>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats; use "
                    "a release profile only for a hard must or must-not term.</span></form>")
     out.append(quality_sizes_form(lb, hid))
     out.append("</details>")
@@ -24297,12 +27721,13 @@ def _mbm(v):
     """MB per minute as the arr's UI shows it, with GB per hour beside it"""
     if not isinstance(v, (int, float)) or isinstance(v, bool):
         return "<span class=mut>no limit</span>" if v is None else "-"
-    return f"{v:g} <span class=mut>({v * 60 / 1024:.1f} GB/h)</span>"
+    return f"{v:g} <span class=mut>({v * 60 / 1000:.1f} GB per hour)</span>"
 
 
 def _qs_rows(rows, want):
-    out = ["<table><tr><th>quality</th><th class=num>Min (MB/min)</th><th class=num>Preferred (MB/min)</th><th class=num>Max (MB/min)</th>"
-           "<th>instances.json</th></tr>"]
+    out = ["<p class=mut>Sizes are MB per minute, as Radarr and Sonarr show them, with GB per hour beside each.</p>"
+           "<table><tr><th>quality</th><th class=num>Min (MB/min)</th><th class=num>Preferred (MB/min)</th><th class=num>Max (MB/min)</th>"
+           "<th>Your config</th></tr>"]
     for r in rows:
         if not isinstance(r, dict):
             continue
@@ -24393,7 +27818,8 @@ def _live_allowed(p):
 def profile_compare(lb, count=False):
     """the settings this tool manages (or is about to) for one library, field by field: what the arr has now, what
     the config asks for and what is staged. -> HTML table, or "" when nothing is managed or staged. A setting the arr
-    has otherwise than the config asks is marked: the next Apply sets it. count: the number of those instead"""
+    has otherwise than the config asks is marked: the next Apply sets it. count: the number of those instead;
+    count="list": those as [(what, label, setting words, now, after)]"""
     live = lb.get("live") or {}
     want = lb.get("want") or {}
     staged = lb.get("staged")
@@ -24401,6 +27827,9 @@ def profile_compare(lb, count=False):
     staged = staged or {}
     rows = []
     differ = [0]
+    diffs = []
+    head_at = [0]                        # the index in rows of the entry heading the rows below belong to
+    shown = set()                        # rows (and their headings) the short table shows: the ones that change
 
     def entries(sec, key):
         w, s_ = want.get(sec), staged.get(sec)
@@ -24429,6 +27858,9 @@ def profile_compare(lb, count=False):
                           None)
                 label = k
             gone = st_on and w is not None and sv is None
+            head_at[0] = len(rows)
+            if gone or (st_on and w is None):
+                shown.add(len(rows))
             rows.append(f"<tr class=ent><td colspan={4 if st_on else 3}>{_e(what)} <b>{_e(label)}</b>"
                         + (" <span class='pill p-find'>staged: stop managing</span>" if gone else
                            " <span class='pill p-run'>staged: new</span>" if st_on and w is None else "")
@@ -24447,14 +27879,21 @@ def profile_compare(lb, count=False):
                 # the config asks for something the arr hasn't got: that is what the next Apply sends
                 will = w is not None and wv is not None and lt != wt
                 differ[0] += will
+                if will:
+                    diffs.append((what, label, profile_field_words(f), lt if lp is not None else "not in the arr", wt))
                 cells = (f"<td class=f>{_e(profile_field_words(f))}</td><td class='{'same' if lt == wt else ''}'>"
                          f"{_e(lt) if lp is not None else '<span class=mut>not in the arr</span>'}</td>"
-                         + (f"<td class=chg>{_e(wt)} <span class='pill p-warn'>will change on Apply</span></td>"
+                         + (f"<td class=chg>{_e(wt)} <span class='pill p-warn'>after Apply</span></td>"
                             if will else f"<td>{_e(wt)}</td>"))
+                stt = None
                 if st_on:
                     stt = "stop managing" if gone else _pv((sv or {}).get(f))
                     cells += f"<td class='{'chg' if stt != wt else 'same'}'>{_e(stt)}</td>"
+                if will or (st_on and stt != wt):
+                    shown.update((head_at[0], len(rows)))
                 rows.append(f"<tr>{cells}</tr>")
+    if count == "list":
+        return diffs
     if count:
         return differ[0]
     if not rows:
@@ -24462,9 +27901,20 @@ def profile_compare(lb, count=False):
     n = differ[0]
     head = (f" <span class='pill p-warn'>{plural(n, 'setting')} differ{'s' if n == 1 else ''}: the next Apply sets "
             f"{'it' if n == 1 else 'them'}</span>" if n else " <span class='pill p-ok'>in sync ✓</span>")
-    return (f"<h3 id='lib-{_e(lb.get('instance'))}-cmp'>Managed settings{head}</h3><table class=cmp><tr><th>Setting</th>"
-            "<th>In the arr now</th><th>Your config</th>" + ("<th>Staged</th>" if st_on else "") + "</tr>"
-            + "".join(rows) + "</table>")
+    th = ("<tr><th>Setting</th><th>In the arr now</th><th>Your config</th>" + ("<th>Staged</th>" if st_on else "")
+          + "</tr>")
+    # only the settings that change, in their own table; every managed setting (the matching ones too) folded
+    same = len([r for i, r in enumerate(rows) if i not in shown and not r.startswith("<tr class=ent>")])
+    if shown and same:
+        body = (f"<table class=cmp>{th}" + "".join(r for i, r in enumerate(rows) if i in shown) + "</table>"
+                f"<details class=hmore><summary>Every managed setting ({same} match)</summary><table class=cmp>{th}"
+                + "".join(rows) + "</table></details>")
+    elif not shown:
+        body = (f"<details class=hmore><summary>Every managed setting ({same} match)</summary><table class=cmp>{th}"
+                + "".join(rows) + "</table></details>")
+    else:
+        body = f"<table class=cmp>{th}" + "".join(rows) + "</table>"
+    return f"<h3 id='lib-{_e(lb.get('instance'))}-cmp'>Managed settings{head}</h3>" + body
 
 
 def render_profiles(d, note="", err=""):
@@ -24474,10 +27924,11 @@ def render_profiles(d, note="", err=""):
     if d.get("at"):
         out.append(f"<p class=mut>Read from the arrs {when_text(d['at'])} by the Apps check · Check again (above) "
                    "reads them again.</p>")
+    out.insert(1, profiles_lead(d.get("libraries") or []))
     if any(not lb.get("protected") for lb in d.get("libraries") or []):
         out.append(PROFILE_STAGE_NOTE)
     if not d.get("libraries"):
-        out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>The config lists none.</p></section>")
+        out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on Settings → Libraries, or run the setup wizard.</p></section>")
     libs = d.get("libraries") or []
     if len(libs) > 1:
         # a jump row: one chip per library, with how many settings the next Apply changes there
@@ -24492,6 +27943,9 @@ def render_profiles(d, note="", err=""):
         live, want = lb.get("live"), lb.get("want") or {}
         # a library the config manages nothing in folds to one line (most read-only ones)
         quiet = not want and lb.get("staged") is None and (lb.get("protected") or not live)
+        # a managed library that matches its config folds too, its state in the heading: only the ones the next
+        # Apply changes (or with a staged edit) stay open
+        in_sync = bool(want) and bool(live) and lb.get("staged") is None and not profile_differs(lb)
         cnt = []
         if live:
             for key, one in (("quality", "quality profile"), ("delay", "delay profile"), ("release", "release profile")):
@@ -24502,6 +27956,9 @@ def render_profiles(d, note="", err=""):
         if quiet:
             out.append(f"<section id='lib-{_e(n)}' class=fold><details><summary><h2>{head} · "
                        f"{_e(', '.join(cnt) or 'not read yet')}, nothing managed</span></h2></summary>")
+        elif in_sync:
+            out.append(f"<section id='lib-{_e(n)}' class=fold><details><summary><h2>{head} · matches your config"
+                       "</span></h2></summary>")
         else:
             out.append(f"<section id='lib-{_e(n)}'><h2>{head}</span></h2>")
         if lb.get("protected"):
@@ -24520,9 +27977,9 @@ def render_profiles(d, note="", err=""):
             if qps:
                 out.append("<h3>Quality profiles</h3><table class=pft><tr><th>Profile</th><th>Quality cutoff</th>"
                            "<th>Upgrades</th><th class=pfa>Allowed, highest first</th>"
-                           "<th class=num title='Minimum Custom Format Score'>Min score</th>"
-                           "<th class=num title='Upgrade Until Custom Format Score'>Upgrade until score</th>"
-                           "<th class=num title='Minimum Custom Format Score Increment'>Min upgrade step</th>"
+                           f"<th class=num>{gloss_link('Min score', 'min-score', 'Minimum Custom Format Score')}</th>"
+                           f"<th class=num>{gloss_link('Upgrade until score', 'min-score', 'Upgrade Until Custom Format Score')}</th>"
+                           f"<th class=num>{gloss_link('Min upgrade step', 'min-score', 'Minimum Custom Format Score Increment')}</th>"
                            "<th>Managed</th></tr>")
                 for p in qps:
                     # one allowed quality per line, never broken at its hyphen; a group's members
@@ -24574,7 +28031,7 @@ def render_profiles(d, note="", err=""):
                                    f"<td>{managed_cell(n, 'managed' if str(x.get('name')) in names else '')}"
                                    "</td></tr>" for x in rps) + "</table>")
                 else:
-                    out.append("<p class=mut>No release profiles.</p>")
+                    out.append("<p class=mut>No release profiles (none is needed).</p>")
             out.append(quality_sizes_html(live, want))
         cmp = profile_compare(lb)
         if cmp:
@@ -24592,7 +28049,7 @@ def render_profiles(d, note="", err=""):
                        + "</pre></details>")
         if not lb.get("protected"):
             out.append(profile_forms(lb))
-        out.append("</details></section>" if quiet else "</section>")
+        out.append("</details></section>" if quiet or in_sync else "</section>")
     return page("Profiles", "".join(out), current="/profiles")
 
 
@@ -24789,6 +28246,9 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     pills = (" <span class='pill p-find'>new</span>" if it.get("new") else "")
     means = f"<p class=means>What it means: {_e(it['means'])}</p>" if it.get("means") else ""
     where = f"<p class=mut>{_e(FIX_AREAS.get(it['area'], it['area']))}</p>" if every else ""
+    if it.get("arr_says"):
+        means += f"<p class='mut arrsays'>{_e(arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"
+    out.append(f"<p class=arealinks2><a href='{_e(back_list)}'>← Back to the list</a></p>")
     out.append(f"<section class=card><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
                f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"
                f"{where}<h3>{kind_tag(it)}{what}{pills}</h3>"
@@ -25052,7 +28512,7 @@ def render_weekly(d, ago=0):
         for n, v in d["libraries"].items():
             def delta(a, b, unit=""):
                 return f"{a - b:+.1f}{unit}" if isinstance(a, (int, float)) and isinstance(b, (int, float)) else "-"
-            eta = f" · {weeks_text(v['cutoff_eta_days'])} to clear (linear)" if v.get("cutoff_eta_days") else ""
+            eta = f" · {weeks_text(v['cutoff_eta_days'])} to clear at this pace" if v.get("cutoff_eta_days") else ""
             disk = f"{weeks_text(v['days_left'])} left" if v.get("days_left") else "-"
             out.append(f"<tr><td>{_e(n)}</td><td>{_e(v['x265_now'] if v['x265_now'] is not None else '-')}%</td>"
                        f"<td>{_e(delta(v['x265_now'], v['x265_4w'], ' pts'))}</td><td>{_e(v['cutoff_now'])}</td>"
@@ -25210,7 +28670,7 @@ def burn_text(b):
     if not b["to"]:
         return "<div class=ok>nothing below cutoff ✓</div>"
     if b["to"] < b["from"]:
-        eta = f", {weeks_text(b['eta_days'])} at this rate (linear)" if b.get("eta_days") else ""
+        eta = f", {weeks_text(b['eta_days'])} at this pace" if b.get("eta_days") else ""
         return f"<div class=mut>{_e(b['from'])} → {_e(b['to'])} in {_e(b['days'])} days{_e(eta)}</div>"
     return f"<div class=mut>{_e(b['from'])} → {_e(b['to'])} in {_e(b['days'])} days: not shrinking</div>"
 
@@ -25263,9 +28723,9 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     tot = lambda k: sum(_int(v.get(k)) for v in libs.values())         # noqa: E731
     # the tiles and the table are the history's last point, which can lag the audit card above: say which
     ats = sorted(str(v.get("at")) for v in libs.values() if v.get("at"))
-    point = f"at the last trend point, {day_label(ats[-1])}" if ats and day_label(ats[-1]) else "at the last trend point"
+    point = f"as of {day_label(ats[-1])}" if ats and day_label(ats[-1]) else "as of the last trend point"
     top = ("<div class=wtop>" + arc_gauge(share, "x265 share") + "<div class=wtiles>"
-           f"<div><span>Libraries</span><b>{len(libs)}</b><small>with history</small></div>"
+           f"<div><span>Libraries</span><b>{len(libs)}</b><small>with 90 days of history</small></div>"
            f"<div><span>Files</span><b>{tot('files'):,}</b><small>across libraries</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>{_e(point)}</small></div>"
            f"<div><span>Cutoff unmet</span><b>{tot('cutoff_now'):,}</b><small>left to upgrade</small></div>"
@@ -25354,13 +28814,18 @@ def undo_cmd(cmd, note=""):
             + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</details>")
 
 
-def undo_button(name, label="Undo this run…"):
-    """the "Undo this run…" button for an undoable journal ("" for any other); off until a page password is set"""
+UNDO_EXTRA_BACKS = frozenset({"/activity"})     # an Undo pressed elsewhere than its own page comes back here
+
+
+def undo_button(name, label="Undo this run…", back=None):
+    """the "Undo this run…" button for an undoable journal ("" for any other); off until a page password is set.
+    back: where its result shows when pressed away from the journal's own page (UNDO_EXTRA_BACKS only)"""
     if not undo_spec(name):
         return ""
-    off = "" if PAGE_AUTH_FN() else " disabled title='set a page password first'"
+    off = "" if PAGE_AUTH_FN() else f" disabled title='{_e(NOPASS_TIP_UNDO)}'"
+    bk = f"<input type=hidden name=back value='{_e(back)}'>" if back in UNDO_EXTRA_BACKS else ""
     return (f"<form class=inline method=post action='{UNDO_POST}'><input type=hidden name=journal value='{_e(name)}'>"
-            f"<button class=small{off}>{_e(label)}</button></form>")
+            f"{bk}<button class=small{off}>{_e(label)}</button></form>")
 MS_JOURNAL_RX = {k: re.compile(rf"^{k}-addedat-\d{{8}}-\d{{6}}\.jsonl\Z") for k in arrtool.MS_KINDS}
 
 
@@ -25448,9 +28913,18 @@ def ls_keep_btn(n, x, libs, ov=None):
             "run.</div>") if hold else ""
     return act_form({"do": "ls-keep", "instance": n, "item": str(_int(x["id"])), "key": x["key"],
                      "title": str(x.get("title") or "")[:200], "year": str(_int(x.get("year")) or ""),
-                     "label": "Hold out (this run only)" if hold else "Keep this copy",
+                     "label": "Hold out (this run only)" if hold else "Stage: Keep this copy",
                      "hint": "Holds it out of Leaving Soon now. It can't be made permanent here: this library has "
                              "no Keep profile" if hold else ""}, "/leaving-soon", "small") + note
+
+
+def ls_keep_cell(n, x, libs, ov=None, staged=()):
+    """a Leaving Soon row's action: Keep this copy, or, once staged and not applied yet, a chip saying it waits on
+    Changes with the one step left"""
+    if f"{n}:{_int(x.get('id'))}" in staged:
+        return ("<span class='pill p-find' title='Staged on Changes: it stays once you apply the plan'>Keep: waiting "
+                "on Changes</span> <a class=small href='/changes'>Apply on Changes →</a>")
+    return ls_keep_btn(n, x, libs, ov)
 
 
 def ls_rule_cell(x):
@@ -25462,7 +28936,9 @@ def ls_rule_cell(x):
     lead, sep, rest = r.partition(": ") if r.startswith("per season: ") else ("", "", r)
     pills = "".join(f"<span class='pill p-mut pw' title='{_e(x_)}'>{_e(ls_rule_words(x_))}</span> "
                     for x_ in rest.split(", ") if x_)
-    return ((f"<span class=mut>{_e(lead)}:</span> " if sep else "") + pills) + _e(x.get("reason") or "")
+    # days in words ("3 years ago"), and a per-season reason one line per season
+    why = re.split(r"; (?=S\d+ |the newest )", ls_days_text(x.get("reason") or ""))
+    return ((f"<span class=mut>{_e(lead)}:</span> " if sep else "") + pills) + "<br>".join(_e(w) for w in why)
 
 
 # each Leaving Soon rule as the household reads it; the config key stays on hover and in the Rules table
@@ -25515,27 +28991,70 @@ def ls_rule_value(v):
     return "on" if v is True else "off" if v is False else str(v)
 
 
+def ls_days_words(d):
+    """a number of days as people say it: '2 years', '6 months', '3 weeks', '12 days'; anything else as it is"""
+    if isinstance(d, bool) or not isinstance(d, (int, float)):
+        return str(d)
+    d = int(d)
+    if d >= 365:
+        y = d / 365
+        return f"{num_text(round(y * 2) / 2)} year{'' if round(y * 2) / 2 == 1 else 's'}"
+    if d >= 60:
+        return f"{round(d / 30.4)} months"
+    if d >= 14 and d % 7 == 0:
+        return f"{d // 7} weeks"
+    return plural(d, "day")
+
+
+def ls_days_text(t):
+    """a report's '1102 d ago' / 'over 730 d' as words ('3 years ago', 'over 2 years')"""
+    return re.sub(r"\b(\d{1,6}) d\b", lambda m: ls_days_words(int(m.group(1))), str(t or ""))
+
+
+# a Leaving Soon rule as a sentence (its value in words); the rules that put a title in say "goes in"
+LS_RULE_SENTENCE = {
+    "watched_more_than_days": lambda v: f"Watched over <b>{ls_days_words(v)}</b> ago → goes in",
+    "never_played_added_more_than_days": lambda v: f"Never played, added over <b>{ls_days_words(v)}</b> ago → goes in",
+    "min_age_days": lambda v: f"Added in the last <b>{ls_days_words(v)}</b> → stays out",
+    "exclude_played_within_days": lambda v: f"Played in the last <b>{ls_days_words(v)}</b> → stays out",
+    "not_requested_within_days": lambda v: f"Requested in the last <b>{ls_days_words(v)}</b> → stays out",
+    "keep_latest_episodes": lambda v: f"The newest <b>{_int(v)}</b> episodes always stay",
+    "max_per_run": lambda v: f"At most <b>{_int(v)}</b> titles a run",
+    "min_size_gb": lambda v: f"Smaller than <b>{_e(v)} GB</b> → stays out",
+    "free_target_gb": lambda v: f"Stops once <b>{_e(v)} GB</b> would be free",
+    "free_target_percent": lambda v: f"Stops once <b>{_e(v)}%</b> would be free",
+    "per_season": lambda v: "Each season is judged on its own" if v else "Judged as a whole series",
+}
+
+
+def ls_rule_line(k, v):
+    """one rule as a sentence; a rule without its own sentence: its name, its value and what it does"""
+    f = LS_RULE_SENTENCE.get(k)
+    if f and (k == "per_season" or isinstance(v, (int, float)) and not isinstance(v, bool)):
+        return f(v)
+    does = "goes in" if k in LS_RULE_ADDS else "stays out"
+    return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b> → {does}"
+
+
 def ls_rules_section(rules):
-    """Leaving Soon → Rules per library: what each library's rules are, read-only. The rules that put a title in
-    are marked; every other one only keeps titles out"""
+    """Leaving Soon → Rules per library: what each library's rules are, read-only, one sentence a rule, folded. The
+    rules that put a title in say "goes in"; every other one only keeps titles out"""
     if not isinstance(rules, dict) or not rules:
         return ""
-    out = ["<section id=rules><h2>Rules per library</h2><p class=mut>Each library's media server, its library there "
-           "and the two rules that put a title in are on <a href='/settings?tab=rules&amp;open=leaving_soon"
-           "#ls-libraries'>Settings → Rules → Leaving Soon</a>, with the collection's name and grace period; the "
-           "other rules are set in the config file (docs/leaving-soon.md). A title enters when a rule marked "
-           "<b>puts in</b> matches; every other rule only keeps "
-           "titles out, and Keep this copy, the grace period, recent plays and requests and read-only libraries always win.</p>"]
+    n_ = sum(1 for v in rules.values() if isinstance(v, dict))
+    out = ["<section id=rules><h2>Rules per library</h2><details class=lsrules><summary>Show the rules "
+           f"({plural(n_, 'library', 'libraries')})</summary>"
+           "<p>Change these on <a href='/settings?tab=rules&amp;open=leaving_soon#ls-libraries'>Settings → Rules → "
+           "Leaving Soon</a> <span class=mut>(the rarer ones in the config file, docs/leaving-soon.md)</span>. Keep "
+           "this copy, the grace period, recent plays and requests and read-only libraries always win.</p>"]
     for n, lib in sorted(rules.items()):
         if not isinstance(lib, dict):
             continue
-        rows = [[("Rule", _e(LS_RULE_WORDS.get(k, k)), ""), ("Value", _e(ls_rule_value(lib[k])[:300]), ""),
-                 ("Does", "puts in" if k in LS_RULE_ADDS else "cap per run" if k == "max_per_run" else
-                  "judges each season" if k == "per_season" else "keeps out",
-                  "")]
-                for k in LS_RULE_SHOWN if lib.get(k) not in (None, [], {})]
-        out.append(f"<h3>{_e(n)}</h3>" + (labeled_rows(rows) if rows else "<p class=mut>No rule set.</p>"))
-    return "".join(out) + "</section>"
+        lines = [f"<li title='{_e(k)}'>{ls_rule_line(k, lib[k])}</li>" for k in LS_RULE_SHOWN
+                 if lib.get(k) not in (None, [], {})]
+        out.append(f"<h3>{_e(n)}</h3>" + (f"<ul class=lsr>{''.join(lines)}</ul>" if lines
+                                          else "<p class=mut>No rule is set for this library yet.</p>"))
+    return "".join(out) + "</details></section>"
 
 
 def ls_shrink_cell(x):
@@ -25569,6 +29088,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
         out.append(f"<section class=warn><p>{_e(LS_OWNER_PLAYS_WORDS)}</p></section>")
     j = d.get("job") or {}
     _, pill = job_pill("leaving-soon", j)
+    out.append(ls_summary_html(d))
     out.append("<section><h2>How it works</h2>" + help_list(
         [Html("After that, the next plan on <a href='/changes'>Changes</a> lists them as <b>UNMONITOR</b>" +
               ("" if d.get("unmonitor") else " (unmonitoring is off in the Leaving Soon rules)") +
@@ -25589,13 +29109,14 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
         lead=Html(f"Titles your rules pick go into the collection <b>{_e(col)}</b> in "
                   + ls_servers_words(d.get("servers"))
                   + f" for <b>{_e(plural(d.get('grace_days'), 'day'))}</b>.")) +
-               f"<p>Leaving Soon job <span class=mut>(leaving-soon; it writes the collection only)</span>: "
+               f"<p>Leaving Soon sync <span class=mut>(it writes the collection only)</span>: "
                f"{'<span class=ok>on</span>' if j.get('enabled') else '<span class=mut>off</span>'} · last run "
                f"{pill} {when_text(j.get('last')) if j.get('last') else 'never'}"
                + (f" · {_e(summary_text(j.get('summary')))}" if j.get('summary') else "") + "</p></section>")
     lr = d.get("last_run")
     bulk_at = len(out)
     stageable = set()
+    staged = set(_strs(d.get("staged_keep")))
 
     def cb(n, x):
         c = bulk_cb("bulk-ls", ov, n, x.get("id"))
@@ -25604,7 +29125,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
         elif ov is not None and n not in ov and n not in (libs or {}):
             # say why there's no tick box: a read-only library takes no Keep or Efficient entry
             return ("<span class=mut title='Keep this copy and Efficient entries are only for managed libraries'>"
-                    "read only: no Keep this copy here</span> ")
+                    "read only: Keep this copy is for Managed libraries</span> ")
         return c
     out.append("<section><h2>Last run</h2>")
     if lr:
@@ -25612,7 +29133,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
         out.append(f"<p>{_when(lr.get('at'))} <span class=mut>"
                    f"({'wrote the collection' if lr['mode'] == 'apply' else 'dry run'})</span></p>")
         if lr.get("error"):
-            out.append(f"<p class=bad>{error_fix_html(lr['error'])}</p>")
+            out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'])}</div>")
         # the button notes and "Why is a title in" are said once, after the last library (not under each table)
         hold_libs, keep_note, why_note = [], False, False
         for lb in lr.get("libraries") or []:
@@ -25630,7 +29151,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
                     f"<td>{ls_rule_cell(x)}</td><td>{_date(x['entered'])}</td><td>"
                     + (f"<b class=warn>{_date(x['deadline'])}: offered by plan</b>" if x["due"] else
                        ls_shrink_cell(x) if x.get("shrink") else ls_deadline(x["deadline"]))
-                    + f"</td><td class=act>{ls_keep_btn(lb['instance'], x, libs, ov)}</td></tr>" for x in lb["in"][:LS_PAGE_ROWS])
+                    + f"</td><td class=act>{ls_keep_cell(lb['instance'], x, libs, ov, staged)}</td></tr>" for x in lb["in"][:LS_PAGE_ROWS])
                     + "</table>" + ls_more(len(lb["in"])))
                 if any(x.get("shrink") for x in lb["in"]):
                     out.append(help_list(
@@ -25653,7 +29174,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
                            "<th>grace deadline</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(
                                f"<tr><td>{cb(lb['instance'], x)}{title_link(x['title'], lb['instance'], x.get('id'), libs)}"
                                f"</td><td>{ls_rule_cell(x)}</td><td>{ls_deadline(x['deadline'])}"
-                               f"</td><td class=act>{ls_keep_btn(lb['instance'], x, libs, ov)}</td></tr>"
+                               f"</td><td class=act>{ls_keep_cell(lb['instance'], x, libs, ov, staged)}</td></tr>"
                                for x in added[:LS_PAGE_ROWS]) + "</table>" + ls_more(len(added)))
             if lb["in"] or lb["added"]:
                 # the help names the button this table shows; a library with no Keep profile has no
@@ -25679,9 +29200,9 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
                     [[("Reason", _e(LS_REASON_WORDS.get(k, k)), ""), ("Titles", _e(v), "")]
                      for k, v in sorted(lb["skipped"].items(), key=lambda kv: -kv[1])]) + "</details>")
         if keep_note:
-            out.append("<p class=mut>Keep this copy takes a title out of the collection now (the next run takes "
-                       "it out; nothing is written to the media server or the arr by the button) and stages Keep this "
-                       "copy on Changes, so plan → Apply makes it stay.</p>")
+            out.append("<p class=mut>Keep this copy: the title leaves the list at the next sync, and once you apply "
+                       "it on Changes it is never put back. The button itself writes nothing to the media server or "
+                       "the arr.</p>")
         if hold_libs:
             names = sorted({n for n, _ in hold_libs})
             out.append("<p class=mut>Hold out (this run only) takes a title out of the collection for now (the next "
@@ -25696,7 +29217,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
         for x in lr.get("promote") or []:
             out.append(f"<p class=mut>{_e(x)}</p>")
     else:
-        out.append("<p class=mut>No run recorded yet.</p>")
+        out.append("<p class=mut>No sync yet: the Leaving Soon sync fills this in (its time is on Settings → Schedule).</p>")
     if d.get("dry_run"):
         out.append("<p class=mut>A dry run you can paste (it changes nothing):</p>" + cmd_block(d["dry_run"]))
     out.append((bulk_form("bulk-ls", ov, stageable, "/leaving-soon", section=True) if stageable else "")
@@ -25707,9 +29228,70 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None):
                    "shows what goes back, then asks</span></p>" + undo_cmd(u["command"], "On the server: this dry run "
                    "shows what an undo would change; add --apply to do it."))
     else:
-        out.append("<p class=mut>No leaving-soon journal: nothing has been written to a media server.</p>")
+        out.append("<p class=mut>Leaving Soon has never written to a media server.</p>")
     out.append(ALL_UNDOS + "</section>" + ls_rules_section(d.get("rules")) + ls_why_section(d))
     return page("Leaving Soon", "".join(out), current="/leaving-soon")
+
+
+def ls_summary_html(d):
+    """Leaving Soon's plain answer: how many titles are in the collection, which one leaves next and when, and the
+    one thing the owner may want to do (keep one)"""
+    lr = d.get("last_run") if isinstance(d.get("last_run"), dict) else None
+    if not d.get("enabled") or not lr:
+        return ""
+    rows = [x for lb in lr.get("libraries") or [] if isinstance(lb, dict) for x in lb.get("in") or []
+            if isinstance(x, dict)]
+    past = sum(len(lb.get("past_grace") or []) for lb in lr.get("libraries") or [] if isinstance(lb, dict))
+    if not rows:
+        return "<p class=pans><b>No title is in Leaving Soon right now.</b> Nothing to do.</p>"
+    nxt = min((x for x in rows if isinstance(x.get("deadline"), (int, float))), key=lambda x: x["deadline"],
+              default=None)
+    when = (f" The next grace period ends {_date(nxt['deadline'])} ({_e(nxt.get('title') or '?')})." if nxt else "")
+    tail = (f" {plural(past, 'title')} past the grace period: see below." if past else
+            " Nothing to do, unless you want to keep one: press <b>Keep this copy</b> on its row.")
+    return f"<p class=pans><b>{plural(len(rows), 'title')} in {_e(d.get('collection') or 'Leaving Soon')}.</b>{when}{tail}</p>"
+
+
+def ls_why_rows(lines):
+    """leaving-soon --title's output as one block per title: a heading that says the verdict, each rule a row (passes,
+    or "this is the rule that keeps it out"), the closing count in words, and every raw line in a fold"""
+    lines = [str(x) for x in lines]
+    blocks, cur, tail = [], None, ""
+    for ln in lines:
+        m = re.match(r"^## (.+?) in (\S+): (PICKED: .*|not picked: .*)$", ln)
+        if m:
+            cur = {"title": m.group(1), "lib": m.group(2), "verdict": m.group(3), "rules": [], "extra": []}
+            blocks.append(cur)
+            continue
+        m = re.match(r"^LEAVING SOON TITLE: (\d+) title", ln)
+        if m:
+            tail = f"{plural(int(m.group(1)), 'title')} {'matches' if m.group(1) == '1' else 'match'}. Nothing was changed."
+            continue
+        if cur is None or not ln.strip():
+            continue
+        m = re.match(r"^\s+(ok  |STOP) (.+?): (.*)$", ln)
+        if m:
+            cur["rules"].append((m.group(1).strip() == "ok", m.group(2), m.group(3)))
+        else:
+            cur["extra"].append(ln.strip())
+    out = []
+    for b in blocks:
+        v = b["verdict"]
+        said = ("is in Leaving Soon's picks" if v.startswith("PICKED") else
+                "not in Leaving Soon, because " + re.sub(r"^not picked:\s*", "", v))
+        out.append(f"<h3>{_e(b['title'])}, {_e(b['lib'])}: {_e(said)}</h3>")
+        if b["rules"]:
+            out.append("<table><tr><th>Rule</th><th>Result</th></tr>" + "".join(
+                f"<tr><td>{_e(c)}</td><td>{'passes' if ok else '<b>this is the rule that keeps it out</b>'}: "
+                f"{_e(d)}</td></tr>" for ok, c, d in b["rules"]) + "</table>")
+        if b["extra"]:
+            out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in b["extra"]) + "</ul>")
+    if tail:
+        out.append(f"<p>{_e(tail)}</p>")
+    elif not blocks:
+        out.append("<p>The check printed no title. Its own output is below.</p>")
+    out.append("<details><summary>The check's own output</summary><pre>" + _e("\n".join(lines)) + "</pre></details>")
+    return "".join(out)
 
 
 def ls_why_section(d):
@@ -25729,7 +29311,7 @@ def ls_why_section(d):
     if w.get("err"):
         out.append(f"<p class=bad>{_e(w['err'])}</p>")
     elif w.get("lines") is not None:
-        out.append(f"<pre>{_e(chr(10).join(str(x) for x in w['lines']))}</pre>")
+        out.append(ls_why_rows(w["lines"]))
     out.append("</section>")
     return "".join(out)
 
@@ -25745,7 +29327,42 @@ LS_DELETE_POST = "/leaving-soon/delete"
 RESTORE_POST = "/backups/restore"
 NAMING_POST = "/naming/act"
 RESTORE_UNDERSTOOD = "I read the dry run: this library's formats, profiles and settings go back to the backup's"
-BATCH_UNDERSTOOD = "I checked the pilot title in my media server"
+
+RESTORE_HEAD_RX = re.compile(r"^=====\s*([^:\s]{1,80}):\s*(\d+) custom-format change", re.M)
+RESTORE_WARN_RX = re.compile(r"^\s*WARNING:\s*(.{1,600})$", re.M)
+
+
+def restore_dry_run_html(text, inst):
+    """a Restore…'s dry run in words: how many custom formats change, each WARNING line, and the dry run's own
+    output in a fold that says it is what the tick refers to (nothing is dropped)"""
+    heads = RESTORE_HEAD_RX.findall(str(text or ""))
+    n = next((int(c) for i, c in heads if i == inst), None)
+    if n is None and heads:
+        n = int(heads[0][1])
+    said = (f"Restoring would change {plural(n, 'custom format')} in {_e(inst)}, and put its quality profiles, size "
+            "limits, naming and media-management settings back to the backup's. Nothing has been restored yet."
+            if n is not None else
+            f"Restoring would put {_e(inst)}'s custom formats, quality profiles, size limits, naming and "
+            "media-management settings back to the backup's. Nothing has been restored yet.")
+    warns = "".join(f"<li>{_e(w.strip())}</li>" for w in RESTORE_WARN_RX.findall(str(text or ""))[:10])
+    return (f"<p>{said}</p>" + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
+            + "<details><summary>The dry run's own output (what you are ticking that you read)</summary>"
+            f"<pre>{_e(text)}</pre></details>")
+
+
+def restore_refused_html(text, inst):
+    """a Restore…'s dry run that failed: what it means, the reason in plain words, the raw output folded"""
+    lines = [x.strip() for x in str(text or "").splitlines() if x.strip()]
+    why = plain_error(lines[-1]) if lines else ""
+    return ("<section class=bad><h2>Nothing was restored</h2><p>The dry run didn't finish, so there is nothing to "
+            f"confirm for {_e(inst)}."
+            + (f" It said: {_e(why[:300])}" if why else "") + "</p>"
+            "<p>Check that the library answers (<a href='/apps'>Apps</a>), then try again.</p>"
+            + (f"<details><summary>The dry run's own output</summary><pre>{_e(text)}</pre></details>" if text else "")
+            + "<p><a href='/backups'>Back to Undo an apply</a></p></section>")
+
+BATCH_UNDERSTOOD = ("I checked the pilot title in my media server, and I understand these renames have no undo "
+                    "button")
 RENAME_CHECKED = "rename-pilot-checked.json"   # {instance: pilot hash}: the owner ticked "I checked the pilot"
 NAMING_ORDER_MAX = 300                         # titles offered as a pilot
 NAMING_BATCHES = arrtool.RENAME_BATCHES        # titles per confirmed batch (the cap per confirm; arrtool too)
@@ -25800,6 +29417,12 @@ def render_ls_past_grace(d, libs=None):
              "not marked Keep this copy or held out, not yours.",
              "Nothing here runs on a schedule. There is no undo except the arr's Recycle Bin."],
             lead="Titles whose grace period ended and that still match the rules."))
+    elif not rows:
+        # nothing waits: one quiet line, the switch as a plain small button (never the page's loudest control)
+        out.append("<div class=lsoff>No title is past its grace period. Deleting is <b>off</b>"
+                   + (". " + post_form(CONFIG_POST, {"section": "ls_delete", "enabled": "on"}, "Turn delete on…",
+                                       "small") if auth else ".") + "</div></section>")
+        return "".join(out)
     else:
         out.append("<p>Deleting is <b>off</b>: this list is for reading, "
                    "and after the grace period titles are only unmonitored through a plan. To delete titles from "
@@ -25860,25 +29483,39 @@ def ls_playing_warning(rows):
             ". Deleting the files stops their playback.</div>")
 
 
+def ls_no_recycle_tick(names):
+    """the second tick box's words on Delete ticked… when a library has no Recycle Bin (arrtool checks the field, not
+    these words; its own LS_NO_RECYCLE stays the command line's)"""
+    names = [str(n) for n in names]
+    one = len(names) == 1
+    return (f"I understand {' and '.join(names) if len(names) < 3 else ', '.join(names[:-1]) + ' and ' + names[-1]} "
+            f"{'has' if one else 'have'} no Recycle Bin: {'its' if one else 'their'} files are gone for good")
+
+
 def render_ls_delete_confirm(op, p, sels, seerr_on):
     """the danger confirm for Delete ticked… (op delete) or the confirm for Clear in Seerr… (op seerr), from
-    ls-delete --preview. The tick boxes are checked again by the server and by arrtool."""
-    hidden = f"<input type=hidden name=op value='{_e(op)}'><input type=hidden name=confirmed value=1>" + "".join(
-        f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
+    ls-delete --preview, through render_confirm (the extra tick boxes ride in its inputs). The tick boxes are checked
+    again by the server and by arrtool."""
+    inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"
-        body = (f"<h2>{head}</h2><p>Seerr has <b>{plural(p.get('requests'), 'request')}</b> and <b>{_int(p.get('media'))}"
-                f"</b> media entr{'y' if _int(p.get('media')) == 1 else 'ies'} for it.</p>"
-                "<div class='banner bad' role=alert><b>There is no undo.</b> Each request is deleted, then the media "
-                "entry (Seerr's own Clear Data), so the title can be requested again. Nothing changes in "
-                "Radarr/Sonarr.</div>")
+        nm = _int(p.get("media"))
+        body = (f"<h2>{head}</h2><div class='banner bad' role=alert><b>There is no undo.</b> Seerr can't bring the "
+                "requests back.</div>")
+        does = (f"Seerr deletes its <b>{plural(p.get('requests'), 'request')}</b> for this title, then its "
+                f"<b>{nm}</b> media entr{'y' if nm == 1 else 'ies'} (Seerr's own Clear Data), so the title can be "
+                "requested again.")
+        keeps = "Radarr, Sonarr and the files: nothing changes in them."
+        undo = "none: the requests are gone from Seerr for good."
+        detail = ""
         ticks = (f"<label class=tick><input type=checkbox name=understood value=1 required> "
                  f"{_e(arrtool.LS_SEERR_UNDERSTOOD)}</label> ")
         label = "Clear in Seerr"
     else:
         rows, refused, rec = p.get("rows") or [], p.get("refused") or [], p.get("recycle") or {}
         no_bin = sorted(str(n) for n, v in rec.items() if not v)
-        head = f"Delete {plural(len(rows), 'title')} and {'its' if len(rows) == 1 else 'their'} files?"
+        one = len(rows) == 1
+        head = f"Delete {plural(len(rows), 'title')} and {'its' if one else 'their'} files?"
         trs = "".join(f"<tr><td>{_e(r.get('title'))}{' (' + _e(r.get('year')) + ')' if r.get('year') else ''} "
                       f"<span class=mut>{_e(r.get('instance'))}</span></td><td>"
                       f"{_e(ls_seasons_words(r.get('seasons')) or 'whole title')}</td><td>{_gb(r.get('size'))}</td>"
@@ -25886,38 +29523,45 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         bins = "".join(f"<li><b>{_e(n)}</b>: " + (f"Recycle Bin <code>{_e(v)}</code> (the files go there)" if v else
                                                  "<b class=bad>no Recycle Bin: the files are gone for good</b>")
                        + "</li>" for n, v in sorted(rec.items()))
+        cap = _int(p.get("cap"))
         body = (f"<h2>{head}</h2>" + ls_playing_warning(rows) +
-                "<div class='banner bad' role=alert><b>The files are deleted.</b> Radarr/Sonarr "
-                "delete each title with its files (deleteFiles=true), or for a per-season title only those seasons' "
-                "episode files, then unmonitor those seasons. There is no undo here: restore from the arr's Recycle "
-                "Bin.</div>"
+                f"<div class='banner bad' role=alert><b>{'This title and its' if one else 'These titles and their'} "
+                "files are deleted.</b>"
+                + (f" {_e(' and '.join(no_bin))} {'has' if len(no_bin) == 1 else 'have'} no Recycle Bin: "
+                   "those files are gone for good." if no_bin else "") + "</div>"
                 f"<table><tr><th>title</th><th>what</th><th>size</th><th>path</th></tr>{trs}</table>"
                 f"<p>Total: <b>{_gb(p.get('total'))}</b></p>"
                 + (f"<p>{_e(arrtool.space_freed_words(p['freed'], any(rec.values())))}</p>"
                    if isinstance(p.get("freed"), dict) else "")
                 + f"<ul>{bins}</ul>"
-                + ("<p class=mut>The arr also adds each title to its import exclusions "
-                   "(leaving_soon.delete.add_import_exclusion).</p>" if p.get("import_exclusion") else "")
                 + ("<p>Not deleted (they no longer qualify):</p><ul>" + "".join(
                     f"<li>{_e(x.get('title'))}: {_e(x.get('why'))}</li>" for x in refused if isinstance(x, dict))
-                   + "</ul>" if refused else "")
-                + "<p class=mut>Each title is checked again right before its delete; one that no longer qualifies "
-                  "is skipped."
-                + (f" At most {plural(_int(p.get('cap')), 'title')} a press "
-                   "(<code>leaving_soon.delete.max_per_batch</code>)." if _int(p.get("cap")) > 0 else "") + "</p>")
+                   + "</ul>" if refused else ""))
+        does = ("Radarr or Sonarr removes each title below and its files. For a series kept by season, only those "
+                "seasons' episodes go and those seasons stop being downloaded; the rest of the series stays."
+                + (" Each title is also added to its library's import exclusions, so a list doesn't add it back."
+                   if p.get("import_exclusion") else ""))
+        keeps = ("every title you didn't tick. Each title is checked again right before its delete: one that no "
+                 "longer qualifies is skipped and kept." + (f" At most {plural(cap, 'title')} a press; press again "
+                                                            "for the rest." if cap > 0 else ""))
+        undo = ("none from this page. Where a library has a Recycle Bin (listed below) the files can be moved back "
+                "from it by hand; where it has none they are gone for good.")
+        detail = ("<p class=mut>Radarr's and Sonarr's own delete, with <code>deleteFiles=true</code>; a season is "
+                  "deleted episode file by episode file, then unmonitored."
+                  + (" Import exclusions: <code>leaving_soon.delete.add_import_exclusion</code>."
+                     if p.get("import_exclusion") else "")
+                  + (" The cap per press: <code>leaving_soon.delete.max_per_batch</code>." if cap > 0 else "")
+                  + "</p>")
         ticks = f"<label class=tick><input type=checkbox name=understood value=1 required> {_e(arrtool.LS_UNDERSTOOD)}</label> "
         if no_bin:
             ticks += (f"<label class=tick><input type=checkbox name=no_recycle value=1 required> "
-                      f"{_e(arrtool.LS_NO_RECYCLE)} ({_e(', '.join(no_bin))})</label> ")
+                      f"{_e(ls_no_recycle_tick(no_bin))}</label> ")
         if seerr_on:
             ticks += ("<label class=tick><input type=checkbox name=seerr value=1> also clear its request in "
                       "Seerr</label> ")
         label = f"Delete {plural(len(rows), 'title')}"
-    return page("Confirm", f"<section class='dlg dlg-bad dlg-del' aria-labelledby=dlg-h><h2 class=dlg-h id=dlg-h>"
-                           f"{head}</h2><div class=dlg-b>{_DLG_H2_RX.sub('', body, count=1)}</div><div class=dlg-f>"
-                           f"<a class=btn href='/leaving-soon#past-grace'>Cancel</a><form class=inline method=post "
-                           f"action='{LS_DELETE_POST}'>{hidden}{ticks}<button class=danger>{_e(label)}</button>"
-                           "</form></div></section>")
+    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
+                          inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 
 
 def ls_delete_mutation(f, cfg):
@@ -25961,24 +29605,29 @@ def quarantine_on_mutation(f, cfg):
 def quarantine_confirm_text(want, conf):
     """Turn quarantine on…'s danger confirm (and Turn off's plain one): what becomes possible, where files go, undo"""
     if want != "on":
-        return ("<h2>Turn quarantine off?</h2><p>The Quarantine… buttons go away. Files already in a quarantine "
-                "folder stay there; Storage → Quarantine still lists them and Undo still moves them back.</p>"
-                "<p class=mut>Saved in Optimizearr's config (the old file is kept in state/config-backups).</p>")
+        return ("<h2>Turn quarantine off?</h2>" + confirm_lines(
+            does="The Quarantine… buttons go away.",
+            keeps="Files already in a quarantine folder stay there. Storage → Quarantine still lists them and Undo "
+                  "still moves them back.",
+            undo="Turn quarantine on again here at any time.",
+            detail="Saved in Optimizearr's own settings; the old file is kept under Settings → General → Config "
+                   "backups (<code>state/config-backups</code>)."))
     roots = conf.get("roots") or []
     where = ("<ul>" + "".join(f"<li><code>{_e(r)}/.optimizearr-quarantine/</code></li>" for r in roots) + "</ul>"
-             if roots else "<p><b>No media folder is set</b> (quarantine.roots, or the storage or torrent client "
-                           "folders): the buttons will refuse every file until one is.</p>")
-    return ("<h2>Turn quarantine on?</h2><p>What becomes possible: untracked and orphaned library files on To fix and "
-            "Storage get a <b>Quarantine…</b> button. Nothing moves by turning this on.</p><ul>"
-            "<li>Every move is yours: you press Quarantine… and a confirm page lists each file first; at most "
-            f"{_int(conf.get('max_per_confirm'))} files a press, never on a schedule.</li>"
-            "<li>A file is moved, never copied or deleted, into a dated folder on the same disk. Anything under "
-            "usenet/complete or usenet/incomplete, any file an arr or a torrent still uses, and anything outside the "
-            "media folders is refused.</li>"
-            "<li>Empty expired… (the one delete) stays off: it is a switch of its own.</li></ul>"
-            "<p>Where files go:</p>" + where +
-            "<p><b>Undo:</b> each move's Undo on Storage → Quarantine puts the file back. Turn quarantine off here at "
-            "any time. The old config is kept in state/config-backups.</p>")
+             if roots else "<p><b>No media folder is set</b> (<small>quarantine.roots, or the storage or torrent "
+                           "client folders</small>): the buttons will refuse every file until one is.</p>")
+    return ("<h2>Turn quarantine on?</h2><p>Untracked and orphaned library files on To fix and Storage get a "
+            "<b>Quarantine…</b> button. Nothing moves by turning this on.</p>" + confirm_lines(
+                does="Each Quarantine… press moves files into a dated folder on the same disk. A confirm page lists "
+                     f"every file first, at most {_int(conf.get('max_per_confirm'))} files a press, and it never "
+                     "runs on a schedule.",
+                keeps="Files are moved, never copied or deleted. Anything under usenet/complete or usenet/incomplete, "
+                      "any file an arr or a torrent still uses, and anything outside the media folders is refused. "
+                      "Empty expired… (the one delete) stays off: it is a switch of its own.",
+                undo="each move's Undo on Storage → Quarantine puts the file back, and you can turn quarantine off "
+                     "here at any time.",
+                detail="The old settings are kept under Settings → General → Config backups "
+                       "(<code>state/config-backups</code>).") + "<p>Where files go:</p>" + where)
 
 
 def render_quarantine_switch(v, auth):
@@ -26086,9 +29735,11 @@ CLIENT_SWITCH_LACKS = {
     "deluge": "Deluge has no tags (its one label is the category), so Tag by tracker, Tag obsolete and the signal "
               "tags leave its torrents alone.",
     "rtorrent": "rTorrent can't delete files: Remove with files moves them into the quarantine when quarantine is on, "
-                "and is not offered otherwise. Before every erase it reads ruTorrent's delete-data flag and what rTorrent "
-                "runs on an erase, and refuses unless both are known to leave the files alone. It has no tags and no seed limit per torrent, so tagging and Seed "
-                "without limit leave its torrents alone."}
+                "and is not offered otherwise. Before removing a torrent it checks that rTorrent is set to leave the "
+                "files on disk, and refuses if it can't tell. It has no tags and no seed limit per torrent, so "
+                "tagging and Seed without limit leave its torrents alone."}
+CONFIG_SAVED_DETAIL = ("Saved in Optimizearr's own settings; the old file is kept under Settings → General → Config "
+                       "backups (<code>state/config-backups</code>).")
 
 
 def client_switch_confirm_text(kind, want, cfg):
@@ -26096,28 +29747,30 @@ def client_switch_confirm_text(kind, want, cfg):
     client, under the same qbit_writes policy"""
     name = arrtool.DL_CLIENT_LABELS[kind]
     if want != "on":
-        return (f"<h2>Turn {name}'s buttons off?</h2><p>The torrent buttons go away for {name}'s torrents, and the "
-                f"torrent jobs leave them alone. Nothing changes in {name} by this.</p><p class=mut>Saved in "
-                "Optimizearr's config (the old file is kept in state/config-backups).</p>")
+        return (f"<h2>Turn {name}'s buttons off?</h2>" + confirm_lines(
+            does=f"The torrent buttons go away for {name}'s torrents, and the torrent jobs leave them alone.",
+            keeps=f"Nothing changes in {name}, and what a button or job already did stays done.",
+            undo="turn the buttons on again here at any time.", detail=CONFIG_SAVED_DETAIL))
     jobs = _qbit_jobs_waiting(cfg, kind)
     cap = _int(arrtool.qbit_writes_conf(cfg or {}).get("max_per_confirm"))
-    files = ("<li><b>Remove with files</b> moves a torrent's downloaded files into the quarantine (only with quarantine "
-             "on: rTorrent itself can't delete files), so Move back… can bring them back.</li>" if kind == "rtorrent"
-             else f"<li><b>Remove with files</b> deletes a torrent's downloaded files in {name} (into the quarantine "
-                  "when quarantine is on, so Move back… can bring them back).</li>")
-    return (f"<h2>Turn {name}'s buttons on?</h2><p>What becomes possible: {name}'s torrents get the same buttons as "
-            "qBittorrent's on To fix → Storage ideas and Storage (Remove…, Remove with files…, Recheck…, Skip files…, "
-            "Start them now…), and the torrent jobs that are on act on them too. Nothing changes in "
-            f"{name} by turning this on.</p><ul>"
-            f"<li>Every press is yours: each button has its own confirm page listing each torrent, at most {cap} a "
-            "press. The rules are qBittorrent's: the config file's qbit_writes block (docs/download-clients.md).</li>"
-            + files +
-            "<li>A cross-seed's shared files and anything under usenet/complete or usenet/incomplete are never "
-            "deleted.</li><li>" + _e(CLIENT_SWITCH_LACKS[kind]) + "</li></ul>"
+    files = ("Remove with files moves a torrent's downloaded files into the quarantine (only with quarantine on: "
+             "rTorrent itself can't delete files), so Move back… can bring them back." if kind == "rtorrent"
+             else f"Remove with files deletes a torrent's downloaded files in {name} (into the quarantine when "
+                  "quarantine is on, so Move back… can bring them back).")
+    return (f"<h2>Turn {name}'s buttons on?</h2><p>{name}'s torrents get the same buttons as qBittorrent's on To fix → "
+            "Storage ideas and Storage (Remove…, Remove with files…, Recheck…, Skip files…, Start the torrents paused…), and "
+            "the torrent jobs that are on act on them too. Nothing changes in "
+            f"{name} by turning this on.</p>" + confirm_lines(
+                does=f"Every press is yours: each button has its own confirm page listing each torrent, at most {cap} "
+                     "a press. It follows the same limits as qBittorrent's buttons. " + files,
+                keeps="Files another torrent also uses (a cross-seed) and Usenet downloads are never deleted. "
+                      + _e(CLIENT_SWITCH_LACKS[kind]),
+                undo="turn the buttons off here at any time. What a button or job already did stays done (the "
+                     "Activity log lists each change).",
+                detail="The rules are the <code>qbit_writes</code> block of the config file "
+                       "(docs/download-clients.md). " + CONFIG_SAVED_DETAIL)
             + ("<p class=bad>These jobs are on and set to write, so they start writing to " + _e(name) + " at their "
-               "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else "") +
-            "<p><b>Undo:</b> Turn off here at any time. What a button or job already did stays done (the Activity "
-            "log lists each change). The old config is kept in state/config-backups.</p>")
+               "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
 
 
 def writer_switch_confirm_text(sw, want, cfg):
@@ -26126,43 +29779,60 @@ def writer_switch_confirm_text(sw, want, cfg):
         return client_switch_confirm_text(sw.split(".")[0], want, cfg)
     if sw == "qbit_writes.enabled":
         if want != "on":
-            return ("<h2>Turn qBittorrent's buttons off?</h2><p>The qBittorrent buttons on To fix, Storage and the "
-                    "Queue page go away, and the torrent jobs leave qBittorrent's torrents alone. Nothing changes in "
-                    "qBittorrent by this.</p><p class=mut>Saved in Optimizearr's config (the old file is kept in "
-                    "state/config-backups).</p>")
+            return ("<h2>Turn qBittorrent's buttons off?</h2>" + confirm_lines(
+                does="The qBittorrent buttons on To fix, Storage and the Queue page go away, and the torrent jobs "
+                     "leave qBittorrent's torrents alone.",
+                keeps="Nothing changes in qBittorrent, and what a button or job already did stays done.",
+                undo="turn the buttons on again here at any time.", detail=CONFIG_SAVED_DETAIL))
         jobs = _qbit_jobs_waiting(cfg)
         cap = _int(arrtool.qbit_writes_conf(cfg or {}).get("max_per_confirm"))
-        return ("<h2>Turn qBittorrent's buttons on?</h2><p>What becomes possible: torrents on To fix → Storage ideas, "
-                "Storage and the Queue page get qBittorrent buttons (Remove…, Remove with files…, Start them "
-                "now…). Nothing changes in qBittorrent by turning this on.</p><ul>"
-                f"<li>Every press is yours: each button has its own confirm page listing each torrent, at most {cap} "
-                "a press.</li>"
-                "<li><b>Remove with files</b> deletes a torrent's downloaded files (into the quarantine when "
-                "quarantine is on, so Move back… can bring them back). A cross-seed's shared files and anything "
-                "under usenet/complete or usenet/incomplete are never deleted.</li>"
-                "<li>The torrent jobs (tags, category moves, mover pause, space pause) write to qBittorrent only "
-                "with this on (another client's switch lets them write to that client); each keeps its own switch "
-                "on Settings → Schedule.</li></ul>"
+        return ("<h2>Turn qBittorrent's buttons on?</h2><p>Torrents on To fix → Storage ideas, Storage and the Queue "
+                "page get qBittorrent buttons (Remove…, Remove with files…, Start them now…). Nothing changes in "
+                "qBittorrent by turning this on.</p>" + confirm_lines(
+                    does=f"Every press is yours: each button has its own confirm page listing each torrent, at most "
+                         f"{cap} a press. Remove with files deletes a torrent's downloaded files (into the "
+                         "quarantine when quarantine is on, so Move back… can bring them back). The torrent jobs "
+                         "(tags, category moves, mover pause, space pause) write to qBittorrent only with this on "
+                         "(another client's switch lets them write to that client); each keeps its own switch on "
+                         "Settings → Schedule.",
+                    keeps="Files another torrent also uses (a cross-seed) and Usenet downloads "
+                          "(usenet/complete, usenet/incomplete) are never deleted.",
+                    undo="turn the buttons off here at any time. What a button or job already did stays done (the "
+                         "Activity log lists each change).", detail=CONFIG_SAVED_DETAIL)
                 + ("<p class=bad>These jobs are on and set to write, so they start writing to qBittorrent at their "
-                   "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else "") +
-                "<p><b>Undo:</b> Turn off here at any time. What a button or job already did stays done (the "
-                "Activity log lists each change). The old config is kept in state/config-backups.</p>")
+                   "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
     if want != "on":
-        return ("<h2>Keep removed torrents in the client?</h2><p>When queue cleaning removes a stuck torrent from the "
-                "queue, the torrent and its files stay in the torrent client. Nothing changes in any app by this.</p>"
-                "<p class=mut>Saved in Optimizearr's config (the old file is kept in state/config-backups).</p>")
+        return ("<h2>Keep removed torrents in the client?</h2>" + confirm_lines(
+            does="When queue cleaning removes a stuck torrent from the queue, the torrent and its files stay in the "
+                 "torrent client.",
+            keeps="Nothing changes in any app, and torrents removed earlier stay removed.",
+            undo="turn the removal back on here at any time.", detail=CONFIG_SAVED_DETAIL))
     on_now = queue_removals_on(cfg)
     return ("<h2>Remove torrents from the client too, with their files?</h2><p>When queue cleaning removes a stuck "
-            "torrent from the queue, the arr then removes it from the torrent client <b>and deletes its downloaded files</b>. "
-            "</p><ul><li>Only torrents nothing else uses: a cross-seed (another torrent shares its files), a private "
-            "tracker's torrent and a torrent below its seed goal stay in the client, and only the queue record "
-            "goes.</li><li>Usenet data is never deleted.</li></ul>"
+            "torrent from the queue, the arr then removes it from the torrent client <b>and deletes its downloaded "
+            "files</b>.</p>" + confirm_lines(
+                does="Queue cleaning's removals also delete the torrent's files, but only for torrents nothing else "
+                     "uses.",
+                keeps="A cross-seed (another torrent shares its files), a private tracker's torrent and a torrent "
+                      "below its seed goal stay in the client, and only the queue record goes. Usenet data is never "
+                      "deleted.",
+                undo="none for files already deleted: the torrent client deletes them, outside any recycle bin. "
+                     "Turn this off here at any time to stop it for the next run.", detail=CONFIG_SAVED_DETAIL)
             + ("<p class=bad>Queue cleaning's removals are on: from its next run, each torrent it removes has its "
                "files deleted.</p>" if on_now else
                "<p>Queue cleaning's removals are off (Settings → Schedule → Queue cleaning), so nothing is deleted "
-               "until you turn them on there.</p>") +
-            "<p><b>Undo:</b> none for files already deleted: the torrent client deletes them, outside any recycle bin. Turn "
-            "this off here at any time. The old config is kept in state/config-backups.</p>")
+               "until you turn them on there.</p>"))
+
+
+def writer_switch_off_label(sw):
+    """the button on a switch's turn-off confirm: it names what happens, so it agrees with the heading"""
+    if sw == "queue_clean.remove_from_client":
+        return "Keep them in the client"
+    if sw == "qbit_writes.enabled":
+        return "Turn qBittorrent's buttons off"
+    if sw.endswith(".writes") and sw.split(".")[0] in arrtool.TORRENT_WRITE_KINDS:
+        return f"Turn {arrtool.DL_CLIENT_LABELS[sw.split('.')[0]]}'s buttons off"
+    return "Turn off"
 
 
 def render_writer_switch(sw, on, auth=True):
@@ -26180,10 +29850,14 @@ def render_writer_switch(sw, on, auth=True):
         what = ("on: To fix, Storage and the Queue page offer qBittorrent buttons, each behind its own confirm."
                 if on else "off: no button or job changes a qBittorrent torrent (they are read for the reports only).")
     else:
-        what = ("on: a torrent queue cleaning removes is removed from the torrent client with its files (only "
-                "torrents nothing else uses; Usenet data is never deleted)." if on else
-                "off: queue cleaning takes torrents off the queue and leaves them and their files in the torrent "
-                "client.")
+        # said as a setting for when queue cleaning removes something (its removals have their own switch), not
+        # as a state that sounds live
+        return (f"<div class=wswitch id='sw-{_e(sw.replace('.', '-'))}'><p>"
+                + ("When queue cleaning removes a torrent, it also deletes the torrent's files from the client (only "
+                   "files nothing else uses; Usenet data is never deleted)." if on else
+                   "When queue cleaning removes a torrent, it leaves the torrent and its files in the client.")
+                + f" <span class=mut>({_e(lbl)}: {'on' if on else 'off'})</span></p>"
+                + (f"<div>{btn}</div>" if btn else "") + "</div>")
     verb = "are" if sw == "qbit_writes.enabled" or sw.endswith(".writes") else "is"
     return (f"<div class=wswitch id='sw-{_e(sw.replace('.', '-'))}'><p><b>{_e(lbl)}</b> {verb} {what}</p>"
             + (f"<div>{btn}</div>" if btn else "") + "</div>")
@@ -26249,20 +29923,23 @@ LS_OWNER_PLAYS_WORDS = ("Without Tautulli, only plays by the Plex account whose 
 def ls_delete_confirm_text(want, cfg=None):
     """Leaving Soon → Turn delete on/off…: what becomes possible, and how to take it back"""
     if want != "on":
-        return ("<h2>Turn deleting off for Leaving Soon?</h2><p>The Delete ticked… button goes away. Titles past their "
-                "grace period are only unmonitored through a plan, as before. Nothing is deleted or changed in any "
-                "arr by this.</p><p class=mut>Saved in Optimizearr's config (the old file is kept in "
-                "state/config-backups).</p>")
-    return ("<h2>Turn on deleting for Leaving Soon?</h2><p>What becomes possible: titles whose grace period ended get a "
-            "tick box, and a <b>Delete ticked…</b> button. Nothing is deleted by turning this on.</p><ul>"
-            "<li>Every delete is still yours: you tick titles and press Delete ticked…, and a red confirm page lists "
-            "each one (size, path, the arr's Recycle Bin) before anything happens.</li>"
-            "<li>Never on a schedule, a capped number per confirm, and each title is checked again right before it "
-            "goes (still past its grace period, not played since, not marked Keep this copy).</li>"
-            "<li>Deleted files go to each arr's Recycle Bin when one is set; otherwise they are gone for good.</li></ul>"
-            "<p><b>Undo:</b> Turn delete off on Leaving Soon at any time. The old config is "
-            "kept in state/config-backups.</p>" + (f"<p class=warn>{_e(LS_OWNER_PLAYS_WORDS)}</p>"
-                                                   if ls_plex_owner_plays_only(cfg) else ""))
+        return ("<h2>Turn deleting off for Leaving Soon?</h2>" + confirm_lines(
+            does="The Delete ticked… button goes away. Titles past their grace period are only marked not to "
+                 "download again, and only when you apply a plan, as before.",
+            keeps="Nothing is deleted or changed in any arr by this.",
+            undo="turn deleting on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+    cap = arrtool.ls_delete_conf(((cfg or {}).get("leaving_soon") or {}).get("delete"))["max_per_batch"]
+    return ("<h2>Turn on deleting for Leaving Soon?</h2><p>Titles whose grace period ended get a tick box and a "
+            "<b>Delete ticked…</b> button. Nothing is deleted by turning this on.</p>" + confirm_lines(
+                does="Every delete is still yours: you tick titles and press Delete ticked…, and a red confirm page "
+                     "lists each one (size, path, the arr's Recycle Bin) before anything happens. Never on a "
+                     f"schedule, at most {cap} titles a press, and each title is checked again right before it goes "
+                     "(still past its grace period, not played since, not marked Keep this copy).",
+                keeps="Deleted files go to each arr's Recycle Bin when one is set; otherwise they are gone for good. "
+                      "Nothing else changes.",
+                undo="turn deleting off on Leaving Soon at any time. Files already deleted come back only from an "
+                     "arr's Recycle Bin.", detail=CONFIG_SAVED_DETAIL)
+            + (f"<p class=warn>{_e(LS_OWNER_PLAYS_WORDS)}</p>" if ls_plex_owner_plays_only(cfg) else ""))
 
 
 def render_detect_deletions(rep):
@@ -26284,7 +29961,7 @@ def render_detect_deletions(rep):
             rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=bad>{_e(r['error'])}</td></tr>")
     body = ("<table><tr><th>library</th><th>title</th><th>why</th><th>sent</th></tr>" + "".join(rows) + "</table>"
             if rows else "<p class=mut>Nothing lost files since the run before.</p>")
-    return (f"<section id=detect-deletions><h2>Detect deletions <span class=mut>{_e(when_text(rep.get('at')))}"
+    return (f"<section id=detect-deletions><h2>Deleted file check <span class=mut>{_e(when_text(rep.get('at')))}"
             "</span></h2><p class=mut>Titles whose file count dropped since the job's last run (or that the arr's "
             "history lists as MissingFromDisk) get the arr's own Refresh, so it notices and applies its own "
             "\"unmonitor deleted\" setting. It never deletes anything.</p>" + body + "</section>")
@@ -26357,7 +30034,7 @@ def stale_report_html(job, at):
     elif j.get("running") or j.get("queued"):
         why = f"{_e(name)} is {'running' if j.get('running') else 'queued'} now: this page reloads when it is done."
     elif j.get("rc") not in (None, 0) and j.get("rc") != 1:
-        why = (f"{_e(name)}'s last run failed ({_e(plain_error(j.get('summary')) or 'exit ' + str(j.get('rc')))}). "
+        why = (f"{_e(name)}'s last run failed ({_e(said_mid(last_run_words(job, j).said).rstrip('.'))}). "
                f"<a class='btn small' href='/system/logs?job={_e(job)}'>Its log</a>")
     else:
         why = (f"{_e(name)} hasn't written a new one since. <a class='btn small' href='/system/logs?job={_e(job)}'>"
@@ -26438,20 +30115,20 @@ def render_media(d, note="", err=""):
         if cls:
             out.append(snapshot_stale_html("media-snapshot", jobs.get("media-snapshot") or {}, kind))
     else:
-        out.append("<p class=mut>No snapshot yet: the snapshot job writes it (nightly once it is on).</p>"
+        out.append("<p class=mut>No snapshot yet: the Jellyfin / Emby dates snapshot writes it (nightly once it is on, under Settings → Schedule).</p>"
                    + snapshot_empty_html("media-snapshot", jobs.get("media-snapshot") or {}, f"/media?server={kind}"))
     out.append("</section>")
     lr = d.get("last_run")
-    out.append("<section><h2>Last media-addedat run</h2>")
+    out.append("<section><h2>Last Jellyfin / Emby date fix run</h2>")
     if lr:
         mode = "<span class='pill p-ok'>applied</span>" if lr["mode"] == "apply" else \
-            "<span class='pill p-mut'>dry run</span>"
+            REPORT_ONLY_PILL
         out.append(f"<p>{mode} {_e((lr.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class=mut>({_e(rel_time(lr.get('at'), now))})</span> · looked back "
                    f"{_e(plural(lr['days'], 'day') if lr.get('days') is not None else '? days')} · "
                    f"<b>{len(lr['rows'])}</b> {'item' if len(lr['rows']) == 1 else 'items'}</p>")
         if lr.get("error"):
-            out.append(f"<p class=bad>{error_fix_html(lr['error'], kind)}</p>")
+            out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'], kind)}</div>")
         if lr["rows"]:
             out.append(f"<table><tr><th>title</th><th>library</th><th>upgraded</th><th>{_e(sv)} had</th>"
                        "<th>put back to</th><th>from</th><th>result</th><th class=act><span class=sr>Actions</span></th></tr>")
@@ -26472,8 +30149,7 @@ def render_media(d, note="", err=""):
                 f"<tr><td>{_e(k)}</td><td>{v}</td></tr>" for k, v in sorted(lr["skipped"].items(),
                                                                           key=lambda kv: -kv[1])) + "</table>")
     else:
-        out.append(f"<p class=mut>No run recorded yet. Every media-addedat run, dry or applied, writes "
-                   f"{_e(kind)}-addedat-report.json.</p>")
+        out.append(f"<p class=mut>No run recorded yet. Every Jellyfin / Emby date fix run, dry or applied, is recorded here.</p>")
     if d.get("dry_run"):
         out.append("<p class=mut>A dry run you can paste (it changes nothing):</p>" + cmd_block(d["dry_run"]))
     out.append("</section>")
@@ -26484,12 +30160,12 @@ def render_media(d, note="", err=""):
                    "shows what goes back, then asks</span></p>" + undo_cmd(u["command"], "On the server: this dry run "
                    "shows what an undo would put back; add --apply to do it."))
     else:
-        out.append(f"<p class=mut>No media-addedat journal: nothing has been written to {_e(sv)}.</p>")
+        out.append(f"<p class=mut>The date fix has never written to {_e(sv)}.</p>")
     out.append(ALL_UNDOS + "</section>")
     pc = d.get("check")
-    out.append("<section><h2>Library check (media-check)</h2>")
+    out.append("<section><h2>Jellyfin / Emby check</h2>")
     if pc and pc.get("error"):
-        out.append(f"<p class=bad>{_e(sv)} was not read: {error_fix_html(pc['error'], kind)}</p>")
+        out.append(f"<div class='bad errbox'>{_e(sv)} was not read: {error_fix_html(pc['error'], kind)}</div>")
     elif pc:
         found = {k: v for k, v in (pc.get("counts") or {}).items() if v}
         out.append(f"<p class=mut>{_e((pc.get('at') or '')[:16].replace('T', ' '))} "
@@ -26506,7 +30182,7 @@ def render_media(d, note="", err=""):
                 out.append(f"<tr><td>{_e(n)}{note}</td><td>{v['files']}</td><td>{v['missing']}</td></tr>")
             out.append("</table>")
     else:
-        out.append("<p class=mut>No media-check report yet.</p>")
+        out.append("<p class=mut>No Jellyfin / Emby check report yet: the Jellyfin / Emby check fills this (Tasks has Run now).</p>")
     out.append("</section>")
     return page("Jellyfin / Emby", "".join(out), current=f"/media?server={kind}")
 
@@ -26523,8 +30199,11 @@ def render_plex(d, cmd=None, note="", err=""):
                    "the date snapshot, the last date fix and the library check.</p>")
         return page("Plex", "".join(out), current="/media?server=plex")
     jobs = d.get("jobs") or {}
-    out.append("<section><h2>Jobs</h2><table><tr><th>job</th><th>state</th><th>result</th><th>last run</th>"
-               "<th>next</th></tr>")
+    out.append(plex_lead(d, jobs, now))
+    # the jobs table goes last, folded: the answer (the lead, then the date fix and the check) comes first
+    jobs_at = len(out)
+    out.append("<section class=fold id=jobs><details><summary><h2>Jobs <span class=mut>(3)</span></h2></summary><table><tr>"
+               "<th>job</th><th>state</th><th>result</th><th>last run</th><th>next</th></tr>")
     for n, what in (("plex-snapshot", "nightly"), ("plex-addedat", "writes to Plex"),
                     ("plex-check", "reads only")):
         j = jobs.get(n) or {}
@@ -26540,7 +30219,9 @@ def render_plex(d, cmd=None, note="", err=""):
                "run of the date fix looks back to the last complete one. An item an undo put back keeps that date "
                "until it is upgraded again. The snapshot and the date fix stay off until you turn them on under "
                "<a href='/settings?tab=schedule#job-plex-snapshot'>Settings → Schedule</a>; the check is on by "
-               "default.</p></section>")
+               "default.</p></details></section>")
+    jobs_html = "".join(out[jobs_at:])
+    del out[jobs_at:]
     sn = d.get("snapshot")
     mark = len(out)
     out.append("<section><h2>Snapshot</h2>")
@@ -26558,13 +30239,13 @@ def render_plex(d, cmd=None, note="", err=""):
         if cls:
             out.append(snapshot_stale_html("plex-snapshot", jobs.get("plex-snapshot") or {}, "plex"))
     else:
-        out.append("<p class=mut>No snapshot yet: the snapshot job writes it (nightly once it is on).</p>"
+        out.append("<p class=mut>No snapshot yet: the Plex dates snapshot writes it (nightly once it is on, under Settings → Schedule).</p>"
                    + snapshot_empty_html("plex-snapshot", jobs.get("plex-snapshot") or {}, "/media?server=plex"))
     out.append("</section>")
     lr = d.get("last_run")
-    out.append("<section><h2>Last plex-addedat run</h2>")
+    out.append("<section><h2>Last Plex date fix run</h2>")
     if lr:
-        mode = "<span class='pill p-ok'>applied</span>" if lr["mode"] == "apply" else             "<span class='pill p-mut'>dry run</span>"
+        mode = "<span class='pill p-ok'>applied</span>" if lr["mode"] == "apply" else REPORT_ONLY_PILL
         out.append(f"<p>{mode} {_e((lr.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class=mut>({_e(rel_time(lr.get('at'), now))})</span> · looked back "
                    f"{_e(plural(lr['days'], 'day') if lr.get('days') is not None else '? days')} · "
@@ -26573,7 +30254,7 @@ def render_plex(d, cmd=None, note="", err=""):
             out.append("<p class=mut>Sections: " + _e("; ".join(f"{x['title']} ← {', '.join(x['instances']) or 'none'}"
                                                               for x in lr["sections"])) + "</p>")
         if lr.get("error"):
-            out.append(f"<p class=bad>{error_fix_html(lr['error'], 'plex')}</p>")
+            out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'], 'plex')}</div>")
         if lr["rows"]:
             out.append("<table><tr><th>title</th><th>section</th><th>upgraded</th><th>Plex had</th><th>put back to</th>"
                        "<th>from</th><th>result</th><th class=act><span class=sr>Actions</span></th></tr>")
@@ -26594,8 +30275,7 @@ def render_plex(d, cmd=None, note="", err=""):
                 f"<tr><td>{_e(k)}</td><td>{v}</td></tr>" for k, v in sorted(lr["skipped"].items(),
                                                                           key=lambda kv: -kv[1])) + "</table>")
     else:
-        out.append("<p class=mut>No run recorded yet. Every plex-addedat run, dry or applied, writes "
-                   "plex-addedat-report.json.</p>")
+        out.append("<p class=mut>No run recorded yet. Every Plex date fix run, dry or applied, is recorded here.</p>")
     if cmd:
         out.append("<p class=mut>A dry run you can paste (it changes nothing):</p>" +
                    cmd_block(cmd(["plex-addedat", "--days", "2"])))
@@ -26607,7 +30287,7 @@ def render_plex(d, cmd=None, note="", err=""):
                    "shows what goes back, then asks</span></p>" + undo_cmd(u["command"], "On the server: this dry run "
                    "shows what an undo would put back; add --apply to do it."))
     else:
-        out.append("<p class=mut>No plex-addedat journal: nothing has been written to Plex.</p>")
+        out.append("<p class=mut>The date fix has never written to Plex.</p>")
     out.append(ALL_UNDOS + "</section>")
     if not sn and not d.get("last_run") and not u:
         # nothing yet in any of the three: one empty-state card, one line each, not three grey boxes
@@ -26615,8 +30295,8 @@ def render_plex(d, cmd=None, note="", err=""):
         ic = _e(empty_icon("/media"))
         out.append(f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' "
                    "aria-hidden=true></span><h2>Plex date fix</h2><p>Puts an upgraded title's added date back "
-                   "in Plex, so it doesn't show as new. Nothing has run yet:</p><ul class=help>"
-                   "<li>No snapshot yet: the snapshot job writes it, nightly once it is on.</li>"
+                   "in Plex, so it doesn't show as new. Nothing has been written yet:</p><ul class=help>"
+                   f"<li>{_e(plex_snapshot_words(jobs.get('plex-snapshot') or {}, now))}</li>"
                    "<li>No run recorded yet: each Plex date fix run, dry or applied, is listed here.</li>"
                    "<li>Undo: nothing has been written to Plex.</li></ul>"
                    + snapshot_empty_html("plex-snapshot", jobs.get("plex-snapshot") or {}, "/media?server=plex")
@@ -26627,7 +30307,7 @@ def render_plex(d, cmd=None, note="", err=""):
     # its last run failed (Plex down, its token refused): why, in words, where to check, and Check again
     pj = JOB_INFO_FN("plex-check") or {}
     if job_pill("plex-check", pj)[0] == "failed":
-        out.append(f"<p class=bad>The last check failed: {error_fix_html(plain_error(pj.get('summary')), 'plex')}</p>"
+        out.append(f"<div class='bad errbox'>The last check failed: {error_fix_html(pj.get('summary'), 'plex')}</div>"
                    + run_now_cell("plex-check", pj, "/media?server=plex", "Check again", "small"))
     if pc:
         found = {k: v for k, v in (pc.get("counts") or {}).items() if v}
@@ -26643,9 +30323,10 @@ def render_plex(d, cmd=None, note="", err=""):
                 out.append(f"<tr><td>{_e(n)}{note}</td><td>{v['files']}</td><td>{v['missing']}</td></tr>")
             out.append("</table>")
     else:
-        out.append("<p class=mut>No plex-check report yet: the nightly plex-check fills this (files the arrs have "
-                   "that Plex doesn't).</p>")
+        out.append("<p class=mut>No Plex check report yet: the nightly Plex check fills this (files the arrs have "
+                   "that Plex doesn't; Tasks has Run now).</p>")
     out.append("</section>")
+    out.append(jobs_html)
     return page("Plex", "".join(out), current="/media?server=plex")
 
 
@@ -26653,6 +30334,29 @@ KEY_STATE = {"env": ("ok", "from the container's variable (it wins over a saved 
              "saved": ("ok", "saved"),
              "moved": ("bad", "saved for another address: not used until you save it again"),
              "unset": ("mut", "not set: the jobs that read it fail until it is saved")}
+# download clients whose user name and password are optional: many run without a login (a LAN bypass), so a blank
+# one is said as optional, never as a failing key, unless the client is known to have asked for one
+LOGIN_OPTIONAL_KINDS = ("qbit", "transmission", "deluge", "rtorrent", "nzbget")
+
+
+def key_is_optional(r):
+    """a Keys row (or step 5 slot) that is only a download client's login: user name or password"""
+    labels = [str(x) for x in r.get("labels") or [r.get("label") or ""]]
+    return r.get("kind") in LOGIN_OPTIONAL_KINDS and bool(labels) and all(
+        re.search(r"(?:user name|password)(?: at \S+)?(?: \(.*\))?\Z", x) for x in labels)
+
+
+def key_state_words(r):
+    """(class, words) for a key's state; a blank optional login says it is optional (or that the client asked for
+    one, when that is known: r["login_asked"]) instead of "not set: the jobs fail" """
+    app = arrtool.DL_CLIENT_LABELS.get(r.get("kind"), "it")
+    if r.get("state") == "unset" and key_is_optional(r):
+        if r.get("login_asked"):
+            return "bad", f"{app} asked for a login: add its user name and password"
+        return "mut", f"Optional: leave blank if {app} doesn't ask for a login"
+    return KEY_STATE.get(r.get("state"), ("mut", ""))
+
+
 KEY_TESTS = "key-tests.json"          # state: each key's last test (when, passed or not, the words; never the key)
 
 
@@ -26710,25 +30414,41 @@ def render_viewer(v, auth):
 def viewer_confirm(act, v):
     """the confirm page for a viewer action -> (body, fields, label, danger, inputs)"""
     if act in ("token-create", "token-rotate"):
-        body = ("<h2>" + ("Rotate the viewer token?" if act == "token-rotate" else "Make a viewer token?") + "</h2>"
-                "<p>A new token is made and shown once, on the next page: copy it then. Only its hash is saved in "
-                "secrets.json." + (" <b>The old token stops working at once</b>: update Homepage, Uptime Kuma or "
-                                   "Prometheus with the new one." if act == "token-rotate" else "") +
-                "</p><p class=mut>Whoever has it can read every page and API (never Settings) and change nothing. "
-                "Keep it off chats and screenshots.</p>")
-        return body, {"action": act}, "Make the token", False, ""
+        rot = act == "token-rotate"
+        body = ("<h2>" + ("Rotate the viewer token?" if rot else "Make a viewer token?") + "</h2>" + confirm_lines(
+            does="A new token is made and shown once, on the next page: copy it then."
+                 + (" <b>The old token stops working at once</b>: update Homepage, Uptime Kuma or Prometheus with "
+                    "the new one." if rot else ""),
+            keeps="Whoever has it can read every page and API (never Settings) and change nothing. Keep it off "
+                  "chats and screenshots. Your own login is not affected.",
+            undo=("none for the old token; rotate again to replace this one." if rot else
+                  "Remove the token on Settings → Login at any time."),
+            detail="Only the token's hash is saved, in <code>secrets.json</code>."))
+        return body, {"action": act}, "Replace the token" if rot else "Make the token", False, ""
     if act == "token-remove":
-        return ("<h2>Remove the viewer token?</h2><p>Dashboards and monitors that send it get 401 from then on.</p>",
-                {"action": act}, "Remove", True, "")
+        return ("<h2>Remove the viewer token?</h2><p>The token is deleted. <b>This can't be undone.</b></p>" +
+                confirm_lines(
+                    does="Anything that uses the token (Homepage, Uptime Kuma, Prometheus) can no longer read "
+                         "Optimizearr until you make a new token and paste it there.",
+                    keeps="Your own login is not affected.",
+                    undo="none; make a new token. <small>Apps still using the old one get HTTP 401.</small>"),
+                {"action": act}, "Remove the token", True, "")
     if act == "password-remove":
-        return ("<h2>Remove the viewer password?</h2><p>Every viewer session ends; nobody can log in with it any "
-                "more. The owner's login is unchanged.</p>", {"action": act}, "Remove", True, "")
+        return ("<h2>Remove the viewer password?</h2><p><b>This can't be undone.</b></p>" + confirm_lines(
+            does="Every viewer session ends, and nobody can log in with the viewer password any more.",
+            keeps="The owner's login is unchanged.",
+            undo="none; set a new viewer password on Settings → Login."), {"action": act},
+            "Remove the password", True, "")
     pw = lambda n: (f"<input type=password name={n} autocomplete=new-password required "   # noqa: E731
                     f"minlength={PASSWORD_MIN} aria-label='{'Viewer password' if n == 'new' else 'Again'}'>")
     body = ("<h2>" + ("Change the viewer password?" if (v or {}).get("password") else "Set a viewer password?") +
-            "</h2><p>Whoever logs in with it at /login can look at every page except Settings and change nothing. "
-            f"At least {PASSWORD_MIN} characters, and not the owner's password. A new one ends every viewer session."
-            "</p><p class=mut>Type it below; it is saved as a hash in secrets.json and never shown again.</p>")
+            "</h2><p>Type it below, twice. At least " + str(PASSWORD_MIN) + " characters, and not the owner's "
+            "password.</p>" + confirm_lines(
+                does="Whoever logs in with it at /login can look at every page except Settings and change nothing. "
+                     "A new password ends every viewer session.",
+                keeps="The owner's login is unchanged.",
+                undo="remove the viewer password on Settings → Login at any time.",
+                detail="It is saved as a hash in <code>secrets.json</code> and never shown again."))
     return (body, {"action": act}, "Set the password", False,
             f"<label>Viewer password {pw('new')}</label> <label>Again {pw('again')}</label> ")
 
@@ -26750,7 +30470,7 @@ _ROLLBACK_ARR_KEY_RX = re.compile(r"^instances\.[^.]+(?:\.(?:mode|ladder|score_o
 
 def rollback_words(path, old):
     """what a roll back to the config old changes, in the page's words (config_change_words: "sonarr-anime:
-    mode read only → managed", "radarr-remux: taken out"), and whether it changes what the arrs should hold (a mode,
+    mode read only → managed", "radarr-remux: taken out"), and whether it changes what the arrs should hold (a type,
     ladder, score override or format: the arrs keep what was applied until a plan and Apply)"""
     def mutate(c):
         c.clear()
@@ -26778,7 +30498,7 @@ def rollback_change_html(words, arr):
     """the roll back confirm's lead: each change in words, and the warning when the arrs no longer match"""
     out = ("<ul>" + "".join(f"<li>{_e(w)}</li>" for w in words) + "</ul>") if words else ""
     if arr:
-        out += ("<p class=bad>This config asks for formats or scores the arrs don't have now (a mode, ladder, score "
+        out += ("<p class=bad>This config asks for formats or scores the arrs don't have now (a type, ladder, score "
                 "or library changes back). It changes Optimizearr's config only: until you plan and Apply on "
                 "<a href='/changes'>Changes</a>, the nightly config check fails and the upgrade search waits. A mode "
                 "set here takes effect at once, read only → managed too (Settings → Libraries stages that one for a "
@@ -26787,16 +30507,18 @@ def rollback_change_html(words, arr):
 
 
 def rollback_confirm(name, n, words=(), arr=False):
+    diff = ("<a href='/settings?tab=general&amp;diff=" + _e(urllib.parse.quote(name)) + "#diff'>see the diff</a>")
     return (f"<h2>Roll the config back to {_e(name)}?</h2>" + rollback_change_html(words, arr) +
-            f"<p>Optimizearr's own config "
-            f"(<code>instances.json</code>) is replaced by this backup: {plural(n, 'setting')} "
-            + ("differs" if n == 1 else "differ") + " from the live "
-            "file (<a href='/settings?tab=general&amp;diff=" + _e(urllib.parse.quote(name)) + "#diff'>see the diff"
-            "</a>). It loaded in the model check just now. The current config is backed up first, so you can roll "
-            "back to it, and the write is one atomic step; the Activity log records it. No arr is changed.</p><p class=mut>"
-            "Never touched: <code>secrets.json</code> (keys, the page and viewer passwords, the viewer token, "
-            "webhooks) and staged changes in <code>config/pending</code>, which are left alone (a roll back is "
-            "refused while one is staged). overlay.json is not part of these backups.</p>")
+            f"<p>Optimizearr's settings go back to how they were at {_e(name)} ({plural(n, 'setting')} "
+            + ("differs" if n == 1 else "differ") + f" from today's: {diff}). It was checked just now and is valid.</p>"
+            + confirm_lines(
+                does="Optimizearr's settings file is replaced by this backup. No arr is changed.",
+                keeps="Radarr and Sonarr, your saved keys and passwords (the viewer token and webhooks too), and "
+                      "anything staged on Changes. A roll back is refused while a change is staged.",
+                undo="today's settings are saved as a backup first, so Roll back… to that one.",
+                detail="<code>instances.json</code> is replaced in one step and the Activity log records it. "
+                       "<code>secrets.json</code>, <code>config/pending</code> and overlay.json are never touched "
+                       "(overlay.json is not part of these backups)."))
 
 
 def moves_rollback_confirm(name, words):
@@ -26808,22 +30530,27 @@ def moves_rollback_confirm(name, words):
     return (f"<h2>Roll the rank moves back to {_e(name)}?</h2>" + lead +
             ("<p class=bad>The arrs keep the scores the last Apply wrote. Until you plan and Apply on "
              "<a href='/changes'>Changes</a>, the nightly config check fails and the upgrade search waits.</p>"
-             if words else "") +
-            "<p>Optimizearr's own <code>rank-moves.json</code> is replaced by this copy, which Apply kept before it "
-            "copied a new one in. The live config loaded with it in the model check just now. The current file is "
-            "kept in state/config-backups first, so you can roll back to it, and the write is one atomic step; the "
-            "Activity log records it. No arr is changed.</p><p class=mut>Never touched: <code>instances.json</code> "
-            "(roll it back in the list above), <code>secrets.json</code>, overlay.json and staged changes in "
-            "<code>config/pending</code> (a roll back is refused while one is staged).</p>")
+             if words else "") + confirm_lines(
+                does="Optimizearr's rank moves go back to the copy Apply kept before it copied a new one in. It was "
+                     "checked just now and is valid. No arr is changed.",
+                keeps="Your other settings (libraries, keys, passwords) and anything staged on Changes. A roll back "
+                      "is refused while a change is staged.",
+                undo="today's rank moves are saved as a backup first, so Roll back… to that one.",
+                detail="<code>rank-moves.json</code> is replaced in one step and the Activity log records it. "
+                       "<code>instances.json</code> (roll it back in the list above), <code>secrets.json</code>, "
+                       "overlay.json and <code>config/pending</code> are never touched. The current file is kept in "
+                       "<code>state/config-backups</code> first."))
 
 
 def mute_confirm(key, days):
     n = MUTE_DAYS.get(days)
-    return (f"<h2>Mute \"{_e(key)}\" {'for ' + plural(n, 'day') if n else 'until you unmute it'}?</h2><p>Its "
-            "notifications are held back: each one is written to the delivery log as <b>muted</b> and not sent. Its "
-            "reminders and its \"resolved\" notification are held too; other alerts are not. The status page still shows "
-            "the problem. "
-            "Unmute from Settings → Notifications at any time.</p>")
+    shown = alert_title(key)
+    name = f"{_e(shown)} <small>({_e(key)})</small>" if shown and shown != key else _e(key)
+    return (f"<h2>Mute {name} {'for ' + plural(n, 'day') if n else 'until you unmute it'}?</h2>" + confirm_lines(
+        does="Its notifications are held back: each one is written to the delivery log as <b>muted</b> and not sent. "
+             "Its reminders and its \"fixed\" notification are held too.",
+        keeps="Other alerts are not muted, and the status page still shows the problem.",
+        undo="unmute it from Settings → Notifications at any time."))
 
 
 def render_webhooks(hooks, auth):
@@ -26841,7 +30568,7 @@ def render_webhooks(hooks, auth):
     if not auth:
         out.append("<p>Set a password first: webhooks are made only on a page that has a login.</p></section>")
         return "".join(out)
-    out.append("<table><tr><th>Source</th><th>URL</th><th>Last call</th><th class=num>Calls</th><th></th></tr>")
+    out.append("<table><tr><th>Source</th><th>URL</th><th>Last call</th><th class=num>Calls</th><th><span class=sr>Actions</span></th></tr>")
     for h in hooks or []:
         if h["set"]:
             state = f"<span class=ok>set</span> <span class=mut>({when_text(h.get('created'))})</span>"
@@ -26935,6 +30662,7 @@ JOB_NOTES["mover-pause"] = ("writes to the torrent clients whose buttons are on:
                             "starts them again after (also needs qbit_writes.mover_pause.enabled)")
 SETTINGS_SECTION_TAB["ls_delete"] = "general"          # Leaving Soon's "Turn delete on/off…"
 SETTINGS_SECTION_TAB["quarantine_on"] = "general"      # General's "Turn quarantine on…" / "Turn off…"
+SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection: the cache, mover and parity rows
 SETTINGS_SECTION_TAB["writer_switch"] = "integrations"  # the cards' "Turn qBittorrent buttons on…" and the like
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
 SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="libraries", instance_remove="libraries",
@@ -26970,7 +30698,7 @@ def settings_view(svc):
         sv = service_config({})
     static = ((cfg.get("connection") or {}).get("method") or "static") == "static"
     insts = {n: (i.get("url") if static else i.get("discovery_url")) or ""
-             for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict) and not n.startswith("_")}
+             for n, i in sorted((cfg.get("instances") or {}).items()) if config_library(n, i)}
     modes = {n: {"mode": i.get("mode"), "ladder": i.get("ladder"), "app": i.get("app"), "is_4k": arrtool.is_4k_conf(n, i),
                  "pack": i.get("pack"), "kind": lib_kind(i), "offered": kinds_offered(n, i),
                  "anime": _wiz_anime(n),
@@ -26979,7 +30707,7 @@ def settings_view(svc):
                  if isinstance(i.get("features") or {}, dict) else True,
                  "language_blocks": bool((i.get("features") or {}).get("language_blocks"))
                  if isinstance(i.get("features") or {}, dict) else False}
-             for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict) and not n.startswith("_")}
+             for n, i in sorted((cfg.get("instances") or {}).items()) if config_library(n, i)}
     for e in svc.pending_edits() if hasattr(svc, "pending_edits") else []:
         if e.get("kind") == "mode" and e.get("instance") in modes:       # the pick staged on Changes
             modes[e["instance"]]["staged"] = (e.get("mode"), e.get("ladder"), e.get("pack"))
@@ -26992,7 +30720,8 @@ def settings_view(svc):
     return {"jobs": sv["jobs"], "allowed_hosts": sv["allowed_hosts"], "notify": cfg.get("notify") or {},
             "ui_theme": sv.get("ui_theme", "dark"), "update_check": bool(sv.get("update_check")),
             "instances": insts, "static": static, "backups": svc.config_backups()[:10],
-            "staged": bool(svc.pending_edits()), "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
+            "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
+            "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             "quarantine": arrtool.quarantine_conf(cfg),
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
@@ -27000,8 +30729,10 @@ def settings_view(svc):
             "method": (cfg.get("connection") or {}).get("method") or "static",
             "host": (cfg.get("connection") or {}).get("host") or "", "seeded": bool(cfg.get("_seeded_by")),
             "appdata": (cfg.get("connection") or {}).get("appdata") or "",
+            "host_guards": host_guard_conf(cfg), "guard_state": settings_guard_state(svc),
             "key_rows": svc.key_rows() if hasattr(svc, "key_rows") else [],
             "preview": _safe_preview(svc), "live_profiles": live, "target_saved": targets,
+            "versions": lib_versions(svc),
             "blocks": {b: cfg.get(b) for b in INTEGRATION_ORDER if b in cfg},
             "switches": {sw: page_switch_on(cfg, sw) for sw in PAGE_SWITCHES},
             # the Rules cards' pill: what the rules do now, not whether the block has a setting
@@ -27011,6 +30742,17 @@ def settings_view(svc):
             "indexer_names": svc.indexer_names(),
             "ms_sections": media_known_sections(getattr(svc, "state_dir", None)),
             "ls_libs": ls_library_rows(cfg)}
+
+
+def settings_guard_state(svc):
+    """{guard: its last reading} for the cache, mover and parity rows on Settings → General (the 60 s cached
+    readings Status uses; {} when they can't be had)"""
+    try:
+        got = svc.guards() if hasattr(svc, "guards") else None
+        rows = got[0] if isinstance(got, tuple) else got
+        return {g["guard"]: g for g in rows or [] if isinstance(g, dict) and g.get("guard") in HOST_GUARD_ROWS}
+    except Exception:                    # noqa: BLE001  the field still shows; "not read yet"
+        return {}
 
 
 def media_known_sections(state_dir):
@@ -27056,8 +30798,7 @@ def ls_library_rows(cfg):
     dflt = arrtool.ls_default_server(cfg)
     out = []
     for n, i in sorted((cfg.get("instances") or {}).items()):
-        if str(n).startswith("_") or not isinstance(i, dict) or i.get("app") not in ("radarr", "sonarr") or \
-                i.get("mode") == "protect":
+        if not config_library(n, i) or i.get("app") not in ("radarr", "sonarr") or i.get("mode") == "protect":
             continue
         lib = libs.get(n) if isinstance(libs.get(n), dict) else {}
         out.append({"instance": n, "app": i["app"], "server": str(lib.get("server") or dflt),
@@ -27127,8 +30868,8 @@ def ls_libraries_mutation(f, cfg):
         srv = str(f.get(f"srv~{n}") or dflt)
         if srv not in have:
             raise ValueError(f"{n}: pick a media server that is set up ({', '.join(arrtool.LS_LABEL[k] for k in have)})")
-        wm = _ls_days_field(f, f"wm~{n}", n, "Watched more than", (cur or {}).get("watched_more_than_days"))
-        npd = _ls_days_field(f, f"np~{n}", n, "Never played, added more than",
+        wm = _ls_days_field(f, f"wm~{n}", n, "Watched, then not played for", (cur or {}).get("watched_more_than_days"))
+        npd = _ls_days_field(f, f"np~{n}", n, "Never played and in the library for",
                              (cur or {}).get("never_played_added_more_than_days"))
         new = dict(cur or {})
         new["section"] = int(sec) if sec.isdigit() and isinstance((cur or {}).get("section"), int) else sec
@@ -27140,7 +30881,7 @@ def ls_libraries_mutation(f, cfg):
                 new[k] = v
         if new.get("watched_more_than_days") is None and new.get("never_played_added_more_than_days") is None \
                 and not new.get("tag_schedules"):
-            raise ValueError(f"{n}: give it a rule: Watched more than, or Never played and added more than (days)")
+            raise ValueError(f"{n}: give it a rule: Watched, then not played for, or Never played and in the library for (days)")
         if new != cur:
             libs[n] = new
             rule = "; ".join(x for x in (f"watched more than {wm} days" if wm else "",
@@ -27190,6 +30931,19 @@ def live_quality_profiles(svc):
     return out
 
 
+def lib_versions(svc):
+    """{library: {version, holyarrs}} from the last Apps check, for the version note on Settings → Libraries. Nothing
+    is read from an arr here"""
+    try:
+        ins = (svc.report("fleet") or {}).get("instances") or {}
+    except Exception:                                    # noqa: BLE001  only words
+        return {}
+    return {n: {"version": str(v.get("version") or "")[:30],
+                "holyarrs": any(isinstance(f, dict) and f.get("check") == "holyarrs" for f in v.get("findings") or [])}
+            for n, v in ins.items() if isinstance(v, dict) and v.get("app") in ("radarr", "sonarr")} \
+        if isinstance(ins, dict) else {}
+
+
 def _safe_preview(svc):
     try:
         return svc.notify_preview()
@@ -27225,7 +30979,7 @@ def render_notify_log(rows, mutes, always=()):
     out = ["<section id=notify-log><h2>Delivery log</h2>" + help_list(
         ["Never the URL or topic.", "A muted alert is listed as muted and not sent."],
         lead=f"Every notification, newest first (the last {NOTIFY_LOG_KEEP}): the kind of target, the alert key, its level "
-             "and the HTTP status or kind of error.")]
+             "and the HTTP status or kind of error, with what a failure means under it.")]
     rows = rows or []
     if not rows and not mutes:
         return (f"<section id=notify-log><h2>Delivery log</h2><p class=mut>No notifications sent yet. Muted alerts: none. Every "
@@ -27236,7 +30990,7 @@ def render_notify_log(rows, mutes, always=()):
         opts = "".join(f"<option value={k}>{lbl}</option>" for k, lbl in (("1", "1 day"), ("7", "7 days"),
                                                                           ("30", "30 days"),
                                                                           ("forever", "until unmuted")))
-        out.append("<table><tr><th>when</th><th>target</th><th>alert</th><th>level</th><th>result</th><th></th></tr>")
+        out.append("<table><tr><th>when</th><th>target</th><th>alert</th><th>level</th><th>result</th><th><span class=sr>Actions</span></th></tr>")
         seen = set()
         for r in rows:
             key = r.get("key") or ""
@@ -27250,16 +31004,18 @@ def render_notify_log(rows, mutes, always=()):
                        f"value=mute><input type=hidden name=key value='{_e(key)}'><select name=days "
                        f"aria-label='mute for'>{opts}</select><button>Mute…</button></form>")
             seen.add(key)
+            means = delivery_words(res, r.get("target"))
+            means = f"<br><small class=mut>{_e(means)}</small>" if means else ""
             out.append(f"<tr><td class=mut>{_e(r.get('at', '')[:16].replace('T', ' '))}</td><td>{_e(r.get('target'))}"
                        f"</td><td><code>{_e(key)}</code></td><td>{_e(r.get('level'))}</td><td class={cls}>{_e(res)}"
-                       f"</td><td>{act}</td></tr>")
+                       f"{means}</td><td>{act}</td></tr>")
         out.append("</table>")
     out.append("</section><section id=mutes><h2>Muted alerts</h2>")
     if not mutes:
         out.append("<p class=mut>None. Mute an alert from its row in the delivery log. Alerts that are always sent "
                    f"({_e(', '.join(always))}) can't be muted.</p></section>")
         return "".join(out)
-    out.append("<table><tr><th>alert</th><th>until</th><th>muted on</th><th></th></tr>")
+    out.append("<table><tr><th>alert</th><th>until</th><th>muted on</th><th><span class=sr>Actions</span></th></tr>")
     for k, m in sorted(mutes.items()):
         until = str(m.get("until") or "")[:16].replace("T", " ") or "until unmuted"
         out.append(f"<tr><td><code>{_e(k)}</code></td><td>{_e(until)}</td><td class=mut>"
@@ -27271,7 +31027,7 @@ def render_notify_log(rows, mutes, always=()):
 
 def _size(n):
     n = int(n or 0)
-    return f"{n} B" if n < 1024 else f"{n / 1024:.1f} KiB" if n < 1048576 else f"{n / 1048576:.1f} MiB"
+    return f"{n} B" if n < 1000 else f"{n / 1000:.1f} KB" if n < 1000000 else f"{n / 1000000:.1f} MB"
 
 
 def render_moves_backups(rows, staged=False):
@@ -27281,7 +31037,7 @@ def render_moves_backups(rows, staged=False):
     out = ["<section id=moves-backups><h3>Rank moves copies</h3><p class=mut>Each Apply that copies in a new "
            "<code>rank-moves.json</code> keeps the old one here. Roll back… puts one back after a confirm page that "
            "lists each group whose rank changes. Restore… on <a href='/backups'>Undo an apply</a> puts the arr back; "
-           "this puts the config's rank moves back.</p><table><tr><th>copy</th><th>taken</th><th>size</th><th></th>"
+           "this puts the config's rank moves back.</p><table><tr><th>copy</th><th>taken</th><th>size</th><th><span class=sr>Actions</span></th>"
            "</tr>"]
     for r in rows:
         out.append(f"<tr><td><code>{_e(r['name'])}</code></td><td>{_e(str(r.get('at') or '').replace('T', ' '))}"
@@ -27312,7 +31068,7 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         out.append("<p class=mut>None yet: one is kept before every save from Settings.</p>"
                    + render_moves_backups(moves, staged) + "</section>")
         return "".join(out)
-    out.append("<table><tr><th>backup</th><th>taken</th><th>size</th><th></th></tr>")
+    out.append("<table><tr><th>backup</th><th>taken</th><th>size</th><th><span class=sr>Actions</span></th></tr>")
     for r in rows:
         q = urllib.parse.quote(r["name"])
         out.append(f"<tr><td><code>{_e(r['name'])}</code></td><td>{_e(str(r.get('at') or '').replace('T', ' '))}"
@@ -27366,6 +31122,9 @@ SCHEDULE_WRITERS_GROUP = "Writers: they change things"
 SCHEDULE_GROUPS = (("Core checks", True), (SCHEDULE_WRITERS_GROUP, True), ("Library reports", False),
                    ("Media server", False), ("Downloads", False), ("Needs an app first", False))
 SCHEDULE_CORE = ("verify", "drift", "fleet", "audit", "backup", "backup-check", "arr-settings")
+REC_PILL = " <span class='pill p-rec'>recommended</span>"
+# the jobs a new owner should have on: they only read, and the rest of the page builds on them
+SCHEDULE_RECOMMENDED = ("verify", "drift", "fleet", "audit", "backup", "import-check", "groups-report")
 SCHEDULE_MEDIA = ("plex-check", "plex-snapshot", "media-check", "media-snapshot", "watch-audit", "sub-audit",
                   "requests-audit", "posters")
 # the qBittorrent taggers and the category mover change qBittorrent only once their apply is on (their blurbs say
@@ -27386,6 +31145,12 @@ def schedule_group(n, missing=None):
     if n in SCHEDULE_DOWNLOADS:
         return "Downloads"
     return "Library reports"
+
+
+def every_hours_words(h):
+    """'every 6 hours' / 'every hour' (the word, not 'h', in a sentence)"""
+    h = float(h)
+    return "every hour" if h == 1 else f"every {format(h, 'g')} hours"
 
 
 def every_minutes(h):
@@ -27410,6 +31175,17 @@ _FORM_KEY_RX = re.compile(r"<input type=hidden name=(?:'?)(section|block|instanc
 
 
 _GENERAL_ROW_RX = re.compile(r"<input (?:type=hidden )?name='(url_|sp_|spshown~|lgshown~)([A-Za-z0-9_.-]{1,60})'")
+
+
+# the keys a Libraries row's fields write under instances.<name>. (form_config_paths): a library's name may hold a dot
+# (INSTANCE_NAME_RX), so the name is what is left once one of these is taken off the end, never the second dot part
+_ROW_PATH_KEYS = (".features.language_guards", ".score_profiles", ".discovery_url", ".url")
+
+
+def _row_path_library(p):
+    """instances.<name>.<a row key> -> name (radarr.4k for instances.radarr.4k.url)"""
+    rest = p[len("instances."):]
+    return next((rest[:-len(k)] for k in _ROW_PATH_KEYS if rest.endswith(k)), rest.split(".")[0])
 
 
 def _lock_library_rows(form, libs, why):
@@ -27453,6 +31229,8 @@ def form_config_paths(form):
                 "_seeded_by"] + list(dict.fromkeys(libs))
     if sec == "connection":
         return ["connection"]
+    if sec == "host_guards":
+        return [f"connection.{r[0]}" for r in HOST_GUARD_ROWS.values()] + ["sweep.skip_guards"]
     if sec == "instance_remove":
         return [f"instances.{got.get('instance') or '*'}"]
     if sec in ("instance_add", "instance_add_many"):
@@ -27481,7 +31259,7 @@ def render_config_tab(tab, v, auth):
             return m.group(0)
         if dict(_FORM_KEY_RX.findall(m.group(0))).get("section") == "general" and \
                 not paths_clash([p for p in paths if not p.startswith("instances.")], staged):
-            return _lock_library_rows(m.group(0), {p.split(".")[1] for p in paths if p.startswith("instances.")
+            return _lock_library_rows(m.group(0), {_row_path_library(p) for p in paths if p.startswith("instances.")
                                                    and paths_clash([p], staged)}, why)
         f = re.sub(r"<button(?![^>]*\bdisabled)", f"<button disabled title='{_e(why)}'", m.group(0))
         # every field off too (not only Save), so nothing is typed into a form that can't be saved; the reason is
@@ -27492,16 +31270,20 @@ def render_config_tab(tab, v, auth):
                          "staged edit of the same setting (see above)</span> ", 1)
     out = _CONFIG_FORM_RX.sub(lock, html_)
     if "<fieldset disabled class=locked>" not in out:            # nothing here overlaps: the banner's lock words go
-        out = re.sub(r"<section class=warn id=staged-save>.*?</section>", staged_note_html(tab), out, count=1,
-                     flags=re.S)
+        out = re.sub(r"<section class=warn id=staged-save>.*?</section>", staged_note_html(tab, v.get("staged_n")),
+                     out, count=1, flags=re.S)
     return out
 
 
-def staged_note_html(tab):
-    """Settings while Changes holds staged edits that no form on this tab touches: saving here goes ahead"""
-    return ("<section class=info id=staged-save><p>Changes holds staged edits. Saving here goes ahead: they are made "
-            "again on top of it, and a plan made before is run again before it can be applied. <a "
-            "href='/changes'>Review them on Changes</a></p></section>")
+def staged_note_html(tab, n=None):
+    """Settings while Changes holds staged edits that no form on this tab touches: saving here goes ahead (said in a
+    short line, only on the tabs whose saves go into the same config file as those edits)"""
+    if tab in ("notifications",):
+        return ""
+    k = _int(n)
+    what = f"{plural(k, 'change')} waiting" if k else "Changes waiting"
+    return (f"<section class=info id=staged-save><p>You have {what} on <a href='/changes'>Changes</a>. Saving here is "
+            "fine: they stay waiting (a plan made before is run again).</p></section>")
 
 
 def _render_config_tab(tab, v, auth):
@@ -27510,12 +31292,12 @@ def _render_config_tab(tab, v, auth):
                 "has a login. Set one on <a href='/settings?tab=login'>Settings → Login</a>.</p></section>")
     out = []
     if v.get("staged"):
-        out.append("<section class=warn id=staged-save><p><b>Some saves here are off for now.</b> Changes holds a "
-                   "staged edit of the same settings, and a save here would overwrite it (or it would overwrite the "
-                   "save). Apply or discard it first; those Save buttons come back on by themselves. The other forms "
-                   "save as usual.</p><p class=btnrow><a class=btn href='/changes'>Review them on Changes</a> "
-                   + post_form("/changes/discard", {"back": f"/settings?tab={tab}"}, "Discard staged changes…",
-                               "small del") + "</p></section>")
+        # one next action: Review on Changes (Discard stays on Changes, not as the loudest button here)
+        out.append("<section class=warn id=staged-save><p><b>Some saves here are off for now.</b> The forms marked "
+                   "“Off” below set what an edit waiting on Changes sets, and one save would overwrite the other. "
+                   "Apply or discard that edit on Changes; those Save buttons come back on by themselves. The other "
+                   "forms save as usual.</p><p class=btnrow><a class=btn href='/changes'>Review on Changes</a>"
+                   "</p></section>")
     # how a save works (the config file, its backup, used at once) is said once, in the page's intro
     note = ""
     if tab == "integrations":
@@ -27538,14 +31320,17 @@ def _render_config_tab(tab, v, auth):
             if n != "sweep":
                 every = "every_hours" in spec
                 wd = str(spec.get("weekday") or "")[:3].lower()
-                cell = (f"<label><input type=radio name='kind_{n}' value=at{'' if every else ' checked'}> at "
-                        f"<input type=time name='at_{n}' value='{_e(spec.get('at') or '04:00')}' aria-label='{n} time'> "
-                        f"<select name='wd_{n}' aria-label='{n} day'><option value=''>every day</option>" +
+                chosen = (every_hours_words(spec.get("every_hours") or 6) if every else
+                          f"{'every ' + wd.title() if wd else 'daily'} at {spec.get('at') or '04:00'}")
+                cell = (f"<details class=when><summary>{_e(chosen)} <span class=mut>· Change…</span></summary>"
+                        f"<label><input type=radio name='kind_{n}' value=at{'' if every else ' checked'}> at "
+                        f"<input type=time name='at_{n}' value='{_e(spec.get('at') or '04:00')}' aria-label='{_e(job_label(n)[0])}: time of day'> "
+                        f"<select name='wd_{n}' aria-label='{_e(job_label(n)[0])}: day of the week'><option value=''>every day</option>" +
                         days.replace(f"value={wd}>", f"value={wd} selected>") + "</select></label>"
                         f"<label><input type=radio name='kind_{n}' value=every{' checked' if every else ''}> every "
                         f"<input type=number name='every_{n}' min=0.25 step=0.25 class=w5 "
-                        f"value='{_e(format(float(spec.get('every_hours') or 6), 'g'))}' aria-label='{n} hours'> hours"
-                        + every_minutes(spec.get("every_hours")) + "</label>")
+                        f"value='{_e(format(float(spec.get('every_hours') or 6), 'g'))}' aria-label='{_e(job_label(n)[0])}: every how many hours'> hours"
+                        + every_minutes(spec.get("every_hours")) + "</label></details>")
             extra = ""
             if n == "queue-clean":
                 extra = (f"<label><input type=checkbox name=qc_apply{' checked' if spec.get('apply') else ''}> "
@@ -27556,7 +31341,8 @@ def _render_config_tab(tab, v, auth):
                          f"{' checked' if spec.get('apply') is True else ''}> {_e(APPLY_TICK[n][0])}</label> "
                          f"<span class='pill p-warn'>changes things</span><div class=mut>{_e(APPLY_TICK[n][1])}</div>")
             elif n in PAUSE_JOB_NEEDS:
-                extra = f"<div class=mut>{_e(PAUSE_JOB_NEEDS[n])}</div>"
+                extra = (f"<div class=mut>{_e(PAUSE_JOB_NEEDS[n])}</div><details class=hfold><summary>Config file "
+                         f"keys</summary><p class=mut><code>{_e(PAUSE_JOB_KEYS[n])}</code></p></details>")
             locked = n == "sweep" and not on and not v.get("verify_ok", True)
             # the Writers group's heading says it for its rows; a writer elsewhere (Needs an app first) keeps the pill
             wpill = (" <span class='pill p-warn'>changes things</span>" if n in SCHEDULE_WRITERS and
@@ -27566,23 +31352,34 @@ def _render_config_tab(tab, v, auth):
                           "steps.</div>")
             missing = job_missing_app(n, configured)
             if missing:
-                extra += f"<div>{needs_app_html(missing, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False)}</div>"
+                wait_w = "<b class=warn>Waiting: its app is not set up, so it doesn't run.</b> " if on else ""
+                extra += (f"<div>{wait_w}"
+                          f"{needs_app_html(missing, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False)}</div>")
             grp = schedule_group(n, missing)
             rows.setdefault(grp, []).append(
                 f"<tr id='job-{_e(n)}'><td><label><input type=checkbox name='en_{n}'{' checked' if on else ''}"
                 f"{' disabled' if locked else ''}> "
-                f"<b>{_e(job_label(n)[0])}</b> <code class=mut>{_e(n)}</code></label>{wpill}<div class=mut>"
-                f"{_e(job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, ''))}</div>{extra}</td>"
+                f"<b title='job id: {_e(n)}'>{_e(job_label(n)[0])}</b></label>{wpill}"
+                f"{REC_PILL if n in SCHEDULE_RECOMMENDED else ''}<div class=mut>"
+                f"{_e(job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, ''))}"
+                f" <code class=jkey>service.jobs.{_e(n)}</code></div>{extra}</td>"
                 "<td class=when>"
                 f"{cell}</td></tr>")
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
+            rows[grp + "#wait"] = rows.get(grp + "#wait", 0) + bool(on and missing)
         folds = []
         for grp, open_ in SCHEDULE_GROUPS:
             if not rows.get(grp):
                 continue
             k, on_n = len(rows[grp]), rows.get(grp + "#on", 0)
-            folds.append(f"<details class=sched{' open' if open_ else ''}><summary><b>{_e(grp)}</b> <span class=mut>"
-                         f"{on_n} of {k} on</span></summary><table><tr><th>Job</th><th>When</th></tr>"
+            wait_n = rows.get(grp + "#wait", 0)
+            rec = [x for x in SCHEDULE_RECOMMENDED if f"id='job-{x}'" in "".join(rows[grp])]
+            # every group folded, its state in the summary: a job ticked for an app that isn't set up waits, it
+            # doesn't run
+            state = (f"{on_n - wait_n} running, {wait_n} waiting for an app" if wait_n else f"{on_n} of {k} on") + (
+                (" · all of them recommended" if len(rec) == k else f" · {len(rec)} of them recommended") if rec else "")
+            folds.append(f"<details class=sched><summary><b>{_e(grp)}</b> <span class=mut>"
+                         f"{_e(state)}</span></summary><table><tr><th>Job</th><th>When</th></tr>"
                          + "".join(rows[grp]) + "</table></details>")
         out.append("<section><h2>Schedule</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=schedule>" + "".join(folds) +
@@ -27626,9 +31423,10 @@ def _render_config_tab(tab, v, auth):
             "container and add it here as <b>Apprise</b>.</p>"
             "<h3>Add a notification target</h3><form method=post action='/settings/config' class=addtarget><input type=hidden "
             f"name=section value=notify_add><label>Type <select name=type>{opts}</select></label>"
-            "<label class=f-url>URL variable <input name=url_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
-            "placeholder='DISCORD_URL, NTFY_URL…'><span class=fhelp>holds its address: the ntfy topic, the Gotify server, the "
-            "Slack or Discord webhook</span></label>"
+            "<label class=f-url>Name for its URL <input name=url_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
+            "placeholder='DISCORD_URL, NTFY_URL…'><span class=fhelp>a name such as DISCORD_URL, not the URL: after "
+            "adding, you paste the URL itself (the ntfy topic, the Gotify server, the Slack or Discord webhook) on "
+            "Settings → Keys</span></label>"
             "<label class=f-token>Token variable <input name=token_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
             "placeholder='NTFY_TOKEN'><span class=fhelp>ntfy access token, Gotify app token, Pushover app token or "
             "Telegram bot token</span></label>"
@@ -27690,7 +31488,7 @@ def _render_config_tab(tab, v, auth):
                                f"aria-label='{_e(n)}: other quality profiles to score'></div>")
                 else:
                     sp_cell = (f"<input name='sp_{_e(n)}' size=20 value='{_e(', '.join(cur_sp))}' "
-                               f"placeholder='HD-1080p' aria-label='{_e(n)} quality profiles to score'>")
+                               f"placeholder='profile names, comma separated' aria-label='{_e(n)} quality profiles to score'>")
                 if m.get("mode") == "tiered" and not cur_sp and not any(p.get("scored") for p in live):
                     sp_cell += "<div><span class='pill p-find'>no profile: nothing scored</span></div>"
                 lg = ""
@@ -27701,11 +31499,15 @@ def _render_config_tab(tab, v, auth):
                     if m.get("mode") == "addon" and not m.get("language_guards", True):
                         lg += f"<div class='mut fhelp'>{_e(addon_off_words(m.get('language_blocks')))}</div>"
                 app_line = f"<div class=mut>{_e(APP_NAMES.get(m.get('app'), m.get('app') or ''))}</div>"
+                vr = (v.get("versions") or {}).get(n)
+                if isinstance(vr, dict):
+                    # an untested version or HolyArrs, said before the first Apply is refused
+                    app_line += version_note_html(m.get("app"), vr.get("version"), vr.get("holyarrs"))
                 rows.append(f"<tr id='lib-{_e(n)}'><td><b>{_e(n)}</b>{app_line}</td><td>{mode}{lg}</td>"
                             f"<td>{sp_cell}</td>"
                             f"<td><input name='url_{_e(n)}' size=30 value='{_e(u)}' placeholder='http://host:port' "
                             f"aria-label='{_e(n)} {which}'></td></tr>")
-            out.append(f"<table class=libs><tr><th>Library</th><th>Mode</th><th>Quality profiles to score"
+            out.append(f"<table class=libs><tr><th>Library</th><th>Type</th><th>Quality profiles to score"
                        f"</th><th>{_e(which.capitalize())}</th></tr>" +
                        "".join(rows) + "</table>" + help_list(
                            ["Read only is saved at once: the upgrade search and other writers stop using the "
@@ -27866,15 +31668,15 @@ INTEGRATION_EDITORS = {
                               ("recent_days", "int", "Played this recently counts as recent", (1, 3650)),
                               _EDIT_TIMEOUT]),
     "queue_clean": ("Queue cleaning rules", [
-        ("strikes", "int", "Runs a stuck download must be seen in", (1, 50)),
-        ("min_hours", "int", "... and hours since first seen", (0, 720)),
+        ("strikes", "int", "Strikes before a stuck download may be removed (one per run it is seen stuck)", (1, 50)),
+        ("min_hours", "int", "…and at least this many hours since it was first seen stuck", (0, 720)),
         ("max_removals", "int", "Safety stop: at most this many removals per library per run", (1, 500)),
         ("keep_in_client_indexers", "list", "Private trackers: keep their torrents seeding (one indexer name a line, "
                                             "as Radarr/Sonarr name it)", 50),
         ("reset_on_progress", "bool", "A download that moved starts its strikes again", None),
-        ("slow_days", "int", "Slow: ETA over N days (0 = off)", (0, 365)),
-        ("stall_min_days", "int", "Stalled also needs N days since last activity (qBittorrent)", (0, 365)),
-        ("ignore_above_gb", "int", "Never strike a download bigger than N GB as stalled or slow (0 = off)", (0, 100000)),
+        ("slow_days", "int", "Slow: counts as stuck when the time left is over this many days (0 = never)", (0, 365)),
+        ("stall_min_days", "int", "Stalled also needs this many days since last activity (qBittorrent)", (0, 365)),
+        ("ignore_above_gb", "int", "Leave big downloads alone: never count one over this many GB as stalled or slow (0 = no limit)", (0, 100000)),
         ("unpack_wait_hours", "int", "Leave a download waiting to be unpacked this many hours", (0, 720)),
         ("grab_loop_max", "int", "Stop searching again after this many grabs without an import", (1, 50)),
         ("categories.stalled", "bool", "Remove: stalled", QC_CATEGORY_HINT["stalled"]),
@@ -28420,7 +32222,215 @@ def render_connection_form(v):
             f"placeholder='{APPDATA_MOUNT}'>" + help_line(
                 "The folder, as this container sees it, that holds each app's config folder (mount the appdata "
                 "share read-only).") + "</label>" + _pw_field() +
-            "<div class=saverow><button>Save…</button></div></form></section>")
+            "<div class=saverow><button>Save…</button></div></form>" + render_host_guards_form(v) + "</section>")
+
+
+# ------------------------------------------------- Settings → General → Connection: the cache, mover and parity checks
+# One row per check: "read it from <path>" (the connection key arrtool's local_guards reads) or "this server has
+# none: don't wait for it" (the check's name in sweep.skip_guards). The save (section host_guards) can set only those
+# three path keys and add or take out only those three names; every other guard (the download queue, disks,
+# indexers, arr health) is never skippable from the page. Adding a skip is a red danger confirm with a tick box the
+# service checks (docs/write-gates.md, "General → Connection: safety checks").
+# guard -> (connection key, the row's name, what stops being checked when skipped, the template's mount, its default)
+HOST_GUARD_ROWS = collections.OrderedDict((
+    ("cache", ("cache_pool", "Cache pool", "how full the download cache pool is, so the search could fill it",
+               "Download cache pool", "/host/cache")),
+    ("mover", ("mover_pid", "Mover", "whether Unraid's mover is running, so the search could grab while files move "
+               "to the array", "Host /var/run", "/host/run/mover.pid")),
+    ("parity", ("mdstat", "Parity check", "whether a parity check is running, so the search could slow it down",
+                "", "/proc/mdstat")),
+))
+HOST_GUARD_FORM_KEYS = frozenset({"section", "confirmed", "understood"} | {f"g_{g}" for g in HOST_GUARD_ROWS} |
+                                 {f"p_{g}" for g in HOST_GUARD_ROWS})
+HOST_GUARDS_UNDERSTOOD = "I understand the upgrade search stops checking these before it searches"
+
+
+def host_guard_conf(cfg):
+    """{guard: {"path", "skipped"}} as the config has them now"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    con = cfg.get("connection") if isinstance(cfg.get("connection"), dict) else {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    skip = sw.get("skip_guards") if isinstance(sw.get("skip_guards"), list) else []
+    return {g: {"path": str(con.get(r[0]) or ""), "skipped": g in skip} for g, r in HOST_GUARD_ROWS.items()}
+
+
+def host_guard_path_error(g, path):
+    """why a typed path can't be read for this check in this container, else None"""
+    if not _APPDATA_RX.match(path) or "/../" in path + "/" or "//" in path:
+        return "a full path, e.g. " + HOST_GUARD_ROWS[g][4]
+    mount = HOST_GUARD_ROWS[g][3]
+    fix = (f" (fill in the template's {mount} path: {TEMPLATE_EDIT_WORDS}, then restart the container)"
+           if mount else "")
+    try:
+        if g == "cache" and not os.path.isdir(path):
+            return f"{path} isn't there in this container" + fix
+        if g == "mover":
+            run = os.path.dirname(path)
+            if not os.path.isdir(run):
+                return f"{run} isn't there in this container" + fix
+            if not os.listdir(run):
+                return f"{run} is empty in this container" + fix
+        if g == "parity" and not os.path.isfile(path):
+            return f"{path} isn't there in this container"
+    except OSError as e:
+        return f"{path} can't be read: {e.strerror or e}"
+    return None
+
+
+def host_guards_form(f, cfg):
+    """the form's rows -> {guard: ("read", path) | ("none", "")}, checked: only the three rows' fields, a choice of
+    read or none, and a path only with the local connection. ValueError says what is wrong"""
+    extra = sorted(str(k) for k in f if k not in HOST_GUARD_FORM_KEYS)
+    if extra:
+        raise ValueError("the safety checks form sets only the cache, mover and parity checks: "
+                         + ", ".join(extra[:5]) + " refused; nothing was changed")
+    method = str(((cfg or {}).get("connection") or {}).get("method") or "static")
+    cur = host_guard_conf(cfg)
+    want = collections.OrderedDict()
+    for g in HOST_GUARD_ROWS:
+        choice = f.get(f"g_{g}")
+        path = str(f.get(f"p_{g}") or "").strip()
+        if choice is None:
+            if path:
+                raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: pick Read it from or This server has none")
+            continue
+        if choice not in ("read", "none"):
+            raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: read or none")
+        if choice == "read" and path and path != cur[g]["path"]:       # a path sent back unchanged isn't re-checked
+            if method != "local":
+                raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: a path is read only with the local connection "
+                                 "(Method above)")
+            bad = host_guard_path_error(g, path)
+            if bad:
+                raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: {bad}")
+        want[g] = (choice, path if choice == "read" else "")
+    if not want:
+        raise ValueError("pick Read it from or This server has none for a check; nothing was changed")
+    return want
+
+
+def host_guards_adding(f, cfg):
+    """the checks this save turns off (none now, not skipped before): the danger confirm names them"""
+    try:
+        want = host_guards_form(f, cfg)
+    except ValueError:
+        return []
+    cur = host_guard_conf(cfg)
+    return [g for g, (c, _p) in want.items() if c == "none" and not cur[g]["skipped"]]
+
+
+def host_guards_mutation(f, cfg):
+    """Settings → General → Connection: safety checks. Sets only connection.cache_pool / mover_pid / mdstat and adds
+    or takes out only "cache", "mover" and "parity" in sweep.skip_guards; every other key of both blocks is kept"""
+    want = host_guards_form(f, cfg)
+
+    def mutate(c):
+        con = c.get("connection") if isinstance(c.get("connection"), dict) else None
+        sw = c.get("sweep") if isinstance(c.get("sweep"), dict) else None
+        skip = list((sw or {}).get("skip_guards") or []) if isinstance((sw or {}).get("skip_guards"), list) else []
+        for g, (choice, path) in want.items():
+            if choice == "none":
+                if g not in skip:
+                    skip.append(g)
+                continue
+            skip = [x for x in skip if x != g]
+            if path:
+                con = collections.OrderedDict(con or {})
+                con[HOST_GUARD_ROWS[g][0]] = path
+        if con is not None:
+            c["connection"] = con
+        if skip:
+            sw = collections.OrderedDict(sw or {})
+            sw["skip_guards"] = skip
+        elif sw is not None:
+            sw.pop("skip_guards", None)
+        if sw is not None:
+            c["sweep"] = sw
+    # only the rows this save changes are named (the form sends all three back)
+    cur = host_guard_conf(cfg)
+    words = []
+    for g, (choice, path) in want.items():
+        name = HOST_GUARD_ROWS[g][1].lower()
+        if choice == "none" and not cur[g]["skipped"]:
+            words.append(f"{name} check off (this server has none)")
+        elif choice == "read" and (cur[g]["skipped"] or (path and path != cur[g]["path"])):
+            words.append(f"{name} check read from {path or cur[g]['path'] or 'its path'}")
+    return mutate, "the upgrade search's safety checks: " + ("; ".join(words) or "no change")
+
+
+def host_guards_confirm_text(adds, what):
+    """the danger confirm when a save turns one of the three checks off: what stops being checked, and the undo"""
+    return ("<h2>Stop waiting for these checks?</h2><p>The upgrade search will no longer check:</p><ul>"
+            + "".join(f"<li><b>{_e(HOST_GUARD_ROWS[g][1])}</b>: {_e(HOST_GUARD_ROWS[g][2])}.</li>" for g in adds)
+            + "</ul><p>Pick this only if the server has no such thing (no cache pool, no mover, no Unraid parity), "
+            "or you accept the search running while it works.</p>" + confirm_lines(
+                does=f"This saves {_e(what)}. The upgrade search then runs without waiting for the checks above.",
+                keeps="The download queue, disk, indexer and arr health checks stay on.",
+                undo="pick <b>Read it from</b> again on Settings → General → Connection. The old settings are kept: "
+                     "Settings → General → Config backups rolls them back."))
+
+
+def conn_static_guards_off(f, cfg):
+    """Settings → General → Connection switched to Static from another method: the cache, mover and parity checks
+    not skipped already, which stop because a static connection can't read them (the same effect as ticking This
+    server has none on Safety checks, so the same danger confirm and tick box)"""
+    if (f or {}).get("section") != "connection" or (f or {}).get("conn_method") != "static":
+        return []
+    if str((((cfg or {}).get("connection") or {}) if isinstance((cfg or {}).get("connection"), dict) else {})
+           .get("method") or "static") == "static":
+        return []
+    cur = host_guard_conf(cfg)
+    return [g for g in HOST_GUARD_ROWS if not cur[g]["skipped"]]
+
+
+def conn_static_confirm_text(adds, what):
+    """the danger confirm when a Connection save to Static stops checks the local connection read: what stops being
+    checked, and the undo"""
+    return ("<h2>Switch to Static and stop these checks?</h2><p>A static connection can't read the server's cache "
+            "pool, mover or parity check, so the upgrade search will no longer check:</p><ul>"
+            + "".join(f"<li><b>{_e(HOST_GUARD_ROWS[g][1])}</b>: {_e(HOST_GUARD_ROWS[g][2])}.</li>" for g in adds)
+            + "</ul><p>Pick Static only if the server has no such thing (it isn't Unraid), or you accept the search "
+            "running while they work.</p>" + confirm_lines(
+                does=f"This saves {_e(what)}. The upgrade search then runs without waiting for the checks above.",
+                keeps="The download queue, disk, indexer and arr health checks stay on.",
+                undo="set Method back to <b>Local</b> on Settings → General → Connection. The old settings are kept: "
+                     "Settings → General → Config backups rolls them back."))
+
+
+def render_host_guards_form(v):
+    """the cache, mover and parity rows under Connection: read it from a path, or this server has none"""
+    method = v.get("method") or "static"
+    if method == "static":
+        return ("<h3 id=safety-checks>Safety checks</h3><p class=help>" + _e(arrtool.STATIC_GUARDS_WORDS) +
+                " They need the Local method above.</p>")
+    conf = v.get("host_guards") or host_guard_conf({})
+    state = v.get("guard_state") or {}
+    rows = []
+    for g, (key, name, _what, mount, dflt) in HOST_GUARD_ROWS.items():
+        c = conf.get(g) or {}
+        skipped = bool(c.get("skipped"))
+        s = state.get(g) if isinstance(state.get(g), dict) else {}
+        # the words the pills use (guard_pill): "says wait", "couldn't check", "not used here"
+        said = {"ok": "OK", "wait": "says wait", "n/a": "not used here", "error": "couldn't check"}.get(
+            str(s.get("state")), str(s.get("state")))
+        now = ("not used here: this server has none" if skipped else
+               "no path set yet, so the upgrade search waits" if guard_not_set_up(s) and not c.get("path") else
+               f"couldn't check, so the upgrade search waits ({friendly_error(s.get('detail'))})"
+               if guard_not_set_up(s) else
+               f"{said}: {friendly_error(s.get('detail'))}" if s.get("state") else "not read yet")
+        where = (f" The Unraid template mounts it from its {mount} path." if mount else "")
+        path_in = (f" <input name=p_{g} size=28 maxlength=250 value='{_e(c.get('path'))}' placeholder='{_e(dflt)}' "
+                   f"aria-label='{_e(name)}: path'>" if method == "local" else " (over SSH)")
+        rows.append(f"<fieldset class=hguard><legend>{_e(name)}</legend><label class=tick><input type=radio "
+                    f"name=g_{g} value=read{'' if skipped else ' checked'}> Read it from</label>{path_in}"
+                    f"<label class=tick><input type=radio name=g_{g} value=none{' checked' if skipped else ''}> This "
+                    "server has none: don't wait for it</label>"
+                    f"<p class=help>Now: {_e(now)}.{_e(where)}</p></fieldset>")
+    return ("<h3 id=safety-checks>Safety checks</h3><p class=help>The upgrade search waits while the cache pool is "
+            "filling, the mover runs or a parity check runs. A check it can't read makes it wait too, so pick one "
+            "for each row. The download queue, disk, indexer and arr health checks are always on.</p>"
+            "<form method=post action='/settings/config'><input type=hidden name=section value=host_guards>"
+            + "".join(rows) + _pw_field() + "<div class=saverow><button>Save…</button></div></form>")
 
 
 def render_detect_bar(v):
@@ -28513,7 +32523,9 @@ def ls_libraries_html(v):
             lim = " step=any" if odd else f" min={LS_PAGE_DAYS[0]} max={LS_PAGE_DAYS[1]}"
             return (f"<input type=number name='{key}~{_e(n)}'{lim} "
                     f"value='{_e('' if val is None else val)}' aria-label='{_e(n)}: {LS_PAGE_DAY_WORDS[key]}'>")
-        more = (f"<div class=mut>also in the config file: {_e(', '.join(r['more'][:6]))}"
+        more = ("<div class=mut>Also set in the config file: "
+                + ", ".join((f"{_e(LS_RULE_WORDS[k])} (<code>{_e(k)}</code>)" if k in LS_RULE_WORDS
+                             else f"<code>{_e(k)}</code>") for k in r["more"][:6])
                 + (" …" if len(r["more"]) > 6 else "") + "</div>") if r["more"] else ""
         trs.append(f"<tr><td><b>{_e(n)}</b>{more}</td><td><select name='srv~{_e(n)}' aria-label='{_e(n)}: media "
                    f"server'>{sel}</select></td><td><input name='sec~{_e(n)}' value='{_e(r['section'])}' maxlength=100 "
@@ -28525,7 +32537,7 @@ def ls_libraries_html(v):
                              "Libraries it may change when it isn't there (the confirm page says so).")
             + "<form method=post action='/settings/config'><input type=hidden name=section value=ls_libraries>"
             + "".join(lists) + "<table class=lslibs><tr><th>Library</th><th>Media server"
-            "</th><th>Its library there</th><th>Watched more than, days</th><th>Never played, added more than, days"
+            "</th><th>Its library there</th><th>Watched, then not played for (days)</th><th>Never played and in the library for (days)"
             "</th></tr>" + "".join(trs) + "</table>"
             + help_line("A title enters when either rule matches: watched, then not played again for that long; or "
                         "never played and in the library that long. Exclusions, per-user rules, sizes and the rest "
@@ -28533,7 +32545,7 @@ def ls_libraries_html(v):
             + "<div class=saverow><button>Save libraries…</button></div></form>")
 
 
-LS_PAGE_DAY_WORDS = {"wm": "watched more than, days", "np": "never played, added more than, days"}
+LS_PAGE_DAY_WORDS = {"wm": "watched, then not played for (days)", "np": "never played and in the library for (days)"}
 
 
 def render_integration_forms(v, rules=False):
@@ -28584,21 +32596,70 @@ def render_integration_forms(v, rules=False):
     return "".join(out)
 
 
+# a test's line as the page keeps it: room for conn_words' sentence and its exact error, nothing longer
+KEY_TEST_LINE = 600
+KEY_TEST_TIMEOUT = ("The test ran past its 60 s limit, so it was stopped. The app may be busy, or the address may be "
+                    "wrong: check it and test again. (no answer within 60 s)")
+
+
+def key_test_exit_words(rc):
+    """a test that ended without a result line, in conn_words' shape: what happened, where to look, the exit code"""
+    return (f"The test stopped without a result: {exit_words(rc)}. The Service log (System → Logs) has its output. "
+            f"(test exit code {rc})")
+
+
 def key_test_words(lines):
-    """arrtool test-key's lines as sentences for the page: "radarr API key: Radarr 5.2 answered." / "… failed: …";
-    its closing TEST KEY tag is left out"""
+    """arrtool test-key's lines as sentences for the page: "radarr API key works: Radarr 5.2 answered." / "… failed
+    the test: Radarr refused the key. … (HTTP 401)" (arrtool's conn_words: plain words, what to do, the exact error
+    in brackets); its closing TEST KEY tag is left out"""
     out = []
     for x in lines or []:
         m = re.match(r"^(OK|FAILED|SAVED)\s+(.*?):\s*(.*)\Z", str(x).strip())
         if not m:
             continue
         what, label, msg = m.groups()
-        msg = msg.rstrip(" .")
-        out.append(f"{label} works: {msg}." if what == "OK" else f"{label} failed: {msg}." if what == "FAILED"
-                   else f"{label}: {msg}.")
+        msg = msg.rstrip(" ")
+        msg = msg if msg.endswith((".", ")", "?")) else msg + "."
+        out.append(f"{label} works: {msg}" if what == "OK" else f"{label} failed the test: {msg}"
+                   if what == "FAILED" else f"{label}: {msg}")
     if not out:
-        out = [str(x).replace("TEST KEY: ", "Test: ") for x in lines or [] if str(x).strip()]
+        out = [re.sub(r"^\s*STOP:\s*", "", str(x)).replace("TEST KEY: ", "Test: ") for x in lines or []
+               if str(x).strip()]
     return " ".join(out)
+
+
+# a connection test's exact error: the brackets that close arrtool's conn_words sentence (one level of brackets
+# inside it, as in "HTTP 401 (wrong API key, or a proxy …)")
+_CONN_DETAIL_RX = re.compile(r"\s*\(((?:[^()]|\([^()]*\))*)\)[.]?\s*\Z")
+# the classes whose fix is the address (its library row or its card), not the key the sentence already names
+_CONN_ADDR_KINDS = ("down", "timeout", "dns", "tls", "webpage", "redirect", "notfound", "notjson", "starting")
+
+
+def conn_test_html(text, app=None, lib=None):
+    """a connection test's words (key_test_words) as html: arrtool's plain sentence first, a link to the address when
+    that is what to check, then the exact error (the closing brackets) small and grey, folded when long. app: an
+    ERROR_APP_CARD key or "prowlarr"; lib: a library name. Links come from those names, never from the text."""
+    # the row or field already names the key: "radarr API key failed the test: " is left out
+    t = re.sub(r"(?:^|(?<=\. ))[^:.()]{1,80} failed the test: ", "", str(text or "").strip())
+    m = _CONN_DETAIL_RX.search(t)
+    plain, detail = (t[:m.start()].rstrip() + ("" if t[:m.start()].rstrip().endswith((".", "?")) else "."),
+                     m.group(1).strip()) if m and m.start() > 0 else (t, "")
+    if detail:              # the bracket is shown under the sentence ("The exact error: …"), not in brackets
+        plain = re.sub(r"\b(is|are) in the brackets\.", r"\1 below.", plain)
+    ew = error_words(t, app, lib)
+    where, _ = _error_links(app if isinstance(app, str) and (app in ERROR_APP_CARD or app == "prowlarr") else None,
+                            lib)
+    fix = f"<a href='{_e(where)}'>Check its address</a>." if ew.kind in _CONN_ADDR_KINDS and (app or lib) else ""
+    return error_html(ErrorWords(ew.kind, plain, "", fix, detail))
+
+
+def key_row_scope(r):
+    """(app, library) of a Settings → Keys row, for conn_test_html's links: a library's key row names the library"""
+    if r.get("kind") == "arr":
+        lbl = str((r.get("labels") or [""])[0])
+        return None, (lbl[:-len(" API key")] if lbl.endswith(" API key") else None)
+    k = r.get("kind")
+    return (k if k in ERROR_APP_CARD or k == "prowlarr" else None), None
 
 
 def inline_key_forms(rows, wizard_step=None):
@@ -28609,7 +32670,7 @@ def inline_key_forms(rows, wizard_step=None):
     back = (f"<input type=hidden name=next value=wizard><input type=hidden name=step value='{_int(wizard_step)}'>"
             if wizard_step else "")
     for r in rows:
-        cls, what = KEY_STATE.get(r.get("state"), ("mut", ""))
+        cls, what = key_state_words(r)
         out.append(f"<form class='inline keyform' method=post action='/settings/key'>{back}<input type=hidden name=env "
                    f"value='{_e(r['env'])}'><label>{_e(' / '.join(r.get('labels') or [r['env']]))} "
                    f"<span class={cls}>{what}</span> <input type=password name=value autocomplete=off "
@@ -28754,8 +32815,14 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                 extra = f" placeholder='{_e(dv)} (default)'"
             elif kind == "text" and key in INTEGRATION_BLANK:
                 extra = f" placeholder='{_e(INTEGRATION_BLANK[key])}'"
-            rows.append(f"<label>{_e(label)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
-                        f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}></label>")
+            # a variable field asks for a NAME, said in the label; the secret itself goes on Settings → Keys
+            shown_lbl = ("Name for its " + label[len("Variable with its "):]) if env and \
+                label.startswith("Variable with its ") else label
+            rows.append(f"<label>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
+                        f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
+                        + ("<span class=fhelp>a name such as the example, not the secret itself (a secret is saved on "
+                           "<a href='/settings?tab=keys'>Settings → Keys</a>)</span>" if env else "")
+                        + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:
         # a long card's fields in groups, each under its own heading (every field lands in exactly one group)
         off = len(rows) - len(fields)
@@ -29012,9 +33079,11 @@ def libraries_mode_select(n, m, ladders):
                 f"{_e(sg[1])}</div>")
     # a greyed type's reason only while the row could pick it (a 4K library already on Managed (4K) needs no
     # "use Managed (4K)")
-    for w in notes if picked not in ("uhd",) else ():
+    # with a suggestion shown, it is the row's one line: the greyed type's reason is in "What do these types do?"
+    said = bool(sg and sg[0] != picked)
+    for w in notes if picked not in ("uhd",) and not said else ():
         out += f"<div class='mut fhelp'>{_e(w)}</div>"
-    if m.get("anime") and picked == "tiered" and m.get("language_guards", True):
+    if m.get("anime") and picked == "tiered" and m.get("language_guards", True) and not said:
         out += ("<div class='mut fhelp'>anime: dual audio is refused while language guards is ticked; Managed (anime) "
                 "is suggested</div>")
     if m.get("staged"):
@@ -29059,7 +33128,8 @@ def found_addable(r, configured):
     if not r.get("answering"):
         return False, "doesn't answer" + (f": {r['error']}" if r.get("error") else "")
     if r.get("holyarrs"):
-        return False, "HolyArrs: not supported"
+        return False, (f"this is HolyArrs, not {APP_NAMES.get(r.get('app'), 'Radarr or Sonarr')}: Optimizearr can read "
+                       "it but never changes anything in it, and no setting changes that")
     if not arrtool.INSTANCE_NAME_RX.match(n) or ".." in n or n.startswith("_"):
         return False, "its folder name can't be a library name"
     return True, ""
@@ -29088,7 +33158,7 @@ def render_find_libraries(v):
             "each for its version. It only reads; you pick which to add.</p>")
     btn = "<a class='btn pri' href='/settings?tab=libraries&amp;find=1#find'>Find libraries</a>"
     if err:
-        return f"<div class=findpanel>{head}{what}{btn}<p class=warn>Find libraries: {error_fix_html(err)}</p></div>"
+        return f"<div class=findpanel>{head}{what}{btn}<div class='warn errbox'>Find libraries: {error_fix_html(err)}</div></div>"
     if not isinstance(found, dict):
         n_new = find_new_count(v.get("found_cached"), v.get("modes"))
         note = (f" <b>{_e(plural(n_new, 'library', 'libraries'))} found, not added yet</b>" if n_new else "")
@@ -29096,8 +33166,8 @@ def render_find_libraries(v):
     again = ("<a class=btn href='/settings?tab=libraries&amp;find=fresh#find'>Find again</a>"
              f" <span class=mut>Found {when_text(found.get('at'))}; reused for {DISCOVER_TTL // 60} minutes.</span>")
     if found.get("error"):
-        return (f"<div class=findpanel>{head}{again}<p class=warn>Discovery failed: {error_fix_html(found['error'])}"
-                "</p></div>")
+        return (f"<div class=findpanel>{head}{again}<div class='warn errbox'>Discovery failed: {error_fix_html(found['error'])}"
+                "</div></div>")
     rows = [r for r in found.get("found") or [] if isinstance(r, dict)]
     configured = set((v.get("modes") or {}).keys())
     arrs = [r for r in rows if r.get("app") in INSTANCE_APPS and not r.get("configured")
@@ -29130,7 +33200,7 @@ def render_find_libraries(v):
                         "it until you make it managed above.",
                         f"Its key is read from its folder. At most {FIND_ADD_MAX} at once.",
                         "Nothing is sent to the arr from here."],
-                       lead="Each ticked one is added read only (protect)."))
+                       lead="Each ticked one is added as Read only."))
     else:
         out.append("<p class=mut>Every Radarr and Sonarr found is already a library.</p>")
     if have:
@@ -29149,7 +33219,9 @@ def render_instance_forms(v):
     """Settings → Libraries: add a Radarr/Sonarr, or remove one (a confirm page each; only this tool's config)"""
     modes = v.get("modes") or {}
     static = v.get("static")
-    rm = "".join(f"<tr><td><b>{_e(n)}</b> <span class=mut>{_e(APP_NAMES.get(m.get('app'), m.get('app') or ''))}, "
+    rm = "".join(f"<tr id='rmlib-{_e(n)}'><td><b>{_e(n)}</b> "
+                 + ("<span class='pill p-mut'>archived copy</span> " if is_archived(n, modes) else "")
+                 + f"<span class=mut>{_e(APP_NAMES.get(m.get('app'), m.get('app') or ''))}, "
                  f"{_e(mode_words(m.get('mode'), m.get('ladder'), m.get('pack')))}</span></td><td class=act>"
                  + post_form(CONFIG_POST, {"section": "instance_remove", "instance": n}, "Remove…", "small del")
                  + "</td></tr>" for n, m in modes.items()) if len(modes) > 1 else ""
@@ -29169,10 +33241,16 @@ def render_instance_forms(v):
                 ([] if static else ["With discovery the name must be the arr's folder in the appdata share."]) +
                 ["Nothing is sent to the arr from here."],
                 lead="A new library starts Read only.") + "</details>" +
-            (f"<details class=hfold><summary>Remove a library</summary><table class=rmlib>{rm}</table><p class=help>Takes the "
+            (f"<details class=hfold{' open' if v.get('remove') in modes else ''}><summary>Remove a library</summary>"
+             f"<table class=rmlib>{rm}</table><p class=help>Takes the "
              "library out of Optimizearr's config only (a confirm page says what stops). Refused while another "
              "setting still names it.</p></details>" if rm else "") +
             "</section>")
+
+
+# the config blocks that can name a library, said as the page calls them (Remove's refusal)
+CONFIG_REF_WORDS = {"leaving_soon": "Leaving Soon's libraries (Settings → Rules)",
+                    "queue_clean": "Queue cleaning's protected libraries (Settings → Rules)"}
 
 
 def config_refs(cfg, name):
@@ -29282,18 +33360,25 @@ def instance_remove_mutation(f, cfg):
     names it (each would fail or act on nothing), and for the last library. The arr itself is not touched."""
     name = f.get("instance", "")
     insts = (cfg or {}).get("instances") or {}
-    if name not in insts or name.startswith("_") or not isinstance(insts.get(name), dict):
+    if name not in insts or not config_library(name, insts.get(name)):
         raise ValueError("no such library")
-    if sum(1 for k, v in insts.items() if isinstance(v, dict) and not k.startswith("_")) <= 1:
+    if sum(1 for k, v in insts.items() if config_library(k, v)) <= 1:
         raise ValueError("the last library can't be removed")
     refs = config_refs(cfg, name)
     if refs:
-        raise ValueError(f"{name} is still named in {', '.join(refs[:8])}: take it out there first (edit the file)")
+        tops = []
+        for r_ in refs:
+            w_ = CONFIG_REF_WORDS.get(r_.split(".")[0], f"the {r_.split('.')[0].replace('_', ' ')} settings")
+            if w_ not in tops:
+                tops.append(w_)
+        raise ValueError(f"{name} is still named in {', '.join(tops[:6])}: take it out there first, then remove it "
+                         "here (nothing was changed)")
     i = insts[name]
 
     def mutate(c):
         c["instances"].pop(name, None)
-    return mutate, (f"remove {name} ({i.get('app') or '?'}, {i.get('mode') or '?'}) from Optimizearr's config. Every "
+    return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
+                    "Optimizearr's config. Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "
                     "the arr itself, and its backups, journal and Keep/Efficient entries in overlay.json stay "
                     "(unused) so adding it back picks them up")
@@ -29304,10 +33389,8 @@ def instance_remove_mutation(f, cfg):
 SCHEDULE_WRITERS = ("sweep", "repair-imports", "plex-addedat", "leaving-soon", "media-addedat", "detect-deletions",
                     "mover-pause", "space-pause")
 SCHEDULE_WRITER_DOES = {
-    "sweep": ("searches Radarr/Sonarr for better copies, all day, paced; the arrs grab and replace files; after each "
-              "batch it also sets the release group of recent imports that lost it and renames them (unless "
-              "sweep.repair_imports is off; and their quality, "
-              "with sweep.repair_quality)"),
+    "sweep": ("looks for a better copy of your titles, a few at a time, all day. When it finds one, Radarr or Sonarr "
+              "downloads it and replaces the file you have. It also repairs the names of files it just imported"),
     "repair-imports": "writes to Radarr/Sonarr: sets the release group of recent imports that lost it, then renames them",
     "plex-addedat": "writes to Plex: puts original added dates back after upgrades",
     "leaving-soon": "writes the Leaving Soon collection in your media server",
@@ -29315,9 +33398,11 @@ SCHEDULE_WRITER_DOES = {
     "detect-deletions": "sends the arr's Refresh for titles that lost files (at most 20 a run)",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
-    "qc_apply": "removes downloads from the queue (and the download client) when its rules allow, every run",
+    "qc_apply": "removes downloads from the queue (and the download client) when its rules allow, every run; a "
+                "torrent's downloaded files are deleted with it unless it is still seeding or shared",
     # an APPLY_JOBS job turned on while its "apply" is already true starts writing at once
-    "queue-clean": "removes downloads from the queue (and the download client) when its rules allow, every run",
+    "queue-clean": "removes downloads from the queue (and the download client) when its rules allow, every run; a "
+                   "torrent's downloaded files are deleted with it unless it is still seeding or shared",
     "qbit-tag": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit-signals": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit-category": "changes finished torrents' categories in the torrent clients whose buttons are on, every run",
@@ -29339,17 +33424,20 @@ APPLY_TICK = {
                      "card); each run is one Undo on To fix."),
     "qbit-category": ("change the categories (unticked: report only)",
                       "Categories change only in a torrent client whose buttons are on (Settings → Integrations, on "
-                      "its card) and with category moves on (set in the config file: qbit_writes.category_moves, "
+                      "its card) and with category moves enabled in the config file (key qbit_writes.category_moves, "
                       "docs/download-clients.md); each run is one Undo on To fix."),
 }
 # mover-pause and space-pause have no page switch of their own: what else they need, said on their Schedule row
 PAUSE_JOB_NEEDS = {
-    "mover-pause": "Also needs a torrent client's buttons on (Settings → Integrations, on its card) and, in the config "
-                   "file, qbit_writes.mover_pause with enabled: true and its cache_map (docs/download-clients.md, "
-                   "Mover pause). Without them it stops nothing.",
-    "space-pause": "Also needs a torrent client's buttons on (Settings → Integrations, on its card) and, in the config "
-                   "file, qbit_writes.space_pause with enabled: true and its floor (docs/download-clients.md, Pause "
-                   "torrents when space is low). Without them it stops nothing.",
+    "mover-pause": "It also needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
+                   "(2) mover pausing set up in the config file. Until both, it stops nothing.",
+    "space-pause": "It also needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
+                   "(2) space pausing set up in the config file. Until both, it stops nothing.",
+}
+PAUSE_JOB_KEYS = {
+    "mover-pause": "qbit_writes.mover_pause with enabled: true and its cache_map (docs/download-clients.md, Mover pause)",
+    "space-pause": "qbit_writes.space_pause with enabled: true and its floor (docs/download-clients.md, Pause torrents "
+                   "when space is low)",
 }
 
 
@@ -29621,15 +33709,18 @@ def writers_turned_on(old, new):
 
 def rollback_danger_text(name, n, on, words=(), arr=False):
     """Roll back…'s confirm when the backup turns a writer back on: the same red confirm as Schedule's"""
+    diff = ("<a href='/settings?tab=general&amp;diff=" + _e(urllib.parse.quote(name)) + "#diff'>see the diff</a>")
     return (f"<h2>Roll back to {_e(name)} and turn on jobs that change things?</h2><p>This backup turns on:</p><ul>" +
             "".join(f"<li><b>{_e(lbl)}</b>" + (f": {_e(does)}" if does else "") + "</li>" for _, lbl, does in on) +
             "</ul>" + (("<p>It also changes:</p>" + rollback_change_html(words, arr)) if words or arr else "") +
-            f"<p>They run on their own, without asking each time. {plural(n, 'setting')} "
-            + ("differs" if n == 1 else "differ") + " from the live "
-            "file in all (<a href='/settings?tab=general&amp;diff=" + _e(urllib.parse.quote(name)) + "#diff'>see "
-            "the diff</a>). The current config is backed up first, so you can roll back to it.</p><p class=mut>Undo: "
-            "roll back to the config this replaces, or untick them on Settings → Schedule and save. What a job "
-            "already did stays done (the Activity log lists each change).</p>")
+            confirm_lines(
+                does=f"Optimizearr's settings go back to how they were at {_e(name)} ({plural(n, 'setting')} "
+                     + ("differs" if n == 1 else "differ") + f": {diff}). The jobs above then run on their own, "
+                     "without asking each time.",
+                keeps="Radarr and Sonarr, your saved keys and passwords, and what a job already did stay as they are.",
+                undo="today's settings are saved as a backup first, so you can roll back to them, or untick these "
+                     "jobs on Settings → Schedule and save. What a job already did stays done (the Activity log lists "
+                     "each change)."))
 
 
 def sweep_on_turning_on(cfg):
@@ -29646,11 +33737,17 @@ def schedule_danger_text(on, notes=()):
     """the Schedule danger confirm's body: each writer being turned on, what it does, and the undo. notes: what the
     owner must hear before the upgrade search goes on (Service.sweep_on_notes), shown when it is among them"""
     warn = "".join(f"<p>{_help_h(x)}</p>" for x in notes) if notes and any(k == "sweep" for k, _ in on) else ""
+    sweep = any(k == "sweep" for k, _ in on)
     return ("<h2>Turn on jobs that change things?</h2><p>This save turns on:</p><ul>" + "".join(
         f"<li><b>{_e(lbl)}</b>: {_e(SCHEDULE_WRITER_DOES.get(k, ''))}</li>" for k, lbl in on) +
-        "</ul>" + (f"<div class='banner warn' role=note>{warn}</div>" if warn else "") + "<p>They run on their schedule without asking each time. Optimizearr's config is written; the old file is "
-        "kept in state/config-backups.</p><p class=mut>Undo: untick them on Settings → Schedule and save. What a job "
-        "already did stays done (the Activity log lists each change).</p>")
+        "</ul>" + (f"<div class='banner warn' role=note>{warn}</div>" if warn else "") + confirm_lines(
+            does="These jobs run on their schedule, without asking each time, and change things in your apps.",
+            keeps="Jobs you didn't tick stay off." + (" Read only libraries are not searched." if sweep else ""),
+            undo="untick them on Settings → Schedule and save. What a job already did stays done (the Activity log "
+                 "lists each change).",
+            detail=("The upgrade search also repairs recent imports: <code>sweep.repair_imports</code> (on) and "
+                    "<code>sweep.repair_quality</code> (off unless set). " if sweep else "") +
+                   "Optimizearr's settings are written; the old file is kept in <code>state/config-backups</code>."))
 
 
 SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0))
@@ -29716,8 +33813,8 @@ def sweep_pace_cell(sw):
             f"<label>then wait <input type=number name=sw_pause_min min=1 max=1440 step=any class=w5 "
             f"value='{_e(_minutes(sw.get('pause')))}' placeholder=15 aria-label='minutes between batches'> min</label>"
             f"<label>at most <input type=number name=sw_max_searches_per_day min=0 max=5000 class=w5 "
-            f"value='{_e(sw.get('max_searches_per_day', ''))}' placeholder=0 aria-label='searches a day'> searches a "
-            "day <span class=mut>(0: no cap)</span></label>")
+            f"value='{_e(sw.get('max_searches_per_day') or '')}' placeholder='no limit' aria-label='searches a day'> "
+            "searches a day <span class=mut>(blank: no daily limit)</span></label>")
 
 
 def set_library_mode(c, n, mode, lad, pack=None):
@@ -29822,7 +33919,7 @@ def library_mode_edits(f, cfg):
         if not isinstance(i, dict) or m is None:
             continue
         if lib_kind(i) is None:
-            raise ValueError(f"{n}: its mode is changed in the file only")
+            raise ValueError(f"{n}: its type is changed in the file only")
         want = parse_kind_value(m, ladders)
         if want is None:
             raise ValueError(f"{n}: Read only, Language guards only, Managed with one of the ladders, Managed (4K) "
@@ -29840,6 +33937,80 @@ def library_mode_edits(f, cfg):
     return out
 
 
+# the generic Settings save's confirm, by form section: (heading, button). {what} is config_mutation's own words,
+# {title} the Integrations card's name, {name} the library's
+SAVE_CONFIRM_WORDS = {
+    "schedule": ("Save the schedule?", "Save the schedule"),
+    "notify": ("Save the notification settings?", "Save the notification settings"),
+    "notify_add": ("Add this notification target?", "Add the target"),
+    "notify_remove": ("Remove this notification target?", "Remove the target"),
+    "integration": ("Save the {title} settings?", "Save the {title} settings"),
+    "integration_many": ("Save the {title} settings?", "Save the {title} settings"),
+    "integration_remove": ("Remove {title} from Optimizearr?", "Remove {title}"),
+    "instance_add": ("Add the library {name}?", "Add the library"),
+    "instance_add_many": ("Add these libraries?", "Add the libraries"),
+    "instance_remove": ("Remove the library {name} from Optimizearr?", "Remove the library"),
+    "general": ("Save {what}?", "Save {what}"),
+    "job_on": ("Turn on the {job} job?", "Turn it on and run it"),
+    "connection": ("Save the connection?", "Save the connection"),
+    "start_jobs": ("Start the jobs?", "Start the jobs"),
+    "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
+    "host_guards": ("Save the safety checks?", "Save the safety checks"),
+    "ls_libraries": ("Save the Leaving Soon libraries?", "Save the Leaving Soon libraries"),
+}
+# What happens, for the sections whose own words (config_mutation's) are a name, not a sentence; the rest say
+# config_mutation's sentence
+SAVE_CONFIRM_DOES = {
+    "schedule": "This saves the schedule in Optimizearr's own settings: when each job runs, and which ones are on.",
+    "notify": "This saves the status page address, the digest time and the quiet hours in Optimizearr's own settings.",
+    "integration": "This saves the {title} card of Settings → Integrations in Optimizearr's own settings.",
+    "integration_many": "This saves the {title} card of Settings → Integrations in Optimizearr's own settings.",
+    "general": "This saves {what} in Optimizearr's own settings.",
+    "host_guards": "This saves which safety checks the upgrade search waits for, in Optimizearr's own settings.",
+}
+
+
+def save_confirm_words(f, what):
+    """(heading, button) of the generic Settings save's confirm for this form and config_mutation's words: named after
+    what it saves, never the bare "Save these settings?" / "Save" when the section is known"""
+    head, button = SAVE_CONFIRM_WORDS.get((f or {}).get("section"), ("Save these settings?", "Save the settings"))
+    vals = save_confirm_vals(f, what)
+    return head.format(**vals), button.format(**vals)
+
+
+def save_confirm_vals(f, what):
+    """the names SAVE_CONFIRM_WORDS and SAVE_CONFIRM_DOES fill in, from the form's checked fields"""
+    f = f if isinstance(f, dict) else {}
+    block = f.get("block")
+    return {"title": (INTEGRATION_EDITORS.get(block) or ("the integration",))[0] if block else "the integration",
+            "name": str(f.get("new_name") or f.get("instance") or "this library"),
+            "job": job_label(f.get("job"))[0] if f.get("job") else "this",
+            "what": str(what or "the settings").split(";")[0]}
+
+
+def save_confirm_page(f, what, diff, ch, keys_going, mode_edits):
+    """(body, keyword slots) of the generic Settings save's confirm: what it saves, what stays (the arrs and the files:
+    a save writes only Optimizearr's own settings), the undo (Config backups' Roll back…), the config keys in the
+    Details fold"""
+    sec = (f or {}).get("section")
+    does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
+            else f"{_e(sentence(what))}.")
+    staged = any(e["mode"] is not None for e in mode_edits or [])
+    keeps = ("Radarr, Sonarr and your files. A change of type is staged on Changes instead: nothing is written to "
+             "them until you plan and Apply." if staged else
+             "Radarr, Sonarr, your other apps and your files: this save changes nothing in them.")
+    undo = ("<a href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> → Roll back… "
+            "puts the settings back as they were before this save.")
+    if keys_going:
+        undo += (" The removed saved " + ("key isn't" if len(keys_going) == 1 else "keys aren't") + " in that "
+                 "backup: save " + ("it" if len(keys_going) == 1 else "them") + " again on Settings → Keys.")
+    detail = ("<p class=mut>The config keys this save writes (the old file is kept in "
+              "<code>state/config-backups</code>):</p><ul>" + "".join(f"<li><code>{_e(x)}</code></li>" for x in ch)
+              + "</ul>") if ch else None
+    return (f"<h2>{_e(save_confirm_words(f, what)[0])}</h2>{diff}",
+            {"does": does, "keeps": keeps, "undo": undo, "detail": detail})
+
+
 def config_mutation(f, cfg):
     """a Settings form -> (mutate(cfg), what), checked here; service_config and the model check the result"""
     sec = f.get("section")
@@ -29849,6 +34020,8 @@ def config_mutation(f, cfg):
         return ls_libraries_mutation(f, cfg)
     if sec == "quarantine_on":
         return quarantine_on_mutation(f, cfg)
+    if sec == "host_guards":
+        return host_guards_mutation(f, cfg)
     if sec == "writer_switch":
         return writer_switch_mutation(f, cfg)
     if sec == "schedule":
@@ -29867,18 +34040,18 @@ def config_mutation(f, cfg):
                     try:
                         h = float(f.get(f"every_{n}", ""))
                     except ValueError:
-                        raise ValueError(f"{n}: hours must be a number")
+                        raise ValueError(f"{job_label(n)[0]}: hours between runs must be a number, for example 6.")
                     if not 0.25 <= h <= 168:
-                        raise ValueError(f"{n}: every 0.25 to 168 hours")
+                        raise ValueError(f"{job_label(n)[0]}: hours between runs from 0.25 to 168.")
                     timing = {"every_hours": h}
                 else:
                     at = f.get(f"at_{n}", "")
                     if not _HHMM.match(at):
-                        raise ValueError(f"{n}: a time as HH:MM")
+                        raise ValueError(f"{job_label(n)[0]}: a time as HH:MM, for example 03:30.")
                     timing = {"at": at}
                     if f.get(f"wd_{n}"):
                         if f[f"wd_{n}"] not in WEEKDAYS:
-                            raise ValueError(f"{n}: a day mon..sun")
+                            raise ValueError(f"{job_label(n)[0]}: a day from mon to sun.")
                         timing["weekday"] = f[f"wd_{n}"]
                 if timing != {k: d[k] for k in TIMING_KEYS if k in d}:
                     spec.update(timing)
@@ -30039,7 +34212,7 @@ def config_mutation(f, cfg):
             if not isinstance(i, dict) or m is None:
                 continue
             if lib_kind(i) is None:
-                raise ValueError(f"{n}: its mode is changed in the file only")
+                raise ValueError(f"{n}: its type is changed in the file only")
             k = parse_kind_value(m, ladders)
             if k is None:
                 raise ValueError(f"{n}: Read only, Language guards only, Managed with one of the ladders, Managed (4K) "
@@ -30209,7 +34382,7 @@ def config_mutation(f, cfg):
             jobs = c.setdefault("service", {}).setdefault("jobs", {})
             jobs["sweep"] = dict(jobs.get("sweep") if isinstance(jobs.get("sweep"), dict) else {}, enabled=True)
         return mutate, "upgrade search turned on"
-    raise ValueError("unknown settings form")
+    raise ValueError(STALE_FORM)
 
 
 IMPORT_HINTS = {"recyclarr": "recyclarr.yml or a file from configs/", "configarr": "config.yml",
@@ -30258,7 +34431,7 @@ def render_import_tab(v, auth):
                "placeholder='Movies'></label> <label>TV library name <input name=tv_section maxlength=100 "
                "placeholder='TV Shows'></label></details>"
                f"<p><button class=pri>Read the file</button> <span class=mut>up to "
-               f"{arrtool.IMPORT_MAX_BYTES // (1024 * 1024)} MiB ({arrtool.IMPORT_MAX_DB_BYTES // (1024 * 1024)} MiB for a "
+               f"{arrtool.IMPORT_MAX_BYTES // (1024 * 1024)} MB ({arrtool.IMPORT_MAX_DB_BYTES // (1024 * 1024)} MB for a "
                "database)</span></p></form></section>")
     if not rec:
         return "".join(out)
@@ -30286,7 +34459,9 @@ def render_import_tab(v, auth):
         rows = "".join(
             f"<tr><td><label><input type=checkbox name=part value='{_e(pid)}' checked> "
             f"{_e(IMPORT_BLOCK_WORDS.get(name) or ('Library ' + name[len('instances.'):] if name.startswith('instances.') else name))}"
-            f" <code class=mut>{_e(name)}</code></label></td><td><pre>{_e(_import_json(val))}</pre></td></tr>"
+            f" <code class=mut>{_e(name)}</code></label></td><td>{import_part_words(name, r.get('mapped') or [])}"
+            f"<details class=hmore><summary>As config (JSON)</summary><pre>{_e(_import_json(val))}</pre></details>"
+            "</td></tr>"
             for pid, name, val in parts)
         out.append(f"<form method=post action='{IMPORT_STAGE_POST}'><input type=hidden name=id "
                    f"value='{_e(rec['id'])}'><table><tr><th>Stage</th><th>Settings</th></tr>{rows}</table>"
@@ -30323,6 +34498,29 @@ def settings_tab_row(tab):
         for k, lbl in SETTINGS_TABS) + "</div>")
 
 
+def render_unused_keys(rows):
+    """Settings → Keys: the saved keys no setting names, each with Remove… (the same confirm as a row above), so no
+    key stays in secrets.json where the page can't see or remove it. Names and dates only, never a value"""
+    if not rows:
+        return ""
+    out = ["<section id=unused-keys><h2>Saved keys nothing uses</h2>" + help_list(
+        ["No setting names these variables: their library or app was taken out, or the setup wizard saved them and "
+         "its Save hasn't run yet. Nothing reads them.",
+         "Remove… takes one out of secrets.json. A key saved in the setup wizard is used once the wizard's Save puts "
+         "its app in the config; its Save removes the ones it doesn't use."]),
+           "<table class=keyst><tr><th>Variable</th><th>Saved</th><th class=act><span class=sr>Actions</span></th></tr>"]
+    for r in rows:
+        env = str(r.get("env") or "")
+        when = when_text(r["saved"], short=True) if r.get("saved") else ""
+        note = "saved in the setup wizard, not saved into the config yet" if r.get("wizard") else ""
+        out.append(f"<tr id='unused-{_e(env)}'><td><code>{_e(env)}</code></td><td>"
+                   + (" · ".join(x for x in (when, _e(note)) if x) or "-") + "</td><td class=act><div class=acts>"
+                   + post_form("/settings/remove", {"env": env}, "Remove…", "small", aria=f"Remove the saved {env}…")
+                   + "</div></td></tr>")
+    out.append("</table></section>")
+    return "".join(out)
+
+
 def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None, viewer=None, setup_path=None):
     """Settings, in tabs as in the arr apps. Keys: one row per key the config uses (typed, saved and tested here but
     never shown again) and the webhooks. Login: the page password, Log out and the read-only viewer. Schedule,
@@ -30332,26 +34530,27 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     # the sections are the sidebar's Settings group (one link each) and the same list as a tab row on the page, as
     # every other hub has
     doc = f"{dict(SETTINGS_TABS)[tab]} · Settings"
-    out = [settings_tab_row(tab)]
+    # each tab says in one line what it controls and whether saving reaches another app (no page-wide About box)
+    out = [settings_tab_row(tab), settings_tab_lead(tab)]
     if err:
-        out.append(f"<section class=bad id=msg role=alert tabindex=-1><p>{_e(err)}</p></section>")
+        out.append(f"<section class=bad id=msg role=alert tabindex=-1>{flash_err_html(err)}</section>")
     if msg:
         out.append(f"<section class=ok><p>{_e(msg)}</p></section>")
     if tab in ("keys", "libraries") and (view or {}).get("seeded"):
         out.append(WIZARD_OFFER)                         # the wizard is offered on Setup; here only while seeded
     if tab == "import":
         out.append(render_import_tab(view or {}, auth))
-        return page("Settings", "".join(out), doc_title=doc)
+        return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     if tab not in ("keys", "login"):
         out.append(render_config_tab(tab, view or {}, auth))
         if tab == "integrations" and hooks is not None and auth:
             out.append(render_webhooks(hooks, auth))
-        return page("Settings", "".join(out), doc_title=doc)
+        return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     if tab == "keys":
         if auth is None:
             out.append("<section class=warn><p>Keys are saved only on a page that has a login: set a password on "
                        "<a href='/settings?tab=login'>Login</a> first.</p></section>")
-            return page("Settings", "".join(out), doc_title=doc)
+            return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
         out.append("<section><h2>Keys</h2>" + help_list(
             [Html("A key typed here is saved in <code>secrets.json</code> next to the config, tested at once, and never "
                   "shown again."),
@@ -30362,19 +34561,22 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                 " With the local connection (Unraid) the Radarr and Sonarr keys are read from each app's own "
                 "settings, so they need nothing here." if not (view or {}).get("static") else ""))))
         if not rows:
-            out.append("<p>No service in instances.json takes a key yet. A Radarr or Sonarr instance with a static "
-                       "connection gets a row here once it is in the config (Settings → Libraries), as does a plex, tautulli, "
-                       "seerr, bazarr, sab or qbit block (see config/instances.example.json). With a local or ssh "
+            out.append("<p>Nothing needs a key yet. A Radarr or Sonarr library with a static "
+                       "connection gets a row here once it is in the config (Settings → Libraries), as does a Plex, Tautulli, "
+                       "Seerr, Bazarr, SABnzbd or qBittorrent service (set up on Settings → Libraries or the setup wizard). With a local or ssh "
                        "connection the arr keys are read from the apps themselves.</p>")
         else:
             out.append("<table class=keyst><tr><th>Service</th><th>Variable</th><th>Address</th><th>Key</th><th class=act><span class=sr>Actions</span></th></tr>")
             for r in rows:
-                cls, what = KEY_STATE[r["state"]]
+                cls, what = key_state_words(r)
                 if r["state"] == "saved" and r.get("saved"):
                     what += f" · {when_text(r['saved'], short=True)}"
                 t = r.get("test") if r["state"] in ("saved", "env") else None
                 if isinstance(t, dict) and t.get("ok") is False:
-                    cls, what = "bad", what + " · last test failed" + (f": {_e(t.get('words'))}" if t.get("words") else "")
+                    # the test's plain words first, the exact error after them (small, grey)
+                    cls, what = "bad", what + " · last test failed" + (
+                        f"<div class=errbox>{conn_test_html(t.get('words'), *key_row_scope(r))}</div>"
+                        if t.get("words") else "")
                 acts = ""
                 if auth:
                     # each row's field and buttons name the service they act on
@@ -30386,17 +34588,18 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                     if r["state"] in ("env", "saved"):
                         acts += post_form("/settings/test", {"env": r["env"]}, "Test", aria=f"Test the {svc}")
                     if r["state"] in ("saved", "moved"):
-                        acts += post_form("/settings/remove", {"env": r["env"]}, "Remove…", "del",
+                        acts += post_form("/settings/remove", {"env": r["env"]}, "Remove…", "small",
                                           aria=f"Remove the saved {svc}…")
                 out.append(f"<tr id='key-{_e(r['env'])}'><td>{'<br>'.join(_e(x) for x in r['labels'])}</td><td><code>{_e(r['env'])}</code></td>"
                            f"<td>{'<br>'.join(_e(u) for u in r['urls']) or '<span class=mut>from the arrs</span>'}</td>"
                            f"<td class={cls}>{what}</td><td class=act><div class=acts>{acts}</div></td></tr>")
             out.append("</table>")
         out.append("</section>")
+        out.append(render_unused_keys((view or {}).get("unused_keys")))
         out.append("<p class=mut>The page password, Log out and the read-only viewer are on <a href='/settings?tab=login'>"
                    "Login</a>; webhooks are on <a href='/settings?tab=integrations#webhooks'>Integrations</a>; the "
                    "support bundle is on <a href='/system/about#support'>System → About</a>.</p>")
-        return page("Settings", "".join(out), doc_title=doc)
+        return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     pw = lambda n, ac: f"<input type=password name={n} autocomplete={ac} required minlength={PASSWORD_MIN}>"  # noqa: E731
     if auth is None:
         out.append("<section class=warn><h2>Set a password first</h2>" + help_list(
@@ -30424,7 +34627,7 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                    "logged in has to log in again.</p></section>")
     if viewer is not None:
         out.append(render_viewer(viewer, auth))
-    return page("Settings", "".join(out), doc_title=doc)
+    return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
 
 
 def _v(x):
@@ -30484,7 +34687,7 @@ def page_write_html(run, kinds=None):
                    f"</b> {_when(run.get('at'))}: "
                    f"{_e(page_next_words(run.get('summary')) or ('done' if ok else 'failed'))}</p>")
         if run.get("lines"):
-            out.append("<details><summary>output</summary><pre>" + _e("\n".join(run["lines"])) + "</pre></details>")
+            out.append("<details><summary>This step's output, as the command printed it</summary><pre>" + _e("\n".join(run["lines"])) + "</pre></details>")
         u = run.get("undo") or {}
         if u.get("backup") and u.get("instance"):
             out.append(f"<p><b>Undo:</b> restore the backup it took first, {_e(u['backup'])}: "
@@ -30498,21 +34701,21 @@ ALL_UNDOS = "<p class='mut allundo'><a href='/activity?kind=undo'>All undos → 
 def render_backups(bs, cmp=None, err="", a="", b="", instance="", job=None, run=None, protected=(), note="",
                    arr_backups=""):
     """/backups, Changes → Undo an apply: the snapshots taken before each apply. Restore… is a page button for one
-    backup and one library: its dry run on a danger confirm page, then a queued restore that takes a pre-restore
-    backup first (docs/write-gates.md). arr_backups: the arrs' own backups, checked (render_backup_check)"""
+    backup and one library: its dry run on a danger confirm page, then a queued restore that takes a backup
+    first (docs/write-gates.md). arr_backups: the arrs' own backups, checked (render_backup_check)"""
     bn = backup_now_html(job)
-    staged_note = "To turn this job on here (Turn on and run now…)"
+    staged_note = "To turn this job on here, first"
     if staged_note in bn and staged_note in arr_backups:     # the same note once, at the top
-        arr_backups = re.sub(r"<span class=mut>To turn this job on here \(Turn on and run now….*?</span>", "",
+        arr_backups = re.sub(r"<span class=mut>To turn this job on here, first.*?</span>", "",
                              arr_backups, count=1, flags=re.S)
-    out = ["<section id=snapshots><h2>Snapshots before Apply</h2>" + help_list(
+    out = ["<section id=snapshots><h2>Backups before Apply</h2>" + help_list(
         ["Compare two of them, or one with the latest.",
          Html("<b>Restore…</b> shows its dry run first and asks. Read-only libraries are never restored.")],
-        lead=Html("Optimizearr takes a snapshot of each library's formats, profiles, size limits, naming and "
-                  "settings before every apply (<b>pre-apply</b>) and restore (<b>pre-restore</b>).")) +
+        lead=Html("A backup of each library's formats, profiles, size limits, naming and settings is saved before "
+                  "every Apply (and every Restore), so you can go back.")) +
            bn + "</section>", flash_html(note), page_write_html(run, ("restore",))]
     if err:
-        out.append(f"<section class=bad id=msg role=alert tabindex=-1>{_e(err)}</section>")
+        out.append(f"<section class=bad id=msg role=alert tabindex=-1>{flash_err_html(err)}</section>")
     if cmp:
         d = cmp["diff"]
         out.append(f"<section><h2>{_e(cmp['instance'])}: {_e(cmp['a'])} → {_e(cmp['b'])}</h2><p class=mut>"
@@ -30552,12 +34755,12 @@ def render_backups(bs, cmp=None, err="", a="", b="", instance="", job=None, run=
         if not d["changes"] and not any(t.values()):
             out.append("<p class=ok>No difference.</p>")
         out.append(f"<h3>Restore</h3><p class=mut>Puts {_e(cmp['instance'])} back to {_e(a)}. The next page shows "
-                   "the dry run and asks; the restore takes a pre-restore backup first and holds the upgrade search "
-                   f"until the next verify passes.</p><p>{restore_button(a, cmp['instance'], protected)}</p>"
+                   "the dry run and asks; the restore takes a backup first and holds the upgrade search "
+                   f"until the next config check passes.</p><p>{restore_button(a, cmp['instance'], protected)}</p>"
                    "<p class=mut>In a terminal (add <code>--apply --understood</code> after reading the dry run):</p>" +
                    cmd_block(cmp["restore"]) + "</section>")
     if not bs:
-        out.append("<section class=mut>No snapshots yet: the first apply takes one"
+        out.append("<section class=mut>No backups yet: the first apply takes one"
                    + (", or take one now with the button above." if "<form" in bn else ".") + "</section>"
                    + arr_backups + ALL_UNDOS)
         return page("Undo an apply", "".join(out), refresh=15 if (run or {}).get("running") or (run or {}).get("queued") else False)
@@ -30566,7 +34769,7 @@ def render_backups(bs, cmp=None, err="", a="", b="", instance="", job=None, run=
     opt = lambda vals, cur: "".join(f"<option{' selected' if v == cur else ''}>{_e(v)}</option>" for v in vals)  # noqa
     out.append("<section><h2>Compare</h2><form method=get action='/backups'><label>Backup <select name=a>"
                f"{opt(names, a)}</select></label><label>with <select name=b><option value=latest"
-               f"{' selected' if b in ('', 'latest') else ''}>the latest snapshot</option>{opt(names, b)}</select>"
+               f"{' selected' if b in ('', 'latest') else ''}>the latest backup</option>{opt(names, b)}</select>"
                f"</label><label>Library <select name=instance>{opt(insts, instance)}</select></label>"
                "<button>Compare</button></form></section>")
     out.append("<section><h2>Backups</h2><table><tr><th>backup</th><th>kind</th><th>libraries</th></tr>")
@@ -30623,10 +34826,18 @@ def render_naming(st, err="", note=""):
     if busy:
         note = ""                      # the line under the steps says it is queued or running, and refreshes
     rp = st.get("plan") or {}
-    out = [flash_html(note, err), "<section><p>Files whose names lack the codec or the release group score wrong. "
-           "The fix takes four steps. Every step after the first asks first, and nothing is renamed in bulk before "
-           "you tick that you checked the pilot.</p></section>",
-           page_write_html(run, tuple(PAGE_WRITE_WHAT)[1:])]
+    n_order = len(st.get("order") or [])
+    # the plain answer: how many it helps, what it does, and that watch history stays (the pilot checks it)
+    lead = (f"<b>{plural(n_order, 'title')} {'has' if n_order == 1 else 'have'} files that score wrong</b> because "
+            "their names leave out the codec or the release group." if n_order else
+            "<b>Files whose names lack the codec or the release group score wrong.</b>")
+    # a plain preview that went fine is step 1's own line; the box stays for a queued or failed run and an Undo
+    pw = page_write_html(run, tuple(PAGE_WRITE_WHAT)[1:])
+    if run.get("kind") == "rename-plan" and run.get("rc") == 0 and not busy:
+        pw = ""
+    out = [flash_html(note, err), f"<p class=pans>{lead} This renames them so Radarr/Sonarr score them right. Your "
+           "media server keeps watch history (the pilot in step 3 checks it). Every step after the first asks "
+           "first, and nothing is renamed in bulk before you tick that you checked the pilot.</p>", pw]
     if not st.get("auth_on"):
         out.append("<section class=warn><p>These steps need a login: set a page password on Settings first.</p>"
                    "</section>")
@@ -30660,8 +34871,8 @@ def render_naming(st, err="", note=""):
         b1 = "<p class=warn>Preview running… (about a minute; this page checks again by itself)</p>"
     else:
         b1 = "<p>" + (f"Made {when_text(rp.get('made'))}: {plural(len(order), 'title')} to rename." if rp else
-                      "No rename plan yet.") + "</p>" + "".join(
-            f"<p class=warn>{_e(n)} was not read: {error_fix_html(w, None, n)}</p>"
+                      "No preview yet: press Preview the renames.") + "</p>" + "".join(
+            f"<div class='warn errbox'>{_e(n)} was not read: {error_fix_html(w, None, n)}</div>"
             for n, w in sorted(unread.items())[:10] if isinstance(w, str))
     out.append(step(0, "Preview the renames", b1 + f"<p>{form('plan', 'Preview again' if rp else 'Preview the renames', cls='' if rp else 'pri')} "
                     "<span class=mut>reads only</span></p>"))
@@ -30671,7 +34882,10 @@ def render_naming(st, err="", note=""):
     elif fmt_set:
         b2 = (f"<p class=ok>Set {when_text(run.get('at'))} ✓ <span class=mut>(preview again to re-check)</span></p>")
     elif pend:
-        b2 = "".join(f"<h3>{_e(n)}</h3>" + naming_diff_html(d) for n, d in sorted(pend.items())) + \
+        # a real-looking name first, the format's tokens folded
+        b2 = "".join(f"<h3>{_e(n)}</h3>" + naming_example_html(d) for n, d in sorted(pend.items())) + \
+            "<details class=hfold><summary>The naming formats, token by token</summary>" + "".join(
+                f"<h3>{_e(n)}</h3>" + naming_diff_html(d) for n, d in sorted(pend.items())) + "</details>" + \
             f"<p>{form('set-format', 'Set the format…', cls='pri', dis=off)}</p>"
     elif none_read:
         b2 = ("<p class=mut>No library was looked at: renames work on a Managed library (or one with \"rename\": "
@@ -30682,7 +34896,10 @@ def render_naming(st, err="", note=""):
     out.append(step(1, "Set the naming format", b2))
     # 3. the pilot
     b3 = []
-    if order:
+    if pend and not fmt_set:
+        # the pilot renames with the format the arr has now: until step 2 sets the new one it would use the old names
+        b3.append("<p class=mut>After step 2: the pilot uses the new format.</p>")
+    elif order:
         opts = "".join(f"<option value={i}>{'(suggested) ' if i == 0 else ''}{_e(t.get('title'))} "
                        f"({_e(t.get('instance'))})</option>" for i, t in enumerate(order))
         b3.append(f"<p>{form('pilot', 'Rename this one…', f'<select name=i>{opts}</select> ', dis=off)}</p>")
@@ -30714,24 +34931,93 @@ def render_naming(st, err="", note=""):
     return page("Naming fix", "".join(out), refresh=15 if busy else False)
 
 
+# sample values for a naming format's tokens: the example names on the Naming fix (what a file would be called)
+NAMING_SAMPLE = (("{Movie CleanTitle}", "Heat"), ("{Movie Title}", "Heat"), ("{(Release Year)}", "(1995)"),
+                 ("{Release Year}", "1995"), ("{Series TitleYear}", "Breaking Bad (2008)"),
+                 ("{Series Title}", "Breaking Bad"), ("{Series CleanTitle}", "Breaking Bad"),
+                 ("{season:00}", "01"), ("{episode:00}", "01"), ("{Episode CleanTitle}", "Pilot"),
+                 ("{Episode Title}", "Pilot"), ("{[Quality Full]}", "[Bluray-1080p]"), ("{Quality Full}", "Bluray-1080p"),
+                 ("{[Quality Title]}", "[Bluray-1080p]"), ("{Quality Title}", "Bluray-1080p"),
+                 ("{[Mediainfo AudioCodec}{ Mediainfo AudioChannels]}", "[DTS 5.1]"),
+                 ("{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}", "[DTS 5.1]"),
+                 ("{[Mediainfo VideoCodec]}", "[x265]"), ("{[MediaInfo VideoCodec]}", "[x265]"),
+                 ("{MediaInfo VideoCodec}", "x265"), ("{Mediainfo VideoCodec}", "x265"),
+                 ("{-Release Group}", "-Prof"), ("{Release Group}", "Prof"))
+
+
+def naming_example(fmt):
+    """a naming format with sample values: "{Movie CleanTitle} {(Release Year)} {Quality Full}" -> "Heat (1995)
+    Bluray-1080p.mkv". Tokens without a sample (editions, custom formats, HDR) drop out, as they would for a plain
+    1080p file"""
+    s = str(fmt or "")
+    if not s:
+        return ""
+    for k, v in NAMING_SAMPLE:
+        s = re.sub(re.escape(k), v.replace("\\", "\\\\"), s, flags=re.I)
+    for _ in range(3):
+        s = re.sub(r"\{[^{}]*\}", "", s)
+    s = re.sub(r"\s+", " ", s).strip(" -")
+    return s + ".mkv" if s else ""
+
+
+def naming_example_html(diff):
+    """Naming fix step 2: each file-name format as an example name, now → after (the tokens are in a fold below)"""
+    rows = []
+    for k, v in diff.items():
+        if k in arrtool.NAMING_FOLDER_FIELDS or not (isinstance(v, (list, tuple)) and len(v) >= 2):
+            continue
+        a, b = naming_example(v[0]), naming_example(v[1])
+        if not b:
+            continue
+        rows.append(f"<tr><th scope=row>{_e(NAMING_KEY_WORDS.get(k, k))}</th><td><span class=mut>Now</span> "
+                    f"<code>{_e(a or '-')}</code><br><span class=mut>After</span> <code>{_e(b)}</code></td></tr>")
+    if not rows:
+        return naming_diff_html(diff)
+    return ("<table class=nex>" + "".join(rows) + "</table><p class=mut>For example: a 1080p x265 file from the group "
+            "Prof. The codec and the group in the name are what Radarr/Sonarr score.</p>")
+
+
 def naming_confirm_text(kind, st, meta):
     if kind == "rename-format":
-        return ("<h2>Set the naming format?</h2><p>Radarr/Sonarr's naming settings change to these. Nothing is renamed "
-                "yet: new downloads get the new names.</p>" +
+        return ("<h2>Set the naming format?</h2><p>Radarr/Sonarr's naming settings change to these:</p>" +
                 "".join(f"<h3>{_e(n)}</h3>" + naming_diff_html(d) for n, d in sorted(st["pending_format"].items())) +
-                "<p><b>Undo:</b> <a href='/backups'>Undo an apply</a> has the pre-apply snapshot; or set the old "
-                "format in the arr.</p>")
+                confirm_lines(
+                    does="Radarr and Sonarr use the new file naming format. New downloads get the new names.",
+                    keeps="Files already on disk are not renamed yet, and nothing is downloaded or deleted.",
+                    undo="<a href='/backups'>Undo an apply</a> has the backup taken before this; or set the old "
+                         "format in the arr."))
     if kind == "rename-pilot":
         t = st["order"][meta["i"]]
+        files = meta.get("files")
+        table = ""
+        if files:
+            table = ("<table class=tfiles><tr><th>now</th><th>after</th></tr>" + "".join(
+                f"<tr><td><code>{wrap_name(x.get('old'))}</code></td><td><code>{wrap_name(x.get('new'))}</code></td></tr>"
+                for x in files) + "</table>")
+        elif files == []:
+            table = "<p class=mut>The arr's rename preview lists no file for it: its names already match.</p>"
         return (f"<h2>Rename {_e(t.get('title'))}?</h2><p>In <b>{_e(t.get('instance'))}</b>: its files get the new "
-                "names (the arr's own Rename). Then open it in your media server and check it plays, with its watch "
-                "state and subtitles.</p><p><b>Undo:</b> none by button; set the old format (the <a href='/backups'>Backups "
-                "page</a> has it) and rename it again.</p>")
+                f"names (the arr's own Rename).</p>{table}" + confirm_lines(
+                    does="Only this one title is renamed. Then open it in your media server and check it plays, with "
+                         "its watch state and subtitles.",
+                    keeps="Every other title, and the files' contents and folders.",
+                    undo="none by button: set the old format (<a href='/backups'>Undo an apply</a> has it) and "
+                         "rename it again."))
     libs = ", ".join(st["pilot_ok"])
+    first = [t for t in st.get("order") or [] if t.get("instance") in st["pilot_ok"]][:meta["limit"]]
+    nxt = ("<p>The first titles in the rename plan (the arr re-reads the list when you press):</p><ul>" + "".join(
+        f"<li>{_e(t.get('title'))} <small>({_e(t.get('instance'))})</small></li>" for t in first) + "</ul>"
+           if first else "")
     return (f"<h2>Rename up to {meta['limit']} titles?</h2><p>In <b>{_e(libs)}</b>: the next {meta['limit']} titles "
             "from the rename plan that still have files to rename. Only libraries whose pilot you checked under this "
-            "format.</p><p><b>Undo:</b> none by button; set the old format (<a href='/backups'>Undo an apply</a> "
-            "has it) and rename back in the arr.</p>")
+            "format. <a href='/naming'>Naming</a> lists the plan.</p><p><b>What can go wrong:</b> a media server may "
+            "treat a renamed file as new, and lose its watched mark or date added.</p>" + confirm_lines(
+                does=f"The arr renames the files of those {meta['limit']} titles on disk to the new naming format "
+                     "(the same change you checked on the pilot title).",
+                keeps="The files' contents and folders, and every title after these (press again for the next "
+                      "batch).",
+                undo="none by button: set the old format (<a href='/backups'>Undo an apply</a> has it) and rename "
+                     "back in the arr.", detail=nxt))
 
 
 HISTORY_KINDS = (("", "This tool's changes"), ("overnight", "Overnight"), ("command", "Commands"), ("write", "Writes"),
@@ -30891,6 +35177,12 @@ def _call_title(e):
     return f" title='{_e(c)}'" if c and c not in e.get("what", "") else ""
 
 
+def _call_line(e):
+    """the same call as a small line under the row's words, for a phone (which shows no title)"""
+    c = e.get("call")
+    return f"<div class='mut call'><code>{_e(c)}</code></div>" if c and c not in e.get("what", "") else ""
+
+
 def history_what(e, libs):
     """an Activity log entry's words, its title a link to its page where the entry names one"""
     what = str(e.get("what") or "")
@@ -31030,7 +35322,7 @@ def render_history(events, kind="", pg=1, files=None, cmd=None, now=None, sort=N
         return page_url("/activity", kind=kind, sort=k, dir=nd)
     if kind == "undo":
         out.append("<p class=mut>Every run this tool can put back: a button where the page has one, else the "
-                   "command (a dry run first). An apply is rolled back with Restore on <a href='/backups'>Changes → "
+                   "command (a dry run first). An apply is rolled back with Restore… on <a href='/backups'>Changes → "
                    "Undo an apply</a>.</p>" + ("" if undoable else "<section class=empty><h2>Nothing to undo"
                                               "</h2></section>"))
     elif not shown:
@@ -31040,29 +35332,48 @@ def render_history(events, kind="", pg=1, files=None, cmd=None, now=None, sort=N
         out.append("<section><table><tr>" + sort_th("when", "when", sort or "when", d, href) +
                    sort_th("type", "type", sort, d, href) + "<th>what</th><th>result</th></tr>" + "".join(
             f"<tr{_call_title(e)}><td>{when_text(e['at'], now)}</td><td>{_e(e['kind'])}</td><td>{history_what(e, libs)}"
+            f"{_call_line(e)}"
             + f"</td><td class='{'bad' if e.get('bad') else 'mut'}'>"
             f"{OK_PILL if e['result'] == 'ok' else _e(e['result'])}</td></tr>" for e in shown) + "</table>")
         out.append(pager(lambda n: page_url("/activity", kind=kind, page=n, **keep), pg, pages))
         out.append("</section>")
     if files:
-        out.append(f"<details{' open' if kind == 'undo' else ''}><summary>Journals and their undo</summary><section><table><tr><th>journal</th>"
+        # open whenever a journal here has its own Undo… button: the buttons are the point of the fold
+        any_btn = any(undo_button(f["journal"]) for f in files)
+        out.append(f"<details{' open' if kind == 'undo' or any_btn else ''}><summary>Journals and their undo</summary><section><table><tr><th>journal</th>"
                    "<th>rows</th><th>undo</th></tr>")
         for f in files:
             warn = f" <span class=bad>{f['unknown']} without a result</span>" if f["unknown"] > 0 else ""
             undo = journal_undo(f["journal"], f["path"])
-            btn = undo_button(f["journal"])
+            btn = undo_button(f["journal"], back="/activity")
             show = undo_cmd(cmd(undo), "a dry run; add --apply to do it") if undo else ""
             if btn:
                 cell = btn + show
             elif undo:
-                cell = ("<span class=mut>Undo for this one runs on the server (or roll an apply back with Restore on "
-                        "<a href='/backups'>Backups</a>).</span>" + show)
+                cell = ("<span class=mut>Undo for this one runs on the server (or roll an apply back with Restore… on "
+                        "<a href='/backups'>Changes → Undo an apply</a>).</span>" + show)
             else:
                 cell = ("<span class=mut>no undo (removals and imports can't be put back; an undo journal is undone "
                         "by hand)</span>")
             out.append(f"<tr><td>{journal_html(f['journal'])}{warn}</td><td>{f['rows']}</td><td>{cell}</td></tr>")
         out.append("</table></section></details>")
     return page("Activity log", "".join(out))
+
+
+FIND_NONE_WORDS = {"Queue": "it's not in the queue", "Upgrades (looping titles)": "not looping", "Upgrades": "not looping",
+                   "Mis-scored files": "not mis-scored", "Mismatches": "not mis-scored", "To fix": "nothing on To fix"}
+
+
+def find_none_words(q, none, some):
+    """Find's line for the pages with nothing about the title, as a sentence: "Nothing about Dune needs you: it's not
+    in the queue, not looping and not mis-scored." (some: other pages did find it)"""
+    ws = [FIND_NONE_WORDS.get(x, f"not on {x}") for x in none]
+    if not some and ws and not ws[0].startswith("it's"):
+        ws[0] = "it's " + ws[0]
+    said = ws[0] if len(ws) == 1 else ", ".join(ws[:-1]) + " and " + ws[-1]
+    if some:
+        return _e(said[:1].upper() + said[1:] + ".")
+    return f"Nothing about <b>{_e(q)}</b> needs you: {_e(said)}."
 
 
 def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None):
@@ -31094,7 +35405,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
             [[("Page", _e(lbl), ""), ("Matches", plural(n, 'match', 'matches'), ""),
               ("Open", f"<a href='{_e(href)}'>Open →</a>", "act")] for lbl, href, n in found]) + "</section>")
     if none:
-        out.append(f"<p class=mut>Not on {_e(', '.join(none))}.</p>")
+        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits))}</p>")
 
     def why(i):
         # the hit came from the row's detail (a file name, a release group), not its title: say so
@@ -31121,8 +35432,13 @@ SCORECARD_SORTS = {"indexer": lambda r: str(r.get("indexer") or "").lower(), "gr
 
 
 def indexer_flags_html(flags):
-    """an indexer's flags in one style wherever they show: FAILING and DISABLED red, the rest (SLOW, ZERO-YIELD) amber"""
-    return " ".join(f"<b class={'bad' if f in ('FAILING', 'DISABLED') else 'warn'}>{_e(f)}</b>" for f in flags)
+    """an indexer's flags in one style wherever they show: failing and backed off red, the rest (slow, nothing
+    grabbed) amber. The flag keys (FAILING, SLOW, ZERO-YIELD, DISABLED) stay Prowlarr's; the page shows words"""
+    return " ".join(f"<b class={'bad' if f in ('FAILING', 'DISABLED') else 'warn'}>{_e(IX_FLAG_WORDS.get(f, f))}</b>"
+                    for f in flags)
+
+
+IX_FLAG_WORDS = {"SLOW": "slow", "ZERO-YIELD": "nothing grabbed", "FAILING": "failing", "DISABLED": "backed off by Prowlarr"}
 
 
 def indexer_health_html(fleet):
@@ -31150,21 +35466,22 @@ def render_prowlarr_sync(fleet):
         return ""
 
     def names(v):
-        return ", ".join(str(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
+        """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell)"""
+        return "<br>".join(_e(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
     out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut>Each arr's indexers against what Prowlarr syncs to it, "
-           "as of the last Apps check. Nothing is changed; Prowlarr → Settings → Apps → Sync App Indexers puts drift "
-           "right.</p><table><tr><th>arr</th><th>state</th><th>missing</th><th>no longer synced</th><th>its own</th>"
+           "as of the last Apps check. Nothing is changed; Prowlarr → Settings → Apps → Sync App Indexers puts the "
+           "differences right.</p><table><tr><th>library</th><th>state</th><th>missing</th><th>no longer synced</th><th>only in the library</th>"
            "<th>priority differs</th></tr>"]
     for r in rows:
         cls, words = PROWLARR_SYNC_WORDS.get(str(r.get("state")), ("mut", str(r.get("state") or "?")))
-        prio = "; ".join(f"{_e(p.get('name'))}: Prowlarr {_e(p.get('prowlarr'))}, arr {_e(p.get('arr'))}"
+        prio = "<br>".join(f"{_e(p.get('name'))}: Prowlarr {_e(p.get('prowlarr'))}, arr {_e(p.get('arr'))}"
                          for p in (r.get("priority") if isinstance(r.get("priority"), list) else [])[:8]
                          if isinstance(p, dict)) or "-"
         note = f" <span class=mut>({_e(r.get('note'))})</span>" if r.get("note") else ""
         out.append(f"<tr><td>{_e(r.get('arr'))}</td><td class={cls}>{_e(words)}{note}</td>"
-                   f"<td{' class=warn' if r.get('missing') else ''}>{_e(names(r.get('missing')))}</td>"
-                   f"<td{' class=warn' if r.get('extra') else ''}>{_e(names(r.get('extra')))}</td>"
-                   f"<td class=mut>{_e(names(r.get('local')))}</td><td class=mut>{prio}</td></tr>")
+                   f"<td{' class=warn' if r.get('missing') else ''}>{names(r.get('missing'))}</td>"
+                   f"<td{' class=warn' if r.get('extra') else ''}>{names(r.get('extra'))}</td>"
+                   f"<td class=mut>{names(r.get('local'))}</td><td class=mut>{prio}</td></tr>")
     return "".join(out) + "</table></section>"
 
 
@@ -31219,11 +35536,16 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None):
                    f"<td class=num>{_h(r.get('median_h'))} / {_h(r.get('p90_h'))}</td><td class=num>{_int(r.get('x265'))}%</td>"
                    f"<td class=mut>{rem}</td><td>{prs}</td></tr>")
     out.append("</table>")
+    # the page shows a priority button when a row of this table has one, or the health rows below do
+    fh_ = ((fleet or {}).get("prowlarr") or {}).get("indexer_health") if isinstance(fleet, dict) and isinstance(
+        (fleet or {}).get("prowlarr"), dict) else None
+    btn = bool(pids) or (isinstance(fh_, dict) and isinstance(fh_.get("rows"), list) and any(
+        a.get("do") == "indexer-priority" for r_ in fh_["rows"] for a in indexer_health_acts(r_)))
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
         out.append(help_list(
             ["Only indexers with at least 5 finished grabs are ranked.",
              ("Its button sets 50, the lowest, in Prowlarr (it asks first); any other number you set yourself: "
-              "Prowlarr → Indexers → edit → Priority (lower is tried first)." if pids else
+              "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
               "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
               "first).")],
             lead="The suggested priorities run from 10, for the indexer whose grabs most often import, to 40, for "
@@ -31242,13 +35564,13 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None):
         if rows:
             fsh = ih.get("fail_share")
             out.append(help_list(
-                [Html(f"<b>SLOW</b>: average answer over {_e(ih.get('slow_ms'))} ms."),
-                 Html("<b>ZERO-YIELD</b>: queried but nothing grabbed."),
-                 Html(f"<b>FAILING</b>: {_e(round(100 * fsh) if isinstance(fsh, (int, float)) else '?')}% or more "
+                [Html(f"<b>slow</b>: average answer over {_e(ih.get('slow_ms'))} ms."),
+                 Html("<b>nothing grabbed</b>: queried but nothing grabbed."),
+                 Html(f"<b>failing</b>: {_e(round(100 * fsh) if isinstance(fsh, (int, float)) else '?')}% or more "
                       "of its queries failed."),
-                 Html("<b>DISABLED</b>: Prowlarr is backing it off.")],
+                 Html("<b>backed off by Prowlarr</b>: Prowlarr has switched it off for a while.")],
                 lead=f"From Prowlarr's own counts for the last {ih.get('days')} days. Nothing is changed in Prowlarr.")
-                       + "<table><tr><th>indexer</th><th class=num>avg ms</th><th class=num>queries</th><th class=num>"
+                       + "<table><tr><th>indexer</th><th class=num>average answer time (ms)</th><th class=num>queries</th><th class=num>"
                        "RSS</th><th class=num>grabs</th><th class=num>failed</th><th>flags</th><th>Cloudflare cache"
                        "</th></tr>")
             for r in rows:
@@ -31284,14 +35606,14 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None):
     if cands:
         one = len(cands) == 1
         out.append(f"<section id=fakes><p><b>{plural(len(cands), 'group')} {'keeps' if one else 'keep'} sending "
-                   f"fakes</b> <span class=mut>({_e(', '.join(str(c.get('group')) for c in cands[:8]))}"
-                   f"{'…' if len(cands) > 8 else ''})</span>. <a href='/fix?area=lqcand'>Stage "
+                   f"fakes</b> <span class=mut>({_e(', '.join(str(c.get('group')) for c in cands[:3]))}"
+                   f"{f' and {len(cands) - 3} more' if len(cands) > 3 else ''})</span>. <a href='/fix?area=lqcand'>Stage "
                    f"{'it' if one else 'them'} on To fix →</a>"
                    "</p></section>")
     grp = [r for r in rep.get("groups") or [] if isinstance(r, dict)]
     if grp:
         out.append("<section><details><summary>Release groups (most grabbed first)</summary><table><tr><th>group"
-                   "</th><th class=num>grabs</th><th class=num>ok</th><th class=num>median h</th><th class=num>x265"
+                   "</th><th class=num>grabs</th><th class=num>imported OK</th><th class=num>typical hours to import</th><th class=num>x265"
                    "</th><th>removed</th></tr>")
         for r in grp[:200]:
             ok = r.get("success")
@@ -31302,17 +35624,17 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None):
                        f"<td class=mut>{rem}</td></tr>")
         out.append("</table></details></section>")
     out.append("<section class=mut>Failures another tool marked (Cleanuparr shows as \"Manually marked as failed\") "
-               "carry no reason, so they lower a group's ok share but never make it a fake-sender: only queue-clean's "
+               "carry no reason, so they lower a group's ok share but never make it a fake-sender: only Queue cleaning's "
                "own fake, malware and failed-import removals do.</section>")
-    return page("Indexers", health + "".join(out))
+    return page("Indexers", indexers_lead(rep, fleet) + health + "".join(out))
 
 
-MATRIX_COLS = (("profile", "profile"), ("cutoff", "cutoff"), ("upgrades", "upgrades"), ("min_score", "min score"),
-               ("until_score", "upgrade until score"), ("min_upgrade", "min upgrade step"), ("naming_codec", "name has codec"),
-               ("naming_group", "name has group"), ("downloadPropersAndRepacks", "propers"),
-               ("recycleBin set", "Recycle Bin"), ("recycleBinCleanupDays", "bin days"),
-               ("rssSyncInterval", "RSS min"), ("minimumFreeSpaceWhenImporting", "free MB"),
-               ("copyUsingHardlinks", "hardlinks"), ("roots", "root folders"), ("tags", "tags"))
+MATRIX_COLS = (("profile", "profile"), ("cutoff", "cutoff"), ("upgrades", "upgrades"), ("min_score", "Minimum score"),
+               ("until_score", "upgrade until score"), ("min_upgrade", "Minimum upgrade step"), ("naming_codec", "name has codec"),
+               ("naming_group", "name has group"), ("downloadPropersAndRepacks", "Propers and repacks"),
+               ("recycleBin set", "Recycle Bin"), ("recycleBinCleanupDays", "Recycle Bin: days kept"),
+               ("rssSyncInterval", "RSS check, minutes"), ("minimumFreeSpaceWhenImporting", "Minimum free space (MB)"),
+               ("copyUsingHardlinks", "Hardlinks instead of copy"), ("roots", "root folders"), ("tags", "tags"))
 MATRIX_PAGES = {"radarr": {"profile": "settings/profiles", "naming_codec": "settings/mediamanagement",
                            "rssSyncInterval": "settings/indexers", "recycleBin set": "settings/mediamanagement"},
                 "sonarr": {"profile": "settings/profiles", "naming_codec": "settings/mediamanagement",
@@ -31393,11 +35715,10 @@ def render_matrix(rep):
         [Html("<span class=warn>Amber</span> is a value most of its kind don't have, or a setting its kind splits on "
               "evenly. Either can be on purpose."),
          "The profile is the one most of the library's monitored titles use."],
-        lead="One row per library, compared with the others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K).") +
-           "<div class=ox><table class=matrix><tr><th>library</th>" + "".join(
-               f"<th{' class=num' if k in MATRIX_NUM else ''}>{_e(lab)}</th>" for k, lab in cols)
-           + "</tr>"]
+        lead="One row per library, compared with the others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K).")]
+    flagged = set()                      # the columns where some library stands out: the table shown first
     odd = split = 0
+    trs = []
     # a phone gets one card per library with only the cells that stand out (a 17-column table doesn't fit)
     cards = []
     for n in sorted(rows, key=lambda x: (rows[x]["role"], x)):
@@ -31425,12 +35746,27 @@ def render_matrix(rep):
             if bad or tie:
                 diffs.append(f"<li><b>{_e(lab)}</b>: <span class=warn>{mark}{txt}</span>"
                              f"<div class=mut>{_e(hint)}</div></li>")
-        out.append(f"<tr><td class=lib>{_e(n)}<div class=mut>{_e(r['role'])}</div></td>" + "".join(tds) + "</tr>")
+            if bad or tie:
+                flagged.add(k)
+        trs.append((n, r, tds))
         cards.append(f"<div class=mxcard><b>{_e(n)}</b> <span class=mut>{_e(r['role'])}</span>"
                      + (f"<ul>{''.join(diffs)}</ul>" if diffs else
                         f"<p class=ok>Every setting matches the other {_e(r['role'])} libraries.</p>")
                      + ("<p class=mut>All other settings match.</p>" if diffs else "") + "</div>")
-    out.append(f"</table></div><div class=mxphone>{''.join(cards)}</div><p class=mut>{plural(odd, 'cell')} {'differs' if odd == 1 else 'differ'} from their kind's majority"
+    def table(keep):
+        return ("<div class=ox><table class=matrix><tr><th>library</th>" + "".join(
+            f"<th{' class=num' if k in MATRIX_NUM else ''}>{_e(lab)}</th>" for k, lab in cols if k in keep) + "</tr>"
+            + "".join(f"<tr><td class=lib>{_e(n)}<div class=mut>{_e(r['role'])}</div></td>" + "".join(
+                td for (k, _), td in zip(cols, tds) if k in keep) + "</tr>" for n, r, tds in trs) + "</table></div>")
+    every = {k for k, _ in cols}
+    if flagged and len(flagged) < len(every):
+        # the settings that differ first; the full grid (every setting, the matching ones too) one click away
+        out.append(f"<p class=mut>Only the {plural(len(flagged), 'setting')} where a library stands out; the other "
+                   f"{len(every) - len(flagged)} match everywhere.</p>" + table(flagged) +
+                   f"<details class=hmore><summary>Every setting ({len(every)})</summary>{table(every)}</details>")
+    else:
+        out.append(table(every))
+    out.append(f"<div class=mxphone>{''.join(cards)}</div><p class=mut>{plural(odd, 'cell')} {'differs' if odd == 1 else 'differ'} from their kind's majority"
                + (f"; {split} where libraries of a kind split evenly" if split else "") + ".</p></section>")
     cov = [c for c in rep.get("coverage") or [] if isinstance(c, dict)]
     if cov:
@@ -31448,6 +35784,15 @@ def render_matrix(rep):
              "in the config file (fleet.pairs).",
              "A 4K title with no 1080p copy plays only on 4K-capable clients, or by transcoding."]) + "</section>")
     return "".join(out)
+
+
+def config_library(n, i):
+    """is this `instances` entry a library? arrtool loads every object there as one (and refuses a config whose entry
+    is not an object, so a string "_comment" there is shown as nothing and never saved), so the page does too: a name
+    starting "_" is a comment only when it isn't an object naming an app or address (a first start before 1.0.1 seeded
+    archived appdata copies as "_archive-…" libraries; hiding them left them flagged on Apps and Setup with no
+    Remove…)"""
+    return isinstance(i, dict) and (not str(n).startswith("_") or bool(i.get("app") or i.get("url")))
 
 
 def is_archived(n, libs):
@@ -31533,6 +35878,47 @@ def indexers_to_look(rep):
         if isinstance(ih.get("rows"), list) else 0
 
 
+FLEET_SUMMARY_SHOWN = 8       # the Apps summary's rows before "N more"
+
+
+def fleet_summary_table(probs, rep):
+    """the Apps summary's things to look at as a short table, one row per app (each library not reachable its own
+    row, first), its name linking to its section; past FLEET_SUMMARY_SHOWN rows the rest fold under "N more" """
+    rows = []
+    errs = rep.get("connect_errors") if isinstance(rep.get("connect_errors"), dict) else {}
+    for a, t in probs:
+        href = a if a.startswith("/") else "#" + a
+        if a == "unreachable":
+            for n in rep.get("unreachable") or []:
+                gone = "appdata folder is gone" in str(errs.get(n) or "")
+                answered = re.match(r"(GET |POST )?\S*\s*HTTP \d{3}", str(errs.get(n) or "")) or \
+                    re.search(r"\bHTTP [45]\d\d\b", str(errs.get(n) or ""))
+                rows.append((0, str(n), "appdata folder gone" if gone else
+                             "can't be read" if answered else "not reachable", href, "bad"))
+            continue
+        name, sep, what = t.partition(": ")
+        if not sep:                                   # "2 indexers to look at"
+            name, what = ("Indexers", t) if "indexer" in t else (t, "")
+        cls = "bad" if re.search(r"problem|not read", what) else "warn"
+        rows.append((1 if cls == "bad" else 2, name, what, href, cls))
+    if not rows:
+        return ""
+    rows.sort(key=lambda r: r[0])
+    tr = lambda r: (f"<tr><td><a href='{_e(r[3])}'>{_e(r[1])}</a></td>"  # noqa: E731
+                    f"<td class={r[4]}>{_e(r[2])}</td></tr>")
+    head, rest = rows[:FLEET_SUMMARY_SHOWN], rows[FLEET_SUMMARY_SHOWN:]
+    return ("<table class=fsum><tr><th>app</th><th>to look at</th></tr>" + "".join(tr(r) for r in head)
+            + "</table>" + (f"<details class=hmore><summary>{len(rest)} more</summary><table class=fsum>"
+                            + "".join(tr(r) for r in rest) + "</table></details>" if rest else ""))
+
+
+def look_count(probs, unreachable=None):
+    """how many things Apps lists to look at: one per app (each library not reachable counts on its own, as it has its
+    own row in the Apps summary), so its heading, its sidebar badge and Status' Apps tile say the same number"""
+    n = sum(1 for a, _ in probs if str(a) != "unreachable")
+    return n + (len(unreachable or []) or 1 if any(str(a) == "unreachable" for a, _ in probs) else 0)
+
+
 def apps_look(rep, libs):
     """-> (things to look at on Apps, is any of them an error, indexers to look at): one count for the Apps page's
     header, its sidebar badge and Status' Apps tile"""
@@ -31564,19 +35950,21 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     probs = _fleet_problems(rep, libs)
     seen = {a for a, _ in probs}
     rows = fleet_summary(rep)["rows"]
-    if probs:
-        summ = (f" · <span class=warn>{plural(len(probs), 'thing')} to look at:</span> "
-                + " · ".join(f"<a href='{_e(a if a.startswith('/') else '#' + a)}'>{_e(t)}</a>" for a, t in probs))
-    else:
-        summ = " · <span class=ok>nothing to look at</span>"
+    summ = (f" · <span class=warn>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look at</span>"
+            if probs else
+            " · <span class=ok>nothing to look at</span>")
     out = [flash_html(note, err), stale_report_html("fleet", rep.get("at")),
            f"<section class=fleetsum id=summary><p><b>{plural(len(rows), 'app')}</b> checked "
-           f"{when_text(rep.get('at'))}{summ}</p>{FLEET_DISK_LINK if disk else ''}</section>"]
+           f"{when_text(rep.get('at'))}{summ}</p>{fleet_summary_table(probs, rep)}"
+           f"{FLEET_DISK_LINK if disk else ''}</section>"]
     if rep.get("unreachable"):
         stop = [n for n in rep["unreachable"] if stop_checking_ok(n, libs, rep["unreachable"])]
-        btns = "".join(f"<div class=acts>{_e(n)}: " + post_form(CONFIG_POST, {"section": "stop_checking", "instance": n},
-                                                                 "Stop checking…", "small") + "</div>" for n in stop)
-        out.append(f"<section class=bad id=unreachable>Not reachable: {unreachable_links(rep['unreachable'], rep.get('connect_errors'))}{btns}"
+        # one library a line: its name, why, and the fix (Stop checking… beside an old copy)
+        items = "".join(
+            f"<li>{unreachable_links([n], rep.get('connect_errors'))}"
+            + (" " + post_form(CONFIG_POST, {"section": "stop_checking", "instance": n}, "Stop checking…", "small")
+               if n in stop else "") + "</li>" for n in rep["unreachable"][:20])
+        out.append(f"<section class=bad id=unreachable><h3>Not reachable</h3><ul class=alist>{items}</ul>"
                    + ("<p class=mut>Stop checking takes an old copy (marked archived) out of this tool's own config (a "
                       "backup is kept, and it can be put back). The arr itself is not touched.</p>" if stop else "")
                    + "</section>")
@@ -31593,19 +35981,24 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
             continue
         he = r["health_errors"]
         hw = f" · {plural(r['health_warnings'], 'warning')}" if r["health_warnings"] else ""
-        cls = "bad" if he else "warn" if r["health_warnings"] else "ok"
+        cls = "bad" if he else "warn" if r["health_warnings"] or r["warn"] else "ok"
         # every name plain (a link on some and not others reads as "some are broken"); the ones with findings
         # below get a "details ↓" link after their state
         name = _e(r["instance"])
         det = (f" · <a href='#i-{_e(r['instance'])}'>details ↓</a>" if has_block(r["instance"]) else "")
+        holy = any(isinstance(f, dict) and f.get("check") == "holyarrs"
+                   for f in ((rep.get("instances") or {}).get(r["instance"]) or {}).get("findings") or [])
         arr.append(f"<tr><td><span class='adot {cls}' aria-hidden=true></span>{name}</td>"
-                   f"<td class=mut>{_e(r['app'])} {_e(r['version'])}</td>"
-                   f"<td class='{cls}'>{', '.join(health_html(h) for h in he) if he else OK_PILL}"
+                   f"<td><span class=mut>{_e(r['app'])} {_e(r['version'])}</span>"
+                   f"{version_note_html(r['app'], r['version'], holy)}</td>"
+                   f"<td class='{cls}'>{'<br>'.join(health_html(h) for h in he) if he else OK_PILL if not r['warn'] or hw else ''}"
+                   f"{'' if he or hw or not r['warn'] else '<span class=warn>' + plural(r['warn'], 'warning') + '</span>'}"
                    f"{hw}{det}</td>"
                    f"<td class='num{' bad' if r['danger'] else ''}'>{r['danger']}</td><td class=num>{r['warn']}</td></tr>")
     if arch:
-        arr.append(f"<tr><td colspan=5 class=mut>{plural(len(arch), 'archived instance')} with nothing wrong: "
-                   f"{_e(', '.join(r['instance'] for r in arch))}</td></tr>")
+        arr.append(f"<tr><td colspan=5 class=mut><details class=hmore><summary>{plural(len(arch), 'archived library copy', 'archived library copies')}"
+                   " with nothing wrong</summary><ul class=alist>"
+                   + "".join(f"<li>{_e(r['instance'])}</li>" for r in arch) + "</ul></details></td></tr>")
     arr.append("</table>")
     for n, r in sorted((rep.get("instances") or {}).items()):
         hs = [h for h in r.get("health") or [] if h.get("source") != "UpdateCheck"]
@@ -31626,7 +36019,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
           and isinstance(v.get("settings"), dict)}
     if ro:
         body = ["<p class=mut>Read only: their health, version, naming and media-management settings. This tool never "
-                "writes to them.</p><table><tr><th>instance</th><th>version</th><th>naming</th>"
+                "writes to them.</p><table><tr><th>library</th><th>version</th><th>naming</th>"
                 "<th>media management</th></tr>"]
         for n, v in ro.items():
             cells = []
@@ -31666,7 +36059,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                             "on <a href='/settings?tab=keys'>Settings → Keys</a>; its indexers' health then shows "
                             "here.</p>")
             elif pr.get("error"):
-                body.append(f"<p class=bad>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</p>")
+                body.append(f"<div class='bad errbox'>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</div>")
             he = [h for h in pr.get("health") or [] if h.get("type") in ("error", "warning")]
             prows = _health_rows(he, pr.get("ui"), "prowlarr") + list(pr.get("findings") or [])
             if prows:
@@ -31694,9 +36087,10 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                         f" · {plural(c.get('requests', 0), 'request')}, {plural(c.get('solves', 0), 'solve')}, "
                         f"{_int(c.get('solve_failures', 0))} failed · {plural(br.get('hosts'), 'site')}</p>")
             bo = br.get("backoff") or []
-            body.append(f"<p class='{'warn' if bo else 'ok'}'>"
-                        + (_e("Backing off: " + ", ".join(f"{b.get('host')} ({b.get('minutes_left')} min)" for b in bo))
-                           if bo else "No site backing off") + "</p>")
+            body.append(f"<p class='{'warn' if bo else 'ok'}'>" + ("Backing off:" if bo else "No site backing off")
+                        + "</p>" + ("<ul class=alist>" + "".join(
+                            f"<li>{_e(b.get('host'))} <span class=mut>({_e(b.get('minutes_left'))} min)</span></li>"
+                            for b in bo[:20]) + "</ul>" if bo else ""))
         if br.get("findings"):
             body.append(_findings_table(br["findings"]))
         body.append("<p class=mut>Read-only here.</p><details><summary>Config file details</summary><p class=mut>Its "
@@ -31718,7 +36112,7 @@ def fleet_indexers_line(rep):
     ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
     ixs = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
     if ih.get("error"):
-        return f"<p class=bad>Indexer health could not be read: {error_fix_html(ih['error'], 'prowlarr')}</p>"
+        return f"<div class='bad errbox'>Indexer health could not be read: {error_fix_html(ih['error'], 'prowlarr')}</div>"
     if not ixs:
         return ""
     bad = sum(1 for r in ixs if _indexer_needs_look(r))
@@ -31735,7 +36129,7 @@ def render_fleet_indexers(rep):
     ixs = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
     out = []
     if ih.get("error"):
-        out.append(f"<p class=bad>Indexer health could not be read: {error_fix_html(ih['error'], 'prowlarr')}</p>")
+        out.append(f"<div class='bad errbox'>Indexer health could not be read: {error_fix_html(ih['error'], 'prowlarr')}</div>")
     if not ixs:
         return "".join(out)
     bad = [r for r in ixs if _indexer_needs_look(r)]
@@ -31746,7 +36140,7 @@ def render_fleet_indexers(rep):
                + (f", <span class=warn>{len(bad)} {'needs' if len(bad) == 1 else 'need'} a look</span>" if bad else "")
                + ".</p>")
     head = ("<tr><th>indexer</th><th>enabled</th><th>disabled till</th><th class=num>failed queries"
-            "</th><th class=num>queries</th><th class=num>grabs</th><th class=num>avg ms</th><th>flags</th></tr>")
+            "</th><th class=num>queries</th><th class=num>grabs</th><th class=num>average answer time (ms)</th><th>flags</th></tr>")
 
     def row(r):
         fl = [str(x) for x in r.get("flags") or [] if isinstance(x, str)] if isinstance(r.get("flags"), list) else []
@@ -31756,7 +36150,8 @@ def render_fleet_indexers(rep):
                  if r.get("failing_since") else "")
         acts = indexer_health_acts(r) if _indexer_needs_look(r) else []
         rid = f"r-ix-{_int(r.get('id'))}"
-        btns = (f"<div class=acts>{''.join(act_form(a, '/indexers#' + rid, 'small') for a in acts)}</div>"
+        # the first (recommended) button is the row's primary; Disable… stays plain beside it
+        btns = (f"<div class=acts>{''.join(act_form(a, '/indexers#' + rid, 'small pri rowpri' if i_ == 0 and a.get('do') != 'indexer-disable' else 'small') for i_, a in enumerate(acts))}</div>"
                 if acts else "")
         return (f"<tr id={rid}><td>{_e(r.get('name'))}{btns}</td>"
                 f"<td>{'<span class=ok>yes</span>' if r.get('enable') else '<span class=mut>no</span>'}</td>"
@@ -31782,7 +36177,10 @@ def render_fleet_indexers(rep):
     ui = str(pr.get("ui") or "")
     opn = _open_a(ui.rstrip("/") + "/indexers", "prowlarr") if ui else ""
     out.append("<p class=mut>Retest…, Lower its priority… and Disable… show what they change and ask first (the same "
-               "buttons as on Apps). Anything else: Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>")
+               "buttons as on Apps). Anything else: Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
+               "<p class=mut>Flags: <b>slow</b> (the average answer is over the limit), <b>nothing grabbed</b> "
+               "(queried, but no grabs), <b>failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
+               "(Prowlarr has switched it off for a while).</p>")
     return "".join(out)
 
 
@@ -31972,6 +36370,7 @@ STORAGE_CACHE_IDLE = 900       # seconds storage-audit's file list stays in memo
 STORAGE_INTERN = ("lib", "app", "codec", "video", "res", "hdr", "audio", "quality")
 COMMAND_SENT_KEEP = 6 * 3600   # seconds a To fix row says "Search sent … ago"
 POSTER_FN = lambda lib, item: False      # noqa: E731  the running Service's poster_exists(): a cached poster to show
+COPIES_KEPT_FN = lambda inst, item, file: {}   # noqa: E731  the running Service's copies_kept()
 TITLE_NAME_FN = lambda lib, item: None   # noqa: E731  the running Service's title_name(): "Heat (1995)" from the snapshot
 NOW_PLAYING_FN = lambda wait=False: None  # noqa: E731  the running Service's now_playing(): Plex's sessions, cached
 
@@ -31998,8 +36397,9 @@ JOB_BLURB = {
     "dict-watch": ("Dictionarry compare", "Compares the release-group ranks with Dictionarry's database."),
     "profile-templates": ("Profile templates", "Reads TRaSH's and Dictionarry's ready-made quality profiles for the "
                           "Templates page. Stages nothing."),
-    "backup": ("Format and profile backup", "Saves a copy of each library's formats, profiles, size limits, naming "
-               "and settings, used by Changes → Undo an apply. Only reads the arrs."),
+    "backup": ("Format and profile backup", "Saves a nightly copy of each library's formats, profiles, size limits, "
+               "naming and settings, for Undo an apply to compare and restore. Apply takes its own copy first, so "
+               "an apply can be undone with this off too. Only reads the arrs."),
     "search-report": ("Search report", "Sums up what the upgrade search looked for and what it keeps not finding."),
     "hdr-audit": ("4K HDR check", "Checks 4K files for an HDR format your players handle."),
     "group-audit": ("Release group check", "Finds files whose release group is stored wrong, or far smaller than "
@@ -32076,7 +36476,8 @@ def job_name_html(n, note="", tail=""):
     after the sentence on its line (Tasks' log link)"""
     name, line = job_label(n)
     extra = f" · {note}" if note and note not in line else ""
-    return (f"<b>{_e(name)}</b> <code class=mut>{_e(n)}</code>"
+    # the job's id (the config's and the log's name for it) on hover, not as a second name on every row
+    return (f"<b title='job id: {_e(n)}'>{_e(name)}</b>"
             + (f"<div class=mut>{_e(line)}{_e(extra)}{tail}</div>" if line or extra or tail else ""))
 
 
@@ -32102,8 +36503,14 @@ def turn_on_form(n, back):
     except Exception:
         staged = False
     if staged:
-        return ("<span class=mut>To turn this job on here (Turn on and run now…), first apply or discard the staged "
-                "changes on <a href='/changes'>Changes</a>.</span>")
+        # why, in one clause, and the other way that works now
+        try:
+            nm = str(job_label(n)[0])
+        except Exception:
+            nm = n
+        return (f"<span class=mut>Turning on {_e(nm)} has to wait: <a href='/changes'>Changes</a> holds staged edits "
+                "to the config, and this would save it too. Apply or discard those first, or turn it on at "
+                f"<a href='{_e('/settings?tab=schedule#job-' + n)}'>Settings → Schedule</a>.</span>")
     return post_form(CONFIG_POST, {"section": "job_on", "job": n, "back": back}, "Turn on and run now…", "pri")
 
 
@@ -32388,9 +36795,9 @@ def render_find_titles(q, hits, total, audit_at=None, others=False):
 
 
 def episode_state(e, today=None):
-    """(word, css class) for one episode: has a file, below cutoff, missing, not aired yet, unmonitored"""
+    """(word, css class) for one episode: has a file, not at target yet (below cutoff), missing, not aired yet, unmonitored"""
     if e.get("has_file"):
-        return ("below cutoff", "warn") if e.get("cutoff_unmet") else ("has file", "ok")
+        return ("not at target yet", "warn") if e.get("cutoff_unmet") else ("has file", "ok")
     air = local_dt(e.get("air"))           # airDateUtc: compared in local time, not as a UTC date string
     if not e.get("air") or (air.date().isoformat() > today if air and today else air > datetime.datetime.now()
                             if air else str(e.get("air"))[:10] > (today or datetime.date.today().isoformat())):
@@ -32461,7 +36868,7 @@ def render_seasons(res, back, libs=None, snoozed=()):
         x, es, fs = seasons.get(sn) or {}, ep_by.get(sn) or [], file_by.get(sn) or []
         states = [episode_state(e, today) for e in es]
         miss = sum(1 for w, _ in states if w == "missing")
-        cut = sum(1 for w, _ in states if w == "below cutoff")
+        cut = sum(1 for w, _ in states if w == "not at target yet")
         label = "Other files" if sn is None else "Specials" if sn == 0 else f"Season {sn}"
         if es:
             have, total = sum(1 for e in es if e.get("has_file")), len(es)
@@ -32477,7 +36884,7 @@ def render_seasons(res, back, libs=None, snoozed=()):
         if miss:
             head.append(f"<b class=bad>{miss} missing</b>")
         if cut:
-            head.append(f"<b class=warn>{cut} below cutoff</b>")
+            head.append(f"<b class=warn>{cut} not at target yet</b>")
         if size:
             head.append(f"<span class=mut>{_e(size_text(size))}</span>")
         body = []
@@ -32511,17 +36918,17 @@ def render_seasons(res, back, libs=None, snoozed=()):
                                            "small")]], "Search")
                 num = f"S{sn:02d}E{_int(e.get('episode')):02d}" if e.get("episode") is not None else f"S{sn:02d}"
                 f = file_of.get((sn, _int(e.get("episode")))) if e.get("has_file") else None
-                tint = " class=eps-miss" if word == "missing" else " class=eps-cut" if word == "below cutoff" else ""
+                tint = " class=eps-miss" if word == "missing" else " class=eps-cut" if word == "not at target yet" else ""
                 monc = (f"{mon_icon(True)}yes" if e.get("monitored") else f"{mon_icon(False)}no")
                 stc = "" if word == "has file" else f"<span class={cls}>{_e(word)}</span>"
                 if word == "missing" and sn is not None:
                     # why this one is missing: Why not for its season (read-only)
                     stc += (f" <a class=mut href='{_e(page_url('/why-not', title=name[:200], season=sn))}'>Why?</a>")
                 rows.append(f"<tr id='{rid}'{tint}><td class=nw>{_e(num)}</td>"
-                            f"<td>{_e(e.get('title') or '')}</td>"
-                            f"<td class=nw>{_e(str(e.get('air') or '')[:10] or '-')}</td>"
-                            + (f"<td>{monc}</td>" if mcol else "") +
-                            f"<td>{stc}{file_pills(f)}</td>"
+                            f"<td class=ept>{_e(e.get('title') or '')}</td>"
+                            f"<td class='nw epa'>{_e(str(e.get('air') or '')[:10] or '-')}</td>"
+                            + (f"<td class=epm>{monc}</td>" if mcol else "") +
+                            f"<td class=epf>{stc}{file_pills(f)}</td>"
                             f"<td class='act fx'><div class=acts>{acts}</div></td></tr>")
             body.append("<table class=eps><tr><th>episode</th><th>title</th><th>air date</th>"
                         + ("<th>monitored</th>" if mcol else "") + "<th>file</th><th class=act><span class=sr>actions</span></th></tr>" + "".join(rows) +
@@ -32621,7 +37028,8 @@ def with_playing_warning(body, f):
                "Renaming the file can stop their playback." if f.get("do") == "rename" else
                "The date change shows after they finish.") + "</div>")
     i = body.find("</h2>")
-    return body[:i + 5] + warn + body[i + 5:] if i >= 0 else warn + body
+    out = body[:i + 5] + warn + body[i + 5:] if i >= 0 else warn + body
+    return confirm_text(out, **getattr(body, "slots", {}))
 
 
 def render_lidarr_page(rep, job=None):
@@ -32640,7 +37048,7 @@ def render_lidarr_report(rep, job=None):
     if not isinstance(rep, dict):
         if not job:
             return ""
-        return (head + "<p class=mut>No Lidarr report yet. The lidarr-report job reads each Lidarr's quality "
+        return (head + "<p class=mut>No Lidarr report yet. The Lidarr profiles report reads each Lidarr's quality "
                 "profiles, size limits, Wanted totals and artists per profile. It only reads.</p>" +
                 (run_now_cell("lidarr-report", job, "/profiles/lidarr") if job.get("enabled") else
                  turn_on_form("lidarr-report", "/profiles/lidarr")) + "</section>")
@@ -32694,9 +37102,9 @@ def render_lidarr_report(rep, job=None):
 def render_backup_check(rep, job=None):
     """Apps: each arr's newest backup and whether its database reads back (the backup-check job's last report)"""
     head = ("<section id=arr-backups><h2>The arrs' own backups (checked)</h2><p class=mut>Not to be confused with "
-            "the snapshots above: these are the zips Radarr and Sonarr make themselves.</p>")
+            "the backups above: these are the zips Radarr and Sonarr make themselves.</p>")
     if not isinstance(rep, dict):
-        return (head + "<p class=mut>No backup check yet. The backup-check job opens each arr's newest backup zip and "
+        return (head + "<p class=mut>No backup check yet. The Arr backup check opens each arr's newest backup zip and "
                 "checks its database with sqlite's integrity check, on a copy.</p>" +
                 ((run_now_cell("backup-check", job, "/backups") if job.get("enabled") else
                   turn_on_form("backup-check", "/backups")) if job else "") + "</section>")
@@ -32789,7 +37197,8 @@ def wanted_acts(app, lib, r, back, libs, future=False):
     base = {"instance": lib, "item": str(_int(r["item"])), "title": str(r.get("title") or "")[:200]}
     if app == "sonarr":
         if _int(r.get("ep_id")) <= 0:
-            return where
+            # no episode to search here: the title's own page has its Search buttons (never a dead end)
+            return f"<a class=btn href='{_e(title_href(lib, _int(r['item'])))}'>Open the title</a>"
         ep = dict(base, episode=str(_int(r["ep_id"])))
         return (act_form(dict(ep, do="episode-search", label="Search now"), back, "pri") +
                 act_form(dict(ep, do="episode-releases", label="Interactive Search"), back, "small"))
@@ -32972,7 +37381,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     reads = [(n, x) for n, x in every if isinstance(x, dict)]
     failed = [n for n, x in every if not isinstance(x, dict)]
     # a library that didn't answer: why, what to check, and its own tab to try again
-    errs = [Html(f"{_e(n)} didn't answer: {error_fix_html(x, lib=n)} <a href='{_e(wanted_href(n, None, tab, sort))}'>"
+    errs = [Html(f"{lib_error_html(n, x)} <a href='{_e(wanted_href(n, None, tab, sort))}'>"
                  "Try again</a>") for n, x in every if not isinstance(x, dict)]
 
     def total(x, k):
@@ -32983,6 +37392,8 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         f"<a href='{_e(wanted_all_href(k, sort))}'{' aria-current=page' if k == tab else ''}>{_e(v)}"
         f"<span class=sr> </span><span class=c>{sum(total(x, k) for _n, x in reads)}</span></a>" for k, v in WANTED_ALL_TABS.items()) +
         "</div>")
+    out.append(wanted_lead(sum(total(x, "missing") for _n, x in reads), sum(total(x, "cutoff") for _n, x in reads),
+                           len(reads)))
     out.append(f"<p class=mut>Read from each library in the last {WANTED_TTL // 60} minutes (<a href='"
                f"{_e(wanted_all_href(tab, sort))}&amp;fresh=1'>Check again</a>).</p>")
     back = wanted_all_href(tab, sort)
@@ -32991,7 +37402,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         for n, x in reads:
             items += [(x.get("app"), n, r) for r in x.get("calendar") or [] if isinstance(r, dict)]
             errs += [f"{n}: {e}" for e in _strs(x.get("errors")) if e.startswith("calendar")]
-        out += [f"<p class=warn>{e if isinstance(e, Html) else _e(e)}</p>" for e in errs]
+        out += [f"<div class='warn errbox'>{e if isinstance(e, Html) else _e(e)}</div>" for e in errs]
         out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days, every library <span class=mut>"
                    f"({len(items)})</span></h2>" + (_calendar_html(items, back, libs, True) if items else
                                                     "<p class=mut>Nothing monitored comes out in the next two weeks."
@@ -33004,7 +37415,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         per.append(f"<a href='{_e(wanted_href(n, None, tab, sort))}'>{_e(n)}</a> {_int(blk.get('total'))}")
         errs += [f"{n}: {e}" for e in _strs(x.get("errors")) if e.startswith(tab)]
     per += [f"{_e(n)} <span class=warn>didn't answer</span>" for n in failed]
-    out += [f"<p class=warn>{e if isinstance(e, Html) else _e(e)}</p>" for e in errs]
+    out += [f"<div class='warn errbox'>{e if isinstance(e, Html) else _e(e)}</div>" for e in errs]
     what = ("Monitored and released, no file yet." if tab == "missing" else WANTED_CUTOFF_WORDS)
     out.append(_wanted_sort_bar(lambda k: wanted_all_href(tab, k), sort))
     tot = sum(total(x, tab) for _n, x in reads)
@@ -33016,7 +37427,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
                f"({arrtool.WANTED_PAGE}) of each library, merged; open a library for the rest of its list.</p>"
                + (f"<p>{' · '.join(per)}</p>" if per else "")
                + (_wanted_rows_html(_wanted_merge(items, sort), back, libs, True, "date") if items else
-                  "<p class=mut>Nothing here.</p>") + "</section>")
+                  "<p class=mut>Nothing on this list in the libraries that were read.</p>") + "</section>")
 
 
 def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=None, sort="newest", unlisted=0):
@@ -33034,7 +37445,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         for n in choices) + "</div>"
     out = [tabs, flash_html(note, err)]
     if not choices:
-        out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>The config lists none.</p></section>")
+        out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on Settings → Libraries, or run the setup wizard.</p></section>")
         out.append(_wanted_unlisted_note(unlisted))
         return page("Wanted", "".join(out), current="/wanted")
     if every is not None:
@@ -33049,8 +37460,8 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     if not isinstance(d, dict):
         # why (in words, with the place to check it), and the same tab again; nothing was changed
         out[1] = flash_html(note)
-        out.append(f"<section class=bad id=msg role=alert><p>{_e(lib)} didn't answer: "
-                   f"{error_fix_html(err or 'no answer', lib=lib)}</p><p>Nothing was changed. <a class='btn small' "
+        out.append(f"<section class=bad id=msg role=alert><div class=errbox>"
+                   f"{lib_error_html(lib, err or 'no answer')}</div><p>Nothing was changed. <a class='btn small' "
                    f"href='{_e(wanted_href(lib, None, tab, sort))}'>Try again</a> <a class='btn small' "
                    "href='/apps#unreachable'>Apps</a></p></section>")
         return page("Wanted", "".join(out), current="/wanted")
@@ -33072,13 +37483,14 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     out.append("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
         f"<a href='{_e(wanted_href(lib, None, k, sort))}'{' aria-current=page' if k == tab else ''}>"
         f"{_e(WANTED_TABS[k])}<span class=sr> </span><span class=c>{count(k)}</span></a>" for k in shown) + "</div>")
+    out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib))
     out.append(f"<p class=mut>Read from {_e(lib)} {when_text(d.get('at'))}; reused for "
                f"{WANTED_TTL // 60} minutes (<a href='{_e(wanted_href(lib, page_n, tab, sort))}&amp;fresh=1'>Check "
                "again</a>). Nothing here changes anything until you press a button.</p>")
     for e in _strs(d.get("errors")):
         # each list's error on its own tab (a Cutoff unmet error isn't Missing's)
         if not any(e.startswith(k) for k in WANTED_TABS) or e.startswith(tab or "missing"):
-            out.append(f"<p class=warn>{error_fix_html(e, lib=lib)}</p>")
+            out.append(f"<div class='warn errbox'>{error_fix_html(e, lib=lib)}</div>")
     size = _int(d.get("page_size")) or arrtool.WANTED_PAGE
     if tab in ("missing", "cutoff"):
         what = ("Monitored and released, no file yet." if tab == "missing" else WANTED_CUTOFF_WORDS)
@@ -33090,7 +37502,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         out.append(f"<section id={tab}><h2>{WANTED_TABS[tab]} <span class=mut>({total})</span></h2><p class=mut>"
                    f"{_help_h(what)}</p>" + (_wanted_table(app, lib, rows, back, libs, "released" if app == "radarr"
                                                        else "air date")
-                                         if rows else "<p class=mut>Nothing on this page.</p>") +
+                                         if rows else f"<p class=mut>Nothing on this list for {_e(lib)}.</p>") +
                    pager(lambda n: wanted_href(lib, n, tab, sort), min(page_n, pages), pages) + "</section>")
     elif tab == "calendar":
         out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days <span class=mut>({len(cal)})</span>"
@@ -33198,7 +37610,8 @@ VIEWER_ACTIONS = {"token-create": "Make a viewer token", "token-rotate": "Rotate
                   "password-remove": "Remove the viewer password"}
 _SETTINGS_TAB_BACK_RX = re.compile(r"^/settings\?tab=[a-z]{2,20}\Z")
 CONVERT_POST = "/changes/convert-tiers"
-CHANGE_POSTS = ("/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
+FMTKEEP_POST = "/changes/format-choice"
+CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
                 "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
@@ -33441,24 +37854,26 @@ def render_trash_formats(cat, libs, have, q=None, note="", err=""):
     c_ = q.get("cat") if q.get("cat") in arrtool.TRASH_CATEGORIES else ""
     back = page_url("/templates", show="formats", app=app, cat=c_)
     ca = cat[app]
-    out = [templates_tabs("formats"), flash_html(note, err), help_list(
-        [Html("<b>Score</b>: 0 marks matching releases without changing which one wins. A positive score is a bonus "
-              "on top of the release-group ladder: all your formats' bonuses together must stay under the gap "
-              "between two ranks, so Changes refuses one that would cross it. TRaSH's own score is shown beside, "
-              "for reference."),
-         "Formats TRaSH lists as conflicting are never staged together in one library.",
-         "Stage the group stages a group's required and default formats at score 0; then give each the score you "
-         "want in its row.",
-         "Where this tool's own formats already cover part of a group, its card names them: a release that matches "
-         "both is scored by both.",
-         Html("Then plan, read and Apply on <a href='/changes'>Changes</a>. Nothing here writes to an arr.")],
-        more=["Managed and Language guards only libraries only: those are the modes that build your own custom formats. "
+    # the answer first: these are optional extras; the rules for staging them and where they come from under More
+    out = [templates_tabs("formats"), flash_html(note, err),
+           "<p class=pans><b>Optional extras: most owners need none of these.</b> Add one only for something the ladder "
+           "doesn't cover, for example to prefer Atmos audio or one streaming service. Stage it for a library, then "
+           "plan and Apply on <a href='/changes'>Changes</a>; nothing here writes to an arr.</p>", help_list(
+        ["Stage the group stages a group's required and default formats at score 0; then give each the score you "
+         "want in its row."],
+        more=[Html("<b>Score</b>: 0 marks matching releases without changing which one wins. A positive score is a "
+                   "bonus on top of the release-group ladder: all your formats' bonuses together must stay under the "
+                   "gap between two ranks, so Changes refuses one that would cross it. TRaSH's own score is shown "
+                   "beside, for reference."),
+              "Formats TRaSH lists as conflicting are never staged together in one library.",
+              "Where this tool's own formats already cover part of a group, its card names them: a release that "
+              "matches both is scored by both.",
+              "Managed and Language guards only libraries only: those are the modes that build your own custom formats. "
               "Read-only libraries are never offered.",
               "A format whose regex uses syntax only .NET understands (a look-behind of varying length) can't pass "
-              "this tool's config check, so it isn't offered: the last fold names them."],
-        lead=Html("TRaSH Guides' HDR, audio, streaming-service and language custom formats. Stage one for a library "
-                  "and it becomes one of that library's own custom formats. "
-                  + trash_source_line(cat)))]
+              "this tool's config check, so it isn't offered: the last fold names them.",
+              Html("TRaSH Guides' HDR, audio, streaming-service and language custom formats; staged, one becomes one "
+                   "of that library's own custom formats. " + trash_source_line(cat))])]
 
     def chip(label, a, cc, on):
         return f"<a class='chip{' on' if on else ''}' href='{_e(page_url('/templates', show='formats', app=a, cat=cc))}'>" \
@@ -33727,6 +38142,55 @@ def webhook_classify(source, body):
     return event, (tuple(table[key]) if key else ()), ids
 
 
+# http.server's own refusals (the request may be half parsed): one plain sentence under the code, still plain text
+SEND_ERROR_WORDS = {
+    400: "The request didn't arrive whole. Reload the page and try again.",
+    408: "The request came too slowly. Reload the page and try again.",
+    414: "The address is too long. Go back to the page and use its buttons and links.",
+    431: "The request's headers are too large: clear this site's cookies and reload.",
+    501: "This address only answers the page's own requests. Open the page and use its buttons.",
+    505: "This browser or tool speaks an HTTP version the page doesn't. Open it in an ordinary browser.",
+}
+
+# the "Not done" page's words for refusals written for an API caller: (pattern, plain sentence). The text itself is
+# kept as the exact error (an API caller gets only it)
+REFUSAL_WORDS = (
+    (re.compile(r"^(?:use POST|use GET|method not allowed)\b", re.I),
+     "This address only works from a button on the page. Go back and press the button."),
+    (re.compile(r"^cross-origin request refused\b"),
+     "For safety this button only works when the page is opened at its own address. Open Optimizearr the way you "
+     "normally do and press it again."),
+    (re.compile(r"^(?:send the form with a Content-Length|bad Content-Length|request too large|the request body came "
+                r"too slowly|the form is too large|bad form)\b", re.I),
+     "The form didn't arrive whole. Go back, reload the page and try again."),
+    (re.compile(r"^area: one of the To fix areas"), "That To fix list doesn't exist. Go back to To fix and pick one."),
+    (re.compile(r"^title: a movie or series name\s*\Z"), "Type a movie or series name first."),
+    (re.compile(r"^read-only viewer\b"),
+     "This login can look but not change anything. Log in with the owner's password to change things."),
+    (re.compile(r"^this page failed; see service\.log|^this action failed; see service\.log"),
+     "This failed inside Optimizearr. Nothing more was sent; the service log has the details."),
+)
+
+
+def refusal_parts(text):
+    """(plain sentence, exact error) for a "Not done" page: a sentence written for an API caller in the page's words
+    (REFUSAL_WORDS), a said_with message in its two parts, raw output through said_parts"""
+    t = str(text or "").strip()
+    for rx, words in REFUSAL_WORDS:
+        if rx.search(t):
+            return words, t
+    return said_parts(t)
+
+
+def refusal_html(text):
+    """a refused button's or a failed page's message as html: the plain sentence (and its fix link) first, the exact
+    error under it"""
+    plain, detail = refusal_parts(text)
+    ew = error_words(detail) if detail else None
+    fix = ew.fix if ew and ew.kind in ERROR_WORDS and ew.kind != "notjson" else ""
+    return f"<p><span class=errp>{_e(plain)}{' ' + fix if fix else ''}</span></p>{error_detail_html(detail)}"
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     server_version = "optimizearr"
@@ -33745,7 +38209,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         sent before any of our code runs: plain text with every security header, not the stdlib's bare HTML page.
         The request may be half parsed here (no headers, no path), so nothing else of the request is read."""
         short = self.responses.get(code, ("Error",))[0]
-        data = f"{code} {message or short}\n".encode("utf-8", "replace")
+        plain = SEND_ERROR_WORDS.get(code, "")
+        data = f"{code} {message or short}\n{plain + chr(10) if plain else ''}".encode("utf-8", "replace")
         self.send_response(code, message)
         self.send_header("Connection", "close")
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -34151,6 +38616,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         name = str(self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()[:100]
         name = name if _HOST_RX.match(name) else "the-name"        # never echo anything but a plain host name
+        if "text/html" in (self.headers.get("Accept") or ""):
+            # a browser gets a plain page (no sidebar, nothing read): the one thing to do first, the config way under
+            # More. Links can't help here: this host name is the thing refused
+            snippet = _e(f'"service": {{"allowed_hosts": ["{name}"]}}')
+            self._send(421, "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport "
+                            "content='width=device-width,initial-scale=1'><title>Unknown host name</title></head>"
+                            "<body><main id=msg role=alert><h1>Unknown host name</h1><p><b>Open this page by the "
+                            "server's IP address</b> (for example http://192.168.1.10:8484): this name isn't on its "
+                            f"list of host names yet.</p><p>Then, to use <b>{_e(name)}</b> too, add it on Settings → "
+                            "General → Other host names.</p><details><summary>More: add it in the config file instead"
+                            "</summary><p>In instances.json, in the folder mounted at /config (Compose: "
+                            f"./optimizearr-config/instances.json):</p><pre>{snippet}</pre></details></main></body>"
+                            "</html>", "text/html; charset=utf-8")
+            return False
         self._send(421, "unknown host name: open this page by the server's IP address (then add the name on "
                         "Settings → General → Other host names), or add it to instances.json yourself, in the folder "
                         "mounted at /config (Compose: ./optimizearr-config/instances.json): "
@@ -34196,8 +38675,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if "text/html" in (self.headers.get("Accept") or "") and getattr(self, "_readable", False):
                     try:
                         body = page("This page failed", "<section class=warn role=alert><p>This page couldn't be "
-                                    "shown: something it reads failed. The details are in the service log.</p><p>"
-                                    "<a class=btn href='/'>Status</a> <a class=btn href='/system/logs?job=service'>"
+                                    "shown: something it reads failed. The details are in the service log.</p>" +
+                                    error_detail_html(f"{type(e).__name__} · service log "
+                                                      f"{self.service.clock():%m-%d %H:%M}") +
+                                    "<p><a class=btn href='/'>Status</a> <a class=btn href='/system/logs?job=service'>"
                                     "Service log</a></p></section>")
                         return self._send(500, body, "text/html; charset=utf-8")
                     except Exception:
@@ -34291,12 +38772,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 cs, ch = self.service.changes_status(), self.service.change_choices()
             except (arrtool.Abort, OSError, ValueError) as e:
-                return self._send(500, f"cannot load the config: {arrtool.redact(e)}")
+                return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/changes":
                 return self._send(200, json.dumps(dict(cs, choices=ch), indent=1), "application/json")
             pick = q.get("decision") if q.get("decision") in (ch.get("decisions") or ()) else None
+            # the applied card names Setup's next step: read only when that card shows
+            nxt = setup_next_step(self.service.status()) if apply_card(cs.get("apply") or {}) and \
+                plan_freshness(cs, cs.get("plan") or {})[0] == "applied" else None
             return self._send(200, render_changes(cs, ch, self.service.flash.get(q.get("error", ""), ""), pick,
-                                                  self.service.flash.get(q.get("msg", ""), ""), q.get("at")),
+                                                  self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt),
                               "text/html; charset=utf-8")
         if path == "/api/summary":
             return self._send(200, json.dumps(self.service.summary(), indent=1), "application/json")
@@ -34348,7 +38832,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/system/logs":
             job = q.get("job")
             return self._send(200, render_logs(self.service.state_dir, job if job in log_names() else None,
-                                               level=q.get("level", ""), q=q.get("q", "")),
+                                               level=q.get("level", ""), q=q.get("q", ""),
+                                               jobs=self.service.jobs_now()),
                               "text/html; charset=utf-8")
         if path == "/system/about":
             svc = self.service
@@ -34443,6 +38928,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError as e:
                 rows, err = [], arrtool.redact(e)
             view = settings_view(svc)
+            if q.get("tab") in (None, "", "keys"):
+                view["unused_keys"] = svc.unused_key_rows() if svc.auth_on() else []
             if q.get("tab") == "general":
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
@@ -34451,6 +38938,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:
                         err = err or arrtool.redact(e)
+            if q.get("tab") == "libraries" and q.get("remove") in (view.get("modes") or {}):
+                view["remove"] = q["remove"]          # a library named by the config: its Remove… row opened
             if q.get("tab") == "libraries" and not view.get("static"):
                 if q.get("find") in ("1", "fresh"):
                     try:
@@ -34577,9 +39066,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(429, f"{arrtool.redact(e)}\n")
                 return self._send(429, render_why_not(None, title, season, arrtool.redact(e)), "text/html; charset=utf-8")
             except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
-                why = "timed out" if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+                why = timeout_words("Radarr/Sonarr") if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
                 if path == "/api/why-not":
-                    return self._send(502, f"{why}\n")
+                    return self._send(502, "timed out\n" if isinstance(e, subprocess.TimeoutExpired) else f"{why}\n")
                 return self._send(200, render_why_not(None, title, season, why), "text/html; charset=utf-8")
             if path == "/api/why-not":
                 return self._send(200, json.dumps(res, indent=1), "application/json")
@@ -34653,7 +39142,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except BlockingIOError as e:
                 code, err = 429, arrtool.redact(e)
             except arrtool.Abort as e:
-                code, err = 500, f"cannot load the config or tier data: {arrtool.redact(e)}"
+                code, err = 500, config_refusal_words(arrtool.redact(e), "load")
             if res is not None and arr:
                 try:
                     batch = self.service.explain_batch(titles.splitlines(), inst, False)
@@ -34700,9 +39189,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                        arrtool.redact(e)), "text/html; charset=utf-8")
             except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, IndexError) as e:
                 # TimeoutExpired's text is the whole command line: say "timed out" instead
-                why = "timed out" if isinstance(e, subprocess.TimeoutExpired) else SECRET_RX.sub("[redacted]", arrtool.redact(e))
+                why = (timeout_words("Radarr/Sonarr") if isinstance(e, subprocess.TimeoutExpired)
+                       else SECRET_RX.sub("[redacted]", arrtool.redact(e)))
                 if path == "/api/explain":
-                    return self._send(502, why)
+                    return self._send(502, "timed out" if isinstance(e, subprocess.TimeoutExpired) else why)
                 # the arr couldn't answer: this tool's own formats still say how the name scores (no arr call)
                 b = None
                 try:
@@ -34798,7 +39288,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                       "text/html; charset=utf-8")
                 return self._send(400, arrtool.redact(e))
             except arrtool.Abort as e:
-                return self._send(500, f"cannot load the config: {arrtool.redact(e)}")
+                return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/what-if":
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, self.service.whatif_tiers(), group, tier), "text/html; charset=utf-8")
@@ -34838,12 +39328,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     every.append((n, svc.wanted(n, 1, sort)))
                 except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
                         json.JSONDecodeError) as e:
-                    every.append((n, "timed out" if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)))
+                    every.append((n, timeout_words(n) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)))
         if lib:
             try:
                 d = svc.wanted(lib, p, sort)
             except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
-                err = "timed out" if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+                err = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
         if api:
             return self._send(200 if d else 502, json.dumps(d if d else {"error": err}, indent=1), "application/json")
         return self._send(200, render_wanted(d, lib, libs, svc.libs(), svc.flash.get(q.get("msg", ""), ""),
@@ -34864,7 +39354,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         def fail(code, msg):
             bk = f"<a class=btn href='{_e(came[0])}'>Back to {_e(came[1])}</a> " if came else ""
-            return self._send(code, page("Title", f"<section class=warn><h2>Can't show this title</h2><p>{_e(msg)}</p>"
+            return self._send(code, page("Title", f"<section class=warn><h2>Can't show this title</h2><div class=errbox>"
+                                                  f"{error_fix_html(msg, lib=lib if lib in svc.libs() else None)}</div>"
                                                   f"<p>{bk}<a class=btn href='/find'>Find a title</a></p></section>"),
                               "text/html; charset=utf-8")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")) or not lib:
@@ -34887,9 +39378,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, render_title(
                         res, svc.title_context(lib, res["id"], res.get("title"), res.get("year"), res.get("app")), svc.title_links(lib, res),
                         svc.libs(), svc.safe_overlay_choices(), None,
-                        "Why not: " + ("timed out" if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)),
+                        "Why not: " + said_mid(timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired)
+                                               else arrtool.redact(e)),
                         note, err, came), "text/html; charset=utf-8")
-            return fail(502, "timed out" if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))
+            return fail(502, timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))
         return self._send(200, render_title(res, svc.title_context(lib, res["id"], res.get("title"), res.get("year"), res.get("app")),
                                             svc.title_links(lib, res), svc.libs(), svc.safe_overlay_choices(),
                                             res.get("why_not") if why else None, "", note, err, came),
@@ -34958,8 +39450,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     try:
                         if full:          # the service log can't be written either: say what is wrong here
                             return self._refused_page(500, full, self._referer_back("/"))
-                        return self._refused_page(500, "This action failed. Nothing more was sent; the details are in "
-                                                       "the service log.", self._referer_back("/"), log=True)
+                        return self._refused_page(500, said_with(
+                            "This action failed inside Optimizearr. Nothing more was sent; the service log has the "
+                            "details.", f"{type(e).__name__} · service log {self.service.clock():%m-%d %H:%M}"),
+                            self._referer_back("/"), log=True)
                     except Exception:
                         pass
                 return self._send(500, full or "this action failed; see service.log")
@@ -34999,10 +39493,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return page(head, f"<section class=warn id=msg role=alert><p>{words}{mean}</p><p>{go}"
                               f"<a class=btn href='{_e(back)}'>Back</a> <a class=btn href='/'>Status</a> "
                               "<a class=btn href='/find'>Find a title</a></p></section>"), "text/html; charset=utf-8"
+        if self.command != "POST":
+            head = "Can't show this"
         more = (" <a href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> can put back an earlier config."
-                if "cannot load the config" in text else
+                if text.startswith((CFG_FILE_LEAD, CFG_LOAD_LEAD)) else
                 " <a href='/settings?tab=schedule'>Settings → Schedule</a>" if "Settings → Schedule" in text else "")
-        return page(head, f"<section class=bad id=msg role=alert><p>{_e(text.strip())}</p><p>"
+        return page(head, f"<section class=bad id=msg role=alert>{refusal_html(text)}<p>"
                           f"<a class=btn href='{_e(back)}'>Back</a>{more}</p></section>"), "text/html; charset=utf-8"
 
     def _refused_page(self, code, why, back="/", log=False):
@@ -35012,7 +39508,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(code, f"{why}\n")
         self._readable = True
         lg = " <a class=btn href='/system/logs?job=service'>Service log</a>" if log else ""
-        return self._send(code, page("Not done", f"<section class=bad id=msg role=alert><p>{_e(why)}</p><p>"
+        return self._send(code, page("Not done", f"<section class=bad id=msg role=alert>{refusal_html(why)}<p>"
                                                  f"<a class=btn href='{_e(back)}'>Back</a>{lg}</p></section>"),
                           "text/html; charset=utf-8")
 
@@ -35085,10 +39581,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._admin_ok = True
         if getattr(self.service, "safe_mode", None) and path not in SAFE_MODE_POSTS:
             # only logging in and out, the first password, Roll back… and Discard while the config is refused
-            return self._refused_page(503, "Safe mode: the config was refused at start, so this button is off. Put "
-                                           "a good config back with Settings → General → Roll back… (Config "
-                                           f"backups), or fix the file by hand. Why: {self.service.safe_mode}",
-                                      back="/settings?tab=general#config-backups")
+            return self._refused_page(503, SAFE_MODE_REFUSAL, back="/settings?tab=general#config-backups")
         if path == "/logout":
             try:
                 self.service.end_sessions()
@@ -35142,7 +39635,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = self.service.recheck_apps() if f.get("job") == RECHECK_APPS else \
                     self.service.run_now(f.get("job", ""), every)
             except ValueError as e:
-                code = 400 if "once per" not in arrtool.redact(e) else 429
+                code = 429 if re.search(r"once (?:per|every)\b", arrtool.redact(e)) else 400
                 if "text/html" in (self.headers.get("Accept") or ""):
                     why = arrtool.redact(e)
                     return self._send(303, "refused", extra={"Location": flash_to(back, "error", self.service.flash_error(
@@ -35157,7 +39650,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 got = self._form(BULK_HIDE_FORM_MAX, pairs=True)
                 f = dict(got)
                 if f.get("days") != "30":
-                    raise ValueError("days must be 30")
+                    raise ValueError(STALE_FORM)
                 n = self.service.ignore_fix_bulk([v for k, v in got if k == "id"], "30")
             except (ValueError, KeyError) as e:
                 return self._refused_page(400, arrtool.redact(e), "/fix")
@@ -35241,8 +39734,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if back != "/mismatches":
                     fields["back"] = back
                 self._readable = True
-                return self._send(200, render_confirm("Confirm", bulk_rename_confirm_text(done, refused),
-                                                      BULK_RENAME_POST, fields, "Rename them", back),
+                text = bulk_rename_confirm_text(done, refused)
+                return self._send(200, render_confirm("Confirm", text, BULK_RENAME_POST, fields,
+                                                      f"Rename {plural(sum(len(fs) for _, _, fs in done), 'file')}",
+                                                      back, **text.slots),
                                   "text/html; charset=utf-8")
             picks = [f[k] for k in (f"t{i}" for i in range(BULK_RENAME_MAX + 1)) if f.get(k)]
             if not picks or len(picks) > BULK_RENAME_MAX or any(k not in {f"t{i}" for i in range(BULK_RENAME_MAX)}
@@ -35283,7 +39778,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if do == "import":
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
-                        raise ValueError("import-as would not import it: " + (preview.splitlines() or ["?"])[-1][:300])
+                        raise ValueError("This download can't be imported from here: " + (preview.splitlines() or ["?"])[-1][:300])
                 elif do in arrtool.PREVIEW_ACTIONS:
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
@@ -35309,28 +39804,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f.pop("blocklist", None)                 # only the confirm page's own tick box sets it
                     preview = svc.delete_file_preview(f)
                 self._readable = True
+                act_text = with_playing_warning(act_confirm_text(f, preview), f)
                 # the Remove… confirm is a Confirm page like every other (the sidebar still marks Queue)
                 return self._send(200, render_confirm(
                     "Confirm",
-                    with_playing_warning(act_confirm_text(f, preview), f), ACT_POST,
+                    act_text, ACT_POST,
                     {k: f[k] for k in ACT_FIELDS + ("back",)
                                                                         if f.get(k) and k != "understood"},
-                    QUEUE_REMOVE_LABEL[queue_remove_kind(f, preview)] if do == "queue-remove" else
-                    delete_file_label(f) if do == "delete-file" else
-                    dict({"unmonitor": "Unmonitor it", "monitor": "Monitor it", "import": "Import it", "queue-remove": "Remove it",
-                          "unblock": "Unblock", "rename": "Rename", "plex-fix-date": "Put the date back",
-                          "ms-fix-date": "Put the date back", "ms-refresh": "Refresh", "add-title": "Add it",
-                          "replace-corrupt": "Delete it and search",
-                          "force-import": "Import it"}, **FIX_CONFIRM_LABEL, **CLIENT_CONFIRM_LABEL).get(
-                        f["do"], "Confirm"), back,
+                    act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
-                    check=danger_check(do) if do in arrtool.DANGER_ACTIONS else
+                    check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
+                    if do in arrtool.DANGER_ACTIONS else
                     DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
-                    current="/queue" if do == "queue-remove" else None),
+                    current="/queue" if do == "queue-remove" else None,
+                    **getattr(act_text, "slots", {})),
                     "text/html; charset=utf-8")
             if f.get("do") in SLOW_ACTS and "text/html" in (self.headers.get("Accept") or ""):
                 tok, done = svc.act_start(f, back)
@@ -35418,10 +39909,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         name = f.get("journal", "")
         back = (undo_spec(name) or {}).get("back") or "/activity"
+        # pressed on the Activity log: its result (or refusal) shows there, not on the journal's own page
+        back = f["back"] if f.get("back") in UNDO_EXTRA_BACKS else back
         try:
             if f.get("confirmed") != "1":
                 svc.undo_journal(name)
-                job_f, fn = {"do": "undo-preview"}, (lambda: svc.undo_preview(name))
+                job_f, fn = {"do": "undo-preview"}, (lambda: dict(svc.undo_preview(name), back=back))
             else:
                 svc.undo_journal(name)
                 if f.get("understood") != "1":
@@ -35503,7 +39996,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
             return self._act_result(svc.act_take(tok))
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
-            why = "it took too long; see the queue-clean journal and the arr's queue" if isinstance(
+            why = "it took too long; see the Activity log (Queue cleaning) and the arr's queue" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to("/queue", "error", svc.flash_error(why))})
@@ -35562,7 +40055,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ValueError("bad Content-Length")
         if not 0 < n <= limit:
             self.close_connection = True
-            raise ValueError("the file is too large (1 MiB, 8 MiB for a database)")
+            raise ValueError("the file is too large (1 MB, 8 MB for a database)")
         body = self._read_body(n)
         msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
             b"Content-Type: " + ctype.encode("latin-1", "replace") + b"\r\n\r\n" + body)
@@ -35638,28 +40131,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("add confirmed=1 to save: nothing was changed")
                 self._readable = True
                 if undo:
-                    body = (f"<h2>Put {_e(n)} back in the config?</h2><p>Optimizearr's own config goes back to the "
-                            f"backup Stop checking made: <code>state/config-backups/{_e(f.get('backup'))}</code>. "
-                            "Nothing else in it changed since. No arr is changed.</p>")
+                    body = f"<h2>Put {_e(n)} back in the config?</h2>"
+                    slots = {"does": f"Optimizearr starts reading {_e(n)} again: its settings go back to how they were "
+                                     "before Stop checking.",
+                             "keeps": "Everything else in Optimizearr's settings, and the app itself: nothing in it "
+                                      "changes.",
+                             "undo": f"press Stop checking… on {_e(n)} again.",
+                             "detail": f"The backup is <code>state/config-backups/{_e(f.get('backup'))}</code>."}
                 else:
+                    going = svc.stop_checking_keys(n)
                     body = (f"<h2>Stop checking {_e(n)}?</h2><div class='banner bad' role=alert><b>{_e(n)} is taken "
-                            "out of Optimizearr's config.</b> No job reads it again and it leaves this page. Only "
-                            "this tool's own config changes: the arr itself is not touched.</div><p>The old config "
-                            "is kept in <code>state/config-backups/instances-&lt;date-time&gt;.json</code> (the name "
-                            "is shown after); Undo on Apps → Changed from this page puts it back while nothing else "
-                            "in the config has changed.</p>")
+                            "out of Optimizearr's settings.</b> No job reads it again and it leaves this page.</div>")
+                    slots = {"does": f"Optimizearr stops reading {_e(n)}: it is taken out of its own settings." + (
+                                 " Its saved " + ("key is" if len(going) == 1 else "keys are") + " removed from "
+                                 "Settings → Keys too: " + _e(", ".join(going)) + "." if going else ""),
+                             "keeps": "The app itself: nothing in it is touched. Every other library.",
+                             "undo": "Apps → Changed from this page puts it back, while nothing else in the settings "
+                                     "has changed." + (" The removed saved " + ("key isn't" if len(going) == 1 else
+                                                                               "keys aren't") + " in that backup: "
+                                                      "save " + ("it" if len(going) == 1 else "them") + " again on "
+                                                      "Settings → Keys." if going else ""),
+                             "detail": "The old settings are kept in <code>state/config-backups/instances-&lt;date-"
+                                       "time&gt;.json</code> (the name is shown after)."}
                 return self._send(200, render_confirm(
                     "Confirm", body, CONFIG_POST, {k: f[k] for k in ("section", "instance", "backup") if f.get(k)},
-                    "Put it back" if undo else "Stop checking", "/apps", danger=not undo,
-                    check=None if undo else STOP_UNDERSTOOD), "text/html; charset=utf-8")
+                    "Put it back" if undo else f"Stop checking {n}", "/apps", danger=not undo,
+                    check=None if undo else stop_understood(n), **slots), "text/html; charset=utf-8")
             if undo:
                 msg = svc.stop_checking_undo(n, f.get("backup", ""))
             else:
                 if f.get("understood") != "1":
-                    raise ValueError(f"tick \"{STOP_UNDERSTOOD}\" first: nothing was changed")
-                b = svc.stop_checking(n)
-                msg = f"Stopped checking {n}. The old config is state/config-backups/{b}; Undo is under Changed from " \
-                      "this page."
+                    raise ValueError(f"tick \"{stop_understood(n)}\" first: nothing was changed")
+                b, gone = svc.stop_checking(n)
+                msg = f"Stopped checking {n}" + (f", and removed {', '.join(gone)} from Settings → Keys" if gone
+                                                 else "") + \
+                      f". The old config is state/config-backups/{b}; Undo is under Changed from this page."
         except (ValueError, OSError) as e:
             if html_:
                 return self._send(303, "refused", extra={"Location": back_with("/apps", "error",
@@ -35723,17 +40229,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not wizard_host(draft, svc.cfg or {}):
                     raise ValueError("type the server's address first (above Find libraries): this container reads "
                                      "the keys from appdata, but not where the arrs answer")
-                svc.discover_arrs(fresh=True, host=wizard_host_arg(draft, svc.cfg or {}))
-                return to(2, "Found what this server has: tick the ones to add.")
+                res = svc.discover_arrs(fresh=True, host=wizard_host_arg(draft, svc.cfg or {}))
+                rows_ = _wiz_found_libs(res, svc.cfg or {})
+                if any(ok for _r, ok, _w in rows_):
+                    return to(2, "Found what this server has: tick the ones to add.")
+                if rows_:
+                    return to(2, "Found what this server has, and every Radarr and Sonarr in it is already a "
+                              "library: press Next.")
+                return to(2, "Found no Radarr or Sonarr on this server: check its address above.")
             if go == "detect":
                 if _wiz_static(svc.cfg):
                     # nothing to look around on: only the addresses Radarr's and Sonarr's own settings name
-                    svc.detect_apps(fresh=True)
-                    return to(5, "Read Radarr's and Sonarr's download clients: their addresses are suggested below.")
+                    res = svc.detect_apps(fresh=True)
+                    new_ = wizard_preselect(draft, res, svc.cfg or {})
+                    svc.wizard_store(dict(svc.wizard_load(), draft=new_, step=5))
+                    if new_.get("apps") == (draft or {}).get("apps"):
+                        return to(5, "Radarr and Sonarr name no download clients or connections that aren't "
+                                  "already set up: type each address below.")
+                    return to(5, "Read Radarr's and Sonarr's download clients: their addresses are picked below (set "
+                              "Not now on any you don't use), each with its key field.")
                 if not wizard_host(draft, svc.cfg or {}):
                     raise ValueError(WIZ_NO_HOST + ": the apps are looked for at the server's address")
-                svc.detect_apps(fresh=True, host=wizard_host_arg(draft, svc.cfg or {}))
-                return to(5, "Looked for apps: pick the ones to connect.")
+                res = svc.detect_apps(fresh=True, host=wizard_host_arg(draft, svc.cfg or {}))
+                svc.wizard_store(dict(svc.wizard_load(), draft=wizard_preselect(draft, res, svc.cfg or {}), step=5))
+                return to(5, "Looked for apps: the ones found are picked (set Not now on any you don't use), each "
+                          "with its key field.")
             if go == "profiles":
                 names = [n for n, _a, _h in wizard_libraries(draft, svc.cfg or {})][:arrtool.PROFILE_USAGE_MAX]
                 if not names:
@@ -35793,21 +40313,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     svc.wizard_store(dict(svc.wizard_load(), step=3))
                     return to(3, " ".join(good))
                 return to(2, " ".join(good))
-            if go == "appkey" and i == 5:
-                # a key for an app picked on step 5 (its own form, outside the step's): saved for the address
-                # picked, under the variable the saved config will name
-                env = str(f.get("env") or "")
-                row = svc.wizard_app_key(env, f.get("value", ""), draft)
-                st2 = svc.wizard_load()
-                d2 = dict(st2.get("draft") or draft, started=True)
-                if row.get("login"):                      # a login saved: Save names its variables in the config
-                    d2["logins"] = sorted(set(d2.get("logins") or []) | {row["kind"]})
-                svc.wizard_store(dict(st2, draft=d2, appkeys=list(st2.get("appkeys") or []) + [env], step=5))
-                return to(5, f"{env[:64]} saved. After Save, press Test on its row on Settings → Keys.")
-            if go == "keys" and i == 5:
-                draft = wizard_update(5, f, draft, ctx)
-                svc.wizard_store(dict(state, draft=draft, step=5))
-                return to(5, "Picks kept: each one's key slot is under Keys and passwords.")
+            if i == 5 and go in ("next", "back", "update"):
+                # step 5: the picks go in the draft first, then each key typed in a row is saved for its pick (a
+                # refused one keeps the step, with its reason on its row; the picks and addresses stay)
+                typed_keys = any(k.startswith(tuple(WIZ_ROW_KEY_PREFIX.values())) and str(f[k]).strip() for k in f)
+                with svc.lock:
+                    svc.wizard_key_errs = {}
+                try:
+                    draft = wizard_update(5, f, draft, ctx)
+                except ValueError as e:
+                    if go != "back" or typed_keys:
+                        raise ValueError(arrtool.redact(e) + (" (the keys typed weren't saved: type them again)"
+                                                   if typed_keys else "")) from None
+                    svc.wizard_store(dict(state, draft=dict(draft, started=True), step=4, typed=None))
+                    return to(4)                  # Back keeps what was valid before
+                svc.wizard_store(dict(state, draft=draft, step=5, typed=None))
+                saved, errs, words = svc.wizard_step_keys(f, draft)
+                said = (" ".join(saved)[:200] + " saved. " if saved else "") + words
+                if errs:
+                    return to(5, err=f"Not saved: {plural(len(errs), 'key')} (the reason is on its row). " + said)
+                nxt = {"next": 6, "back": 4, "update": 5}[go]
+                svc.wizard_store(dict(svc.wizard_load(), step=nxt))
+                if go == "update":
+                    return to(5, said + ("Picks kept: each one's key field is in its row." if not saved else ""))
+                return to(nxt, said or None)
             if go == "suggest" and i == 3:
                 try:
                     draft = wizard_update(3, f, draft, ctx)       # keep what was picked on the page
@@ -35827,13 +40356,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=wizard_clean({"draft": dict(draft, started=True)})["draft"], step=3))
                 return to(3, f"Set {plural(n_set, 'library', 'libraries')} to the suggestion: check and press Next.")
             if go == "back":
+                lost = ""
                 try:
                     if i not in (1, 7):
                         draft = wizard_update(i, f, draft, ctx)
-                except ValueError:
-                    pass                                  # Back keeps what was valid before
+                except ValueError as e:
+                    lost = f"Step {i}'s changes weren't kept: {arrtool.redact(e)}"   # Back keeps what was valid before
                 svc.wizard_store(dict(state, draft=dict(draft, started=True), step=max(1, i - 1), typed=None))
-                return to(max(1, i - 1))
+                return to(max(1, i - 1), msg=lost or None)
             if go == "next":
                 if i == 7:
                     raise ValueError("press Save… to save")
@@ -35869,19 +40399,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not html_:
                         raise ValueError("add confirmed=1 to save: nothing was changed")
                     self._readable = True
-                    sv_ = {r["env"] for r in svc.key_rows() + svc.wizard_app_slots(draft)
-                           if r.get("state") in ("saved", "env")}
+                    slots_ = svc.wizard_app_slots(draft)
+                    sv_ = {r["env"] for r in svc.key_rows() + slots_ if r.get("state") in ("saved", "env")}
                     return self._send(200, render_confirm("Confirm", wizard_confirm_body(
-                        draft, svc.cfg or {}, noted, sv_, svc.profile_usage_cached()),
-                                                          WIZARD_POST, {"step": "7", "go": "save"}, "Save",
+                        draft, svc.cfg or {}, noted, sv_, svc.profile_usage_cached(),
+                        {r.get("kind") for r in slots_ if r.get("login_asked")}),
+                                                          WIZARD_POST, {"step": "7", "go": "save"}, "Save the setup",
                                                           "/wizard?step=7"), "text/html; charset=utf-8")
                 svc.wizard_save()
                 if not html_:
                     return self._send(200, "saved\n")
                 return self._send(303, "saved", extra={"Location": "/wizard?done=1"})
-            raise ValueError("no such wizard button")
+            raise ValueError(STALE_FORM)
         except (ValueError, BlockingIOError, RuntimeError, OSError) as e:
-            if go in ("next", "keys") and 2 <= i <= 6 and html_:
+            if go in ("next", "update") and 2 <= i <= 6 and html_:
                 # a refused step keeps what was typed on it: stored (WIZ_TYPED_RX: never a key) and shown again
                 try:
                     st_ = svc.wizard_load()
@@ -35889,7 +40420,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                             if k not in ("step", "go")}}))
                 except (OSError, ValueError):
                     pass
-            return to(i, err=arrtool.redact(e))
+            return to(i, err=arrtool.redact(refusal_text(e)))
 
     def _settings_post(self, path):
         """Settings: the page password, the saved keys, and the forms that write Optimizearr's own config (the
@@ -35963,9 +40494,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "integration_remove":
                     # the block's saved keys go with it (secrets.json holds only keys the config names)
                     keys_going = svc.block_keys_going(f.get("block"), mutate)
-                    if keys_going:
-                        what += ("; its saved " + ("key is" if len(keys_going) == 1 else "keys are") +
-                                 " removed from Settings → Keys too: " + ", ".join(keys_going))
+                elif f.get("section") == "instance_remove":
+                    # the library's saved key goes with it too, unless another library or app still names it
+                    keys_going = svc.keys_going_after(mutate)
+                if keys_going:
+                    what += ("; its saved " + ("key is" if len(keys_going) == 1 else "keys are") +
+                             " removed from Settings → Keys too: " + ", ".join(keys_going))
                 writers = (schedule_turning_on(f, svc.cfg) if f.get("section") == "schedule" else
                            sweep_on_turning_on(svc.cfg) if f.get("section") == "sweep_on" else [])
                 if (f.get("section") == "sweep_on" or any(k == "sweep" for k, _ in writers)) and not svc.verify_ok():
@@ -35976,6 +40510,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("tick the box on the confirm page to turn quarantine on; nothing was changed")
                 if sw_on and f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn it on; nothing was changed")
+                # a cache, mover or parity check turned off (sweep.skip_guards): a red confirm and its tick box
+                guards_off = host_guards_adding(f, svc.cfg) if f.get("section") == "host_guards" else []
+                # the connection switched to Static stops the same checks (a static connection can't read them)
+                static_off = conn_static_guards_off(f, svc.cfg)
+                if static_off and f.get("confirmed") == "1" and f.get("understood") != "1":
+                    raise ValueError("tick the box on the confirm page to switch to Static: the cache, mover and "
+                                     "parity checks stop; nothing was changed")
+                if guards_off and f.get("confirmed") == "1" and f.get("understood") != "1":
+                    raise ValueError("tick the box on the confirm page to stop waiting for a check; nothing was "
+                                     "changed")
                 if writers and f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn on jobs that change things; nothing "
                                      "was changed")
@@ -36000,6 +40544,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
                             "Turn quarantine on" if on else "Turn quarantine off", back, danger=on,
                             check=QUARANTINE_UNDERSTOOD if on else None), "text/html; charset=utf-8")
+                    if guards_off:
+                        return self._send(200, render_confirm(
+                            "Confirm", host_guards_confirm_text(guards_off, what), CONFIG_POST,
+                            {k: v for k, v in f.items() if k != "understood"}, "Stop waiting for them" if
+                            len(guards_off) > 1 else "Stop waiting for it", back + "#safety-checks", danger=True,
+                            check=HOST_GUARDS_UNDERSTOOD), "text/html; charset=utf-8")
+                    if static_off:
+                        return self._send(200, render_confirm(
+                            "Confirm", conn_static_confirm_text(static_off, what), CONFIG_POST,
+                            {k: v for k, v in f.items() if k != "understood"}, "Switch to Static",
+                            back + "#connection", danger=True, check=HOST_GUARDS_UNDERSTOOD),
+                            "text/html; charset=utf-8")
                     if f.get("section") == "writer_switch":
                         sw = f.get("switch")
                         card = PAGE_SWITCHES[sw][0]
@@ -36007,15 +40563,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         return self._send(200, render_confirm(
                             "Confirm", writer_switch_confirm_text(sw, "on" if sw_on else "off", svc.cfg or {}),
                             CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
-                            PAGE_SWITCHES[sw][2].rstrip("…") if sw_on else "Turn off", sback, danger=sw_on,
+                            PAGE_SWITCHES[sw][2].rstrip("…") if sw_on else writer_switch_off_label(sw), sback, danger=sw_on,
                             check=PAGE_SWITCHES[sw][3] if sw_on else None), "text/html; charset=utf-8")
                     if writers:
+                        notes = svc.sweep_on_notes()
+                        if any(k == "sweep" for k, _ in writers):
+                            # Setup's warning when the naming or x264 step is open (said, not refused: Q3)
+                            early = setup_sweep_warning((svc.status() or {}).get("checklist"), turning_on=True)
+                            notes = ([early] if early else []) + list(notes)
                         return self._send(200, render_confirm(
-                            "Confirm", schedule_danger_text(writers, svc.sweep_on_notes()), CONFIG_POST,
+                            "Confirm", schedule_danger_text(writers, notes), CONFIG_POST,
                             {k: v for k, v in f.items() if k != "understood"}, "Turn them on and save", back,
                             danger=True, check=SCHEDULE_UNDERSTOOD), "text/html; charset=utf-8")
                     ch = config_change_lines(svc.config_path, mutate)
                     words = config_change_words(svc.config_path, mutate)
+                    if words is not None and f.get("section") == "instance_remove":
+                        # one line, not each of its settings "→ not set (default)": the library goes whole
+                        words = [f"{f.get('instance')}: taken out of Optimizearr's config, with all its settings "
+                                 "(each one is listed in Details)"]
                     if words and ro_now:          # said once, in the lead line below
                         words = [w for w in words if not any(w.startswith((f"{n}: mode:", f"{n}: ladder:"))
                                                              for n in ro_now)]
@@ -36038,17 +40603,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     diff = ("" if ch is None else
                             "<p class=mut>Nothing changes: the form matches the config.</p>" if not ch and not lead
                             else "<p>What changes:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in lead + (words or []))
-                            + "</ul>" + (f"<details class=fold><summary>Details: the config keys</summary><ul>" +
-                                         "".join(f"<li><code>{_e(x)}</code></li>" for x in ch) + "</ul></details>"
-                                         if ch else ""))
+                            + "</ul>")
+                    nothing = ch is not None and not ch and not lead and not keys_going and \
+                        f.get("section") != "job_on"
+                    sbody, slots = save_confirm_page(f, what, diff, ch, keys_going, mode_edits)
                     return self._send(200, render_confirm(
-                        "Confirm", f"<h2>Save these settings?</h2><p>{_e(sentence(what))}.</p>{diff}"
-                        "<p class=mut>Optimizearr's own "
-                        "config is written; the old file is kept in state/config-backups. "
-                        + ("A change of type is staged on Changes instead: nothing is written to Radarr or "
-                           "Sonarr until you plan and Apply." if any(e["mode"] is not None for e in mode_edits)
-                           else "No arr is changed.") + "</p>",
-                        CONFIG_POST, f, "Save", back), "text/html; charset=utf-8")
+                        "Confirm", sbody, CONFIG_POST, f, None if nothing else save_confirm_words(f, what)[1], back,
+                        **({} if nothing else slots)), "text/html; charset=utf-8")
                 qc_on = queue_removals_on(svc.cfg)
                 unstaged = []
                 for n in ro_now:
@@ -36069,14 +40630,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise
                 msg = "Saved. The old config is in state/config-backups." if saved else "Nothing changed."
                 if saved and keys_going:
-                    gone = svc.wizard_drop_unused_keys(keys_going, why=f"its block was removed on Settings → "
-                                                                      f"Integrations ({f.get('block')})")
+                    gone = svc.wizard_drop_unused_keys(keys_going, why=(
+                        f"its library was removed on Settings → Libraries ({f.get('instance')})"
+                        if f.get("section") == "instance_remove" else
+                        f"its block was removed on Settings → Integrations ({f.get('block')})"))
                     if gone:
                         msg = (f"Saved, and removed {', '.join(gone)} from Settings → Keys. The old config is in "
                                "state/config-backups.")
                 if saved and queue_removals_on(svc.cfg) and not qc_on:
                     # say what turning removals on does next, not only "Saved"
-                    msg = ("Queue removals are on: the next queue-clean run removes what its rules allow. Turn them "
+                    msg = ("Queue removals are on: the next Queue cleaning run removes what its rules allow. Turn them "
                            "off on Settings → Schedule. The old config is in state/config-backups.")
                 staged = [e for e in mode_edits if e["mode"] is not None or svc.mode_staged(e["instance"])]
                 for e in staged:
@@ -36133,10 +40696,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, render_confirm(
                         "Confirm", (f"<h2>Remove the saved {_e(lbl)} ({_e(env)})?</h2>" if lbl else
                                     f"<h2>Remove the saved key {_e(env)}?</h2>") +
-                        "<p>It is deleted from secrets.json. Jobs that need it fail until it is saved here again or "
-                        "the variable is set on the container. Nothing changes in the app itself: its key or token "
-                        "there stays as it is.</p>",
-                        "/settings/remove", {"env": env}, "Remove", "/settings", danger=True),
+                        "<p><b>This can't be undone.</b></p>",
+                        "/settings/remove", {"env": env}, f"Remove the {lbl or 'key'}", "/settings", danger=True,
+                        does="Optimizearr forgets this key. Jobs that need it fail until you save it here again or "
+                             "set the variable on the container.",
+                        keeps="Nothing changes in the app itself: its key or token there stays as it is.",
+                        undo="none; save the key again on Settings → Keys.",
+                        detail="Removed from <code>secrets.json</code>."),
                         "text/html; charset=utf-8")
                 svc.remove_key(env)
                 msg = f"{env[:64]} removed from the saved keys."
@@ -36155,31 +40721,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = key_test_words(lines) or ("The key works." if ok else "The test failed.")
         except (ValueError, OSError) as e:
             if html_ and path == "/settings/password" and wiz:
-                return self._send(303, "refused", extra={"Location": "/wizard?step=1&error=" + svc.flash_error(str(e))})
+                return self._send(303, "refused", extra={"Location": "/wizard?step=1&error=" + svc.flash_error(refusal_text(e))})
             if html_ and path == "/settings/key" and wiz and _WIZ_STEP_RX.match(str(f.get("step") or "")):
                 return self._send(303, "refused", extra={"Location": f"/wizard?step={int(f['step'])}&error="
-                                                                     + svc.flash_error(str(e))})
+                                                                     + svc.flash_error(refusal_text(e))})
             if html_ and path == CONFIG_POST and f.get("section") == "ls_delete":
-                return self._send(303, "refused", extra={"Location": "/leaving-soon?error=" + svc.flash_error(str(e))})
+                return self._send(303, "refused", extra={"Location": "/leaving-soon?error=" + svc.flash_error(refusal_text(e))})
             if html_ and path == CONFIG_POST and f.get("section") == "job_on" and \
                     turn_on_back(f.get("back")) != "/settings?tab=schedule":
                 # Turn on and run now… refused: back to the page it was pressed on, not Schedule
                 return self._send(303, "refused", extra={"Location": flash_to(turn_on_back(f.get("back")), "error",
-                                                                              svc.flash_error(str(e)))})
+                                                                              svc.flash_error(refusal_text(e)))})
             if html_ and path == CONFIG_POST and f.get("section") == "integration" and \
                     f.get("block") in INTEGRATION_ORDER:
                 # the card that was being filled in stays open, the error inside it
                 b = f["block"]
                 tk = svc.keep_typed(b, f)
                 return self._send(303, "refused", extra={"Location": f"/settings?tab={tab}&open={b}&error="
-                                                                     f"{svc.flash_error(str(e))}"
+                                                                     f"{svc.flash_error(refusal_text(e))}"
                                                                      + (f"&typed={tk}" if tk else "") + f"#int-{b}"})
             if html_ and path == CONFIG_POST and f.get("section") == "instance_add":
                 return self._send(303, "refused", extra={"Location": "/settings?tab=libraries&error="
-                                                                     f"{svc.flash_error(str(e))}#msg"})
+                                                                     f"{svc.flash_error(refusal_text(e))}#msg"})
             if html_:
                 return self._send(303, "refused", extra={"Location": "/settings?" + ("" if tab == "keys" else f"tab={tab}&")
-                                                         + "error=" + svc.flash_error(str(e))})
+                                                         + "error=" + svc.flash_error(refusal_text(e))})
             return self._send(400, f"{arrtool.redact(e)}\n")
         if html_ and path == "/settings/password" and wiz:
             return self._send(303, "ok", extra=dict(extra, Location="/wizard?step=2&msg=" + svc.flash_error(
@@ -36201,12 +40767,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                MUTE_POST: "notifications"}[path]
         back = "/settings" + ("" if tab == "keys" else f"?tab={tab}")
 
-        def confirm(body, fields, label, danger=False, inputs=""):
+        def confirm(body, fields, label, danger=False, inputs="", undo=None):
             if not html_:
                 raise ValueError("add confirmed=1 to do it: nothing was changed")
             self._readable = True
             return self._send(200, render_confirm("Confirm", body, path, fields, label, back, danger=danger,
-                                                  inputs=inputs), "text/html; charset=utf-8")
+                                                  inputs=inputs, undo=undo), "text/html; charset=utf-8")
         try:
             f = self._form()
             if not svc.auth_on():
@@ -36257,7 +40823,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             "Confirm", rollback_danger_text(name, n, on, words, arr), path, {"backup": name},
                             "Roll back and turn them on", back, danger=True, check=SCHEDULE_UNDERSTOOD),
                             "text/html; charset=utf-8")
-                    return confirm(rollback_confirm(name, n, words, arr), {"backup": name}, "Roll back")
+                    return confirm(rollback_confirm(name, n, words, arr), {"backup": name},
+                                   f"Roll back to {name}'s settings")
                 msg = svc.config_rollback(name)
             elif path == MOVES_ROLLBACK_POST:
                 name = f.get("backup", "")
@@ -36268,20 +40835,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.moves_model_check(doc)                          # refused before the confirm page, too
                 if not sure:
                     return confirm(moves_rollback_confirm(name, svc.moves_rollback_words(name)), {"backup": name},
-                                   "Roll back")
+                                   f"Roll the rank moves back to {name}")
                 msg = svc.moves_rollback(name)
             else:
                 act = f.get("action", "")
                 if act == "mute":
                     key, days = svc.mute_check(f.get("key"), f.get("days"))
                     if not sure:
-                        return confirm(mute_confirm(key, days), {"action": "mute", "key": key, "days": days}, "Mute")
+                        return confirm(mute_confirm(key, days), {"action": "mute", "key": key, "days": days},
+                                       f"Mute for {plural(MUTE_DAYS[days], 'day')}" if MUTE_DAYS.get(days)
+                                       else "Mute until I unmute it")
                     msg = svc.set_mute(key, days)
                 elif act == "unmute":
                     key, _ = svc.mute_check(f.get("key"))
                     if not sure:
-                        return confirm(f"<h2>Unmute \"{_e(key)}\"?</h2><p>Its alerts are sent again as they come.</p>",
-                                       {"action": "unmute", "key": key}, "Unmute")
+                        return confirm(f"<h2>Unmute {_e(alert_title(key))}?</h2><p>Its alerts are sent again as they "
+                                       "come.</p>", {"action": "unmute", "key": key}, "Unmute it",
+                                       undo="mute it again from Settings → Notifications.")
                     msg = svc.unmute(key)
                 else:
                     raise ValueError("action must be mute or unmute")
@@ -36339,7 +40909,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # before the confirm page too: the page where the owner decides never names an old or out-of-date plan
             stale = svc.apply_refusal(f.get("plan", "")) or apply_refused_plan(svc.changes_status())
             if stale:
-                raise ValueError(stale + "; nothing was applied")
+                p_, d_ = split_said(stale)
+                raise ValueError(said_with(p_.rstrip(". ") + ". Nothing was applied.", d_))
             if f.get("confirmed") != "1":
                 pl = svc.plan_details() or {}
                 if not html_:
@@ -36386,19 +40957,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if f.get("confirmed") != "1":
                 text, ok = svc.restore_preview(name, inst)
                 self._readable = True
-                pre = f"<pre>{_e(text)}</pre>"
                 if not ok:
-                    return self._send(200, page("Restore", f"<section class=bad><h2>The dry run refused</h2>{pre}<p>"
-                                                           "Nothing was restored.</p><p><a href='/backups'>Back</a></p>"
-                                                           "</section>"), "text/html; charset=utf-8")
+                    return self._send(200, page("Restore", restore_refused_html(text, inst)), "text/html; charset=utf-8")
                 return self._send(200, render_confirm(
-                    "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2><p>This dry run lists what changes in "
-                    f"<b>{_e(inst)}</b>: custom formats, quality profiles, size limits, naming, media-management "
-                    "settings and title profiles go back to the backup's. A pre-restore backup is taken first, and the "
-                    "upgrade search waits until the next verify passes.</p>"
-                    + f"<p class=warn>{restore_config_note((svc.apply_result or {}).get('kept'))}</p>" + pre +
-                    "<p><b>Undo:</b> restore the pre-restore backup it takes (a link appears here after the run).</p>",
-                    RESTORE_POST, meta, "Restore", "/backups", danger=True, check=RESTORE_UNDERSTOOD),
+                    "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2>" + restore_dry_run_html(text, inst)
+                    + f"<p class=warn>{restore_config_note((svc.apply_result or {}).get('kept'))}</p>"
+                    "<p>A backup is taken first, and the upgrade search waits until the next config check passes.</p>"
+                    "<p><b>Undo:</b> restore the backup it takes (a link appears here after the run).</p>",
+                    RESTORE_POST, meta, f"Restore {inst}", "/backups", danger=True, check=RESTORE_UNDERSTOOD),
                     "text/html; charset=utf-8")
             if f.get("understood") != "1":
                 raise ValueError("tick that you read the dry run: nothing was restored")
@@ -36445,9 +41011,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if do != "plan" and f.get("confirmed") != "1":
                 self._readable = True
                 fields = {"do": do, **{k: str(v) for k, v in meta.items()}}
+                if do == "pilot":
+                    # the pilot's confirm shows the arr's own rename preview, as the title page's Rename… does
+                    # (read-only; the page shows no table when it can't be read)
+                    meta = dict(meta, files=svc.naming_pilot_files(meta["i"]))
                 return self._send(200, render_confirm(
                     "Naming fix", naming_confirm_text(kind, svc.naming_state(), meta), NAMING_POST, fields,
-                    {"set-format": "Set the format", "pilot": "Rename it", "batch": "Rename the batch"}[do], "/naming",
+                    {"set-format": "Set the format", "pilot": "Rename it",
+                      "batch": f"Rename up to {meta.get('limit')} titles"}[do], "/naming",
                     danger=do == "batch", check=BATCH_UNDERSTOOD if do == "batch" else None),
                     "text/html; charset=utf-8")
             if do == "batch" and f.get("understood") != "1":
@@ -36460,7 +41031,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _change_post(self, path):
         """staged-change actions: write /config/pending or queue a read-only plan. Never touch an arr."""
         svc = self.service
-        dest, msg = "/changes", ""
+        dest, msg, fixkey = "/changes", "", ""
         try:
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
@@ -36470,8 +41041,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 n, skipped = svc.stage_bulk(f.get("variant", ""), [v for k, v in got if k == "sel"]
                                             + svc.fix_overlay_picks([v for k, v in got if k == "id"]),
                                             keep_guard=f.get("from_rule") == "1")
-                msg = (f"Staged {plural(n, 'title')} as {f.get('variant')} on Changes: plan and Apply to make it "
-                       "real." + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
+                msg = ((f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
+                        if f.get("variant") == "Keep" else
+                        f"Staged {plural(n, 'title')} as {f.get('variant')} on Changes: plan and Apply to make it "
+                        "real.") + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
+                fixkey = "changes_review"
                 f = {}
             elif path == "/changes/profile":
                 f = self._form(PROFILE_FORM_MAX)
@@ -36523,9 +41097,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 dest = "/trash"
                 svc.stage({"kind": "ack", "key": f.get("key", ""), "on": f.get("on") == "1"})
                 msg = "Staged on Changes: plan and Apply to make it real (only this tool's config changes)."
+            elif path == FMTKEEP_POST:
+                # one format's choice, or "all" of a library's foreign formats kept: each staged and checked alone
+                dest = "/changes?at=summary#summary"
+                inst, choice = f.get("instance"), f.get("choice")
+                if f.get("all") == "1":
+                    if choice != "keep":
+                        raise ValueError("choice: Keep all only")
+                    kept = ((((svc.cfg or {}).get("instances") or {}).get(inst) or {}).get("keep_formats") or [])
+                    kept = {str(x) for x in kept} if isinstance(kept, list) else set()
+                    names = [k for k, v in svc.fmtkeep_choices().get(inst, {}).items()
+                             if v == "foreign" and k not in kept][:200]
+                    if not names:                    # a page left open since a re-plan: nothing is staged, and it says so
+                        raise ValueError(f"nothing left to keep for {inst}: the last plan lists no other format of "
+                                         "its own to keep (Run plan again to look)")
+                else:
+                    names = [f.get("name", "")]
+                for nm in names:
+                    svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
+                msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. Next: Run plan again to see it in "
+                       "the plan.")
             elif path == "/changes/overlay":
                 svc.stage({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
                            "item": f.get("item"), "title": f.get("title", "")[:300], "year": f.get("year")})
+                if TITLE_BACK_RX.match(str(f.get("back") or "")):
+                    # back to the title page it came from, saying what waits and where (one button: Changes)
+                    dest, fixkey = f["back"], "changes_review"
+                    n = len(svc.changes_status().get("describe") or [])
+                    msg = (f"{VARIANT_WORDS.get(f.get('variant'), f.get('variant'))} for "
+                           f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
+                           f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
             elif path == "/changes/remove":
                 svc.unstage(int(f.get("index", -1)))
             elif path == "/changes/discard":
@@ -36560,8 +41161,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                                svc.flash_error(str(e)))})
             return self._send(400, arrtool.redact(e))
         if "text/html" in (self.headers.get("Accept") or ""):
-            return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg)) if msg
-                                                else dest})
+            return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg, fixkey))
+                                                if msg else dest})
         return self._send(200, json.dumps({"ok": True, "message": msg} if msg else {"ok": True}), "application/json")
 
     def _webhook(self, path):
@@ -36636,15 +41237,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not html_:
                     raise ValueError("add confirmed=1 to do it: nothing was changed")
                 name = WEBHOOK_LABELS.get(source, source)
-                body = (f"<h2>Remove the {_e(name)} webhook?</h2><p>Its URL stops working at once: calls from "
-                        f"{_e(name)} get 404 until you make a new one and paste it there.</p>" if action == "remove"
-                        else f"<h2>Rotate the {_e(name)} webhook?</h2><p>A new URL is made and shown once, on the "
-                        f"next page. <b>The old URL stops working at once</b>: paste the new one into {_e(name)}.</p>")
+                if action == "remove":
+                    body = f"<h2>Remove the {_e(name)} webhook?</h2><p><b>This can't be undone.</b></p>"
+                    slots = {"does": f"Its URL stops working at once: {_e(name)} can no longer tell Optimizearr "
+                                     "when something happens (its calls get an HTTP 404) until you make a new URL "
+                                     "and paste it there.",
+                             "keeps": "Your other webhooks, and the checks that run on their own timers.",
+                             "undo": "none; make a new webhook and paste its URL into " + _e(name) + "."}
+                else:
+                    body = f"<h2>Rotate the {_e(name)} webhook?</h2>"
+                    slots = {"does": "A new URL is made and shown once, on the next page. <b>The old URL stops "
+                                     f"working at once</b>: paste the new one into {_e(name)}.",
+                             "keeps": "Your other webhooks, and the checks that run on their own timers.",
+                             "undo": "none for the old URL; rotate again to replace this one."}
                 self._readable = True
                 return self._send(200, render_confirm(
                     "Confirm", body, WEBHOOK_POST, {"source": source, "action": action},
-                    "Remove" if action == "remove" else "Rotate", "/settings?tab=integrations#webhooks", danger=True),
-                    "text/html; charset=utf-8")
+                    f"Remove the {name} webhook" if action == "remove" else f"Make a new {name} URL",
+                    "/settings?tab=integrations#webhooks", danger=True, **slots), "text/html; charset=utf-8")
             if action == "remove":
                 svc.remove_webhook(source)
                 msg = f"The {WEBHOOK_LABELS.get(source, source)} webhook was removed: its URL no longer works."
@@ -36656,7 +41266,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                       "text/html; charset=utf-8")
                 return self._send(200, json.dumps({"ok": True, "url": url}), "application/json")
             else:
-                raise ValueError("action must be create, rotate or remove")
+                raise ValueError(STALE_FORM)
         except ValueError as e:
             if html_:
                 return self._send(303, "refused", extra={"Location": "/settings?error=" + svc.flash_error(str(e))})
@@ -37108,6 +41718,302 @@ def take_service_lock(state_dir):
     return fh
 
 
+# ---- round 16, report pages and Settings: plain answers -------------------------------------------------------------
+SETTINGS_TAB_INTRO = "Settings tab"     # no PAGE_INTRO entry: a Settings tab has its own lead line instead
+SETTINGS_TAB_LEAD = {
+    "keys": "The keys Optimizearr uses to read your apps. Saving one only tests it; nothing in the apps changes.",
+    "login": "Who can open this page. Changes only this page's own login.",
+    "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
+                 "nothing in Radarr or Sonarr: Read only is saved at once; Managed takes effect only when you Apply "
+                 "on Changes.",
+    "schedule": "When each job runs. Read-only jobs are safe to leave on. Jobs under Writers change things in your "
+                "apps, and turning one on asks first.",
+    "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
+    "integrations": "Download clients, media servers and other apps Optimizearr reads. Saving only reads; the "
+                    "buttons that change an app stay off until you turn them on on its card.",
+    "rules": "Rules for queue cleaning and Leaving Soon. Saving changes nothing until the matching job is on.",
+    "general": "Theme, how Optimizearr finds your apps, quarantine and config backups.",
+    "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
+}
+
+
+def settings_tab_lead(tab):
+    """a Settings tab's plain answer, its first line"""
+    t = SETTINGS_TAB_LEAD.get(tab)
+    return f"<p class=pans>{_e(t)}</p>" if t else ""
+
+
+def import_part_words(name, mapped):
+    """Import settings: one plain line per setting a staged part sets (the mapping's own notes), the JSON folded"""
+    lines = []
+    for x in mapped:
+        to = str(x.get("to") or "")
+        if to == name or to.startswith(name + "."):
+            v = x.get("value")
+            val = v if isinstance(v, (str, int, float)) and not isinstance(v, bool) else (
+                ", ".join(str(i) for i in v[:6]) if isinstance(v, list) else "on" if v is True else "off"
+                if v is False else "")
+            lines.append(f"{x.get('from')}: {x.get('note') or val}"[:200])
+    if not lines:
+        return ""
+    return "<ul class=help>" + "".join(f"<li>{_e(t)}</li>" for t in lines[:20]) + "</ul>"
+
+
+CONNECTION_WORDS = {"static": "Static (a fixed address for each app; on Unraid, Local adds the cache, mover and "
+                               "parity checks)",
+                    "local": "Local (Unraid: reads each app's address and key from its appdata folder)"}
+
+
+def arr_word(lib):
+    """the app a library is, for "Radarr says: …" (radarr-4k → Radarr); "The arr" when the name says neither"""
+    n = str(lib or "").lower()
+    return "Radarr" if n.startswith("radarr") else "Sonarr" if n.startswith("sonarr") else "The arr"
+
+
+_QR_SIZE = re.compile(r"\(the file is ([\d.]+ ?[GMT]B)\)", re.I)
+
+
+def queue_reason_words(raw, lib=None):
+    """a download the arr won't import, its reason in plain words (the arr's own text is shown in small print under
+    it), or '' when the reason is already plain or unknown"""
+    t = str(raw or "")
+    app_ = arr_word(lib)
+    app_ = "Radarr/Sonarr" if app_ == "The arr" else app_
+    what = "movie" if app_ == "Radarr" else "episode" if app_ == "Sonarr" else "title"
+    if re.match(r"\s*sample\b", t, re.I):
+        m = _QR_SIZE.search(t)
+        if m:
+            return (f"{app_} thinks this is a sample clip, but at {m.group(1)} it is probably the whole {what}: "
+                    "Import… shows the file and asks first.")
+        return f"{app_} thinks this is a sample clip, not the {what}: check the file before you import it."
+    if re.search(r"unable to determine if file is a sample", t, re.I):
+        return f"{app_} can't tell if this is a sample clip: Import… shows the file and asks first."
+    if re.search(r"matched to (movie|series) by id|via grab history", t, re.I):
+        return (f"{app_} matched this download by its ID, not by its name, so it wants you to confirm the match "
+                "before it imports.")
+    if re.search(r"not an? (custom format |quality revision |quality )?upgrade", t, re.I):
+        return f"{app_} already has a file at least this good, so it won't import this one."
+    if re.search(r"no files found are eligible|no video files", t, re.I):
+        return f"No video file {app_} can import was found in this download."
+    if re.search(r"unknown (movie|series)|unable to identify", t, re.I):
+        return f"{app_} can't tell which {'show' if app_ == 'Sonarr' else what} this is: pick it by hand."
+    return ""
+
+
+def job_findings_link(n, kind):
+    """Tasks: a job that found something links to where its findings are fixed (its To fix section)"""
+    areas = FIX_SOURCES.get(n)
+    if kind != "findings" or not areas:
+        return ""
+    a = areas[0]
+    return (f"<div><a href='{_e('/fix?tab=' + FIX_TAB_OF.get(a, 'suggestions') + '#' + a)}'>See them on To fix →</a>"
+            "</div>")
+
+
+def whatif_pos_word(t):
+    """where the rank data lists a group, in words: 'x264 list br1' -> 'x264 Tier 1', 'x264 list sonarr_web2' ->
+    'x264 Tier 2 (WEB)', a rank key as its format's name; never the list's internal id"""
+    m = re.match(r"x264 list (?:\w+_)?(br|web)([123])\Z", str(t))
+    if m:
+        return f"x264 Tier {m.group(2)}" + (" (WEB)" if m.group(1) == "web" else "")
+    return rank_pos_words([t])
+
+
+def whatif_totals(r):
+    tot = {"up": 0, "down": 0, "libs_down": [], "f_up": 0, "f_down": 0, "g_up": 0, "g_down": 0}
+    for n, res in (r.get("instances") or {}).items():
+        c = res.get("counts") or {} if isinstance(res, dict) else {}
+        up, down = _int(c.get("files_up")) + _int(c.get("grabs_up")), _int(c.get("files_down")) + _int(c.get("grabs_down"))
+        tot["up"] += up
+        tot["down"] += down
+        for k in ("f_up", "f_down", "g_up", "g_down"):
+            tot[k] += _int(c.get(("files_" if k[0] == "f" else "grabs_") + k[2:]))
+        if down:
+            tot["libs_down"].append(n)
+    return tot
+
+
+def whatif_lead(r, group, tier):
+    """What if: the verdict first: does this move make files score higher or lower, and what follows"""
+    if not (r.get("files_at") or r.get("grabs_at")):
+        return ""
+    tot = whatif_totals(r)
+    to = tier_word(tier) if tier not in ("lq", "none") else "low quality" if tier == "lq" else "no rank"
+    if not tot["up"] and not tot["down"]:
+        return (f"<p class=pans><b>Moving {_e(group)} to {_e(to)} changes no file's score today</b>: only how its "
+                "future releases score.</p>")
+    def what(d_):
+        return " and ".join(x for x in (plural(tot["f_" + d_], "file") if tot["f_" + d_] else "",
+                                        plural(tot["g_" + d_], "recent grab") if tot["g_" + d_] else "") if x)
+    if tot["down"] and not tot["up"]:
+        return (f"<p class=pans><b>This move makes {what('down')} score "
+                f"lower</b> (in {_e(', '.join(tot['libs_down']))}): the upgrade search would start replacing them. "
+                "Check the rank before you stage it.</p>")
+    if tot["up"] and not tot["down"]:
+        return (f"<p class=pans><b>This move makes {what('up')} score "
+                "higher</b>: they would be kept over releases they lose to today.</p>")
+    return (f"<p class=pans><b>Mixed: {tot['up']} score higher, {tot['down']} lower.</b> The tables below show "
+            "which.</p>")
+
+
+def tiers_lead(d, lib, vs):
+    """the Rank ladder's "how to read this": top is what the library prefers, which column a title's profile uses,
+    when a file is replaced, and why a group can sit on two rungs"""
+    rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
+    where = collections.defaultdict(list)
+    for k, r in enumerate(rows, 1):
+        for g in r.get("groups") or []:
+            where[str(g)].append(k)
+    doubles = sorted(g for g, ks in where.items() if len(ks) > 1)
+    cols = (f" The other columns ({', '.join(vs)}) are for titles whose profile is that variant (a Keep or "
+            "Efficient copy, say); amber marks a score that differs." if vs else "")
+    dbl = (f" {plural(len(doubles), 'group')} sit{'s' if len(doubles) == 1 else ''} on two rungs "
+           f"({', '.join(doubles[:4])}{' …' if len(doubles) > 4 else ''}): each rung holds one kind of their "
+           "releases (the rank's name says which, x265 or x264)." if doubles else "")
+    return (f"<p class=pans><b>Top = the files {_e(lib)} prefers.</b> Its titles use the <b>Standard</b> column; a "
+            f"file is replaced when a release on a higher rung appears.{_e(cols)}{_e(dbl)}</p>")
+
+
+def profiles_lead(libs):
+    """Profiles: the plain answer: how many managed settings the next Apply changes, each in words (now → after),
+    and where the scored profiles are chosen"""
+    diffs = [(lb["instance"], x) for lb in libs if isinstance(lb, dict) and lb.get("live")
+             for x in profile_compare(lb, count="list") or []]
+    where = (" Which profiles get scored is chosen on <a href='/settings?tab=libraries'>Settings → Libraries</a>.")
+    if not diffs:
+        return (f"<p class=pans><b>Every managed setting matches your config</b>: the next Apply changes no profile."
+                f"{where}</p>")
+    libs_n = len({n for n, _ in diffs})
+
+    def one(n, x):
+        what, label, field, now, after = x
+        unit = " min" if "delay" in field.lower() and str(now).isdigit() and str(after).isdigit() else ""
+        a_, b_ = str(now).split(", "), str(after).split(", ")
+        if field.lower() == "qualities" and a_ != b_ and sorted(a_) == sorted(b_):
+            # the same qualities in another order: say which one moves up
+            return f"{n} {label}: quality order, {b_[0]} first instead of {a_[0]}"
+        return f"{n} {label}: {field.lower()} {now}{unit} → {after}{unit}"
+    lst = "; ".join(one(n, x) for n, x in diffs[:4]) + (f"; and {len(diffs) - 4} more" if len(diffs) > 4 else "")
+    return (f"<p class=pans><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
+            f"will change on the next Apply</b> on <a href='/changes'>Changes</a>: {_e(lst)}. Everything else "
+            f"matches.{where}</p>")
+
+
+def indexers_lead(rep, fleet):
+    """Indexers: the plain answer: which indexer needs a look and why, in words, and the suggested step; or that
+    they all work"""
+    pr = (fleet or {}).get("prowlarr") if isinstance(fleet, dict) and isinstance(fleet.get("prowlarr"), dict) else {}
+    ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
+    hrows = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
+    score = {str(r.get("indexer")): r for r in (rep or {}).get("indexers") or [] if isinstance(r, dict)} \
+        if isinstance(rep, dict) and isinstance(rep.get("indexers"), list) else {}
+    bad = [r for r in hrows if _indexer_needs_look(r)]
+    if not hrows and not score:
+        return ""
+    if not bad:
+        n = len(hrows) or len(score)
+        return f"<p class=pans><b>All {plural(n, 'indexer')} work normally</b>: nothing to do here.</p>"
+    words = {"SLOW": "is slow to answer", "FAILING": "fails many of its searches", "ZERO-YIELD":
+             "is searched but nothing is grabbed from it", "DISABLED": "is being backed off by Prowlarr"}
+    one = []
+    for r in bad[:3]:
+        nm = str(r.get("name") or "?")
+        fl = r.get("flags") if isinstance(r.get("flags"), list) else []
+        why = [words[f] for f in fl if isinstance(f, str) and f in words] or (
+            ["is backed off by Prowlarr"] if r.get("disabled_till") else [])
+        sc = score.get(nm) if isinstance(score.get(nm), dict) else {}
+        ok = sc.get("success")
+        if isinstance(ok, int) and ok < 70:
+            why.append(f"only {ok}% of its grabs import")
+        step = ""
+        if isinstance(sc.get("suggest"), int) and isinstance(sc.get("priority"), int) and sc["suggest"] > sc["priority"]:
+            step = f"; suggested: lower its priority ({sc['priority']} → {sc['suggest']})"
+            if any(a.get("do") == "indexer-priority" for a in indexer_health_acts(r)):
+                # its button sets the gate's one fixed value, not the suggestion
+                step += (f"; its Lower its priority… button sets {arrtool.INDEXER_LOW_PRIORITY}, the lowest "
+                         f"(to use {sc['suggest']}, set it yourself in Prowlarr)")
+        one.append(f"<b>{_e(nm)}</b> {_e(' and '.join(why) or 'needs a look')}{_e(step)}")
+    more = f" and {len(bad) - 3} more" if len(bad) > 3 else ""
+    return (f"<p class=pans><b>{plural(len(bad), 'indexer')} need{'s' if len(bad) == 1 else ''} a look</b>: "
+            + "; ".join(one) + f"{_e(more)}. Its buttons are on its row below; each asks first.</p>")
+
+
+def mismatches_lead(mm, libs=None):
+    """Mis-scored files: the plain answer: how many files score wrong and why (most often the name), the one fix,
+    and the libraries this report doesn't check"""
+    insts = mm.get("instances") if isinstance(mm.get("instances"), dict) else {}
+    total = sum(len([x for x in r["rows"] if isinstance(x, dict)]) for r in insts.values()
+                if isinstance(r, dict) and isinstance(r.get("rows"), list))
+    unchecked = sorted(n for n in (libs or {}) if n not in insts)
+    tail = (f" Not checked: {', '.join(unchecked)} (read only or not scored)." if unchecked else "")
+    if not total:
+        return f"<p class=pans><b>No mis-scored files</b>: every file scores as its name says.{_e(tail)}</p>"
+    return (f"<p class=pans><b>{plural(total, 'file')} score{'s' if total == 1 else ''} wrong</b>, almost always "
+            "because the name lacks the codec or the release group. Rename… fixes one; <a href='/naming'>Naming "
+            f"fix</a> does them all.{_e(tail)}</p>")
+
+
+def plex_snapshot_words(j, now=None):
+    """the date snapshot's state in one line that agrees with the Jobs table: its last run (when it ran) and whether
+    the nightly runs are on"""
+    on = "nightly runs are on" if j.get("enabled") else "nightly runs are off"
+    if j.get("last"):
+        return f"Last snapshot run {rel_time(j['last'], now) or when_plain(j['last'])}; {on}. No saved snapshot is listed yet."
+    return f"No snapshot yet: the Plex dates snapshot writes it ({on})."
+
+
+def plex_lead(d, jobs, now=None):
+    """Media servers → Plex: its plain answer: do Plex and the arrs agree (and when that was checked), and is the date
+    fix on, with the one place to turn it on"""
+    pc = d.get("plex_check")
+    bits = []
+    if isinstance(pc, dict):
+        found = sum(_int(v) for v in (pc.get("counts") or {}).values())
+        when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
+        bits.append(f"<b>Plex and the arrs agree</b>{_e(when)}." if not found else
+                    f"<b>Plex and the arrs disagree on {plural(found, 'item')}</b>{_e(when)}: "
+                    "<a href='/fix?area=plex'>see them on To fix</a>.")
+    else:
+        bits.append("<b>Not checked yet</b>: the nightly Plex check compares Plex with the arrs.")
+    fix_on = (jobs.get("plex-addedat") or {}).get("enabled")
+    bits.append(f"Date fix: <b>{'on' if fix_on else 'off'}</b>. It keeps upgraded titles from showing as new in "
+                "Plex" + ("." if fix_on else
+                          " (<a href='/settings?tab=schedule#job-plex-snapshot'>turn it on on Settings → Schedule</a>)."))
+    bits.append("<span class=mut>Its address and token are on <a href='/settings?tab=integrations'>Settings → "
+                "Integrations</a>.</span>")
+    return "<p class=pans>" + " ".join(bits) + "</p>"
+
+
+def wanted_lead(missing, cutoff, n_libs, lib=None):
+    """Wanted: its plain answer, how many titles are missing and how many are below the quality goal, and who works
+    through them"""
+    where = f"in {lib}" if lib else f"across {plural(n_libs, 'library', 'libraries')}" if n_libs > 1 else ""
+    if not missing and not cutoff:
+        return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
+    return (f"<p class=pans><b>{missing:,} missing</b> and <b>{cutoff:,} below the quality you set</b> (the arr's Cutoff "
+            f"Unmet) {_e(where)}. The arrs and the upgrade search work through these on their own; Search now here "
+            "asks for one title right away.</p>")
+
+
+def fix_tab_lead(tab, counts, areas):
+    """To fix: the tab's plain answer, its first line: how many things, of what, and the one next action"""
+    parts = [(counts[a], FIX_AREAS[a]) for a in areas if counts.get(a)]
+    total = sum(n for n, _ in parts)
+    named = ", ".join(f"{lbl[:1].lower() + lbl[1:] if not lbl[:2].isupper() else lbl} ({n})" for n, lbl in parts[:3]) + (
+        f" and {sum(n for n, _ in parts[3:])} more" if len(parts) > 3 else "")
+    if tab == "problems":
+        if not total:
+            return ""
+        return (f"<p class=pans><b>{plural(total, 'thing')} need{'s' if total == 1 else ''} you</b>: {_e(named)}. "
+                "Start at the top: each row's first button fixes it, and a button that changes something asks "
+                "first.</p>")
+    if tab == "suggestions":
+        head = (f"<b>{plural(total, 'suggestion')}</b>, none of them urgent: {_e(named)}. " if total else "")
+        return (f"<p class=pans>{head}Stage only queues a change: nothing reaches Radarr/Sonarr until you apply it "
+                "on <a href='/changes'>Changes</a>.</p>")
+    return ""
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="/config/instances.json")
@@ -37187,8 +42093,9 @@ def main(argv=None):
             traceback.print_exc(file=sys.stderr)
             try:
                 svc.recover_after_error()
-                svc.alert("service error", f"The scheduler hit an error ({type(e).__name__}: {arrtool.redact(e)[:200]}); it "
-                          "keeps running and tries again. See the container log for the details.")
+                svc.alert("service error", "Optimizearr's scheduler hit an error of its own. It keeps running and "
+                          "tries again in a minute; the page keeps working. If this repeats, it is a bug: the "
+                          f"container log has the details. ({type(e).__name__}: {arrtool.redact(e)[:200]})")
             except Exception:
                 pass
             if errors > 3:

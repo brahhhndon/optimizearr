@@ -5,6 +5,7 @@ ISO or number form, verified.json and report files of another shape, bidi contro
 for a missing size, a full disk named on the failure page, and plan refusing when no library could be read.
 Offline: the screenshot demo and local files only. Run: python3 -m unittest discover -s tests -v"""
 import copy
+import html
 import errno
 import gzip
 import http.server
@@ -177,7 +178,7 @@ class ConfigShapes(unittest.TestCase, Pages):
                 self.assert_ok(["/", "/settings?tab=general", "/settings", "/leaving-soon", "/tiers",
                                 "/trends", "/system/tasks", "/system/about", "/search", "/setup", "/api/status"])
                 self.assertIn("must be an object", self.get("/")[2])
-                self.assertIn("cannot load the config: config: ", self.get("/changes")[2])   # its worded refusal
+                self.assertIn(S.CFG_FILE_LEAD, html.unescape(self.get("/changes")[2]))   # its worded refusal
 
     def test_a_null_decisions_reads_as_none(self):
         m = types.SimpleNamespace(c={"decisions": None})

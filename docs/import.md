@@ -3,6 +3,8 @@
 Moving from another tool? Optimizearr can read its settings file and show the matching Optimizearr settings. Nothing
 changes until you stage them and Apply them on **Changes to apply**, like any other config change.
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 - **On the page:** Settings → **Import settings**. Pick the tool, pick its file, press **Read the file**. The page shows
   what each part maps to, with a tick box per part, then **Stage these**. **Changes to apply** then lists one "Import from …"
   change; plan → Apply writes it into `instances.json` (the previous file is kept in `state/config-backups/`), or

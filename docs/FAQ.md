@@ -7,7 +7,7 @@ Questions about fit and switching. For what Optimizearr does that its alternativ
 
 ### Do I need Optimizearr itself, or can I use Recyclarr/Configarr?
 
-For the formats and scores alone, either works. `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the gated sweep exist only in arrtool. You can mix them: let arrtool own the formats it manages and leave everything else to your other tool. Don't let two tools manage the *same* format, or they will fight. `drift` will show it.
+For the formats and scores alone, either works. `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the gated upgrade search exist only in Optimizearr (its command-line tool is `arrtool.py`). You can mix them: let arrtool own the formats it manages and leave everything else to your other tool. Don't let two tools manage the *same* format, or they will fight. `drift` will show it.
 
 ### How do I point Recyclarr at this repo?
 
@@ -20,33 +20,41 @@ If your version can't add sources, use Configarr, which takes the definitions in
 
 ### I use Profilarr.
 
-`tools/generate.py` writes `dist/profilarr/`, a Profilarr v2 database. Copy it into a repository of its own and add that in Profilarr ([install.md](install.md#only-the-formats-recyclarr-configarr-or-profilarr)). As with Recyclarr, don't let Profilarr and arrtool manage the same format. There is no import: Profilarr's profiles live in its own database. Keep Profilarr for the formats Optimizearr doesn't manage, list them in `keep_formats`, and stop Profilarr syncing the profiles you put in `score_profiles` ([switching.md](switching.md#profilarr)).
+`tools/generate.py` writes `dist/profilarr/`, a Profilarr v2 database. Copy it into a repository of its own and add that in Profilarr ([install.md](install.md#only-the-formats-recyclarr-configarr-or-profilarr)). As with Recyclarr, don't let Profilarr and arrtool manage the same format. There is no import: Profilarr's profiles live in its own database. Stop Profilarr syncing the profiles you put in `score_profiles`; for its other formats, choose on **Changes to apply** what happens to each ([switching.md](switching.md#profilarr), and the TRaSH answer below).
 
 ### I use Cleanuparr, Decluttarr or Swaparr.
 
-`queue-clean` does the same job: it sorts stuck downloads (malware, fake, not an upgrade, failed import, stalled, slow, needs you) and removes them with strikes, minimum ages and a safety stop per run. It is report-only until you turn it on, never deletes Usenet files, and keeps cross-seeded torrents in the client. Run one queue cleaner, not two: [switching.md](switching.md) has the order for each tool. See also [commands.md](commands.md) and [download-clients.md](download-clients.md).
+Queue cleaning (`queue-clean`) does the same job: it sorts stuck downloads (malware, fake, not an upgrade, failed import, stalled, slow, needs you) and removes them with strikes, minimum ages and a safety stop per run. It is report-only until you turn it on, never deletes Usenet files, and keeps cross-seeded torrents in the client. Run one queue cleaner, not two: [switching.md](switching.md) has the order for each tool. See also [commands.md](commands.md) and [download-clients.md](download-clients.md).
 
 ### I use TRaSH Guides with Recyclarr (or Configarr, Profilarr or Notifiarr). How do I switch?
 
 Nothing changes until you apply a plan, so start by looking:
 
-1. Install it. Every library starts in `protect` mode (read-only).
-2. Run `doctor`, `audit` and `plan` (or open **Changes to apply** on the page). The plan lists every format it would create,
-   adopt by name, change or delete, and every profile score it would set. `FORMAT DELETES` names each existing format
-   it would remove. Those go only when you pass `apply --confirm-deletes` on the command line after reading them; the
-   page won't apply such a plan.
+1. Install it. Every library starts **Read only** (`"mode": "protect"` in the config).
+2. Open **Changes to apply** and press **Run plan** (from a terminal: `doctor`, `audit` and `plan`; in a container, prefix them as [install.md](install.md#the-naming-fix-in-a-container) shows). The plan lists every format it would create,
+   adopt by name, change or delete, and every profile score it would set. It lists each existing format it would
+   remove, in red (`FORMAT DELETES` on the command line). Those go only when you pass `apply --confirm-deletes` on the
+   command line after reading them; a plan that deletes a format a profile still scores can't be applied from the page.
 3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
-4. Take a backup of the arrs (`arrtool.py backup`; `apply` also saves one), then apply for that one library.
+4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
+
+Apply itself deletes, moves and downloads no media file. From then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the naming fix soon after; the upgrade search replaces files only once you turn it on.
 
 Settings → Import settings can read your `recyclarr.yml` or Configarr `config.yml` first, for the profiles and sizes
 ([switching.md](switching.md#recyclarr--configarr)).
 
-Your TRaSH formats that Optimizearr doesn't manage stay as they are, at the score you gave them. To keep using
-Recyclarr for some formats, list them in `keep_formats` so the plan never touches them. To have Optimizearr manage a
-format of your own instead, write it in the library's `custom_formats` (name, score, and conditions in the arr's
-export shape; see below). Going back is a `restore` of
-the first `pre-apply` backup ([install.md](install.md#undoing-and-uninstalling)).
+Stop Recyclarr syncing a library before you make it Managed, or the two will fight. Your TRaSH formats that
+Optimizearr doesn't build are left as they are unless you choose otherwise, but in a profile the ladder scores their
+points add to the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → What Apply
+changes → Look at these first** lists each one with **Keep it scored as it is**, **Stop scoring it** (0 in those
+profiles, shown in the plan before you Apply) or **Decide later** (the default: nothing changes), and **Keep all of
+these** per library. A format that ranks release groups or codecs does the ladder's job twice: stop scoring it. One
+you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of yours the plan would
+rename into the ladder or delete has **Keep this one instead**. In the config these are the library's
+`keep_formats` and `zero_formats` lists. To have Optimizearr manage a format of your own instead, write it in the
+library's `custom_formats` (name, score, and conditions in the arr's export shape; see below). Going back is **Undo
+an apply → Restore…** on **Changes to apply** ([install.md](install.md#undoing-and-uninstalling)).
 
 ### Migrating from Huntarr?
 
@@ -60,23 +68,23 @@ NeutArr, or `huntarr.db` from 9.x). Keys in those files are dropped while they a
 settings → Huntarr with its `huntarr2.db` ([switching.md](switching.md#huntarr2)).
 
 The upgrade search (`sweep`) does Huntarr's job: missing and cutoff-unmet titles, a few each run, watched titles
-first. It stays off until `verify` passes. Turn it on with Settings → Schedule after the plan is applied and
-`VERIFY PASSED` shows. Its pause guards (queue, disk, mover, parity, indexer limits) are listed on the status page.
+first. It stays off until the config check passes. Turn it on with Settings → Schedule after the plan is applied, the config check has passed and, for a Managed library, Setup's naming and x264 steps are done. Its pause guards (queue, disk, mover, parity, indexer limits) are listed on the status page.
 Run one upgrade search, not two.
 
 ### Can I use only the upgrade search, and keep Recyclarr or Profilarr for formats?
 
-Yes. Leave those libraries in `"mode": "protect"` (Optimizearr then writes no format, profile or setting there) and
-list them in `sweep.protected_libraries`:
+Yes. Leave those libraries Read only (`"mode": "protect"` in the config: Optimizearr then writes no format, profile or
+setting there) and list them under `sweep.protected_libraries` in `instances.json` (Unraid:
+`/mnt/user/appdata/optimizearr/instances.json`; there is no page field for this one):
 
 ```json
 "sweep": {"protected_libraries": ["radarr", "sonarr"]}
 ```
 
-The sweep then searches their Missing and Cutoff Unmet lists with the arr's own search, scored by the formats you
+The upgrade search then searches their Missing and Cutoff Unmet lists with the arr's own search, scored by the formats you
 already have, under the same safety checks (queue, disk, mover, parity, indexer limits, daily caps). It sends only search
 commands there: no refresh, no grab, no change of any kind. The x264 and cf_score lanes stay off, because they rank
-files by this tool's ranks. `verify` has nothing to check on a Read only library, so with every library Read only
+files by this tool's ranks. The config check has nothing to check on a Read only library, so with every library Read only
 it passes at once and the upgrade search can be turned on from Settings → Schedule.
 
 ### How does it compare with the tools it replaces?
@@ -136,6 +144,12 @@ is solved once and its cookies reused, instead of a fresh browser for every sear
 
 **Storage** lists the biggest files and the most GB per hour, the same title kept twice, files stored twice instead of
 hardlinked (with the reason), and video files no arr knows: [storage.md](storage.md).
+
+### The page says something I don't understand.
+
+[diagnostics.md](diagnostics.md#what-the-page-says-and-what-to-do) lists the messages a newcomer meets (a refused
+key, "It didn't answer", a failed config check, an out-of-date plan, a lost password), what each means and what to do.
+The words are in the [glossary](glossary.md).
 
 ### How do I know it's working?
 
@@ -222,11 +236,11 @@ These are design choices, not missing features:
 
 ### How do I change the ranks?
 
-The shipped tiers are one person's taste in encoders: x265 first, smallest good file. Change them for your own server, not in `data/tiers.json`. Per library, set `score_overrides` in `config/instances.json`. On a tiered library the keys are the score keys of `data/tiers.json` `scores` (listed in [tiers.md](tiers.md)), not format names: `"score_overrides": {"tigole": 2900, "av1": -750}`. On a 4K or anime pack library they are the pack's format names (`{"DV (w/o HDR fallback)": 0}`) and the language-guard keys. An unknown key stops the config from loading and lists the keys that work, and `verify` fails if an override breaks a block, lets a tie-breaker re-download on its own or lifts an x264 format to Tier 6; to move a group to another rank, open the page's **What if** (or run `arrtool.py what-if --move GROUP=TIER`) to see how your files and recent grabs would score, then stage the move there; it goes live only through **Run plan → Apply** on **Changes to apply**. The Keep, Efficient and Lossless variants change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real regex bug is fixed as CONTRIBUTING.md, "Fixing a tier or regex", says.
+The shipped tiers are one person's taste in encoders: x265 first, smallest good file. Change them for your own server, not in `data/tiers.json`. Per library, set `score_overrides` in `config/instances.json`. On a Managed library the keys are the score keys of `data/tiers.json` `scores` (listed in [tiers.md](tiers.md)), not format names: `"score_overrides": {"tigole": 2900, "av1": -750}`. On a 4K or anime pack library they are the pack's format names (`{"DV (w/o HDR fallback)": 0}`) and the language-guard keys. An unknown key stops the config from loading and lists the keys that work, and `verify` fails if an override breaks a block, lets a tie-breaker re-download on its own or lifts an x264 format to Tier 6; to move a group to another rank, open the page's **What if** (or run `arrtool.py what-if --move GROUP=TIER`) to see how your files and recent grabs would score, then stage the move there; it goes live only through **Run plan → Apply** on **Changes to apply**. The Keep, Efficient and Lossless variants change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real regex bug is fixed as CONTRIBUTING.md, "Fixing a tier or regex", says.
 
 ### Can I add a format of my own?
 
-Yes, on a tiered or add-on library, with `custom_formats` in `config/instances.json`. Paste the conditions from the
+Yes, on a Managed or Language guards only library, with `custom_formats` in `config/instances.json`. Paste the conditions from the
 arr's own **Export** of a format, and give one score (set in every profile the library scores):
 
 ```json
@@ -235,8 +249,8 @@ arr's own **Export** of a format, and give one score (set in every profile the l
    "fields": [{"name": "value", "value": "\\bIMAX\\b"}]}]}]
 ```
 
-`plan` shows it being created (or updated, if a format of that name is already there), `apply` writes it and `verify`
-checks its score. Keep scores small: together your formats count as one more bonus, and `verify` fails if they could
+The plan (Run plan on Changes to apply) shows it being created (or updated, if a format of that name is already there),
+Apply writes it and the config check (`verify`) checks its score. Keep scores small: together your formats count as one more bonus, and the config check fails if they could
 lift a release over the next rank. Taking one out of the config never deletes it from the arr.
 
 ### What is `trash_scores`?
@@ -245,13 +259,13 @@ These are named score sets: `default`, plus one per profile variant (`lossless`,
 
 ### HolyArrs?
 
-HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: it answers `/system/status` as Radarr or Sonarr, but it names itself there and doesn't apply formats the same way, so `doctor` says "HolyArrs is not supported" and every write is refused (reads still work), whatever `allow_untested_arr_versions` says. You can still import the generated CF JSON into it by hand. Long group regexes are split into conditions of 900 characters or fewer where the meaning allows it: OR-able positive conditions, and negated required ones. The one that can't be split, the required `Group` condition of `x265 Bluray source`, is 774 characters for Radarr and 782 for Sonarr today, under the limit, so nothing is split there. The largest format is Sonarr's `Streaming service: Hulu (penalty)` with 233 conditions. `generate.py` warns when a format has more than 240 conditions (some importers reject one near 250) or a regex is over 1000 characters; today's dist has neither. If your tool rejects a format, split it into one format per tier with the same score.
+HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: it answers `/system/status` as Radarr or Sonarr, but it names itself there and doesn't apply formats the same way, so the check (`doctor`) says "HolyArrs is not supported" and every write is refused (reads still work), whatever `allow_untested_arr_versions` says. You can still import the generated CF JSON into it by hand. Long group regexes are split into conditions of 900 characters or fewer where the meaning allows it: OR-able positive conditions, and negated required ones. The one that can't be split, the required `Group` condition of `x265 Bluray source`, is 774 characters for Radarr and 782 for Sonarr today, under the limit, so nothing is split there. The largest format is Sonarr's `Streaming service: Hulu (penalty)` with 233 conditions. `generate.py` warns when a format has more than 240 conditions (some importers reject one near 250) or a regex is over 1000 characters; today's dist has neither. If your tool rejects a format, split it into one format per tier with the same score.
 
 ## 4K, anime and other libraries
 
 ### 4K, Dolby Vision, HDR?
 
-The 1080p tiers are for 1080p SDR. They block HDR/DV at 1080p and never touch 2160p. Keep 4K in its own instance: Read only (`"mode": "protect"`), or **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`: TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
+The 1080p ladder is for 1080p SDR. They block HDR/DV at 1080p and never touch 2160p. Keep 4K in its own instance: Read only (`"mode": "protect"`), or **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`: TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
 
 ### Can I keep two versions of one title, such as 4K and 1080p, or theatrical and extended?
 
@@ -264,10 +278,10 @@ Optimizearr then keeps the two apart and in step:
 
 - **Add the sibling as its own library.** `config/examples/extra-libraries.json` has ready entries: `protect`
   (read-only), rename-only (`"rename": true`), or `"mode": "addon"` with `"pack": "uhd"` for TRaSH's 4K formats. The
-  1080p tiers never touch a 4K library. For a second 1080p cut (extended editions), copy the main library's entry and
+  1080p ladder never touches a 4K library. For a second 1080p cut (extended editions), copy the main library's entry and
   give it its own name, URL and key variable.
 - **Apps** compares each library with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K) in the settings
-  matrix and flags settings that differ between siblings. With the pair named in the `fleet` block's `pairs`, it
+  matrix and flags settings that differ between siblings. With the pair named in the Apps check's `pairs` setting (the `fleet` block), it
   lists titles that have a 4K file but no 1080p one, and the reverse.
 - **Storage → Copies side by side** (`storage-audit`) lists every title kept in two libraries, with quality, codec,
   HDR, audio, size and score in columns. 4K copies next to 1080p ones are listed apart, as expected; any other copy
@@ -278,7 +292,7 @@ Keep, Efficient and Lossless are per-title policies for the one file a library k
 
 ### Anime?
 
-The 1080p tiers aren't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for anime. Use a separate instance as **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`: TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), offered for any Radarr or Sonarr on the wizard's step 3 and Settings → Libraries and suggested for one whose name says anime; or TRaSH's anime profiles with the instance Read only here. On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as TRaSH's anime profile does. A library named anime made plain Managed gets its language guards and codec rules turned off.
+The 1080p ladder isn't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for anime. Use a separate instance as **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`: TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), offered for any Radarr or Sonarr on the wizard's step 3 and Settings → Libraries and suggested for one whose name says anime; or TRaSH's anime profiles with the instance Read only here. On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as TRaSH's anime profile does. A library named anime made plain Managed gets its language guards and codec rules turned off.
 
 ### Kids, documentaries, remuxes, music videos?
 

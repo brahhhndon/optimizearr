@@ -1,0 +1,201 @@
+"""Pushes, the daily digest, the Delivery log and /api/summary in plain words: every alert key the service raises
+has a title in the page's words, push bodies don't lead with arrtool's capitals or "exited with code", the digest
+names each kind once, delivery results say what they mean (never a URL), and the dashboard fields gain their
+word forms while the old ids stay. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime, os, re, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+
+SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+
+
+def alert_keys():
+    """every alert key the service can raise: the literal ones at the alert calls, Leaving Soon's three, and the
+    keys built from a job id (each job), as the RUN_NOW test collects its list"""
+    keys = set(re.findall(r"\.alert\(\s*\"([^\"]+)\"", SRC))
+    keys |= set(re.findall(r"\"(leaving soon: (?:new|due|shrink))\"", SRC))
+    keys |= {f"job failed: {j}" for j in S.JOB_ORDER} | {f"new to fix: {j}" for j in S.FIX_SOURCES} | {"new to fix: scan"}
+    keys |= {"sweep waiting: mover", "sweep waiting: parity"}
+    return keys
+
+
+# arrtool's real summary lines (copied from its print sites), as alerts carry them
+ARRTOOL_LINES = {
+    "new release groups": "GROUPS REPORT: 2 new group(s): FLUX, NTb",
+    "TRaSH lists changed": "TRASH WATCH: 3 new since the last run, 9 difference(s) in all",
+    "Dictionarry lists changed": "DICT WATCH: 4 change(s) in Dictionarry's group lists",
+    "arr settings changed": "ARR SETTINGS: 2 change(s) since the last run. Read-only: nothing was changed; no secret "
+                            "was read",
+    "fleet problems": "FLEET: 1 danger, 2 warning(s), 1 health error(s) on 3 instance(s), 1 new: radarr "
+                      "IndexerStatusCheck",
+    "upgrade loops": "UPGRADE REPORT: 2 title(s) looped 3+ times",
+    "drift found": "DRIFT: radarr: format differs",
+    "job failed: plex-check": "plex-check exited with code 2: ABORT: Plex: <urlopen error timed out>",
+    "job failed: audit": "STOP: radarr: HTTP 401 Unauthorized (exit code 2)",
+}
+
+
+class Titles(unittest.TestCase):
+    def test_every_alert_key_has_a_title_in_words(self):
+        keys = alert_keys()
+        self.assertGreater(len(keys), 25)
+        for k in keys:
+            self.assertNotEqual(S.alert_title(k), k, k)
+            self.assertTrue(S.alert_fix(k)[1], k)                     # and a place to look
+
+    def test_new_kinds_and_rules(self):
+        self.assertEqual(S.alert_title("new release groups"), "New release groups to rank")
+        self.assertEqual(S.alert_title("new to fix: fleet"), "New on To fix (from the Apps check)")
+        self.assertEqual(S.alert_title("new to fix: scan"), "New on To fix")
+        self.assertEqual(S.alert_title("new to fix: ../x"), "new to fix: ../x")       # never a job from text
+        self.assertEqual(S.alert_title("resolved: verify failed"), "Fixed: Config check")
+        self.assertEqual(S.alert_noun("job failed: plex-check"), "Plex check")
+        self.assertEqual(S.alert_fix("state not writable")[1], "/system/about")
+        self.assertEqual(S.alert_fix("service error")[2], "Service log")
+
+
+class Bodies(unittest.TestCase):
+    def test_push_bodies_lead_with_words(self):
+        for key, line in ARRTOOL_LINES.items():
+            body = S.alert_push_text(key, line)
+            self.assertFalse(re.match(r"[A-Z]{2,} [A-Z]{2,}", body), (key, body))
+            self.assertNotIn("exited with code", body, key)
+            self.assertNotIn("urlopen", body, key)
+
+    def test_each_kind_ends_with_what_to_do(self):
+        self.assertTrue(S.alert_push_text("new release groups", ARRTOOL_LINES["new release groups"])
+                        .endswith("Place them on Changes."))
+        fleet = S.alert_push_text("fleet problems", S.fleet_alert_words(ARRTOOL_LINES["fleet problems"]))
+        self.assertIn("1 serious finding, 2 warnings, 1 app health error across 3 libraries", fleet)
+        self.assertIn("an indexer is failing", fleet)
+        self.assertNotIn("IndexerStatusCheck", fleet)
+        self.assertTrue(fleet.endswith("Open Apps."))
+
+    def test_queue_and_pause_bodies_keep_the_raw_detail(self):
+        q = S.queue_stop_words("SAFETY STOP (nothing removed there): radarr: 12 downloads would go (limit 10)")
+        self.assertTrue(q.startswith("Queue cleaning stopped itself"))
+        self.assertIn("12 of radarr's downloads", q)
+        self.assertIn("Nothing was removed", q)
+        self.assertIn("max_removals", q)
+        line = "MOVER PAUSE RESUME HELD: 3 torrents this job stopped stay stopped: their client's writes are off"
+        p = S.pause_held_words(line, "mover")
+        self.assertTrue(p.startswith("Torrents paused for the mover could not be started again"))
+        self.assertIn("MOVER PAUSE RESUME HELD", p)                  # the job's own word, last
+        self.assertEqual(S.pause_held_words("odd line", "space"), "odd line")
+        self.assertEqual(S.fleet_alert_words("FLEET: something new"), "FLEET: something new")
+
+    def test_public_body_names_every_known_kind(self):
+        for k in alert_keys():
+            for level in ("high", "low", "resolved"):
+                b = S.public_body("t", "Movie (2001) looped", level, k)
+                self.assertFalse(b.startswith("Something changed."), (k, level, b))
+                self.assertNotIn("Movie", b)
+        self.assertEqual(S.public_body("t", "x", "low", "job failed: fleet"),
+                         "A job failed: Apps check. Details are on the status page.")
+        self.assertNotIn("failed: Apps check failed", S.public_body("t", "x", "low", "job failed: fleet"))
+
+    def test_resolved_text(self):
+        t = S.resolved_text("verify failed", "2 h", "the config check passed")
+        self.assertEqual(t, "The config check passed; it had been open for 2 h. The upgrade search may run.")
+        self.assertIn("under a minute", S.resolved_text("disk running out", "0 min"))
+
+
+class Digest(unittest.TestCase):
+    def test_no_doubled_keys_and_lists_one_per_line(self):
+        items = [{"at": "1", "key": "leaving soon: new", "msg": "1 title(s) in 'LS' (radarr): A (2001)\n"
+                                                                "2 title(s) in 'LS' (sonarr): B, C"},
+                 {"at": "2", "key": "resolved: verify failed", "msg": "verify failed: resolved after 2 h (verify passed)"},
+                 {"at": "3", "key": "drift found", "msg": "DRIFT: radarr: format differs"},
+                 {"at": "4", "key": "new to fix: fleet", "msg": "Apps: 2. First: x."}]
+        title, body = S.digest_message(items, {"verify failed": {}})
+        self.assertEqual(title, "Optimizearr daily digest: 4 updates, 1 problem still open")
+        for d in items:
+            self.assertNotIn(f"{d['key']}: {d['key']}", body)
+        self.assertNotIn("verify failed: verify failed", body)
+        self.assertIn("- Fixed: Config check: ", body)
+        self.assertIn("  · 1 title in 'LS' (radarr): A (2001)", body)
+        self.assertIn("- Edits in the arrs: ", body)
+        self.assertNotIn("DRIFT:", body)
+        # the no-details target still reads the counts from the new title
+        self.assertEqual(S.public_body(title, body, "low", "digest"),
+                         "4 things waited for the digest; 1 problem still open. Details are on the status page.")
+
+
+class Delivery(unittest.TestCase):
+    def test_every_status_in_words_and_never_a_url(self):
+        for res, want in (("HTTP 400", "chat id"), ("HTTP 401", "Settings → Keys"), ("HTTP 403", "revoked"),
+                          ("HTTP 404", "webhook was deleted"), ("HTTP 429", "rate-limiting"),
+                          ("HTTP 502", "error of its own"), ("HTTP 503", "error of its own"),
+                          ("error: URLError", "Couldn't reach"), ("error: TimeoutError", "Couldn't reach"),
+                          ("error: gaierror", "Couldn't reach"), ("error: SSLCertVerificationError", "certificate"),
+                          ("error: ValueError", "Service log")):
+            w = S.delivery_words(res, "telegram")
+            self.assertIn(want, w, res)
+            self.assertIn(res.replace("error: ", ""), w)            # the bare status stays, last
+            self.assertNotIn("http", w.lower().replace("http ", ""))
+        for ok in ("HTTP 200", "HTTP 204", "sent", "muted", "handed to the notifier", ""):
+            self.assertEqual(S.delivery_words(ok, "ntfy"), "", ok)
+        self.assertIn("user key", S.delivery_words("HTTP 400", "pushover"))
+        self.assertTrue(S.delivery_words("HTTP 404", "webhook").startswith("The webhook"))
+        self.assertIn("reach the webhook", S.delivery_words("error: URLError", "webhook"))
+
+    def test_the_log_shows_the_meaning_under_the_status(self):
+        h = S.render_notify_log([{"at": "2026-12-12T08:00:00", "target": "discord", "key": "verify failed",
+                                  "level": "high", "result": "HTTP 404"},
+                                 {"at": "2026-12-12T08:00:00", "target": "ntfy", "key": "verify failed",
+                                  "level": "high", "result": "HTTP 200"}], {})
+        self.assertIn("HTTP 404<br><small class=mut>Discord doesn&#x27;t know this address", h)
+        self.assertEqual(h.count("<br><small class=mut>"), 1)
+
+
+class ServiceFlows(C.ServiceBase):
+    def test_fixed_push_and_dashboard_fields(self):
+        svc = self.service(jobs={})
+        got = []
+        svc.notifier = lambda t, m, level=None, key=None: got.append((t, m))
+        svc.alert("verify failed", "Config check failed: radarr: a test release didn't score as expected.")
+        s = svc.summary()
+        self.assertEqual(s["open_problems"], ["verify failed"])                    # the stable ids, as before
+        self.assertEqual(s["open_problems_text"], ["Config check failed"])
+        self.assertIsInstance(s["failing_jobs"], list)
+        self.assertEqual(len(s["failing_jobs_text"]), len(s["failing_jobs"]))
+        self.clock.advance(hours=2)
+        svc.resolve("verify failed", "the config check passed")
+        title, body = got[-1]
+        self.assertEqual(title, "Optimizearr: fixed: Config check")
+        self.assertEqual(body, "The config check passed; it had been open for 2 h. The upgrade search may run.")
+
+    def test_failing_job_text_is_its_label(self):
+        svc = self.service(jobs={})
+        svc.jobs["fleet"] = dict(svc.jobs.get("fleet") or {}, rc=2, fails=2, last=S.iso(self.clock()))
+        s = svc.summary()
+        for i, j in enumerate(s["failing_jobs"]):
+            self.assertEqual(s["failing_jobs_text"][i], S.job_label(j)[0])
+
+    def test_send_test_failure_says_why(self):
+        self.cfg["notify"] = {"targets": [{"type": "discord", "url_env": "NW_HOOK"}]}
+        self.addCleanup(os.environ.pop, "NW_HOOK", None)
+        os.environ["NW_HOOK"] = "http://discord.invalid/api/webhooks/secret-path"
+        svc = self.service(jobs={})
+        import urllib.error
+
+        def boom(req):
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        old = S.notify_open
+        S.notify_open = boom
+        self.addCleanup(setattr, S, "notify_open", old)
+        with self.assertRaises(ValueError) as cm:
+            svc.test_notify(0)
+        msg = str(cm.exception)
+        self.assertTrue(msg.startswith("The test didn't arrive. Discord doesn't know this address"), msg)
+        self.assertNotIn("secret-path", msg)
+
+
+if __name__ == "__main__":
+    unittest.main()

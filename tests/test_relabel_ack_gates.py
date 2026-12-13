@@ -211,7 +211,7 @@ class RelabelPage(D.HttpBase):
         self.assertNotIn("--apply", self.ran[0])
         self.assertIn("dlg-bad", body)
         self.assertIn(S._e(S.RELABEL_UNDERSTOOD), body)
-        self.assertIn("Relabel 4 files", body)
+        self.assertIn("Fix the group of 4 files", body)
         self.assertIn("undo-labels", body)
         self.assertIn(f"name=row value='{S._e(self.ROW)}'", body)
         code, _, h = self.req("POST", S.RELABEL_POST, self.html(ck), {"row": self.ROW, "confirmed": "1",

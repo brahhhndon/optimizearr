@@ -84,6 +84,8 @@ class UrlBasePage(OX.Base):
             code, body, h = self.req(m, path, dict(self.html(), Host="evil.example"))
             self.assertEqual(code, 421, (m, path))
             self.assertNotIn("/oa", (body or b"").decode() + h.get("Location", ""))
+            if m == "GET":                                                  # a browser gets the one thing to do
+                self.assertIn("Open this page by the server's IP address", body.decode())
 
     def test_post_outside_the_base_is_refused(self):
         self.assertEqual(self.req("POST", "/act", self.html(), {"do": "x"})[0], 404)

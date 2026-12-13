@@ -202,7 +202,7 @@ class Confirms(unittest.TestCase):
         html = S.error_fix_html("qBittorrent app/version: HTTP 403", "qbit")
         self.assertIn("int-qbit", html)
         self.assertIn("login", html)
-        self.assertIn("The key was refused", S.error_fix_html("HTTP 401", "plex"))
+        self.assertIn("Plex refused its key", S.error_fix_html("HTTP 401", "plex"))
 
     def test_dns_failure_in_words(self):
         self.assertNotIn("Errno", S.friendly_error("<urlopen error [Errno -2] Name or service not known>"))

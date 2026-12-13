@@ -8,6 +8,7 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py                          # serve on http://127.0.0.1:8799 until Ctrl-C
     python3 docs/screenshots/make.py 8800                     # another port
     python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
+    python3 docs/screenshots/make.py --broken                 # the same demo, with things failing (for review shots)
 """
 import argparse, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
 import base64, html, re, time, urllib.parse, urllib.request
@@ -509,7 +510,9 @@ def write_fleet(sd):
         "prowlarr": {"name": "prowlarr", "version": "2.1.5.5216", "ui": "http://192.168.1.10:9696", "health": [],
                      "findings": [], "indexer_health": {"days": 7, "rows": [
                          {"name": a, "id": k + 1, "enable": b, "priority": 25, "failed_queries": c, "queries": d,
-                          "rss_queries": d // 3, "grabs": e, "flags": ["SLOW"] if a == "Orbit NZB" else []}
+                          "rss_queries": d // 3, "grabs": e, "flags": ["SLOW"] if a == "Orbit NZB" else [],
+                          "avg_ms": {"UsenetPrime": 610, "NZBVault": 980, "Orbit NZB": 5230, "TorrentHub": 1740}.get(a),
+                          "protocol": "torrent" if "Tracker" in a or "Torrent" in a else "usenet"}
                          for k, (a, b, c, d, e) in enumerate(ix)]},
                      "sync": [{"arr": "radarr", "state": "ok"},
                               {"arr": "sonarr", "state": "drift", "missing": ["NZBVault"], "extra": ["OldTracker"],
@@ -865,10 +868,13 @@ def wanted(lib, page_n=1, sort="newest"):
              "ep_title": f"Episode {e}", "date": at(-(7 * (e - 3) + 2))} for e in (3, 4)]
            if app == "sonarr" else [{"item": 18, "title": "Oppenheimer", "year": 2023, "date": at(-4)[:10],
                                      "kind": "digital"}])
+    # the counts Trends' last point holds (write_history's cut and missing), so the two pages agree
+    n_miss, n_cut = {"radarr": 2, "sonarr": 9}.get(lib, 0), {"radarr": 7, "sonarr": 46, "sonarr-anime": 3}.get(lib, 0)
     return {"instance": lib, "app": app, "page": page_n, "page_size": 50, "at": at(0, 0, 3), "errors": [],
-            "missing": {"total": 2, "rows": [{"item": 29, "title": "Spirited Away", "year": 2001, "date": "2002-09-20",
-                                              "kind": "digital"}]},
-            "cutoff": {"total": 7, "rows": [{"item": 7, "title": "The Dark Knight", "year": 2008, "date": "2008-12-09"}]},
+            "missing": {"total": n_miss, "rows": [{"item": 29, "title": "Spirited Away", "year": 2001,
+                                                   "date": "2002-09-20", "kind": "digital"}] if n_miss else []},
+            "cutoff": {"total": n_cut, "rows": [{"item": 7, "title": "The Dark Knight", "year": 2008,
+                                                 "date": "2008-12-09"}] if n_cut else []},
             "calendar": cal, "collections": []}
 
 
@@ -1091,12 +1097,20 @@ def write_rename_plan(sd):
                   {"instance": "radarr", "id": 12, "title": "Gladiator", "monitored": True}]})
 
 
+# the title each queue row's download is for (import-as says it in its plan)
+DOWNLOAD_TITLES = {"4C2E9A71B0D35F68E1A2": "Arrival (2016)", "SABnzbd_nzo_k2v9q1": "Prisoners (2013)"}
+
+
 def demo_preview(do, rest):
     """act --preview for one button: the shape arrtool prints, with made-up rows"""
     inst = _opt(rest, "instance") or "radarr"
     if do == "rename":
         return {"files": [{"file": 1012, "old": "Gladiator.2000.Extended.1080p.BluRay.10bit-TAoE.mkv",
                            "new": "Gladiator (2000) {edition-Extended} [Bluray-1080p][10bit][x265]-TAoE.mkv"}]}
+    if do == "force-import":
+        return {"target": "Arrival (2016)", "files": [{"file": "Arrival.2016.1080p.BluRay.x265-SEV.mkv",
+                                                       "quality": "Bluray-1080p", "size": int(5.4 * GB),
+                                                       "blocked": "Sample"}], "left_out": []}
     if do == "unblock":
         return {"release": "Alien.1979.Directors.Cut.1080p.BluRay.x264-UnknownUploader", "date": at(3),
                 "message": "removed as fake by queue-clean", "indexer": "TorrentHub", "protocol": "torrent"}
@@ -1139,7 +1153,8 @@ def demo_act(args, timeout=None, stdin=None):
         return _json_done(args, {"ok": True, "message": f"{do}: done (demo: nothing was sent)"})
     if cmd == "import-as":
         return _done(args, "imported 1 file (demo: nothing was sent)" if "--apply" in rest else
-                     "would import 1 file: Prisoners (2013) [Bluray-1080p] (demo)")
+                     f"would import 1 file: {DOWNLOAD_TITLES.get(_opt(rest, 'download'), 'Prisoners (2013)')} "
+                     "[Bluray-1080p] (demo)")
     if cmd == "restore":
         return _done(args, "would restore 2 formats and 1 profile (demo: nothing was read)")
     return _json_done(args, {"ok": True, "rows": [], "more": 0, "safety_stop": [], "summary": ["nothing to do (demo)"],
@@ -1282,8 +1297,104 @@ def demo_worker(svc, stop):
             svc.running = None
         stop.wait(0.2)
 
+# ------------------------------------------------------------------------------------------------ the broken demo
+BROKEN_FLASH_ID = "deadbeef0bad"          # the flash Status opens with in the broken demo (a 12-hex flash id)
+BROKEN_DOWN = {"radarr-4k": "<urlopen error [Errno 111] Connection refused>",
+               "sonarr-4k": "HTTP 401 Unauthorized",
+               "sonarr-anime": "GET /api/v3/system/status: HTTP 500 Internal Server Error"}
+BROKEN_ARR_STOP = "STOP: not found / not reachable: radarr-4k (connection refused)"   # the down library's own line
+BROKEN_VERIFY_SUMMARY = ("VERIFY FAILED - the sweep is locked. Why: radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, "
+                         "expected 4860 (and 1 more)")
+BROKEN_VERIFY_LINES = ["  FAIL radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, expected 4860",
+                       "  FAIL sonarr: Severance.S01E01.1080p.WEB.x265-SEV scored 0, expected 4860",
+                       BROKEN_VERIFY_SUMMARY]
+BROKEN_TRACEBACK = ["Traceback (most recent call last):",
+                    "  File \"/app/arrtool.py\", line 24188, in cmd_scorecard",
+                    "    rows = [grab_row(h) for h in history]",
+                    "  File \"/app/arrtool.py\", line 24101, in grab_row",
+                    "    return {\"indexer\": h[\"data\"][\"indexerId\"]}",
+                    "KeyError: 'indexerId'"]
 
-def build(tmp):
+
+def make_broken(svc):
+    """`--broken`: the demo's made-up state with things failing, so a review can see the error pages without a real
+    server breaking. One library down (connection refused), one with a refused key, one answering HTTP 500; a failed
+    job (a traceback), one that timed out and two stopped by the down library; open problems (config check failed, queue-clean safety stop, state not
+    writable); the upgrade search held by the failed check; a failed Apply; a failed delivery; and a flash on load
+    (Status opens with it). The same stand-ins as the rest of the demo: nothing is sent, nothing is started."""
+    sd = svc.state_dir
+    fp = os.path.join(sd, "fleet.json")
+    fl = T.read_json_quiet(fp)
+    for n in BROKEN_DOWN:
+        fl["instances"].pop(n, None)
+    fl["unreachable"] = list(BROKEN_DOWN)
+    fl["connect_errors"] = dict(BROKEN_DOWN)
+    wj(fp, fl)
+    fleet_sum = "FLEET: 0 danger, 1 warning(s), 0 health error(s) on 2 library(ies); 3 not reachable"
+    stop = "SAFETY STOP (nothing removed there): radarr: 14 downloads would go (limit 5)"
+    state = "Errno 30: Read-only file system"
+    jobs = {
+        "verify": (0.5, 1, 61, BROKEN_VERIFY_SUMMARY, 2),
+        "fleet": (0.3, 1, 70, fleet_sum, 1),
+        "scorecard": (5, 1, 6, "KeyError: 'indexerId'", 3),
+        "trash-watch": (6, 124, 1800, "TIMED OUT: trash-watch ran past its 30-minute limit and was stopped", 1),
+        "queue-clean": (0.2, 1, 19, stop, 0),
+        # arrtool's commonest failure: a job stopped because a library it reads is down (Status groups the two)
+        "drift": (1.5, 2, 3, BROKEN_ARR_STOP, 1),
+        "hdr-audit": (2.5, 2, 4, BROKEN_ARR_STOP, 1),
+    }
+    for n, (h, rc, sec, summ, fails) in jobs.items():
+        kind = "failed" if fails else "findings"
+        svc.jobs[n] = {"last": at(0, h), "rc": rc, "duration": sec, "summary": summ, "fails": fails,
+                       "runs": [{"at": at(0, h + 24 * i), "rc": rc if i == 0 else 0, "kind": kind if i == 0 else "ok"}
+                                for i in (2, 1, 0)]}
+    log = svc.log
+    log("verify").write("\n".join(["===== verify (demo: made-up failure)"] + BROKEN_VERIFY_LINES) + "\n")
+    log("scorecard").write("\n".join(["===== scorecard (demo: made-up failure)"] + BROKEN_TRACEBACK) + "\n")
+    log("trash-watch").write(f"===== trash-watch (demo: made-up failure)\n{jobs['trash-watch'][3]}\n")
+    log("queue-clean").write(f"===== queue-clean (demo: made-up failure)\n{stop}\n")
+    for n in ("drift", "hdr-audit"):
+        log(n).write(f"===== {n} (demo: made-up failure)\n{BROKEN_ARR_STOP}\n")
+    log("fleet").write("===== fleet (demo: made-up failure)\n" + "\n".join(
+        f"  not reachable: {n} ({e})" for n, e in BROKEN_DOWN.items()) + f"\n{fleet_sum}\n")
+    log("service").write(f"{NOW:%m-%d %H:%M} cannot write {os.path.join(sd, 'service.json')} ({state})\n")
+    why = S.verify_reason(BROKEN_VERIFY_LINES, BROKEN_VERIFY_SUMMARY)
+    probs = {
+        "verify failed": f"Config check failed: {why}. The upgrade search waits until it passes.",
+        "fleet problems": fleet_sum,
+        "queue clean safety stop": S.queue_stop_words(stop),       # the service words its alert so
+        "state not writable": (f"The service can't write {os.path.join(sd, 'service.json')} ({state}). Free space on "
+                               "the disk that holds /config, or fix its permissions (PUID/PGID)."),
+        "job failed: scorecard": f"scorecard exited with code 1: {jobs['scorecard'][3]}",
+        "job failed: trash-watch": f"trash-watch exited with code 124: {jobs['trash-watch'][3]}",
+        "apply from the page failed": "Apply failed: radarr: PUT /customformat/12: HTTP 500 Internal Server Error",
+    }
+    svc.problems.clear()
+    for i, (k, m) in enumerate(probs.items()):
+        svc.problems[k] = {"since": at(0, 1 + i), "reminders": 0, "msg": m[:400], "sent_to": []}
+    # the upgrade search is held by the failed check, the way tick() holds it
+    svc._block(f"verify failed ({BROKEN_VERIFY_SUMMARY})")
+    svc.sweep.update(state="error", reason=svc.sweep["blocked"], proc=None)
+    # a failed Apply from the page
+    svc.apply_result = {"at": at(0, 3), "plan": (svc.plan_result or {}).get("at"), "by": "admin", "rc": 1,
+                        "verify_rc": None, "promoted": [],
+                        "summary": "APPLY FAILED: radarr: PUT /customformat/12: HTTP 500 Internal Server Error"}
+    # the delivery log: a push that never arrived
+    for target, key, level, result in (("ntfy", "verify failed", "high", "HTTP 200"),
+                                       ("discord", "fleet problems", "high", "HTTP 404"),
+                                       ("ntfy", "job failed: trash-watch", "low", "timed out"),
+                                       ("webhook", "queue clean safety stop", "high",
+                                        "<urlopen error [Errno 111] Connection refused>")):
+        svc.note_delivery(target, key, level, result)
+    # a flash on load, by the page's normal flash path (its id is fixed, so a shot can name it)
+    svc.flash[BROKEN_FLASH_ID] = S.flash_text(
+        "Check again didn't finish: radarr-4k refused the connection, sonarr-4k refused its key, sonarr-anime "
+        "answered HTTP 500.", "apps")
+    svc.broken_demo = True
+    svc.save()
+
+
+def build(tmp, broken=False):
     cfg = demo_config(tmp)
     cpath = os.path.join(tmp, "instances.json")
     wj(cpath, cfg)
@@ -1333,6 +1444,8 @@ def build(tmp):
     stage_changes(svc)
     svc.import_preview("decluttarr", DEMO_IMPORT, {})
     SCRUB[:] = [(tmp, "/config"), (ROOT, "/app")]
+    if broken:
+        make_broken(svc)
     return svc
 
 
@@ -1354,6 +1467,8 @@ class DemoHandler(S.Handler):
         return super().send_header(k, v)
 
     def do_GET(self):
+        if self.path == "/" and getattr(self.service, "broken_demo", False):
+            self.path = f"/?error={BROKEN_FLASH_ID}"        # --broken: Status opens with its flash
         if self.path.startswith("/__theme"):         # the review scripts' theme switch: /__theme?t=light
             t = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("t", [""])[0]
             if t in S.UI_THEMES:
@@ -1515,10 +1630,12 @@ def main():
     ap.add_argument("port", nargs="?", type=int, default=8799)
     ap.add_argument("--shoot", metavar="OUTDIR")
     ap.add_argument("--only", nargs="*", help="with --shoot: just these file names (a crop's name cuts just that crop)")
+    ap.add_argument("--broken", action="store_true",
+                    help="the demo with things failing: libraries down, failed jobs, open problems (not for the README)")
     a = ap.parse_args()
     tmp = tempfile.mkdtemp(prefix="optimizearr-demo-")
     try:
-        svc = build(tmp)
+        svc = build(tmp, broken=a.broken)
         srv = serve(svc, a.port)
         stop = threading.Event()
         threading.Thread(target=demo_worker, args=(svc, stop), daemon=True, name="demo-worker").start()

@@ -389,12 +389,12 @@ class RulesWords(unittest.TestCase):
             self.assertIn("Settings → Schedule", S.job_label(n)[1], n)
             self.assertNotIn("its apply is on", S.job_label(n)[1], n)
         for n in S.PAUSE_JOB_NEEDS:                                  # no page switch: where it is set, said plainly
-            self.assertIn(f"in the config file, qbit_writes.{n.replace('-', '_')} with enabled: true",
-                          S.PAUSE_JOB_NEEDS[n])
+            self.assertIn("set up in the config file", S.PAUSE_JOB_NEEDS[n])
+            self.assertIn(f"qbit_writes.{n.replace('-', '_')} with enabled: true", S.PAUSE_JOB_KEYS[n])
         html = S.render_settings([], True, tab="schedule", view={"jobs": {"mover-pause": {}, "qbit-tag": {}},
                                                                  "instances": {}, "modes": {}, "ladders": []})
         self.assertIn("name='apshown_qbit-tag'", html)
-        self.assertIn("in the config file, qbit_writes.mover_pause", html)
+        self.assertIn("qbit_writes.mover_pause with enabled: true", html)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, refuses while the
 sweep runs, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
-import json, os, sys, unittest
+import json, os, re, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -72,7 +72,9 @@ class ApplyPage(D.HttpBase):
 
     def error_of(self, h):
         self.assertIn("error=", h.get("Location", ""), h)
-        return self.svc.flash[h["Location"].split("error=")[1]]
+        # the flash's plain words and its exact error (the CLI words, a file name and the lock are in the second)
+        f = self.svc.flash[h["Location"].split("error=")[1]]
+        return f"{f}\n{getattr(f, 'detail', '')}"
 
     def test_apply_keeps_the_config_it_replaces(self):
         # the same rule as a Settings save: the old instances.json goes to state/config-backups first
@@ -159,6 +161,14 @@ class ApplyPage(D.HttpBase):
         body = self.req("GET", "/changes", ck)[1].decode()
         self.assertIn("applied", body)
         self.assertIn("Applied and checked", body)                       # in words
+        # the card leads the page and names Setup's first open step by its title and page
+        self.assertLess(body.index("Applied and checked"), body.index("<section id=staged"))
+        nxt = S.setup_next_step(self.svc.status())
+        if nxt:
+            self.assertIn(f"<a class='btn small nav' href='{S._e(nxt[1])}'>Next: {S._e(nxt[0])} →</a>", body)
+        else:
+            self.assertIn("Setup is done", body)
+        self.assertIsNone(re.search(r"(?<![=/])\bverify\b", body, re.I), "the page says the config check")
         self.assertIn("Apply of the plan from", self.read(os.path.join(self.svc.state_dir, "logs", "service.log")))
         # the state survives a restart
         self.svc.save()

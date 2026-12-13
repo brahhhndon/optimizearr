@@ -6,6 +6,8 @@ anything. Two more tools answer the questions around it: **What if** shows how y
 release group moved rank, and **Explain** shows how any release name scores and why. And if a top encode in your
 library scores 0, the cause is almost always its file name: the **naming fix** below.
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 **On this page:** [Why hasn't this title upgraded?](#why-hasnt-this-title-upgraded) · [What if](#what-if) ·
 [Explain a release](#explain-a-release) · [The naming trap](#the-naming-trap)
 

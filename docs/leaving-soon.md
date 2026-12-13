@@ -7,6 +7,8 @@ can tell them ([notifications.md](notifications.md#leaving-soon-for-the-househol
 the meantime comes back out. When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
 `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr, with every check `apply` already makes.
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 **Nothing is deleted on its own, on any path.** Not a file, not a title in an arr, not a Plex item, not the
 collection. Unmonitoring only stops Radarr/Sonarr from searching for and upgrading the title; the file stays where it
 is. The one delete is the page's **Delete ticked…** button (below, off until you turn it on), after a danger confirm

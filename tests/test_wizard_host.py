@@ -498,7 +498,8 @@ class ReviewGroups(unittest.TestCase):
                       "saved yet go on Settings → Keys", body.replace("Bazarr 1, Bazarr 2, Seerr (Overseerr, Jellyseerr), Tautulli",
                                                          "Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2"))
         self.assertIn("Turns on 2 read-only reports: ", body)
-        self.assertIn("<ol class=help>", body)
+        self.assertIn("<b>What happens:</b>", body)
+        self.assertIn("<b>Undo:</b>", body)
         self.assertNotIn("(its key or password goes on", body)
 
 
@@ -513,10 +514,17 @@ class BazarrServes(unittest.TestCase):
 
     def test_ticks_become_instances_per_bazarr(self):
         d = S.wizard_draft_from_config(self.cfg)
+        self.assertNotIn("bzlib~", S._wiz_apps(d, dict(self.c)))       # a server's libraries once it is picked
+        d = S.wizard_preselect(d, self.c["detected"], self.cfg)
         html = S._wiz_apps(d, dict(self.c))
         self.assertIn("name='bzlib~0~radarr'", html)
         self.assertIn("name='bzlib~1~sonarr'", html)
         self.assertNotIn("name='bzlib~0~radarr' checked", html)        # nothing ticked for the owner
+        # each server's libraries are folded, open while none is ticked; the typed address has none yet
+        self.assertEqual(html.count("<details class=wserve open><summary>serves: no library yet "
+                                    "<span class=mut>· pick</span></summary>"), 2)
+        self.assertNotIn("bzlib~t~", html)
+        self.assertIn("Each one ticked or typed is its own server, with its own key; none: not now.", html)
         d = S.wizard_update(5, {"appk~bazarr~0": "on", "bzlib~0~radarr": "on", "bzlib~0~sonarr": "on",
                                 "appk~bazarr~1": "on", "bzlib~1~sonarr-4k": "on"}, d, self.c)
         new, _f, err = S.wizard_preview(d, self.cfg)
@@ -525,6 +533,19 @@ class BazarrServes(unittest.TestCase):
         self.assertEqual(T.side_conf_errors(new), [])
         with self.assertRaises(ValueError):
             S.wizard_update(5, {"appk~bazarr~0": "on", "bzlib~0~nope": "on"}, d, self.c)
+
+    def test_a_ticked_server_names_its_libraries_and_a_typed_one_gets_its_own(self):
+        d = S.wizard_update(5, {"appk~bazarr~0": "on", "bzlib~0~radarr": "on", "bzlib~0~sonarr": "on",
+                                "appurl~bazarr": "http://10.0.0.2:6770"}, S.wizard_draft_from_config(self.cfg), self.c)
+        slots = [{"env": "BAZARR2_API_KEY", "kind": "bazarr", "label": "Bazarr API key (bazarr2)",
+                  "url": "http://10.0.0.2:6770", "state": "unset"}]
+        html = S._wiz_apps(d, dict(self.c, app_slots=slots))
+        self.assertIn("<details class=wserve><summary>serves: radarr, sonarr <span class=mut>· change</span>"
+                      "</summary>", html)
+        self.assertIn("name='bzlib~t~radarr'", html)                    # the typed one, now in the draft
+        typed = html[html.index("name='bzlib~t~radarr'"):]
+        self.assertIn("name='appkey~BAZARR2_API_KEY'", typed)           # its key field under it
+        self.assertIn("API key for http://10.0.0.2:6770", typed)
 
     def test_one_bazarr_with_no_library_ticked_is_said(self):
         d = S.wizard_update(5, {"appk~bazarr~0": "on"}, S.wizard_draft_from_config(self.cfg), self.c)
@@ -689,7 +710,8 @@ class TrackerTicks(unittest.TestCase):
         html = S._wiz_apps(d, c)
         self.assertIn("name='trk~1' checked> Beta (Prowlarr) <span class='pill p-warn'>private</span>", html)
         self.assertIn("name='trk~0'> Alpha (Prowlarr)", html)
-        self.assertIn("placeholder='ExampleTracker (Prowlarr)&#10;AnotherTracker'", html)
+        self.assertIn("placeholder='e.g. MyTracker (Prowlarr)'", html)
+        self.assertNotIn("ExampleTracker", html)
         self.assertIn("The indexer's name as Radarr or Sonarr show it (Settings → Indexers), one per line.", html)
         d = S.wizard_update(5, {"trk~0": "on", "tracker_list": "Gamma"}, d, c)        # no radio picked
         self.assertEqual(d["trackers"], "list")
@@ -699,51 +721,155 @@ class TrackerTicks(unittest.TestCase):
 
 
 class Step5KeySlots(W.Page):
-    def test_fresh_draft_picking_qbit_and_plex_shows_both_slots(self):
+    """step 5: each picked app's key field is in its own row, typed with the step's form and saved by Next, Back or
+    Update through the step-5 key gate (wizard_app_key) or, for an app in the config, the Keys gate"""
+    DET = {"available": True, "apps": [{"block": "qbit", "found": [{"address": "http://10.0.0.2:8080"}]},
+                                       {"block": "plex", "found": [{"address": "http://10.0.0.2:32400"}]}]}
+
+    def fresh(self, det=None):
         cfg = W.local()
         for b in STEP5_BLOCKS:
             cfg.pop(b, None)
         self.start(cfg)
-        det = {"available": True, "apps": [{"block": "qbit", "found": [{"address": "http://10.0.0.2:8080"}]},
-                                           {"block": "plex", "found": [{"address": "http://10.0.0.2:32400"}]}]}
+        det = det or self.DET
+        self.svc.detect_apps = lambda fresh=False, host=None: det
         self.svc.detect_cache = (S.time.monotonic(), det)
         self.post({"step": "1", "go": "start"})
-        body = self.req("GET", "/wizard?step=5", self.h)[1].decode()
-        self.assertIn("Pick an app above, then press <b>Show key slots</b>", body)
-        self.assertNotIn("(below)", body)
-        c, _, h = self.post({"step": "5", "go": "keys", "app~qbit": "0", "app~plex": "0"})
+
+    def page5(self):
+        return self.req("GET", "/wizard?step=5", self.h)[1].decode()
+
+    def row(self, body, b):
+        a = body.index(f"<tr id='app-{b}'>")
+        return body[a:body.index("</tr>", a)]
+
+    def everything_written(self):
+        """every log, draft and state file under the state folder but secrets.json, as one text"""
+        out = []
+        for root, _d, files in os.walk(self.svc.state_dir):
+            for n in files:
+                if n != "secrets.json":
+                    with open(os.path.join(root, n), "rb") as fh:
+                        out.append(fh.read().decode("utf-8", "replace"))
+        return "\n".join(out)
+
+    def test_look_for_apps_picks_what_it_found_and_the_key_field_is_in_the_row(self):
+        self.fresh()
+        c, _, h = self.post({"step": "5", "go": "detect"})
         self.assertTrue(h["Location"].startswith("/wizard?step=5&msg="), h["Location"])
-        body = self.req("GET", "/wizard?step=5", self.h)[1].decode()
-        self.assertIn("name=go value=appkey><input type=hidden name=env value='PLEX_TOKEN'>", body)
-        self.assertIn("at http://10.0.0.2:32400", body)
-        # qBittorrent: a user name and password slot, used only if its web UI asks for a login
-        self.assertIn("name=go value=appkey><input type=hidden name=env value='QBIT_USER'>", body)
-        self.assertIn("name=go value=appkey><input type=hidden name=env value='QBIT_PASSWORD'>", body)
-        self.assertIn("only if its web UI asks for a login", body)
-        c, _, h = self.post({"step": "5", "go": "appkey", "env": "PLEX_TOKEN", "value": "abcdefgh12345"})
+        self.assertEqual(self.state()["draft"]["apps"], {"qbit": "http://10.0.0.2:8080", "plex": "http://10.0.0.2:32400"})
+        body = self.page5()
+        plex = self.row(body, "plex")
+        self.assertIn("name='app~plex' value=0 checked>", plex)
+        self.assertIn("name='appkey~PLEX_TOKEN'", plex)
+        self.assertIn("<input type=password name='appkey~PLEX_TOKEN' autocomplete=new-password", plex)
+        self.assertIn("not saved yet", plex)
+        qb = self.row(body, "qbit")
+        self.assertIn("name='appkey~QBIT_USER'", qb)
+        self.assertIn("name='appkey~QBIT_PASSWORD'", qb)
+        # an optional login says so: never "not set: the jobs ... fail"
+        self.assertIn("Optional: leave blank if qBittorrent doesn&#x27;t ask for a login", qb)
+        self.assertNotIn("not set", qb)
+        # the fields belong to the step's own form; no separate key forms, no old wording
+        form = body[body.index("id=wf5>"):body.index("</form>", body.index("id=wf5>"))]
+        self.assertIn("name='appkey~PLEX_TOKEN'", form)
+        for gone in ("Keys and passwords", "Keys aren't part of this form", "Show key slots", "value=appkey",
+                     "<textarea name=value"):
+            self.assertNotIn(gone, body)
+        # Not now after a look stays Not now on the next look
+        self.post({"step": "5", "go": "update", "app~qbit": "skip", "app~plex": "0"})
+        self.post({"step": "5", "go": "detect"})
+        self.assertNotIn("qbit", self.state()["draft"]["apps"])
+
+    def test_update_shows_the_field_of_a_new_pick_and_enter_means_next(self):
+        self.fresh(det={"available": True, "apps": []})
+        body = self.page5()
+        self.assertIn("<button class=wquiet name=go value=update>Update</button> Changed a pick or typed a new "
+                      "address? Press Update to show its key field.", body)
+        self.assertNotIn("appkey~TAUTULLI_API_KEY", body)
+        # Enter presses the form's first button: the hidden copy of Next, before Update
+        form = body[body.index("id=wf5>"):]
+        self.assertLess(form.index("name=go value=next"), form.index("name=go value=update"))
+        c, _, h = self.post({"step": "5", "go": "update", "appurl~tautulli": "http://10.0.0.2:8181"})
         self.assertTrue(h["Location"].startswith("/wizard?step=5&msg="), h["Location"])
+        self.assertIn("name='appkey~TAUTULLI_API_KEY'", self.row(self.page5(), "tautulli"))
+        # an app with no key says so in its row
+        self.post({"step": "5", "go": "update", "appurl~nzbget": "http://10.0.0.2:6789"})
+        self.assertIn("No key. A login, if its web UI asks for one", self.row(self.page5(), "nzbget"))
+
+    def test_a_key_typed_with_next_is_saved_under_its_variable_and_never_shown(self):
+        self.fresh()
+        self.post({"step": "5", "go": "detect"})
+        secret = "plex-token-for-test-only-1234"
+        c, _, h = self.post({"step": "5", "go": "next", "app~qbit": "0", "app~plex": "0",
+                             "appkey~PLEX_TOKEN": secret, "appkey~QBIT_USER": "", "appkey~QBIT_PASSWORD": "",
+                             "trackers": "none"})
+        self.assertTrue(h["Location"].startswith("/wizard?step=6"), h["Location"])
+        self.assertNotIn(secret, h["Location"])
         keys = self.svc._store()["keys"]
+        self.assertEqual(keys["PLEX_TOKEN"]["value"], secret)
         self.assertEqual(keys["PLEX_TOKEN"]["urls"], ["http://10.0.0.2:32400"])
-        c, _, h = self.post({"step": "5", "go": "appkey", "env": "RADARR_API_KEY", "value": "abcdefgh12345"})
+        self.assertNotIn("QBIT_USER", keys)                       # a blank field changes nothing
+        self.assertNotIn("logins", self.state()["draft"])         # so no login goes in the config
+        body = self.page5()
+        self.assertIn("Saved ✓", self.row(body, "plex"))
+        review = self.req("GET", "/wizard?step=7", self.h)[1].decode()
+        self.assertIn("Saved", review)
+        confirm = self.post({"step": "7", "go": "save"})[1].decode()
+        for page in (body, review, confirm, self.req("GET", "/settings?tab=keys", self.h)[1].decode()):
+            self.assertNotIn(secret, page)
+        self.assertNotIn(secret, self.everything_written())
+
+    def test_a_bad_key_is_refused_on_its_row_and_the_picks_stay(self):
+        self.fresh()
+        self.post({"step": "5", "go": "detect"})
+        c, _, h = self.post({"step": "5", "go": "next", "app~qbit": "0", "app~plex": "0",
+                             "appurl~tautulli": "http://10.0.0.2:8181", "appkey~PLEX_TOKEN": "short",
+                             "trackers": "none"})
+        self.assertIn("/wizard?step=5&error=", h["Location"])
+        d = self.state()["draft"]
+        self.assertEqual(d["apps"]["tautulli"], "http://10.0.0.2:8181")       # the typed address is kept
+        self.assertEqual(d["apps"]["plex"], "http://10.0.0.2:32400")
+        self.assertNotIn("PLEX_TOKEN", self.svc._store().get("keys") or {})
+        plex = self.row(self.page5(), "plex")
+        self.assertIn("too short for a Plex token", plex)                  # its own kind of key, no Deluge advice
+        self.assertNotIn("value='short'", plex)
+        # a variable that isn't this step's is refused the same way, by its name
+        c, _, h = self.post({"step": "5", "go": "update", "app~plex": "0", "appkey~RADARR_API_KEY": "abcdefgh12345"})
         self.assertIn("error=", h["Location"])
+        self.assertNotIn("RADARR_API_KEY", self.svc._store().get("keys") or {})
+        self.assertNotIn("abcdefgh12345", self.everything_written())
+
+    def test_an_app_in_the_config_takes_its_key_through_the_keys_gate(self):
+        cfg = W.local()
+        for b in STEP5_BLOCKS:
+            cfg.pop(b, None)
+        cfg["seerr"] = {"url": "http://10.0.0.2:5055", "api_key_env": "SEERR_API_KEY"}
+        self.start(cfg)
+        self.svc.detect_cache = (S.time.monotonic(), {"available": True, "apps": []})
+        self.post({"step": "1", "go": "start"})
+        seerr = self.row(self.page5(), "seerr")
+        self.assertIn("Connected", seerr)
+        self.assertIn("name='cfgkey~SEERR_API_KEY'", seerr)
+        tested = []
+        self.svc.test_key = lambda env, draft=None: (tested.append(env) or True, ["OK Seerr API key: it answered"])
+        c, _, h = self.post({"step": "5", "go": "update", "cfgkey~SEERR_API_KEY": "seerr-key-1234567"})
+        self.assertTrue(h["Location"].startswith("/wizard?step=5&msg="), h["Location"])
+        self.assertEqual(tested, ["SEERR_API_KEY"])
+        self.assertEqual(self.svc._store()["keys"]["SEERR_API_KEY"]["value"], "seerr-key-1234567")
+        self.assertIn("Saved ✓", self.row(self.page5(), "seerr"))
 
     def test_save_removes_a_key_whose_app_was_set_to_not_now(self):
-        """go=appkey saves QBIT_PASSWORD; qBittorrent is then set to Not now; the wizard's Save (confirmed) leaves
+        """QBIT_PASSWORD typed with Update; qBittorrent is then set to Not now; the wizard's Save (confirmed) leaves
         no QBIT_PASSWORD in secrets.json, and only its variable name is in the service log and the wizard file"""
-        cfg = W.local()
-        for b in STEP5_BLOCKS:
-            cfg.pop(b, None)
-        self.start(cfg)
-        det = {"available": True, "apps": [{"block": "qbit", "found": [{"address": "http://10.0.0.2:8080"}]},
-                                           {"block": "plex", "found": [{"address": "http://10.0.0.2:32400"}]}]}
-        self.svc.detect_cache = (S.time.monotonic(), det)
-        self.post({"step": "1", "go": "start"})
-        self.post({"step": "5", "go": "keys", "app~qbit": "0", "app~plex": "0"})
+        self.fresh()
+        self.post({"step": "5", "go": "detect"})
         secret = "qbit-pass-for-test-only"
-        c, _, h = self.post({"step": "5", "go": "appkey", "env": "QBIT_PASSWORD", "value": secret})
+        c, _, h = self.post({"step": "5", "go": "update", "app~qbit": "0", "app~plex": "0",
+                             "appkey~QBIT_PASSWORD": secret})
         self.assertTrue(h["Location"].startswith("/wizard?step=5&msg="), h["Location"])
         self.assertIn("QBIT_PASSWORD", self.svc._store()["keys"])
-        c, _, h = self.post({"step": "5", "go": "keys", "app~qbit": "skip", "app~plex": "0"})   # Not now for qBittorrent
+        self.post({"step": "5", "go": "update", "app~qbit": "skip", "app~plex": "0"})   # Not now for qBittorrent
         c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
         self.assertEqual(h["Location"], "/wizard?done=1")
         with open(self.svc.config_path) as fh:
@@ -752,8 +878,24 @@ class Step5KeySlots(W.Page):
         self.assertIn("plex", saved)
         self.assertNotIn("QBIT_PASSWORD", self.svc._store().get("keys") or {})
         with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
-            log = fh.read()
-        self.assertIn("QBIT_PASSWORD was removed", log)
-        self.assertNotIn(secret, log)
-        with open(os.path.join(self.svc.state_dir, S.WIZARD_FILE)) as fh:
-            self.assertNotIn(secret, fh.read())
+            self.assertIn("QBIT_PASSWORD was removed", fh.read())
+        self.assertNotIn(secret, self.everything_written())
+
+    def test_a_login_known_to_be_asked_for_says_so(self):
+        det = {"available": True, "apps": [{"block": "qbit", "found": [{"address": "http://10.0.0.2:8080",
+                                                                         "login": True}]}]}
+        self.fresh(det)
+        self.post({"step": "5", "go": "detect"})
+        qb = self.row(self.page5(), "qbit")
+        self.assertIn("qBittorrent asked for a login: add its user name and password", qb)
+        self.assertNotIn("Optional", qb)
+
+    def test_a_refused_pick_saves_no_key_and_says_to_type_it_again(self):
+        self.fresh()
+        self.post({"step": "5", "go": "detect"})
+        c, _, h = self.post({"step": "5", "go": "next", "app~plex": "0", "appurl~tautulli": "not an address",
+                             "appkey~PLEX_TOKEN": "plex-token-abcdefgh"})
+        self.assertIn("/wizard?step=5&error=", h["Location"])
+        self.assertIn("type them again", self.svc.flash[h["Location"].split("error=")[1]])
+        self.assertNotIn("PLEX_TOKEN", self.svc._store().get("keys") or {})
+        self.assertNotIn("plex-token-abcdefgh", self.everything_written())

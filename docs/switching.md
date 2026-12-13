@@ -2,6 +2,8 @@
 
 Every switch goes in the same order, one job at a time:
 
+> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+
 1. **Import** the old tool's settings on Settings → Import settings (or copy them by hand where there is no importer), stage
    them and apply them on **Changes to apply**. An import never turns a writer on, so nothing changes in your arrs yet.
 2. **Check** what Optimizearr would do, before it does anything, next to what the old tool does: the Queue page for queue
@@ -27,17 +29,19 @@ are never imported.
    every `FORMAT DELETES` line, and what it would set on each profile.
 3. **Turn off:** take each library you put in `score_profiles` out of Recyclarr's or Configarr's config, or stop its
    schedule.
-4. **Turn on:** apply the plan, one library first, and let `verify` pass.
-5. **Keep it?** Yes, if you want it for formats Optimizearr doesn't manage (HDR, audio, streaming): list those in
-   `keep_formats`. The longer walk-through is in the [FAQ](FAQ.md), "I use TRaSH Guides with Recyclarr".
+4. **Turn on:** make one library Managed first and leave the rest Read only, apply the plan, and wait for the
+   config check to pass.
+5. **Keep it?** Yes, if you want it for formats Optimizearr doesn't manage (HDR, audio, streaming): press **Keep it
+   scored as it is** for those on **Changes to apply** (`keep_formats`). The longer walk-through is in the
+   [FAQ](FAQ.md), "I use TRaSH Guides with Recyclarr".
 
 ## Profilarr
 
 1. **Import:** none. Profilarr keeps its profiles in its own database. Start from the shipped ladder.
 2. **Check:** the plan on **Changes to apply**.
 3. **Turn off:** Profilarr syncing the profiles you put in `score_profiles`.
-4. **Turn on:** apply the plan and let `verify` pass.
-5. **Keep it** for the formats Optimizearr doesn't manage, listed in `keep_formats`. To keep Profilarr for
+4. **Turn on:** apply the plan and wait for the config check to pass.
+5. **Keep it** for the formats Optimizearr doesn't manage: press **Keep it scored as it is** for those on **Changes to apply** (`keep_formats`). To keep Profilarr for
    everything instead, use the export (`dist/profilarr/`, [install.md](install.md#only-the-formats-recyclarr-configarr-or-profilarr)).
 
 ## Huntarr, NewtArr, NeutArr
@@ -56,7 +60,7 @@ save the new keys on Settings → Keys ([FAQ](FAQ.md), "Migrating from Huntarr?"
    search report), or a dry run (`sweep --preview`, [upgrade-search.md](upgrade-search.md#turning-it-on)); then read
    **Upgrade search → Caps**.
 3. **Turn off:** stop the old container.
-4. **Turn on:** the upgrade search on Settings → Schedule, once `VERIFY PASSED` shows.
+4. **Turn on:** the upgrade search on Settings → Schedule, once the plan is applied, the config check has passed and, for a Managed library, Setup's naming and x264 steps are done.
 5. **Remove** the old container.
 
 ## Houndarr

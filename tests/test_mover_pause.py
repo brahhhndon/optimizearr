@@ -415,8 +415,8 @@ class Page(unittest.TestCase):
         self.assertEqual(S.delete_file_blocklist_box(None), "")
         self.assertIn("name=blocklist value=1",
                       S.delete_file_blocklist_box({"blocklist": {"ok": True, "release": "R"}}))
-        t = S.act_confirm_text({"do": "delete-file", "title": "Heat", "instance": "radarr", "after": "search"},
-                               {"blocklist": {"ok": True, "release": "Heat.<b>", "indexer": "T"}})
+        t = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "title": "Heat", "instance": "radarr", "after": "search"},
+                               {"blocklist": {"ok": True, "release": "Heat.<b>", "indexer": "T"}}))
         self.assertIn("Blocklist", json.dumps(t))
         self.assertIn("Heat.&lt;b&gt;", json.dumps(t))
         self.assertNotIn("Heat.<b>", json.dumps(t))

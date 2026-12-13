@@ -590,7 +590,7 @@ class Switches(unittest.TestCase):
             on = S.writer_switch_confirm_text(sw, "on", c)
             self.assertIn("Undo:", on)
             self.assertIn(S.CLIENT_SWITCH_LACKS[k][:20].replace("'", "&#x27;")[:10], on)
-            self.assertNotIn("<b>Undo", S.writer_switch_confirm_text(sw, "off", c))
+            self.assertIn("<b>Undo:</b> turn the buttons on again", S.writer_switch_confirm_text(sw, "off", c))
             self.assertTrue(S.page_switch_on(c, sw))
             self.assertEqual([x[0] for x in S.writers_turned_on({k: {"url": "x"}}, c)], [sw])
         self.assertIn("quarantine", S.writer_switch_confirm_text("rtorrent.writes", "on", {}))

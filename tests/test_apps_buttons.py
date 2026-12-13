@@ -388,7 +388,7 @@ class Page(SC.Page):
         self.assertIn("This can't be undone.", page)
         self.assertIn("it can't be added back because Prowlarr no longer has its definition", page)
         self.assertIn("name=understood value=1 required", page)
-        self.assertIn("I understand this can&#x27;t be undone", page)
+        self.assertIn("I understand the indexer is deleted from Prowlarr and can&#x27;t be added back", page)
         self.assertIn("class='danger'", page)
         self.assertNotIn("type=hidden name='understood'", page)
         n = len(self.ran)
@@ -462,7 +462,7 @@ class Render(unittest.TestCase):
         for url in ("http://rad:7878/settings/general", "http://rad:7878/add/import",
                     "http://rad:7878/activity/history", "http://rad:7878/settings/profiles"):
             self.assertIn(f"href='{url}' target=_blank rel='noopener noreferrer'", rad)
-        self.assertIn("Not a button: this library is read only", rad)
+        self.assertIn("Not a button: this library is Read only", rad)
         lid = self.section(h, "'i-lid'")
         self.assertNotIn("action='/act'", lid)                            # read-only: never a button
         self.assertIn("http://lid:8686/settings/indexers", lid)

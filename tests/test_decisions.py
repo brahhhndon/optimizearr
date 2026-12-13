@@ -60,7 +60,7 @@ class RunNow(C.ServiceBase):
         svc = self.service({"drift": {"enabled": False}, "queue-clean": {"enabled": True, "apply": True},
                             "repair-imports": {"enabled": True}, "sweep": {"enabled": True}})
         for n in ("queue-clean", "repair-imports", "plan", "sweep", "../x", ""):
-            with self.assertRaisesRegex(ValueError, "can't be run from the page", msg=n):
+            with self.assertRaisesRegex(ValueError, "can't be started from the page", msg=n):
                 svc.run_now(n)
         with self.assertRaisesRegex(ValueError, "is off"):
             svc.run_now("drift")                  # off in the config
@@ -73,7 +73,7 @@ class RunNow(C.ServiceBase):
         while svc.queue:
             svc.tick()
         self.assertIn("audit", self.runner.calls)
-        with self.assertRaisesRegex(ValueError, "once per 2 minutes"):
+        with self.assertRaisesRegex(ValueError, "once every 2 minutes"):
             svc.run_now("audit")
         self.clock.advance(minutes=3)
         self.assertEqual(svc.run_now("audit"), "audit queued")

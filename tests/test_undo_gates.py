@@ -59,7 +59,7 @@ class Specs(unittest.TestCase):
         self.assertEqual(h.count("<b>Made Up"), 3)
         self.assertIn("4 more are not listed", h)
         self.assertIn("put back 7 changes", h)
-        self.assertIn("Undo of this:", h)
+        self.assertIn("<b>Undo:</b> none by button", h)
         self.assertIn(S._e(S.UNDO_UNDERSTOOD), h)
         self.assertIn(f"name=journal value='{PLEX_J}'", h)
 

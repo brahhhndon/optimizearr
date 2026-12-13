@@ -70,7 +70,7 @@ class ErrorFix(unittest.TestCase):
 
     def test_no_answer_links_the_address(self):
         h = S.error_fix_html("<urlopen error [Errno 111] Connection refused>", lib="radarr")
-        self.assertIn("&lt;urlopen", h)                                      # escaped
+        self.assertIn("The exact error: <code>connection refused</code>", h)  # urllib's wrapper off, the cause kept
         self.assertIn("href='/settings?tab=libraries#lib-radarr'", h)
         self.assertIn("is it running?", h)
         q = S.error_fix_html("timed out", "qbit")
@@ -82,7 +82,7 @@ class ErrorFix(unittest.TestCase):
         self.assertNotIn("<script", h)
         self.assertNotIn("a'b", h)
         self.assertIn("href='/settings?tab=libraries'", h)
-        self.assertEqual(S.error_fix_html("something else"), "something else")
+        self.assertEqual(S.error_fix_html("something else"), "<span class=errp>something else</span>")
         self.assertIn("mapped into the container",
                       S.error_fix_html("[Errno 2] No such file or directory: '/host/x'"))
 
@@ -116,7 +116,7 @@ class Pages(unittest.TestCase):
 
     def test_wanted_read_failure_says_why_and_try_again(self):
         h = S.render_wanted(None, "radarr", ["radarr", "sonarr"], err="timed out")
-        self.assertIn("radarr didn't answer", h)
+        self.assertIn("radarr took too long to answer", h)     # the library named, in words
         self.assertIn(">Try again</a>", h)
         self.assertIn("href='/wanted?lib=radarr'", h)
         self.assertEqual(h.count("role=alert"), 1)
@@ -130,7 +130,7 @@ class Pages(unittest.TestCase):
     def test_wanted_all_names_the_library_that_failed(self):
         ok = {"app": "sonarr", "missing": {"rows": [], "total": 3}, "cutoff": {"rows": [], "total": 0}}
         h = S.render_wanted(None, None, ["radarr", "sonarr"], every=[("radarr", "timed out"), ("sonarr", ok)])
-        self.assertIn("radarr didn't answer", h)
+        self.assertIn("radarr took too long to answer", h)     # the library named, in words
         self.assertIn("without radarr", h)
         self.assertIn("radarr <span class=warn>didn't answer</span>", h)
 

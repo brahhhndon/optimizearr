@@ -58,7 +58,7 @@ class OneList(unittest.TestCase):
         self.assertIn("<b><em>1</em> broken now</b> <span class=vsub>· 3 problems · 4 to decide · 2 changes staged</span>", h)
         self.assertLess(h.index("Broken now"), h.index("To decide"))
         self.assertLess(h.index("To decide"), h.index("Plan and apply"))
-        self.assertIn("This looks like a bug in Optimizearr", h)
+        self.assertIn("a bug, not a setting", h)
         old, S.JOB_INFO_FN = S.JOB_INFO_FN, lambda n: {"run_now": True}
         try:
             self.assertIn("name='job' value='audit'", S.needs_you_html(s))               # its own Run again
@@ -85,9 +85,9 @@ class OneList(unittest.TestCase):
         self.assertIn("Config check failed because of it too", broken[0])
         self.assertIn(f"value='{S.RECHECK_APPS}'", broken[0])
         self.assertIn("cleantree refused its key", broken[1])                            # not "not reachable"
-        self.assertIn("The key was refused", broken[1])
+        self.assertIn("Check the key on Settings → Keys", broken[1])
         self.assertNotIn("urlopen", "".join(broken))
-        self.assertIn("The key was refused", S.unreachable_links(["cleantree"], {"cleantree": "HTTP 401"}))
+        self.assertIn("refused its key", S.unreachable_links(["cleantree"], {"cleantree": "HTTP 401"}))
 
     def test_client_down_and_failed_apply_and_full_disk(self):
         s = st(fleet=fleet(clients_down=[{"client": "qBittorrent", "error": DOWN}]),
@@ -96,10 +96,10 @@ class OneList(unittest.TestCase):
                        {"guard": "parity", "state": "wait", "detail": "parity check is running"}],
                jobs={"queue-clean": {"enabled": True, "rc": 2, "summary": f"ABORT: qBittorrent: {DOWN}"}})
         broken = "".join(S.status_lists(s)[0])
-        self.assertIn("qBittorrent isn't answering", broken)
+        self.assertIn("qBittorrent isn&#x27;t answering", broken)
         self.assertIn("Queue cleaning failed because of it too", broken)
         self.assertNotIn("<b>Queue cleaning failed</b>", broken)                         # said once
-        self.assertIn("<b>Apply failed</b>: 1 of 5 changes failed", broken)
+        self.assertIn("<b>Apply failed</b>: <span class=errp>1 of 5 changes failed", broken)
         self.assertIn("href='/changes#plan'>Run plan again</a>", broken)
         self.assertIn("cache is 96% full", broken)
         page = S.render(dict(s, sweep={"waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
@@ -114,7 +114,8 @@ class OneList(unittest.TestCase):
     def test_setup_banner_says_the_app_is_down(self):
         s = st(fleet=fleet(unreachable=["cleantree"]), checklist=[["every library reachable", False, ""]],
                setup_na={}, sweep={})
-        self.assertIn("cleantree isn't answering: is it running?", S.render(s))
+        # no cause in the setup line (a refused key isn't an app that is down): Broken now's row says it
+        self.assertIn("cleantree can't be read: its row is under Broken now.", S.render(s))
 
 
 class Tiles(unittest.TestCase):
@@ -200,7 +201,7 @@ class Service(C.ServiceBase):
              "waiting": "strike 1 of 3"}]})
         rows = [i for i in svc.fix_items() if i["area"] == "queue"]
         self.assertEqual(sorted(r["what"] for r in rows), ["CleanFake", "CleanTree"])
-        self.assertIn("stays until you remove it", rows[0]["fix"])
+        self.assertIn("it only reports for now", rows[0]["fix"])
 
     def test_connect_errors_kept_in_the_fleet_report(self):
         import inspect

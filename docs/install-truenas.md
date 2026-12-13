@@ -28,7 +28,7 @@ with your dataset path and time zone:
 ```yaml
 services:
   optimizearr:
-    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.0.0
+    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.0.2
     restart: unless-stopped
     stop_grace_period: 70s          # lets the upgrade search end its batch on a stop or update
     environment:
@@ -53,7 +53,7 @@ Apps → **Discover Apps** → **Custom App**:
 |---|---|---|
 | Application Name | Application Name | `optimizearr` |
 | Image Configuration | Repository | `ghcr.io/brahhhndon/optimizearr` |
-| | Tag | `latest`, or a version such as `v1.0.0` to update on purpose |
+| | Tag | `latest`, or a version such as `v1.0.2` to update on purpose |
 | Container Configuration | Timezone | yours: job times are local to it |
 | | Environment Variables | `PUID` = `568`, `PGID` = `568` |
 | | Restart Policy | Unless Stopped |
@@ -73,7 +73,7 @@ Don't open port 8191 unless you turn on the Cloudflare cookie cache ([cloudflare
 ## First start
 
 1. The first start writes `instances.json` and `overlay.json` into the dataset, from the shipped examples, with two
-   libraries (one Radarr, one Sonarr), both **read only** (`mode: protect`). Nothing is written to your arrs.
+   libraries (one Radarr, one Sonarr), both **Read only** (`mode: protect`). Nothing is written to your arrs.
 2. Open `http://<TrueNAS IP>:8484` (or the **Web UI** button). The setup wizard opens. Its first step sets the page
    password and asks for a one-time setup code: it is in the app's container logs (the app's page under Apps →
    Installed) and in `state/setup-code.txt` in the dataset. It is deleted once used.
@@ -86,9 +86,9 @@ Don't open port 8191 unless you turn on the Cloudflare cookie cache ([cloudflare
    A key can be changed later on Settings → Keys. You could instead add `RADARR_API_KEY` and `SONARR_API_KEY` as
    environment variables on the app, but TrueNAS then keeps them in the app's settings, where anyone with TrueNAS
    admin can read them on its Edit screen.
-5. Then the same order as everywhere ([install.md](install.md)): review and apply the plan on **Changes to apply**, let
-   `verify` pass, do the naming fix and `require_x264_text`, and only then turn on the upgrade search on
-   Settings → Schedule.
+5. Then the same order as everywhere ([install.md](install.md)): review and apply the plan on **Changes to apply**, wait
+   for the config check to pass, do the **Naming fix**, then **Require x264 in the name**, and only then turn on the
+   upgrade search on Settings → Schedule.
 
 The naming fix's commands run in the container's shell, as `568:568`. From the TrueNAS shell:
 

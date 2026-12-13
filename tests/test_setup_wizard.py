@@ -448,7 +448,79 @@ class Page(ST.D.HttpBase):
         c, _, h = self.post({"step": "3", "go": "next", "files": "small"})
         self.assertIn("/wizard?step=3&error=", h["Location"])
         c, _, h = self.post({"step": "3", "go": "back", "files": "small"})
-        self.assertEqual(h["Location"], "/wizard?step=2")
+        # Back goes on, and says the page's own values weren't kept
+        self.assertTrue(h["Location"].startswith("/wizard?step=2&msg="), h["Location"])
+        self.assertIn("Step 3&#x27;s changes weren&#x27;t kept", self.req("GET", h["Location"], self.h)[1].decode())
+
+
+class StepWords(unittest.TestCase):
+    """steps 2 to 6 read in the order an owner decides, and say the same thing about queue cleaning"""
+
+    def test_step3_asks_what_each_library_is_first(self):
+        cfg = local()
+        html = S._wiz_taste(S.wizard_draft_from_config(cfg), ctx(cfg))
+        self.assertLess(html.index("<table class=wmodes"), html.index("<legend>Files"))
+        self.assertLess(html.index("<legend>Files"), html.index("<legend>Languages"))
+        self.assertIn("<details class=hfold><summary>More</summary>", html)
+
+    def test_step6_marks_queue_cleaning_report_only(self):
+        cfg = local()
+        html = S._wiz_jobs(S.wizard_draft_from_config(cfg), ctx(cfg))
+        self.assertIn(S.job_label("queue-clean")[0] + " (report only)", html)
+        on = local(service={"jobs": {"queue-clean": {"apply": True}}})
+        self.assertNotIn("(report only)", S._wiz_jobs(S.wizard_draft_from_config(on), ctx(on)))
+
+    def test_step5_says_removals_wait_until_turned_on(self):
+        cfg = fixture()                                          # static: the trackers question shows
+        html = S._wiz_apps(S.wizard_draft_from_config(cfg), ctx(cfg, detected=None))
+        self.assertIn("<legend>Private trackers?</legend>", html)
+        tr = html[html.index("<legend>Private trackers?</legend>"):]
+        tr = tr[:tr.index("</p>")]
+        self.assertIn("until you turn removals on", tr)                  # never a bare "removes"
+        on = fixture(service={"jobs": {"queue-clean": {"apply": True}}})
+        tr = S._wiz_apps(S.wizard_draft_from_config(on), ctx(on, detected=None))
+        tr = tr[tr.index("<legend>Private trackers?</legend>"):]
+        tr = tr[:tr.index("</p>")]
+        self.assertNotIn("until you turn", tr)
+        self.assertIn("Queue cleaning removes stuck downloads", tr)
+
+    def test_managed_library_with_no_profile_is_a_note_not_a_refusal(self):
+        cfg = local()
+        d = S.wizard_draft_from_config(cfg)
+        for n in ("radarr-disney", "sonarr", "sonarr-kids"):
+            d = S.wizard_update(4, {f"pshown~{n}": "1", f"ptext~{n}": "HD-1080p"}, d, ctx(cfg))
+        d = S.wizard_update(4, {"pshown~radarr": "1"}, d, ctx(cfg))      # Next with nothing picked still passes
+        new, _forms, err = S.wizard_preview(d, cfg)
+        self.assertIsNone(err)
+        self.assertEqual(new["instances"]["radarr"]["mode"], "tiered")
+        note = "radarr is Managed but no quality profile is picked, so its plan will score nothing."
+        for html in (S._wiz_apps(d, ctx(cfg)), S._wiz_review(d, ctx(cfg, staged=False))):
+            self.assertIn(note, html)
+            self.assertIn("href='/wizard?step=4'", html)
+        d = S.wizard_update(4, {"pshown~radarr": "1", "ptext~radarr": "HD-1080p"}, d, ctx(cfg))
+        self.assertNotIn("no quality profile is picked", S._wiz_apps(d, ctx(cfg)))
+
+    def test_read_the_profiles_is_primary_until_it_has_run(self):
+        cfg = local()
+        d = S.wizard_draft_from_config(cfg)
+        self.assertIn("class='pri'>Read the profiles</button>", S._wiz_profiles(d, ctx(cfg)))
+        after = S._wiz_profiles(d, ctx(cfg, usage={"libraries": {"radarr": {"app": "radarr", "profiles": []}}}))
+        self.assertIn(">Read again</button>", after)
+        self.assertNotIn("class='pri'>Read again", after)
+
+    def test_add_by_hand_names_the_key_not_a_variable(self):
+        cfg = fixture()
+        html = S._wiz_libraries(S.wizard_draft_from_config(cfg), ctx(cfg, found=None))
+        self.assertIn("Name for its key row (optional)", html)
+        self.assertIn("<summary>More</summary>", html)
+        self.assertIn("its row appears in the table above with a field for its API key", html)
+        self.assertNotIn("Variable with its key", html)
+
+    def test_tab_is_setup_wizard(self):
+        tabs = [t for _h, _n, sub in S.HUB_TABS for t in sub]
+        self.assertIn(("/wizard", "Setup wizard"), tabs)
+        self.assertNotIn("Guided setup", repr(S.HUB_TABS))
+        self.assertNotIn("<th>mode</th>", _testenv.read(S.__file__, encoding="utf-8"))
 
 
 if __name__ == "__main__":

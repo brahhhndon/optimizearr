@@ -657,7 +657,7 @@ class Page(Base):
             html = S.render_media(d)
         self.assertIn("Put the date back", html)
         self.assertIn("ms-fix-date", html)
-        self.assertIn("Library check", html)
+        self.assertIn("Jellyfin / Emby check", html)
         self.assertIn("/media", dict(S.NAV))
         self.assertNotIn(KEY["jellyfin"], html)
 
@@ -885,7 +885,7 @@ class Apps(unittest.TestCase):
     def test_drill_down_renders_indexers_and_clients(self):
         html = S.render_fleet(S.clean_report("fleet", self.rep()))
         local = f"{S.local_dt('2026-12-08T01:00:00Z'):%Y-%m-%d %H:%M}"     # Prowlarr's UTC time, shown local
-        for s in ("<h2>Download clients</h2>", "qBittorrent", "812.4 GB", "paused", "not read: HTTP 401",
+        for s in ("<h2>Download clients</h2>", "qBittorrent", "812.4 GB", "paused", "not read: <span class=errp>NZBGet refused the login", "<code>HTTP 401</code>",
                   "href='/indexers#health'", "needs a look"):             # one indexer
             self.assertIn(s, html)
         self.assertIn("id='prowlarr'", html)
@@ -966,12 +966,12 @@ class NotifyPreview(CT.ServiceBase):
             pv = svc.notify_preview()
         self.assertEqual(sent, [])
         self.assertEqual(len(svc.digest), 1)                           # nothing cleared
-        self.assertIn("daily digest: 1 waiting, 1 still open", pv["digest"]["title"])
+        self.assertIn("daily digest: 1 update, 1 problem still open", pv["digest"]["title"])
         self.assertIn("Still open: App problems", pv["digest"]["body"])
         self.assertIn("weekly report", pv["weekly"]["title"])
         html = S.render_notify_preview(pv)
         self.assertIn("Preview", html)
-        self.assertIn("leaving soon: new", html)
+        self.assertIn("Leaving Soon: new in the collection", html)
         self.assertNotIn("Quiet hours", html)                          # set above it, not repeated
         tab = S.render_config_tab("notifications", S.settings_view(svc), True)
         self.assertIn("notify-preview", tab)

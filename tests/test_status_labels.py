@@ -46,7 +46,7 @@ class Verdict(unittest.TestCase):
         self.assertLess(h.index("To decide"), h.index("Plan and apply"))
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
         self.assertIn("<b><em>3</em> to decide</b> <span class=vsub>Nothing is broken.", ideas)
-        self.assertIn("The owner's step", h)
+        self.assertIn("<li class=th>After that</li>", h)                  # after the problems, not "last"
         one = S.needs_you_html(status(pending_changes=1))
         self.assertIn("<section class='needs hero info haslist'>", one)
         self.assertIn("<b><em>1 change</em> staged</b>", one)
@@ -97,7 +97,7 @@ class Sections(unittest.TestCase):
     def test_setup_is_one_line_with_hide(self):
         page = S.render(status(checklist=[("page password", True), ("config edited", False)]))
         # the next step's own page, and Setup beside it
-        self.assertIn("<section class='warn setup1'><div class=s1top><span><b>Setup 1 of 2:</b> next, <a href='/settings?tab=libraries'>Tell "
+        self.assertIn("<section class='warn setup1'><div class=s1top><span><b>Setup 1 of 2 done:</b> next, <a href='/settings?tab=libraries'>Tell "
                       "it about your libraries →</a> <a class=mut href='/setup'>all steps</a>", page)
         self.assertIn(f"action='{S.SETUP_HIDE_POST}'><button class=small title='Hidden, it comes back", page)
         # it sits right under the tiles, before the upgrade search
@@ -195,7 +195,7 @@ class Labels(unittest.TestCase):
         h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0))
         self.assertNotIn("On other pages", h)
         self.assertNotIn("<h2>To fix", h)
-        self.assertIn("Not on Queue, To fix.", h)
+        self.assertIn("Nothing about <b>dune</b> needs you: it&#x27;s not in the queue and nothing on To fix.", h)
         self.assertIn("Why hasn't <b>Dune</b>", h)
 
 

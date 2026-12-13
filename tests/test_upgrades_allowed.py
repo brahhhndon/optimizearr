@@ -115,8 +115,9 @@ class EstimatePage(unittest.TestCase):
 
     def test_unknown_explained_below_the_table(self):
         html = S.render_simulate(self.sim())
-        self.assertIn("Est. saved is unknown in radarr: an estimate needs 5 or more files on each side", html)
-        self.assertIn("radarr has 2 ranked x265 files to measure from yet", html)
+        self.assertIn("Est. change is unknown where one side has fewer than 5 files", html)
+        self.assertIn("An estimate needs 5 or more files that would upgrade and 5 or more already at the target", html)
+        self.assertIn("and 2 ranked x265 files to measure from", html)
         self.assertIn("often 4 to 6 GB (README, How much space?)", html)
         self.assertIn("<td class=num>unknown</td>", html)                # the table keeps "unknown", no number
         self.assertNotIn("Not counted", html)

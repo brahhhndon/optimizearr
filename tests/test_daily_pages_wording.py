@@ -1,0 +1,206 @@
+"""The daily pages say one thing: Apps' counts agree, a hint names a button the row has, Indexers says what its
+button sets, a title's verdict follows the upgrade search's state, /upgrades fits a phone, and a few words that
+described a button or a plural that wasn't there. Offline; made-up names only.
+Run: python3 -m unittest discover -s tests -v"""
+import json, os, re, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_decisions as D  # noqa: E402
+
+
+def fleet_rep(**kw):
+    rep = {"at": "2026-12-10T03:00:00", "instances": {}, "unreachable": ["radarr-4k", "sonarr-4k", "sonarr-anime"],
+           "connect_errors": {"radarr-4k": "connection refused", "sonarr-4k": "HTTP 401 Unauthorized",
+                              "sonarr-anime": "GET /api/v3/system/status: HTTP 500 Internal Server Error"},
+           "prowlarr": {"health": [], "findings": [], "indexer_health": {"days": 7, "rows": [
+               {"name": "OrbitIdx", "id": 7, "enable": True, "priority": 20, "flags": ["SLOW"], "queries": 40}]}}}
+    rep.update(kw)
+    return rep
+
+
+class AppsCounts(unittest.TestCase):
+    def test_every_surface_counts_the_table_rows(self):
+        rep = fleet_rep()
+        probs, bad, ix = S.apps_look(rep, {})
+        self.assertEqual(S.look_count(probs, rep["unreachable"]), 4)        # 3 libraries + the indexers row
+        h = S.render_fleet(rep)
+        self.assertIn("4 things</span>".replace("</span>", "") + " to look at", h)
+        self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 4)
+        st = {"fleet": S.fleet_summary(rep), "apps_look": (probs, bad, ix), "jobs": {}, "strip": {}}
+        self.assertIn("<b>4 to look at</b>", S.status_tiles(st))
+
+    def test_an_answered_error_is_not_called_unreachable(self):
+        h = S.fleet_summary_table(S.apps_look(fleet_rep(), {})[0], fleet_rep())
+        self.assertIn("<td class=bad>can&#x27;t be read</td>", h)               # 401 and 500 answered
+        self.assertIn("<td class=bad>not reachable</td>", h)               # connection refused did not
+
+    def test_system_badge_is_the_sum_of_the_badges_under_it(self):
+        nav = S.nav_html("/", 0, {"/apps": (4, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
+        self.assertIn("title='9 in System to look at'", nav)
+        self.assertNotIn("indexer to look at'", nav)       # Apps' number holds the indexer: said once
+        self.assertIn("title='4 things to look at on Apps'", nav)
+
+
+class FixHints(C.ServiceBase):
+    def test_hint_names_the_button_the_row_has(self):
+        svc = self.service(jobs={})
+        svc.problems["verify failed"] = {"since": "2026-12-01T00:00:00", "msg": "two formats differ"}
+        svc.problems["fleet problems"] = {"since": "2026-12-01T00:00:00", "msg": "FLEET: 1 danger"}
+        by = {i["id"]: i for i in svc.fix_items() if i["area"] == "problem"}
+        for k, word in (("verify failed", "press Check config again"), ("fleet problems", "press Check apps again")):
+            it = next(i for i in by.values() if k in i["id"])
+            self.assertIn(word, it["fix"])
+            self.assertNotIn("press Run again", it["fix"])
+
+    def test_a_row_whose_button_is_not_a_log_says_which_button(self):
+        svc = self.service(jobs={})
+        svc.problems["queue clean safety stop"] = {"since": "2026-12-01T00:00:00", "msg": "SAFETY STOP: radarr: 14"}
+        it = next(i for i in svc.fix_items() if i["area"] == "problem")
+        self.assertNotIn("Open its log", it["fix"])
+        self.assertIn(f"Press {it['go']} on the row", it["fix"])
+
+    def test_disk_words_say_which_disk(self):
+        ew = S.error_words("OSError: [Errno 28] No space left on device: '/config/state/x.json'", None)
+        self.assertNotIn("space on it", ew.fix_text if hasattr(ew, "fix_text") else "")
+        self.assertIn("Free some space on that disk", str(ew.fix_text))
+
+
+class IndexersWords(unittest.TestCase):
+    ROWS = [{"name": "OrbitIdx", "id": 7, "enable": True, "priority": 20, "flags": ["SLOW"], "queries": 40}]
+    SC = {"at": "2026-12-10 03:00", "days": 30, "grabs": 30, "indexers": [
+        {"indexer": "OrbitIdx", "grabs": 30, "success": 61, "priority": 20, "suggest": 30}]}
+
+    def setUp(self):
+        self._auth = S.PAGE_AUTH_FN
+        S.PAGE_AUTH_FN = lambda: "password"
+
+    def tearDown(self):
+        S.PAGE_AUTH_FN = self._auth
+
+    def test_lead_says_the_button_sets_the_lowest_not_the_suggestion(self):
+        fl = {"prowlarr": {"indexer_health": {"rows": self.ROWS}}}
+        h = S.indexers_lead(self.SC, fl)
+        self.assertIn("(20 → 30)", h)
+        self.assertIn(f"button sets {T.INDEXER_LOW_PRIORITY}, the lowest", h)
+        self.assertIn("to use 30, set it yourself in Prowlarr", h)
+
+    def test_footnote_follows_the_button_the_page_shows(self):
+        fl = {"prowlarr": {"indexer_health": {"rows": self.ROWS}}}
+        h = S.render_scorecard(self.SC, fleet=fl)
+        self.assertNotIn("Nothing changes until you set them yourself", h)
+        self.assertIn("Its button sets 50, the lowest", h)
+        self.assertIn("Nothing changes until you set them yourself", S.render_scorecard(self.SC, fleet=None))
+
+
+class TitleVerdict(unittest.TestCase):
+    RES = {"app": "radarr", "cutoff_score": 5600, "files": [{"score": 5200}], "upgrades": True}
+
+    def test_a_given_up_title_is_not_still_being_looked_for(self):
+        h = S.title_verdict_html(self.RES, {"search": [{"list": "give_up", "key": "radarr:1"}]})
+        self.assertNotIn("still looks for a better release", h)
+        self.assertIn("has stopped trying it for now", h)
+
+    def test_a_skipped_title_says_so(self):
+        h = S.title_verdict_html(self.RES, {"search": [{"list": "snoozed", "key": "radarr:1"}]})
+        self.assertNotIn("still looks", h)
+        self.assertIn("skipped in the upgrade search", h)
+
+    def test_nothing_stopped_keeps_the_old_sentence(self):
+        self.assertIn("still looks for a better release", S.title_verdict_html(self.RES, {}))
+
+
+class UpgradesPhone(unittest.TestCase):
+    def test_summary_table_becomes_cards(self):
+        h = S.cardify("<table class=usum><tr><th>library</th><th class=num>saved</th></tr>"
+                      "<tr><td>radarr</td><td class=num>1 GB</td></tr></table>")
+        self.assertIn("<table class='cards usum'>", h)
+        self.assertIn("data-label='Saved'", h)
+
+
+class SmallWords(unittest.TestCase):
+    def test_remove_refusal_names_the_page_not_a_config_key(self):
+        cfg = {"instances": {"radarr": {"app": "radarr", "url": "http://x"}, "sonarr": {"app": "sonarr", "url": "http://y"}},
+               "leaving_soon": {"libraries": {"radarr": {}}}}
+        with self.assertRaises(ValueError) as cm:
+            S.instance_remove_mutation({"instance": "radarr"}, cfg)
+        msg = str(cm.exception)
+        self.assertIn("Leaving Soon's libraries (Settings → Rules)", msg)
+        self.assertNotIn("leaving_soon.libraries", msg)
+        self.assertNotIn("edit the file", msg)
+
+    def test_turn_on_while_staged_does_not_name_a_missing_button(self):
+        old, oa = S.STAGED_FN, S.PAGE_AUTH_FN
+        S.STAGED_FN, S.PAGE_AUTH_FN = (lambda: True), (lambda: "pw")
+        try:
+            h = S.turn_on_form("backup", "/backups")
+        finally:
+            S.STAGED_FN, S.PAGE_AUTH_FN = old, oa
+        if h:
+            self.assertNotIn("this button", h)
+            self.assertNotIn("Turn on and run now… waits", h)
+            self.assertIn("Turning on", h)
+
+    def test_plex_empty_card_and_jobs_fold(self):
+        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("<section class=fold id=jobs><details><summary><h2>Jobs", src)
+        self.assertNotIn("Nothing has run yet:", src)
+
+    def test_title_page_keep_button_does_not_claim_it_already_staged(self):
+        h = S.overlay_buttons({"radarr": ["Keep"]}, "radarr", 5, "Arrival", 2016, back="/title?lib=radarr&id=5")
+        self.assertIn("Stage: Keep this copy", h)
+        self.assertNotIn("added to Changes", h)
+
+    def test_leaving_soon_keep_is_labelled_as_staging(self):
+        x = {"key": "tmdb:7", "id": 7, "title": "Arrival", "year": 2016}
+        h = S.ls_keep_btn("radarr", x, {"radarr": {}}, {"radarr": ["Keep"]})
+        self.assertIn(">Stage: Keep this copy</button>", h)
+
+    def test_estimate_words_never_say_nan_or_inf(self):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            self.assertEqual(S.est_saved_words(bad, 100.0), "unknown")
+        self.assertEqual(S.est_saved_words(50.0, float("nan")), S.est_saved_words(50.0, None))
+        self.assertIn("smaller", S.est_saved_words(5000.0, 9000.0))
+
+
+class HogsPlural(unittest.TestCase):
+    def test_several_libraries_have_no_efficient_profile(self):
+        def hog(i, lib):
+            return {"lib": lib, "app": "radarr", "item": i, "title": f"Quiet Orchard {i}", "year": 2020, "size": 9e9,
+                    "hours": 2.0, "codec": "x264", "quality": "Bluray-1080p", "path": f"/m/{i}.mkv"}
+        libs = {"radarr": {"app": "radarr"}, "radarr-4k": {"app": "radarr"}}
+        d = {"files": {"at": "x", "files": [hog(1, "radarr"), hog(2, "radarr-4k")]}, "libs": libs, "ov": {}}
+        h = S._storage_hogs(d, {})
+        self.assertIn("2 libraries have no Efficient profile yet", h)
+        self.assertNotIn("libraries has", h)
+
+
+class EstimateShapes(D.HttpBase):
+    def test_estimate_of_another_shape_does_not_take_changes_down(self):
+        self.start()
+        for est in ({"instances": "x"}, {"instances": {"radarr": {"mix": 5, "lanes": 5}}}, {"notes": 3},
+                    {"instances": {"radarr": "x"}, "notes": [1, None]}):
+            key = self.svc._simulate_key()
+            self.svc.simulate_cache = (key, est)
+            code, body, _ = self.req("GET", "/changes")
+            self.assertEqual(code, 200, est)
+        out = S.clean_estimate({"instances": {"radarr": {"mix": 5, "lanes": {"x264": 1, "cf_score": {}}}}})
+        self.assertEqual(out["instances"]["radarr"]["mix"], [])
+        self.assertEqual(out["instances"]["radarr"]["lanes"], {"cf_score": {}})
+
+    def test_keep_all_with_nothing_to_keep_stages_nothing(self):
+        self.start()
+        code, body, _ = self.req("POST", S.FMTKEEP_POST, self.origin,
+                                 {"instance": "nowhere", "all": "1", "choice": "keep"})
+        self.assertNotIn(b"Staged: 0 format", body)
+        self.assertFalse([e for e in self.svc.pending_edits() if e.get("kind") == "fmtkeep"])
+
+
+if __name__ == "__main__":
+    unittest.main()

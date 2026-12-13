@@ -207,7 +207,7 @@ class NamingPage(A.PageBase):
         h = self.ready()
         body = self.req("GET", "/naming", h)[1].decode()
         for w in ("Preview the renames", "Set the naming format", "Rename one title", "Rename the rest",
-                  "Folder format", "new titles only", "Silo (sonarr)"):
+                  "Folder format", "new titles only", "After step 2: the pilot uses the new format."):
             self.assertIn(w, body)
         self.assertNotIn("<script", body)
         self.assertNotIn("Rename the next batch", body)                         # no checked pilot yet

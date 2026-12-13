@@ -129,9 +129,9 @@ class PageWriteBusy(unittest.TestCase):
     def test_an_apply_running_or_queued_holds_a_page_write(self):
         busy = S.Service.page_write_busy
         self.assertIsNone(busy(SimpleNamespace(queue=[], running=None)))
-        self.assertIn("apply is running", busy(SimpleNamespace(queue=[], running="apply")))
-        self.assertIn("plan is running", busy(SimpleNamespace(queue=[], running="plan")))
-        self.assertIn("apply is running", busy(SimpleNamespace(queue=["apply"], running=None)))
+        self.assertIn("Apply is running", busy(SimpleNamespace(queue=[], running="apply")))
+        self.assertIn("Run plan is running", busy(SimpleNamespace(queue=[], running="plan")))
+        self.assertIn("Apply is running", busy(SimpleNamespace(queue=["apply"], running=None)))
         self.assertIn("already waiting", busy(SimpleNamespace(queue=["page-write"], running=None)))
 
     def test_queue_page_write_refuses_and_queues_nothing(self):

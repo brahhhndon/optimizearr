@@ -72,6 +72,10 @@ plain save, and turning it back on is a red confirm with a tick box, since files
 
 ## The settings most people change
 
+On the page, **Settings → Rules → Queue cleaning rules** has most of these. They are also config keys in
+`instances.json` (Unraid: `/mnt/user/appdata/optimizearr/instances.json`; the page picks up an edit within a minute, with
+no restart):
+
 ```json
 "queue_clean": {
   "strikes": 3,

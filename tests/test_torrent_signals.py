@@ -430,7 +430,7 @@ class Wiring(unittest.TestCase):
     def test_confirm_text_escapes_and_says_copy(self):
         p = {"target": "<i>M</i>", "files": [{"file": "<script>", "size": 2e9, "quality": "WEBDL-1080p",
                                               "blocked": "Sample"}], "left_out": [{"file": "a", "why": "<b>"}]}
-        h = S.force_import_confirm_text({"instance": "radarr"}, p)
+        h = S.confirm_flat(S.force_import_confirm_text({"instance": "radarr"}, p))
         self.assertNotIn("<script>", h)
         self.assertNotIn("<i>M", h)
         self.assertIn("Copy mode", h)

@@ -104,7 +104,7 @@ class SpacePauseAlert(Jobs):
         self.run_(["space-pause: on; 60.0 GB free; 2 torrents held",
                    "SPACE PAUSE: started 2 torrents again (free space is back)"], 0)
         self.assertNotIn(SP_KEY, self.svc.problems)
-        self.assertIn(f"Optimizearr: resolved: {S.alert_title(SP_KEY)}", self.sent)
+        self.assertIn(f"Optimizearr: fixed: {S.alert_noun(SP_KEY)}", self.sent)
 
     def test_nothing_held_resolves_it(self):
         self.run_(self.FAILED, 1)
@@ -163,7 +163,7 @@ class RequesterNotice(C.ServiceBase):
     def test_only_that_requesters_target(self):
         self.assertRegex(self.h, r"^[0-9a-f]{16}\Z")
         self.run_(f"LEAVING SOON FOR {self.h}: 2 titles you asked for leave in 7 days: Alpha, Bravo")
-        self.assertEqual(self.posts, [("http://ntfy.invalid/ann", "Optimizearr: Leaving Soon",
+        self.assertEqual(self.posts, [("http://ntfy.invalid/ann", "Leaving soon: titles you requested",
                                        "2 titles you asked for leave in 7 days: Alpha, Bravo", S.LS_FOR + self.h)])
         log = self.service_log()
         self.assertIn(f"requester notice {self.h}", log)

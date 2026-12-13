@@ -366,7 +366,7 @@ class Pages(Base):
         self.assertEqual(code, 200)
         self.assertIn(b"&lt;i&gt;Prof", body)
         self.assertIn(b"+5,200", body)
-        self.assertIn(b"No mismatch report yet", self.req("GET", "/mismatches")[1])
+        self.assertIn(b"No mis-scored files report yet", self.req("GET", "/mismatches")[1])
         os.makedirs(self.cfg["state_dir"], exist_ok=True)
         with open(os.path.join(self.cfg["state_dir"], "mismatches.json"), "w") as fh:
             json.dump({"at": "2026-12-04T04:00:00", "instances": {"radarr": {

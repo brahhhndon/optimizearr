@@ -30,9 +30,10 @@ class DeleteFileNames(unittest.TestCase):
         self.assertEqual(S.act_wait_name(cp), "Delete this copy")
         self.assertEqual(S.delete_file_label(rep), "Replace file")
         self.assertEqual(S.delete_file_label(cp), "Delete this copy")
-        self.assertIn("<h2>Replace Drive (2011)'s file? The arr deletes it, then searches for a new copy.</h2>",
-                      S.act_confirm_text(rep, {"recycle": "/bin"}))
-        self.assertIn("<h2>Delete this copy of John Wick (2014)?", S.act_confirm_text(cp, {"recycle": "/bin"}))
+        page = S.confirm_flat(S.act_confirm_text(rep, {"recycle": "/bin"}))
+        self.assertIn("<h2>Replace Drive (2011)'s file?</h2>", page)
+        self.assertIn("The arr deletes this file, then searches for a new copy.", page)
+        self.assertIn("<h2>Delete this copy of John Wick (2014)?", S.confirm_flat(S.act_confirm_text(cp, {"recycle": "/bin"})))
         self.assertNotIn('"delete-file"', repr(S.ACT_WAIT_NAMES))
         self.assertNotIn('label="Delete file…"', SRC)
         self.assertNotIn('"label": "Delete file…"', SRC)
@@ -46,7 +47,8 @@ class DeleteFileNames(unittest.TestCase):
         self.assertNotIn("that was just sent at", SRC)
 
     def test_unmonitor_confirm_names_its_action(self):
-        self.assertIn('"unmonitor": "Unmonitor it", "monitor": "Monitor it"', SRC)
+        self.assertEqual(S.act_button_label({"do": "unmonitor"}, None), "Unmonitor this title")
+        self.assertEqual(S.act_button_label({"do": "monitor"}, None), "Monitor this title")
 
 
 class SkipState(unittest.TestCase):
@@ -83,7 +85,7 @@ class Words(unittest.TestCase):
         cell = S.ls_rule_cell({"rule": "watched_more_than_days", "reason": "last played 900 d ago"})
         self.assertIn("title='watched_more_than_days'>Watched long ago</span>", cell)
         sec = S.ls_rules_section({"radarr": {"watched_more_than_days": 730}})
-        self.assertIn("Watched long ago", sec)
+        self.assertIn("Watched over <b>2 years</b> ago", sec)                        # one sentence a rule
         self.assertNotIn("<code class=mut>watched_more_than_days</code>", sec)    # page words, no config key
 
     def test_arr_values_in_the_arrs_words(self):
@@ -93,10 +95,10 @@ class Words(unittest.TestCase):
         self.assertEqual(S._fix_words("torrent"), "Torrent")
         self.assertEqual(S._fix_words("somethingElse"), "somethingElse")
         self.assertEqual(S._fix_words(None), "(not set)")
-        page = S.fix_confirm_text({"do": "mm-propers", "instance": "sonarr-anime"},
+        page = S.confirm_flat(S.fix_confirm_text({"do": "mm-propers", "instance": "sonarr-anime"},
                                   {"title": "Change Propers and Repacks in sonarr-anime?", "rows": [
                                       {"name": "Media management", "setting": "Propers and Repacks",
-                                       "before": "preferAndUpgrade", "after": "doNotPrefer"}]})
+                                       "before": "preferAndUpgrade", "after": "doNotPrefer"}]}))
         self.assertIn("Prefer and Upgrade", page)
         self.assertIn("<b>Do not Prefer</b>", page)
         self.assertNotIn("preferAndUpgrade", page)
@@ -135,7 +137,7 @@ class Words(unittest.TestCase):
                                    {"instances": {"radarr": {"mode": "tiered"}, "radarr-4k": {"mode": "protect"},
                                                   "sonarr-4k": {"mode": "addon"}}})
         self.assertIn("radarr-4k (read only), sonarr-4k (language guards only)", out)
-        self.assertIn("a read-back and a config check", out)
+        self.assertIn("reads them back to make sure they took, and runs the config check", out)
 
     def test_notify_types_in_words(self):
         self.assertEqual(S.NOTIFY_TYPE_WORDS["discord"], "Discord")

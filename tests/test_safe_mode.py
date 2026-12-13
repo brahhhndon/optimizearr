@@ -177,7 +177,7 @@ class SafeModePage(SafeBase, D.HttpBase):
             # /changes can't read a library from the stand-in config: its own "cannot load the config" page
             self.assertEqual(code, 500 if path == "/changes" else 200, path)
             self.assertIn("<section class=bad id=safe-mode role=alert>", page, path)
-            self.assertIn("Safe mode: the config was refused at start", page, path)
+            self.assertIn("Safe mode: the settings file can't be read", page, path)
             self.assertIn(self.cpath, page, path)
             self.assertIn("sweep", page, path)                     # the error itself
             self.assertIn("/settings?tab=general#config-backups", page, path)

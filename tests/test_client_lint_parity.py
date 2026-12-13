@@ -215,9 +215,9 @@ class BulkRename(unittest.TestCase):
         done, refused = sv.bulk_rename_preview([("radarr", "1", ""), ("radarr", "2", ""), ("prot", "3", "")])
         self.assertEqual([k for k, _, _ in done], [("radarr", "1", "")])
         self.assertEqual(len(refused), 2)
-        html = S.bulk_rename_confirm_text(done, refused)
+        html = S.confirm_flat(S.bulk_rename_confirm_text(done, refused))
         self.assertIn("<td class=mut>a</td><td>b</td>", html)
-        self.assertIn("Undo: none by button", html)
+        self.assertIn("<b>Undo:</b> none by button", html)
 
     def test_confirmed_sends_one_single_rename_each(self):
         sv = self.svc()

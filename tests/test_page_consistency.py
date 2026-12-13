@@ -127,7 +127,7 @@ class Words(unittest.TestCase):
         terms = [t for t, _ in S.GLOSSARY]
         for t in ("Skip in upgrade search", "Release-group rank", "Looping titles", "Keep this copy and Hold out (Leaving Soon)",
                   "x265 share", "Overnight", "Interactive Search", "Delay profile", "Remove Failed",
-                  "Staged changes (kept in /config/pending)"):
+                  "Staged changes"):
             self.assertIn(t, terms)
         self.assertFalse([t for t in terms if "snooze" in t.lower() or "(tier)" in t.lower()])
         self.assertNotIn("Tier ladder", SRC)
@@ -174,7 +174,7 @@ class KeepAndDates(unittest.TestCase):
         self.assertIn(">Hold out (this run only)</button>", hold)
         self.assertIn("<div class='mut lsnote'>For now only: this library has no Keep profile", hold)
         keep = S.ls_keep_btn("radarr", x, libs, ov={"radarr": ("Keep",)})
-        self.assertIn(">Keep this copy</button>", keep)
+        self.assertIn(">Stage: Keep this copy</button>", keep)
         self.assertNotIn("lsnote", keep)
 
     def test_a_keep_flash_links_to_changes(self):
@@ -202,8 +202,9 @@ class QueueWords(unittest.TestCase):
         h = S.render_queue(S.clean_report("queue", {"at": "2026-12-04T09:00:00", "rows": [row], "normal": []}),
                            "report only", "cmd", bulk_off="no queue_clean rules in the config", trackers="Do you use "
                            "private trackers? CleanTree")
-        self.assertIn("Nothing is removed on its own: queue cleaning only reports", h)
-        self.assertIn("<summary>Why there is no Remove the flagged downloads… button</summary>", h)
+        self.assertIn("Queue cleaning only reports: it removes nothing.", h)       # the answer line
+        self.assertIn("<summary>About queue cleaning</summary>", h)               # the reason folds
+        self.assertIn("No Remove the flagged downloads… button", h)
         self.assertNotIn("To let the service remove them on its own runs", h)
         self.assertIn("<b>Private trackers?</b> List them so their torrents keep seeding.", h)
 
@@ -226,7 +227,7 @@ class LaterNits(unittest.TestCase):
         self.assertIn("button.ib::after,a.ib::after{content:attr(data-l)", touch)
 
     def test_an_unknown_recycle_bin_says_so(self):
-        t = S.act_confirm_text({"do": "delete-file", "instance": "radarr", "title": "CleanTree", "path": "c.mkv"}, None)
+        t = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "radarr", "title": "CleanTree", "path": "c.mkv"}, None))
         self.assertIn("Couldn't read radarr's Recycle Bin setting just now.", t)
         self.assertNotIn("The arr deletes it: into its", t)
 
@@ -238,8 +239,8 @@ class LaterNits(unittest.TestCase):
         self.assertNotIn("Paste \"\n                           f\"<code>leaving-soon --title", SRC)
 
     def test_title_gauge_and_status_words(self):
-        g = S.title_ladder_gauge({"cutoff_score": 5600, "files": [{"score": 5200}]})
-        self.assertIn(">5,200 of 5,600<", g)                 # the score and the cutoff, in numbers
+        g = S.title_verdict_html({"app": "radarr", "cutoff_score": 5600, "files": [{"score": 5200}]})
+        self.assertIn("Score 5,200 (target 5,600)", g)       # the score and the cutoff, in numbers
         self.assertIn("status: {_e(res['status'])}", SRC)
 
     def test_ranks_ladder_has_no_dash_for_a_missing_sample(self):
@@ -278,7 +279,7 @@ class RoundFourRest(unittest.TestCase):
                            "cutoff_unmet": [], "free_now": None, "free": [], "days_left": None, "codec": {},
                            "at": "2026-12-01T03:00:00"}}
         h = S.render_trends(libs, [])
-        self.assertIn("at the last trend point, Dec 1", h)
+        self.assertIn("as of Dec 1", h)
         self.assertNotIn("from the audit", h)
 
     def test_plex_empty_parts_are_one_card(self):
@@ -316,8 +317,8 @@ class RoundFourRest(unittest.TestCase):
     def test_button_errors_name_the_button_and_title(self):
         f = {"do": "import", "instance": "radarr", "title": "CleanTree"}
         self.assertEqual(S.act_error_words(f, S.subprocess.TimeoutExpired("x", 1)),
-                         "Import of CleanTree: radarr didn't answer in time; it may still be working on it. Check "
-                         "the Activity log.")
+                         "Import of CleanTree: radarr took too long to answer. The request was sent and may still "
+                         "finish: check the Activity log before pressing it again.")
         g = {"do": "rename", "instance": "radarr", "title": "CleanTree", "label": "Rename…"}
         self.assertEqual(S.act_error_words(g, RuntimeError("not found / not reachable: radarr")),
                          "Rename of CleanTree: couldn't reach radarr. Check Apps.")

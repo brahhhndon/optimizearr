@@ -75,10 +75,12 @@ class Forms(html.parser.HTMLParser):
 
 
 class DemoIsHermetic(unittest.TestCase):
+    BROKEN = False                              # DemoIsHermeticBroken runs every test again with --broken
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.svc = M.build(self.tmp)
+        self.svc = M.build(self.tmp, broken=self.BROKEN)
         srv = M.serve(self.svc, 0)
         _testenv.serve(srv)
         self.addCleanup(srv.server_close)
@@ -250,6 +252,60 @@ class DemoIsHermetic(unittest.TestCase):
         self.req("/__theme?t=dark")
         _, _, body = self.req("/")
         self.assertIn("data-theme=dark", body.replace('"', "").replace("'", ""))
+
+
+class DemoIsHermeticBroken(DemoIsHermetic):
+    """--broken: the same crawl, with libraries down, failed jobs and open problems; still no process, no connection,
+    and every page of the sitemap answers"""
+    BROKEN = True
+
+    def test_every_page_answers_200(self):
+        import re
+        _, _, home = self.req("/")
+        nav = {h.split("#")[0] for h in re.findall(r"href='?(/[A-Za-z0-9/_?=&;.-]*)", home)
+               if not h.startswith(("/logout", "/ui/", "/img/", "/api/", "/webhook", "/__", "/export"))
+               and not h.endswith((".png", ".svg", ".css", ".ico", ".woff2", ".json", ".txt", ".zip"))}
+        pages = [p.replace("&amp;", "&") for p in PAGES if p != "/tasks"] + \
+            ["/system/tasks", "/system/logs?job=verify", "/system/logs?job=scorecard", "/activity"] + sorted(nav)
+        self.assertGreater(len(set(pages)), 30)
+        for page in dict.fromkeys(pages):
+            st, _, body = self.req(page)
+            self.assertEqual(st, 200, page)
+            self.assertNotIn("This page failed", body, page)
+
+    def test_it_is_broken(self):
+        _, _, status = self.req("/")
+        self.assertIn("refused the connection", status)           # the flash on load, by the normal flash path
+        self.assertIn("class=bad", status.replace("'", ""))
+        for lib in ("radarr-4k", "sonarr-4k", "sonarr-anime"):
+            self.assertIn(lib, status)
+        self.assertEqual(self.svc.jobs["verify"]["rc"], 1)
+        self.assertEqual(self.svc.jobs["trash-watch"]["rc"], 124)
+        # two jobs stopped by the down library: said with its row, and on Tasks named for it, never "Refused" taken
+        # for an app
+        self.assertIn("4K HDR check and Edits in the arrs failed because of it too", status)
+        _, _, tasks = self.req("/system/tasks")
+        for page in (status, tasks):
+            self.assertNotIn("Refused isn", page)
+            self.assertNotIn("lib-Refused", page)
+        self.assertIn("radarr-4k isn&#x27;t answering", tasks)
+        self.assertIn("verify failed", self.svc.problems)
+        self.assertIn("state not writable", self.svc.problems)
+        self.assertTrue(self.svc.sweep["blocked"])
+        self.assertTrue(self.svc.apply_failed())
+        self.assertTrue(self.svc.notify_log())
+        self.assertEqual(self.spawned, [])
+        self.assertEqual(self.dialled, [])
+
+
+class DemoStaysWhole(unittest.TestCase):
+    def test_the_readme_demo_has_nothing_broken(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        svc = M.build(tmp)
+        self.assertFalse(getattr(svc, "broken_demo", False))
+        self.assertEqual(svc.problems_now(), {})
+        self.assertFalse(svc.apply_failed())
 
 
 if __name__ == "__main__":

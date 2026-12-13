@@ -17,7 +17,9 @@ The [README](../README.md#install) has the short version. This page has the deta
    **Apply**. Either way, the first start finds every Radarr and Sonarr and writes a config that lists them all as **Read only**, so nothing is written
    yet.
 3. Open `http://<server>:8484`. The [setup wizard](status-page.md#setup-wizard) opens; follow it. It asks for a page
-   password (with the one-time setup code from `docker logs optimizearr`), which libraries to manage, the quality
+   password (with the one-time setup code: on the **Docker** tab click the optimizearr icon → **Logs** and look for the
+   line that starts `Optimizearr: the page has no password yet. Setup code`; it is also in
+   `/mnt/user/appdata/optimizearr/state/setup-code.txt`), which libraries to manage, the quality
    profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
    server's LAN IP, unless `ARR_HOST` or the first start filled it in, and the appdata folder), and **Settings →
@@ -26,15 +28,21 @@ The [README](../README.md#install) has the short version. This page has the deta
    format scores yet).
 4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
    jobs** (the banner on **Settings → Libraries**) when you're done.
-5. Check that the **Safety checks** on **Upgrade search** (or `doctor`) show cache and parity working. For the mover,
-   fill in the template's empty **Host /var/run** path or add `"mover"` to `sweep.skip_guards`
-   ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
-6. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. Apply runs **Check config** (`verify`)
-   for you; wait for **VERIFY PASSED** on Status.
-7. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
+5. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. Apply runs the config check for you;
+   wait for **Applied and checked** on Changes, or **Config check: passed** on Status. Apply itself deletes, moves and
+   downloads no media file. From then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades
+   Allowed** is on for the profiles you picked), so do the next step soon.
+6. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
    for the terminal), then turn on **Require x264 in the name** (the **Setup** page's x264 step opens Changes to apply
    with it picked) and apply again.
-8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)). From then on, check
+7. Check that **Safety checks working** on **Setup** is done (the same checks are on **Upgrade search**; or run
+   `doctor`). They show cache and parity working. For the mover, open **Settings → General → Connection → Safety
+   checks** and either pick **This server has none** on the mover row, or fill in the template's empty **Host
+   /var/run** path and pick **Read it from** `/host/run/mover.pid`
+   ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
+   Then answer Setup's **Private trackers?** step.
+8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)), once the naming
+   and x264 steps are done (Setup shows its **Turn on** button only then; Schedule warns but lets you). From then on, check
    **Status** and **To fix** once a day. Next: [connect Plex or Jellyfin](integrations.md#media-servers-and-request-apps)
    and [turn on queue cleaning](queue-cleaning.md).
 
@@ -74,11 +82,18 @@ program from connecting to a socket:
 Without the mount, `doctor` names the mover check as one it can't run, and the upgrade search (off until you turn it
 on) waits on it. Pick one:
 
-- **Skip the mover check:** add `"mover"` to `sweep.skip_guards`. The search then runs while the mover does; the
-  cache, parity and disk checks still hold it back.
-- **Mount it:** on the template's **Host /var/run (read-only)** entry set the host path to `/var/run`, and set
-  `connection.mover_pid` to `/host/run/mover.pid`. `doctor` then prints which sockets it can see and whether the
-  service's own user can open any of them.
+- **Skip the mover check:** on **Settings → General → Connection → Safety checks**, pick **This server has none:
+  don't wait for it** on the mover row and save (a red confirm names what stops being checked). The search then runs
+  while the mover does; the cache, parity and disk checks still hold it back.
+- **Mount it:** on the template's **Host /var/run (read-only)** entry (Unraid → Docker → Optimizearr → Edit → Show
+  more settings) set the host path to `/var/run` and apply. If you add it after the first start, then pick **Read it
+  from** `/host/run/mover.pid` on the same Safety checks row (filled in before the first start, the first start sets it).
+  `doctor` then prints which sockets it can see and whether the service's own user can open any of them.
+
+For command-line users, the same two choices are keys in `instances.json`: `"mover"` in `sweep.skip_guards` (under
+`"sweep"`), or `connection.mover_pid` set to `/host/run/mover.pid`. The page picks a change to the file up within a
+minute, with no restart. The cache and parity rows work the same way (`connection.cache_pool`, `connection.mdstat`,
+`"cache"` and `"parity"` in `sweep.skip_guards`).
 
 `mover-pause` needs the mount: without the mover check it stops no torrents.
 
@@ -114,7 +129,7 @@ libraries start Read only. Then:
    or Sonarr has no profile with format scores yet, and `doctor` lists its profiles when this is missing.
 4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
    jobs** (the banner on **Settings → Libraries**) when you're done.
-5. Then follow the [Unraid steps](#unraid) from step 6: plan and Apply on **Changes to apply**, the naming fix,
+5. Then follow the [Unraid steps](#unraid) from step 5: plan and Apply on **Changes to apply**, the naming fix,
    **Require x264 in the name**, and only then the upgrade search.
 
 The page picks up a hand edit of `instances.json` within a minute, with no restart (a change to `.env` needs
@@ -173,8 +188,8 @@ to change.
 
 - **On a new, empty Radarr or Sonarr** it fails with "no plain library title to test with". Add one movie or series
   with a plain English title (unmonitored is fine) and run it again.
-- **"size-guard check skipped"** is fine: it needs one big file labelled `LEGACY264` (`label-imports` makes these),
-  and verify still passes without it.
+- **A `note` line saying "no file labelled LEGACY264 over N GiB to test the size guard on"** is fine: that check needs
+  one big file labelled `LEGACY264` (`label-imports` makes these), and verify still passes without it.
 
 Then work in this order:
 
@@ -253,7 +268,7 @@ Integrations, Rules, General with the Connection and Config backups, Import sett
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.0`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.2`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -264,13 +279,18 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 - **Configarr:** paste `dist/configarr/<app>.yml`. The definitions are inline, so you don't need a custom guide repo.
 - **Recyclarr:** add this repo as a custom guide source, then use `dist/recyclarr/<app>.yml`. See [docs/FAQ.md](FAQ.md).
 - **Profilarr:** `dist/profilarr/` is a Profilarr v2 database (pcd.json + ops). Copy it into a repo of its own and add that in Profilarr. See [docs/kubernetes.md](kubernetes.md#profilarr).
-- **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the sweep. Those need the tool, not just its exported formats.
+- **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the upgrade search. Those need the tool, not just its exported formats.
 
 ## Undoing and uninstalling
 
 Every `apply` first saves what it is about to change in `<state_dir>/pre-apply-<date>-<time>/` (in the container:
 `/config/state/`). To put Radarr and Sonarr back as they were before Optimizearr, restore the **earliest** of those
-folders. Run it without `--apply` first: it shows what it would write.
+folders.
+
+**On the page:** **Changes to apply → Undo an apply**, pick the **earliest** pre-apply backup of each library and
+press **Restore…**. A red confirm shows the dry run first, and a pre-restore backup is taken, so it can be undone too.
+
+From a terminal instead, run it without `--apply` first: it shows what it would write.
 
 ```bash
 ls /config/state | grep pre-apply                     # in the container: docker exec -u 99:100 optimizearr sh -c '…'
@@ -280,7 +300,7 @@ docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/insta
   restore /config/state/pre-apply-<earliest> --apply --understood
 ```
 
-On the command line it is `python3 arrtool.py restore <state_dir>/pre-apply-<earliest> --apply --understood`. A restore saves a
+Without a container it is `python3 arrtool.py restore <state_dir>/pre-apply-<earliest> --apply --understood`. A restore saves a
 `pre-restore-…` folder first, so it can be undone too.
 
 What `restore` puts back: custom formats, quality profiles (and which profile each title uses), quality sizes, naming

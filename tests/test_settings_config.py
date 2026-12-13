@@ -83,7 +83,7 @@ class ConfigTabs(Base):
         before = self.file()
         code, body, _ = self.save(self.schedule_form(at_verify="01:00"), confirmed=False)
         self.assertEqual(code, 200)
-        self.assertIn("Save these settings?", body.decode())
+        self.assertIn("Save the schedule?", body.decode())
         self.assertIn("name=confirmed value=1", body.decode())
         self.assertEqual(self.req("POST", "/settings/config", self.origin | self.ck,
                                   self.schedule_form(at_verify="01:00"))[0], 400)       # the API needs confirmed=1
@@ -317,12 +317,42 @@ class Setup(Base):
         self.save(dict(self.schedule_form(en_sweep="on"), understood="1"))
         self.assertTrue(self.file()["service"]["jobs"]["sweep"]["enabled"])
 
+    def test_the_turn_on_confirm_warns_while_the_naming_or_x264_step_is_open(self):
+        # Settings → Schedule says Setup's warning on the confirm (a warning only: the save still goes through)
+        self.search_off()
+        self.verified()
+        form = self.schedule_form(en_sweep="on")
+
+        def confirm(steps):
+            cl = [["VERIFY PASSED", True, ""]] + [[k, ok, ""] for k, ok in steps] + [["sweep enabled", False, ""]]
+            with mock.patch.object(self.svc, "status", return_value={"checklist": cl}):
+                return self.save(form, confirmed=False)[1].decode()
+        body = confirm([("naming fixed", False), ("x264 text required", False)])
+        self.assertIn("class='dlg dlg-bad'", body)
+        self.assertIn("Turning the upgrade search on before the naming and x264 steps are done", body)
+        body = confirm([("naming fixed", True), ("x264 text required", False)])
+        self.assertIn("before the x264 step is done", body)
+        body = confirm([("naming fixed", True), ("x264 text required", True)])
+        self.assertNotIn("Turning the upgrade search on before", body)
+        # the gate is unchanged: the config check, nothing else, decides whether the save goes through
+        with mock.patch.object(self.svc, "status", return_value={"checklist": [["naming fixed", False, ""]]}):
+            self.save(dict(form, understood="1"))
+        self.assertTrue(self.file()["service"]["jobs"]["sweep"]["enabled"])
+        self.search_off()
+        os.remove(os.path.join(self.svc.state_dir, "verified.json"))
+        _, _, h = self.save(dict(form, understood="1"))
+        self.assertIn("error=", h.get("Location", ""))                     # verify_ok still holds it off
+        self.assertFalse(S.service_config(self.file())["jobs"]["sweep"].get("enabled"))
+
     def test_the_save_confirm_lists_what_changes(self):
         body = self.save(self.schedule_form(at_verify="01:23"), confirmed=False)[1].decode()
         self.assertIn("What changes:", body)
         self.assertIn("01:23", body)
         body = self.save(self.schedule_form(), confirmed=False)[1].decode()
         self.assertIn("Nothing changes: the form matches the config.", body)
+        self.assertNotIn("<button", body[body.index("<div class=dlg-f>"):])          # nothing to save: no button
+        self.assertIn(">Back to Settings → Schedule</a>", body)
+        self.assertNotIn("What happens:", body)                                   # and no "This saves …"
 
     def test_a_refusal_shows_one_alert(self):
         self.search_off()

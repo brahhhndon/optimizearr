@@ -29,8 +29,8 @@ class Labels(unittest.TestCase):
     def test_buttons_carry_their_verb(self):
         self.assertNotIn("Search it again", SRC)
         self.assertNotIn('"Resume them…"', SRC)
-        self.assertIn("Start them now (space-pause)…", SRC)
-        self.assertIn("Start them now (mover-pause)…", SRC)
+        self.assertIn("Start the torrents paused for low space…", SRC)
+        self.assertIn("Start the torrents paused for the mover…", SRC)
         self.assertNotIn('"30 d"', SRC)
 
     def test_one_delete_label_and_area_names(self):

@@ -223,7 +223,7 @@ class TitleRender(unittest.TestCase):
         for do in ("refresh", "search", "releases", "unmonitor", "delete-file", "rename"):
             self.assertIn(f"name='do' value='{do}'", html, do)
         self.assertIn("class='pill lab c264'>x264</span>", html)                # x264: an amber-edged label
-        self.assertIn("class='pill p-ok'>Efficient</span>", html)               # the variant badge
+        self.assertIn("class='pill p-ok'>Efficient: smaller files</span>", html)               # the variant badge
         self.assertIn("/explain?title=Heat.1995.1080p.BluRay.x264-GRP.mkv&amp;instance=radarr", html)
         self.assertIn("http://radarr:7878/movie/heat-1995", html)
         self.assertIn("Stage: Keep this copy", html)

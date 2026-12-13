@@ -359,7 +359,7 @@ class SimulatePage(C.ServiceBase):
         self.assertTrue(cs["first_apply"])
         self.assertIn(inst, cs["simulate"]["instances"])
         html = S.render_changes(cs, svc.change_choices(), "")
-        self.assertIn("<details open><summary><b>Estimate</b>", html)
+        self.assertIn("<details class=estimate id=estimate><summary><b>Estimate</b>", html)   # folded, even first
         self.assertIn("ESTIMATE, not a promise", html)
         self.assertNotIn("<script", html)
 

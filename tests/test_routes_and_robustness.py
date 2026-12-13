@@ -113,8 +113,8 @@ class Links(unittest.TestCase):
 
     def test_why_not_lights_upgrades_and_the_wizard_its_own_tab(self):
         self.assertEqual(S.nav_link_of("/why-not"), "/upgrades")
-        # the hub's tab row marks Guided setup (the sidebar still lights Setup, its hub)
-        self.assertIn("<a href='/wizard' aria-current=page>Guided setup</a>", S.hub_tabs("Setup wizard", "/wizard"))
+        # the hub's tab row marks Setup wizard (the sidebar still lights Setup, its hub)
+        self.assertIn("<a href='/wizard' aria-current=page>Setup wizard</a>", S.hub_tabs("Setup wizard", "/wizard"))
         src = _testenv.read(S.__file__, encoding="utf-8")
         self.assertEqual(src.count('current="/wizard")'), 2)          # the wizard's step pages and its done page
 

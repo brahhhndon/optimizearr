@@ -144,14 +144,16 @@ class ReadOnlyLibrariesAreSaid(Tmp):
         sonarr = mock.Mock()
         sonarr.get.return_value = {"appName": "Sonarr", "version": "4.0.15"}
         with mock.patch.object(T, "Client", return_value=sonarr):
-            with self.assertRaisesRegex(RuntimeError, "answered as Sonarr 4.0.15, not Radarr"):
+            with self.assertRaisesRegex(RuntimeError, "is Sonarr 4.0.15, not Radarr. Fix this library's address"):
                 T._test_arr_key(slot, "k" * 32)
         qb = mock.Mock()
         qb.get.side_effect = RuntimeError(HTTP404)
         with mock.patch.object(T, "Client", return_value=qb):
-            with self.assertRaisesRegex(RuntimeError, "something else answers on that port") as cm:
+            with self.assertRaises(RuntimeError) as cm:
                 T._test_arr_key(slot, "k" * 32)
-        self.assertNotIn("not reachable", str(cm.exception))
+        said = T.conn_words("Radarr", str(cm.exception), slot["url"], "radarr")     # what test-key prints
+        self.assertIn("Something else answers at http://h:7878: its page is titled \"qBittorrent\"", said)
+        self.assertNotIn("Nothing answered", said)
         self.assertEqual(next(s for s in T.secret_slots({"instances": {"radarr": {
             "app": "radarr", "url": "http://h:7878", "api_key_env": "RADARR_API_KEY"}}}) if s["kind"] == "arr")["app"],
                          "radarr")
@@ -305,6 +307,33 @@ class CausesAndLinks(unittest.TestCase):
         self.assertIn("No library was looked at", h)
         self.assertIn("radarr was not read", h)
 
+    def test_naming_pilot_waits_for_the_format(self):
+        diff = {"movieFormat": ["{Movie Title}", "{Movie CleanTitle} {Quality Full}"]}
+        order = [{"title": "Heat", "instance": "radarr"}]
+        base = {"plan": {"made": "2026-12-11T10:00:00", "order": order, "libraries": ["radarr"]},
+                "auth_on": True, "order": order, "pending_format": {"radarr": diff}}
+        h = S.render_naming(base)
+        self.assertNotIn("name=do value='pilot'", h)
+        self.assertIn("After step 2: the pilot uses the new format.", h)
+        done = dict(base, run={"kind": "rename-format", "rc": 0, "at": "2026-12-11T10:05:00"})
+        self.assertIn("name=do value='pilot'", S.render_naming(done))
+        self.assertIn("name=do value='pilot'", S.render_naming(dict(base, pending_format={})))
+
+    def test_no_first_run_page_names_a_job_by_its_id(self):
+        info = {"enabled": True, "rc": None, "next": None, "now": None, "run_now": False}
+        for job in S.JOB_BLURB:
+            with mock.patch.object(S, "JOB_INFO_FN", lambda j: info):
+                h = S.empty_state("Nothing yet", "x", job)
+            if S.job_label(job)[0] != job:
+                self.assertNotIn(f"the {job} job", h)
+                self.assertIn(S._e(S.job_label(job)[0]), h)
+
+    def test_the_pages_use_the_glossary_words(self):
+        h = S.render_backups([], None, "", "", "", "", None, None, ())
+        self.assertNotIn("pre-apply", h)
+        self.assertNotIn("Snapshots", h)
+        self.assertNotIn("Backups</a>", S.render_backups([], None, "", "", "", "", None, None, ()))
+
 
 class Seeds(Tmp):
     def test_a_seed_that_would_not_load_is_never_written(self):
@@ -385,14 +414,14 @@ class PageForms(SC.Base):
         self.assertNotIn(secret, log)
 
     def test_the_model_check_runs_before_the_confirm_page(self):
-        with self.assertRaisesRegex(ValueError, "fail to load"):
+        with self.assertRaisesRegex(ValueError, "This wasn.t saved"):
             self.svc.precheck_config(lambda c: c.update(seerr={"url": "http://10.0.0.5:5055"}))
         # an address alone now saves with the default variable: the confirm page, not a refusal after it
         code, body, _ = self.req("POST", S.CONFIG_POST, self.html(self.ck),
                                  {"section": "integration", "block": "seerr", "url": "http://10.0.0.5:5055",
                                   "api_key_env": "", "days": "", "timeout": ""})
         self.assertEqual(code, 200)
-        self.assertIn("Save these settings?", body.decode())
+        self.assertIn("Save the Seerr (Overseerr, Jellyseerr) settings?", body.decode())
 
     def test_a_failed_key_test_stays_on_the_row(self):
         env = self.svc.key_rows()[0]["env"]
@@ -401,7 +430,16 @@ class PageForms(SC.Base):
         self.assertFalse(self.svc.key_rows()[0]["test"]["ok"])
         with mock.patch.dict(os.environ, {env: "k" * 32}):         # a key the container sets: tested, refused
             body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
-        self.assertIn("last test failed: the arr refused &lt;this&gt; key", body)
+        self.assertIn("last test failed<div class=errbox><span class=errp>the arr refused &lt;this&gt; key</span>",
+                      body)
+        # conn_words' sentence: the plain words first, the exact error (its closing brackets) after, small and grey
+        self.svc.note_key_test(env, False, "radarr API key failed the test: Nothing answered at http://radarr:7878. "
+                                           "Is Radarr running, and is the port right? ([Errno 111] Connection refused)")
+        with mock.patch.dict(os.environ, {env: "k" * 32}):
+            body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
+        row = body[body.index("last test failed"):]
+        self.assertLess(row.index("Is Radarr running"), row.index("class=errd"))
+        self.assertIn("<small class=errd>The exact error: <code>[Errno 111] Connection refused</code></small>", row)
 
 
 if __name__ == "__main__":

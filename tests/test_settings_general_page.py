@@ -129,7 +129,7 @@ class Instances(unittest.TestCase):
         c["queue_clean"] = {"protected_libraries": ["radarr-4k"]}
         with self.assertRaises(ValueError) as e:
             S.config_mutation({"section": "instance_remove", "instance": "radarr-4k"}, c)
-        self.assertIn("queue_clean.protected_libraries", str(e.exception))
+        self.assertIn("Queue cleaning's protected libraries (Settings → Rules)", str(e.exception))   # words, not the config key
         one = {"instances": {"radarr": c["instances"]["radarr"]}}
         with self.assertRaises(ValueError):
             S.config_mutation({"section": "instance_remove", "instance": "radarr"}, one)
