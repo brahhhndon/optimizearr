@@ -151,9 +151,9 @@ class Activity(unittest.TestCase):
         files = [{"journal": "leaving-soon-20261213-073700.jsonl", "path": "/nonexistent/j", "rows": 2, "unknown": 0}]
         h = S.render_history(self.EV, libs=LIBS, files=files, cmd=lambda a: "x", q="nowhere")
         self.assertIn("Nothing matches “nowhere”", h)
-        self.assertNotIn("Journals and their undo", h)
+        self.assertNotIn(S.HISTORY_RUNS_ALL, h)
         h = S.render_history(self.EV, libs=LIBS, files=files, cmd=lambda a: "x", q="leaving soon")
-        self.assertIn("Journals and their undo", h)                               # found by its name in words
+        self.assertIn(S.HISTORY_RUNS_ALL, h)                               # found by its name in words
 
 
 def ls_page(q=None, delete=False, past=True):

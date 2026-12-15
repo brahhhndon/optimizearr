@@ -11,7 +11,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | Category | What it means | On by default | Removed |
 |---|---|:---:|---|
 | malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list) | yes | at once |
-| fake | grabbed before the episode aired, or far too small | yes | after strikes |
+| fake | grabbed before the episode or film was out, or far too small | yes | after strikes |
 | not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
 | stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
@@ -40,8 +40,8 @@ for `unpack_wait_hours` (24).
 - **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
   goal stay seeding.
-- **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (then only its queued
-  downloads may go).
+- **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
+  libraries, behind a red confirm; then only its queued downloads may go).
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert).
 - **"Not an upgrade" while your formats differ from the config.** While the last **Check for edits** (`drift`) found
@@ -66,7 +66,7 @@ plain save, and turning it back on is a red confirm with a tick box, since files
    removes the ones it still flags, after a danger confirm (at most 25 a press). It needs a page password and a
    `queue_clean` block in the config (saving Settings → Rules → Queue cleaning rules writes one), and it is hidden
    while the job removes on its own.
-5. **Let it remove on its own.** On **Settings → Schedule**, tick *remove downloads its rules allow* under queue
+5. **Let it remove on its own.** On **Settings → Schedule**, tick *let it remove what it flags* under queue
    cleaning (a danger confirm; in the config, `service.jobs.queue-clean.apply: true`). That is your standing yes: from then
    on each run removes what it flags, journals every removal, and blocklists and searches again where that makes
    sense.

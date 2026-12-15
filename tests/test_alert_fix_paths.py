@@ -299,9 +299,9 @@ class TitlePage(unittest.TestCase):
                "episodes": [{"has_file": True}, {"has_file": True, "cutoff_unmet": True}]}
         self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p and score 5,600 · 1 of 2 episodes there")
         g = S.title_ladder_gauge(ser)
-        self.assertIn("aria-label='50% 1 of 2 quality at cutoff'", g)   # read as one line (no file scores known)
+        self.assertIn("aria-label='50% 1 of 2 at target'", g)   # read as one line (no file scores known)
         self.assertIn(">1 of 2</text>", g)                            # drawn on two: inside the arc, then below it
-        self.assertIn("y=112 class=gl>quality at cutoff</text>", g)
+        self.assertIn("y=112 class=gl>at target</text>", g)
 
     def test_missing_season_opens_first(self):
         res = {"app": "sonarr", "instance": "sonarr", "id": 5, "title": "Sev Tree",
@@ -364,7 +364,7 @@ class StagedCount(unittest.TestCase):
                  for g in ("a", "b")]
         items[1]["staged"] = "x264 Tier 2"
         h = S.render_fix(items, "newgroups")
-        self.assertIn("<span class=mut>(1, 1 staged)</span>", h)
+        self.assertIn("<span class=mut>(1 to do, 1 staged)</span>", h)
 
 
 class Pages(unittest.TestCase):
@@ -382,7 +382,8 @@ class Pages(unittest.TestCase):
                                bulk_off=S.QUEUE_RULES_UNSAVED)
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertIn("it shows once one of the <a", h)
+        self.assertIn("To remove every flagged download in one press, save the <a", h)
+        self.assertEqual(h.count("Queue cleaning rules</a> once (the defaults are fine)"), 1)
         self.assertNotIn("queue_clean rules", h)
 
 

@@ -83,12 +83,13 @@ class IndexersWords(unittest.TestCase):
     def tearDown(self):
         S.PAGE_AUTH_FN = self._auth
 
-    def test_lead_says_the_button_sets_the_lowest_not_the_suggestion(self):
+    def test_lead_is_one_plain_line_with_the_suggestion(self):
         fl = {"prowlarr": {"indexer_health": {"rows": self.ROWS}}}
         h = S.indexers_lead(self.SC, fl)
         self.assertIn("Suggested: priority 20 → 30.", h)
-        self.assertIn(f"Lower its priority… on its health row sets {T.INDEXER_LOW_PRIORITY}, the lowest", h)
-        self.assertIn("to use 30, set it yourself in Prowlarr", h)
+        # the lead is one plain line; what the row's button sets is on its confirm and under the scorecard
+        self.assertNotIn("<p class=pans>", h)
+        self.assertIn("<p class=ixlead>", h)
 
     def test_footnote_follows_the_button_the_page_shows(self):
         fl = {"prowlarr": {"indexer_health": {"rows": self.ROWS}}}
@@ -144,7 +145,10 @@ class SmallWords(unittest.TestCase):
         if h:
             self.assertNotIn("this button", h)
             self.assertNotIn("Turn on and run now… waits", h)
-            self.assertIn("The one-press button is off here while", h)
+            # A7: the button is shown greyed, with why beside it; it sends nothing (no form)
+            self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
+            self.assertIn("Off while <a href='/changes'>Changes</a> has staged edits: apply or discard them first.", h)
+            self.assertNotIn("<form", h)
 
     def test_empty_state_with_staged_edits_says_where_once(self):
         o_info, o_staged, o_auth = S.JOB_INFO_FN, S.STAGED_FN, S.PAGE_AUTH_FN
@@ -158,8 +162,10 @@ class SmallWords(unittest.TestCase):
             S.JOB_INFO_FN, S.STAGED_FN, S.PAGE_AUTH_FN = o_info, o_staged, o_auth
         self.assertEqual(h.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
         self.assertNotIn("has to wait", h)
-        self.assertIn("is off. <span class=mut>Turn it on under", h)
-        self.assertIn("The one-press button is off here while <a href='/changes'>Changes</a> holds staged edits.", h)
+        self.assertIn("is off. Turn it on under", h)
+        self.assertNotIn("one-press button", h)
+        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Off while <a href='/changes'>Changes</a> "
+                      "has staged edits: apply or discard them first.", h)
         self.assertEqual(h2.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
         self.assertIn("Turn on and run now…", h2)
 

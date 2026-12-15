@@ -97,7 +97,8 @@ class Upgrades(unittest.TestCase):
         # the suggestion in words, with no link to a setting the page doesn't have (shares are in the config file)
         self.assertIn("give this kind fewer searches a day", h)
         self.assertNotIn("slow it down", h)
-        self.assertNotIn("open=sweep#job-sweep'>", h)
+        # 1.0.5: the only link is to the fix kinds' fields, which Schedule has (not to the upgrade kinds' shares)
+        self.assertIn("kinds on <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>", h)
         self.assertIn("<code>sweep.lanes</code>", h)
 
     def test_labels_and_intro(self):
@@ -125,8 +126,8 @@ class Mismatches(unittest.TestCase):
     def test_scores_as_now_and_should(self):
         h = S.render_mismatches(mm(), self.cmds, libs=LIBS)
         self.assertIn("scores as now → should", h)
-        self.assertIn("x264 Tier 1 (+1,800)</span> → <b>x265 Tier 5</b>", h)
-        self.assertIn("no rank format matched (score 0)</span> → <b>x265 Tier 5</b>", h)
+        self.assertIn("x264 Tier 1 (+1,800)</span> → <b class=nw>x265 Tier 5</b>", h)
+        self.assertIn("no rank format matched (score 0)</span> → <b class=nw>x265 Tier 5</b>", h)
 
     def test_a_cause_the_counts_leave_out_still_shows(self):
         h = S.render_mismatches(mm(), self.cmds, libs=LIBS)
@@ -233,8 +234,8 @@ class Storage(unittest.TestCase):
     def test_shared_reason_said_once_and_no_empty_actions_column(self):
         d = {"files": {"at": "2026-12-01T00:00:00", "files": [hog(i) for i in range(1, 6)]}, "libs": LIBS, "ov": {}}
         h = S._storage_hogs(d, {})
-        self.assertEqual(h.count("No Stage: Efficient button in"), 1)                 # said once, open
-        self.assertIn("<b>No Stage: Efficient button in radarr</b>", h)
+        self.assertEqual(h.count("have no Stage: Efficient button"), 1)               # said once, open
+        self.assertIn("<b>Why radarr rows have no Stage: Efficient button</b>", h)
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", h)
         self.assertIn("is never searched again, however big", h)
         self.assertNotIn("<th class=act>", h)
@@ -257,7 +258,11 @@ class Storage(unittest.TestCase):
 
     def test_quarantine_without_roots_says_so_first(self):
         h = S._storage_quarantine({"quarantine": {"conf": {"expire_days": 30}}}, {})
-        self.assertTrue(h.startswith("<section class=warn>"))
+        # optional: the calm dashed card with one link, never an amber needs-you box
+        self.assertTrue(h.startswith("<section class=empty>"))
+        self.assertNotIn("class=warn", h)
+        self.assertIn("Quarantine keeps files this tool removes for 30 days so a mistake can be undone.", h)
+        self.assertEqual(h.count("<a class='btn pri' href='/settings?tab=general#folders'>Set up quarantine</a>"), 1)
         self.assertNotIn("expired", h)
 
 
@@ -356,7 +361,7 @@ class TitlePage(unittest.TestCase):
                              "x264_formats": ["x264 Tier 1"], "score": 1800}]}
         h = S.render_title(movie(), ctx, libs=LIBS)
         self.assertIn("<b>Scores wrong:</b>", h)
-        self.assertIn("x264 Tier 1 (+1,800)</span> → <b>x265 Tier 5</b>", h)
+        self.assertIn("x264 Tier 1 (+1,800)</span> → <b class=nw>x265 Tier 5</b>", h)
         self.assertIn("<a href='/naming'>Naming fix →</a>", h)
         self.assertNotIn("Scores wrong", S.render_title(movie(), {}, libs=LIBS))
 
@@ -372,7 +377,10 @@ class TitlePage(unittest.TestCase):
     def test_episode_rows_show_only_what_differs(self):
         h = S.render_seasons(series(), "/title?lib=sonarr&id=9", LIBS)
         self.assertNotIn(">has file<", h)
-        self.assertIn("class=eps-cut", h)                                     # below cutoff is tinted
+        # below cutoff in a Managed library: the upgrade search works on it, so the row is calm grey, not amber
+        self.assertNotIn("class=eps-cut", h)
+        self.assertIn("<span class=mut>not at target yet</span>", h)
+        self.assertIn("class=eps-cut", S.render_seasons(series(), "/title?lib=sonarr&id=9"))   # nothing searches it
         self.assertNotIn("<details class=ssn id='season-2' open>", h)          # only one season with work opens
         self.assertIn("<details class=ssn id='season-1' open>", h)
         s2 = series()

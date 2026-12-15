@@ -132,14 +132,16 @@ class Storage(unittest.TestCase):
         self.assertIn("radarr-4k", h)
 
     def test_storage_ideas_say_the_torrent_note_once(self):
-        fix = f"Remove it. No Remove… button: qBittorrent's buttons are off (turned on at {S.QBIT_SWITCH_WHERE})."
+        fix = f"Remove it. No Remove… button: qBittorrent's buttons are off. Turn them on at {S.QBIT_SWITCH_WHERE}."
         items = [{"area": "torrents", "fix": fix, "detail": "4.0 GB"}, {"area": "torrents", "fix": fix, "detail": ""}]
         h, out = S.storage_ideas_head(items, items)
         self.assertEqual(h.count("tbtnoff"), 1)
         self.assertTrue(all(S.QBIT_SWITCH_WHERE not in i["fix"] for i in out))
 
     def test_quarantine_and_integrity_words(self):
-        self.assertIn("Edit the config file by hand (advanced)", SRC)
+        # round 26 (G8): a calm card, the config-file route in its fold
+        self.assertIn("<h2>No quarantine yet</h2>", SRC)
+        self.assertIn("(or <code>quarantine.roots</code> in the config file)", SRC)
 
 
 class NamingAndUndo(unittest.TestCase):

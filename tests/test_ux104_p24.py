@@ -149,7 +149,7 @@ class Step6(unittest.TestCase):
         cfg = W.local(service={"jobs": {"sweep": {"enabled": True}}})
         h = text(S._wiz_jobs(S.wizard_draft_from_config(cfg), W.ctx(cfg)))
         self.assertIn("The upgrade search is on; Save leaves it as it is", h)
-        self.assertIn("Everything that changes something stays as it is here", h)
+        self.assertIn("This wizard doesn't turn on anything that changes your library", h)   # J10: one lead
         self.assertNotIn("turn it on later", h)
 
     def test_search_off_names_setups_gate(self):
@@ -255,14 +255,15 @@ class Staged(unittest.TestCase):
     def test_every_step_and_setup_say_it(self):
         cfg = W.local()
         d = S.wizard_draft_from_config(cfg)
-        for i in range(1, 8):
-            self.assertIn("Changes holds staged changes", S.render_wizard(i, d, W.ctx(cfg, staged=True)), i)
-            self.assertNotIn("Changes holds staged changes", S.render_wizard(i, d, W.ctx(cfg, staged=False)), i)
+        # Round 26 J7: one note, on step 1 and Review (Save is where it bites), not on every step
+        for i in (1,):
+            self.assertIn("waiting on Changes", S.render_wizard(i, d, W.ctx(cfg, staged=True)), i)
+            self.assertNotIn("waiting on Changes", S.render_wizard(i, d, W.ctx(cfg, staged=False)), i)
         st = {"checklist": [["page password", True, ""], ["config edited", False, ""]], "pending_changes": 2}
         h = S.render_setup(st)
         self.assertIn("Run the setup wizard", h)
-        self.assertLess(h.index("Run the setup wizard"), h.index("Changes holds staged changes"))
-        self.assertNotIn("Changes holds staged changes", S.render_setup(dict(st, pending_changes=0)))
+        self.assertLess(h.index("Run the setup wizard"), h.index("You have 2 changes waiting on Changes"))
+        self.assertNotIn("waiting on Changes", S.render_setup(dict(st, pending_changes=0)))
 
 
 class Step3(unittest.TestCase):
@@ -272,7 +273,8 @@ class Step3(unittest.TestCase):
         for n_sg, any_sg in ((2, True), (0, False)):
             lead = S.wiz_taste_lead(n_sg, any_sg)
             self.assertEqual(lead.count("Not sure"), 1, lead)
-            self.assertIn("Not sure about a library? Keep the type it has; for a new one pick Read only", lead)
+            self.assertIn("Not sure about a library? Keep the type it has; for a new one pick Read only" if any_sg
+                          else "Not sure? Read only changes nothing.", lead)  # Round 26 J9: the plain lead
             self.assertNotIn("Leave it Read only", lead)        # wrong for a library already Managed (a re-run)
             self.assertNotIn("Take the Suggested picks", lead)
 
@@ -306,10 +308,10 @@ class Step2Static(unittest.TestCase):
         cfg = static_cfg()
         h = S._wiz_libraries(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertLess(h.index("<h3>Add one by hand</h3>"), h.index("value=back>‹ Back"))
-        self.assertLess(h.index("<h3>Add one by hand</h3>"), h.index("class=nav name=go value=next>Next"))
+        self.assertLess(h.index("<h3>Add one by hand</h3>"), h.index("class=pri name=go value=next>Next"))
         # Back and Next still belong to the step's form
         self.assertIn("<button form=wf2 name=go value=back>", h)
-        self.assertIn("<button form=wf2 class=nav name=go value=next>", h)
+        self.assertIn("<button form=wf2 class=pri name=go value=next>", h)
 
 
 class Step5Keys(unittest.TestCase):
@@ -339,7 +341,7 @@ class Step5Keys(unittest.TestCase):
         r = [{"env": "PLEX_TOKEN", "kind": "plex", "label": "Plex token", "state": "unpicked", "url": None}]
         h = S.wiz_row_keys("plex", W.ctx(cfg, app_slots_unpicked=r), False, False)
         self.assertIn("name='appkey~PLEX_TOKEN'", h)
-        self.assertIn("placeholder='type it to save'", h)
+        self.assertIn("placeholder='paste its key'", h)                    # Round 26 J3: one placeholder
         self.assertIn(S.WIZ_KEY_UNPICKED, h)
         self.assertEqual(S.wiz_row_keys("plex", W.ctx(cfg), False, False), "")
 

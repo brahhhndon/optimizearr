@@ -108,7 +108,7 @@ a Radarr release date is a day and is never moved.
 
 ### Time limits and stopping
 
-Each job has a time limit (`service.jobs.<name>.timeout_min`; 10 to 120 minutes depending on the job, 180 for any job without its own): past it the job is stopped and you get a "job failed" alert. No Settings page has a field for it: change it in the config file. A library that doesn't answer is marked unreachable after about 30 seconds instead of being retried for hours. The image's healthcheck calls `/healthz?live=1`, which only checks that the scheduler is alive, so a config edit that can't be read doesn't mark the container unhealthy (plain `/healthz` also checks that the config reads; [docs/integrations.md](integrations.md)). A config that can't be read or is refused when the container starts doesn't stop it: the service starts in safe mode, with the page up and nothing running, so you can roll back to a good config ([docs/diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)).
+Each job has a time limit (`service.jobs.<name>.timeout_min`; 10 to 120 minutes depending on the job, 180 for any job without its own): past it the job is stopped and you get a "job failed" alert. Change it on **Settings → Schedule**: the job's **Change** fold has a **time limit** field (minutes, 1 to 1440; blank is the built-in limit, shown in the field). A job that ran out of time links there from Tasks. A library that doesn't answer is marked unreachable after about 30 seconds instead of being retried for hours. The image's healthcheck calls `/healthz?live=1`, which only checks that the scheduler is alive, so a config edit that can't be read doesn't mark the container unhealthy (plain `/healthz` also checks that the config reads; [docs/integrations.md](integrations.md)). A config that can't be read or is refused when the container starts doesn't stop it: the service starts in safe mode, with the page up and nothing running, so you can roll back to a good config ([docs/diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)).
 
 The template sets `--stop-timeout=70`: on `docker stop` the service writes `sweep.stop` and gives the upgrade search up to 60 seconds to end its batch. A mover that died and left `/var/run/mover.pid` behind keeps the upgrade search waiting; you get an alert after 12 hours on one safety check.
 
@@ -270,14 +270,14 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 | `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
 | `features.hq_label` + `relabel-hq` | x264 files at or above `hq_gbh` GB/h but under the Large x264 size get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
 | `"group_relabel": {"E": "RealGroup"}` + `relabel-groups` | Stores a group under its real name when it tags releases with something else, so renamed files carry it. Allowed on rename-only libraries too, but refused wherever any format would score the file differently after the change |
-| `"mode": "addon"` (+ `features.language_blocks`) | A library whose own formats and profiles stay as they are (e.g. 4K TV): the tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, and with `language_blocks` Polish voice-over) and sets only their scores. It never deletes or rewrites a format it didn't build there |
+| `"mode": "addon"` (+ `features.language_blocks`) | A library whose own formats and profiles stay as they are (e.g. 4K TV): the tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, and with `language_blocks` Polish voice-over and AI dubs in any language) and sets only their scores. It never deletes or rewrites a format it didn't build there |
 
-Most settings can also be changed on the page's **Settings** tabs (Keys, Login, Libraries, Schedule, Notifications,
-Integrations, Rules, General with the Connection and Config backups, Import settings). Every save asks first, keeps a backup, and can be diffed and rolled back.
+Most settings can also be changed on the page's **Settings** tabs (Libraries, Integrations, Keys, Rules, Schedule,
+Notifications, Login, General with the Connection and Config backups, Import settings). Every save asks first, keeps a backup, and can be diffed and rolled back.
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.4`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.5`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 

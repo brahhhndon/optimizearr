@@ -86,6 +86,7 @@ A group is in one x264 tier, whatever the source: the first list that names it w
 | `not_original` | -10000 |
 | `polish_block` | -10000 |
 | `lang_code_block` | -10000 |
+| `ai_dub_block` | -10000 |
 | `av1` | -500 |
 | `vvc` | -900 |
 | `hi10p_block` | -10000 |

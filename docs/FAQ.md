@@ -46,10 +46,11 @@ Settings → Import settings can read your `recyclarr.yml` or Configarr `config.
 
 Stop Recyclarr syncing a library before you make it Managed, or the two will fight. Your TRaSH formats that
 Optimizearr doesn't build are left as they are unless you choose otherwise, but in a profile the ladder scores their
-points add to the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → What Apply
-changes → Look at these first** lists each one with what it matches, a recommendation and why, **Keep it scored as
-it is** and **Stop scoring it** (0 in those profiles, shown in the plan before you Apply); not choosing leaves it as
-it is, and **Use the recommendations** stages every recommended choice at once. A format that ranks release groups
+points add to the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
+formats you didn't build** lists each one with what it does, its library and score, the recommended button first
+(**Keep it scored as it is** or **Stop scoring it**: 0 in those profiles, shown in the plan before you Apply), and
+what it matches in its **Details**; not choosing is safe and leaves it as it is, and **Use all N recommendations**
+stages every recommended choice at once. A format that ranks release groups
 or codecs on its own does the ladder's job twice: stop scoring it. One tied to some titles, one that only pushes
 releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
 yours the plan would rename into the ladder or delete has **Keep mine separate** (yours stays, the tool's is added
@@ -76,8 +77,9 @@ Run one upgrade search, not two.
 ### Can I use only the upgrade search, and keep Recyclarr or Profilarr for formats?
 
 Yes. Leave those libraries Read only (`"mode": "protect"` in the config: Optimizearr then writes no format, profile or
-setting there) and list them under `sweep.protected_libraries` in `instances.json` (Unraid:
-`/mnt/user/appdata/optimizearr/instances.json`; there is no page field for this one):
+setting there) and tick **Upgrade search** for each on **Settings → Libraries → Read only libraries: what may still
+reach them** (a red confirm page asks first). That writes `sweep.protected_libraries`, the same as this in
+`instances.json`:
 
 ```json
 "sweep": {"protected_libraries": ["radarr", "sonarr"]}
@@ -316,8 +318,8 @@ the title's original, so Korean audio on a Korean film scores fine (the setup wi
 What they refuse is dubs; dual-audio releases are refused or score far lower. Set
 `"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
 any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same
-for its Managed libraries. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)` and
-`Language code tag (not original)` while `language_blocks` is on.
+for its Managed libraries. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
+`Language code tag (not original)` and `AI dub (block)` while `language_blocks` is on.
 
 ### Sonarr v5?
 

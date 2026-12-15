@@ -136,7 +136,7 @@ class HogRows(unittest.TestCase):
 
     def test_big_demo_season_count(self):
         st, h = get(DEMO.port, "/storage?by=season&ro=1")
-        self.assertRegex(text(h), r"\d+ seasons and \d+ movies,")
+        self.assertRegex(text(h), r"[\d,]+ seasons and [\d,]+ movies,")
 
 
 # ---------------------------------------------------------------- 1.F43 headline
@@ -179,16 +179,18 @@ class NoButtonReasons(unittest.TestCase):
     def test_one_muted_line_for_several_libraries(self):
         files = [mv(1), mv(2, lib="radarr-b")]
         h = S._storage_hogs({"files": {"at": "x", "files": files}, "libs": LIBS, "ov": {}}, {})
-        self.assertEqual(h.count("No Stage: Efficient button"), 1)
-        self.assertIn("<summary class=mut>No Stage: Efficient button in radarr and radarr-b", h)
-        # the page's CSS makes that summary muted and normal weight (hmore's link colour would win over class=mut)
-        self.assertIn("details.hmore.effmiss>summary{color:var(--mut);font-weight:400}", S.CSS)
+        self.assertEqual(h.count("have no Stage: Efficient button"), 1)
+        # A4 (round 26 check): the same "read more" fold as About this list, above the Download line
+        self.assertIn("<details class='hfold effmiss'><summary>Why some rows have no Stage: Efficient button in "
+                      "radarr and radarr-b<", h)
+        self.assertLess(h.index("effmiss"), h.index("Download this list"))
+        self.assertLess(h.index("About this list"), h.index("effmiss"))
         self.assertNotIn("<p class=warn><b>No Stage", h)
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr-b'>Tick Efficient on Settings →</a>", h)
 
     def test_big_demo_one_line(self):
         st, h = get(DEMO.port, "/storage")
-        self.assertEqual(h.count("No Stage: Efficient button"), 1)
+        self.assertEqual(h.count("have no Stage: Efficient button"), 1)
         self.assertNotIn("<p class=warn><b>No Stage", h)
 
 
@@ -415,7 +417,8 @@ class QuarantinePage(unittest.TestCase):
 
     def test_empty_expired_said_truthfully(self):
         w = S.html.unescape(words(S._storage_quarantine(self.data(), {})))
-        self.assertIn("it has no switch on this page, only the config file turns it on", w)
+        # 1.0.5 (D105): its switch is on Settings → Rules → Quarantine rules now
+        self.assertIn("turn it on on Settings → Rules → Quarantine rules", w)
         self.assertNotIn("(quarantine.expire_days)", w)
         self.assertNotIn("(set in the config file)", w)
         w = S.html.unescape(words(S._storage_quarantine(self.data(cleanup=True), {})))

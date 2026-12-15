@@ -343,7 +343,7 @@ class Page(SC.Page):
         # three libraries, two of them HD: a real duplicate at the same resolution, shown by default (only the smaller
         # HD copy counts, not the HD copy beside the 4K one)
         self.assertIn("<b>1 title kept twice at the same resolution</b>", page)
-        self.assertIn("Delete the other copy: 1.0\xa0GB back", page)
+        self.assertIn("The other copy: 1.0\xa0GB back", page)
         self.assertNotIn("of an HD and a 4K copy", page)
         self.assertNotIn("Alone", page)
         self.assertIn("DV HDR10", page)
@@ -401,7 +401,7 @@ class Page(SC.Page):
         self.assertIn("movies/a.mkv", page)
         self.assertIn("<details>", page)                                         # the files are folded
         self.assertNotIn("quarantine-expire", page)                              # off: no button
-        self.assertIn("cleanup_enabled", page)
+        self.assertIn("open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>", page)   # its switch
         self.svc.cfg["quarantine"]["cleanup_enabled"] = True
         ck = self.set_password()
         page = self.get("/storage?view=quarantine", ck)

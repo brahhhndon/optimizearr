@@ -59,7 +59,7 @@ class LqWords(unittest.TestCase):
         rows = [{"group": "Kxzbad", "tier": "lq", "source": "TRaSH", "second": None, "grabs": 3, "staged": None}]
         h = S.suggested_ranks_html(rows)
         self.assertIn(">Stage: block this group</button>", h)
-        self.assertIn("suggested: LQ, blocked (never grabbed) (TRaSH)", h)
+        self.assertIn("LQ, blocked (never grabbed) (TRaSH)", h)
         self.assertNotIn("low quality", h)
         self.assertEqual(S.DICT_STAGE["dict_banned_ranked"][1], "Stage: block this group")
         self.assertEqual(S.new_group_stage("Kxz", {"suggest": "lq"})["label"], "Stage: block this group")
@@ -210,12 +210,14 @@ class WhatIfRender(unittest.TestCase):
     def test_options_grouped_by_library(self):
         h = S.whatif_options(["prof", "qxr", "megusta", "t1", "t2", "t3", "lq", "none"], "qxr", "qxr",
                              [("radarr, radarr-disney", ["prof", "qxr"]), ("sonarr", ["qxr"])])
-        self.assertEqual(h.count("<optgroup"), 3)
-        # the shared ranks first, best first, then x264, LQ and no rank; each rank once
+        self.assertEqual(h.count("<optgroup"), 4)
+        # the shared ranks first, best first, then x264; each ladder's own; LQ and no rank last; each rank once
         self.assertTrue(h.startswith("<optgroup label='Every Managed library'><option value='qxr' selected>"), h)
         self.assertIn("<optgroup label='Only radarr, radarr-disney'><option value='prof'>", h)
         self.assertNotIn("Only sonarr", h)                                       # nothing of its own
         self.assertIn("<optgroup label='No library&#x27;s ladder uses these'><option value='megusta'>", h)
+        self.assertTrue(h.endswith("<optgroup label='Blocked or no rank'><option value='lq'>LQ, blocked (never "
+                                   "grabbed)</option><option value='none'>no rank (take it out)</option></optgroup>"))
         for t in ("prof", "qxr", "megusta", "t1", "t2", "t3", "lq", "none"):
             self.assertEqual(h.count(f"<option value='{t}'"), 1, t)
         self.assertEqual(h.count(" selected"), 1)
@@ -225,7 +227,7 @@ class WhatIfRender(unittest.TestCase):
         self.assertNotIn("optgroup", flat)
         self.assertIn("<option value='t1' selected>", flat)
         form = S.whatif_form(["prof", "t1"], by_lib=[("radarr", ["prof"])])
-        self.assertIn("Some Rank ladder rows can't be picked here", _html.unescape(form))
+        self.assertIn("can't be picked here: they don't follow group lists", _html.unescape(form))
 
 
 class WhatIfPage(C.ServiceBase):
@@ -456,7 +458,7 @@ class NewGroups(unittest.TestCase):
         self.assertEqual(S.summary_text("GROUPS REPORT: 2 new group(s): OPUS, Kxz"), "2 new groups: OPUS, Kxz")
 
     def test_tasks_links_the_findings_to_to_fix(self):
-        self.assertIn("href='/fix?area=newgroups'>See them on To fix →", S.job_findings_link("groups-report",
+        self.assertIn("href='/fix?area=newgroups'>See them on To fix&nbsp;→", S.job_findings_link("groups-report",
                                                                                            "findings"))
         self.assertEqual(S.job_findings_link("groups-report", "ok"), "")
 

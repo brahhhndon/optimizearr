@@ -116,10 +116,12 @@ class BackupList(unittest.TestCase):
             arr = S.render_backup_check(None, {"enabled": False})
             h = S.render_backups(self.BS, job=bn_job, arr_backups=arr)
         t = text(h)
-        self.assertEqual(t.count("holds staged edits"), 1)
+        self.assertEqual(t.count("has staged edits"), 1)            # A7: the reason once, beside the greyed button
+        self.assertEqual(h.count("disabled>Turn on and run now…"), 1)
         self.assertIn("weekly Format and profile backup job", t)
-        self.assertNotIn("Turn it on under", t)
-        self.assertIn("weekly copy", S.JOB_BLURB["backup"][1])               # the job's own words agree
+        self.assertNotIn("No Take a backup now here", t)
+        self.assertIn("The Arr backup check opens", t)
+        self.assertIn("each week", S.JOB_BLURB["backup"][1])                 # Round 26 J10 wording               # the job's own words agree
 
 
 class Compare(A.PageBase):

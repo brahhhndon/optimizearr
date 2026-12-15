@@ -8,14 +8,44 @@ order to turn it on and the settings most people change.
 
 ## What it searches
 
-Four lanes, each with its own number of searches a day (`sweep.lanes`):
+Seven lanes, each with its own number of searches a day (`sweep.lanes`). Four **upgrade** lanes look for a better
+copy of a file that is fine; three **fix** lanes look for a copy without a problem a report found. The fix lanes are
+off (0) until you give one searches a day: on **Settings → Schedule**, on the upgrade search's row (*Wrong audio
+language*, *4K HDR fix*, *Broken files*; blank or 0 is off, up to 5,000), or in the config file. Turning one on from
+off asks first on the Schedule's red confirm, like a job that changes things; raising, lowering or turning one off is
+an ordinary save. Their searches count toward the same pace and caps as the rest (quiet hours, titles a batch,
+`max_searches_per_day`). A title is in one lane only, the first in this table that has it:
 
-| Lane | What is in it | Default a day |
-|---|---|---:|
-| `x264` | x264 files an x265 rank would replace | no lane cap |
-| `cf_score` | x265 files well below the best rank their profile can reach (at least `cf_score_min_gain`, 500, to gain), biggest gain first | 5 |
-| `cutoff` | the arr's own Cutoff Unmet list (e.g. 720p in a 1080p profile) | 2 |
-| `missing` | monitored, released, no file | 2 |
+| Lane | Kind | What is in it | Default a day |
+|---|---|---|---:|
+| `x264` | upgrade | x264 files an x265 rank would replace | no lane cap |
+| `cf_score` | upgrade | x265 files well below the best rank their profile can reach (at least `cf_score_min_gain`, 500, to gain), biggest gain first | 5 |
+| `cutoff` | upgrade | the arr's own Cutoff Unmet list (e.g. 720p in a 1080p profile) | 2 |
+| `missing` | upgrade | monitored, released, no file | 2 |
+| `language` | fix | files whose name marks a wrong audio language: a language guard (*Not original language*, *Dual audio*, *Foreign dub*, *Language code tag*, *Polish voice-over*) scores them below 0, so a right-language release scores higher | 0 (off) |
+| `hdr` | fix | 4K files hdr-audit flagged (Dolby Vision with no HDR10 fallback, SDR at 2160p, generated HDR), on a profile that reaches 2160p and scores a clean HDR release higher | 0 (off) |
+| `badfile` | fix | files the import check found broken (cut short, no sound, smaller video than its label, far too small), where the arr would take another copy (cutoff unmet, or a higher score it can reach) | 0 (off) |
+
+**The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
+library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
+`hdr-audit` reports, so they are only as fresh as those (daily and weekly). A file a search can't fix is listed,
+never searched, on **Upgrade search → Fix searches** with the reason; its title page has **Replace file…** (it
+deletes that one file and searches again, and asks first):
+
+- **language:** a file whose audio is wrong but whose *name* doesn't say so scores the same as a right-language copy,
+  so the arr would grab nothing. A language guard the profile scores 0 is the same.
+  The lane picks its titles only by the language guard in the file's name, and never searches a file whose audio
+  the arr read passes the import check's own language rule (a foreign film in its own spoken language, for
+  example), whatever its name scores.
+- **hdr:** a profile that doesn't reach 2160p, or doesn't score a clean HDR release above this file.
+- **badfile:** the arr counts the file as good as its profile wants (cutoff met, top score), so it won't take
+  another copy of the same quality. The lane remembers the release it searched over (its stored release name, or its
+  group and size). When the import after a grab is the same release again, or after 2 empty searches, the title
+  rests 90 days and is listed as "the search didn't fix it".
+
+A file that is also far below its profile's best rank is usually already in `cf_score` (or `x264`), which come first.
+`sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
+day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.
 
 **Pace.** Every `sweep.pause` seconds (900, so every 15 minutes) it searches up to `sweep.batch` titles (5), taken
 from the lanes until each lane's daily share is used. With the defaults that is at most 20 an hour. The x264 lane has
@@ -58,7 +88,7 @@ Status' tile:
 | waiting on a safety check | a check holds it (named: the download queue, the mover…); a cache, mover or parity check that isn't set up, or is set but can't be read (a missing mount), says so with its **Set up** button and won't clear by itself | amber |
 | paused | the config check runs or a plan is being applied, or the settings file has an error | amber |
 | stopping | it ends after its current batch | amber |
-| held | the config check failed; **What to do** follows the cause: a format or score differs → **Open Changes**, run the plan and Apply; a library didn't answer → **Open Apps**; a key isn't saved → **Settings → Keys**; the check stopped on an error → its log. It starts again once the check passes | red |
+| held | the config check failed; **What to do** follows the cause: a format or score differs → **Open Changes**, run the plan and Apply; a library didn't answer → **Open Apps**; a key isn't saved → **Settings → Keys**; the check stopped on an error → its log. It starts again once the check passes (the Tasks row links to the Config check row) | amber: it waits on purpose, nothing broke |
 | error | it stopped on an error; it starts again after the next config check passes | red |
 | stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | grey |
 | off | it doesn't search until you turn it on on **Settings → Schedule** | grey |
@@ -123,9 +153,11 @@ the page picks up an edit within a minute, with no restart):
 
 - `batch` / `pause`: titles per batch (5) and seconds between batches (900). A bigger batch or a shorter pause
   searches more an hour; the caps below still hold.
-- `lanes`: searches a day per lane (`null` = no lane cap, `0` = lane off). **Upgrades** (each library's fold) hints at
-  a change once a lane has 50 searches; the page names the lanes *x264 files*, *x265 below its best rank*, *Cutoff
-  unmet* and *Missing*, and changes nothing itself.
+- `lanes`: searches a day per lane (`null` = no lane cap, `0` = lane off; a whole number up to 5,000). **Upgrades**
+  (each library's fold) hints at a change once a lane has 50 searches; the page names the lanes *x264 files*, *x265
+  below its best rank*, *Cutoff unmet*, *Missing*, *Wrong audio language*, *4K HDR fix* and *Broken files*, and
+  changes nothing itself. The fix lanes are off until you set them, for example `"language": 2, "badfile": 1`, here
+  or on Settings → Schedule (which writes only those three keys and keeps the other lanes as written).
 - `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.

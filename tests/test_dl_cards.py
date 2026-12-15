@@ -232,8 +232,14 @@ class ArrtoolTestClient(unittest.TestCase):
 
     def test_only_the_read_only_classes(self):
         self.assertEqual(sorted(T.DL_CLASSES), ["deluge", "nzbget", "rtorrent", "transmission"])
+        # qBittorrent's Test (a row of several qBittorrents) is one GET of app/version through QbitClient, whose
+        # allowlist refuses every write path before a request goes out
+        self.assertIn("app/version", T.QB_GET_PATHS)
+        for p in ("torrents/delete", "app/setPreferences"):
+            with self.assertRaises(PermissionError):
+                T.QbitClient("http://127.0.0.1:9", api_key="K").get(p)
         with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
-            T.main(["test-client", "qbit"])
+            T.main(["test-client", "flood"])
 
 
 class Detect(unittest.TestCase):
@@ -322,9 +328,13 @@ class SchemaAndImport(unittest.TestCase):
     def test_schema_closes_the_blocks(self):
         with open(os.path.join(ROOT, "config", "schema", "instances.schema.json")) as fh:
             sch = json.load(fh)["properties"]
+        # NZBGet may be several servers: one block, or a list of the same block (oneOf)
+        one, many = sch["nzbget"]["oneOf"]
+        self.assertEqual((many["type"], many["items"]), ("array", one))
         for kind in KINDS + ("nzbget",):
-            self.assertFalse(sch[kind]["additionalProperties"])
-            self.assertEqual(set(sch[kind]["properties"]), T.DL_CLIENT_KEYS[kind])
+            blk = one if kind == "nzbget" else sch[kind]
+            self.assertFalse(blk["additionalProperties"])
+            self.assertEqual(set(blk["properties"]), T.DL_CLIENT_KEYS[kind])
         self.assertTrue(re.match(sch["rtorrent"]["properties"]["url"]["pattern"], "scgi://r:5000"))
         self.assertFalse(re.match(sch["deluge"]["properties"]["url"]["pattern"], "scgi://r:5000"))
 

@@ -449,7 +449,7 @@ class OtherArrs(unittest.TestCase):
                                                     "settings": {"naming": {"renameBooks": False},
                                                                  "mediamanagement": {"recycleBin": ""}}}}}
         html = S.render_fleet(S.clean_report("fleet", rep))
-        self.assertIn("read-only: never written", html)
+        self.assertIn("Read only: never written", html)
         self.assertIn("Lidarr, Readarr and Whisparr", html)
         self.assertIn("renameBooks", html)
 

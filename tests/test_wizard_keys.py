@@ -101,7 +101,9 @@ class WizardKeys(KeysBase):
         page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
         # a typed key that fails its test isn't kept: the row still asks for one
         self.assertNotIn("saved, test failed", page)
-        self.assertIn("<span class='pill p-warn'>needed</span> <input type=password name='key~radarr'", page)
+        # Round 26 J4: the field and its button on one line, the key's state under them
+        self.assertIn("<span class=wkf><input type=password name='key~radarr'", page)
+        self.assertIn("<div class=wkpill><span class='pill p-warn'>needed</span></div>", page)
 
     def test_next_saves_and_tests_a_typed_key(self):
         code, _, h = self.go(go="next", **{"url~radarr": TYPED, "key~radarr": "k" * 32})

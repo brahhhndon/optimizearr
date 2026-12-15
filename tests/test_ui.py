@@ -138,7 +138,7 @@ class Layout(unittest.TestCase):
         # the one Settings link opens the landing tab, the same as the header's gear (3.27); no other tab is linked
         self.assertEqual(sorted(set(re.findall(r"/settings\?tab=\w+", S.nav_html()))), ["/settings?tab=libraries"])
         self.assertEqual([k for k, _ in S.SETTINGS_TABS],
-                         ["keys", "login", "libraries", "schedule", "notifications", "integrations", "rules",
+                         ["libraries", "integrations", "keys", "rules", "schedule", "notifications", "login",
                           "general", "import"])
         self.assertIn("/settings", S.NAV_PAGES)                             # back paths stay fixed paths
         self.assertNotIn("/settings?tab=keys", S.NAV_PAGES)
@@ -310,7 +310,9 @@ class Pages(C.ServiceBase):
                 nav = nav_of(body)
                 self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}' aria-current=page>", nav, u)
                 self.assertEqual(nav.count("aria-current"), 1, u)
-                self.assertIn("To fix <span class='n bad' title='1 problem to fix'><span aria-hidden=true>1", nav, u)   # the queue row
+                # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge)
+                self.assertIn("To fix <span class=nsp title='1 problem'><span class=nspi aria-hidden=true>"
+                              "<span class='n warn'>1</span></span><span class=sr>1 problem</span></span>", nav, u)
                 self.assertNotIn("<script", body, u)
         finally:
             srv.close()

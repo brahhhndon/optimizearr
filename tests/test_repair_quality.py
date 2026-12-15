@@ -48,7 +48,8 @@ class Detection(unittest.TestCase):
         self.assertEqual(hit["to"], "Bluray-1080p")
         why = " ".join(hit["why"])
         self.assertIn("encoded with x265", why)
-        self.assertIn("edge2020 is an x265 encoder", why)
+        self.assertIn("edge2020 is an x265 encoder (x265 Tier 8 compact)", why)    # the rank's name, not its key (D9)
+        self.assertNotIn("(tier ", why)
         self.assertIn("doesn't say Remux", why)
 
     def test_a_real_remux_is_never_flagged(self):

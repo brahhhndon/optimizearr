@@ -156,7 +156,7 @@
   "wait_on_queue_errors": false,
   "_guards_why": "The upgrade search waits while an arr has a download-client, root-folder, mount, import or indexer-search health error, runs a backup/housekeeping/update, or has more than max_queued_searches searches queued. wait_on_queue_errors also waits while the queue shows errors.",
   "lanes": {"x264": null, "cf_score": 5, "cutoff": 2, "missing": 2},
-  "_lanes_why": "Searches per day for each lane (null = no lane cap, 0 = off). x264: x264 files an x265 rank would replace. cf_score: x265 files scoring cf_score_min_gain or more below the best rank their profile reaches (and seasons fragmented across 3+ groups). cutoff and missing: what the arr's own Wanted lists hold. A title is in one lane only.",
+  "_lanes_why": "Searches per day for each lane (null = no lane cap, 0 = off). x264: x264 files an x265 rank would replace. cf_score: x265 files scoring cf_score_min_gain or more below the best rank their profile reaches (and seasons fragmented across 3+ groups). cutoff and missing: what the arr's own Wanted lists hold. Three fix lanes are off (0) until you give them a share: language (a file whose name marks a wrong audio language), hdr (a 4K file with poor HDR) and badfile (a file the import check found broken); they only search. A title is in one lane only.",
   "cf_score_min_gain": 500,
   "quiet_hours": "",
   "_quiet_hours_why": "e.g. \"01:00-07:00\" (local time): no searches inside the window.",

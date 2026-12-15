@@ -33,7 +33,8 @@ class Jobs(unittest.TestCase):
         m = re.search(r"(\d+) jobs on: ([^.]*)\.", h)
         self.assertEqual(sum(int(x) for x in re.findall(r"(\d+) \w", m.group(2))), int(m.group(1)))
         self.assertIn("1 need setup", m.group(2))
-        self.assertIn("blue found something, amber needs a setting", h)
+        # no run dots here (no runs), so no dots legend; with runs it explains the colours
+        self.assertNotIn("blue found something", h)
         tile = S.status_tiles({"jobs": jobs, "strip": {}})
         self.assertIn("1 needs setup", tile)
         self.assertNotIn("all OK", tile)
@@ -45,7 +46,7 @@ class Jobs(unittest.TestCase):
         h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))
         for n in jobs:
             row = re.search(rf"<tr id='job-{n}'.*?</tr>", h, re.S).group(0)
-            self.assertTrue("/jobs/run" in row or "runs on its schedule only" in row, n)
+            self.assertTrue("/jobs/run" in row or "schedule only" in row, n)
         self.assertNotIn("queue-clean", S.RUN_NOW)
 
     def test_both_path_map_messages_are_pinned(self):
@@ -94,7 +95,7 @@ class Indexers(unittest.TestCase):
 
 
 class ScorecardAfterPresses(C.ServiceBase):
-    """Set the suggested priorities…, Set it to 50…, Lower its priority… and an Undo all land in one record by Prowlarr
+    """Set the suggested priorities…, Set it to 50…, Try it last… and an Undo all land in one record by Prowlarr
     id, laid over the scorecard and the Apps check alike"""
     AT = "2026-12-01T07:20:05"
 

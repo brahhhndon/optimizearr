@@ -3,6 +3,176 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.5
+
+Built from running 1.0.4 on a real library and from a second page-by-page review at desktop and phone width. It fixes
+language guards that flagged good files, adds the fix searches, the quality-label fix and three weekly reports, and
+makes every page read and fit better. Nothing new turns itself on.
+
+**Language and formats**
+- **Fewer false language flags.** A film in its own language is no longer flagged when the file name says nothing
+  about a dub and Radarr lists a foreign original, or when the file has subtitles in a language you want.
+- **AI dubs and the Polish guard.** A new **AI dub (block)** format catches AI dubs in any language, and the Polish
+  guard catches `PL.Ai`.
+- **More naming tricks caught**: language words before HDRip, REPACK and the like, a language code just before
+  `-GROUP`, dub words in many languages, and lists of Indian languages.
+- **Extras are not a penalty.** "+ Extras", "with Extras" and the like no longer score -10000 (a real library had
+  252 good releases hit by it).
+- **Mis-scored files** no longer flags a group ranked only for some sources when the file is from another source.
+- **Copies side by side** sorts HD and 4K by the measured frame, not by the quality label.
+
+**New: fix searches, the quality-label fix and weekly reports**
+- **Three fix searches in the upgrade search: wrong audio language, 4K HDR and broken files.** Each is a new lane,
+  off until you give it searches a day in `sweep.lanes` (`language`, `hdr`, `badfile`). *Language* searches files
+  whose name marks a wrong language (a language guard lowers their score), so a right-language copy wins; *4K HDR*
+  searches 4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR where the profile scores a clean
+  HDR copy higher; *Broken files* searches files the import check found broken where the arr would take another
+  copy, and rests a title 90 days when the same release comes back or after 2 empty searches. They only search,
+  never on a Read only library. **Upgrade search** says which kinds upgrade and which fix, what each would search,
+  and lists the files a search can't fix (a wrong language the name doesn't show, a file already as good as its
+  profile wants) with a link to their title's **Replace file…**; `sweep --preview` and `why-not` show the same
+  ([upgrade search](docs/upgrade-search.md#what-it-searches)).
+- **The fix searches are set on Settings → Schedule**, on the upgrade search's row: a field for each (*Wrong audio
+  language*, *4K HDR fix*, *Broken files*), searches a day, blank or 0 for off. Turning one on asks first on the
+  Schedule's red confirm; raising, lowering or turning one off is an ordinary save. Only those three settings
+  change, and Roll back… and the saved message name them in words.
+- **Set to 1080p… on To fix → 4K HDR.** A file the arr labels 2160p whose video is smaller (1920x800 held as
+  Bluray-2160p) gets a button that sets its quality label to the same source at its real size (1080p, 720p or 480p,
+  from the arr's own list). The section's bar sets the ticked rows; the title page's Diagnostics has it too. An
+  amber confirm lists each file, old label → new, with a tick box the page and arrtool both check. Only the label
+  changes (no rename, no search), each file is read again right before its change, at most 200 files a press, and
+  every change is journaled first. Undo is on the command line only: `fix-resolution-label --undo JOURNAL` puts them
+  back. Libraries follow repair-quality's rule; a Read only one says why instead of the button.
+- **Three weekly reports on the Schedule, with their results on the page.** RSS load report (each library's RSS
+  checks and grabs in 30 days, and the idle ones, where RSS can be turned off in the arr) shows on **Indexers → RSS
+  load per library**; Blocklist report (the blocklist by reason, entries from indexers no longer set up, good
+  releases blocked only for stalling) and Removal regret report (queue-cleaning removals that scored higher than
+  what came in later, and hours from grab to removal per indexer) show on **Queue**. They only read, are off until
+  you turn them on, run Sundays, and have Run now; before a first run, or with nothing to compare, each says so.
+
+**New: several servers of one app**
+- **Several servers of Bazarr, SABnzbd and NZBGet.** Their card on Settings → Integrations has **Add another…**: the
+  server already there keeps its settings and saved key, and each server gets its own row (address, folders,
+  Bazarr's libraries and lowest score, its key fields, Test for NZBGet, **Remove this server…**). Settings → Keys
+  has a row per server. Every check reads each server: usenet-audit names it, the upgrade search waits while any one
+  is paused or can't be read, the Apps check lists each, and every server's folders are never walked, moved,
+  quarantined or deleted in. **Resume** names its server (`act --do=sab-resume --client=NAME`). Other apps stay one
+  each ([why](docs/integrations.md#several-servers-of-one-app)).
+- **Several qBittorrents.** qBittorrent's card has **Add another qBittorrent…**, with a row per server (address,
+  `path_map`, login fields, Test, its own buttons switch, **Remove this server…**). Every server is read (any one
+  unread: nothing is decided), cross-seeds are found across servers (same hash, same files or a hardlink), and a
+  torrent leaves its client only when it is in the server the arr's download client points at. A second server's
+  buttons are off until its own switch is turned on behind a danger confirm; every button, job, journal entry, mover
+  and space pause hold, and Undo names its server, and the per-confirm cap counts all servers together. Old configs
+  with one qBittorrent work as before.
+- **Posters fill faster.** The poster cache fetches up to 5,000 missing posters a night (a field on Schedule) and
+  refreshes each at most every 30 days, 300 a night, so a big library has its posters in a night or two.
+
+**Pages that explain themselves**
+- **Changes to apply reads at a glance.** One answer at the top ("Everything is applied: Radarr and Sonarr match
+  your settings.", "12 changes ready in 2 libraries: review them, then Apply.", out of date, no plan yet…) and at
+  most one line under it; What Apply changes lists only the libraries that change, and no table when none does; the
+  formats you didn't build are a calm optional list (one sentence each, library and score, the recommended button
+  always first, conditions in a Details fold, one **Use all N recommendations**); what the plan holds back says
+  what, why and how to fix it, and a library's fold names it; finished or empty steps fold to one line. Nothing else
+  changed: the same buttons, confirms and gates.
+- **Plex, Jellyfin and Emby cards, clearer.** Each card says what it is for (the libraries check, and the date fix
+  that puts back an upgraded title's original date added so it stays out of Recently Added), asks **How does it log
+  in?** (only what the server really takes: a token for Plex, an API key for Jellyfin and Emby; the variable's name
+  in an Advanced fold), shows a **Date fix: ready?** checklist with one fix per missing step, and lists **Libraries
+  the date fix may change** as tick boxes: every library the server's last check listed, each with the Radarr or
+  Sonarr library that feeds it, the fed ones ticked while none is chosen. No typing names, and no Leaving Soon
+  needed; the list is still `sections`, so configs are unchanged. Turning the date fix on stays on Schedule
+  ([integrations.md](docs/integrations.md#plex)).
+- **Settings → Schedule says what every job does.** Each row now leads with "Reads only." or "Changes things:", says
+  what it looks at and what it does with what it finds, and links every page or setting it names (To fix sections,
+  Queue, Settings → Integrations, the guide's sections); the torrent tag and category jobs explain "unlinked" and
+  drop the qbit_manage jargon, and their write ticks say what ticking does and where the Undo is.
+- **Schedule's writer rows list what they need.** Mover pausing, space pausing and category moves list their two
+  requirements, each marked met or not from your config; queue cleaning's tick says what it changes, what it removes
+  and never removes, and where to look first; the upgrade search's help says searches a day is a ceiling on the
+  pace, with the most the saved pace allows.
+
+**More settings on the page**
+- **A job's time limit is a field.** Settings → Schedule → a job's **Change** fold has its **time limit** in minutes
+  (blank: the built-in limit, shown grey in the field). A job that ran out of time on Tasks links to it, instead of
+  JSON to paste into the config file.
+- **Read only libraries: what may still reach them** on Settings → Libraries: per Read only library, tick boxes for
+  **Renames**, **Quality label fix** (To fix → 4K HDR's Set to 1080p… on a rename-only library links here now),
+  **Upgrade search** (missing and cutoff searches only) and **Queue cleaning**. Ticking a new one is a red confirm
+  naming the library and what it lets through; unticking is a plain save. Nothing is ticked for you.
+- **Files and checks** on Settings → Rules: cards for the Quarantine buttons (most files a press, how long files wait,
+  and **Turn Empty expired… on…**), the integrity scan (files a run, time for one file, decoding the start and end,
+  when a run stops, Lidarr's tracks, and **Turn Replace corrupt file… on…**), the deleted file check, the Apps check's
+  alarms, the watch audit and the subtitle check's languages. Each blank field shows its default; both switches are
+  red confirms.
+- Keys, passwords and logins stay on Settings → Keys, and `decisions.allow_untested_arr_versions` stays in the config
+  file only, on purpose.
+
+**Layout and small fixes**
+- **Storage** has its filter row aligned and no focus ring on the moved-to message.
+- **Thousands separators** in counts across the pages (12,345, not 12345).
+- **Save rows** have as much room under the button as above it, and on Schedule a job's name and its pill sit on one
+  line.
+- **Settings tabs** start with Libraries, and every Settings link names its tab (Settings → Schedule, not just
+  Settings).
+- **Setup** gives its Step column the page's width again, a safety check's two ways out are a list, and the
+  sidebar's Setup count is recounted after any button press, so every page agrees with Setup.
+- **Title page** toolbar aligned; the weekly report's gauge fits a phone; folds fade only.
+
+**Second look at every page (desktop and phone)**
+- **Phone layout.** Tables become cards on a phone, toolbars, tabs and chips fit as grids, phone footers stack (the
+  action full width, Cancel under it), pills wrap, and logs and commands wrap instead of running off the page.
+- **Shared parts.** **Undo this run…** with nothing to put back is a blue note, not a button; held is amber and
+  links to its Config check row; "Times are in UTC" is an amber card with its steps; filter rows are one height with
+  a small clear button; fold arrows sit on the left everywhere; counts and arrows never break from their words.
+- **Confirm pages** have no tab strip, say plainly where new names come from, lead a queue removal with the release,
+  its library and why it is listed, and Replace file… names the episode.
+- **Status** counts each item once ("9 broken now · 11 more problems"), the safety check card has two short steps
+  and one button, and the upgrade search tile is one word.
+- **To fix and Review one by one** give first buttons that match the advice, name titles and ranks instead of ids,
+  and no longer show an empty advice box.
+- **Queue**: Needs you is amber and its Why says the arr's reason in plain words first; rows carry their size; the
+  removal rule is in About queue cleaning.
+- **Changes, What if and Why not**: a failed last Apply is said first, in red, at the top and on the Apply confirm;
+  counts agree between the steps and the confirm; What if starts on pick a rank; Why not says what its buttons do.
+- **Library pages**: Mis-scored next steps, Storage counts and episode names, calm title page rows, one Upgrades
+  legend, one Trends audit age and one Wanted freshness line.
+- **Ranks, Profiles, Templates and media pages**: differences said once, phone cards with scores on one line,
+  Profiles' staging on a grid; the date fix's turn-on step said once; Leaving Soon's reasons in one set of words.
+- **Apps, Indexers, Tasks and About**: Apps' settings matrix as cards on a phone, states as pills, fix lines start
+  with a verb; Indexers leads with one plain line; Tasks leaves room for Run now; **About and support** has one
+  heading and a facts table.
+- **Activity and the setup wizard**: one row shape on step 5, an amber refused key on step 2, Next as the primary
+  button, plain words for steps 3 and 6, and a Buttons pressed tab on Activity.
+- **The setup wizard can change an app's address.** On step 5 an app already in the config has its address in a
+  field; a new one is checked as a new app's is, saved by the wizard's Save (nothing else on its card changes) and
+  listed on Review and the confirm page as *address: old → new*. A key saved for the old address is never sent to
+  the new one: the row's key field saves it for the new address.
+- **Settings**: a save with no edits is a note, keys say which job read them, Remove… is last, steps to do are
+  amber, mute and roll back confirms name what they change, and the digest time reads HH:MM.
+- **To fix's badge says what Status says.** The sidebar shows two small counts on To fix, red for broken now and
+  amber for the other problems (*9 broken now, 11 more problems* on hover and for a screen reader), and To fix's
+  headline uses the same two numbers. Status, the badge and To fix share one count.
+- **Number fields show their default.** A blank number field on Settings (Integrations, Rules, Schedule) shows its
+  default in grey, such as *3 (default)*, instead of a "Blank: 3 (the default)" line under it.
+- **Set to 1080p… can be undone on the page.** Its run is listed under Activity log → Undo with **Undo this run…**:
+  a dry run lists each label still as the run left it, then a red confirm with a tick box puts them back (at most
+  200 a press, journaled). The Set to 1080p… confirm names that button, and says a file name such as
+  *[Bluray-2160p]* keeps the old label until the file is renamed (on Mis-scored files).
+- **Clearer failures on Media servers and Leaving Soon.** A failed Plex check is the first thing Media servers says
+  (not an older "agree"), and a Leaving Soon sync that stopped says so at the top, with the fix for its media server.
+
+**For contributors**
+- **Layout check.** `tools/layout_check.py` crawls the demos in headless Chrome at 1400 and 390 px and fails on
+  squeezed text, sideways overflow, overlapping controls, clipped text and 5xx pages. Run it before every release
+  (CONTRIBUTING.md).
+- **Demo fixtures** agree with each other (one plan behind the staged log and counts, the title's own files in the
+  rename preview), and the README captures use the page's reduced-motion rules.
+- **Tests** use made-up notification tokens instead of the providers' documentation examples.
+- **`make.py --broken`** also has Plex refusing its token: a failed Plex check on Media servers and a failed Leaving
+  Soon sync, each with its fix.
+
 ## Version 1.0.4
 
 Built from a page-by-page review of the whole interface and a full bug test. The theme: every page says what is true

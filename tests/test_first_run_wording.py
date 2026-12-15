@@ -34,8 +34,8 @@ class Words(unittest.TestCase):
 
     def test_add_by_hand_points_at_the_table_for_the_key(self):
         h = S._wiz_libraries({}, {"auth": "password", "cfg": STATIC})
-        self.assertIn("<summary>More</summary>", h)
-        self.assertIn("<span class=fhelp>e.g. radarr_4k</span>", h)
+        self.assertIn("<summary>Optional: key name</summary>", h)                   # Round 26 J5
+        self.assertIn("<span class=fhelp>e.g. radarr-4k</span>", h)
         self.assertNotIn("placeholder=", h.split("Add one by hand")[1])
 
     def test_integrity_scan_need_names_real_places(self):
@@ -49,8 +49,8 @@ class Words(unittest.TestCase):
             "files": 30, "mix": [], "ranked_x265": 18, "noup_files": 0,
             "lanes": {"cf_score": {"files": 12, "size_gb": 50.0, "est_saved_gb": None, "target_files": 3}}}}}
         h = S.render_simulate(sim)
-        self.assertIn("radarr, below their profile&#x27;s target score: 12 files to upgrade and 3 x265 files "
-                      "already at the target score to measure from", h)
+        self.assertIn("<caption>Below their profile&#x27;s target score</caption>", h)
+        self.assertIn("<tr><td>radarr</td><td class=num>12</td><td class=num>3</td></tr>", h)
         self.assertNotIn("Est. saved is unknown", h)
 
     def test_an_old_plan_recommends_from_the_name(self):
@@ -59,8 +59,8 @@ class Words(unittest.TestCase):
                           {"instance": "radarr", "name": "HD Bluray Tier 01", "profiles": [["HD", 1700]]}]}
         h = "".join(S.apply_warnings(pd, []))
         # a block (every score negative) stays; a tier name is judged from its name: stop scoring it
-        self.assertEqual(h.count("<b>Recommended: Stop scoring it</b>"), 1)
-        self.assertEqual(h.count("judged from its name only"), 2)
+        self.assertEqual(h.count("We recommend <b>Stop scoring it</b>"), 1)
+        self.assertEqual(h.lower().count("judged from its name only"), 2)       # each row's own line
         self.assertNotIn("Keep all", h)
 
     def test_review_points_at_a_list_only_when_there_is_one(self):

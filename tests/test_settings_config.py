@@ -349,10 +349,36 @@ class Setup(Base):
         self.assertIn("What changes:", body)
         self.assertIn("01:23", body)
         body = self.save(self.schedule_form(), confirmed=False)[1].decode()
-        self.assertIn("Nothing changes: the form matches the config.", body)
+        self.assertIn("<h2 class=dlg-h id=dlg-h>Nothing to save</h2>", body)                # K1: said, info tone
+        self.assertIn("class='dlg dlg-info'", body)
+        self.assertNotIn("Save the schedule?", body)
         self.assertNotIn("<button", body[body.index("<div class=dlg-f>"):])          # nothing to save: no button
         self.assertIn(">Back to Settings → Schedule</a>", body)
         self.assertNotIn("What happens:", body)                                   # and no "This saves …"
+
+    def test_a_save_with_no_edits_is_a_note_not_an_error(self):
+        # K1: a card saved as it stands comes back to its card with a blue note, never the red box
+        c = self.file()
+        c["tautulli"] = {"url": "http://t:8181", "api_key_env": "TAUTULLI_API_KEY", "days": 30}
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(c, fh)
+        self.svc.cfg = c
+        _, _, h = self.save({"section": "integration", "block": "tautulli", "days": "30"}, confirmed=False)
+        loc = h.get("Location", "")
+        self.assertIn("note=", loc)
+        self.assertNotIn("error=", loc)
+        self.assertIn("open=tautulli", loc)                 # its card stays open
+        self.assertTrue(loc.endswith("#msg"), loc)          # and the browser lands on the note, in view (K1)
+        body = self.req("GET", loc.partition("#")[0], self.ck)[1].decode()
+        self.assertIn("<section class=note id=msg role=status tabindex=-1><p>" + S._e(S.NOTHING_TO_SAVE_WORDS), body)
+
+    def test_libraries_save_with_no_edits_is_the_same_note(self):
+        # K1b: the Libraries Save with no edits answers as a card Save does, not with a page headed Confirm
+        code, _, h = self.save({"section": "general", "tab": "libraries"}, confirmed=False)
+        loc = h.get("Location", "")
+        self.assertEqual(code, 303, loc)
+        self.assertTrue(loc.startswith("/settings?tab=libraries&note="), loc)
+        self.assertTrue(loc.endswith("#msg"), loc)
 
     def test_a_refusal_shows_one_alert(self):
         self.search_off()

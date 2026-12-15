@@ -120,7 +120,7 @@ class OwnColumns(unittest.TestCase):
         fold = h[h.index("<details class=hfold><summary>Copies radarr"):]
         fold = fold[:fold.index("</details>")]
         self.assertIn("doesn't use: Efficient, Lossless</summary>", fold)
-        self.assertIn("Per-title copies on <a href='/settings?tab=libraries'>Settings → Libraries</a>", fold)
+        self.assertIn("Per-title copies on <a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>", fold)
         self.assertIn("1 rank scores differently: x265 Tier 8 compact: 2,200.", fold)   # Efficient's
         self.assertIn("2 ranks score differently: x265 Tier 5 (TAoE): 0; x265 Tier 8 compact: 0.", fold)  # Lossless's
         # the notes above the table are the library's own copies only
@@ -139,7 +139,7 @@ class OwnColumns(unittest.TestCase):
     def test_no_copies_no_columns(self):
         h = S.render_tiers(ladder(own=[], profiles=[]))
         self.assertIn(">Standard</th>", h)
-        self.assertNotIn("<ul class=mut><li><b>", h[:h.index("<section><table")])
+        self.assertNotIn("<ul class=mut><li><b>", h[:h.index("<section class=ladder><table")])
         self.assertIn("doesn't use: Efficient, Lossless, Keep</summary>", h)
 
     def test_an_old_shape_without_own_keeps_every_column(self):

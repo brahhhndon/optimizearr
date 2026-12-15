@@ -10,7 +10,7 @@ URLs, webhooks and a reverse proxy. Notifications are in [notifications.md](noti
 
 **On this page:** [Media servers and request apps](#media-servers-and-request-apps) · [Plex](#plex) ·
 [Jellyfin and Emby](#jellyfin-and-emby) · [Tautulli](#tautulli) · [Seerr](#seerr) · [Bazarr](#bazarr) ·
-[Prowlarr](#prowlarr) ·
+[Prowlarr](#prowlarr) · [Several servers of one app](#several-servers-of-one-app) ·
 [Status URLs](#status-urls) · [Homepage](#homepage) · [Uptime Kuma](#uptime-kuma) ·
 [Prometheus and Grafana](#prometheus-and-grafana) · [Notifications](notifications.md) ·
 [With a page token](#with-a-page-token) · [Read-only viewer](#read-only-viewer) · [Webhooks](#webhooks) ·
@@ -54,7 +54,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 | **Tautulli** | Watch history for every Plex user: the upgrade search searches recently watched titles first, `watch-audit` storage ideas, Leaving Soon's play rules | None |
 | **Seerr** (Overseerr, Jellyseerr) | `requests-audit` (why each open request isn't there yet), `sweep.seerr_first`, Leaving Soon's request rules | Only Leaving Soon's **Clear in Seerr…** (a confirm page) |
 | **Bazarr** | `sub-audit` (titles with no subtitle in your language, Bazarr's health), **Search subtitles** | Only Search subtitles (one title) |
-| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Lower its priority…**, **Set it to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
+| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Try it last…**, **Set it to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
 
 ### Plex
 
@@ -63,18 +63,40 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
          "min_age_hours": 24, "sections": ["Movies", "TV Shows"]}
 ```
 
-- **The token** goes in `PLEX_TOKEN` (or Settings → Keys). Copy it from Plex Web (an item's Get Info → View XML, the
-  `X-Plex-Token` in the address), never from Plex's own Preferences.xml.
-- **`path_map`**: the folder Plex calls `/media`, as the arrs call it, when the two containers mount the media at
-  different places.
-- **`sections`**: the only Plex libraries plex-addedat and Leaving Soon may change, by name or id. As an object it also
-  names the libraries that feed each one, e.g. `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`. With none picked,
-  the card's pill says **Connected · libraries not picked** (amber) and a line above the field says to tick them; the
-  snapshot and the date fix then read nothing and save nothing, and their run shows **needs setup** on Tasks and
-  Media servers (never a green OK). Picking libraries turns it into **probably fixed** until the next run. After a
-  failed Apps check the pill reads **Set up · libraries not picked**. The libraries picked here don't change what the
-  check compares: a library no server library covers is fixed by **Folders** on the card (the server's path = this
-  machine's path); the check then says **nothing compared** (a grey pill, never a green OK) until one is covered.
+**The card.** Plex's card on Settings → Integrations (Jellyfin's and Emby's are the same) says first what it is
+for: the **libraries check** (Plex sees the same files as Radarr and Sonarr: titles Plex is missing, old paths
+after a rename, lost watched marks; weekly, reads only) and the **date fix** (an upgrade or a re-import makes a title
+jump to the top of Recently Added; the date fix puts its original date added back). Then come its connection
+(Address, Folders, the check's wait), **How does it log in?** and the date fix.
+
+- **How does it log in?** shows only the ways the server really takes. Plex: a token (`X-Plex-Token`), always; there
+  is no user name and password login and no way in without one. Jellyfin and Emby: an API key, always (their **User**
+  field only picks whose view is read). The token goes in the field under the choice (**Save and test**): it is saved
+  in `secrets.json` and never shown again. The variable's name (`token_env`, default `PLEX_TOKEN`) is in the
+  **Advanced** fold, with its own **Save…**, only for a secret you set on the container under another name. Copy the
+  token from Plex Web (an item's Get Info → View XML, the `X-Plex-Token` in the address), never from Plex's own
+  Preferences.xml.
+- **Date fix: ready?** is a checklist, each line ✓ or ✗ with its one fix: Plex answers (the last Plex check read it,
+  or the token's test reached it; else **check Plex now** or its log), the token works, libraries chosen, a snapshot
+  of the dates taken (`plex-snapshot`; its nightly run off is said too), and the date fix on in Settings → Schedule.
+  Turning it on stays there, behind its red confirm page: nothing on the card turns it on.
+- **Libraries the date fix may change** (`sections`) lists every movie and TV library Plex had at its last check,
+  each with the Radarr or Sonarr library that feeds it (its root folders are in that Plex library, after **Folders**),
+  as tick boxes. While none is chosen, the fed ones come ticked; nothing is saved until you press **Save
+  libraries…** (the confirm page; the old config is kept). A library the check couldn't list (or before the first
+  check) is typed in the fold under the list. Before the first check, the card says so and links to **check Plex
+  now** on Media servers → Plex. This list doesn't need Leaving Soon: Leaving Soon picks its own libraries (Settings
+  → Rules → Leaving Soon), and a library it uses stays ticked here (Save libraries… refuses to untick it, since its
+  collection lives there). As an object, `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`, the list also names the
+  libraries that feed each one; that form is changed in the config file.
+- **`path_map`** (**Folders**): the folder Plex calls `/media`, as the arrs call it, when the two containers mount the
+  media at different places. The check and the "fed by" labels use it.
+- With no library chosen, the card's pill says **Connected · libraries not picked** (amber); the snapshot and the date
+  fix then read nothing and save nothing, and their run shows **needs setup** on Tasks and Media servers (never a
+  green OK). Choosing libraries turns it into **probably fixed** until the next run. After a failed Apps check the
+  pill reads **Set up · libraries not picked**. The libraries chosen don't change what the check compares: a library
+  no Plex library covers is fixed by **Folders**; the check then says **nothing compared** (a grey pill, never a green
+  OK) until one is covered.
 - `plex-check` runs weekly and reads only. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See
   [commands.md](commands.md#media-servers-and-leaving-soon).
@@ -83,9 +105,10 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 
 Copy the `jellyfin` or `emby` block from `config/examples/media-servers.json`. The key goes in `JELLYFIN_API_KEY` /
 `EMBY_API_KEY` (or Settings → Keys); create it in Jellyfin under Dashboard → API Keys, in Emby under Settings →
-Advanced → API Keys. `sections` (**Libraries it may change** on the card, one a line) lists the only libraries
-media-addedat and Leaving Soon may change; as an object it also maps each library to your Radarr and Sonarr (edit
-that form in the config file). `path_map` works as for Plex. Watch history comes from each user's played state on
+Advanced → API Keys. The card is laid out as Plex's (above): what it is for, **How does it log in?** (an API key
+only), **Date fix: ready?** and **Libraries the date fix may change** (`sections`: every library the last Jellyfin or
+Emby check listed, with what feeds it, as tick boxes). Those are the only libraries media-addedat and Leaving Soon
+may change; as an object it also maps each library to your Radarr and Sonarr (edit that form in the config file). `path_map` works as for Plex. Watch history comes from each user's played state on
 the server itself, for all the users the key can see (an administrator's key sees every user; disabled users are
 left out; `"watch_history": false` turns it off). The server keeps each user's last play of a title, not a log.
 
@@ -132,6 +155,83 @@ Bazarrs (for example one for a Korean library) are a list of these blocks, each 
 (Sundays) lists titles whose audio is in none of your languages (`sub_audit.languages`, default English) and that have
 no subtitle in one of them, plus Bazarr's wanted counts, health issues, throttled providers and low subtitle scores.
 Bazarr's settings endpoint is never read (it holds provider passwords).
+
+### Several servers of one app
+
+Bazarr, SABnzbd and NZBGet may each be several servers: their card on Settings → Integrations has **Add another
+Bazarr…** (SABnzbd…, NZBGet…). Its confirm page is a config save like any card's (the old file is kept under Config
+backups, the config check runs first). The server already there keeps its address, its settings and its variable, so
+its saved key keeps working; it is named after the block (`sab`), and the new one `sab2`, `sab3`, ... with its key in
+`SAB2_API_KEY` (`BAZARR2_API_KEY`; NZBGet: `NZBGET2_USER` and `NZBGET2_PASSWORD`) unless you type other names. A
+variable something else already reads is refused. At most six.
+
+The card then has a row per server: its address, its folders (SABnzbd and NZBGet), and for Bazarr the libraries it
+serves (tick boxes of your Radarr and Sonarr libraries) and its lowest good score; its key fields; **Test the
+connection** for NZBGet; and **Remove this server…** (a list of one is fine; the last one goes with Remove
+SABnzbd…). Settings → Keys has a row per server. In the config they are a list:
+
+```json
+"sab": [{"name": "sab", "url": "http://192.168.1.10:8080", "api_key_env": "SAB_API_KEY",
+         "path_map": {"/downloads": "/mnt/user/data/usenet"}},
+        {"name": "sab2", "url": "http://192.168.1.11:8080", "api_key_env": "SAB2_API_KEY",
+         "path_map": {"/downloads": "/mnt/user/data/usenet2"}}]
+```
+
+Every check reads each server: `usenet-audit` reads each one and names it ("SABnzbd (sab2) is paused"), the upgrade
+search waits while **any** of them is paused or can't be read, the Apps check has a row each, and every server's
+folders are Usenet folders that nothing ever walks, moves, quarantines or deletes in. **Resume** on To fix names the
+server it resumes. The setup wizard offers several Bazarrs; SABnzbd and NZBGet get their second server on the card.
+
+**Several qBittorrents.** qBittorrent's card has **Add another qBittorrent…** too (once the first has an address): the
+new server is `qbit2` with its login in `QBIT2_USER` and `QBIT2_PASSWORD`, and its row has its address, its
+`path_map` (each server's own: `/data` in one is not `/data` in the other), its key fields, **Test the connection**,
+its own buttons switch and **Remove this server…**. In the config the block is a list; a name is `qbit` or starts
+with it (`qbit2`, `qbit-private`), and every server has its own `url`:
+
+```json
+"qbit": [{"name": "qbit", "url": "http://192.168.1.10:8080", "user_env": "QBIT_USER", "pass_env": "QBIT_PASSWORD",
+          "path_map": {"/data": "/mnt/user/data/torrents"}},
+         {"name": "qbit2", "url": "http://192.168.1.10:8081", "user_env": "QBIT2_USER", "pass_env": "QBIT2_PASSWORD",
+          "path_map": {"/data": "/mnt/user/data/private"}}]
+```
+
+What changes with two or more:
+
+- **Every server is read, or nothing is decided.** If any one can't be read, the whole snapshot counts as unread and
+  every torrent stays in its client.
+- **Cross-seeds across servers.** A torrent whose files another server's torrent also uses (the same hash, the same
+  files through either server's `path_map`, one inside the other, or a hardlink) is a cross-seed: queue cleaning
+  removes only the arr's queue record, and Remove with files is never offered for it.
+- **The right server only.** Queue cleaning, queue review and the Queue page's Remove… take a torrent out of its
+  client only when it is in the qBittorrent the arr's download client points at (matched by host and port). Found in
+  another server, or a download client that matches none of them, it stays in the client and only the queue record
+  goes.
+- **Buttons per server.** The server named `qbit` keeps **Turn qBittorrent buttons on…** (`qbit_writes.enabled`);
+  every other server has its own switch in its row (`"writes": true` on that server, off by default, turned on behind
+  a danger confirm). A button acts only in the server its torrents are in, names it on its confirm page, and the
+  per-confirm cap (`qbit_writes.max_per_confirm`) counts every server's torrents together. The journal records the
+  server of each change; **Undo** goes back to that server and is refused if it has been removed from the config.
+- **Mover pause and space pause** read every server and stop only in those whose buttons are on. A server removed
+  while it has torrents held keeps them held (nothing new is stopped until they are started by hand or the server is
+  back). Space pause with several qBittorrents needs `qbit_writes.space_pause.path` (one folder's free space: each
+  server reports its own); without it nothing is stopped. Mover pause maps every server's paths onto the one cache
+  folder list, so two servers that show different folders under the same path can't be told apart: give them
+  distinct paths.
+- The jobs (tag by tracker, signals, category moves) run in each server whose buttons are on, and the pages name
+  the server ("qBittorrent (qbit2)") wherever a torrent is listed.
+
+The other apps stay one each:
+
+- **Plex, Jellyfin, Emby:** one media server per kind holds Leaving Soon's collection and the date fix for a library;
+  two would write the same library's dates and collection twice.
+- **Tautulli:** reads one Plex's watch history; a second would count the same plays twice.
+- **Seerr:** one request list; two would put the same request first twice.
+- **Prowlarr:** the indexer checks and buttons work on the one Prowlarr the arrs sync from.
+- **Transmission, Deluge, rTorrent:** one of each; their buttons, cross-seed checks and pauses match torrents by
+  hash in one client, and two of one kind sharing a download folder could remove each other's files. (qBittorrent may
+  be several, above: its checks compare every server's torrents and files.)
+- **cross-seed, Unpackerr, Cloudflare cache:** each is asked about one queue or cache; a second has nothing of its own
+  to answer.
 
 ### Prowlarr
 

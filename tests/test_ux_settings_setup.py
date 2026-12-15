@@ -92,7 +92,7 @@ class KeysAndLogin(SC.Base):
             code, _, h = self.req("POST", "/settings/key", self.html(self.ck),
                                   {"env": "CLEANTREE_KEY", "value": "x" * 12})
         self.assertEqual(code, 303)
-        self.assertTrue(h["Location"].startswith("/settings?msg="))
+        self.assertTrue(h["Location"].startswith("/settings?tab=keys&msg="))   # 1.0.5: Settings opens on Libraries
         self.assertTrue(h["Location"].endswith("#key-CLEANTREE_KEY"))
 
 
@@ -121,7 +121,9 @@ class InlineKeys(unittest.TestCase):
         # an app in the config: its key field is in its own row, in the step's form (one form, nothing nested)
         row = step[step.index("<tr id='app-seerr'>"):]
         row = row[:row.index("</tr>")]
-        self.assertIn("Connected", row)
+        # Round 26 J3: its address as text; Connected only once its key is saved (here it isn't)
+        self.assertIn("<span class=kl>Address</span> <input name='appurl~seerr' value='http://s'", row)   # 1.0.5
+        self.assertNotIn("Connected", row)
         self.assertIn("name='cfgkey~CLEANTREE_SEERR'", row)
         self.assertLess(step.index("cfgkey~CLEANTREE_SEERR"), step.index("</form>", step.index("name=step value=5")))
         self.assertNotIn("keyform", step)
@@ -268,3 +270,13 @@ class LoginNext(PA.Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingsTabOrder(unittest.TestCase):
+    """1.0.5: the tabs in setting-up order; Settings opens on Libraries"""
+
+    def test_order_and_landing(self):
+        self.assertEqual([t for t, _ in S.SETTINGS_TABS], ["libraries", "integrations", "keys", "rules", "schedule",
+                                                         "notifications", "login", "general", "import"])
+        self.assertEqual(S.settings_form_back({}, None), "/settings?tab=libraries")
+        self.assertEqual(S.settings_form_back({}, "keys"), "/settings?tab=keys")

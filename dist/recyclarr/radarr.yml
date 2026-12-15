@@ -218,6 +218,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: -10000
+  - trash_ids: [77931d99aec6116e7cde546d253666e7]  # AI dub (block)
+    assign_scores_to:
+      - name: 1080p
+        score: -10000
   - trash_ids: [5c26443d22e7dea2e81a1fad5d954a6f]  # Codec: AV1 (last resort)
     assign_scores_to:
       - name: 1080p

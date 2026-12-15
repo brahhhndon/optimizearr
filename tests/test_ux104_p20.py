@@ -74,8 +74,8 @@ class NoLibraryPicked(unittest.TestCase):
         self.assertEqual(S.job_pill("plex-snapshot", {"rc": 0, "summary": "PLEX SNAPSHOT: 12 item(s)"})[0], "ok")
         ew = S.last_run_words("plex-snapshot", j)
         self.assertIn("No Plex library is picked", ew.said)
-        self.assertIn("open=plex#int-plex", ew.fix)
-        self.assertIn("Libraries it may change", ew.fix)
+        self.assertIn("open=plex#int-plex-libs", ew.fix)
+        self.assertIn("Libraries the date fix may change", ew.fix)
 
     def test_probably_fixed_once_libraries_are_picked(self):
         svc = DEMO.svc
@@ -93,21 +93,22 @@ class NoLibraryPicked(unittest.TestCase):
     def test_card_pill_and_empty_line(self):
         h = S._integration_card("plex", {"url": "http://p:32400"}, None, None)
         self.assertIn("pill p-find'>Connected · libraries not picked", h)
-        self.assertIn("No library yet: type each of your Plex libraries on a line", h)
+        self.assertIn("No library chosen yet, and Plex's libraries aren't read yet", h)
         h = S._integration_card("plex", {"url": "http://p:32400"}, None, None,
                                 known={"plex": [("Films", "movie")]})
-        self.assertIn("No library yet: tick your libraries below", h)
+        self.assertIn("No library chosen yet: tick them below", h)
         h = S._integration_card("plex", {"url": "http://p:32400", "sections": ["Films"]}, None, None)
         self.assertIn("pill p-ok'>Configured", h)
-        self.assertNotIn("No library yet", h)
+        self.assertNotIn("No library chosen yet", h)
         self.assertIn("libraries not picked", S._integration_card("emby", {"url": "http://e:8096"}, None, None))
 
     def test_page_says_why_no_snapshot(self):
         d = {"configured": True, "sections_set": False, "jobs": {"plex-snapshot": {"enabled": True,
                                                                                  "rc": 0, "summary": NOSEC}}}
         h = S.render_plex(d)
-        self.assertIn(S.PLEX_NO_SECTIONS_WORDS, h)
-        self.assertIn("href='/settings?tab=integrations&amp;open=plex#int-plex'>Tick them", h)
+        # round 26 H6: with the Plex date fix card, the card says it once, its link spelled out (not "the card")
+        self.assertIn("No Plex library is picked yet", h)
+        self.assertIn("href='/settings?tab=integrations&amp;open=plex#int-plex'>Settings → Integrations → Plex</a>", h)
         self.assertNotIn("No saved snapshot is listed yet", h)
         jobs = h.split("id=jobs>", 1)[1]
         self.assertIn("needs setup", jobs)
@@ -138,7 +139,7 @@ class NotChecked(unittest.TestCase):
         self.assertEqual(h.count("(no Plex library covers"), 0)           # per-row notes gone
         self.assertEqual(h.count("No Plex library covers"), 1)            # one line above
         self.assertEqual(h.count("not checked</span></span>"), 5)
-        self.assertNotIn("<td>0</td></tr>", h)
+        self.assertNotIn("<td class=num>0</td></tr>", h)
 
     def test_one_uncovered_keeps_its_row_note(self):
         ins = {"a": {"files": 10, "missing": 1, "in_plex_roots": True},
@@ -146,7 +147,7 @@ class NotChecked(unittest.TestCase):
                "c": {"files": 5, "missing": 0, "in_plex_roots": False}}
         h = S.ms_check_table(ins, "Jellyfin", "jellyfin")
         self.assertIn("(no Jellyfin library covers its folders", h)
-        self.assertIn("<td>1</td>", h)
+        self.assertIn("<td class=num>1</td>", h)
         self.assertEqual(h.count("not checked</span></span>"), 1)
         self.assertIn("open=jellyfin#int-jellyfin", h)
 
@@ -195,7 +196,9 @@ class PlexPage(unittest.TestCase):
         h = S.render_plex({"configured": True, "jobs": self.jobs(True, False)})
         self.assertNotIn("nightly Plex check", h)
         self.assertIn("the weekly Plex check", h)
-        self.assertIn("weekly, reads only", h)
+        # H6: the check's sentence says "Reads only" itself: the cadence alone after it
+        self.assertIn("&nbsp;·&nbsp;weekly</div>", h)
+        self.assertNotIn("reads only</div>", h)
         self.assertIn("the daily Plex check", S.plex_lead({}, self.jobs(True, False, cadence="daily")))
         self.assertEqual(S.job_cadence({"weekday": "sun", "at": "06:45"}), "weekly")
         self.assertEqual(S.job_cadence({"at": "05:10"}), "daily")
@@ -266,7 +269,7 @@ class LeavingSoonOff(unittest.TestCase):
         self.assertNotIn("id=ls-steps", h)
         self.assertIn("<h2>Undo</h2>", h)
         self.assertIn("Turn delete on…", h)
-        self.assertIn("A dry run you can paste", h)
+        self.assertIn("Dry run command (changes nothing)", h)          # H12: one fold that says what it is
 
     def test_rules_pill_from_both_switches(self):
         self.assertEqual(S.ls_rule_state({}), "off")
@@ -396,12 +399,16 @@ class ReviewFixes(unittest.TestCase):
             h = self.media(kind)
             sv = T.MS_LABEL[kind]
             lead = h.split("class=pans>", 1)[1].split("</p>", 1)[0]
-            self.assertIn(f"No {sv} library is picked yet", lead)
-            self.assertIn(f"open={kind}#int-{kind}'>Tick them on {sv}&#x27;s card", lead)
+            # round 26 H6: nothing saved yet, so the date fix card holds the picking step and the Schedule step;
+            # the lead only points to it
+            self.assertNotIn("is picked yet", lead)
+            self.assertNotIn("settings?tab=schedule", lead)
+            self.assertIn(f"how to turn it on is under {sv} date fix, below", lead)
+            card = h.split("<section class=empty>", 1)[1].split("</section>", 1)[0]
+            self.assertIn(f"open={kind}#int-{kind}'>Settings → Integrations → {sv}</a>", card)
             # the library step comes before the Schedule step
-            self.assertLess(lead.index("is picked yet"), lead.index("Date fix:"))
+            self.assertLess(card.index("is picked yet"), card.index("open=media-addedat"))
             self.assertEqual(text(h).count("is picked yet"), 1)              # said once
-            self.assertIn("No library picked yet (see above)", h)
             self.assertNotIn(">Run now<", h.split("id=jobs>", 1)[0])           # no snapshot Run now that saves nothing
         h = self.media(sections_set=True)
         self.assertNotIn("is picked yet", h)
@@ -420,17 +427,22 @@ class ReviewFixes(unittest.TestCase):
     def test_plex_said_once_and_library_step_first(self):
         d = {"configured": True, "sections_set": False, "jobs": {"plex-snapshot": {"enabled": False}}}
         h = S.render_plex(d)
-        self.assertEqual(h.count(S.PLEX_NO_SECTIONS_WORDS), 1)
+        self.assertEqual(text(h).count("is picked yet"), 1)
+        # with no card (plex_lead's default): the lead says it, before the Schedule step
         lead = S.plex_lead(d, d["jobs"])
         self.assertLess(lead.index("is picked yet"), lead.index("Date fix:"))
-        self.assertIn("No library picked yet (see above)", h)
+        # with the card: the card says it, then its Schedule step; the lead neither
+        page_lead = h.split("class=pans>", 1)[1].split("</p>", 1)[0]
+        self.assertNotIn("is picked yet", page_lead)
+        card = h.split("<section class=empty>", 1)[1].split("</section>", 1)[0]
+        self.assertLess(card.index("is picked yet"), card.index("open=plex-snapshot"))
 
     def test_card_line_only_when_set_up(self):
         h = S._integration_card("jellyfin", {}, None, None)
-        self.assertNotIn("No library yet", h)
+        self.assertNotIn("No library chosen yet", h)
         h = S._integration_card("jellyfin", None, None, None)
-        self.assertNotIn("No library yet", h)
-        self.assertIn("No library yet", S._integration_card("jellyfin", {"url": "http://j:8096"}, None, None))
+        self.assertNotIn("No library chosen yet", h)
+        self.assertIn("No library chosen yet", S._integration_card("jellyfin", {"url": "http://j:8096"}, None, None))
 
     def test_card_pill_not_connected_after_a_failed_check(self):
         bad = {"ok": False, "at": "2026-12-10T10:00:00", "why": "refused"}

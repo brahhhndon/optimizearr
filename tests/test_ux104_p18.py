@@ -101,8 +101,7 @@ class Estimate(unittest.TestCase):
         self.assertNotIn("1 x264 files", h)
         self.assertIn("<a href='/profiles#lib-radarr'>profiles with upgrades off</a>", h)
         self.assertIn("#how-much-space' target=_blank rel=noopener>How much space? ↗</a>", h)
-        self.assertIn("<details class=hmore><summary>Est. change is unknown where one side has fewer than 5 files"
-                      "</summary>", h)
+        self.assertIn("<details class=planlib><summary>Why unknown?</summary>", h)
 
     def test_big_demo_title(self):
         self.assertIn("what the upgrade search will do with today's scores", text(changes()))
@@ -129,16 +128,24 @@ class PlanNotes(unittest.TestCase):
         for _, t in items:
             self.assertNotIn("OUTBOUND", t)
             self.assertNotIn("decisions.", t)
-        self.assertEqual(S.plan_note_counts(items), " · 2 things held back · 1 warning · 1 note")
+        # what is held back is named, never only counted
+        self.assertEqual(S.plan_note_counts(items), " · held back: moves out of Keep or Efficient; 1 unused format "
+                                                    "not deleted · 1 warning · 1 note")
 
     def test_big_demo_held_back_at_the_top_and_in_the_library(self):
         h = changes()
         top = h[:h.index("<section id=staged")]
-        self.assertIn("⚠ Keep / Efficient moves held back", top)
-        self.assertIn("href='/system/about'", top)                 # where the lists are kept
+        self.assertIn("<h3>Held back until you fix it</h3>", top)
+        self.assertIn("<b>radarr</b>: Moves out of Keep or Efficient are held back: 2 titles", top)   # what, why
+        self.assertIn("<b>To fix it:</b> correct your Keep / Efficient lists", top)                 # what to do
+        self.assertIn("<a href='#plan'>run plan again</a>", top)
+        fold = top[top.index("<summary>Where the lists are, and the command line</summary>"):]
+        self.assertIn("href='/system/about'", fold)                # where the lists are kept, folded
+        self.assertIn("overlay-pin", fold)
         self.assertNotIn("OUTBOUND MOVES SUPPRESSED", top)
-        self.assertIn("<b>radarr</b> · no changes · 1 thing held back</summary>", h)
-        lib = h.split("<b>radarr</b> · no changes · 1 thing held back</summary>")[1].split("</details>")[0]
+        self.assertIn("<b>radarr</b> · no changes · held back: moves out of Keep or Efficient</summary>", h)
+        lib = h.split("<b>radarr</b> · no changes · held back: moves out of Keep or Efficient</summary>")[1].split(
+            "</details>")[0]
         self.assertIn("<ul class=plannotes><li>Moves out of Keep or Efficient are held back", lib)
 
 
@@ -147,12 +154,16 @@ class TopAndCard(unittest.TestCase):
 
     def test_top_line_neutral_while_formats_wait(self):
         h = changes()
-        self.assertNotIn(f"<p class=ok><b>{S.NOTHING_TO_APPLY}</b></p>", h)
-        self.assertIn(f"<p><b>{S.NOTHING_TO_APPLY_YET}</b> 2 things below are marked ⚠: read them.</p>", h)
+        # one answer, not green while something is held back; the optional formats are one line under it, no ⚠
+        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_TO_APPLY}</h2><p class=optline><a href='#formats'>6 "
+                      "optional choices about formats you didn't build ↓</a></p>", h)
+        self.assertNotIn("answer ok", h)
+        self.assertNotIn("marked ⚠", h)
 
     def test_nothing_to_apply_said_once(self):
         t = text(changes())
-        self.assertEqual(t.count("Nothing to apply"), 1)
+        self.assertEqual(t.count(S.NOTHING_TO_APPLY), 1)
+        self.assertNotIn("Nothing to apply", t)
 
     def test_step_3_done_after_a_passed_apply(self):
         self.assertIn("<span class=stn aria-hidden=true>✓</span><span class=sr>3. </span>Apply", changes())
@@ -182,11 +193,13 @@ class ApplyPointer(unittest.TestCase):
                            "other": 0}}
         pd = {"libraries": [lib], "foreign": [], "deletes": []}
         on = S.render_changes(changes_cs(plan=pl, plan_details=pd, apply_command="arrtool apply p.json"), CHOICES)
-        self.assertIn("↑ Apply… is at the top", on)
+        self.assertIn("what it changes ↑</a>", on)                     # step 3's own Apply… (round 26)
+        self.assertEqual(on.count("<button class=pri>Apply…</button>"), 2)
         off = S.render_changes(changes_cs(plan=pl, plan_details=pd, apply_command="arrtool apply p.json",
                                           apply_block="a settings file changed after this plan was made: run plan "
                                                       "again, then Apply"), CHOICES)
-        self.assertNotIn("↑ Apply… is at the top", off)
+        self.assertNotIn("what it changes ↑</a>", off)
+        self.assertNotIn("<button class=pri>Apply…</button>", off)
         self.assertIn("Apply from the page is off", off)
 
 
@@ -222,7 +235,8 @@ class ProfilesPage(unittest.TestCase):
         self.assertIn("<th>Set by Optimizearr</th>", h)
         self.assertNotIn("<th>Managed</th>", h)
         self.assertIn("scores, upgrades and language: on Apply", h)
-        self.assertIn("scores and language: on Apply (upgrades stay off)", h)          # the Keep copy
+        # the Keep copy: its language is Any already (H8: said as such, not as a change)
+        self.assertIn("scores: on Apply (language already Any; upgrades stay off)", h)
         self.assertNotIn("not managed", h)
         self.assertIn("Apply still sets the format scores in HD, HD · Keep (the scored profiles), with upgrades on "
                       "(not in a Keep copy) and the language Any", h)
@@ -352,7 +366,8 @@ class ReviewFixes(unittest.TestCase):
                          {"scored": True, "upgrades": True, "language": False})
         son = scored_lib(app="sonarr", instance="sonarr", live={"quality": [
             {"name": "HD", "upgrades": True, "language": "", "allowed": []}]})
-        self.assertIn("scores and upgrades: on Apply", S.tool_sets_cell(son, son["live"]["quality"][0]))
+        # H8: upgrades are on already: said so, not as something Apply changes
+        self.assertIn("scores: on Apply (upgrades already on)", S.tool_sets_cell(son, son["live"]["quality"][0]))
 
     def test_held_moves_words(self):
         """1.20: no control that isn't there; deleted or renamed titles are fixed by hand or pinned"""

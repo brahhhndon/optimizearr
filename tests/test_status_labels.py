@@ -34,7 +34,7 @@ class Verdict(unittest.TestCase):
         # Suggestions and Storage ideas, the same counts), then one Plan and apply step
         h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "newgroups": 2, "hdr": 3}, pending_changes=1))
         self.assertIn("<section class='needs hero warn haslist'>", h)
-        self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub>· <span class=nw>5 to decide</span> · <span class=nw>1 change staged</span>", h)
+        self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>5 to decide</span> <span class=nw><span class=vdot>· </span>1 change staged</span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
         self.assertIn("<a href='/fix?area=queue'>Downloads waiting for you</a> <b class=tn>2</b>", h)
         self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
@@ -98,7 +98,7 @@ class Sections(unittest.TestCase):
         page = S.render(status(checklist=[("page password", True), ("config edited", False)]))
         # the next step's own page, and Setup beside it
         self.assertIn("<section class='warn setup1'><div class=s1top><span><b>Setup 1 of 2 done:</b> next, <a href='/settings?tab=libraries'>Tell "
-                      "it about your libraries →</a> <a class=mut href='/setup'>all steps</a>", page)
+                      "it about your libraries →</a> <a class='mut nw' href='/setup'>all steps</a>", page)
         self.assertIn(f"action='{S.SETUP_HIDE_POST}'><button class=small title='Hidden, it comes back", page)
         # it sits right under the tiles, before the upgrade search
         self.assertLess(page.index("class=tiles"), page.index("setup1"))
@@ -109,7 +109,7 @@ class Sections(unittest.TestCase):
                 for i in range(12)]
         h = S.render_recent_upgrades(rows, "2026-12-04T12:00:00", limit=5)
         self.assertEqual(h.count("<tr>") - 1, 5)
-        self.assertIn("7 more · <a href='/upgrades'>All upgrades →</a>", h)
+        self.assertIn("7 more · <a class=nw href='/upgrades'>All upgrades →</a>", h)
         self.assertIn("<section id=recent>", h)
         self.assertIn("#recent tr:nth-child(n+5){display:none}", S.CSS)      # 3 rows on a phone
         self.assertEqual(S.render_recent_upgrades(rows).count("<tr>") - 1, 12)   # Upgrades-style callers: all

@@ -148,7 +148,7 @@ class Pages(unittest.TestCase):
         h = S._storage_copies({"files": {"files": files, "at": "x"}, "libs": {}}, {})
         self.assertLess(h.index("Even Pair"), h.index("Big Pair"))                # most back first
         self.assertIn("<section class='fold copies'", h)
-        self.assertIn("Delete the hd copy: 10.0\xa0GB back", h)            # which copy, and what it frees
+        self.assertIn("The hd copy: 10.0\xa0GB back", h)            # which copy, and what it frees
 
     def test_settings_libraries_and_keys_fit(self):
         # SW38, SW45, LY7, LY15
@@ -174,12 +174,13 @@ class Pages(unittest.TestCase):
         phone = h.split("<div class=mxphone>", 1)[1]
         self.assertEqual(phone.count("<div class=mxcard>"), 3)
         self.assertIn("All other settings match.", phone)
-        self.assertIn("section#matrix div:has(>table.matrix){display:none}", S.CSS)
+        self.assertIn("section#matrix div:has(>table.matrix),section#matrix details.hmore,section#matrix p.mxwide"
+                      "{display:none}section#matrix div.mxphone{display:block}", S.CSS)
 
     def test_mid_width_fits(self):
         # Copies, To fix's area links, Libraries' address field, Keys' action column between 761 and 1099 px
         self.assertIn("table.sbs{width:100%;table-layout:fixed}", S.CSS)
-        self.assertIn("p.btnrow{display:flex", S.CSS)                         # LY18
+        self.assertIn("p.btnrow,div.btnrow{display:flex", S.CSS)                         # LY18
         self.assertIn("ul.arealinks{grid-auto-columns:minmax(0,1fr)}", S.CSS)
         self.assertIn("ul.arealinks>li,ul.arealinks a{white-space:normal}", S.CSS)   # a long area name wraps at 1100
         self.assertIn("table.libs input[name^=url_]{width:100%", S.CSS)

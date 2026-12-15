@@ -175,15 +175,15 @@ class ProblemsAndDecide(unittest.TestCase):
         h = self.lists()
         self.assertIn("<span class=nw><em>", h)
         self.assertRegex(h, r"<b><span class=nw><em>\d+</em> problems?</span></b>")
-        self.assertRegex(h, r"<span class=vsub>· <span class=nw>\d+ to decide</span></span>")
+        self.assertRegex(h, r"<span class=vsub><span class=nw><span class=vdot>· </span>\d+ to decide</span></span>")
 
     def test_phone_hide_buttons_move_into_more(self):
         html = S.fix_actions({"id": "x1", "area": "misscored", "what": "A title", "acts": [
             {"label": "Search now", "do": "refresh", "instance": "a", "item": "1"}]}, back="/fix",
             hide=S.fix_hide_row("x1", "/fix", "A title"))
-        self.assertIn("class='mrow inl'", html)
-        self.assertIn("<span class=ponly><span class=rmenu>", html)
-        self.assertIn("@media (max-width:760px){.ponly{display:inline}div.mrow.inl{display:none}}", S.CSS)
+        # round 26, D1: Hide is under More on every width now, so there is no phone-only copy
+        self.assertNotIn("class='mrow inl'", html)
+        self.assertEqual(html.count("class=rmenu"), 1)
 
 
 class Toolbar(unittest.TestCase):
@@ -210,7 +210,8 @@ class SetupPage(unittest.TestCase):
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}})
         warn = h.split("<section class=warn>", 1)[1].split("</section>", 1)[0]
         self.assertIn("The upgrade search is on before the naming step is done", warn)
-        self.assertIn(">Pause it (Schedule)<", warn)
+        self.assertIn(">Pause the upgrade search<", warn)                   # Round 26 J6: says what it does
+        self.assertIn("Settings → Schedule pauses it", warn)
         self.assertIn(">Start the naming fix →<", warn)
         self.assertIn(S._e(S.schedule_url("sweep")), warn)
         self.assertIn("href='/naming'", warn)
@@ -218,7 +219,7 @@ class SetupPage(unittest.TestCase):
     def test_only_naming_warning_names_naming_link_when_naming_is_open(self):
         cl = [["x264 text required", False, ""], ["sweep enabled", True, ""]]
         w = S.setup_sweep_warning_html(cl)
-        self.assertIn("Pause it (Schedule)", w)
+        self.assertIn("Pause the upgrade search", w)
         self.assertNotIn("Start the naming fix", w)
         self.assertEqual(S.setup_sweep_warning_html([["naming fixed", True, ""], ["sweep enabled", True, ""]]), "")
 
@@ -226,7 +227,8 @@ class SetupPage(unittest.TestCase):
         cl = [["every library reachable", False, ""], ["sweep enabled", False, ""]]
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {"fleet": {"enabled": True}}})
         act = h.split("Connect to every library", 1)[1].split("</tr>", 1)[0]
-        self.assertIn("Fix addresses (Settings → Libraries)", act)
+        self.assertIn(">Fix addresses</a>", act)                           # Round 26 J6: the place is in the link
+        self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", act)
         self.assertIn("href='/settings?tab=libraries'", act)
         if ">Check again<" in act:
             self.assertLess(act.index("Fix addresses"), act.index(">Check again<"))
@@ -252,7 +254,8 @@ class SetupPage(unittest.TestCase):
     def test_private_trackers_hint_names_the_real_button(self):
         with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
             src = fh.read()
-        self.assertIn("or press No private trackers on Setup", src)
+        self.assertIn("or press No private trackers", src)
+        self.assertNotIn("No private trackers on Setup", src)               # Round 26 J17: it is on Setup
         self.assertNotIn("or answer No\"", src)
         self.assertIn(">No private trackers<", S.setup_action("private trackers", {}))
 
@@ -277,3 +280,55 @@ class FixLeadAndGear(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetupTableWidths(unittest.TestCase):
+    """1.0.4: the step cell (class stc) kept 1.0.3's 44px width, so the Step column was squeezed to a sliver"""
+
+    def test_step_cell_has_no_fixed_width(self):
+        self.assertNotRegex(S.CSS, r"td\.stc\{[^}]*width")
+        self.assertIn("table.setupt td:first-child{width:1%;white-space:nowrap}", S.CSS)
+
+    def test_setup_tables_are_still_phone_cards(self):
+        cl = [["page password", True, ""], ["sweep enabled", False, ""]]
+        h = S.page("Setup", S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}}))
+        self.assertEqual(h.count("<table class='cards setupt'"), 2)
+        self.assertIn("<td data-label='Step' class=stc>", h)
+
+
+class SetupHintAndLineBreaks(unittest.TestCase):
+    def test_two_ways_out_are_a_list(self):
+        h = S.setup_hint_html(S.guard_choices_words("mover"))
+        self.assertIn("The mover check can&#x27;t be read. Two ways to fix it:", h)
+        self.assertEqual(h.count("<li>"), 2)
+        self.assertIn("<li>or pick This server has none", h)
+        self.assertNotIn("; or:", h)
+
+    def test_plain_hint_stays_one_line(self):
+        self.assertEqual(S.setup_hint_html("list them on Settings → Rules").count("<li>"), 0)
+
+    def test_footer_link_is_inline_text_on_a_phone(self):
+        self.assertNotIn("footer a,", S.CSS)
+        self.assertIn("p.zone{max-width:none}", S.CSS)
+
+
+class SweepDayCeilingWords(unittest.TestCase):
+    def test_ceiling_from_the_pace(self):
+        self.assertEqual(S.sweep_day_ceiling({}), 480)
+        self.assertEqual(S.sweep_day_ceiling({"quiet_hours": "23:00-07:00"}), 320)
+        self.assertEqual(S.sweep_day_ceiling({"batch": 5, "pause": 900, "max_searches_per_hour": 10}), 240)
+        self.assertEqual(S.sweep_day_ceiling({"batch": 2, "pause": 1800, "quiet_hours": "01:00-03:00"}), 88)
+
+    def test_the_help_says_what_searches_a_day_is(self):
+        h = S.sweep_pace_cell({"quiet_hours": "23:00-07:00"})
+        self.assertIn("the pace above allows up to 320 searches a day", h)
+        self.assertIn("daily API limit", h)
+
+
+class QueueCleanTickWords(unittest.TestCase):
+    def test_the_tick_says_what_it_does(self):
+        w = S.QC_APPLY_WORDS
+        for part in ("Unticked, it only lists", "href='/queue'", "Never Usenet files", "cross-seed",
+                     "Queue cleaning rules</a>"):
+            self.assertIn(part, w)
+        self.assertNotIn("remove downloads its rules allow", open(S.__file__, encoding="utf-8").read())

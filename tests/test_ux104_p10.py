@@ -92,8 +92,13 @@ class Copies(Auth):
     def test_only_pairs_says_so(self):
         self.FILES = self.FILES[:2]
         h = self.page({})
-        self.assertIn("No title is kept twice at the same resolution.", h)
+        # A13-empty-copies (round 26 check): the calm dashed card, no filter row on an empty tab
+        self.assertIn("<h2>No title is kept twice at the same resolution</h2>", h)
+        self.assertIn("<section class=empty>", h)
+        self.assertNotIn("filter by title or library", h)
         self.assertNotIn("No title has files in two libraries", h)
+        h = self.page({"q": "nothing"})                                     # a query keeps its filter row
+        self.assertIn("filter by title or library", h)
 
     def test_three_libraries_with_two_hd_copies_are_a_real_duplicate(self):
         self.FILES = self.FILES[:2] + [frow("radarr-kids", 7, 71, "Quiet Orchard", 8e9, 101)]
@@ -101,7 +106,7 @@ class Copies(Auth):
         self.assertFalse(S.copies_is_4k_pair(g))
         self.assertEqual(S.copies_same_kind(g), ["radarr-kids"])           # the smaller HD copy, not the 4K's neighbour
         self.assertEqual(S.copies_back(g), 8e9)
-        self.assertEqual(S.copies_smaller_words(g), "Delete the radarr-kids copy: 8.0\xa0GB back")
+        self.assertEqual(S.copies_smaller_words(g), "The radarr-kids copy: 8.0\xa0GB back")
         h = self.page({})
         self.assertIn("<b>1 title kept twice at the same resolution</b>", h)
         self.assertIn("about 8\xa0GB", h)                                   # not the 9 GB HD copy beside the 4K
@@ -317,12 +322,14 @@ class Queue(Auth):
         self.assertNotIn("import-as", h)
         row = h[h.index("<tr id='"):]
         cells = re.findall(r"<td[^>]*>(.*?)</td>", row[:row.index("</tr>")], re.S)
-        self.assertIn("No Import… here: import it in Radarr (Activity → Queue → Manual Import).", cells[2])  # Why
+        # round 26: the group's lead says why and where; the row's Open in Radarr ↗ goes there (its hover names
+        # the menu), so the Why cell has no second copy of it
+        self.assertNotIn("No Import… here", cells[2])
         self.assertNotIn("No Import… here", cells[4])                        # not the buttons' column
-        self.assertNotIn("Remove Completed", re.sub(r"title='[^']*'", "", cells[2]))   # the reason: hover + lead
-        self.assertIn(f"title='{S._e(S.QUEUE_USENET_NOIMPORT)}'", cells[2])
+        self.assertIn("Open in Radarr ↗", cells[4])
         lead = h[h.index("<p class=mut>", h.index("id='q-needs_you'")):]
-        self.assertIn("its Remove Completed setting", lead[:lead.index("</p>")])
+        self.assertIn("its Remove Completed setting), so import those in the arr (Activity → Queue → Manual "
+                      "Import)", lead[:lead.index("</p>")])
         # a torrent row in a Read only library keeps the command (its Import… is withheld for another reason)
         libs = {"radarr": dict(LIBS["radarr"], mode="protect")}
         rep = S.clean_report("queue", {"at": AT, "rows": [qrow(2, "needs_you")], "normal": [], "delayed": []})
@@ -350,7 +357,7 @@ class Queue(Auth):
         self.assertIn("It is still unpacking.", tor)
         self.assertIn("none for the deleted files, including what was being unpacked", tor)
         bl = S.confirm_flat(S.act_confirm_text(dict(f, blocklist="1"), {"protocol": "torrent", "unpacking": True}))
-        self.assertIn("the deleted files, including what was being unpacked, can&#x27;t be brought back", bl)
+        self.assertIn("the deleted files, including what was being unpacked, can't be brought back", bl)
         unk = S.confirm_flat(S.act_confirm_text(f, {"unpacking": True}))
         self.assertIn("wait until it finishes unpacking", unk)
 

@@ -157,8 +157,9 @@ class Suggestions(unittest.TestCase):
         c = self.cfg()
         h = text(S._wiz_taste(S.wizard_draft_from_config(c), W.ctx(c)))
         self.assertNotIn("Take the Suggested picks", h)
-        self.assertIn("Nothing is marked Suggested: each library in the config keeps the type saved there", h)
-        self.assertIn("A typical pick: Managed for your main Radarr and Sonarr", h)
+        # Round 26 J9: with nothing marked, the plain lead (no sentence about marks that aren't there)
+        self.assertIn(S.WIZ_TASTE_PLAIN, h)
+        self.assertNotIn("Nothing is marked Suggested", h)
         cs = dict(c, _seeded_by="optimizearr 1.0.3")
         h = text(S._wiz_taste(S.wizard_draft_from_config(cs), W.ctx(cs)))
         self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", h)
@@ -572,7 +573,7 @@ class BigDemo(unittest.TestCase):
         # a re-run: every library is saved, so nothing is suggested and step 3 says so
         self.assertNotIn("Use the suggestions (", page)
         self.assertNotIn("<span class='pill p-ok'>Suggested</span>", page)
-        self.assertIn("Nothing is marked Suggested", page)
+        self.assertIn(S._e(S.WIZ_TASTE_PLAIN), page)                    # Round 26 J9
         self.assertNotIn("Take the Suggested picks", page)
 
     def test_tasks_names_the_unraid_config_folder(self):

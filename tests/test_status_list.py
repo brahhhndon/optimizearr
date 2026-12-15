@@ -55,7 +55,7 @@ class OneList(unittest.TestCase):
         s = st(jobs={"audit": {"enabled": True, "rc": 2, "fails": 1, "summary": "KeyError: 'x'"}},
                to_fix={"misscored": 3, "newgroups": 1, "hdr": 2, "storage": 1}, pending_changes=2)
         h = S.needs_you_html(s)
-        self.assertIn("<b><span class=nw><em>1</em> broken now</span></b> <span class=vsub>· <span class=nw>3 problems</span> · <span class=nw>4 to decide</span> · <span class=nw>2 changes staged</span></span>", h)
+        self.assertIn("<b><span class=nw><em>1</em> broken now</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>3 more problems</span> <span class=nw><span class=vdot>· </span>4 to decide</span> <span class=nw><span class=vdot>· </span>2 changes staged</span></span>", h)
         self.assertLess(h.index("Broken now"), h.index("To decide"))
         self.assertLess(h.index("To decide"), h.index("Plan and apply"))
         self.assertIn("a bug, not a setting", h)
@@ -227,7 +227,7 @@ class Pages(unittest.TestCase):
         self.assertNotIn("urlopen", h)
 
     def test_new_groups_heading_counts_like_status(self):
-        self.assertEqual(S.head_n([{"staged": "t2"}, {}]), "1, 1 staged")
+        self.assertEqual(S.head_n([{"staged": "t2"}, {}]), "1 to do, 1 staged")
         self.assertEqual(S.head_n([{}, {}]), "2")
 
 

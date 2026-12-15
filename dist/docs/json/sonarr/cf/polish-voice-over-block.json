@@ -14,7 +14,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "\\bLEKTOR\\b|\\bDUBBING[ ._-]?PL\\b|\\bPL[ ._-]?SUBS?\\b|\\bNAPISY(?:[ ._-]?PL)?\\b|\\bPL[ ._-]?DUB\\b"
+        "value": "\\bLEKTOR\\b|\\bDUBBING[ ._-]?PL\\b|\\bPL[ ._-]?SUBS?\\b|\\bNAPISY(?:[ ._-]?PL)?\\b|\\bPL[ ._-]?DUB\\b|\\bPL[ ._-]AI\\b"
       }
     },
     {

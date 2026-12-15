@@ -16,6 +16,7 @@ ALLOWED = {
     ("test_first_run_setup.py", "no word list here"),
     ("test_ink_arc.py", "a font is bundled"),
     ("test_import.py", "needs Python 3.11+"),
+    ("test_layout_check.py", "no Chrome here"),
     ("test_import.py", "this Python reads databases from bytes"),
 }
 SKIP_RX = re.compile(r"""(skipTest|skipIf|skipUnless|unittest\.skip|SkipTest)\b""")

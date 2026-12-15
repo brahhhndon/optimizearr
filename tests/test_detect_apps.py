@@ -2,7 +2,7 @@
 key, a login or a file inside an app's folder), the grouped cards, Use this address (a prefill from the detect result
 only), and the Find libraries panel on Settings → General. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
-import builtins, io, json, os, sys, tempfile, unittest
+import builtins, io, json, os, re, sys, tempfile, unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
@@ -326,7 +326,11 @@ class Cards(unittest.TestCase):
         self.assertIn("pill p-mut'>Not set up", nz)
         for b in S.INTEGRATION_ORDER:                                  # same POST as before
             self.assertIn(f"<input type=hidden name=block value='{b}'>", html)
-        self.assertEqual(html.count("name=section value=integration>"), len(S.INTEGRATION_ORDER))
+        # each card's own Save… (a media server card's small forms, Save libraries… and its variable's name, say
+        # part=: they send only their part)
+        mains = re.findall(r"name=section value=integration><input type=hidden name=block value='[a-z_]+'>(?!<input "
+                           r"type=hidden name=part)", html)
+        self.assertEqual(len(mains), len(S.INTEGRATION_ORDER))
         self.assertNotIn("<script", html)
 
     def test_use_this_address_fills_and_opens(self):
@@ -342,7 +346,9 @@ class Cards(unittest.TestCase):
         self.assertIn("1 app found, not set up yet", self.html(detected=DETECTED))
         self.assertIn("1 folder found that didn&#x27;t answer", self.html(detected=DETECTED))
         self.assertIn("detect=fresh", self.html(detected=DETECTED))
-        self.assertIn("Method is Static (a fixed address per app), so it doesn&#x27;t look around for apps", self.html(static=True))
+        # Round 26 K27: one linked line, the same shape as Libraries' (conn_static_line)
+        self.assertIn("Method is Static: type each app&#x27;s address in its card below (change it on "
+                      "<a href='/settings?tab=general#connection'>General → Connection</a>)", self.html(static=True))
         self.assertIn("another read is running", self.html(detect_error="another read is running"))
 
     def test_escaped(self):

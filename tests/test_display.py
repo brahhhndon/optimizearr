@@ -113,13 +113,17 @@ class ConfirmBeforeRemove(D.HttpBase):
         ck = self.login()
         self.req("POST", "/settings/key", ck, {"env": "SEERR_API_KEY", "value": TS.KEY})
         page = self.req("GET", "/settings?tab=keys", ck)[1].decode()
-        self.assertRegex(page, "<button class='small' aria-label='Remove the saved [^']*…'>Remove…</button>")
+        self.assertRegex(page, "<button class='small del' aria-label='Remove the saved [^']*…'>Remove…</button>")
         code, body, _ = self.req("POST", "/settings/remove", dict(ck, Accept="text/html"), {"env": "SEERR_API_KEY"})
         body = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("dlg-bad", body)                                          # the red confirm
         self.assertRegex(body, "<button class='danger'>Remove the [^<]*</button>")
         self.assertIn("name=confirmed value=1", body)
+        # K25: said once (Undo: none), and Cancel goes back to the key's row on Keys
+        self.assertNotIn("This can&#x27;t be undone.", body)
+        self.assertNotIn("This can't be undone.", body)
+        self.assertIn("href='/settings?tab=keys#key-SEERR_API_KEY'>Cancel, back to Settings → Keys</a>", body)
         self.assertNotIn(TS.KEY, body)
         self.assertIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys"))   # nothing removed yet
         self.assertEqual(self.req("POST", "/settings/remove", ck, {"env": "SEERR_API_KEY"})[0], 400)   # API: no confirm

@@ -112,7 +112,10 @@ class SmallPieces(unittest.TestCase):
 
     def test_amber_and_tile_css(self):
         self.assertIn("form button.amber,button.amber{background:var(--amber)!important", S.CSS)
-        self.assertIn("details.hmore>summary::before{display:none}", S.CSS)
+        # A4: a More fold has the leading chevron every fold has, not a tiny trailing triangle
+        self.assertNotIn("details.hmore>summary::before{display:none}", S.CSS)
+        self.assertNotIn("25B8", S.CSS)
+        self.assertIn("details.hmore>summary::after{content:none}", S.CSS)
 
     def test_update_check_words(self):
         self.assertIn("Look for a new release once a day", S.update_html(False, None))

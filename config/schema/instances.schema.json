@@ -177,48 +177,109 @@
    "type": "object"
   },
   "nzbget": {
-   "type": "object",
-   "properties": {
-    "days": {
-     "type": "number",
-     "exclusiveMinimum": 0
-    },
-    "pass_env": {
-     "type": "string",
-     "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
-    },
-    "path_map": {
+   "oneOf": [
+    {
      "type": "object",
+     "properties": {
+      "days": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "name": {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+      },
+      "pass_env": {
+       "type": "string",
+       "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+      },
+      "path_map": {
+       "type": "object",
+       "patternProperties": {
+        "^_": {}
+       },
+       "additionalProperties": {
+        "type": "string"
+       }
+      },
+      "stuck_hours": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "timeout": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "url": {
+       "type": "string",
+       "pattern": "^(https?|HTTPS?)://[^/\\s]+"
+      },
+      "user_env": {
+       "type": "string",
+       "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+      }
+     },
      "patternProperties": {
       "^_": {}
      },
-     "additionalProperties": {
-      "type": "string"
+     "additionalProperties": false,
+     "required": [
+      "url"
+     ]
+    },
+    {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object",
+      "properties": {
+       "days": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+       },
+       "pass_env": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+       },
+       "path_map": {
+        "type": "object",
+        "patternProperties": {
+         "^_": {}
+        },
+        "additionalProperties": {
+         "type": "string"
+        }
+       },
+       "stuck_hours": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "timeout": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "url": {
+        "type": "string",
+        "pattern": "^(https?|HTTPS?)://[^/\\s]+"
+       },
+       "user_env": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+       }
+      },
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": false,
+      "required": [
+       "url"
+      ]
      }
-    },
-    "stuck_hours": {
-     "type": "number",
-     "exclusiveMinimum": 0
-    },
-    "timeout": {
-     "type": "number",
-     "exclusiveMinimum": 0
-    },
-    "url": {
-     "type": "string",
-     "pattern": "^(https?|HTTPS?)://[^/\\s]+"
-    },
-    "user_env": {
-     "type": "string",
-     "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
     }
-   },
-   "patternProperties": {
-    "^_": {}
-   },
-   "additionalProperties": false,
-   "required": [
-    "url"
    ]
   },
   "plex": {
@@ -228,7 +289,10 @@
    "type": "object"
   },
   "qbit": {
-   "type": "object"
+   "type": [
+    "object",
+    "array"
+   ]
   },
   "qbit_writes": {
    "type": "object"
@@ -289,7 +353,10 @@
    ]
   },
   "sab": {
-   "type": "object"
+   "type": [
+    "object",
+    "array"
+   ]
   },
   "schema": {
    "const": 1
@@ -372,8 +439,108 @@
     "include_tags": {},
     "indexer_backoff_share": {},
     "indexer_guard": {},
-    "lane_exclude_tags": {},
-    "lanes": {},
+    "lane_exclude_tags": {
+     "type": "object",
+     "properties": {
+      "badfile": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "cf_score": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "cutoff": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "hdr": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "language": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "missing": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "x264": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "patternProperties": {
+      "^_": {}
+     },
+     "additionalProperties": false
+    },
+    "lanes": {
+     "type": "object",
+     "properties": {
+      "badfile": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "cf_score": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "cutoff": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "hdr": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "language": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "missing": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "x264": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
+     },
+     "patternProperties": {
+      "^_": {}
+     },
+     "additionalProperties": false
+    },
     "library_path_map": {},
     "max_cache_pct": {},
     "max_queue": {},

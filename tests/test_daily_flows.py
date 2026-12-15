@@ -276,8 +276,10 @@ class Estimate(unittest.TestCase):
         sim = {"instances": {"radarr": {"mix": [], "lanes": {"x264": {"files": 4, "size_gb": 40.0,
                                                                       "est_saved_gb": None}}}}}
         h = S.render_simulate(sim)
-        self.assertIn("Est. change is unknown where one side has fewer than 5 files", h)
-        self.assertIn("radarr, x264 files that would upgrade to x265: 4 files to upgrade", h)
+        self.assertIn("<summary>Why unknown?</summary>", h)
+        # one kind of file for every library: named once in the caption (round 26, QC-8)
+        self.assertIn("<caption>x264 files that would upgrade to x265</caption>", h)
+        self.assertIn("<tr><td>radarr</td><td class=num>4</td>", h)
 
 
 class ConfigWords(unittest.TestCase):
@@ -388,7 +390,8 @@ class SmallerFlows(unittest.TestCase):
     def test_left_alone_in_page_words(self):
         h = S.apply_confirm_text({"plan": ""}, {"libraries": []}, {"instances": {
             "sonarr-anime": {"mode": "protect"}, "radarr-4k": {"mode": "tiered", "ladder": "movie"}}})
-        self.assertIn("sonarr-anime (read only)", h)
+        self.assertIn("<b>Read only, never written:</b> sonarr-anime.", h)
+        self.assertIn("<b>Nothing to change:</b> radarr-4k.", h)
         self.assertNotIn("(tiered)", h)
 
     def test_queue_removals_on(self):

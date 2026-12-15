@@ -24,7 +24,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "(?:(?<!\\bENG[ ._-])\\b(?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN)\\b(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\\.?26[45]))|\\b(?:DLMux|BDMux|WEBMux)\\b)"
+        "value": "(?:(?<!\\bENG[ ._-])\\b(?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN)\\b(?=[ ._-]+(?:(?:AI|DUB(?:BED)?|LEKTOR)[ ._-]+)?(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG))|\\b\\d{3,4}p\\b.*[ ._](?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN)-[A-Za-z0-9]+(?:\\.[A-Za-z0-9]{2,4})?$|\\b(?:DLMux|BDMux|WEBMux)\\b)"
       }
     },
     {

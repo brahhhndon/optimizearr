@@ -67,15 +67,17 @@ class ChangesHeading(unittest.TestCase):
 
     def test_all_decided_has_no_warning_heading(self):
         h = self.render([self.keep("PMTP - Example"), self.keep("MP4")])
-        self.assertIn("<h3>Formats you decided</h3>", h)
-        self.assertNotIn("⚠ Look at these first", h)
-        self.assertIn("Nothing above is marked ⚠.", h)
+        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
+        self.assertNotIn("Look at these first", h)
+        self.assertNotIn("marked ⚠", h)
+        self.assertNotIn("optional choice", h[:h.index("<h3>Optional")])      # nothing open: no line under the answer
 
-    def test_one_undecided_keeps_the_warning(self):
+    def test_one_undecided_stays_optional_not_a_warning(self):
         h = self.render([self.keep("PMTP - Example")])
-        self.assertIn("<h3 class=warn>⚠ Look at these first</h3>", h)
-        self.assertNotIn("Formats you decided", h)
-        self.assertIn("1 thing above is marked ⚠", h)
+        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
+        self.assertNotIn("Look at these first", h)
+        self.assertNotIn("marked ⚠", h)                   # an optional choice is never counted as a ⚠
+        self.assertIn("<div class=fkprog><p>1 of 2 decided</p>", h)        # staged after the plan: the choices lead
 
     def test_overlay_note_points_at_apply(self):
         self.assertIn("changes until you press Apply… under <a href='#summary'>What Apply changes</a>.", SRC)

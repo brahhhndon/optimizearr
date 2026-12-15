@@ -119,7 +119,7 @@ class RepackOtherGroup(RV.Base):
 # ---------------------------------------------------------------- language
 class Language(unittest.TestCase):
     def f(self, langs):
-        return {"mediaInfo": {"audioLanguages": langs}}
+        return {"mediaInfo": {"audioLanguages": langs}, "sceneName": "Film.2020.1080p.DUBBED-GRP"}
 
     def test_rules(self):
         en = {"originalLanguage": {"name": "English"}}
@@ -133,6 +133,10 @@ class Language(unittest.TestCase):
         self.assertIsNone(T.language_problem(self.f(""), en))
         self.assertIsNone(T.language_problem(self.f("arc/eng"), {"originalLanguage": {"name": "Aramaic"}}))
         self.assertIn("wanted Korean or English", T.language_problem(self.f("spa"), ko))
+        # 1.0.5: a release name that says nothing of a dub: the film as it was made (TMDB's one language is often the
+        # country that made it), not flagged
+        self.assertIsNone(T.language_problem({"mediaInfo": {"audioLanguages": "spa"}, "relativePath": "Film.mkv"},
+                                             {"originalLanguage": {"name": "French"}}))
 
     def test_in_import_check(self):
         b = RV.Base("run")

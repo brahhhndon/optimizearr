@@ -22,6 +22,7 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('ADWeb', '^
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('AFO', '^(?:10bit-|8bit-)?(AFO)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('AGLET', '^(?:10bit-|8bit-)?(AGLET)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('AI', '\b(?:Blu-?ray|BDRip|WEB(?:[ ._-]?(?:DL|Rip))?|DVD(?:Rip)?|HDTV)[ ._-]+AI\b|\bAI[ ._-]?(?:upscaled?|enhanced?|remaster(?:ed)?)\b|\bUpscaled\b|\bUpscale[ ._-]?(?:UHD|\d{3,4}p)\b|-RW(?:\.[a-z0-9]{2,4})?$|\b(?:UpRez|AIUS|GuyZo|BR-GuyZo|The[ ._-]?Upscaler)\b|\b(?:Upscale)?Re-?graded?\b|\b(?:\d{3,4}p|UHD)[ ._-]+UPS(?:UHD)?\b|\b[12]\d{3}[ ._-]+UPS(?:UHD)?[ ._-]+(?:\d{3,4}p|UHD)\b|(?<=\b[12]\d{3}\b).*\bUPSUHD\b|\bUpscaled?[ ._-]?UHD\b|(?<=\b[12]\d{3}\b).*\bUpscaled?\b', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('AI dub or voice-over', '(?:\b(?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN|ENG)[ ._-]+AI\b(?![ ._-]*(?:upscal|enhanc|remaster|regrad))|\bAI[ ._-]?(?:DUB(?:BED|BING|S)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO)\b|\b(?:DUB(?:BED|BING)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO|DUBBING)[ ._-]?(?:AI|IA|KI)\b|\bKI[ ._-]?(?:SYNCHRO|DUB|VERTONUNG)\b|\bIA[ ._-]?(?:DOBLAJE|DOBLADO|DOUBLAGE|DUBLAGEM|DOPPIAGGIO|DUB)\b)', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('AJP69', '^(?:10bit-|8bit-)?(AJP69)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('ALLEYESONME', '^(?:10bit-|8bit-)?(ALLEYESONME)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('ALLiANCE', '^(?:10bit-|8bit-)?(ALLiANCE)$', '');
@@ -168,7 +169,7 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('EniaHD', '
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('EniaHD (2)', '\b(EniaHD)\b(?=(?:[^\w\[(]|_|\[[^\]]*\]|\[(?![^\]]*\])|\([^)]*\)|\((?![^)]*\))|\b(?:mkv|mp4|m4v|avi|ts|webm|wmv)\b)*$)', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('EuReKA', '^(?:10bit-|8bit-)?(EuReKA)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Executable / bait', '\.(?:exe|lnk|scr|bat|cmd|msi|vbs|ps1|jar|apk|hta)$|\b(?:password(?:ed)?[ ._-]?protected|codec[ ._-]?(?:pack[ ._-]?)?required|install[ ._-]?codec|wmv[ ._-]?codec)\b', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('Extras / bonus', '\b[12]\d{3}\b.*\b(?<!-)(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material)?|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\b', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('Extras / bonus', '\b[12]\d{3}\b.*\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\bwith[ ._-])(?<!\band[ ._-])(?<!\bplus[ ._-])(?<!\bincl[ ._-])(?<!\bincl\.[ ._-])(?<!\binc[ ._-])(?<!\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material)?|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\b', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('FAH', '\b(FAH|FAND|FDNG)\b(?=[ ._-]web[ ._-]?(dl|rip)\b)', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('FC', '^(?:10bit-|8bit-)?(FC)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('FF', '^(?:10bit-|8bit-)?(FF)$', '');
@@ -275,11 +276,11 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('LEGACY264H
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('LEGACY264LO', '^(?:10bit-|8bit-)?(LEGACY264LO)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('LEGACY265', '^(?:10bit-|8bit-)?(LEGACY265)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('LUCY', '^(?:10bit-|8bit-)?(LUCY)$', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('Language code tag', '(?:(?<!\bENG[ ._-])\b(?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN)\b(?=[ ._-]+(?:\d{3,4}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\.?26[45]))|\b(?:DLMux|BDMux|WEBMux)\b)', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('Language codes', '\b(?:ENG[ ._+-]+(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)|(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)[ ._+-]+(?:ENG|ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE))\b|\b\d{3,4}p\b.*?(?<!-)\b(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)\b(?=[ ._+\])-]+(?:DDP?|DD\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\bPT[ ._-]?BR\b', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('Language tag', '\b(?:GERMAN|FRENCH|TRUEFRENCH|VFF|VFQ|VF2|ITALIAN|SPANISH|LATINO|CASTELLANO|DUBLADO|PORTUGUESE|HINDI|TAMIL|TELUGU|RUSSIAN|UKRAINIAN|POLISH|CZECH|HUNGARIAN|TURKISH|DUTCH|FLEMISH|NORDIC|SWEDISH|DANISH|NORWEGIAN|FINNISH|JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE|HEBREW|ARABIC|THAI)(?=[ ._-]+(?:DL|DUBBED|\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|AC3|E-?AC-?3|DDP?|DD\+|DTS(?:-?HD)?|TrueHD|AAC)(?![A-Za-z]))', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('Language code tag', '(?:(?<!\bENG[ ._-])\b(?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN)\b(?=[ ._-]+(?:(?:AI|DUB(?:BED)?|LEKTOR)[ ._-]+)?(?:\d{3,4}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG))|\b\d{3,4}p\b.*[ ._](?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN)-[A-Za-z0-9]+(?:\.[A-Za-z0-9]{2,4})?$|\b(?:DLMux|BDMux|WEBMux)\b)', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('Language codes', '(?:\b(?:ENG[ ._+-]+(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)|(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)[ ._+-]+(?:ENG|ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE))\b|\b\d{3,4}p\b.*?(?<!-)\b(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)\b(?=[ ._+\])-]+(?:DDP?|DD\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\bPT[ ._-]?BR\b|双语|雙語|\[[^\]]*\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\b[^\]]*[+&,][^\]]*\]|\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\b(?=[ ._-]+(?:\d{3,4}p|WEB|Blu-?Ray|HDTV|BDRip)))', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('Language tag', '\b(?:GERMAN|FRENCH|TRUEFRENCH|VFF|VFQ|VF2|VFI|ITALIAN|SPANISH|LATINO|CASTELLANO|DUBLADO|PORTUGUESE|HINDI|TAMIL|TELUGU|RUSSIAN|UKRAINIAN|POLISH|CZECH|HUNGARIAN|TURKISH|DUTCH|FLEMISH|NORDIC|SWEDISH|DANISH|NORWEGIAN|FINNISH|JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE|HEBREW|ARABIC|THAI|DEUTSCH|ESPA[NÑ]OL|KANNADA|MALAYALAM|MARATHI|BENGALI|PUNJABI|GUJARATI|BHOJPURI|URDU|VLAAMS|ROMANIAN|VIETNAMESE|INDONESIAN|PERSIAN)(?=[ ._-]+(?:DL|DUBBED|\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|AC3|E-?AC-?3|DDP?|DD\+|DTS(?:-?HD)?|TrueHD|AAC|x26[45]|H\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG|DUAL|MULTi)(?![A-Za-z]))', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Leffe', '^(?:10bit-|8bit-)?(Leffe)$', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('Lektor / PLSUB / Dubbing PL', '\bLEKTOR\b|\bDUBBING[ ._-]?PL\b|\bPL[ ._-]?SUBS?\b|\bNAPISY(?:[ ._-]?PL)?\b|\bPL[ ._-]?DUB\b', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('Lektor / PLSUB / Dubbing PL', '\bLEKTOR\b|\bDUBBING[ ._-]?PL\b|\bPL[ ._-]?SUBS?\b|\bNAPISY(?:[ ._-]?PL)?\b|\bPL[ ._-]?DUB\b|\bPL[ ._-]AI\b', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('LiGaS', '^(?:10bit-|8bit-)?(LiGaS)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Liber8', '^(?:10bit-|8bit-)?(Liber8)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('LoRD', '^(?:10bit-|8bit-)?(LoRD)$', '');
@@ -408,7 +409,7 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('ROKU', '\b
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('ROVERS', '^(?:10bit-|8bit-)?(ROVERS)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('RTFM', '^(?:10bit-|8bit-)?(RTFM)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('RTN', '^(?:10bit-|8bit-)?(RTN)$', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('RU/UA, MULTi', '[Ѐ-ӿ]|\b(?:[MDAL]VO|Rus|Ukr)\b|\bMULTi(?=[ ._-]+(?:\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL)\b)|\bPL[ ._-]?SUBS?\b|\bLEKTOR(?:[ ._-]?PL)?\b|\bDUBBING[ ._-]PL\b', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('RU/UA, MULTi', '[Ѐ-ӿ]|\b(?:[MDAL]VO|Rus|Ukr)\b|\bMULTi(?=[ ._-]+(?:\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\.?26[45]|REPACK|PROPER)\b)|\bPL[ ._-]?SUBS?\b|\bLEKTOR(?:[ ._-]?PL)?\b|\bDUBBING[ ._-]PL\b|\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('RU4HD', '^(?:10bit-|8bit-)?(RU4HD)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('RUGGED', '^(?:10bit-|8bit-)?(RUGGED)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Rakuv', '-Rakuv\b', '');
@@ -585,6 +586,7 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('x0r', '^(?
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('x264', '[xh][ ._-]?264|\bAVC\b', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('xpost', '-xpost\b', '');
 INSERT INTO custom_formats (name, description) VALUES ('3D (block)', 'Optimizearr format (radarr)');
+INSERT INTO custom_formats (name, description) VALUES ('AI dub (block)', 'Optimizearr format (radarr, sonarr)');
 INSERT INTO custom_formats (name, description) VALUES ('AI upscale', 'Optimizearr format (radarr, sonarr)');
 INSERT INTO custom_formats (name, description) VALUES ('Audio description', 'Optimizearr format (radarr, sonarr)');
 INSERT INTO custom_formats (name, description) VALUES ('Audio lossless', 'Optimizearr format (radarr, sonarr)');
@@ -649,6 +651,16 @@ INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, 
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('3D (block)', 'BluRay3D', 'BluRay3D');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('3D (block)', 'BD3D', 'release_title', 'radarr', 0, 0);
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('3D (block)', 'BD3D', 'BD3D');
+INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('AI dub (block)', 'AI dub or voice-over', 'release_title', 'all', 0, 1);
+INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('AI dub (block)', 'AI dub or voice-over', 'AI dub or voice-over');
+INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('AI dub (block)', 'Not legacy x264', 'release_group', 'all', 1, 1);
+INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('AI dub (block)', 'Not legacy x264', 'Not legacy x264');
+INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('AI dub (block)', 'Not legacy x264 HQ', 'release_group', 'all', 1, 1);
+INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('AI dub (block)', 'Not legacy x264 HQ', 'Not legacy x264 HQ');
+INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('AI dub (block)', 'Not legacy x265', 'release_group', 'all', 1, 1);
+INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('AI dub (block)', 'Not legacy x265', 'Not legacy x265');
+INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('AI dub (block)', 'Not legacy x264 LO', 'release_group', 'all', 1, 1);
+INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('AI dub (block)', 'Not legacy x264 LO', 'Not legacy x264 LO');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('AI upscale', 'AI', 'release_title', 'all', 0, 1);
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('AI upscale', 'AI', 'AI');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('Audio description', 'Audio description', 'release_title', 'all', 0, 1);
@@ -4659,6 +4671,8 @@ INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, 
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('x265 fallback', 'Not a tier that keeps UTR re-uploads (sonarr)', 'Not a tier that keeps UTR re-uploads');
 INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 5600, 100);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', '3D (block)', 'radarr', -10000);
+INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'AI dub (block)', 'radarr', -10000);
+INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'AI dub (block)', 'sonarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'AI upscale', 'radarr', -2000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'AI upscale', 'sonarr', -2000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'Audio description', 'radarr', -10000);
@@ -4771,6 +4785,7 @@ INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'x265 fallback', 'radarr', 650);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'x265 fallback', 'sonarr', 650);
 INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (efficient)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 2200, 100);
+INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'AI dub (block)', 'sonarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'AI upscale', 'sonarr', -2000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'Audio description', 'sonarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'Audio lossless', 'sonarr', 20);
@@ -4827,6 +4842,7 @@ INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'x265 Tier 8 compact (NeoNoir, HODL, EmHD)', 'sonarr', 2200);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'x265 fallback', 'sonarr', 650);
 INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (keep)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 0, -1000, 5600, 100);
+INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'AI dub (block)', 'sonarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'AI upscale', 'sonarr', -2000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'Audio description', 'sonarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'Audio lossless', 'sonarr', 20);
@@ -4884,6 +4900,7 @@ INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'x265 fallback', 'sonarr', 650);
 INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (lossless)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 5600, 100);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', '3D (block)', 'radarr', -10000);
+INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', 'AI dub (block)', 'radarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', 'AI upscale', 'radarr', -2000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', 'Audio description', 'radarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', 'Audio lossless', 'radarr', 20);

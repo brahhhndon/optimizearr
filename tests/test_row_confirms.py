@@ -124,8 +124,8 @@ class TheSixAppsFixes(unittest.TestCase):
     def test_headings_and_buttons_say_the_effect(self):
         self.assertEqual(self.parts("indexer-disable", True, False), ("Turn off the indexer Slow in Prowlarr?",
                                                                        "Disable it"))
-        self.assertEqual(self.parts("indexer-priority", 25, 50), ("Give Slow a lower priority in Prowlarr?",
-                                                                   "Lower its priority"))
+        self.assertEqual(self.parts("indexer-priority", 25, 50), (
+            "Try Slow last in Prowlarr (priority 50, the lowest)?", "Try it last"))
         self.assertEqual(self.parts("indexer-reject-blocklisted", False, True),
                          ("Have radarr refuse torrents you already blocklisted?", "Turn it on"))
         self.assertEqual(self.parts("delay-protocol", "usenet", "torrent"),
@@ -224,7 +224,10 @@ class QueueUsenetNeedsYou(unittest.TestCase):
         self.assertIn("Open in Radarr ↗", cell)
         # the why moved into the Why cell (1.0.4): the buttons' column keeps only buttons
         self.assertNotIn("No Import… here", cell)
-        note = S.queue_noimport_note(r, libs)
+        # round 26: with Open in Radarr ↗ on the row (its hover says where), the group's lead says why; no line
+        self.assertEqual(S.queue_noimport_note(r, libs), "")
+        self.assertIn("title='Import it there: Activity → Queue → Manual Import (opens in a new tab)'", cell)
+        note = S.queue_noimport_note(r, {"radarr": {"app": "radarr", "mode": "tiered"}})   # no address: the line
         self.assertIn("No Import… here: import it in Radarr", note)
         self.assertIn("its Remove Completed setting", note)                  # the hover says why
         self.assertNotIn("known off", note)

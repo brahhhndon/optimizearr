@@ -22,17 +22,20 @@ class NavButtons(unittest.TestCase):
         self.assertIn("a.btn.nav,button.nav{background:var(--surf);border-color:var(--link);color:var(--link);", SRC)
 
     def test_every_forward_stepper_button_is_nav(self):
-        # the wizard's Next, To fix review's Next/Done, the apply all-clear's next step
-        self.assertIn("class=nav name=go value=next>", SRC)
+        # To fix review's Next/Done, the apply all-clear's next step. Round 26 J11: the setup wizard's Next and
+        # Done are its one filled primary button (the wizard's way forward was its least prominent button)
+        self.assertIn("class=pri name=go value=next>", SRC)
         self.assertIn("<a class='btn nav next' href=", SRC)
         self.assertIn("<a class='btn small nav' href='/setup'>Next: Setup's next step", SRC)
-        # no green (pri) button or link moves a stepper forward
+        # no other green (pri) button or link moves a stepper forward
         for m in re.finditer(r"class=['\"]?[^>]*\bpri\b[^>]*>([^<]*)<", SRC):
+            if "name=go value=next" in m.group(0) or m.group(1).startswith("Done: back to Setup"):
+                continue
             self.assertFalse(re.match(r"\s*(Next\b|Done\b)", m.group(1)), m.group(0)[:120])
 
     def test_wizard_step_has_nav_next_and_grey_back(self):
         html = S._wiz_form(3, "<p>x</p>", "Next", back=True)
-        self.assertIn("class=nav name=go value=next>Next ›</button>", html)
+        self.assertIn("class=pri name=go value=next>Next ›</button>", html)
         self.assertRegex(html, r"<button[^>]*name=go value=back>‹ Back</button>")
         self.assertNotRegex(html, r"class=pri[^>]*value=back")
 
@@ -51,8 +54,9 @@ class NavButtons(unittest.TestCase):
 
 
 class HideInline(unittest.TestCase):
-    def test_hide_alone_is_its_own_button(self):
-        self.assertIn("<div class='mrow inl'", SRC)
+    def test_hide_alone_goes_under_more(self):
+        # round 26, D1: Hide beside the first button squeezed the item column; it is always under More now
+        self.assertNotIn("<div class='mrow inl'", SRC)
 
 
 class AnimeRule(unittest.TestCase):
@@ -85,7 +89,7 @@ class AddonWords(unittest.TestCase):
         inst = {"app": "radarr", "mode": "addon", "features": {"language_guards": False}}
         self.assertIn("Read only does the same", S.addon_writes_words("radarr", inst))
         inst["features"]["language_blocks"] = True
-        self.assertIn("2 language formats", S.addon_writes_words("radarr", inst))
+        self.assertIn("3 language formats", S.addon_writes_words("radarr", inst))
 
     def test_own_formats_caveat(self):
         usage = {"libraries": {"radarr": {"profiles": [{"name": "HD", "formats": ["x265 (HD)", "BR-DISK", "LQ", "3D"]}]}}}
@@ -326,9 +330,9 @@ class IntegrationCards(unittest.TestCase):
         cur = [{"name": "Bazarr 1", "url": "http://b1:6767", "instances": ["radarr"], "api_key_env": "BAZARR_API_KEY"},
                {"name": "Bazarr 2", "url": "http://b2:6767", "instances": ["sonarr"], "api_key_env": "BAZARR_2_API_KEY"}]
         html = S._integration_card("bazarr", cur, None, None)
-        self.assertIn("2 configured", html)
-        self.assertIn("href='/settings?tab=keys#key-BAZARR_2_API_KEY'", html)
-        self.assertIn("run the setup wizard again", html)
+        self.assertIn("2 servers", html)
+        self.assertIn("Its secrets are read from <code>BAZARR_2_API_KEY</code>", html)
+        self.assertIn("Add another Bazarr", html)                   # a third one from the card itself
         self.assertIn("integration_remove", html)
 
     def test_local_prowlarr_reads_appdata_and_has_no_remove(self):

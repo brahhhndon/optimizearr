@@ -142,7 +142,9 @@ class Page(unittest.TestCase):
         self.assertIn("href='/settings?tab=libraries&amp;find=1#find'", html)
         self.assertNotIn("instance_add_many", html)
         html = S.render_instance_forms(view(static=True))
-        self.assertIn("Method is Static (a fixed address per app), so it doesn&#x27;t look around for libraries", html)
+        # Round 26 K27: one linked line, the same shape as Integrations' (conn_static_line)
+        self.assertIn("Method is Static: add each one by its address under Add one by hand (change it on "
+                      "<a href='/settings?tab=general#connection'>General → Connection</a>)", html)
         self.assertNotIn("find=1", html)
         v = view()
         v.pop("found")

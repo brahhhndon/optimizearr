@@ -69,7 +69,7 @@ class Queue(unittest.TestCase):
 
     def test_wide_columns_fit_two_buttons_more_and_explain(self):
         wide = media(S.CSS, "min-width:1280px")
-        self.assertIn("col.qc-act{width:310px}", wide)
+        self.assertIn("col.qc-act{width:300px}", wide)
         self.assertIn("div.rel wbr{display:none}", wide)     # one line with an ellipsis there
 
 

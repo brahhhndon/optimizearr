@@ -136,7 +136,8 @@ class Words(unittest.TestCase):
         out = S.apply_confirm_text({}, {"libraries": [{"instance": "radarr", "changes": 2}]},
                                    {"instances": {"radarr": {"mode": "tiered"}, "radarr-4k": {"mode": "protect"},
                                                   "sonarr-4k": {"mode": "addon"}}})
-        self.assertIn("radarr-4k (read only), sonarr-4k (language guards only)", out)
+        self.assertIn("<b>Nothing to change:</b> sonarr-4k (Language guards only).", out)
+        self.assertIn("<b>Read only, never written:</b> radarr-4k.", out)
         self.assertIn("reads them back to make sure they took, and runs the config check", out)
 
     def test_notify_types_in_words(self):
@@ -144,9 +145,9 @@ class Words(unittest.TestCase):
         self.assertEqual(set(S.NOTIFY_TYPE_WORDS), set(S.NOTIFY_TYPES))
 
     def test_queue_footer_and_report_only_line(self):
-        self.assertIn("they are never blocklisted (a blocklisted download counts as failed", SRC)
+        self.assertIn("never blocklisted (a blocklisted download counts as failed", SRC)
         self.assertNotIn("not blocklisted either unless", SRC)
-        self.assertIn("Next runs only report: nothing is removed until queue cleaning's removals are turned on", SRC)
+        self.assertIn('f" Removals turn on under {sched}." if str(hold).startswith("report only")', SRC)
 
 
 class FixRows(D.HttpBase):

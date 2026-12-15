@@ -17,7 +17,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 
 - **Every library starts Read only** (`protect`). A library you never listed counts as Read only too. Nothing is
   written there by plan and apply or by a scheduled job unless you opt in (a rename-only library,
-  `queue_clean.protected_libraries`, searches in `sweep.protected_libraries`). The page's one-title buttons (Search,
+  `queue_clean.protected_libraries`, searches in `sweep.protected_libraries`; each is a tick box on Settings → Libraries → Read only libraries,
+  behind a red confirm). The page's one-title buttons (Search,
   Grab, Monitor, Remove…, Replace file…, Delete this copy…) and the Apps fixes work on every library, Read only
   included, each behind its own confirm page where it changes something.
 - **Every job that writes on its own is off:** the upgrade search (once on, it also puts back the release group on
@@ -120,7 +121,7 @@ again instead).
   confirm page (it counts the titles that go back to their old profile), takes a pre-restore backup, then restores. From a terminal:
   `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
   backup is left and listed.
-- **The arrs' own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens
+- **Radarr's and Sonarr's own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens
   each arr's newest backup zip and checks its database on a temporary copy, so you find out a backup is broken
   before you need it.
 - **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`, with a

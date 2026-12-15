@@ -381,7 +381,9 @@ class PageForms(SC.Base):
         self.assertIn(">not a mapping</textarea>", body.decode())
 
     def test_typed_sections_and_paths_are_shown_as_typed(self):
-        card = S._integration_card("plex", None, None, None, typed={"sections": "Movies\nShows"})
+        # 1.0.5: in the date fix's own fold, once the card has an address
+        card = S._integration_card("plex", {"url": "http://p:32400"}, None, None,
+                                   typed={"sections": "Movies\nShows"})
         self.assertIn(">Movies\nShows</textarea>", card)
         card = S._integration_card("transmission", None, None, None,
                                    typed={"path_map": "a = ", "torrent_roots": "/x\n/y"})

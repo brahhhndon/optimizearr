@@ -26,8 +26,9 @@ class FixRows(C.ServiceBase):
         it = [i for i in svc.fix_items() if i["area"] == "problem"][0]
         self.assertEqual(it["what"], "Config check failed")
         self.assertEqual(it["link"], "/system/logs?job=verify&level=error")
-        # no "Open Read"; with Run again first on the row, the log button is under More, and the words say so
-        self.assertIn("Open More → Its log on the row", it["fix"])
+        # no "Open Read"; the log button is on the row, first, as on Status, and the words say so (round 26, D6)
+        self.assertIn("Open Its log on the row", it["fix"])
+        self.assertNotIn("clears itself", it["fix"])
         self.assertEqual(it.get("run"), "verify")                                          # its own Run again
         html = S.render_fix([dict(it, ignored=False)])
         self.assertIn(">Its log</a>", html)
@@ -58,7 +59,9 @@ class FixRows(C.ServiceBase):
         self.assertEqual(it["what"], "3 files: name lacks x265/HEVC")
         self.assertIn("matches x264 formats", it["means"])
         self.assertEqual(it["link"], "/mismatches?lib=radarr&kind=scores_as_x264")
-        self.assertIn("Rename…", it["fix"])
+        # no row names a title Rename… could take, so the row has no Rename… and its advice doesn't name one (D3)
+        self.assertNotIn("Rename…", it["fix"])
+        self.assertIn("the Naming fix", it["fix"])
         self.assertNotIn("the command", it["fix"])
 
     def test_hdr_and_size_rows_get_buttons_from_their_ids(self):
@@ -107,17 +110,17 @@ class FixRows(C.ServiceBase):
                         "label": "Stage as low quality"})
         html = S.fix_actions(it)
         self.assertLess(html.index("Stage as low quality"), html.index("Open Indexers"))
-        self.assertIn("class='pri'>Stage as low quality", html)
+        self.assertIn("class='pri rowpri'>Stage as low quality", html)     # one Stage style: outlined (D5)
 
-    def test_hide_is_its_own_button_when_it_is_the_only_extra(self):
-        # a row with one action besides Hide shows Hide inline (no More menu holding a single thing); a row with
-        # more actions keeps them, and Hide, under More. Each Hide button names its row for a screen reader
+    def test_hide_goes_under_more_even_as_the_only_extra(self):
+        # round 26, D1: Hide beside the row's button took about 600 px and squeezed the item column, so it is under
+        # More even when it is the only other action. Each Hide button names its row for a screen reader
         hide = S.fix_hide_row("newgroups:-:x", "/fix?area=newgroups", "Fakers")
         html = S.fix_actions(row("newgroups", lib=None), hide=hide)
-        # (a phone shows Hide in a More menu instead of beside the button: that copy is phone-only, 2.14)
         self.assertEqual(html.count("class=rmenu"), 1)
-        self.assertIn("<span class=ponly><span class=rmenu>", html)
-        self.assertIn("<div class='mrow inl'", html)
+        self.assertNotIn("class=ponly", html)
+        self.assertNotIn("mrow inl", html)
+        self.assertIn("Hide 30 days", html[html.index("class=rmenu"):])
         self.assertIn("aria-label='Hide Fakers for 30 days'", hide)
         self.assertIn("aria-label='Hide Fakers for good'", hide)
 
@@ -173,9 +176,9 @@ class FixPage(unittest.TestCase):
     def test_sort_by_library_only_where_libraries_differ(self):
         # TF27
         same = S.render_fix([row("hdr", "A"), row("hdr", "B")], area="hdr")
-        self.assertNotIn(">library</a>", same)
+        self.assertNotIn(">Library</a>", same)
         mixed = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn(">library</a>", mixed)
+        self.assertIn(">Library</a>", mixed)
 
     def test_many_sections_open_only_the_first_three(self):
         # TF28
@@ -190,7 +193,9 @@ class FixPage(unittest.TestCase):
         html = S.render_fix([row("storage", kind="stored twice")], tab="storage")
         self.assertIn("<th class=pk><span class=sr>Select</span></th>", html)
         self.assertIn("<span class=sr>Select</span></label>", html)
-        self.assertLess(html.index("<span class=t>"), html.index("<span class=kind>"))
+        # a Storage ideas kind is the blue state pill, not a code-like box (round 26, D13)
+        self.assertLess(html.index("<span class=t>"), html.index("<span class='pill p-note'>stored twice</span>"))
+        self.assertNotIn("<span class=kind>", html)
 
     def test_endnote_is_one_line(self):
         # TF34
@@ -326,7 +331,7 @@ class Queue(unittest.TestCase):
         h = S.confirm_flat(S.act_confirm_text(f, {"protocol": "torrent", "why": "far too small: 212 MB", "private": True}))
         self.assertIn("<h2>Remove Harbor Lights and delete its downloaded files?</h2>", h)
         self.assertIn("<code class=rel>Harbor.<wbr>Lights.<wbr>x264-Q</code>", h)
-        self.assertIn("Why it's on the list:</b> far too small: 212 MB", h)
+        self.assertIn("in <b>radarr</b>. <b>On the list because:</b> far too small: 212 MB", h)
         self.assertIn("Its tracker is private", h)
         u = S.confirm_flat(S.act_confirm_text(f, {"protocol": "usenet"}))
         self.assertIn("Wanted → Manual Import", u)

@@ -1,0 +1,57 @@
+{
+  "trash_id": "ce64a795bb3b633bd8daa586def00d5b",
+  "trash_scores": {
+    "default": -10000,
+    "keep": -10000,
+    "efficient": -10000
+  },
+  "name": "AI dub (block)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "AI dub or voice-over",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(?:\\b(?:PL|POL|ITA|GER|FR|FRE|VF|ESP|SPA|LAT|CZ|CZE|HUN|TUR|NL|SWE|NOR|DAN|FIN|HEB|ARA|HIN|RUS|UKR|KOR|JPN|CHI|CHN|ENG)[ ._-]+AI\\b(?![ ._-]*(?:upscal|enhanc|remaster|regrad))|\\bAI[ ._-]?(?:DUB(?:BED|BING|S)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO)\\b|\\b(?:DUB(?:BED|BING)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO|DUBBING)[ ._-]?(?:AI|IA|KI)\\b|\\bKI[ ._-]?(?:SYNCHRO|DUB|VERTONUNG)\\b|\\bIA[ ._-]?(?:DOBLAJE|DOBLADO|DOUBLAGE|DUBLAGEM|DOPPIAGGIO|DUB)\\b)"
+      }
+    },
+    {
+      "name": "Not legacy x264",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 HQ",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264HQ)$"
+      }
+    },
+    {
+      "name": "Not legacy x265",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY265)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 LO",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264LO)$"
+      }
+    }
+  ]
+}

@@ -143,7 +143,7 @@ class BareSettings(SCF.Base):
         page = self.req("GET", "/settings", self.ck)[1].decode()
         self.assertIn(f"<title>{dict(S.SETTINGS_TABS)[S.SETTINGS_LANDING]} · Settings", page)
         page = self.req("GET", "/settings?error=nope", self.ck)[1].decode()   # a refusal's row is on Keys
-        self.assertIn("<title>Keys · Settings", page)
+        self.assertIn("<title>Libraries · Settings", page)
 
 
 class FoundSomethingNotCounted(C.ServiceBase):

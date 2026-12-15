@@ -227,15 +227,16 @@ class Look(unittest.TestCase):
              {"arr": "far2", "state": "no app"}]
         h = S.render_prowlarr_sync(fleet([], sync=sync))
         self.assertIn("<details class=syncok><summary>11 libraries in step with Prowlarr</summary>", h)
-        table = h[h.index("<table>"):]
+        table = h[h.index("<table>"):h.index("</table>")]
         self.assertIn("odd", table)
+        self.assertLess(h.index("</table>"), h.index("<details class=syncok>"))    # the rows that differ come first
         self.assertNotIn("lib3", table)
         self.assertNotIn("far", table)
         self.assertIn("Prowlarr has no app for these 2 libraries (add them in Prowlarr → Settings → Apps, or ignore "
-                      "this if their indexers are set by hand): <b>far, far2</b>.", h)
+                      "this if their indexers are set by hand): <b class=warn>far, far2</b>.", h)
         self.assertNotIn("(each)", h)
         one = S.render_prowlarr_sync(fleet([], sync=sync[:12] + [{"arr": "far", "state": "no app"}]))
-        self.assertIn("<b>far</b>: Prowlarr has no app for this library", one)
+        self.assertIn("<b class=warn>far</b>: Prowlarr has no app for this library", one)
         alone = S.render_prowlarr_sync(fleet([], sync=sync[:3]))
         self.assertIn("All 3 libraries in step with Prowlarr", alone)
         self.assertNotIn("<table>", alone)
@@ -277,10 +278,11 @@ class ReviewFixes(unittest.TestCase):
     def test_buttons_sentence_agrees_in_number_and_a_true_share_is_not_printed(self):
         rows = [dict(ON, name="Aa", id=1, flags=["FAILING"]), dict(ON, name="Bb", id=2, flags=["FAILING"])]
         lead = S.indexers_lead({"indexers": [{"indexer": "Aa", "success": True}]}, fleet(rows))
-        self.assertIn("Their buttons are on their rows below", lead)
+        self.assertIn("<b>Aa</b> fails many of its searches. <b>Bb</b> fails many of its searches.", lead)
         self.assertNotIn("True%", lead)
-        self.assertIn("Its buttons are on its row below", S.indexers_lead(None, fleet(rows[:1])))
-        # a flagged row with no id has no buttons: no sentence about them
+        # the lead names the indexers; the rows' buttons explain themselves, so no sentence about them
+        self.assertNotIn("buttons", lead)
+        self.assertNotIn("buttons", S.indexers_lead(None, fleet(rows[:1])))
         self.assertNotIn("buttons", S.indexers_lead(None, fleet([{"name": "Cc", "enable": True,
                                                                   "flags": ["FAILING"]}])))
 

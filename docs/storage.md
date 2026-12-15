@@ -27,7 +27,8 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
    Read/Write; Compose: drop `:ro`), then **Settings → General → Quarantine**. To fix says so while the share is
    read-only.
-4. **Empty expired…** (optional, set in the config file only: no page has a switch for it): `quarantine.cleanup_enabled`.
+4. **Empty expired…** (optional): **Turn Empty expired… on…** on **Settings → Rules → Quarantine rules** (a red
+   confirm; `quarantine.cleanup_enabled`). The same card sets how many files a press may move and how long files wait.
 5. **Integrity scan** (optional): turn the job on under **Settings → Schedule**.
 
 ## The Storage page
@@ -121,8 +122,8 @@ drop `:ro`). To fix says so while the mount is read-only.
 
 ## Empty expired…
 
-Off until `quarantine.cleanup_enabled`, set in the config file only: no page has a switch for it, and turning
-quarantine on doesn't turn this on. On
+Off until `quarantine.cleanup_enabled`: **Turn Empty expired… on…** on **Settings → Rules → Quarantine rules**, a
+red confirm with a tick box (**Turn off…** is a plain save). Turning quarantine on doesn't turn this on. On
 **Storage → Quarantine**, **Empty expired…** permanently deletes quarantined files whose dated folder is older than
 `quarantine.expire_days` (30; never less than 7). A red confirm page lists each file and says it can't be undone; you
 tick the box; at most `quarantine.max_per_confirm` files a press. Every file is checked again right before it goes:

@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""Layout check: every page of the demo, rendered by headless Chrome, measured for layout bugs a text test can't see.
+
+1.0.4 shipped the Setup steps squeezed into a 44 px column (a stale `td.stc{width:44px}`): thousands of tests passed,
+because they read HTML strings, not boxes. This tool starts the demo itself (docs/screenshots/make.py, the same made-up
+data the screenshots use) on a free 127.0.0.1 port, drives headless Chrome over the DevTools protocol (a small stdlib
+websocket client below), crawls every same-origin GET link from / and measures each page at a desktop and a phone
+width. It exits 1 when any finding is not in ALLOWLIST. Run it before every release; it must pass.
+
+    python3 tools/layout_check.py                       # normal + big demos, 1400 and 390 px: the release check
+    python3 tools/layout_check.py --demo big --width 390
+    python3 tools/layout_check.py --only /setup /fix    # just these pages (path or path?query), no crawl
+    python3 tools/layout_check.py --json report.json    # the findings as JSON too ("-" for stdout)
+    python3 tools/layout_check.py --root /some/checkout # check another tree's service.py with its own make.py
+
+The rules (each finding names the page, the width, a CSS selector path to the element and its numbers):
+
+  squeezed   A block or table cell whose content box is under SQUEEZE_MAX_W px wide while it holds more than
+             SQUEEZE_MIN_CHARS characters that wrap to SQUEEZE_MIN_LINES lines or more: very tall and very narrow, the
+             1.0.4 Setup bug. A table cell is exempt while it has SQUEEZE_FAIR_SHARE of its fair share of the row
+             (the row's width over its cells) and no cell beside it is SQUEEZE_SIBLING_RATIO times wider: every column
+             of a crowded row is narrow on a phone. Also a table cell holding COLUMN_MIN_CHARS+ characters wrapped to COLUMN_MIN_LINES+
+             lines that is under COLUMN_MAX_SHARE of its row's width while a sibling cell in that row is at least
+             COLUMN_RATIO times wider and fits its own text in COLUMN_SIBLING_LINES lines or fewer (a text column
+             starved by its neighbours). Only the outermost squeezed box of a nest is reported.
+  overflow   The document scrolls sideways (scrollWidth wider than the viewport), or a visible element's box runs past
+             the viewport's left or right edge by more than OVERFLOW_TOL px while no ancestor scrolls or clips it
+             sideways. Elements entirely off screen (skip links, visually hidden text) are not counted; only the
+             outermost offender of a nest is reported.
+  overlap    Two interactive elements (a, button, input, select, textarea, summary) whose line boxes overlap by at
+             least OVERLAP_MIN px both ways, where neither contains the other. Padding on an element with no
+             background or border counts as tap area, not box, so it is left out. Pinned (fixed/sticky) elements are only
+             compared with other pinned elements, since the page scrolls under them.
+  clipped    An element with overflow-x hidden or clip whose scrollWidth passes its clientWidth by more than
+             CLIP_MIN_PX px (and CLIP_MIN_SHARE of its width) while it holds text and does not end in an ellipsis
+             (text-overflow: ellipsis is intentional).
+  http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
+             the demo links a few titles that are deliberately not found.)
+
+The page itself runs no JavaScript (its CSP has no script source); the measurements run through Runtime.evaluate,
+which DevTools runs outside the page's CSP. Closed <details> folds are measured closed, then again open (all opened
+at once; the open pass skips the overlap rule, since opened menus are meant to sit over the page).
+
+Nothing here contacts a host but 127.0.0.1: Chrome runs with its background networking off and a resolver that
+maps every other name to nothing."""
+import argparse, base64, collections, hashlib, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+# --- the rules' thresholds (see the docstring) -----------------------------------------------------------------------
+SQUEEZE_MAX_W = 120          # px of content width
+SQUEEZE_MIN_CHARS = 60
+SQUEEZE_MIN_LINES = 4
+SQUEEZE_FAIR_SHARE = 0.8     # a table cell at least this share of (row width / cells) is not squeezed,
+SQUEEZE_SIBLING_RATIO = 1.8  # unless a cell beside it is this many times wider
+COLUMN_MIN_CHARS = 80
+COLUMN_MIN_LINES = 6
+COLUMN_MAX_SHARE = 0.15      # of the row's width
+COLUMN_RATIO = 4.0
+COLUMN_SIBLING_LINES = 2
+OVERFLOW_TOL = 2             # px
+OVERLAP_MIN = 3              # px both ways
+CLIP_MIN_PX = 24
+CLIP_MIN_SHARE = 0.10
+HTTP_FAIL = 500
+
+WIDTHS = (1400, 390)
+DEMOS = {"normal": [], "big": ["--unraid", "--big"], "broken": ["--broken"]}
+DEFAULT_DEMOS = ("normal", "big")
+MAX_PAGES = 400              # per demo
+PER_SHAPE = 15               # pages per path and set of query keys (/title?lib=&id= has thousands)
+
+# links never followed: actions, sign-out, downloads and machine answers, the demo's own helper pages
+SKIP_PATH = re.compile(r"^/(?:logout|login|api/|metrics\b|healthz\b|ui/|img/|__)|/export\b|\.(?:csv|json|zip|png|svg|"
+                       r"ico|woff2|txt|gz|xml)$")
+SKIP_QUERY = re.compile(r"(?:^|&)(?:download|format|fmt)=")
+
+# Intentional cases: (rule, page regex, selector regex, reason). Each must say why the layout is right as it is.
+ALLOWLIST = [
+]
+
+
+# --- a minimal websocket client (RFC 6455), enough for the DevTools protocol -----------------------------------------
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+OP_CONT, OP_TEXT, OP_BIN, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
+
+
+def ws_accept(key):
+    """the Sec-WebSocket-Accept a server must answer to key"""
+    return base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+
+
+def encode_frame(opcode, payload, mask=None, fin=True):
+    """one frame; a client masks every frame (mask: 4 bytes, random when None)"""
+    if isinstance(payload, str):
+        payload = payload.encode()
+    mask = os.urandom(4) if mask is None else mask
+    head = bytes([(0x80 if fin else 0) | opcode])
+    n = len(payload)
+    if n < 126:
+        head += bytes([0x80 | n])
+    elif n < 1 << 16:
+        head += bytes([0x80 | 126]) + struct.pack("!H", n)
+    else:
+        head += bytes([0x80 | 127]) + struct.pack("!Q", n)
+    return head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+
+
+def decode_frame(buf):
+    """(fin, opcode, payload, bytes used) for the first whole frame in buf, or None while it is incomplete"""
+    if len(buf) < 2:
+        return None
+    fin, opcode = bool(buf[0] & 0x80), buf[0] & 0x0F
+    masked, n, i = bool(buf[1] & 0x80), buf[1] & 0x7F, 2
+    if n == 126:
+        if len(buf) < 4:
+            return None
+        n, i = struct.unpack("!H", buf[2:4])[0], 4
+    elif n == 127:
+        if len(buf) < 10:
+            return None
+        n, i = struct.unpack("!Q", buf[2:10])[0], 10
+    mask = b""
+    if masked:
+        if len(buf) < i + 4:
+            return None
+        mask, i = buf[i:i + 4], i + 4
+    if len(buf) < i + n:
+        return None
+    data = bytes(buf[i:i + n])
+    if masked:
+        data = bytes(b ^ mask[j % 4] for j, b in enumerate(data))
+    return fin, opcode, data, i + n
+
+
+class WebSocket:
+    """a blocking websocket to ws://127.0.0.1:port/path (the only host this tool talks to)"""
+
+    def __init__(self, url, timeout=60):
+        u = urllib.parse.urlparse(url)
+        if u.scheme != "ws" or u.hostname != "127.0.0.1":
+            raise ValueError("only ws://127.0.0.1 is allowed")
+        self.sock = socket.create_connection((u.hostname, u.port), timeout=timeout)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET {u.path or '/'} HTTP/1.1\r\nHost: 127.0.0.1:{u.port}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+                          .encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("websocket handshake: connection closed")
+            head += chunk
+        head, self.buf = head.split(b"\r\n\r\n", 1)
+        lines = head.decode("latin-1").split("\r\n")
+        if " 101 " not in lines[0] + " ":
+            raise ConnectionError(f"websocket handshake refused: {lines[0]}")
+        hdr = {k.strip().lower(): v.strip() for k, _, v in (ln.partition(":") for ln in lines[1:])}
+        if hdr.get("sec-websocket-accept") != ws_accept(key):
+            raise ConnectionError("websocket handshake: wrong Sec-WebSocket-Accept")
+        self.buf = bytearray(self.buf)
+
+    def send(self, text):
+        self.sock.sendall(encode_frame(OP_TEXT, text))
+
+    def recv(self):
+        """the next whole text message (continuations joined; pings answered)"""
+        parts, first = [], None
+        while True:
+            fr = decode_frame(self.buf)
+            if fr is None:
+                chunk = self.sock.recv(1 << 20)
+                if not chunk:
+                    raise ConnectionError("websocket closed")
+                self.buf += chunk
+                continue
+            fin, op, data, used = fr
+            del self.buf[:used]
+            if op == OP_PING:
+                self.sock.sendall(encode_frame(OP_PONG, data))
+                continue
+            if op == OP_CLOSE:
+                raise ConnectionError("websocket closed by the server")
+            if op != OP_CONT:
+                first = op
+            parts.append(data)
+            if fin:
+                msg = b"".join(parts)
+                return msg.decode() if first == OP_TEXT else msg
+
+    def close(self):
+        try:
+            self.sock.sendall(encode_frame(OP_CLOSE, b""))
+        except OSError:
+            pass
+        self.sock.close()
+
+
+# --- DevTools ------------------------------------------------------------------------------------------------------
+def chrome_path():
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "docs", "screenshots"))
+        import make  # noqa: F401  the screenshots' Chrome ($CHROME, Chrome or Chromium on the PATH, the macOS app)
+        return make.CHROME
+    except Exception:  # noqa: BLE001  make.py needs service.py; the path below is the same lookup
+        return (os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+                or shutil.which("chromium-browser") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def chrome_argv(chrome, profile):
+    """headless Chrome on a private profile: no macOS keychain prompt (a mock keychain, passwords in the profile),
+    no background networking, every host name but 127.0.0.1 resolving to nothing, DevTools on a free port"""
+    return [chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-gpu",
+            "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+            "--disable-component-update", "--disable-sync", "--disable-extensions", "--disable-default-apps",
+            "--no-pings", "--disable-domain-reliability", "--disable-client-side-phishing-detection",
+            "--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication",
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-debugging-port=0",
+            f"--user-data-dir={profile}", "about:blank"]
+
+
+class Chrome:
+    """headless Chrome on a private profile, one page target driven over one websocket"""
+
+    def __init__(self, chrome=None):
+        self.profile = tempfile.mkdtemp(prefix="optimizearr-layout-chrome-")
+        self.proc = subprocess.Popen(chrome_argv(chrome or chrome_path(), self.profile),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        port_file = os.path.join(self.profile, "DevToolsActivePort")
+        deadline = time.time() + 30
+        while not (os.path.exists(port_file) and len(open(port_file).read().split()) >= 2):
+            if time.time() > deadline or self.proc.poll() is not None:
+                self.close()
+                raise RuntimeError("Chrome did not start (set $CHROME to a Chrome or Chromium)")
+            time.sleep(0.1)
+        port, path = open(port_file).read().split()[:2]
+        self.ws = WebSocket(f"ws://127.0.0.1:{port}{path}")
+        self.next_id, self.events = 0, collections.deque()
+        target = self.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+        self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        for m in ("Page.enable", "Network.enable", "Runtime.enable"):
+            self.call(m, session=True)
+
+    def call(self, method, params=None, session=False, timeout=120):
+        self.next_id += 1
+        msg = {"id": self.next_id, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = self.session
+        self.ws.send(json.dumps(msg))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            m = json.loads(self.ws.recv())
+            if m.get("id") == self.next_id:
+                if "error" in m:
+                    raise RuntimeError(f"{method}: {m['error'].get('message')}")
+                return m.get("result", {})
+            if "method" in m:
+                self.events.append(m)
+        raise TimeoutError(method)
+
+    def wait_event(self, method, pred=lambda p: True, timeout=60):
+        deadline = time.time() + timeout
+        while True:
+            for e in list(self.events):
+                if e["method"] == method and pred(e.get("params", {})):
+                    self.events.remove(e)
+                    return e["params"]
+            if time.time() > deadline:
+                raise TimeoutError(method)
+            self.ws.sock.settimeout(max(0.1, deadline - time.time()))
+            try:
+                m = json.loads(self.ws.recv())
+            except socket.timeout:
+                raise TimeoutError(method)
+            finally:
+                self.ws.sock.settimeout(60)
+            if "method" in m:
+                self.events.append(m)
+
+    def viewport(self, width):
+        phone = width < 768
+        self.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 844 if phone else 900,
+                                                         "deviceScaleFactor": 2 if phone else 1, "mobile": phone},
+                  session=True)
+        self.call("Emulation.setTouchEmulationEnabled", {"enabled": phone}, session=True)
+        # the settled layout: the page turns its motion off for reduced motion (a fold eases open with a translate,
+        # which makes it a containing block for its popups until the transition ends)
+        self.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
+                  session=True)
+
+    def load(self, url, timeout=90):
+        """navigate; (HTTP status or None, error text or None)"""
+        self.events.clear()
+        r = self.call("Page.navigate", {"url": url}, session=True)
+        if r.get("errorText"):
+            return None, r["errorText"]
+        loader, status = r.get("loaderId"), None
+        try:
+            self.wait_event("Page.loadEventFired", timeout=timeout)
+        except TimeoutError:
+            return None, "the page did not finish loading"
+        for e in self.events:
+            p = e.get("params", {})
+            if e["method"] == "Network.responseReceived" and p.get("type") == "Document" and \
+                    p.get("loaderId") == loader:
+                status = p["response"].get("status")
+        return status, None
+
+    def evaluate(self, expr):
+        r = self.call("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True},
+                      session=True)
+        if "exceptionDetails" in r:
+            raise RuntimeError("measure: " + json.dumps(r["exceptionDetails"])[:400])
+        return r["result"].get("value")
+
+    def close(self):
+        try:
+            self.ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+
+# --- what the page is asked (run by DevTools; the page's CSP doesn't apply) ---------------------------------------------
+MEASURE_JS = r"""
+(async (openAll) => {
+  await document.fonts.ready;
+  const D = document.documentElement, VW = D.clientWidth;
+  if (openAll) for (const d of document.querySelectorAll('details:not([open])')) d.open = true;
+  // let the page settle: two frames, then every finite animation or transition (folds animate as they open)
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const finite = document.getAnimations().filter(a => isFinite(a.effect && a.effect.getComputedTiming().endTime));
+  await Promise.race([Promise.all(finite.map(a => a.finished.catch(() => null))),
+                      new Promise(r => setTimeout(r, 3000))]);
+  const csCache = new Map();
+  const cs = el => { let c = csCache.get(el); if (!c) { c = getComputedStyle(el); csCache.set(el, c); } return c; };
+  const sel = el => {
+    const parts = [];
+    while (el && el.nodeType === 1 && el !== D) {
+      let s = el.tagName.toLowerCase();
+      if (el.id) { parts.unshift(s + '#' + el.id); break; }
+      const cls = [...el.classList].slice(0, 2);
+      if (cls.length) s += '.' + cls.join('.');
+      const p = el.parentElement;
+      if (p) { const same = [...p.children].filter(c => c.tagName === el.tagName);
+               if (same.length > 1) s += ':nth-of-type(' + (same.indexOf(el) + 1) + ')'; }
+      parts.unshift(s); el = p;
+    }
+    return parts.join(' > ');
+  };
+  // rendered and visible: not display:none, not visibility:hidden, not inside a closed <details> (whose content
+  // Chrome keeps laid out under content-visibility: hidden)
+  // nor clipped away by an ancestor (the visually hidden pattern: clip: rect(0 0 0 0), a 1px box with overflow hidden)
+  const gone = new Map();
+  const clippedAway = el => {
+    if (!el || el === D) return false;
+    if (gone.has(el)) return gone.get(el);
+    const c = cs(el);
+    let v = (c.clip !== 'auto' && c.position === 'absolute') || (c.clipPath !== 'none' && /inset\(50%|rect\(0/.test(c.clipPath));
+    if (!v && c.overflow !== 'visible') { const r = el.getBoundingClientRect(); v = r.width <= 1 || r.height <= 1; }
+    v = v || clippedAway(el.parentElement);
+    gone.set(el, v); return v;
+  };
+  const shown = el => el.checkVisibility({visibilityProperty: true}) && !clippedAway(el);
+  const words = el => ((el.innerText === undefined ? el.textContent : el.innerText) || '').replace(/\s+/g, ' ').trim();
+  const lh = c => { const v = parseFloat(c.lineHeight); return isNaN(v) ? parseFloat(c.fontSize) * 1.2 : v; };
+  const textLines = (el, c) => {
+    const r = document.createRange(); r.selectNodeContents(el);
+    const h = r.getBoundingClientRect().height;
+    return Math.round(h / Math.max(1, lh(c)));
+  };
+  const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
+                          'inline-flex', 'inline-grid']);
+  const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
+               clipped: [], inter: [], links: []};
+  const all = document.body ? document.body.querySelectorAll('*') : [];
+  const offenders = new Set();
+  for (const el of all) {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1 || !shown(el)) continue;
+    const c = cs(el);
+    // squeezed: narrow and tall boxes with a lot of text
+    if (r.width < 220 && r.height > 50 && BLOCKY.has(c.display)) {
+      const t = words(el);
+      if (t.length > 40) {
+        const cw = el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
+        // a table cell's fair share: its row's width over its cell count
+        let fair = 0, sib = 0;
+        if (c.display === 'table-cell' && el.parentElement) {
+          const sibs = [...el.parentElement.children].filter(x => x.tagName === 'TD' || x.tagName === 'TH');
+          fair = Math.round(el.parentElement.getBoundingClientRect().width / Math.max(1, sibs.length));
+          for (const x of sibs) if (x !== el) sib = Math.max(sib, Math.round(x.getBoundingClientRect().width));
+        }
+        out.squeezed.push({sel: sel(el), w: Math.round(cw), ow: Math.round(r.width), fair, sib, h: Math.round(r.height),
+                           chars: t.length, lines: textLines(el, c), text: t.slice(0, 80)});
+      }
+    }
+    // overflow past the viewport's edges
+    if ((r.right > VW + 2 || r.left < -2) && !(r.right <= 0 || r.left >= VW)) offenders.add(el);
+    // clipped sideways
+    if ((c.overflowX === 'hidden' || c.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 8) {
+      const t = words(el);
+      if (t) out.clipped.push({sel: sel(el), sw: el.scrollWidth, cw: el.clientWidth,
+                               ellipsis: c.textOverflow === 'ellipsis', text: t.slice(0, 80)});
+    }
+  }
+  for (const el of offenders) {
+    if (el.parentElement && offenders.has(el.parentElement)) continue;
+    let clipped = false;
+    for (let a = el.parentElement; a && a !== D; a = a.parentElement) {
+      const ox = cs(a).overflowX;
+      if (ox !== 'visible') { clipped = true; break; }
+    }
+    if (clipped) continue;
+    const r = el.getBoundingClientRect();
+    out.overflow.push({sel: sel(el), left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width),
+                       text: words(el).slice(0, 60)});
+  }
+  // table rows where some cell wraps a lot: every cell's width, lines and characters
+  for (const tr of document.querySelectorAll('tr')) {
+    const cells = [...tr.children].filter(c => c.tagName === 'TD' || c.tagName === 'TH');
+    if (cells.length < 2) continue;
+    const rw = tr.getBoundingClientRect().width;
+    if (rw <= 1) continue;
+    const info = cells.map(c => { const s = cs(c);
+      return {sel: sel(c), w: Math.round(c.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)),
+              lines: textLines(c, s), chars: words(c).length}; });
+    if (info.some(i => i.lines >= 5)) out.cells.push({row: sel(tr), rw: Math.round(rw), cells: info});
+  }
+  // interactive elements: their line boxes, which interactive elements contain them, pinned or not
+  if (!openAll) {
+    const list = [...document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,summary')];
+    const idx = new Map(list.map((e, i) => [e, i]));
+    const pinned = new Map();
+    const isPinned = el => {
+      if (!el || el === D) return false;
+      if (pinned.has(el)) return pinned.get(el);
+      const p = cs(el).position;
+      const v = p === 'fixed' || p === 'sticky' || isPinned(el.parentElement);
+      pinned.set(el, v); return v;
+    };
+    list.forEach((el, i) => {
+      if (!shown(el) || parseFloat(cs(el).opacity) === 0) return;
+      // the box a reader sees: padding with no background or border around it only widens the tap area
+      const c = cs(el);
+      const bare = c.backgroundColor === 'rgba(0, 0, 0, 0)' && c.backgroundImage === 'none' &&
+        !parseFloat(c.borderTopWidth) && !parseFloat(c.borderBottomWidth) && !parseFloat(c.borderLeftWidth) &&
+        !parseFloat(c.borderRightWidth);
+      const pad = k => bare ? parseFloat(c['padding' + k]) || 0 : 0;
+      const rs = [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      const rects = rs.map((r, j) => [Math.round(r.left + (j === 0 ? pad('Left') : 0)), Math.round(r.top + pad('Top')),
+                                      Math.round(r.right - (j === rs.length - 1 ? pad('Right') : 0)),
+                                      Math.round(r.bottom - pad('Bottom'))]);
+      if (!rects.length) return;
+      const anc = [];
+      for (let a = el.parentElement; a; a = a.parentElement) if (idx.has(a)) anc.push(idx.get(a));
+      out.inter.push({i, sel: sel(el), rects, anc, pinned: isPinned(el)});
+    });
+    for (const a of document.querySelectorAll('a[href]')) {
+      if (a.closest('form[method=post i]')) continue;
+      out.links.push(a.href);
+    }
+  }
+  return JSON.stringify(out);
+})
+"""
+
+
+# --- the rules (pure functions over the measurements, so the tests need no browser) -----------------------------------
+def _outermost(items):
+    """drop items whose selector sits inside another item's selector"""
+    sels = sorted({i["sel"] for i in items}, key=len)
+    keep = set()
+    for s in sels:
+        if not any(s.startswith(k + " > ") for k in keep):
+            keep.add(s)
+    return [i for i in items if i["sel"] in keep]
+
+
+def rule_squeezed(m):
+    out = []
+    for b in m.get("squeezed", []):
+        if b.get("fair") and b.get("ow", 0) >= SQUEEZE_FAIR_SHARE * b["fair"] and \
+                b.get("sib", 0) < SQUEEZE_SIBLING_RATIO * b.get("ow", 0):
+            continue                # a cell with its fair share of a crowded row (a side-by-side table on a phone)
+        if b["w"] < SQUEEZE_MAX_W and b["chars"] > SQUEEZE_MIN_CHARS and b["lines"] >= SQUEEZE_MIN_LINES:
+            out.append(dict(rule="squeezed", sel=b["sel"],
+                            detail=f"{b['w']}px wide, {b['chars']} chars on {b['lines']} lines: {b['text']!r}"))
+    for row in m.get("cells", []):
+        cells, rw = row["cells"], max(1, row["rw"])
+        for c in cells:
+            if c["chars"] < COLUMN_MIN_CHARS or c["lines"] < COLUMN_MIN_LINES or c["w"] >= COLUMN_MAX_SHARE * rw:
+                continue
+            wide = [s for s in cells if s is not c and s["w"] >= COLUMN_RATIO * max(1, c["w"])
+                    and s["lines"] <= COLUMN_SIBLING_LINES]
+            if wide:
+                out.append(dict(rule="squeezed", sel=c["sel"],
+                                detail=f"{c['w']}px of a {rw}px row, {c['chars']} chars on {c['lines']} lines, "
+                                       f"beside {wide[0]['sel'].rsplit(' > ', 1)[-1]} at {wide[0]['w']}px on "
+                                       f"{wide[0]['lines']} line(s)"))
+    # one finding per element; then only the outermost of a nest
+    seen, uniq = set(), []
+    for f in out:
+        if f["sel"] not in seen:
+            seen.add(f["sel"])
+            uniq.append(f)
+    return _outermost(uniq)
+
+
+def rule_overflow(m):
+    out = []
+    vw, sw = m.get("vw", 0), m.get("sw", 0)
+    if sw > vw + OVERFLOW_TOL:
+        out.append(dict(rule="overflow", sel="html", detail=f"the page scrolls sideways: {sw}px wide in a {vw}px "
+                                                            f"viewport"))
+    for e in m.get("overflow", []):
+        past = max(e["right"] - vw, -e["left"])
+        if past > OVERFLOW_TOL:
+            out.append(dict(rule="overflow", sel=e["sel"],
+                            detail=f"box {e['left']}..{e['right']}px in a {vw}px viewport ({past}px past the edge): "
+                                   f"{e['text']!r}"))
+    return out
+
+
+def _hit(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return (w, h) if w >= OVERLAP_MIN and h >= OVERLAP_MIN else None
+
+
+def rule_overlap(m):
+    items = m.get("inter", [])
+    boxes = sorted(((r, it) for it in items for r in it["rects"]), key=lambda x: x[0][1])
+    active, out, seen = [], [], set()
+    for r, it in boxes:
+        active = [(r2, it2) for r2, it2 in active if r2[3] > r[1]]
+        for r2, it2 in active:
+            if it2["i"] == it["i"] or it2["i"] in it["anc"] or it["i"] in it2["anc"]:
+                continue
+            if it["pinned"] != it2["pinned"]:
+                continue
+            hit = _hit(r, r2)
+            key = tuple(sorted((it["i"], it2["i"])))
+            if hit and key not in seen:
+                seen.add(key)
+                a, b = sorted((it2, it), key=lambda x: x["i"])
+                out.append(dict(rule="overlap", sel=a["sel"],
+                                detail=f"overlaps {b['sel']} by {hit[0]}x{hit[1]}px"))
+        active.append((r, it))
+    return out
+
+
+def rule_clipped(m):
+    out = []
+    for c in m.get("clipped", []):
+        over = c["sw"] - c["cw"]
+        if c.get("ellipsis") or over <= CLIP_MIN_PX or over <= CLIP_MIN_SHARE * max(1, c["cw"]):
+            continue
+        out.append(dict(rule="clipped", sel=c["sel"],
+                        detail=f"{c['sw']}px of content in a {c['cw']}px box, {over}px cut off: {c['text']!r}"))
+    return _outermost(out)
+
+
+def rule_http(status, error):
+    if error:
+        return [dict(rule="http", sel="-", detail=f"did not load: {error}")]
+    if status is None:
+        return [dict(rule="http", sel="-", detail="no HTTP answer")]
+    if status >= HTTP_FAIL:
+        return [dict(rule="http", sel="-", detail=f"HTTP {status}")]
+    return []
+
+
+RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped)
+
+
+def check(m, overlap=True):
+    """every finding for one measurement"""
+    out = []
+    for rule in RULES:
+        if rule is rule_overlap and not overlap:
+            continue
+        out.extend(rule(m))
+    return out
+
+
+def allowed(f, allowlist=None):
+    """the allowlist entry's reason when f is intentional, else None"""
+    for rule, page, sel, reason in (ALLOWLIST if allowlist is None else allowlist):
+        if rule == f["rule"] and re.search(page, f["page"]) and re.search(sel, f["sel"]):
+            return reason
+    return None
+
+
+# --- crawling ------------------------------------------------------------------------------------------------------
+def page_key(url, origin):
+    """path?query for a same-origin GET page worth checking, else (None, why skipped)"""
+    u = urllib.parse.urlsplit(url)
+    if f"{u.scheme}://{u.netloc}" != origin:
+        return None, "other origin"
+    path = u.path or "/"
+    if SKIP_PATH.search(path):
+        return None, "action, download or helper"
+    if SKIP_QUERY.search(u.query):
+        return None, "download"
+    q = urllib.parse.urlencode(sorted(urllib.parse.parse_qsl(u.query, keep_blank_values=True)))
+    return (path + ("?" + q if q else "")), None
+
+
+def shape(key):
+    u = urllib.parse.urlsplit(key)
+    return u.path + "?" + ",".join(sorted({k for k, _ in urllib.parse.parse_qsl(u.query, keep_blank_values=True)}))
+
+
+# --- the demo ------------------------------------------------------------------------------------------------------
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class Demo:
+    """docs/screenshots/make.py of root, serving one variant on a free port, in its own process"""
+
+    def __init__(self, variant, root=ROOT):
+        self.port = free_port()
+        self.log = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen([sys.executable, os.path.join(root, "docs", "screenshots", "make.py"),
+                                      str(self.port)] + DEMOS[variant], cwd=root, stdout=self.log,
+                                     stderr=subprocess.STDOUT)
+        deadline = time.time() + 300
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", self.port), timeout=1).close()
+                break
+            except OSError:
+                if self.proc.poll() is not None or time.time() > deadline:
+                    self.log.seek(0)
+                    tail = self.log.read().decode(errors="replace")[-2000:]
+                    self.close()
+                    raise RuntimeError(f"the {variant} demo did not start:\n{tail}")
+                time.sleep(0.3)
+        self.origin = f"http://127.0.0.1:{self.port}"
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.log.close()
+
+
+def measure(chrome, url, width, log):
+    """findings for one page at one width, and its same-origin links"""
+    status, error = chrome.load(url)
+    found = rule_http(status, error)
+    if found:
+        return found, [], status
+    if status and status >= 400:
+        log(f"  note: {url} answered HTTP {status}")
+    m = json.loads(chrome.evaluate(MEASURE_JS + "(false)"))
+    found = check(m)
+    links = m.get("links", [])
+    m2 = json.loads(chrome.evaluate(MEASURE_JS + "(true)"))           # every fold open (no reload: opens are kept)
+    have = {(f["rule"], f["sel"]) for f in found}
+    found += [dict(f, detail=f["detail"] + " (with every fold open)") for f in check(m2, overlap=False)
+              if (f["rule"], f["sel"]) not in have]
+    return found, links, status
+
+
+def run_demo(chrome, demo, variant, widths, only, max_pages, log):
+    findings, skipped, pages = [], collections.Counter(), []
+    for width in widths:
+        chrome.viewport(width)
+        if only or pages:
+            todo = list(only or pages)
+            for key in todo:
+                log(f"[{variant} {width}] {key}")
+                for f in measure(chrome, demo.origin + key, width, log)[0]:
+                    findings.append(dict(f, demo=variant, page=key, width=width))
+            continue
+        queue, seen, per_shape = collections.deque(["/"]), {"/"}, collections.Counter({shape("/"): 1})
+        while queue:
+            key = queue.popleft()
+            pages.append(key)
+            log(f"[{variant} {width}] {key}")
+            found, links, _ = measure(chrome, demo.origin + key, width, log)
+            for f in found:
+                findings.append(dict(f, demo=variant, page=key, width=width))
+            for link in links:
+                k, why = page_key(link, demo.origin)
+                if k is None:
+                    skipped[why] += 1
+                    continue
+                if k in seen:
+                    continue
+                seen.add(k)
+                if per_shape[shape(k)] >= PER_SHAPE:
+                    skipped[f"more than {PER_SHAPE} of {shape(k)}"] += 1
+                    continue
+                if len(queue) + len(pages) >= max_pages:
+                    skipped[f"past the {max_pages}-page cap"] += 1
+                    continue
+                per_shape[shape(k)] += 1
+                queue.append(k)
+    return findings, skipped, pages
+
+
+def report(findings, skipped_all, pages_all, seconds):
+    lines = []
+    bad = [f for f in findings if not f.get("allowed")]
+    ok = [f for f in findings if f.get("allowed")]
+    for variant, pages in pages_all.items():
+        lines.append(f"{variant} demo: {len(pages)} pages")
+    for variant, skipped in skipped_all.items():
+        for why, n in sorted(skipped.items()):
+            lines.append(f"  skipped ({variant}): {n} links, {why}")
+    by = collections.defaultdict(list)
+    for f in bad:
+        by[(f["demo"], f["page"], f["width"])].append(f)
+    for (variant, page, width), fs in sorted(by.items(), key=lambda x: (x[0][0], x[0][1], x[0][2])):
+        lines.append(f"\n{variant} {page} @ {width}px")
+        for f in fs:
+            lines.append(f"  {f['rule']:9} {f['sel']}\n            {f['detail']}")
+    if ok:
+        lines.append(f"\n{len(ok)} allowlisted finding(s):")
+        for f in ok:
+            lines.append(f"  {f['rule']} {f['demo']} {f['page']} @ {f['width']}px {f['sel']}: {f['allowed']}")
+    lines.append(f"\n{'LAYOUT CHECK FAILED' if bad else 'LAYOUT CHECK PASSED'}: {len(bad)} finding(s), "
+                 f"{len(ok)} allowlisted, {sum(len(p) for p in pages_all.values())} pages, {seconds:.0f}s")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", nargs="+", metavar="PATH", help="just these pages (no crawl)")
+    ap.add_argument("--width", type=int, action="append", help=f"viewport width (repeatable; default {WIDTHS})")
+    ap.add_argument("--demo", choices=sorted(DEMOS), action="append",
+                    help=f"which demo (repeatable; default {', '.join(DEFAULT_DEMOS)})")
+    ap.add_argument("--max-pages", type=int, default=MAX_PAGES, help="pages per demo (default %(default)s)")
+    ap.add_argument("--json", metavar="FILE", help="write the findings as JSON (- for stdout)")
+    ap.add_argument("--root", default=ROOT, help="the checkout whose make.py and service.py to run")
+    ap.add_argument("--quiet", action="store_true", help="no per-page progress")
+    a = ap.parse_args(argv)
+    widths, variants = a.width or list(WIDTHS), a.demo or list(DEFAULT_DEMOS)
+    only = [p if p.startswith("/") else "/" + p for p in a.only] if a.only else None
+    log = (lambda s: None) if a.quiet else (lambda s: print(s, file=sys.stderr, flush=True))
+    t0 = time.time()
+    findings, skipped_all, pages_all = [], {}, {}
+    chrome = Chrome()
+    try:
+        for variant in variants:
+            demo = Demo(variant, os.path.abspath(a.root))
+            try:
+                fs, skipped, pages = run_demo(chrome, demo, variant, widths, only, a.max_pages, log)
+            finally:
+                demo.close()
+            findings += fs
+            skipped_all[variant], pages_all[variant] = skipped, (only or pages)
+    finally:
+        chrome.close()
+    for f in findings:
+        f["allowed"] = allowed(f)
+    text = report(findings, skipped_all, pages_all, time.time() - t0)
+    if a.json:
+        data = json.dumps({"findings": findings, "pages": pages_all,
+                           "skipped": {k: dict(v) for k, v in skipped_all.items()}}, indent=1)
+        if a.json == "-":
+            print(data)
+        else:
+            with open(a.json, "w") as fh:
+                fh.write(data)
+    print(text, file=sys.stderr if a.json == "-" else sys.stdout)
+    return 1 if any(not f["allowed"] for f in findings) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

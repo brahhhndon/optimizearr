@@ -1,7 +1,7 @@
 """Servarr polish: toolbar actions, sidebar badges and the running pill, the theme switch, sortable
 headings and quick filters, the confirm dialog, the Disk Space panel and the page footer. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, json, os, re, sys, unittest, urllib.parse
+import datetime, json, os, re, sys, time, unittest, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -182,8 +182,24 @@ class Badges(C.ServiceBase):
         self.assertIn("prefers-reduced-motion:reduce", S.CSS)
         self.assertIn("&lt;x&gt;", S.running_html("<x>"))
 
+    def test_setup_count_is_never_stale(self):
+        """1.0.5: the sidebar said 9/11 on every page until Setup or Status was opened again"""
+        svc = self.service(jobs={})
+        live = svc.nav_state()["badges"].get("setup")           # never counted yet: counted now, on any page
+        self.assertTrue(live and live[0] < live[1])
+        svc._setup_progress = (0, live[1])                     # an old count, from before a step was answered
+        svc._setup_progress_at = None                           # what a POST leaves
+        self.assertEqual(svc.nav_state()["badges"].get("setup"), live)
+        svc._setup_progress = (0, live[1])
+        svc._setup_progress_at = time.monotonic() - S.SETUP_BADGE_MAX_AGE - 1   # a job may have finished a step
+        self.assertEqual(svc.nav_state()["badges"].get("setup"), live)
+        svc._setup_progress = (0, live[1])
+        svc._setup_progress_at = time.monotonic()               # fresh: no recount on every page
+        self.assertEqual(svc.nav_state()["badges"].get("setup"), (0, live[1]))
+
     def test_service_counts(self):
         svc = self.service(jobs={})
+        svc._setup_progress, svc._setup_progress_at = (9, 9), time.monotonic()   # Setup done: its own test below
         self.assertEqual(svc.nav_state(), {"badges": {}, "running": None})
         wj(os.path.join(svc.state_dir, "queue-clean.json"), {"rows": [
             {"instance": "radarr", "downloadId": "a", "title": "Q", "category": "needs_you"},
@@ -355,7 +371,7 @@ class Tables(unittest.TestCase):
         self.assertLess(html.index("w1"), html.index("w3"))
         html = S.render_history(ev, sort="type", d="asc")
         self.assertLess(html.index("w2"), html.index("w3"))
-        self.assertIn("<div class=qf>", html)
+        self.assertIn("<div class='qf kinds' aria-label='Activity kinds'>", html)
 
     def test_fix_sort_direction(self):
         items = [{"id": f"storage:{i}", "area": "storage", "what": f"T{i}", "library": "", "detail": "",

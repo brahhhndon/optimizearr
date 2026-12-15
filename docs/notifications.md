@@ -29,7 +29,7 @@ Keys).
    or 403 means the token or webhook URL is wrong or was revoked, 404 that the webhook was deleted or the URL is cut
    short, 400 that the service didn't accept the message (Telegram: the chat id; Pushover: the user key), and an
    error such as `URLError` that the address couldn't be reached from the container.
-4. Optional: set **Quiet hours** and the **digest** time; tick *include titles and details* only for a private topic
+4. Optional: set **Quiet hours** and the **digest** time; tick *Include titles and details* only for a private topic
    (titles are sent).
 
 ## Targets
@@ -138,7 +138,7 @@ choice applies and the confirm says that the target won't get the household noti
 ## Delivery log and mutes
 
 Settings → Notifications keeps a **Delivery log** of the last 200 pushes (`state/notify-log.jsonl`): when, the kind of
-target (ntfy, discord, apprise, webhook, gotify, pushover, telegram, slack; never its URL, topic or token), the alert key, its level and the HTTP status or the
+target (ntfy, discord, apprise, webhook, gotify, pushover, telegram, slack; never its URL, topic or token), the alert (by name; its key on hover), its level and the HTTP status or the
 kind of error (never the error's text, which can carry the URL). Under a failure, one line says what it means, built
 from the status alone: 401 or 403, the token or webhook URL is wrong or was revoked (save it again on Settings →
 Keys); 404, the webhook was deleted or the URL is cut short; 400, the message wasn't accepted (Telegram: the chat id;

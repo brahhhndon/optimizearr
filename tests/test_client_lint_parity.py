@@ -54,7 +54,7 @@ class ClientLint(unittest.TestCase):
             T.finding("warn", "client-paused-add", "adds <paused>", "untick it")]}]}
         html = S.render_fleet(S.clean_report("fleet", rep))
         self.assertIn("adds &lt;paused&gt;", html)
-        self.assertIn("Fix: untick it", html)
+        self.assertIn("Fix: Untick it", html)
 
 
 class WatchMerge(unittest.TestCase):
@@ -216,7 +216,7 @@ class BulkRename(unittest.TestCase):
         self.assertEqual([k for k, _, _ in done], [("radarr", "1", "")])
         self.assertEqual(len(refused), 2)
         html = S.confirm_flat(S.bulk_rename_confirm_text(done, refused))
-        self.assertIn("<td class=mut>a</td><td>b</td>", html)
+        self.assertIn("<td class='mut rnow'>a</td><td>b</td>", html)
         self.assertIn("<b>Undo:</b> none by button", html)
 
     def test_confirmed_sends_one_single_rename_each(self):

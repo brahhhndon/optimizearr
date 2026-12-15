@@ -18,8 +18,8 @@ one year; add a season for a series). Each title page has the same check as a **
 on To fix link to it. One card per match shows:
 
 - its files, and which list of the upgrade search each is on (x264 files waiting for an x265 encode, x265 files
-  below their best rank, below the arr's cutoff, or missing; [the four lanes](upgrade-search.md#what-it-searches)),
-  or the rule that keeps it out: Keep this copy, upgrades off, not monitored, not released yet, too small a gain (`cf_score_min_gain`), a lane
+  below their best rank, below the arr's cutoff, or missing, and the fix lanes: wrong audio language, 4K HDR, broken
+  files; [the lanes](upgrade-search.md#what-it-searches)), with why a fix lane won't search a file it found, or the rule that keeps it out: Keep this copy, upgrades off, not monitored, not released yet, too small a gain (`cf_score_min_gain`), a lane
   turned off, x265 files that still score as unknown;
 - what holds it now: skipped (snoozed), searched or grabbed recently, in the queue, waiting for the naming fix;
 - its last searches by the upgrade search, the releases the arr rejected and why, and its place in the last plan;

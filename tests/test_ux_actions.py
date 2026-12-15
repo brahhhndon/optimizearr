@@ -88,8 +88,7 @@ class Confirms(unittest.TestCase):
                              "radarr4k": {"mode": "protect"}}}
         html = S.apply_confirm_text({"plan": ""}, pd, cfg)
         self.assertIn("Apply 3 changes to radarr?", html)
-        self.assertIn("Left alone:", html)
-        self.assertIn("radarr4k (read only)", html)
+        self.assertIn("<b>Read only, never written:</b> radarr4k.", html)
         self.assertIn("Undo:", html)
         self.assertEqual(S.apply_confirm_label(pd), "Apply 3 changes")
 

@@ -115,9 +115,11 @@ class EstimatePage(unittest.TestCase):
 
     def test_unknown_explained_below_the_table(self):
         html = S.render_simulate(self.sim())
-        self.assertIn("Est. change is unknown where one side has fewer than 5 files", html)
-        self.assertIn("An estimate needs 5 or more files that would upgrade and 5 or more already at the target", html)
-        self.assertIn("and 2 ranked x265 files to measure from", html)
+        self.assertIn("<summary>Why unknown?</summary>", html)
+        self.assertIn("An estimate needs at least 5 files on each side: files that would upgrade, and files already "
+                      "at the target to measure from.", html)
+        # each library's two counts in a small table: 6 to upgrade, 2 ranked x265 files to measure from
+        self.assertIn("<td class=num>6</td><td class=num>2</td></tr>", html)
         self.assertIn("often 4 to 6 GB (<a href='https://github.com/brahhhndon/optimizearr#how-much-space' "
                       "target=_blank rel=noopener>How much space? ↗</a>)", html)
         self.assertIn("<td class=num>unknown</td>", html)                # the table keeps "unknown", no number

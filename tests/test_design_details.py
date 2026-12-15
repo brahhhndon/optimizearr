@@ -21,7 +21,7 @@ class DesignFixes(unittest.TestCase):
 
     def test_queue_library_column_wraps_and_has_room(self):
         css = S.css_bytes()[0].decode()
-        self.assertIn("col.qc-lib{width:11%}", css)
+        self.assertIn("col.qc-lib{width:10%}", css)
         # the actions get a fixed column wide enough for Import… Remove… More ⓘ on one line; Why takes the rest
         self.assertIn("col.qc-act{width:290px}", css)
         self.assertIn("table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4))", css)

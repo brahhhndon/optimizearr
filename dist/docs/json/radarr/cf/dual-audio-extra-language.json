@@ -18,12 +18,21 @@
       }
     },
     {
-      "name": "Language codes",
+      "name": "Language codes (1/2)",
       "implementation": "ReleaseTitleSpecification",
       "negate": false,
-      "required": true,
+      "required": false,
       "fields": {
-        "value": "\\b(?:ENG[ ._+-]+(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)|(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)[ ._+-]+(?:ENG|ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE))\\b|\\b\\d{3,4}p\\b.*?(?<!-)\\b(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b"
+        "value": "(?:\\b(?:ENG[ ._+-]+(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)|(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)[ ._+-]+(?:ENG|ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE))\\b|\\b\\d{3,4}p\\b.*?(?<!-)\\b(?:ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE)\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b|\u53cc\u8bed|\u96d9\u8a9e|\\[[^\\]]*\\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\\b[^\\]]*[+&,][^\\]]*\\])"
+      }
+    },
+    {
+      "name": "Language codes (2/2)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(?:\\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\\b(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|HDTV|BDRip)))"
       }
     },
     {

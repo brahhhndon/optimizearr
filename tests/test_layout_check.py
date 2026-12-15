@@ -1,0 +1,232 @@
+"""tools/layout_check.py: its stdlib websocket framing and each layout rule on made-up measurements (no browser), and,
+where Chrome is installed, one real page through the whole path.
+Run from the tool folder:  python3 -m unittest tests.test_layout_check -v"""
+import base64, hashlib, json, os, socket, struct, subprocess, sys, threading, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import layout_check as L  # noqa: E402
+
+
+class Framing(unittest.TestCase):
+    def test_accept_key_is_rfc6455s_example(self):
+        self.assertEqual(L.ws_accept("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+
+    def test_a_masked_text_frame_round_trips(self):
+        fr = L.encode_frame(L.OP_TEXT, "Hello", mask=b"\x37\xfa\x21\x3d")
+        self.assertEqual(fr, bytes.fromhex("818537fa213d7f9f4d5158"))       # RFC 6455 5.7, masked "Hello"
+        self.assertEqual(L.decode_frame(fr), (True, L.OP_TEXT, b"Hello", len(fr)))
+
+    def test_unmasked_server_frame(self):
+        self.assertEqual(L.decode_frame(b"\x81\x05Hello+more"), (True, L.OP_TEXT, b"Hello", 7))
+
+    def test_lengths_16_and_64_bit(self):
+        for n, head in ((126, 4), (65535, 4), (65536, 10), (300000, 10)):
+            body = os.urandom(n)
+            fr = L.encode_frame(L.OP_BIN, body)
+            self.assertEqual(len(fr), head + 4 + n)
+            self.assertEqual(L.decode_frame(fr)[2], body)
+            server = bytes([0x82, 126 if head == 4 else 127]) + (struct.pack("!H", n) if head == 4
+                                                                   else struct.pack("!Q", n)) + body
+            self.assertEqual(L.decode_frame(server), (True, L.OP_BIN, body, len(server)))
+
+    def test_incomplete_frames_wait(self):
+        fr = L.encode_frame(L.OP_TEXT, "x" * 70000)
+        for cut in (0, 1, 3, 9, 13, len(fr) - 1):
+            self.assertIsNone(L.decode_frame(fr[:cut]))
+
+    def test_fragments_and_pings_against_a_tiny_server(self):
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        port, got = srv.getsockname()[1], {}
+
+        def serve():
+            c, _ = srv.accept()
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += c.recv(4096)
+            key = [ln.split(":", 1)[1].strip() for ln in head.decode().split("\r\n") if
+                   ln.lower().startswith("sec-websocket-key")][0]
+            c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       f"Sec-WebSocket-Accept: {L.ws_accept(key)}\r\n\r\n").encode())
+            # a ping, then "hello world" in two fragments
+            c.sendall(b"\x89\x02hi" + b"\x01\x06hello " + b"\x80\x05world")
+            buf = b""
+            while len(buf) < 8:
+                buf += c.recv(4096)
+            fr = L.decode_frame(buf)
+            got["pong"] = fr[1:3]
+            buf = buf[fr[3]:]
+            while L.decode_frame(buf) is None:
+                buf += c.recv(4096)
+            got["msg"] = L.decode_frame(buf)[2]
+            c.close()
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        ws = L.WebSocket(f"ws://127.0.0.1:{port}/devtools/browser/x")
+        self.assertEqual(ws.recv(), "hello world")
+        ws.send(json.dumps({"id": 1}))
+        t.join(10)
+        ws.sock.close()
+        srv.close()
+        self.assertEqual(got["pong"], (L.OP_PONG, b"hi"))
+        self.assertEqual(got["msg"], b'{"id": 1}')
+
+    def test_only_loopback(self):
+        with self.assertRaises(ValueError):
+            L.WebSocket("ws://example.com:9222/x")
+
+
+SETUP_ROW = {"row": "table.cards > tbody > tr:nth-of-type(2)", "rw": 1112, "cells": [
+    {"sel": "table.cards > tbody > tr:nth-of-type(2) > td:nth-of-type(1)", "w": 584, "lines": 1, "chars": 40},
+    {"sel": "table.cards > tbody > tr:nth-of-type(2) > td.stc:nth-of-type(2)", "w": 125, "lines": 21, "chars": 352}]}
+
+
+class Rules(unittest.TestCase):
+    def test_narrow_tall_text_is_squeezed(self):
+        m = {"squeezed": [{"sel": "body > main > td.stc", "w": 44, "h": 900, "chars": 227, "lines": 40, "text": "1."},
+                          {"sel": "body > main > td.stc > p", "w": 44, "h": 800, "chars": 200, "lines": 38,
+                           "text": "x"}]}
+        f = L.rule_squeezed(m)
+        self.assertEqual([x["sel"] for x in f], ["body > main > td.stc"])   # the outermost of the nest only
+        self.assertIn("44px wide", f[0]["detail"])
+
+    def test_short_or_few_lines_or_wide_is_not_squeezed(self):
+        for b in ({"w": 44, "chars": 30, "lines": 6}, {"w": 100, "chars": 200, "lines": 3},
+                  {"w": 130, "chars": 200, "lines": 9}):
+            self.assertEqual(L.rule_squeezed({"squeezed": [dict(b, sel="td", h=100, text="")]}), [], b)
+
+    def test_a_cell_with_its_fair_share_of_a_crowded_row_is_not_squeezed(self):
+        # Storage's side-by-side copies on a phone: three columns of about 115px, a long path in each
+        cell = {"sel": "table.sbs td", "w": 113, "ow": 115, "fair": 115, "sib": 118, "h": 140, "chars": 108,
+                "lines": 7, "text": "/data/media/..."}
+        self.assertEqual(L.rule_squeezed({"squeezed": [cell]}), [])
+        # Naming on a phone: the format's cell beside a 200px key column is squeezed though near its fair share
+        self.assertEqual(len(L.rule_squeezed({"squeezed": [dict(cell, w=80, ow=98, sib=200, lines=32)]})), 1)
+
+    def test_starved_column_beside_a_wide_one(self):
+        f = L.rule_squeezed({"cells": [SETUP_ROW]})
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0]["sel"].endswith("td.stc:nth-of-type(2)"))
+        self.assertIn("125px of a 1112px row", f[0]["detail"])
+
+    def test_balanced_columns_pass(self):
+        row = json.loads(json.dumps(SETUP_ROW))
+        row["cells"][1]["w"] = 400                     # a fair share of the row
+        self.assertEqual(L.rule_squeezed({"cells": [row]}), [])
+        row = json.loads(json.dumps(SETUP_ROW))
+        row["cells"][0]["lines"] = 6                   # the wide neighbour needs its room too
+        self.assertEqual(L.rule_squeezed({"cells": [row]}), [])
+
+    def test_sideways_scroll_and_boxes_past_the_edge(self):
+        f = L.rule_overflow({"vw": 390, "sw": 520, "overflow": [
+            {"sel": "table.big", "left": 0, "right": 520, "w": 520, "text": "a"},
+            {"sel": "span.tiny", "left": 0, "right": 391, "w": 391, "text": "b"},      # within tolerance
+            {"sel": "div.left", "left": -40, "right": 200, "w": 240, "text": "c"}]})
+        self.assertEqual([x["sel"] for x in f], ["html", "table.big", "div.left"])
+        self.assertEqual(L.rule_overflow({"vw": 1400, "sw": 1400, "overflow": []}), [])
+
+    def test_overlap(self):
+        inter = [{"i": 0, "sel": "a.one", "rects": [[0, 0, 100, 20]], "anc": [], "pinned": False},
+                 {"i": 1, "sel": "a.two", "rects": [[90, 5, 200, 25]], "anc": [], "pinned": False},
+                 {"i": 2, "sel": "summary", "rects": [[0, 100, 300, 130]], "anc": [], "pinned": False},
+                 {"i": 3, "sel": "summary > a", "rects": [[10, 105, 50, 125]], "anc": [2], "pinned": False},
+                 {"i": 4, "sel": "a.touch", "rects": [[200, 0, 300, 20]], "anc": [], "pinned": False},
+                 {"i": 5, "sel": "header a", "rects": [[0, 0, 300, 30]], "anc": [], "pinned": True}]
+        f = L.rule_overlap({"inter": inter})
+        self.assertEqual([(x["sel"], x["detail"]) for x in f], [("a.one", "overlaps a.two by 10x15px")])
+
+    def test_overlap_on_a_wrapped_link_uses_its_line_boxes(self):
+        inter = [{"i": 0, "sel": "a.wrap", "rects": [[300, 0, 400, 20], [0, 20, 80, 40]], "anc": [], "pinned": False},
+                 {"i": 1, "sel": "a.next", "rects": [[90, 20, 200, 40]], "anc": [], "pinned": False}]
+        self.assertEqual(L.rule_overlap({"inter": inter}), [])
+
+    def test_clipped(self):
+        f = L.rule_clipped({"clipped": [
+            {"sel": "div.cut", "sw": 400, "cw": 200, "ellipsis": False, "text": "long"},
+            {"sel": "div.cut > span", "sw": 400, "cw": 100, "ellipsis": False, "text": "long"},
+            {"sel": "td.name", "sw": 400, "cw": 200, "ellipsis": True, "text": "long"},
+            {"sel": "div.bit", "sw": 210, "cw": 200, "ellipsis": False, "text": "x"}]})
+        self.assertEqual([x["sel"] for x in f], ["div.cut"])
+
+    def test_http(self):
+        self.assertEqual(L.rule_http(200, None), [])
+        self.assertEqual(L.rule_http(404, None), [])
+        self.assertEqual(L.rule_http(500, None)[0]["detail"], "HTTP 500")
+        self.assertIn("did not load", L.rule_http(None, "net::ERR_CONNECTION_REFUSED")[0]["detail"])
+
+    def test_allowlist_needs_rule_page_and_selector(self):
+        f = {"rule": "overflow", "page": "/fix?tab=storage", "sel": "table.wide"}
+        allow = [("overflow", r"^/fix\b", r"table\.wide", "scrolls inside its own frame")]
+        self.assertEqual(L.allowed(f, allow), "scrolls inside its own frame")
+        self.assertIsNone(L.allowed(dict(f, rule="clipped"), allow))
+        self.assertIsNone(L.allowed(dict(f, page="/queue"), allow))
+        for entry in L.ALLOWLIST:
+            self.assertEqual(len(entry), 4, entry)
+            self.assertGreater(len(entry[3]), 10, f"an allowlist entry needs a reason: {entry}")
+
+
+class ChromeFlags(unittest.TestCase):
+    """every headless Chrome the tools start: no macOS keychain dialog on the owner's screen"""
+
+    def test_layout_check_argv(self):
+        argv = L.chrome_argv("/bin/chrome", "/tmp/p")
+        self.assertEqual(argv[1:4], ["--headless=new", "--use-mock-keychain", "--password-store=basic"])
+        self.assertIn("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", argv)
+
+    def test_screenshot_and_poster_tools_too(self):
+        for rel in ("docs/screenshots/make.py", "tools/make_demo_posters.py", "tools/layout_check.py"):
+            src = _testenv.read(os.path.join(ROOT, rel))
+            n = src.count('"--headless=new"')
+            self.assertGreater(n, 0, rel)
+            self.assertEqual(src.count('"--headless=new", "--use-mock-keychain", "--password-store=basic"'), n, rel)
+
+
+class Crawl(unittest.TestCase):
+    O = "http://127.0.0.1:8799"
+
+    def test_same_origin_gets_only(self):
+        k = lambda u: L.page_key(u, self.O)  # noqa: E731
+        self.assertEqual(k(self.O + "/fix?tab=storage&b=1#top"), ("/fix?b=1&tab=storage", None))
+        self.assertEqual(k(self.O + "/"), ("/", None))
+        self.assertEqual(k("http://127.0.0.1:9999/fix")[0], None)
+        for path in ("/logout", "/api/status", "/metrics", "/storage/export?fmt=csv", "/ui/site.abc.css",
+                     "/__phone?u=/", "/backups?download=x", "/x.zip", "/healthz"):
+            self.assertIsNone(k(self.O + path)[0], path)
+
+    def test_shape_groups_by_query_keys(self):
+        self.assertEqual(L.shape("/title?id=5&lib=radarr"), L.shape("/title?id=9&lib=sonarr"))
+        self.assertNotEqual(L.shape("/title?id=5&lib=radarr"), L.shape("/title?lib=radarr"))
+
+
+CHROME = L.chrome_path()
+
+
+@unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")
+class RealPage(unittest.TestCase):
+    def test_setup_passes_at_both_widths(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "layout_check.py"), "--demo", "normal",
+                            "--only", "/setup", "--quiet", "--json", "-"], capture_output=True, text=True,
+                           timeout=300)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(r.stdout)["findings"], [])
+
+
+
+class FoundByTheLayoutCheck(unittest.TestCase):
+    """page bugs the layout check found, fixed with a text test each"""
+
+    def test_naming_format_is_not_an_80px_column_on_a_phone(self):
+        # Naming's Now/After table: the key column's usual 200px (tr:has(td)>th) starved the format on a phone
+        from _csscheck import css_winner
+        self.assertEqual(css_winner("table.ndiff tr>th", "tr:has(td)>th", "width", media="(max-width:760px)"),
+                         "table.ndiff tr>th")
+
+
+if __name__ == "__main__":
+    unittest.main()

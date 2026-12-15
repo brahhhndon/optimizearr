@@ -99,12 +99,13 @@ class Headings(unittest.TestCase):
         self.assertIn("<h1>CleanTree (2020)</h1>", S.page("Search", "", h1="CleanTree (2020)"))   # an own h1 stays
 
     def test_about_is_headed_about(self):
-        """/system/about's h1 is About (the footer, Help and Keys call it that); its tabs stay"""
+        """/system/about's h1 is its tab's name, About and support (the footer, Help and Keys say About); its tabs
+        stay"""
         h = S.render_about({"versions": {}}, {})
-        self.assertIn("<h1>About</h1>", h)
+        self.assertIn("<h1>About and support</h1>", h)
         self.assertNotIn("<h1>Tasks and logs</h1>", h)
         self.assertIn("aria-label='Tasks and logs pages'", h)
-        self.assertIn("<title>About · Optimizearr</title>", h)
+        self.assertIn("<title>About and support · Optimizearr</title>", h)
 
     def test_settings_heading_is_settings(self):
         self.assertNotIn('title = f"Settings · ', SRC)
@@ -204,7 +205,7 @@ class QueueWords(unittest.TestCase):
                            "private trackers? CleanTree")
         self.assertIn("Queue cleaning only reports: it removes nothing.", h)       # the answer line
         self.assertIn("<summary>About queue cleaning</summary>", h)               # the reason folds
-        self.assertIn("No Remove the flagged downloads… button", h)
+        self.assertIn("a Remove the flagged downloads… button then appears here.", h)
         self.assertNotIn("To let the service remove them on its own runs", h)
         self.assertIn("<b>Private trackers?</b> List them so their torrents keep seeding.", h)
 
@@ -232,7 +233,7 @@ class LaterNits(unittest.TestCase):
         self.assertNotIn("The arr deletes it: into its", t)
 
     def test_stop_says_it_comes_back_and_where_to_turn_it_off(self):
-        self.assertIn("To stop \"\n                   \"it for good, turn it off on <a href='/settings?tab=schedule'>", SRC)
+        self.assertIn("To stop it for good, turn it \"\n                   \"off on <a href='/settings?tab=schedule'>", SRC)
 
     def test_leaving_soon_points_at_its_own_check_not_a_command(self):
         self.assertIn("<a href='#why'>Check one title ↓</a>", SRC)
@@ -271,8 +272,8 @@ class RoundFourRest(unittest.TestCase):
                "result": "ok", "bad": False, "call": "PUT /library/collections/1/items"}]
         h = S.render_history(ev)
         # the call is in the row's closed Details fold, not a hover title nor a line of its own
-        self.assertIn("<details class='mut call'><summary>Details</summary><code>PUT /library/collections/1/items</code>",
-                      h)
+        self.assertIn("<details class='mut call'><summary>Details</summary><p class=cwords>Changed the Leaving Soon "
+                      "collection</p><code>PUT /library/collections/1/items</code>", h)   # Round 26 J19
         self.assertNotIn("<div class=mut>PUT", h)
         self.assertIn("<span class='pill p-ok'>OK</span>", h)          # one OK style
 
@@ -293,7 +294,8 @@ class RoundFourRest(unittest.TestCase):
     def test_tasks_log_link_is_inline_and_blue(self):
         h = S.render_jobs({"verify": {"enabled": True}}, None, log_links=True)
         self.assertNotIn("<a class=mut href='/system/logs?job=verify'>", h)
-        self.assertIn(" · <a href='/system/logs?job=verify' aria-label='Config check log'>log</a>", h)
+        # round 26 (A12): the dot, the link and its run dots one unit, so "·" never ends a line alone
+        self.assertIn("&nbsp;<span class=nw>· <a href='/system/logs?job=verify' aria-label='Config check log'>log</a>", h)
 
     def test_explain_answer_comes_before_the_form(self):
         res = {"instances": [{"instance": "radarr", "parsed_group": "CleanTree", "live": {"score": 5, "formats": []}}]}

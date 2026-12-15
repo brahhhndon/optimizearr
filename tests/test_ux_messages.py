@@ -145,7 +145,7 @@ class Pages(unittest.TestCase):
         self.assertIn("Test qBittorrent", h)
         self.assertIn("open=qbit#int-qbit", h)
         h = S.render_queue(dict(rep, qbit={}), "report only: nothing is removed until you turn it on", "cmd")
-        self.assertIn("Next runs only report: nothing is removed until queue cleaning's removals are turned on", h)
+        self.assertIn("That run removed nothing. Removals turn on under <a", h)
 
     def test_media_not_set_up_is_short(self):
         h = S.render_media({"configured": False, "server": "jellyfin", "label": "Jellyfin",

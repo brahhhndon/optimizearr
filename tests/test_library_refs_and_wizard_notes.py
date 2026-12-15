@@ -106,8 +106,8 @@ class ConfigRefs(unittest.TestCase):
         c = two_libs()
         c["sweep"] = {"protected_libraries": ["radarr-old"]}
         KV.refused(self, lambda: S.instance_remove_mutation({"instance": "radarr-old"}, c),
-                   "radarr-old is still named in the upgrade search's protected libraries",
-                   "sweep.protected_libraries", "nothing was changed")
+                   "radarr-old is still named in the upgrade search's read-only libraries",
+                   "Settings → Libraries → Read only libraries", "nothing was changed")
         del c["instances"]["radarr-old"]
         KV.refused(self, lambda: S.instance_add_mutation({"new_name": "radarr-old", "new_app": "radarr",
                                                           "new_url": "http://n:7878"}, c), "then add it here")
@@ -149,15 +149,17 @@ class AppsStopChecking(unittest.TestCase):
         with self.assertRaises(ValueError):
             svc.stop_checking_check("radarr-old")
 
-    def test_a_setting_only_the_file_holds_is_said_without_a_link(self):
+    def test_the_quality_label_fix_list_links_to_its_field(self):
+        # 1.0.5 (D105): quality_repair.rename_only_libraries has tick boxes on Settings → Libraries now
         cfg = two_libs()
         cfg["quality_repair"] = {"rename_only_libraries": ["radarr-old"]}
         h = S.render_fleet(self.rep(), None, self.libs(cfg), cfg=cfg)
         item = h[h.index("<li>radarr-old"):]
         item = item[:item.index("</li>")]
-        self.assertIn("still named in repair-quality&#x27;s rename-only libraries "
-                      "(quality_repair.rename_only_libraries in the config file): take it out", item)
-        self.assertNotIn("<a ", item)
+        self.assertIn("the quality label fix&#x27;s read-only libraries (Settings → Libraries → Read only "
+                      "libraries)", item)
+        self.assertIn("href='/settings?tab=libraries#ro-exceptions'", item)
+        self.assertNotIn("in the config file", item)
 
 
 class QbitOwnVariables(unittest.TestCase):

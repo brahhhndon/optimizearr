@@ -254,6 +254,31 @@ class TheBigInstall(unittest.TestCase):
         self.assertEqual(len(cs["edits"]), 2)
         self.assertEqual(S.plan_freshness(cs, cs["plan"])[0], "current")
 
+    def test_staged_plan_names_one_set_of_libraries(self):
+        # round 26 (L1): the staged plan covers every Managed library and no Read only one, and its log, counts and
+        # folds are made from it, so Changes says one number and one list of libraries
+        pr = STAGED.svc.plan_result
+        with open(pr["file"]) as fh:
+            plan = json.load(fh)
+        with open(STAGED.svc.config_path) as fh:
+            insts = json.load(fh)["instances"]
+        managed = sorted(n for n, c in insts.items() if c.get("mode") == "tiered")
+        self.assertEqual(sorted(plan["instances"]), managed)
+        self.assertFalse(set(plan["instances"]) & set(READ_ONLY))
+        total = sum(M.T.count_ops(v["ops"]) for v in plan["instances"].values())
+        self.assertTrue(pr["changes"].startswith(f"{total} change(s) planned across {len(managed)} instance(s)"))
+        with open(os.path.join(STAGED.svc.state_dir, "logs", "plan.log")) as fh:
+            log = fh.read()
+        for n in READ_ONLY:
+            self.assertIn(f"{n} (Read only)", log)
+            self.assertNotIn(f"===== {n} ", log)
+        for n in managed:
+            self.assertIn(f"===== {n} (", log)
+        words = text(get(STAGED.port, "/changes")[1])
+        self.assertIn(f"{total} changes ready in {len(managed)} libraries", words)
+        # step 2 counts it the same way (round 26 E/F: plan_total_words, "planned in")
+        self.assertIn(f"ok {total} changes planned in {len(managed)} libraries", words)
+
     def test_results_from_an_older_version(self):
         svc = APPLIED.svc
         j = svc.jobs["hygiene-audit"]
@@ -295,9 +320,9 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         self.assertIn("4 libraries are set to Read only and left out (radarr-4k, radarr-docs, sonarr-4k, sonarr-kids): "
                       "Optimizearr never changes their formats, profiles or scores. To have Optimizearr manage one, "
                       "change its type from Read only on Settings → Libraries", t)
-        self.assertIn("4 Read only libraries are not in this table: why ↓", t)
+        # nothing to apply: no table, so the count is the fold's name in step 2 (the note inside it)
+        self.assertIn("<details class='planlib rofold'><summary>4 Read only libraries left out</summary>", page)
         self.assertNotIn("read-only librar", t)
-        self.assertIn("href='#readonly'", page)
         self.assertEqual(page.count("id=readonly"), 1)
         for n in READ_ONLY:                                     # and the plan's libraries leave them out
             self.assertNotIn(f"<b>{n}</b> · ", page)
@@ -331,7 +356,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         cs = dict(APPLIED.svc.changes_status(), read_only=["a"])
         page = text(S.render_changes(cs, {}))
         self.assertIn("1 library is set to Read only and left out (a)", page)
-        self.assertIn("1 Read only library is not in this table", page)
+        self.assertIn("1 Read only library left out", page)
 
 
 class DefaultDemoUnchanged(unittest.TestCase):
@@ -521,7 +546,8 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("5 folders in the root folders that no title owns", t)
         self.assertIn("Crimson, Harbor (2004)", t)
         # qBittorrent with stalled torrents, SABnzbd with downloads in post-processing (unpacking)
-        self.assertIn("qBittorrent v5.1.2 connected - 37 9 4 -", t)
+        # the version without its "v", as the others; what it is doing worked out from its own counts
+        self.assertIn("qBittorrent 5.1.2 connected downloading 37 9 4 -", t)
         self.assertIn("SABnzbd 4.5.2 connected downloading 6 4 - 3", t)
         # a 4K library with ten titles that have no 1080p copy
         self.assertRegex(t, r"radarr-4k \u2194 radarr 10 The ")
@@ -690,13 +716,14 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         svc.profile_usage(["radarr", "sonarr"], fresh=True)              # what Read the profiles leaves cached
         t = text(get(APPLIED.port, "/wizard?step=4")[1])
         n = res["libraries"]["radarr"]["profiles"][0]["titles"]
-        self.assertIn(f"radarr radarr, Managed 1080p {n} titles", t)
+        self.assertIn(f"radarr · Radarr · Managed 1080p {n:,} titles", t)            # Round 26 J16
 
     def test_changes_plan_has_notes_and_undecided_formats(self):
         t = text(get(APPLIED.port, "/changes")[1])
         self.assertIn("note: OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles", t)
         self.assertIn("2 overlay titles not found live (deleted or renamed)", t)
-        self.assertIn("Formats to decide: 0 of 6 decided", t)
+        self.assertIn("0 of 6 decided", t)
+        self.assertIn("6 optional choices about formats you didn't build", t)
         cs = APPLIED.svc.changes_status()
         self.assertTrue(S.plan_has_nothing(cs["plan_details"], cs["plan"]))     # still nothing to apply
         self.assertEqual(sum(len(v) for v in S.fmt_undecided(cs["plan_details"]).values()), 6)
@@ -834,10 +861,11 @@ class HeadlineNumbersAgree(unittest.TestCase):
 
     def test_status_problems_are_the_to_fix_problems(self):
         status, fix = self.page("/"), self.page("/fix")
-        n = first_number(status, "{n} problems to fix")
+        n = first_number(status, "{n} problems")             # 1.0.5: the badge says Status' split, "230 problems"
         self.assertTrue(n)
+        self.assertIn(f"class=nsp title='{n} problems'", status)
         self.assertEqual(n, first_number(fix, "Problems {n}"))
-        self.assertEqual(n, first_number(fix, "{n} things need you"))
+        self.assertEqual(n, first_number(fix, "{n} problems need you"))
         self.assertEqual(first_number(status, "{n} problems"), n)
 
     def test_status_decide_count_is_the_to_fix_suggestions_and_storage(self):

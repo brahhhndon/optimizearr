@@ -95,16 +95,19 @@ class Lead(unittest.TestCase):
     def test_unfiltered_counts_files_in_groups_and_names_only_unchecked_libraries(self):
         t = text(self.page())
         self.assertIn("11 files in 3 groups score wrong", t)
-        self.assertIn("Not checked (read only): radarr-uhd.", t)
-        self.assertIn("Not checked (not in the last audit): sonarr-new.", t)
+        # mismatches-head (round 26): one line, the audit's age first, each unchecked library with why
+        self.assertRegex(t, r"From the audit [^·]+ · not checked: radarr-uhd \(read only\), sonarr-new \(not in the "
+                            r"last audit\)\.")
+        self.assertNotIn("from the audit", t)
         for n in ("radarr", "sonarr"):
-            self.assertNotRegex(t, rf"Not checked[^.]*\b{n}\b[,.]")
+            self.assertNotRegex(t, rf"not checked:[^.]*\b{n}\b [,.]")
 
     def test_a_filtered_library_says_so_and_never_calls_the_others_unchecked(self):
         h = self.page({"lib": "sonarr"})
         t = text(h)
-        self.assertIn("Showing sonarr only · show all", t)
-        self.assertIn("Showing 7 of the 11 mis-scored files (sonarr only)", t)
+        # one line names the filter, with its show all (never a second "Showing sonarr only" line above it)
+        self.assertIn("Showing 7 of the 11 mis-scored files (sonarr only) · show all", t)
+        self.assertNotIn("Showing sonarr only", t)
         self.assertNotIn("Not checked", t)
         self.assertIn("href='/mismatches?lib='", h)              # show all clears the remembered library too
 
@@ -146,7 +149,12 @@ class Lead(unittest.TestCase):
         self.assertEqual(first_btn.group(1), "Check again")
         self.assertLess(h.index(">Check again</button>"), h.index("score wrong"))
         self.assertIn("This list is from before the last Apply", text(h))
-        self.assertIn("Check again first", text(h))
+        # G14: the banner says it once; the lead's bullet and the section's text don't repeat it
+        self.assertNotIn("Check again first", text(h))
+        # G1 (round 26): the no-rank section still names the next step and each row has Explain
+        self.assertIn("Press Check again above. Any row still here after that has a group that is ranked only for "
+                      "another source or resolution: Explain on the row shows which.", text(h))
+        self.assertEqual(text(h).count("before the last Apply"), 1)
 
     def test_rename_is_hidden_where_the_name_has_group_and_codec(self):
         h = self.page({"lib": "radarr"})
@@ -156,10 +164,39 @@ class Lead(unittest.TestCase):
         self.assertFalse(S.name_has_group_codec(row("x", "X", 1, name="X.1080p.HEVC-OTHER")))
         self.assertFalse(S.name_has_group_codec(row("x", "X", 1, name="X.1080p-SEV")))
 
-    def test_no_stored_release_name_says_its_repair_is_command_line_only(self):
-        t = text(self.page({"lib": "sonarr"}))
-        self.assertIn("That repair is command line only for now", t)
-        self.assertIn("this page has no button for it", t)
+    def test_no_stored_release_name_says_the_next_step(self):
+        # G1: a plain next step (replace it from its title page, or leave it), the title page one press away, the
+        # command line folded; never "this page has no button for it"
+        h = self.page({"lib": "sonarr"})
+        t = text(h)
+        self.assertIn("Sonarr has no release name for these", t)
+        self.assertIn("open the title and use Replace file… in the season's files list (or Search season), or leave them: they still play fine", t)
+        self.assertIn("replace a file from its title page, or leave it (it still plays fine)", t)
+        self.assertNotIn("this page has no button for it", t)
+        self.assertNotIn("command line only", t)
+        self.assertIn(">Open title</a>", h)
+        self.assertIn("href='/title?lib=sonarr&amp;id=300' aria-label='Open Show A S1'", h)
+        radarr = S.no_release_name_words("Radarr", [row("no_release_name", "Film", 1)])
+        self.assertIn("open the title and use Replace file… on its file", text(radarr))
+        # names that lack the codec or group: Rename… on the row, and no "leave them" for a rename can fix them
+        lacks = S.no_release_name_words("Sonarr", [row("no_release_name", "Show", 1, name="Show.S01-SEV")])
+        self.assertIn("Rename… on the row adds them", text(lacks))
+        self.assertNotIn("leave them", text(lacks))
+
+    def test_rank_names_are_short_with_their_groups_on_hover(self):
+        x = row("no_tier_match", "X", 1, tier="t5")
+        with mock.patch.object(S, "tier_word", lambda t: "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)"), \
+                mock.patch.object(S, "tiers_data", lambda: {"x265_tiers": {"t5": {}}}):
+            h = S.mismatch_now_should(x)
+        self.assertIn("<b class=nw title='x265 Tier 5 (TAoE, NAN0, SQS, Vialle)'>x265 Tier 5</b>", h)
+
+    def test_tables_line_up_and_drop_an_empty_tick_column(self):
+        h = self.page({"lib": "radarr"})
+        self.assertIn(S.MM_COLS, h)                               # Plain Movie has a tick box
+        h = self.page({"lib": "radarr", "kind": "no_tier_match"})
+        self.assertIn(S.MM_COLS_NOSEL, h)                         # no row has one: no tick-box column
+        self.assertNotIn("<th class=sel>", h)
+        self.assertIn("col.mm-file{width:50%}", S.CSS)
 
     def test_the_import_links_keep_the_library(self):
         ic = {"at": "2026-12-01T00:00:00+00:00", "instances": {"sonarr": {"checked": 4, "rows": [
@@ -202,11 +239,24 @@ class Rows(unittest.TestCase):
         with mock.patch.object(S, "PAGE_AUTH_FN", lambda: "password"):
             h = S.bulk_rename_form("/mismatches", False, "f1", "radarr")
         self.assertRegex(h, r"<span class=nw><button[^>]*>Rename selected…</button> <span class='mut cap'>up to 10 "
-                            r"titles ·</span></span>")
-        # hidden with its button while nothing is ticked
+                            r"titles ·</span><span class='mut nohint'>tick titles to rename</span> <span class=mut>"
+                            r"<a [^>]*>Select the first 10</a></span></span></form>")
+        # bulk-bar-placement (round 26): Select all (n) sits inside the nowrap span with the button
+        # the cap hides while nothing is ticked; the button stays, greyed, with "tick titles to rename"
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}", S.CSS)
+        self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button{opacity:.5;"
+                      "pointer-events:none}", S.CSS)
+        self.assertIn("section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}", S.CSS)
+        self.assertNotIn("form.bulk.stick button{display:none}", S.CSS)
         self.assertIn("Select the first 10", h)
         self.assertNotIn("Select all in this section", h)
+        # G6: ten or fewer titles: Select all (n); none: no select link at all
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: "password"):
+            self.assertIn(">Select all (3)</a>", S.bulk_rename_form("/mismatches", False, "f1", "radarr", 3))
+            self.assertIn(">Select the first 10</a>", S.bulk_rename_form("/mismatches", False, "f1", "radarr", 11))
+            none = S.bulk_rename_form("/mismatches", False, "f1", "radarr", 0)
+        self.assertNotIn("Select", none.replace("Selected in this section", ""))
+        self.assertEqual(S.BULK_RENAME_NONE, "Tick at least one title, then press Rename selected.")
 
     def test_select_the_first_10_ticks_ten(self):
         rad = [row("scores_as_x264", f"Film {i}", 10 + i, name=f"Film.{i}.1080p-SEV") for i in range(15)]
@@ -441,13 +491,14 @@ class BigDemoAgrees(unittest.TestCase):
 
     def test_managed_libraries_are_never_not_checked(self):
         _, t = self.get("/mismatches")
-        m = re.search(r"Not checked \(read only\): ([^.]*)\.", t)
+        m = re.search(r"not checked: ([^.]*)\.", t)
         self.assertTrue(m)
         for n in m.group(1).split(", "):
-            self.assertEqual((self.demo.svc.libs()[n] or {}).get("mode"), "protect", n)
+            self.assertTrue(n.endswith(" (read only)"), n)
+            self.assertEqual((self.demo.svc.libs()[n[:-len(" (read only)")]] or {}).get("mode"), "protect", n)
         self.assertNotIn("not in the last audit", t)
         _, t = self.get("/mismatches?lib=sonarr")
-        self.assertIn("Showing sonarr only", t)
+        self.assertRegex(t, r"Showing [\d,]+ of the [\d,]+ mis-scored files \(sonarr only\) · show all")
         self.assertNotIn("Not checked", t)
         self.get("/mismatches?lib=")                               # clear the remembered library
 

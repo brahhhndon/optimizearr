@@ -141,7 +141,7 @@ class EmptyStates(unittest.TestCase):
             self.assertIn(f"<a href='/settings?tab={tab}' aria-current=page>{lbl}</a>", out)
             self.assertIn("<h1>Settings</h1>", out)
             self.assertIn(f"<title>{lbl} · Settings · Optimizearr</title>", out)
-        self.assertIn("<title>Keys · Settings · Optimizearr</title>", S.render_settings([], True))
+        self.assertIn("<title>Libraries · Settings · Optimizearr</title>", S.render_settings([], True))   # 1.0.5
         self.assertIn("<title>Login · Settings · Optimizearr</title>", S.render_settings([], None))     # no password yet: Login first
 
 
@@ -154,8 +154,8 @@ class SettingsSidebar(AB.PageBase):
         page_ = body.decode()
         self.assertIn("<a href='/settings?tab=schedule' aria-current=page>Schedule</a>", page_)
         self.assertEqual(page_.count("aria-current=page>"), 2)          # the sidebar and the tab row
-        code, body, _ = self.req("GET", "/settings?error=x", self.html(ck))     # no tab: Keys (a refusal's row)
-        self.assertIn("<a href='/settings?tab=keys' aria-current=page>Keys</a>", body.decode())
+        code, body, _ = self.req("GET", "/settings?error=x", self.html(ck))     # no tab: Libraries (1.0.5; a key's
+        self.assertIn("<a href='/settings?tab=libraries' aria-current=page>Libraries</a>", body.decode())   # refusal says tab=keys)
         code, body, _ = self.req("GET", "/settings", self.html(ck))     # bare: the gear's and sidebar's landing
         self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF}' aria-current=page>", body.decode())
 

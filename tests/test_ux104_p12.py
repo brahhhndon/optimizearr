@@ -352,7 +352,10 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(counts["said_above"], 5)
         h = S.needs_you_html(st)
         self.assertNotIn("From before the update", h)
-        self.assertIn("5 of them under Broken now", h)
+        # each item counted once (round 26 C3): the 5 health rows are under Broken now, Problems counts the other 2
+        self.assertNotIn("of them under Broken now", h)
+        self.assertIn("Problems <b>2</b>", h)
+        self.assertIn("2 more problems", h)
         self.assertEqual(S.old_problem_areas({"health": 5, "problem": 2, "import": 3},
                                              lambda n: {"old": True}), {"import"})
 

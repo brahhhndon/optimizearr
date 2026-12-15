@@ -282,7 +282,9 @@ class Filter(unittest.TestCase):
     """2.F6"""
 
     def test_current_filter_marked_and_said(self):
-        d = logs_dir({"audit": ["===== 2026-12-14 04:00:00 arrtool audit", "boom: error"]})
+        # a log long enough for the filter (a short one shows none until a filter is asked for)
+        d = logs_dir({"audit": ["===== 2026-12-14 04:00:00 arrtool audit", "boom: error"] +
+                     [f"line {i}" for i in range(S.LOG_FIND_MIN)]})
         h = S.render_logs(d, "audit", level="error")
         self.assertRegex(h, r"<a href='[^']*level=error'[^>]* aria-current=page>Errors only</a>")
         self.assertIn("Showing errors only.", h)
@@ -296,14 +298,14 @@ class TimedOut(unittest.TestCase):
     """3.F25"""
 
     def test_words_and_fold(self):
+        # 1.0.5 (D105): a Schedule job's limit is a field on its row: the line links there, no JSON to paste
         j = {"rc": 124, "fails": 1, "summary": "TIMED OUT: audit ran past its 30-minute limit and was stopped."}
         h = S.job_failed_html("audit", j)
-        self.assertNotIn("Settings → Schedule", h)
-        self.assertIn("set in the config file", h)
+        self.assertIn("Settings → Schedule", h)
+        self.assertNotIn("no Settings page has a field", h)
         self.assertIn("<a href='/system/logs?job=audit'>Its log</a>", h)
-        self.assertIn("<summary>Config file</summary>", h)
-        self.assertIn("timeout_min", h)
-        self.assertNotIn("timeout_min", text(h.split("<details")[0]))   # the key only in the fold
+        self.assertIn("href='/settings?tab=schedule&amp;open=audit#limit-audit'", h)
+        self.assertNotIn("timeout_min", h)
         self.assertEqual(S.job_timeout_fold("audit", {"rc": 0, "summary": "AUDIT: 0 failures"}), "")
 
     def test_fold_example_raises_the_limit(self):
@@ -312,10 +314,13 @@ class TimedOut(unittest.TestCase):
                          ({"rc": 124}, S.JOB_TIMEOUT_DEFAULT),
                          ({"rc": 124, "summary": "Library audit took longer than 240 minutes and was stopped."}, 240)):
             h = S.job_timeout_fold("audit", j)
-            n = int(re.search(r"timeout_min&quot;: (\d+)", h).group(1))
+            n = int(re.search(r"for example (\d+)", h).group(1))
             self.assertGreater(n, limit)
-            self.assertIn(f"It is {limit} minutes now", h)
-        self.assertIn("It is 120 minutes now", S.job_timeout_fold("apply", {"rc": 124}))
+            self.assertIn(f"The time limit for this job is {limit} minutes now", h)
+        # a run with no Schedule row (Apply) keeps the config file fold
+        h = S.job_timeout_fold("apply", {"rc": 124})
+        self.assertIn("It is 120 minutes now", h)
+        self.assertGreater(int(re.search(r"timeout_min&quot;: (\d+)", h).group(1)), 120)
 
     def test_log_page_what_to_do(self):
         lines = ["===== 2026-12-14 09:00:00 arrtool trash-watch", "09:00:01 reading formats",
@@ -389,10 +394,11 @@ class ProblemsWhatToDo(unittest.TestCase):
     def item(self, key):
         return next(i for i in self.demo.svc.fix_items() if i["area"] == "problem" and i["id"].split(":", 2)[2] == key)
 
-    def test_link_under_more_said(self):
+    def test_link_on_the_row_said(self):
+        # round 26, D6: Its log is on the row, first, as on Status (no longer under More)
         i = self.item("job failed: trash-watch")
         self.assertNotIn("the button on the row", i["fix"])
-        self.assertIn("Open More → Its log on the row", i["fix"])
+        self.assertIn("Open Its log on the row", i["fix"])
 
     def test_apply_failed_has_run_plan_button(self):
         i = self.item("apply from the page failed")

@@ -59,7 +59,7 @@ class Lanes(RV.Base):
             {"id": 8, "title": "Old", "isAvailable": True, "lastSearchTime": "2026-01-01T00:00:00Z"},
             {"id": 9, "title": "Older", "isAvailable": True, "lastSearchTime": "2025-01-01T00:00:00Z"}]
         plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW), {}, {})
-        self.assertEqual(list(plan), list(T.LANE_ORDER))
+        self.assertEqual(list(plan), list(T.UPGRADE_LANES))          # the fix lanes are off (0) by default
         x264 = [r["title"] for r in plan["x264"]]
         self.assertIn("Fast Five", x264)
         self.assertNotIn("Fast Five", [r["title"] for r in plan["cutoff"]])        # deduped into x264

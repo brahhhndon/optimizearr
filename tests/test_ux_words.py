@@ -31,7 +31,7 @@ class Times(unittest.TestCase):
     def test_relative_and_short_times(self):
         ago = lambda **k: self.NOW - datetime.timedelta(**k)  # noqa: E731
         self.assertEqual(S.rel_time(ago(hours=3), self.NOW), "3 h ago")
-        self.assertEqual(S.rel_time(ago(hours=30), self.NOW), "yesterday")
+        self.assertEqual(S.rel_time(ago(hours=30), self.NOW), "30 h ago")       # A15: hours under 48 h
         self.assertEqual(S.rel_time(ago(hours=50), self.NOW), "2 days ago")
         self.assertEqual(S.short_when(ago(hours=1), self.NOW), "today 12:00")
         self.assertEqual(S.short_when(datetime.datetime(2026, 12, 8, 4, 7), self.NOW), "yesterday 04:07")

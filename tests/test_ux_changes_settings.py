@@ -1,6 +1,6 @@
 """Round-2 review, batch 7: Changes, Profiles, What if, Rank ladder, TRaSH and Templates, Settings, Setup, the wizard
 and Login. Made-up names only. Run from the tool folder: python3 -m unittest discover -s tests -v"""
-import os, sys, unittest
+import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -37,7 +37,7 @@ class ChangesInWords(unittest.TestCase):
         self.assertIn("<span class=sr>1. </span>Staged changes <span class=mut>(2)</span>", html)
         self.assertIn("<ul class=staged>", html)
         self.assertIn("/what-if?group=PixelForge&amp;tier=t1", html)           # what the move does
-        self.assertIn("an x264 rank scores only x264 releases", html)          # the codec caveat on Changes too
+        self.assertIn("An x264 rank scores only x264 releases", html)          # the codec caveat on Changes too
         self.assertIn("/tiers?lib=radarr&amp;q=prof", html)
         self.assertIn("<button class='small'>Unstage</button>", html)
 
@@ -206,7 +206,7 @@ class LadderAndTrash(unittest.TestCase):
         d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "rows": [
             {"tier": "prof", "cf": "x265 Prof", "kind": "x265", "groups": ["Fjordrip"], "scores": {"Standard": 5200}}]}
         html = S.render_tiers(d)
-        self.assertIn("<b>5,200</b>", html)
+        self.assertIn("<div class=v>5,200</div>", html)
         # no sample for any rank: no Explain column at all (8.1), and never a dash
         self.assertNotIn("class=act>", html)
         self.assertNotIn("Explain parses", html)
@@ -225,7 +225,7 @@ def sched_view(**kw):
 class ScheduleFolds(unittest.TestCase):
     def test_jobs_fold_by_kind_with_on_counts(self):
         html = S.render_config_tab("schedule", sched_view(), True)
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class=mut>2 of 2 on", html)  # all fold
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt'>2 of 2 on", html)  # all fold
         self.assertIn("<b>Writers: they change things</b>", html)
         self.assertIn("<details class=sched><summary><b>Library reports</b>", html)
         # Plex isn't set up: its jobs wait in their own fold with the way to set it up
@@ -251,9 +251,8 @@ class ScheduleFolds(unittest.TestCase):
         """the qBittorrent taggers and category mover are download jobs (report only until their apply is on)"""
         for n in ("qbit-tag", "qbit-signals", "qbit-category"):
             self.assertEqual(S.schedule_group(n), "Downloads", n)
-            self.assertIn("report only until its write box on Settings → Schedule is ticked", S.job_label(n)[1], n)
-        self.assertIn("as qbit_manage's tag by tracker does", S.job_label("qbit-tag")[1])
-        self.assertNotIn("as Tag by tracker does", S.job_label("qbit-tag")[1])
+            self.assertIn("Reads only until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
+        self.assertNotIn("qbit_manage", S.job_label("qbit-tag")[1])
 
     def test_under_an_hour_reads_in_minutes(self):
         self.assertIn("(15 min)", S.every_minutes(0.25))
@@ -290,8 +289,9 @@ class NotificationsTab(unittest.TestCase):
 class IntegrationCards(unittest.TestCase):
     def test_queue_rules_show_their_defaults_and_where_removals_turn_on(self):
         html = S._integration_card("queue_clean", None, None, None)
-        self.assertIn("name='strikes' value='' size=20 type=number min=1 max=50>", html)
-        self.assertIn("Blank: 3 (the default).", html)
+        # 1.0.5 (owner's call): the default is the field's grey placeholder, said once
+        self.assertIn("name='strikes' value='' size=20 type=number min=1 max=50 placeholder='3 (default)'>", html)
+        self.assertNotIn("Blank: 3 (the default).", html)
         self.assertIn("<option value=default selected>default (on)</option>", html)    # remove_from_client
         self.assertIn("Removals stay off until you turn them on", html)
         self.assertIn("#job-queue-clean", html)
@@ -301,7 +301,8 @@ class IntegrationCards(unittest.TestCase):
         self.assertIn("Either an API key (qBittorrent 5.2 and later) or a user name and password", html)
         self.assertIn("e.g. http://192.168.1.10:8080", html)              # examples under the field (6.2)
         self.assertIn("e.g. /downloads = /mnt/user/downloads", html)
-        self.assertNotIn("placeholder=", html)
+        # no grey example; only the number field's default (1.0.5)
+        self.assertEqual(re.findall(r"placeholder='([^']*)'", html), ["20 (default)"])
 
     def test_seen_indexers_are_tick_boxes_merged_on_save(self):
         mutate, what = S.integration_mutation({"block": "queue_clean", "keep_in_client_indexers": "Fjordtrack",
@@ -522,7 +523,7 @@ class WizardStaticAddresses(unittest.TestCase):
         new, forms, err = S.wizard_preview(d, self.CFG)
         self.assertIsNone(err)
         self.assertEqual(new["instances"]["radarr"]["url"], "http://192.168.7.20:7878")
-        self.assertIn("radarr: at http://192.168.7.20:7878.", S.wizard_words(d, self.CFG))
+        self.assertIn("radarr address: http://radarr:7878 → http://192.168.7.20:7878.", S.wizard_words(d, self.CFG))
         with self.assertRaises(ValueError):
             S.wizard_update(2, {"url~radarr": "ftp://x"}, {}, self.ctx())
 

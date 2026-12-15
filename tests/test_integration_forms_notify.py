@@ -95,10 +95,10 @@ class Editors(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, why):
                     S.config_mutation(dict(f, section="integration"), c)
         c["bazarr"] = [{"url": "http://a"}, {"url": "http://b"}]
-        with self.assertRaisesRegex(ValueError, "list"):
+        with self.assertRaisesRegex(ValueError, "several servers: change each one in its own row"):
             S.config_mutation({"section": "integration", "block": "bazarr", "min_score": "80"}, c)
         c["tautulli"] = {"url": "http://t:8181", "api_key_env": "TAUTULLI_API_KEY", "days": 30}
-        with self.assertRaisesRegex(ValueError, "nothing changed"):
+        with self.assertRaisesRegex(S.NothingToSave, "Nothing to save"):
             S.config_mutation({"section": "integration", "block": "tautulli", "days": "30"}, c)
 
     def test_writer_switches_never_editable(self):
@@ -122,7 +122,7 @@ class Editors(unittest.TestCase):
             S.render_config_tab("rules", {}, "password")                     # Queue cleaning, Leaving Soon: Rules
         for name in S.INTEGRATION_ORDER:
             self.assertIn(S.INTEGRATION_EDITORS[name][0].split(" (")[0].replace("'", "&#x27;"), html)
-        self.assertIn("Several servers are a list: change one in instances.json", html)
+        self.assertIn("Several Bazarr servers: each row is one", html)
         self.assertNotIn("<script", html)
 
 
@@ -140,10 +140,12 @@ class EditorsSave(C.ServiceBase):
 
 class NativeTargets(unittest.TestCase):
     def setUp(self):
+        # made-up values in the shapes the page checks; none is a real token (secret scanning flagged the old
+        # Telegram example token copied from its docs)
         self.env = mock.patch.dict(os.environ, {"GOTIFY_URL": "http://gotify.invalid:80/",
-                                                "GOTIFY_TOKEN": "AbCdEfGhIjKlMnO1", "PO_TOKEN": "azGDORePK8gMaC0QOYAMyEEuzJnyUi",
-                                                "PO_USER": "uQiRzpo4DXghDmr9QzzfQu27cmVRsG",
-                                                "TG_TOKEN": "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+                                                "GOTIFY_TOKEN": "fake-gotify-token", "PO_TOKEN": "fakepushoverapptoken0000000000",
+                                                "PO_USER": "fakepushoveruserkey00000000000",
+                                                "TG_TOKEN": "1:" + "FAKE_TEST_TOKEN_" * 2,
                                                 "SLACK_URL": "https://hooks.slack.invalid/services/T/B/x"})
         self.env.start()
 
@@ -158,8 +160,8 @@ class NativeTargets(unittest.TestCase):
         u = S.target_url(t)
         r = S.target_request(t, u, "Optimizearr: x", "body", "high", "k", "http://page:8484")
         self.assertEqual(r.full_url, "http://gotify.invalid:80/message")
-        self.assertEqual(r.get_header("X-gotify-key"), "AbCdEfGhIjKlMnO1")
-        self.assertNotIn("AbCdEfGhIjKlMnO1", r.full_url)
+        self.assertEqual(r.get_header("X-gotify-key"), "fake-gotify-token")
+        self.assertNotIn("fake-gotify-token", r.full_url)
         b = self.body(r)
         self.assertEqual((b["title"], b["message"], b["priority"]), ("Optimizearr: x", "body", 8))
         self.assertEqual(b["extras"]["client::notification"]["click"]["url"], "http://page:8484/")

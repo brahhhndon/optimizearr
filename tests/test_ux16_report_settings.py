@@ -35,7 +35,8 @@ class SuggestionPicker(unittest.TestCase):
         self.assertEqual(st["default"], "lq")
         html = S.fix_actions(frow("newgroups", stage=st))
         self.assertEqual(selected(html), "lq")
-        self.assertIn("Stage: block this group", html)
+        # the button stages the picked rank, so it is named for the action (round 26, D5)
+        self.assertIn(">Stage this rank</button>", html)
 
     def test_the_watchers_own_suggestion_wins(self):
         st = S.new_group_pick("Kxz", {"suggest": "t2", "known": ["TRaSH: LQ"]})
@@ -108,7 +109,7 @@ class ReportLeads(unittest.TestCase):
         self.assertIn("Date fix: <b>off</b>", html)
         self.assertLess(html.index("class=pans"), html.index("<h2>Plex check</h2>"))
         self.assertLess(html.index("<h2>Plex check</h2>"), html.index("id=jobs><details>"))
-        self.assertIn("Last snapshot run", html)            # the card agrees with the jobs table
+        self.assertIn("The dates snapshot ran ", html)      # the card agrees with the jobs table (H6)
         self.assertNotIn("No snapshot yet", html)
 
     def test_mismatches_says_how_many_and_which_libraries_it_skips(self):
@@ -116,7 +117,7 @@ class ReportLeads(unittest.TestCase):
             {"cause": "name_lacks_group", "title": "T", "name": "n", "group": "G"}], "counts": {"name_lacks_group": 1}}}}
         html = S.render_mismatches(mm, lambda *a: [], libs={"radarr": {"app": "radarr"}, "radarr-4k": {"app": "radarr"}})
         self.assertIn("<b>1 file in 1 group scores wrong</b>", html)
-        self.assertIn("Not checked (not in the last audit): radarr-4k", html)
+        self.assertIn("not checked: radarr-4k (not in the last audit).", html)
 
     def test_indexers_names_the_one_to_look_at(self):
         fleet = {"prowlarr": {"indexer_health": {"rows": [

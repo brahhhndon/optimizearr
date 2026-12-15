@@ -65,7 +65,9 @@ class MislabelRow(C.ServiceBase):
                  "problems": ["labelled 2160p but the video is 1920x1040: not a 4K file"]}]}}}, fh)
         row = next(i for i in svc.fix_items() if i["area"] == "hdr")
         self.assertIn("may mark them as no upgrade", row["fix"])
-        self.assertIn("Replace file…", row["fix"])
+        # an older report (no label or frame per file): Set to 1080p… says why it isn't offered, no button
+        self.assertIn("Set to 1080p… isn't offered here", row["fix"])
+        self.assertNotIn(S.RESLABEL_POST, S.fix_actions(row, {}, {}, "/fix"))
         acts = S.fix_actions(row, {}, {}, "/fix")
         self.assertIn(">Open the title</a>", acts)
         self.assertIn("/title?lib=radarr&amp;id=7", acts)

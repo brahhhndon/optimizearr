@@ -230,7 +230,7 @@ class Page(D.HttpBase):
         self.assertTrue(h["Location"].startswith("/settings?tab=integrations&open=seerr&msg="))
         # a card name that isn't a card is ignored: back to Keys
         _, _, h = self.post("/settings/key", {"env": "SEERR_API_KEY", "value": OLD, "card": "/evil"})
-        self.assertTrue(h["Location"].startswith("/settings?msg="), h["Location"])
+        self.assertTrue(h["Location"].startswith("/settings?tab=keys&msg="), h["Location"])
         # a refusal from a card goes back to the card too
         _, _, h = self.post("/settings/key", {"env": "SEERR_API_KEY", "value": "", "card": "seerr"})
         self.assertIn("&open=seerr&error=", h["Location"])
@@ -530,7 +530,10 @@ class BigDemo(unittest.TestCase):
         st, page = demo_get("/settings?tab=keys")
         self.assertEqual(st, 200)
         self.assertIn("works (tested 2 h ago)", page)
-        self.assertIn("· not tested yet", row_of(page, "SAB_API_KEY"))
+        # K3: never tested, but the Apps check (or the Usenet check) read SABnzbd with it since: it works, said by
+        # the job that read it last
+        self.assertRegex(row_of(page, "SAB_API_KEY"), r"· works \((Apps|Usenet) check read it ")
+        self.assertIn("class='ok kst'", row_of(page, "SAB_API_KEY"))
         self.assertIn("last test failed", row_of(page, "TAUTULLI_API_KEY"))
         self.assertIn("nothing to paste ✓", page)                     # 5.4: the local connection's libraries
         self.assertIn("Tautulli <span class=mut>(going by its name)</span>", page)

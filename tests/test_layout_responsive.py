@@ -36,11 +36,11 @@ class FoldFade(unittest.TestCase):
         self.assertNotIn("details[open]>:not(summary){animation", CSS)
         self.assertNotIn("ia-rise", CSS)
         motion = media(CSS, "prefers-reduced-motion:no-preference")
-        self.assertIn("details::details-content{opacity:0;translate:0 -4px}", motion)
-        self.assertIn("details[open]::details-content{opacity:1;translate:none;transition:opacity .18s", motion)
+        self.assertIn("details::details-content{opacity:0}", motion)
+        self.assertIn("details[open]::details-content{opacity:1;transition:opacity .18s", motion)
         # only inside the no-preference block: off under prefers-reduced-motion
-        self.assertEqual(CSS.count("details::details-content{opacity:0;translate:0 -4px}"),
-                         motion.count("details::details-content{opacity:0;translate:0 -4px}"))
+        self.assertEqual(CSS.count("details::details-content{opacity:0}"),
+                         motion.count("details::details-content{opacity:0}"))
         self.assertIn("@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;"
                       "transition:none!important}}", CSS)
 
@@ -97,11 +97,14 @@ class OnePrimary(unittest.TestCase):
         self.assertIn(">Run plan again</button>", h.split("<section id=apply", 1)[1])   # step 3 still offers it
         # step 3 holds a live warning and buttons: never dimmed as "later"
         self.assertRegex(h, r"<section id=apply class='step st-open'>")
-        self.assertIn("Plan is out of date:", h.split("<section id=apply", 1)[1])
+        self.assertIn("Apply waits for a new plan:", h.split("<section id=apply", 1)[1])
+        self.assertEqual(h.count("Plan is out of date:"), 1)                   # said once: the answer at the top
 
     def test_an_empty_apply_step_is_still_dimmed(self):
         h = S.render_changes(changes_cs(), CHOICES)
-        self.assertIn("<section id=apply class='step st-later'>", h)
+        # empty: one line, closed, and still dimmed
+        self.assertIn("<section id=apply class='fold step stepfold st-later'>", h)
+        self.assertIn("<span class=stepsum>waits for a plan</span>", h)
 
 
 class AfterApply(unittest.TestCase):
@@ -119,7 +122,7 @@ class AfterApply(unittest.TestCase):
         self.assertIn("<span class='pill p-ok'>applied</span>", h)
         self.assertIn("Applied and checked", h)
         self.assertIn("applied already", h)
-        self.assertIn("<section id=apply class='step st-done'>", h)
+        self.assertIn("<section id=apply class='fold step stepfold st-done'>", h)   # done: one line
         self.assertNotIn("Apply…</button>", h)
         self.assertNotIn("Apply anyway", h)
 
@@ -165,7 +168,7 @@ class Phones(unittest.TestCase):
     def test_history_bar_targets_ticks_and_gauge(self):
         ph = media(CSS, "max-width:760px")
         self.assertIn("table.cards tr[class^=ev-] td:first-child{padding-left:8px}", ph)
-        self.assertIn("nav div.sub>a,div.qf>a,div.tabs a,a.chip{min-height:40px", ph)
+        self.assertIn("nav div.sub>a,div.qf>a,div.tabs a,a.chip,span.chip{min-height:40px", ph)
         self.assertIn("header.top .hl a{width:40px;height:40px}", ph)
         self.assertNotIn("header.top .hl a{width:34px", CSS)
         self.assertIn(".gauge .gl{font-size:12px}", ph)
@@ -178,8 +181,10 @@ class Phones(unittest.TestCase):
 
 class States(unittest.TestCase):
     def test_login_error_has_no_focus_ring(self):
-        self.assertIn("section:target,section#msg{box-shadow", CSS)
+        # A19: a message banner is not ringed for good; only a jumped-to section, or the banner reached by keyboard
+        self.assertIn("section:target:not(#msg),section#msg:focus-visible{box-shadow", CSS)
         self.assertNotIn(",#msg{box-shadow", CSS)
+        self.assertNotIn("section#msg{box-shadow", CSS)
 
     def test_red_confirm_warning_sign_bin_only_for_deletes_and_place_kept(self):
         undo = S.render_confirm("Confirm", "<h2>Undo this run?</h2>", "/act", {"do": "undo"}, "Undo this run",

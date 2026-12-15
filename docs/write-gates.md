@@ -179,6 +179,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
+  It saves the three fix lanes too, `sweep.lanes.language`, `sweep.lanes.hdr` and `sweep.lanes.badfile`
+  (`sweep_lanes_form`: a whole number 0 to 5,000, only the lanes that changed; blank or 0 takes the key out, which is
+  off; every other lane is kept as written). A fix lane going from off to a number of searches a day is a writer
+  turned on (below). They only search.
 - **Integrations** reads only the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
@@ -203,6 +207,40 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   its own gets the one it uses now written by the same save, and the confirm page names it; libraries on a removed
   server are named as stopping. Undo: save the card again, or Config backups → Roll back (a removed key is saved
   again on Settings → Keys).
+- **Integrations → Bazarr / SABnzbd / NZBGet: several servers** (`MANY_BLOCKS` = `arrtool.LIST_OK_SECTIONS`; a test
+  lists them, and no other block gets these forms). Each is the same config save (confirm page, staged-clash check,
+  model check, backup in `state/config-backups/`, service log line); none contacts an app or turns a writer on.
+  - **Add another X…** (`integration_add`: `block`, `url`, optional variable names, Bazarr's `lib~N` ticks):
+    only once the block has an address; a plain block becomes a list whose first server keeps every key it had
+    (its address and variables, so its saved key still works) and is named after the block; else one server is
+    appended. At most `INTEGRATION_MANY_MAX` (6). The new server is named `block2`, `block3`, ... and reads
+    `BLOCK2_API_KEY` (`NZBGET2_USER`, `NZBGET2_PASSWORD`) unless the form names other variables; a variable anything
+    else uses is refused (`key_env_taken`). An address already one of its servers is refused; libraries must be
+    Radarr or Sonarr libraries in the config.
+  - **A server row's Save…** (`integration_server`: `block`, `server`, then only `SERVER_FIELDS`: the address, the
+    folders for SABnzbd and NZBGet, Bazarr's lowest score and its libraries as tick boxes): that one entry of the
+    list is changed, every other key of it and every other server kept. The server must be one of the list's
+    names (`SERVER_FIELD_RX`, then `block_confs`); its address can't be blanked or be another server's. Variables
+    are not fields here (they are fixed when the server is added).
+  - **Remove this server…** (`integration_server_remove`: `block`, `server`): that one entry out of the list (a list
+    of one stays a list; the last server goes with Remove X…). Its saved keys that nothing else names are removed
+    from `secrets.json` after the save (`keys_going_after`, then `wizard_drop_unused_keys`), named on the confirm
+    page.
+  Undo: Add another… or Remove this server… again, or Config backups → Roll back (a removed key is saved again on
+  Settings → Keys). Every reader of these blocks goes through `arrtool.block_confs` (a test fails on any other read),
+  so each server is read, and each server's folders are Usenet folders (`usenet_client_dirs`).
+  qBittorrent (`qbit`) takes the same three forms (its row fields: the address and `path_map`; its variables
+  `QBIT2_USER` / `QBIT2_PASSWORD`; a name is `qbit` or starts with it, `QBIT_SERVER_RX`), and Add another
+  qBittorrent… is offered only once the first has an address (with several, every server needs its own). A new
+  server's buttons are off. What several servers change for torrent writes is under
+  [qBittorrent writes](#download-clients) below.
+- **Integrations → qBittorrent → a server's row: Turn qBittorrent NAME buttons on…** (several qBittorrents; the
+  `writer_switch` save with `switch=qbit.writes` and `server`, `QBIT_SERVER_SWITCH`, `qbit_server_switch_mutation`):
+  sets only that one server's `writes` key in the list (every other key and server kept), never on the server named
+  `qbit` (its switch stays `qbit_writes.enabled`) or on a plain block. The server must be one of the list's names at
+  form time and again at save time. Turning it on is the same red danger confirm with the tick box (`understood`),
+  checked by the service; Turn off… is one plain save. Roll back… lists it (`writers_turned_on`, key
+  `qbit.writes:NAME`). Undo: Turn off.
 - **Integrations → qBittorrent: Turn qBittorrent buttons on…** (`qbit_writes.enabled`), **Integrations →
   Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
@@ -215,15 +253,49 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Usenet data), with a tick box (`understood`) the service checks; **Turn off…** (for
   `queue_clean.remove_from_client`: **Keep files in the client…**) is one plain save. Undo: Turn
   off; files already deleted stay deleted. Roll back… counts them like every writer switch (`writers_turned_on`).
+- **Settings → Rules → Files and checks** (1.0.5) are more `integration` saves, the same gate as every Rules card
+  (`INTEGRATION_EDITORS`, `RULE_CARDS`: confirm page, staged-clash check, model check, backup): `quarantine`
+  (`max_per_confirm` 1 to 100, `expire_days` 7 to 3650), `integrity_scan` (`files_per_run`, `timeout`,
+  `decode_seconds`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
+  `failing_hours`), `watch_audit` (`unwatched_days`, `rewatch_plays`) and `sub_audit` (`languages`). Only those
+  fields are read; every other key of the block stays (`quarantine.roots`, `detect_deletions.instances`,
+  `watch_audit.variant_rules`, `sub_audit.instances` stay file-only). Blank takes the key out (its default). None is a
+  writer switch (`WRITER_SWITCH_KEYS`, checked by a test). Undo: save the old value again, or Config backups → Roll
+  back.
+- **Settings → Rules → Quarantine rules: Turn Empty expired… on…** (`quarantine.cleanup_enabled`) and **Integrity
+  scan: Turn Replace corrupt file… on…** (`integrity_scan.replace_corrupt`) are two more `writer_switch` saves
+  (`PAGE_SWITCHES`, `writer_switch_mutation`: that one key only). On is the red danger confirm with its tick box
+  (`understood`), checked by the service (`rule_switch_confirm_text` says what becomes possible, what is never
+  touched, and that emptied files can't be brought back); **Turn off…** is one plain save. Roll back… counts them
+  (`writers_turned_on`). They only offer the buttons: each Empty expired… and Replace file… press keeps its own danger
+  confirm (below). Undo: Turn off.
+- **Settings → Libraries → Read only libraries: what may still reach them** (1.0.5, `ro_exceptions`,
+  `ro_exceptions_mutation`) is the same config save and the one page form for the protect-mode exceptions (AGENTS.md
+  "Protect mode"): per Read only Radarr/Sonarr library, `instances.<name>.rename`, and its name in
+  `quality_repair.rename_only_libraries`, `sweep.protected_libraries` and `queue_clean.protected_libraries`. Only the
+  libraries the form showed (`roxshown~NAME`) and only those four tick boxes (`rox~KEY~NAME`; any other field is
+  refused); a library that isn't Read only any more is refused for adding, and offered only to be taken out of a list
+  that still names it; a name a list holds that the form doesn't show (a Lidarr, a library taken out by hand) is kept.
+  The quality label fix needs Renames on the same library (refused otherwise, as the model check does). **Adding**
+  any library to any of them (`ro_exceptions_adding`) is a red danger confirm naming each library and what it lets
+  through, with a tick box (`understood`, `RO_EXCEPTIONS_UNDERSTOOD`) the service checks; taking one out is a plain
+  confirm. Nothing is ticked by default and no code path adds a library: only this form. Undo: untick and save, or
+  Config backups → Roll back.
+- **Settings → Schedule → a job's time limit** (1.0.5, `to_<job>` in the `schedule` save, `job_limit_form`) sets only
+  `service.jobs.<job>.timeout_min`, a whole number of minutes 1 to 1440; blank takes it out (the built-in limit), and
+  a value the file set (2000, 0.5) sent back unchanged stays. Not a writer: it only stops a run sooner or later.
+  Apply and page writes have no row, so their limit stays file-only. Undo: save the old value, or blank.
 - **Schedule** turns the scheduled writers on (`SCHEDULE_WRITERS`: the sweep, `repair-imports`, `plex-addedat`,
   `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`) and sets `service.jobs.queue-clean.apply`
-  (the "remove downloads its rules allow" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals` and
+  (the "let it remove what it flags" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals` and
   `qbit-category` (their write ticks, `APPLY_TICK`; a tick the form didn't show leaves the value as it is). Ticking
   one is a writer turned on, listed by `writers_turned_on`'s key (`qbit_tag_apply`, …). Turning on `queue-clean`, `qbit-tag`, `qbit-signals` or
   `qbit-category` while its `apply` is already true counts the same (it writes from the next run), on Schedule and
   in Roll back… (`writers_turned_on`). A save that turns any of them **on** shows a red danger confirm
   naming each one and what it does, with a tick box (`understood`); the service refuses the save without it
-  (`schedule_turning_on`). Turning one off is an ordinary save. The upgrade search turns on (Schedule, or Setup's
+  (`schedule_turning_on`). Turning one off is an ordinary save. A fix lane of the upgrade search turned on from off
+  (`sweep.lanes.language` / `hdr` / `badfile`, `sweep_lanes_turning_on`) is listed on the same confirm, and Roll back…
+  counts it too (`writers_turned_on`); raising, lowering or turning one off is an ordinary save. The upgrade search turns on (Schedule, or Setup's
   **Turn on**, `sweep_on`) only once the config check has passed (`Service.verify_ok`); arrtool's `sweep` refuses
   without `verified.json` as well. Undo: untick and save.
 - Notification URLs and keys never go into the config: they are saved as keys (`secrets.json`, 0600). A target's
@@ -296,7 +368,13 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   file gives it no other rule. It never sets `leaving_soon.enabled`, `delete.*` or `plex_promote.*`, and touches no
   media server; a library added to a server's `sections` also widens where that server's date fix (`plex-addedat` /
   `media-addedat`) may write dates once that job is on, and the confirm page says so. Undo: save the old values again, or Config backups → Roll back. The media server cards'
-  **Libraries it may change** (`sections`, one a line) is a field of the same `integration` save.
+  **Libraries the date fix may change** (`sections`) is the same `integration` save with `part=sections`: its
+  tick boxes (every library the server's last check listed) and the typed names in its fold become the whole list,
+  and no other field of the block is read. A library Leaving Soon uses on that server can't be unticked there (the
+  save refuses), and the per-library object form is refused (it is changed in the config file). The card's
+  **How does it log in?** → Advanced **Save…** is the same save with `part=login`: only the variable's name
+  (`token_env` / `api_key_env`), never a secret. Neither needs nor changes Leaving Soon, and neither turns the date
+  fix on: that stays on Settings → Schedule, behind its danger confirm.
 - **Libraries → Start the jobs** (`start_jobs`) is the same config save: it removes the first start's `_seeded_by`
   line and nothing else (refused when it is gone). Libraries stay in their modes and no writer switch changes. Undo:
   Config backups → Roll back.
@@ -333,9 +411,15 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
-  only a `LIST_OK_SECTIONS` block (Bazarr) not yet in the config: one to six addresses, each with its default
+  only a `WIZARD_MANY` block (Bazarr) not yet in the config: one to six addresses, each with its default
   variable (`BAZARR_API_KEY`, `BAZARR2_API_KEY`, ...) and the libraries ticked for it as `instances`. An app saved
-  through `integration` without a variable gets its default (`DEFAULT_KEY_ENV`). All are
+  through `integration` without a variable gets its default (`DEFAULT_KEY_ENV`). An app already in the config as
+  one server may get a new address on step 5 (`draft.appaddr`, 1.0.5): checked on the step (`wiz_app_url_check`:
+  http(s) with a host, no user name or password, no `?` part, at most 200 characters; rTorrent's `scgi://` too) and
+  again by `wizard_clean`, it is written through the same `integration` form with `url` only (each on/off as the
+  config has it, never a variable or a key), so the card's own validator and the model check apply; Review and the
+  confirm page say "address: old → new". A key saved for the old address stays bound to it (never carried to the new
+  one); a key typed in that row goes through the step-5 key gate, bound to the new address. All are
   applied together in one `save_config` behind one confirm page, refused while a change is staged. No writer
   switch, plan apply or arr call; the draft (`state/wizard-draft.json`) holds no key. "No private trackers" is the
   Setup note (state only). After the config is written, a key saved on step 5 whose variable the new config doesn't
@@ -393,7 +477,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Keys → Test** (`POST /settings/test`) runs `arrtool.py test-key` for a variable the config uses: one read per
   service, no write (from a card, `card` says where the answer goes back). With `client` instead (Integrations →
   Transmission, Deluge, rTorrent or NZBGet → **Test the connection**; only those four kinds, only once the block has
-  an address) it runs `arrtool.py test-client KIND`:
+  an address) it runs `arrtool.py test-client KIND`, and for one NZBGet server of several (its row's Test, `server`)
+  `test-client nzbget --client=NAME`, the name checked against the config's own server names (`block_confs`) in the
+  service and again in arrtool:
   one allowlisted version read through the client's read-only class. Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
   danger confirm (`confirmed=1`); only a name already saved there. Keys also lists the saved keys no setting names
@@ -465,7 +551,10 @@ These may act on any library in the config, protect mode included, unless noted.
 
 **One click**:
 - search one title (or one season); refresh one title; Interactive Search (the arr's release list for one title or
-  season) and Grab one release from it; Bazarr's "search missing subtitles" for one title; resume SABnzbd. Grab's
+  season) and Grab one release from it; Bazarr's "search missing subtitles" for one title; resume SABnzbd
+  (`act --do=sab-resume`, `GET /api?mode=resume`; with several SABnzbd servers the button names one,
+  `act --do=sab-resume --client=NAME`, the name one of the config's servers, checked in the service and again in
+  arrtool's `resume_target`; without `--client` only while there is exactly one server, never a guess). Grab's
   release guid reaches arrtool on stdin (`act --do=grab --guid-stdin`), never in the argument list other processes
   can read; arrtool checks it as it checks `--guid` (one line, at most `SAFE_GUID_MAX`, no control characters).
 - **episode search** and **episode releases** (`POST /command {"name": "EpisodeSearch", "episodeIds": [one id]}`,
@@ -474,7 +563,7 @@ These may act on any library in the config, protect mode included, unless noted.
   title's in the arr's `/queue/details?movieId=` / `?seriesId=` list, since Radarr and Sonarr have no
   `GET /queue/<id>`; `Client.queue_grab` allows only that exact path).
 - **Resume NZBGet** (JSON-RPC `resumedownload` through `side_action`, the user and password from the variables
-  `nzbget.user_env` / `pass_env` name).
+  `nzbget.user_env` / `pass_env` name; with several NZBGet servers `--client=NAME` names one, as for SABnzbd).
 - **Refresh in Plex** for one item (`PUT /library/metadata/<ratingKey>/refresh`, only in a section `plex.sections`
   lists).
 - **Leaving Soon Keep** (no arr or Plex call: holds the title out in Leaving Soon's own state and stages it as Keep in
@@ -590,7 +679,7 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   each `indexer-priority` press (an Undo included), until the next scorecard.
 - Also on the Indexers page: each flagged row of **Prowlarr indexer health** (`/indexers#health`; flagged failing, slow,
   nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
-  indexer), **Lower its priority…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
+  indexer), **Try it last…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
   from a request.
 - Also on the Indexers page: **Prowlarr sync** (`/indexers#sync`) shows **Sync now…** (`prowlarr-sync`, the same form
@@ -618,11 +707,13 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
-- Settings → Integrations / Rules turning qBittorrent's buttons or removing torrents from the client on
-  (`writer_switch`, above).
+- Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired… or
+  Replace corrupt file… on (`writer_switch`, above).
+- Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
-  downloads…**, **Undo this run…**, To fix's **Relabel…**, Changes to apply's **Discard staged changes…**, Keys' **Remove…** and
+  downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** is amber with the
+  same kind of tick box: the label can be put back), Changes to apply's **Discard staged changes…**, Keys' **Remove…** and
   a webhook's **Remove…** / **Rotate…** (each described in its own section).
 
 ## Restore and rename from the page
@@ -764,24 +855,27 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 
 The undo of the three media-server writers above, from the page instead of a shell. It adds no new write shape: each
 item goes back through the same gate its run used (`plex_put_refusal`, `MediaServerClient.write_refusal`, the
-Leaving Soon collection calls), journaled as an undo (`…-undo-…` journal).
+Leaving Soon collection calls, and since 1.0.5 the arr's quality editor shape for a Set to 1080p… run), journaled as
+an undo (`…-undo-…` journal).
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
 | Undo this run… | Media servers → Plex (newest run), Activity log (each `plex-addedat-*` journal) | `/undo/run` `journal=` | `plex-addedat --undo <journal> --page` (dry run), then `… --page --apply --understood` |
 | Undo this run… | Media servers → Jellyfin / Emby (newest run), Activity log | `/undo/run` `journal=` | `media-addedat --server=<kind> --undo <journal> --page`, then `… --apply --understood` |
 | Undo this run… | Leaving Soon (newest run), Activity log | `/undo/run` `journal=` | `leaving-soon --undo <journal> --page`, then `… --apply --understood` |
+| Undo this run… | Activity log → Undo (each `res-label-*` journal; 1.0.5) | `/undo/run` `journal=` | `fix-resolution-label --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, while that
   job is running, cross-origin, and for a viewer.
-- `journal` is a file name, never a path: it must match one of the three run-journal patterns (an undo's own
+- `journal` is a file name, never a path: it must match one of the four run-journal patterns (an undo's own
   journal never does) and be in the service's own journals folder, which the service lists itself.
 - The first press runs the undo's dry run (reads only) and shows every item it would put back (title, what, now →
   after) on a **danger confirm** (red banner) with the tick box *I read the list: undo these changes*. The service
   refuses without it, and arrtool refuses `--undo --page --apply` without `--understood` before it reads anything.
   The plain CLI `--undo JOURNAL --apply` is unchanged.
 - Right before each change the item is read again; one that changed since (by hand, or the server) is left alone.
-  The items put back are held (the jobs leave them until the title changes again).
+  The items put back are held (the jobs leave them until the title changes again); a quality label put back is not
+  held: the arr's label goes back through the quality editor's shape (Set the quality label from To fix, below).
 - Undo of the undo: none by button. The undo's journal is on the Activity log; run the job again to redo a title's
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
 - Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
@@ -796,7 +890,10 @@ Leaving Soon collection calls), journaled as an undo (`…-undo-…` journal).
   `/api/system/settings` (it holds provider passwords) is never read. `hygiene-audit` reads `/tag/detail`,
   `/importlist` (cut to id, name, enabled and tags at once, so list credentials never reach a report) and the
   library; it never deletes a tag or a list. `lidarr-report` reads Lidarr's `/qualityprofile`, `/qualitydefinition`,
-  `/metadataprofile`, `/artist` and the `/wanted/missing` and `/wanted/cutoff` totals. `arr-settings` reads `/downloadclient`, `/indexer`, `/importlist`,
+  `/metadataprofile`, `/artist` and the `/wanted/missing` and `/wanted/cutoff` totals. `load-report` reads each arr's
+  `/config/indexer`, `/indexer`, the library and its grab history (and Prowlarr's indexer stats); `blocklist-report`
+  reads `/blocklist` and `/indexer`; `removal-regret` reads queue cleaning's own journals and the arrs' import
+  history. None of the three changes or unblocks anything; unblocking stays **Unblock…** on Queue or the arr. `arr-settings` reads `/downloadclient`, `/indexer`, `/importlist`,
   `/notification`, `/rootfolder`, `/remotepathmapping` and `/config/host` and keeps no secret: private or
   secret-named fields become `(set)` / `(empty)`, URLs keep scheme, host and port only, the host block is a fixed
   key list (tests check every secret in a fake arr stays out of the snapshot).
@@ -829,6 +926,57 @@ stored group, so these score as the wrong group.
   one group write those take).
 - Undo: no button. The result names the journal; `undo-labels JOURNAL --apply` puts back each group still as this
   left it.
+
+### Set the quality label from To fix (the page's "Set to 1080p…")
+
+To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labelled
+2160p but the video is 1920x800: not a 4K file"). The arr counts it as 4K, so the profile's cutoff and upgrades treat
+it wrongly.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Set to 1080p… (720p, 480p: the measured size) | To fix → 4K HDR, each such row of a library the rule takes; the title page's Diagnostics | `/fix/res-label` `id=` | `fix-resolution-label --page --max=200 --file=LIB:FILE:QUALITY:WxH …` (dry run), then `… --apply --understood` |
+| Set the ticked to their real size… | the 4K HDR section's bar (its ticked rows) | `/fix/res-label` `id=` (several) | the same, one `--file` per file of the ticked rows it can set |
+
+- Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
+  and for a viewer.
+- `id` is a To fix row id. The service maps it to the library and each file's id, label (quality id) and measured
+  frame from the hdr-audit report it read itself (`Service.reslabel_rows`); nothing else comes from the request. A
+  ticked row it can't set is left out and counted. A report from before 1.0.5 has no label per file: no button until
+  the next check.
+- **Library rule:** repair-quality's (`quality_repair_writable`, called by the service and by arrtool): managed
+  libraries; a rename-only library only when `quality_repair.rename_only_libraries` lists it (its client's
+  `allow_quality_repair`); never a Read only one or one not in the config. A row it excludes says why instead of the
+  button.
+- **The write:** repair-quality's file editor shape, its gate unchanged (`quality_editor_refusal` in `Client._req`):
+  `PUT /moviefile/editor {movieFileIds: [one], quality}` or `PUT /episodefile/editor {episodeFileIds: [one],
+  quality}`, one file a call, `quality` the arr's own quality object from `/qualitydefinition` (the same source and
+  modifier at the measured resolution: 1800 wide or 1000 high and up 1080p, 1200 or 700 720p, else 480p) with the
+  file's revision kept. Nothing else: no rename, no search, no delete. No exact match in the arr's list (or more than
+  one), a 4K frame, no measured resolution or a label under 2160p: the file is left as it is, with the reason. Never
+  upward. The version gate applies.
+- **Confirm:** the first press runs the dry run (reads only) and shows each file (title, file, library, measured
+  frame, label now → after) and the files left as they are with why, on an amber confirm (the change can be undone)
+  with the tick box *I read the list: set the quality label of these files*. The service refuses without it, and
+  arrtool refuses `fix-resolution-label --apply` without `--understood` before it reads anything.
+- **Cap:** at most 200 files a press (`RESLABEL_MAX`): the service passes no more (the rest are counted, for another
+  press) and arrtool refuses more `--file`s and stops at `--max`.
+- **Re-check:** the dry run and the apply each read the file again and leave it alone when its id, label or frame
+  differs from what the 4K HDR check saw; the apply reads it once more right before its write.
+- **Journal:** `journals/res-label-….jsonl`, an attempt then ok / error / unknown row per file with the library, the
+  file id, the title, the body (file id and new quality) and the old quality only, `kind: resolution-label`; never
+  the record.
+- **Undo:** **Undo this run…** on Activity log → Undo (Runs you can undo), the journal-undo gate of
+  "Undo a media-server run" below with this journal kind added (`undo_spec`: only `res-label-YYYYmmdd-HHMMSS.jsonl`
+  in the service's own journals folder, never an undo's journal or a path from the request). Its first press runs
+  `fix-resolution-label --undo JOURNAL --page` (a dry run, reads only) and lists each file still at the label the run
+  set, label now → after, on the danger confirm with *I read the list: undo these changes*; the service and arrtool
+  (`--page --apply` refuses without `--understood`) both check the tick box. The apply reads each file again right
+  before its write and leaves one whose label changed since; at most 200 files a run (`RESLABEL_MAX`, the rest are
+  counted for another press), through the same shape, journaled in `res-label-undo-….jsonl`. On the command line:
+  `fix-resolution-label --undo JOURNAL` (dry run), then `--apply`. The result page and the confirm name the button.
+  `repair-quality --undo` and `undo-labels` leave these rows alone. After a success the row leaves the 4K HDR list at
+  its next check (Check again).
 
 ## Download clients
 
@@ -911,6 +1059,21 @@ stored group, so these score as the wrong group.
   only; a `QbitWriter` not built with `pause_ok` refuses them), and for `qbit-category` and its Undo alone
   `torrents/setCategory` (`hashes`, one existing `category`, never none; a `QbitWriter` not built with `category_ok`
   refuses it).
+  - **Several qBittorrents** (`qbit` a list): each server is its own client id (`qbit`, `qbit2`, ...; rows carry
+    `client_id`, `tid()`), read together (any one unread: the whole snapshot is unread). The server named `qbit`
+    writes while `qbit_writes.enabled`; every other only while its own `"writes": true` (`qbit_writes_conf(...)
+    ["kinds"]` holds server ids). Every write goes to the server the torrent is in (`TorrentWriters` by id); a
+    button may name its server (the form's `client` field, `CLIENT_ARG_RX` and one of `torrent_ids()` with its
+    switch on, checked in the service; `act --client=`, checked again in arrtool's `qbit_check`: a torrent in
+    another server is refused). The cap counts every server's torrents together (one press, one cap). Journal
+    rows, mover-pause and space-pause holds and the job runs record the server (`client`; a row without one is
+    `qbit`); Undo writes only to the recorded server and is refused when that server is no longer in the config or
+    the torrent is now in another. A hash in two servers is a cross-seed (`also_in`) and is never written; payloads
+    are compared across every server's `path_map` (same path, one inside the other, a hardlink). Queue cleaning,
+    queue review and the Queue page's Remove… keep a torrent in its client (only the queue record goes,
+    `removeFromClient=false`) unless it is in the server the arr's download client points at, matched by host and
+    port (`wrong_client_reason`, `qbit_server_of`); an arr client matching none, or one that can't be told, keeps
+    it. Space pause with several servers stops nothing unless `qbit_writes.space_pause.path` is set.
   - Done seeding means the torrent's ratio or seeding-time goal is met (both, for a tracker in
     `qbit_writes.seed_goal_and`). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
     arr (the grab's history names the indexer); with no such settings it is never done. Re-checked at send time.
@@ -1241,6 +1404,9 @@ starting app said it, and the arr may have applied the write.
   - Undo: `repair-quality --undo JOURNAL` (dry run), then `--apply`: puts back the old quality of each file still at
     the quality the run set (one changed since stays), then renames them. Its writes go in `quality-undo-…jsonl`.
     `undo-labels` leaves these rows alone and says so.
+- **fix-resolution-label** (`res-label-…jsonl`): files labelled 2160p whose video is smaller get the label of the
+  same source at the measured size, through repair-quality's editor shape; the page's **Set to 1080p…** (see "Set the
+  quality label from To fix" above for the gate, cap, journal and undo).
 - **restore BACKUP --apply --understood** (`--understood` required: the dry run was read): refused while the sweep
   holds its lock; locks the sweep (the restored state was never
   verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
@@ -1251,8 +1417,13 @@ starting app said it, and the arr may have applied the write.
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
+  - **The fix lanes** (`language`, `hdr`, `badfile`): the same search commands through `search_target`, nothing
+    else (no delete, no `deleteFiles`, no blocklist, no queue change); off (`sweep.lanes.<lane>: 0`) until the owner
+    sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and
+    `sweep --preview` / `search-report` list what each would search first. A file a search can't fix is only listed,
+    for the owner's own **Replace file…**. The bad-file lane's 90-day rest is `sweep-meta.json` only.
   - **On a protected library** (only one the owner lists in `sweep.protected_libraries`; the config check refuses a
-    managed one): the missing and cutoff lanes only, never x264 or cf_score. `Client._sweep_search_write` lets that
+    managed one): the missing and cutoff lanes only, never x264, cf_score or a fix lane. `Client._sweep_search_write` lets that
     library's client send exactly `MoviesSearch {movieIds: [one]}`, `EpisodeSearch {episodeIds: [one or two]}` or
     `SeasonSearch {seriesId, seasonNumber}`, nothing else: no Refresh (a title whose file is gone is skipped), no
     grab, no format, profile or queue change. Its gate is the listing, a reachable arr and the version gate; `verify`

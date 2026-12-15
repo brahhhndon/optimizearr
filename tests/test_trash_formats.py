@@ -391,7 +391,7 @@ class Suggestions(unittest.TestCase):
         rows[1]["staged"] = "lq"
         html = S.suggested_ranks_html(rows)
         self.assertIn("Suggested ranks", html)
-        self.assertIn("suggested: x264 Tier 1 (TRaSH)", html)
+        self.assertIn("<td>x264 Tier 1 (TRaSH)</td>", html)
         self.assertIn("staged: LQ, blocked", html)
         self.assertEqual(html.count("action='/changes/move'"), S.SUGGEST_SHOWN - 1)
         self.assertIn("Show all 29", html)
@@ -418,7 +418,8 @@ class SuggestionsHttp(P3.Http):
             json.dump({"groups": {"madeupgrp": [{"source": "Dictionarry", "list": "1080p Quality Tier 1"}]}}, fh)
         code, body, _ = self.req("GET", "/tiers", ck)
         self.assertEqual(code, 200)
-        self.assertIn("suggested: x264 Tier 1 (Dictionarry)", body.decode())
+        self.assertIn(">x264 Tier 1 (Dictionarry)<", body.decode())
+        self.assertNotIn("suggested: x264", body.decode())
 
 
 if __name__ == "__main__":

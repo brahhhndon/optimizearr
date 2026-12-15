@@ -30,7 +30,9 @@ PLACEHOLDER_OK = (re.compile(r"^(paste|type|find|filter) ", re.I),   # an instru
                   re.compile(r"^Find a title or paste a release name\Z"),
                   re.compile(r"^HH:MM\Z"),                            # a time field's format
                   re.compile(r"^comma separated\Z"),                  # a list field's format
-                  re.compile(r"^blank: ", re.I))                      # what a blank does, said as such
+                  re.compile(r"^blank: ", re.I),                      # what a blank does, said as such
+                  # 1.0.5 (owner's call): a field's default, said as the default ("3 (default)", "English (default)")
+                  re.compile(r"^[^\n]{1,40} [(]default[)]\Z"))
 WALK_SKIP_TABS = ()
 DEMOS = {}
 
@@ -87,11 +89,12 @@ class PlaceholderWalk(unittest.TestCase):
         self.assertIn("Blank: PROWLARR_API_KEY (the default).", page)
         self.assertNotIn("placeholder='Movies", page)
         st, page = get(DEMOS["big"].port, "/settings?tab=schedule")
-        self.assertIn("5 titles a batch, 15 min between batches, no daily limit", page)
+        self.assertIn("placeholder='5 (default)'", page)                 # 1.0.5: the default in the field, grey
+        self.assertNotIn("5 titles a batch, 15 min between batches, no daily limit", page)
         st, page = get(DEMOS["big"].port, "/settings?tab=notifications")
-        self.assertIn("a name such as NTFY_TOKEN", page)
+        self.assertIn("A name such as NTFY_TOKEN", page)
         st, page = get(DEMOS["plain"].port, "/wizard?step=2")
-        self.assertIn("<span class=fhelp>e.g. radarr_4k</span>", page)
+        self.assertIn("<span class=fhelp>e.g. radarr-4k</span>", page)                 # Round 26 J5
 
     def test_general_host_names_are_folded(self):
         h = S.render_config_tab("general", {"allowed_hosts": []}, True)
@@ -103,8 +106,9 @@ class PlaceholderWalk(unittest.TestCase):
 
     def test_plex_libraries_and_leaving_soon_rows_say_blank_in_words(self):
         card = S._integration_card("plex", {"url": "http://192.168.1.10:32400"}, None, None)
-        self.assertNotIn("placeholder=", card)
-        self.assertIn("No library yet", card)
+        # only the number fields' defaults (1.0.5), never a grey library name
+        self.assertEqual(re.findall(r"placeholder='([^']*)'", card), ["24 (default)", "60 (default)"])
+        self.assertIn("No library chosen yet", card)
         v = {"blocks": {"plex": {"url": "http://p:32400"}},
              "ls_libs": [{"instance": "radarr", "app": "radarr", "server": "plex", "own_server": False,
                           "section": "", "watched": None, "never": None, "more": []},
@@ -112,7 +116,7 @@ class PlaceholderWalk(unittest.TestCase):
                           "section": "Series", "watched": 30, "never": 60, "more": []}]}
         h = S.ls_libraries_html(v)
         self.assertNotIn("placeholder=", h)
-        self.assertEqual(h.count("No library yet: not in Leaving Soon."), 1)          # only the blank row
+        self.assertEqual(h.count("Not in Leaving Soon yet."), 1)          # only the blank row
 
     def test_connection_and_wizard_host_have_no_grey_example(self):
         self.assertNotIn("placeholder=", S.render_connection_form({"method": "local"}))
@@ -158,7 +162,7 @@ class CardWords(unittest.TestCase):
             card = S._integration_card(b, None, None, None)
             self.assertIn(f"Not-in-{srv} check: wait (hours) <input name='min_age_hours'", card)
             self.assertIn("Only that library check uses it.", card)
-            self.assertIn("Blank: 24 (the default).", card)
+            self.assertIn("placeholder='24 (default)'", card)          # 1.0.5: the default, grey in the field
 
     def test_every_yes_no_default_says_on_or_off(self):          # 6.F13
         for b in S.INTEGRATION_ORDER:

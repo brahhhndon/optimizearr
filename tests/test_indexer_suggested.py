@@ -152,10 +152,14 @@ class Shown(unittest.TestCase):
         table = h[h.index("<h2>Indexers</h2>"):h.index("id=suggested")]
         self.assertNotIn("value='indexer-priority'", table)
         lead = S.indexers_lead(self.REP, fl)
-        # the button sets 2 numbers: the lead says so, not just this indexer's
-        self.assertIn("<a href='#suggested'>Set the suggested priorities…</a> sets it and the other suggested "
-                      "number in the table; it lists each change and asks first.", lead)
-        self.assertIn("Lower its priority… on its health row sets 50, the lowest, instead", lead)
+        # the lead points to the button; what it sets (and that the row's button sets 50) is said under the table
+        # round 26 (I7): the lead names every priority the button sets, not only this indexer's
+        self.assertIn("Suggested priorities for 2 indexers (", lead)
+        self.assertIn(": <a href='#suggested'>Set the suggested priorities…</a>", lead)
+        self.assertNotIn("…</a>.", lead)
+        self.assertNotIn("Suggested: priority", lead)
+        # Try it last… is explained once, under the health table, not again under the scorecard
+        self.assertNotIn("Try it last… on an indexer&#x27;s health row sets 50, the lowest, instead", h)
         # no ids in the scorecard: no batch button, the row's own button and the old words stay
         no_stamp = dict(self.REP, at="")
         h3 = S.render_scorecard(no_stamp, fleet=fl)

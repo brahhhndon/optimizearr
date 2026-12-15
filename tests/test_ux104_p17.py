@@ -94,12 +94,18 @@ class Words(unittest.TestCase):
     def test_upgrades_counts_imports_and_links_search(self):
         h = S.render_upgrades(report(lanes={"x264": {"searches": 10, "earned": 1, "rate": 0.1}}))
         self.assertIn("upgrades imported (5%)", h)
-        self.assertIn("Imported within 3 days of a search", h)
+        self.assertIn("when it arrived within 3 days of one of its searches", h)
         self.assertIn("<a href='/search#searches-30d'>Upgrade search</a> counts better copies grabbed instead", h)
+        # G5: the legends are said once, above the libraries (never once in each library's fold)
+        self.assertEqual(h.count("Better / worse: the new file scores higher"), 1)
+        self.assertEqual(h.count("counts better copies grabbed instead"), 1)
+        self.assertLess(h.index("<div class=ulegend>"), h.index("id='" + S.upgrade_lib_anchor("radarr") + "'"))
+        # G11: the searches tile says its window
+        self.assertIn("upgrade searches (33 days)", h)
         # an older report has no yield_days: "a few days"
         rep = report(lanes={"x264": {"searches": 10, "earned": 1, "rate": 0.1}})
         del rep["instances"]["radarr"]["sweep"]["yield_days"]
-        self.assertIn("Imported within a few days of a search", S.render_upgrades(rep))
+        self.assertIn("within a few days of one of its searches", S.render_upgrades(rep))
 
 
 class LatestImports(unittest.TestCase):
@@ -255,7 +261,7 @@ class Space(unittest.TestCase):
         self.assertEqual((sp["other"]["saved"], sp["other"]["grew"], sp["other"]["sized"]), (-2.5e9, 2, 2))
         rep = report(space={"7": sp})
         h = S.render_upgrades(rep)
-        self.assertIn("Space saved by replacements: <b class=ok>3.5 GB</b> in 7 days", h)
+        self.assertIn("Space saved by replacements: <b class=ok>3.5 GB</b> (7 days)", h)
         self.assertIn("1 upgrade saved 6.0 GB", h)
         self.assertIn("2 other replacements (a lower, the same or an unknown score) grew 2.5 GB", h)
         self.assertNotIn("upgrades grew a file", h)
@@ -263,7 +269,7 @@ class Space(unittest.TestCase):
     def test_an_older_report_says_replacements(self):
         sp = {"30": {"sized": 4, "saved": 9_000_000_000, "grew": 2, "grew_bytes": 3e9}}
         h = S.render_upgrades(report(space=sp))
-        self.assertIn("(2 replacements grew a file, +3.0 GB)", h)
+        self.assertIn("30 days: 2 replacements grew a file, +3.0 GB.", h)
         self.assertNotIn("upgrades grew a file", h)
 
 
@@ -278,7 +284,7 @@ class LanesAndMoves(unittest.TestCase):
         self.assertIn("x265 below its best rank</", h)
         self.assertNotIn("<div class=v>cf_score<", h)
         self.assertNotIn("lane's cap", h)
-        self.assertNotIn("open=sweep#job-sweep", h)
+        self.assertEqual(h.count("open=sweep#job-sweep"), 1)      # 1.0.5: only the fix kinds' fields, on Schedule
         self.assertIn("set in the config file", h)
         self.assertIn("<summary>Config file</summary>", h)
         # each key with the name the table uses, from the same dict

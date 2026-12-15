@@ -137,6 +137,28 @@ class ArrtoolExtras(unittest.TestCase):
         self.assertEqual(fetched, [])                         # 2 waits out the max age; 1 and 3 are fresh
         self.assertIn("0 fetched, 1 not available, 2 already fresh", out)
 
+    def test_posters_refresh_is_capped_apart_from_missing(self):
+        self._snap([1, 2, 3])
+        for i in (1, 2):
+            old = T.poster_path(self.model.state_dir, "radarr", i)
+            os.makedirs(os.path.dirname(old), exist_ok=True)
+            with open(old, "wb") as fh:
+                fh.write(PNG)
+            os.utime(old, (1, 1))
+        fetched = []
+        self.radarr.poster_bytes = lambda item: fetched.append(item) or JPEG
+        keep = T.POSTER_REFRESH_MAX
+        T.POSTER_REFRESH_MAX = 1
+        try:
+            self.run_cmd(T.cmd_posters, max=10)
+        finally:
+            T.POSTER_REFRESH_MAX = keep
+        self.assertEqual(fetched, [3, 1])                     # the missing one, then one refresh only
+        fetched.clear()
+        self._snap([1, 2, 3, 4, 5])
+        self.run_cmd(T.cmd_posters, max=1)
+        self.assertEqual(fetched, [4])                        # the total stays within --max
+
     def test_posters_stale_fetch_that_fails_keeps_the_old_one_and_waits(self):
         self._snap([1])
         old = T.poster_path(self.model.state_dir, "radarr", 1)
@@ -379,8 +401,10 @@ class Render(unittest.TestCase):
     def test_sort_pills_and_srts(self):
         head = ("<tr>" + S.sort_th("download", "download", "download", "asc", lambda k, d: f"/queue?sort={k}&dir={d}")
                 + S.sort_th("library", "library", None, "asc", lambda k, d: f"/queue?sort={k}&dir={d}") + "</tr>")
-        h = S.cardify(f"<table>{head}<tr><td>a</td><td>b</td></tr></table>")
+        h = S.cardify(f"<table>{head}<tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>")
         self.assertIn("<div class='qf sortp'><span class=mut>Sort:</span>", h)
+        # one row: nothing to sort, so no Sort: row (round 26, QC-6)
+        self.assertNotIn("sortp", S.cardify(f"<table>{head}<tr><td>a</td><td>b</td></tr></table>"))
         self.assertIn("aria-current=page>Download</a>", h)
         h = S.cardify("<table><tr><th>item <span class=srts>· sort by x</span></th></tr><tr><td>1</td></tr></table>")
         self.assertIn("data-label='Item'", h)
@@ -456,7 +480,7 @@ class Render(unittest.TestCase):
             {"instance": "radarr", "downloadId": "b", "title": "B", "category": "needs_you"}]}
         h = S.render_queue(rep, "removals are off", ["x"])
         self.assertLess(h.index(">Needs you"), h.index(">Stalled"))
-        self.assertIn("That run only reported", h)
+        self.assertIn("That run removed nothing.", h)
         self.assertIn(f"<tr id='{S.row_id('q', 'radarr', 'b')}'>", h)
 
     def test_search_titles(self):
@@ -703,3 +727,22 @@ class Http(D.HttpBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PostersFillFast(unittest.TestCase):
+    """1.0.5: a big library had to wait weeks at 300 a night, and weekly refreshes ate the nightly share"""
+
+    def test_defaults(self):
+        self.assertEqual(T.POSTER_RUN_MAX, 5000)
+        self.assertEqual(T.POSTER_REFRESH_MAX, 300)
+        self.assertEqual(T.POSTER_MAX_AGE, 30 * 86400)
+
+    def test_schedule_field_and_job_args(self):
+        import service as S
+        h = S.posters_night_cell({"per_night": 800})
+        self.assertIn("name=po_per_night", h)
+        self.assertIn("value='800'", h)
+        self.assertIn("every poster in two nights", h)
+        self.assertTrue(S._poster_night_ok(800))
+        for bad in (0, 5001, "800", True, 1.5):
+            self.assertFalse(S._poster_night_ok(bad), bad)

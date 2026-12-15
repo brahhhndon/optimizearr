@@ -35,6 +35,12 @@ each kind. Each of the three is only read until you turn its buttons on, on its 
 | `sab` | SABnzbd API | usenet-audit, the upgrade search's safety check | `api_key_env` |
 | `nzbget` | NZBGet JSON-RPC | usenet-audit, the upgrade search's safety check | `user_env` + `pass_env` (ControlUsername/ControlPassword) |
 
+`sab`, `nzbget` and `qbit` may each be several servers (a list of blocks, each with its own `name`): **Add
+another…** on their card, see [integrations.md](integrations.md#several-servers-of-one-app). For qBittorrent every
+server is read, cross-seeds are found across them, a torrent leaves its client only when it is in the server the arr's
+download client points at, and each server other than `qbit` has its own buttons switch. Transmission, Deluge and
+rTorrent stay one of each.
+
 To edit the file by hand instead, the examples are `_transmission_example`, `_deluge_example`, `_rtorrent_example`
 and `_nzbget_example` in `config/instances.example.json`. Passwords stay in the environment, or in the status page's Settings (saved keys);
 the config holds only the variable names, one variable per secret (qBittorrent's user name and password can't share
@@ -303,8 +309,9 @@ parity check.
   - `fleet` reads a few settings from Transmission (`session-get`) and Deluge (`core.get_config_values`) and lists
     the ones that trip the arrs on Apps: torrents added paused, Deluge removing a torrent at its ratio before
     import, unfinished files under their final names, a seed ratio under 1, Deluge's move-completed folder.
-    Read-only. One client of each kind: several Transmissions or Deluges are not supported, since the cross-seed
-    checks and path maps assume one.
+    Read-only. One Transmission and one Deluge: several are not supported, since their cross-seed checks and path
+    maps assume one. (Several qBittorrents are: `fleet` checks each server against the arr download clients that
+    point at it.)
   - Deluge: `auth.login`, `web.connected`, `web.update_ui`, `core.get_torrents_status`, `core.get_torrent_status`,
     `core.get_config_values`, `daemon.get_version`, (Deluge 1.3) `daemon.info`, and the Label plugin's
     `label.get_labels` and `label.get_options`.

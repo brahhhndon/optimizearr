@@ -74,12 +74,16 @@ class AmberMeansNeedsYou(unittest.TestCase):
         h = S.render_tiers(d)
         self.assertIn("class='num sc diff'", h)
         self.assertNotIn("class='num sc warn'", h)
-        self.assertIn("Bold: the variant scores it differently from Standard.", h)
+        # H1: said once, in the notes above the table, and it says bold (not amber)
+        self.assertIn("Bold marks a score that differs from Standard.", h)
+        self.assertNotIn("Bold: the variant", h)
+        self.assertNotIn("Amber marks", h)
         self.assertNotIn("Amber: the variant", h)
 
     def test_2_2_setup_next_pill_is_not_amber(self):
         h = get(DEMO.port, "/setup")[1]
-        self.assertRegex(h, r"<span class='pill p-run'>next</span>")
+        # Round 26 J18: the step marked next is the one that needs you now, so amber (p-warn), never p-find
+        self.assertRegex(h, r"<span class='pill p-warn'>next</span>")
         self.assertNotRegex(h, r"p-find'>next")
 
     def test_2_2_growth_bars_are_grey(self):

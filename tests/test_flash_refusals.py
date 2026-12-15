@@ -295,7 +295,7 @@ class Leftovers(unittest.TestCase):
         self.assertNotIn("then check again", row)
 
     def test_to_fix_apply_failed_ends_on_run_plan_again(self):
-        # To fix → Alerts not cleared words the alert like Status: its button is Run plan again
+        # To fix → Broken now words the alert like Status: its button is Run plan again
         ew = S.problem_words("apply from the page failed",
                              "APPLY FAILED: radarr: PUT /customformat/12: HTTP 500 Internal Server Error")
         self.assertIn("then run plan again.", ew.said)
@@ -306,7 +306,7 @@ class Leftovers(unittest.TestCase):
     def test_tasks_apps_check_count_in_words(self):
         # Tasks' result column words the Apps check's count line the way Status does, no "0 ..." counts
         t = S.summary_text("FLEET: 0 danger, 1 warning(s), 0 health error(s) on 2 library(ies); 3 not reachable")
-        self.assertEqual(t, "1 warning across 2 libraries. 3 libraries couldn't be read: their rows on Status say why.")
+        self.assertEqual(t, "1 warning across 2 libraries. 3 libraries couldn't be read: their rows on Apps say why.")
         self.assertEqual(S.summary_text("FLEET: 0 danger, 0 warning(s), 0 health error(s) on 2 library(ies)"),
                          "Nothing wrong on the 2 libraries it read.")
 

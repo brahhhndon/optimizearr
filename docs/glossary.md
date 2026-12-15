@@ -108,7 +108,7 @@ This tool's ranking of release groups and encoders, best first. For each rank it
 
 ## Lanes
 
-The upgrade search splits its daily searches four ways, each with its own share: x264 files, x265 files well below their profile's best rank, the arr's cutoff-unmet list and its missing list.
+The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, the arr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds are off (0) until you give them searches a day; all of them only search.
 
 ## Language guards
 
@@ -248,7 +248,7 @@ A popular community set of custom formats and scores. TRaSH compare (Ranks) comp
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff Unmet list). It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff Unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you give them searches a day. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 

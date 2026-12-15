@@ -21,7 +21,7 @@ class Labels(unittest.TestCase):
     def test_one_count_for_problems_everywhere(self):
         tf = {"queue": 4, "misscored": 3, "hdr": 2, "storage": 6}
         h = S.needs_you_html({"to_fix": tf, "jobs": {}})
-        self.assertIn("<b><span class=nw><em>7</em> problems</span></b> <span class=vsub>· <span class=nw>8 to decide</span></span>", h)
+        self.assertIn("<b><span class=nw><em>7</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>8 to decide</span></span>", h)
         self.assertEqual(S.tab_counts(tf)["problems"], 7)                       # the sidebar badge's number
         self.assertNotIn("things') to fix", SRC)
         self.assertIn("plural(ftc['problems'], 'problem')", SRC)                 # the weekly report's headline
@@ -37,7 +37,7 @@ class Labels(unittest.TestCase):
         self.assertNotIn("Delete file and search…", SRC)
         self.assertNotIn('label="Replace corrupt file…"', SRC)
         self.assertEqual(S.FIX_AREAS["decode"], "Files that won't play (integrity scan)")
-        self.assertEqual(S.FIX_AREAS["problem"], "Alerts not cleared")
+        self.assertEqual(S.FIX_AREAS["problem"], "Broken now")    # the name Status uses (round 26, D6)
         self.assertEqual(S.FIX_TABS["storage"][0], "Storage ideas")
 
     def test_ladders_and_lanes_in_words(self):

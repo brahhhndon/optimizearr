@@ -279,8 +279,10 @@ class CouldntRead(unittest.TestCase):
         self.assertIn("Radarr and Sonarr", t)
         for n in ("sonarr-anime", "sonarr-4k", "radarr-old"):
             self.assertIn(f"<span class='adot bad' aria-hidden=true></span>{n}</div>", h)
-        self.assertIn("couldn't be read: answered with an error", h)
-        self.assertIn("couldn't be read: not answering", h)
+        # round 26: the row's pill is short; the cause is in the Couldn't read box above (why ↑)
+        self.assertIn("<span class='pill p-bad'>couldn&#x27;t be read</span> <span class=nw>· "
+                      "<a href='#unreachable'>why ↑</a></span>", h)
+        self.assertNotIn("couldn&#x27;t be read: answered with an error</span>", h)
 
     def test_summary_look_words(self):
         probs = S.summary_look({"unreachable": ["sonarr-4k"], "rows": []})[0]
@@ -324,9 +326,13 @@ class OneCount(unittest.TestCase):
         self.assertRegex(S.render_fleet(rep), r"<span class=warn>1 thing to look at</span>")
 
     def test_more_fold_says_its_worst(self):
-        probs = [(f"i-l{i}", f"l{i}: 1 warning") for i in range(S.FLEET_SUMMARY_SHOWN)] + [("i-x", "x: 1 problem")]
+        # more rows than FLEET_SUMMARY_ALL: the first FLEET_SUMMARY_SHOWN show and the rest fold
+        probs = [(f"i-l{i}", f"l{i}: 1 warning") for i in range(S.FLEET_SUMMARY_ALL)] + [("i-x", "x: 1 problem")]
         # a problem sorts first, so the fold holds warnings
-        self.assertIn("1 more <span class=warn>(warnings)</span>", S.fleet_summary_table(probs, {}))
+        more = S.FLEET_SUMMARY_ALL + 1 - S.FLEET_SUMMARY_SHOWN
+        self.assertIn(f"{more} more <span class=warn>(warnings)</span>", S.fleet_summary_table(probs, {}))
+        # up to FLEET_SUMMARY_ALL rows: every one shows, no fold
+        self.assertNotIn(" more <span", S.fleet_summary_table(probs[-S.FLEET_SUMMARY_ALL:], {}))
 
     def test_prowlarr_label_counts_its_rows(self):
         rep = {"at": "x", "instances": {}, "prowlarr": {"name": "prowlarr", "health": [
@@ -341,8 +347,8 @@ class LidarrAndArchives(unittest.TestCase):
     def test_lidarr_only_in_its_section(self):
         h = S.render_fleet(rep_with())
         arrs, _, ro = h.partition("id='readonly-apps'")
-        self.assertNotIn("lidarr 2.1", arrs)
-        self.assertIn("lidarr 2.1", ro)
+        self.assertNotIn("Lidarr 2.1", arrs)
+        self.assertIn("Lidarr 2.1", ro)
         self.assertRegex(re.sub(r"<[^>]+>", "", h), r"Radarr and Sonarr\s*\(?2\)?")
 
     def test_archived_other_apps_left_out(self):
@@ -449,7 +455,8 @@ class Siblings(unittest.TestCase):
         self.assertIn("a check on this page flags this one", h)
 
     def test_matrix_help_says_what_it_colours(self):
-        h = S.render_matrix({"instances": {"a": {"app": "radarr", "matrix": {"rssSyncInterval": 15}}}})
+        h = S.render_matrix({"instances": {"a": {"app": "radarr", "matrix": {"rssSyncInterval": 15}},
+                                           "b": {"app": "radarr", "matrix": {"rssSyncInterval": 15}}}})
         self.assertNotIn("or one a check on this page flags", h)
         self.assertIn("only a side a check on this page flags is amber", h)
         # every MATRIX_CHECK column can fire: it is one the matrix compares for an even split

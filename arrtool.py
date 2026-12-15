@@ -35,6 +35,9 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
                                this itself for new imports every batch)
   repair-quality [--apply] [--undo JOURNAL]  files held as Remux-1080p/2160p that are encodes (Radarr trusted the
                                MKV's embedded title): set the quality (Bluray/WEB-<res>) alone, rename those files
+  fix-resolution-label [--file LIB:FILE:QUALITY:WxH ...] [--page] [--apply --understood] [--undo JOURNAL]
+                               files labelled 2160p whose video is smaller: the label alone becomes the same source
+                               at the measured resolution (the page's Set to 1080p… on To fix → 4K HDR)
   relabel-groups [--apply]     group_relabel (e.g. "E" -> "Wrath"); refused where it would change any score
   relabel-files --library L --stored S --found F [--page] [--apply --understood] [--max N]
                                the page's Relabel…: files stored as S but named …-F (a known group) get F
@@ -43,6 +46,7 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
   label-imports [--apply]      files with no release group -> LEGACY264 / LEGACY265
   label-fragments [--apply]    x265 episodes whose "group" is an episode-title fragment -> LEGACY265
   sweep [--apply]              guarded upgrade searches over four lanes (x264, low x265, cutoff unmet, missing)
+                               and three fix lanes, off until given searches a day (language, hdr, badfile)
   overlay-pin [--apply]        resolve overlay titles to tvdbIds and write them into overlay.json
   backup | restore DIR [--apply --understood] | undo-labels JOURNAL [--apply]
   plex-snapshot                record every Plex movie's/episode's date added (read-only; nightly in the container)
@@ -65,7 +69,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -147,7 +151,20 @@ KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions",
                      "qbit_writes", "quarantine", "integrity_scan",
                      # repair-quality on rename-only (protected) libraries the owner lists
                      "quality_repair"}
-LIST_OK_SECTIONS = {"bazarr"}     # sections that may also be a list of objects (one per server)
+# sections that may also be a list of objects (one per server): only apps where two servers can't step on each other
+# (each Bazarr serves its own libraries; each Usenet client downloads its own grabs; each qBittorrent holds its own
+# torrents, read by hash, and a torrent in two of them is a cross-seed the guards keep). block_confs reads them.
+LIST_OK_SECTIONS = {"bazarr", "sab", "nzbget", "qbit"}
+# a server's name in such a list: the block's name for the first, then block2, block3, ... (block_confs)
+SERVER_NAME_RX = re.compile(r"[a-z][a-z0-9_-]{0,39}\Z")
+BAZARR_NAME_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}\Z")     # a Bazarr's name, as configs had them
+# each list block's app name, and the start of its variables' names: BAZARR_API_KEY, BAZARR2_API_KEY, ...
+MANY_LABEL = {"bazarr": "Bazarr", "sab": "SABnzbd", "nzbget": "NZBGet", "qbit": "qBittorrent"}
+MANY_ENV_BASE = {"bazarr": "BAZARR", "sab": "SAB", "nzbget": "NZBGET", "qbit": "QBIT"}
+# a qBittorrent server's name: qbit, qbit2, qbit-4k, ... It is the server's client id everywhere a torrent row, a
+# journal row or a held torrent names its client (tid), so it always starts with "qbit" and never reads as another
+# client's kind (transmission, deluge, rtorrent)
+QBIT_SERVER_RX = re.compile(r"qbit[a-z0-9_-]{0,36}\Z")
 KNOWN_DECISIONS = {"hevc_webdl_untouched", "require_x264_text", "qxr_low_bitrate_penalty",
                    "delete_unmanaged_formats",
                    "size_floor_exact", "season_pack_release_types", "sweep_min_tier", "naming", "recycle_bin",
@@ -324,18 +341,8 @@ class Model:
                 if bc.get(k) is not None and (isinstance(bc[k], bool) or not isinstance(bc[k], (int, float))
                                               or bc[k] < 0):
                     die(f"config: cloudflare.{k} must be a number")
-        qc = c.get("qbit")
-        if qc is not None:
-            if not isinstance(qc, dict):
-                die('config: qbit must be {"url": "http://host:8080"} plus optional api_key_env or user_env/pass_env')
-            badq = [k for k in qc if not k.startswith("_") and k not in QB_KNOWN_KEYS | {"torrent_roots"}]
-            if badq:
-                die(f"config: unknown qbit key(s) {sorted(badq)} (secrets come from environment variables: "
-                    "api_key_env, user_env, pass_env)")
-            pm = qc.get("path_map")
-            if pm is not None and (not isinstance(pm, dict) or not all(
-                    isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
-                die('config: qbit.path_map must map paths, e.g. {"/data": "/mnt/user/data/torrents"}')
+        for e in qbit_conf_errors(c):
+            die(f"config: {e}")
         for blk, keys, env in (("plex", PLEX_KEYS, "token_env"), ("tautulli", TAUTULLI_KEYS, "api_key_env")):
             bc = c.get(blk)
             if bc is None:
@@ -380,8 +387,8 @@ class Model:
                 v = wa.get(k)
                 if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
                     die(f"config: watch_audit.{k} must be a number above 0")
-        for e in side_conf_errors(c) + storage_conf_errors(c) + leaving_soon_conf_errors(c) + dl_client_conf_errors(c) + \
-                ms_conf_errors(c):
+        for e in many_conf_errors(c) + side_conf_errors(c) + storage_conf_errors(c) + leaving_soon_conf_errors(c) + \
+                dl_client_conf_errors(c) + ms_conf_errors(c):
             die(f"config: {e}")
         for e in qbit_writes_conf_errors(c) + quarantine_conf_errors(c) + integrity_conf_errors(c) + \
                 arr_settings_conf_errors(c):
@@ -562,6 +569,11 @@ class Model:
     def lang_code_re(self):
         return self.d["lang_code_tag_template"].format(codes=self.rx("lang_codes"))
 
+    def ai_dub_re(self):
+        """1.0.5: an AI dub or AI voice-over in any language (PL.Ai, GER.AI, AI.DUBBED, Doblaje IA, KI-Synchro): never
+        the original audio, so a block whatever the arr parses the language as"""
+        return self.d["ai_dub_template"].format(codes=self.rx("lang_codes"))
+
     def dual3_re(self):
         return self.d["dual3_template"].format(l3=self.rx("lang3"))
 
@@ -714,7 +726,7 @@ ADDON_LANGUAGE = ["Foreign dub (RU/UA)", "Dual audio (extra language)", "Dual au
                   "Not original language"]
 # the four guards above are on unless features.language_guards is false (a library that wants foreign-language or
 # multi-audio releases). Off, they aren't built, and a copy already in the arr is scored 0, not deleted
-ADDON_LANGUAGE_BLOCKS = ["Polish voice-over (block)", "Language code tag (not original)"]
+ADDON_LANGUAGE_BLOCKS = ["Polish voice-over (block)", "Language code tag (not original)", "AI dub (block)"]
 # opt-in preset packs (data/tiers.json "packs": 4K HDR/DV/Atmos, anime), only on an addon instance that names one
 PACK_SRC = {"radarr": {"dvd": 5, "tv": 6, "webdl": 7, "webrip": 8, "bluray": 9},
             "sonarr": {"tv": 1, "webdl": 3, "webrip": 4, "dvd": 5, "bluray": 6, "bluray_raw": 7}}
@@ -763,7 +775,8 @@ def pack_validate(d, inst, cfg):
 
 
 # an add-on library's score_overrides may set its language guards' score keys (a pack adds its own format names)
-ADDON_SCORE_KEYS = ("foreign_block", "dual_extra", "dual_english", "not_original", "polish_block", "lang_code_block")
+ADDON_SCORE_KEYS = ("foreign_block", "dual_extra", "dual_english", "not_original", "polish_block", "lang_code_block",
+                    "ai_dub_block")
 # score keys in data/tiers.json that an override can't move, and what to set instead
 NOT_OVERRIDABLE = {"hevc_webdl_untouched": "set decisions.hevc_webdl_untouched.score instead",
                    "x265br_radarr": 'a Radarr library takes it as "x265br"',
@@ -1430,6 +1443,9 @@ class Builder:
             add("Language code tag (not original)",
                 [nol, spec("Language code tag", "ReleaseTitleSpecification", m.lang_code_re(), required=True)]
                 + self.not_legacy(lo=True), S["lang_code_block"])
+            add("AI dub (block)",
+                [spec("AI dub or voice-over", "ReleaseTitleSpecification", m.ai_dub_re(), required=True)]
+                + self.not_legacy(lo=True), S["ai_dub_block"])
         if f.get("codec_rules"):
             add("Codec: AV1 (last resort)", [spec("AV1", "ReleaseTitleSpecification", m.rx("av1"), required=True)], S["av1"])
             add("Codec: VVC (last resort)", [spec("VVC", "ReleaseTitleSpecification", m.rx("vvc"), required=True)], S["vvc"])
@@ -2618,7 +2634,7 @@ def other_arr_read(n, app, base, key, make_client=None):
                                    if OTHER_NAMING_KEYS.match(k) and isinstance(v, (str, bool))}
         if nm and not any(v is True for k, v in nm.items() if k.startswith("rename")):
             r["findings"].append(finding("info", "naming", "renaming is off: files keep the download's name",
-                                         "Settings → Media Management → Rename"))
+                                         "Turn on Rename: Settings → Media Management"))
     except Exception as e:
         r["findings"].append(finding("info", "naming", f"naming not read: {redact(str(e))[:100]}"))
     try:
@@ -2628,12 +2644,13 @@ def other_arr_read(n, app, base, key, make_client=None):
         rb = str(mm.get("recycleBin") or "").strip()
         if not rb:
             r["findings"].append(finding("warn", "recycle-bin", "no recycle bin: deletes are permanent",
-                                         "Settings → Media Management → Recycling Bin"))
+                                         "Set a folder of its own: Settings → Media Management → Recycling Bin"))
         elif re.search(r"/(usenet|torrents|downloads?)(/|$)", rb, re.I):
-            r["findings"].append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a download folder"))
+            r["findings"].append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a download folder",
+                                         "Give it a folder of its own: Settings → Media Management → Recycling Bin"))
         if mm.get("copyUsingHardlinks") is False:
             r["findings"].append(finding("warn", "hardlinks", "imports copy instead of hardlinking: torrents use the "
-                                         "space twice", "Settings → Media Management → Use Hardlinks instead of Copy"))
+                                         "space twice", "Turn on Use Hardlinks instead of Copy: Settings → Media Management"))
     except Exception as e:
         r["findings"].append(finding("info", "settings", f"media management not read: {redact(str(e))[:100]}"))
     return r
@@ -4514,7 +4531,8 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
                          f"{eff['season_pack']})")
     if f.get("language_blocks"):
         for n, k in (("Polish voice-over (block)", "polish_block"), ("Language code tag (not original)",
-                                                                      "lang_code_block")):
+                                                                      "lang_code_block"),
+                     ("AI dub (block)", "ai_dub_block")):
             sc = [pscore(p, n) for p in profiles if any(fi["score"] for fi in p["formatItems"])]
             if n not in by or any(x != eff[k] for x in sc):
                 fails.append(f"{name}: '{n}' missing or not {eff[k]} in every scored profile")
@@ -5676,6 +5694,10 @@ def cmd_doctor(model, args):
         bad.append("Python 3.9+ required")
     for n, cfg in model.c["instances"].items():
         print(f"  config  {n:30} {cfg['app']:7} {cfg['mode']}")
+    for blk in sorted(LIST_OK_SECTIONS):          # Bazarr, SABnzbd, NZBGet: each server, by its name (config only)
+        confs = block_confs(model, blk)
+        for conf in confs:
+            print(f"  app     {server_label(blk, conf, len(confs) > 1):30} {redact(str(conf.get('url') or 'no url'))[:80]}")
     page_security_note(model)
     bad += doctor_plex(model)
     bad += doctor_media_servers(model)
@@ -6130,6 +6152,8 @@ def verify_cases(model, name, app, base):
     if model.feat(name, "language_blocks"):
         c += [(f"{base}.1080p.BluRay.x264.Lektor.PL-GRP" if app == "radarr" else f"{base}.S01E01.1080p.WEB.H264.Lektor.PL-GRP",
                {"Polish voice-over (block)"}, set())]
+        c += [(f"{base}.GER.AI.1080p.WEB-DL.x264-GRP" if app == "radarr" else f"{base}.S01E01.GER.AI.1080p.WEB.H264-GRP",
+               {"AI dub (block)"}, set())]
     if model.feat(name, "codec_rules"):
         c += [(f"{base}.1080p.WEB-DL.DDP5.1.AV1-GRP" if app == "radarr" else f"{base}.S01E01.1080p.WEB-DL.AV1-GRP",
                {"Codec: AV1 (last resort)"}, set())]
@@ -6622,6 +6646,14 @@ def _tier_rank_maps(model):
     return c[1], c[2]
 
 
+def tier_rank_name(model, key):
+    """a rank key as people read it: its format's name without the group list ("taoe" -> "x265 Tier 5"), never the
+    internal key (round 26, D9); the key itself for a rank the data doesn't name"""
+    t = (model.d.get("x265_tiers") or {}).get(key) if isinstance(getattr(model, "d", None), dict) else None
+    cf = str(t.get("cf") or "") if isinstance(t, dict) else ""
+    return re.sub(r"\s*\(.*\)\Z", "", cf) or str(key)
+
+
 def tier_rank_of_group(model, g):
     """best x265 tier rank whose name list holds this stored group (exact, case-insensitive; Kira case-sensitive)"""
     g = (g or "").strip()
@@ -6648,7 +6680,34 @@ def file_misscored(model, tier_names, f):
         return False, tr, set()
     got = {c["name"] for c in (f.get("customFormats") or [])}
     x264hit = {g for g in got if g.startswith(("x264 Tier", "Large x264", "x264 Bluray"))}
+    if not x264hit and not group_ranked_for_source(model, f.get("releaseGroup"), file_source(f)):
+        # 1.0.5: the group is ranked only for other sources (Sartre: Blu-ray and WEB, not a DVD upscale): no rank is
+        # meant to match, so the file scores as it should and isn't mis-scored
+        return False, tr, set()
     return (not (got & tier_names) or bool(x264hit)), tr, x264hit
+
+
+# a file's quality source (Radarr and Sonarr words) -> the tiers' "source" values it meets
+FILE_SOURCE_TIER = {"bluray": "bluray", "blurayraw": "bluray", "webdl": "web", "webrip": "web", "web": "web"}
+
+
+def file_source(f):
+    """the file's quality source, lower case ("bluray", "webdl", "dvd", ...), or "" when the record doesn't say"""
+    q = ((f or {}).get("quality") or {}).get("quality") or {}
+    return str(q.get("source") or "").lower()
+
+
+def group_ranked_for_source(model, g, src):
+    """True when some x265 rank naming group g takes a file of this source (a rank with no source takes any). An
+    unknown source, or a group no rank names, counts as True (the old check decides)"""
+    g = (g or "").strip().lower()
+    if not g or not src:
+        return True
+    srcs = [t.get("source") for t in (model.d.get("x265_tiers") or {}).values()
+            if isinstance(t, dict) and g in {str(x).lower() for x in t.get("names") or []}]
+    if not srcs:
+        return True
+    return any(s is None or FILE_SOURCE_TIER.get(src) == s for s in srcs)
 
 
 def scored_movie_files(cli, movie_ids, chunk=200):
@@ -7733,7 +7792,7 @@ def remux_mislabel(model, f, x264_groups=None):
     if group:
         tr = tier_rank_of_group(model, group)
         if tr:
-            gwhy = f"{group} is an x265 encoder (tier {tr[0]})"
+            gwhy = f"{group} is an x265 encoder ({tier_rank_name(model, tr[0])})"
         elif group.lower() in (x264_groups if x264_groups is not None else x264_encode_groups(model)):
             gwhy = f"{group} is an x264 encode group"
     why = []
@@ -7951,6 +8010,7 @@ def repair_quality_undo(model, args):
     with open(args.undo) as fh:
         rows = [json.loads(x) for x in fh if x.strip()]
     rows = [r for r in rows if r.get("method") == "PUT" and r.get("path") in QUALITY_EDITOR_PATHS
+            and not str(r.get("kind") or "").startswith(RESLABEL_KIND)       # fix-resolution-label has its own undo
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
             and isinstance(r.get("body"), dict) and (not args.only or r.get("instance") in args.only)]
     if not rows:
@@ -8014,6 +8074,302 @@ def repair_quality_undo(model, args):
     print(f"{k} file(s) {'put back and renamed' if args.apply else 'would be put back (dry run; add --apply)'}"
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
           + (f"; {changed} left alone (changed since)" if changed else "")
+          + (f"; {gone} no longer exist" if gone else "")
+          + (f"; journal: {journal.path}" if journal else ""))
+    return 0
+
+
+# ================================================================= fix-resolution-label (To fix → 4K HDR: Set to 1080p…)
+# A file the arr holds as 2160p whose measured video is smaller (a 1920x800 encode imported as Bluray-2160p): the arr
+# counts it as 4K, so the profile's cutoff and upgrades misbehave. fix-resolution-label sets the label alone to the same
+# source at the measured resolution (measured_res's rules), through the file editor's one exact shape
+# (quality_editor_refusal, unchanged): nothing else, no rename, no search. Its own journal kind (res-label-…jsonl,
+# kind RESLABEL_KIND) and its own undo (--undo JOURNAL); repair-quality's undo leaves these rows alone. The library
+# rule is repair-quality's (quality_repair_writable). The page's Set to 1080p… runs it with --page and the files of
+# the To fix rows (--file=LIB:FILE:QUALITY:WxH, what the 4K HDR check saw), a confirm with a tick box (--understood)
+RESLABEL_MAX = 200                    # files one press may set (the page passes no more; arrtool refuses more)
+RESLABEL_UNDERSTOOD = "I read the list: set the quality label of these files"
+RESLABEL_KIND = "resolution-label"
+RESLABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):([1-9]\d{0,5}):"
+                              r"([1-9]\d{1,4}x[1-9]\d{1,4})\Z")
+RESLABEL_LIST = 200                   # rows the page's JSON lists (the cap: every row it would set)
+
+
+def reslabel_video(f):
+    """a file's measured frame as "WxH" from the arr's media info, or "" when it has none"""
+    v = str((f.get("mediaInfo") or {}).get("resolution") or "").strip()
+    return v if re.match(r"^\d{1,5}x\d{1,5}\Z", v) else ""
+
+
+def reslabel_target(f, quals):
+    """(the arr's own quality object to set, "") for a file labelled 2160p whose measured video is smaller: the same
+    source (and modifier) at the measured resolution (measured_res: w>=1800 or h>=1000 -> 1080p; w>=1200 or h>=700 ->
+    720p; else 480p), looked up in the arr's quality list (quals); else (None, why it is left as it is). Never upward,
+    never a 4K-sized frame, never a file without a measured resolution, never a guess between two qualities."""
+    q = (f.get("quality") or {}).get("quality") or {}
+    lab = q.get("resolution")
+    if not isinstance(lab, int) or isinstance(lab, bool) or lab < 2160:
+        return None, f"not labelled 2160p (it is {q.get('name') or '?'})"
+    v = reslabel_video(f)
+    if not v:
+        return None, "the arr has no measured resolution for it (no media info yet): left as it is"
+    res = measured_res(f.get("mediaInfo"))
+    if res >= 2160:
+        return None, f"the video is {v}, a 4K frame: its 2160p label is right"
+    if res >= lab:
+        return None, "never relabelled upward"
+    src, mod = q.get("source"), str(q.get("modifier") or "none")
+    hits = [x for x in quals if isinstance(x, dict) and x.get("source") == src and x.get("resolution") == res
+            and str(x.get("modifier") or "none") == mod and isinstance(x.get("id"), int)]
+    if not hits:
+        return None, f"the arr has no {q.get('name') or '?'} quality at {res}p (same source): left as it is"
+    if len(hits) > 1:
+        return None, (f"the arr has more than one quality for that source at {res}p "
+                      f"({', '.join(str(x.get('name')) for x in hits[:3])}): left as it is")
+    return {k: v_ for k, v_ in hits[0].items() if k in QUALITY_KEYS}, ""
+
+
+def _reslabel_quality(q):
+    """a quality object as the journal keeps it: {quality: the quality's own keys, revision: its keys}, nothing else"""
+    q = q if isinstance(q, dict) else {}
+    return {"quality": {k: v for k, v in (q.get("quality") or {}).items() if k in QUALITY_KEYS},
+            "revision": {k: v for k, v in (q.get("revision") or {}).items() if k in QUALITY_REVISION_KEYS}}
+
+
+def _reslabel_title(cli, app, f, cache):
+    """the title a file belongs to, for the list and the journal ("Movie (2010)", "Series S01")"""
+    item = f.get("movieId") if app == "radarr" else f.get("seriesId")
+    if not isinstance(item, int) or isinstance(item, bool) or item <= 0:
+        return "?", None
+    if item not in cache:
+        try:
+            it = cli.get(f"/movie/{item}" if app == "radarr" else f"/series/{item}") or {}
+        except RuntimeError:
+            it = {}
+        cache[item] = str(it.get("title") or "?") + (f" ({it['year']})" if it.get("year") else "")
+    t = cache[item]
+    sn = f.get("seasonNumber")
+    if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool):
+        t += f" S{sn:02d}"
+    return t[:200], item
+
+
+def _reslabel_read(cli, app, fid):
+    """the file record now, or None when the arr answers 404 (deleted, or replaced: an upgrade gives a new id)"""
+    try:
+        return cli.get(f"{'/episodefile' if app == 'sonarr' else '/moviefile'}/{fid}") or {}
+    except RuntimeError as e:
+        if "HTTP 404" not in str(e):
+            raise
+        return None
+
+
+def _reslabel_same(f, fid, qid, video):
+    """the file is still as the list saw it: the same id, the same label and the same measured frame"""
+    return (isinstance(f, dict) and f.get("id") == fid and
+            ((f.get("quality") or {}).get("quality") or {}).get("id") == qid and reslabel_video(f) == video)
+
+
+def cmd_fix_resolution_label(model, args):
+    """files labelled 2160p whose measured video is smaller get the label of the same source at the measured
+    resolution. --file=LIB:FILE:QUALITY:WxH (the page: the To fix rows' files, as the 4K HDR check saw them; a file
+    whose label or frame differs now is left alone), else every such file of the libraries (--only). Without --apply:
+    a dry run (reads only). --apply needs --understood (the confirm's tick box), stops at RESLABEL_MAX files, reads
+    each file again right before its write and journals first (journals/res-label-….jsonl; undo: --undo JOURNAL).
+    Libraries: repair-quality's rule (quality_repair_writable). With --page the last line is JSON for the page."""
+    if getattr(args, "undo", None):
+        # the page's Undo this run… (--page: a JSON line last, --apply needs --understood); the plain CLI unchanged
+        return undo_page(args, lambda: reslabel_undo(model, args))
+    if args.apply and not args.understood:
+        die(f"fix-resolution-label --apply needs --understood (the confirm page's tick box: \"{RESLABEL_UNDERSTOOD}\"); "
+            "nothing changed")
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = RESLABEL_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1):
+            die("fix-resolution-label: --file is LIBRARY:FILE_ID:QUALITY_ID:WIDTHxHEIGHT")
+        p = (m.group(1), int(m.group(2)), int(m.group(3)), m.group(4))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if len(picks) > RESLABEL_MAX:
+        die(f"fix-resolution-label: at most {RESLABEL_MAX} files at once ({len(picks)} asked); nothing changed")
+    cap = max(1, min(int(getattr(args, "max", None) or RESLABEL_MAX), RESLABEL_MAX))
+    libs = sorted({p[0] for p in picks}) if picks else list(args.only or [])
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"fix-resolution-label: {n} is not a Radarr or Sonarr library in the config")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf if args.page else sys.stdout):
+        banner(model, "fix-resolution-label")
+    clients = connect(model, libs or None)
+    journal = Journal(state_path(model, "journals", f"res-label-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
+    rows, refused, more, done, changed, gone, stopped = [], [], 0, 0, 0, 0, None
+    for n, (cli, app, ver) in sorted(clients.items()):
+        ok, why = quality_repair_writable(model, n)
+        quals = list(quality_by_name(cli).values())
+        titles = {}
+        if picks:
+            cands = []
+            for ln, fid, qid, video in picks:
+                if ln != n:
+                    continue
+                f = _reslabel_read(cli, app, fid)
+                if f is None:
+                    gone += 1
+                    continue
+                if not _reslabel_same(f, fid, qid, video):
+                    changed += 1
+                    refused.append({"library": n, "file": fid, "title": _reslabel_title(cli, app, f, titles)[0],
+                                    "name": os.path.basename(str(f.get("relativePath") or ""))[:200],
+                                    "why": "changed since the 4K HDR check (label, frame or file): left as it is"})
+                    continue
+                cands.append(f)
+        else:
+            items = cli.get("/movie" if app == "radarr" else "/series") or []
+            cands = []
+            for it, f in iter_files(cli, app, items):
+                lab = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+                if isinstance(lab, int) and lab >= 2160 and reslabel_video(f) and measured_res(f.get("mediaInfo")) < 2160:
+                    cands.append(f)
+        for f in cands:
+            title, item = _reslabel_title(cli, app, f, titles)
+            q = (f.get("quality") or {}).get("quality") or {}
+            row = {"library": n, "file": f.get("id"), "item": item, "title": title,
+                   "name": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200],
+                   "from": str(q.get("name") or "?"), "from_id": q.get("id"), "video": reslabel_video(f)}
+            tgt, twhy = reslabel_target(f, quals)
+            if not ok or not tgt:
+                refused.append(dict(row, why=why if not ok else twhy))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            rows.append(dict(row, to=str(tgt.get("name")), to_id=tgt.get("id")))
+        if not args.apply or stopped:
+            continue
+        path, key = QUALITY_EDITOR[app]
+        for r in [x for x in rows if x["library"] == n]:
+            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
+            if f is None:
+                gone += 1
+                r["result"] = "gone"
+                continue
+            tgt, _ = reslabel_target(f, quals)
+            if not _reslabel_same(f, r["file"], r["from_id"], r["video"]) or not tgt or tgt.get("id") != r["to_id"]:
+                changed += 1
+                r["result"] = "changed"
+                continue
+            body = {key: [f["id"]], "quality": {"quality": tgt, "revision": _reslabel_quality(f.get("quality"))[
+                "revision"]}}
+            try:
+                journaled_write(cli, journal, n, "PUT", path, body, body, _reslabel_quality(f.get("quality")),
+                                file=f["id"], title=r["title"], kind=RESLABEL_KIND)
+            except RuntimeError as e:
+                stopped = redact(str(e))[:160]
+                r["result"] = "error"
+                break
+            r["result"] = "set"
+            done += 1
+    summary = [f"{len(rows) + more} file(s) labelled 2160p whose video is smaller can be set"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} set" + (f"; {changed} left alone (changed since the list)" if changed else "")
+                       + (f"; {gone} no longer exist" if gone else ""))
+        if stopped:
+            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay set")
+    elif gone:
+        summary.append(f"{gone} no longer exist (deleted or replaced since the 4K HDR check)")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    if args.page:
+        keep = ("library", "file", "item", "title", "name", "from", "to", "video", "result", "why")
+        print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
+                                                          for r in rows[:RESLABEL_LIST]],
+                          "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:RESLABEL_LIST]],
+                          "more": more, "summary": summary, "journal": jname}))
+    else:
+        for r in rows:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['video']:>10}  "
+                  f"{r['from']} -> {r['to']}" + (f"  [{r['result']}]" if r.get("result") else ""))
+        for r in refused:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
+        for s in summary:
+            print("  " + s)
+        if journal:
+            print(f"journal: {journal.path}\nundo: fix-resolution-label --undo {journal.path} (dry run), then add --apply")
+        else:
+            print("dry run: nothing was sent (add --apply --understood)")
+    return 1 if stopped else 0
+
+
+def reslabel_undo(model, args):
+    """put back the label a fix-resolution-label run replaced, for each file still at the label the run set (one
+    changed since stays): the same editor shape, journaled first (res-label-undo-….jsonl). Only that run's own rows
+    (kind RESLABEL_KIND): a repair-quality journal is undone with repair-quality --undo. At most RESLABEL_MAX files a
+    run (the page's cap per confirm, as the run it undoes); the rest are counted, for another run"""
+    try:
+        with open(args.undo) as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+    except (OSError, ValueError) as e:
+        die(f"cannot read the journal {args.undo}: {e}")
+    rows = [r for r in rows if isinstance(r, dict)]
+    rows = [r for r in rows if r.get("kind") == RESLABEL_KIND and r.get("method") == "PUT"
+            and r.get("path") in QUALITY_EDITOR_PATHS and r.get("phase") in ("ok", "unknown")
+            and isinstance(r.get("old"), dict) and isinstance(r.get("body"), dict)
+            and (not args.only or r.get("instance") in args.only)]
+    if not rows:
+        print("nothing to undo in this journal (no quality label this command set)")
+        return 0
+    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    journal = Journal(state_path(model, "journals", f"res-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
+        else None
+    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    for r in reversed(rows):                 # a file the journal holds twice is looked at once: its last row
+        n = r["instance"]
+        if n not in clients:
+            continue
+        cli, app, ver = clients[n]
+        path, key = QUALITY_EDITOR[app]
+        ids = r["body"].get(key) or []
+        old = _reslabel_quality(r["old"])
+        new = (r["body"].get("quality") or {}).get("quality") or {}
+        if r["path"] != path or len(ids) != 1 or not old["quality"].get("id") or not isinstance(old["quality"].get(
+                "name"), str):
+            continue
+        fid = ids[0]
+        if (n, fid) in seen:
+            continue
+        seen.add((n, fid))
+        f = _reslabel_read(cli, app, fid)
+        if f is None:
+            gone += 1
+            continue
+        if ((f.get("quality") or {}).get("quality") or {}).get("id") != new.get("id"):
+            changed += 1                     # upgraded or changed by hand since: it stays
+            continue
+        ok, why = quality_repair_writable(model, n)
+        if ok and k >= RESLABEL_MAX:
+            over += 1                        # past this run's cap: left for the next run
+            continue
+        k += ok
+        ronly += not ok
+        if not getattr(args, "page", False):
+            print(f"  {n}: {str(r.get('title') or '')[:40]:40} "
+                  f"{os.path.basename(str(f.get('relativePath') or ''))[-50:]}"
+                  f"  {new.get('name')} -> {old['quality'].get('name')}" + ("" if ok else f"  [{why}]"))
+        if ok:
+            undo_row(r.get("title"), f"quality label ({n})", new.get("name"), old["quality"].get("name"))
+        if args.apply and ok:
+            body = {key: [fid], "quality": old}
+            journaled_write(cli, journal, n, "PUT", path, body, body, _reslabel_quality(f.get("quality")), file=fid,
+                            title=str(r.get("title") or "")[:200], kind=RESLABEL_KIND + "-undo",
+                            undo_of=os.path.basename(args.undo))
+    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {RESLABEL_MAX}: undo again for the rest" if over else "")
+          + (f"; {changed} left alone (their label changed since)" if changed else "")
           + (f"; {gone} no longer exist" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
     return 0
@@ -8115,7 +8471,8 @@ def cmd_undo_labels(model, args):
     # "attempt" row is followed by its outcome, and an "error" was never applied. An older journal (one row per
     # write, no phase) is undone row by row as before. Either way only what is still as the run left it changes back.
     if any(r.get("path") in QUALITY_EDITOR_PATHS for r in rows):     # the file editor can't be read back here
-        print("  this journal's quality changes are undone with repair-quality --undo JOURNAL, not here")
+        print("  this journal's quality changes are undone with repair-quality --undo JOURNAL (or, for a "
+              "res-label journal, fix-resolution-label --undo JOURNAL), not here")
     rows = [r for r in rows if r["method"] == "PUT" and r.get("old") and r.get("phase") in (None, "ok", "unknown")
             and r.get("path") not in QUALITY_EDITOR_PATHS and (not args.only or r["instance"] in args.only)]
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
@@ -8212,8 +8569,9 @@ def queue_review(model, n, cli, app, episode_files=None):
                                           if r.get("movieId") is not None]).values():
             movie_files.setdefault(f.get("movieId"), f)
     out = []
-    # only the guards this library has: language_blocks (code tags, Polish voice-over), language_guards (RU/UA dubs)
-    lang_parts = ([model.lang_code_re(), model.rx("polish_voiceover")] if model.feat(n, "language_blocks") else []) + \
+    # only the guards this library has: language_blocks (code tags, Polish voice-over, AI dubs), language_guards (RU/UA dubs)
+    lang_parts = ([model.lang_code_re(), model.rx("polish_voiceover"), model.ai_dub_re()]
+                  if model.feat(n, "language_blocks") else []) + \
         ([model.rx("foreign")] if language_guards_on(model.inst(n) or {}) else [])
     langre = re.compile("|".join(lang_parts), re.I) if lang_parts else None
     for dl, rs in by_dl.items():
@@ -8309,7 +8667,8 @@ def cmd_queue_review(model, args):
                     snap = privacy["snap"]
                     t = (snap.get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) \
                         if snap.get("ok") else None
-                    keep = torrent_keep_reason(r.get("indexer") or "", t, snap, privacy, seed, n)
+                    keep = torrent_keep_reason(r.get("indexer") or "", t, snap, privacy, seed, n,
+                                               dc_name=r.get("client"))
                     if keep:
                         r["keep_in_client"] = keep
                         print(f"         kept in the download client: {keep}")
@@ -9142,7 +9501,7 @@ def cmd_simulate(model, args):
         if res.get("noup_files"):
             print(f"  {res['noup_files']} file(s) on profiles with upgrades off (not turned on by this config) are "
                   "not counted as upgrade candidates")
-        for lane in LANE_ORDER:
+        for lane in UPGRADE_LANES:          # the fix lanes look at problems, not at the tier mix
             ln = res["lanes"].get(lane) or {}
             if ln.get("files") is None:
                 print(f"    {lane:<9} unknown (the audit snapshot holds files, not {lane} titles; see search-report)")
@@ -9756,7 +10115,7 @@ def pool_guard(clients, sw, free):
     margin = float(sw.get("pool_margin_gb", 50)) * 1e9
     if left + est > free - margin:
         return (f"download pool: {left / 1e9:.0f} GB still downloading + about {est / 1e9:.0f} GB for the next batch "
-                f"would leave less than {margin / 1e9:.0f} GB of {free / 1e9:.0f} GB free")
+                f"would leave less than {margin / 1e9:.0f} GB of {free / 1e9:,.0f} GB free")
     return None
 
 
@@ -9825,7 +10184,7 @@ def ssh_guards(model, sw):
     elif pct > mx:
         cache = {"state": "wait", "detail": f"{pool} is {pct}% full"}
     else:
-        cache = {"state": "ok", "detail": f"{pool} {pct}% full, {free / 1e9:.0f} GB free", "free_bytes": free}
+        cache = {"state": "ok", "detail": f"{pool} {pct}% full, {free / 1e9:,.0f} GB free", "free_bytes": free}
     mv = re.search(r"^MOVER=([01])\s*$", out, re.M)
     mover = ({"state": "wait", "detail": "cannot check the mover"} if not mv else
              {"state": "wait", "detail": "mover is running"} if mv.group(1) == "1" else {"state": "ok", "detail": "idle"})
@@ -9854,7 +10213,7 @@ def local_guards(con, sw):
         mx = sw.get("max_cache_pct") or 75
         free = st.f_bavail * st.f_frsize
         out.append({"guard": "cache", "state": "wait" if pct > mx else "ok", "free_bytes": free,
-                    "detail": f"cache is {pct}% full, {free / 1e9:.0f} GB free" + (f" (limit {mx}%)" if pct > mx
+                    "detail": f"cache is {pct}% full, {free / 1e9:,.0f} GB free" + (f" (limit {mx}%)" if pct > mx
                                                                                     else "")})
     except OSError as e:
         out.append({"guard": "cache", "state": "wait",
@@ -9899,12 +10258,24 @@ def parity_state(mdcmd_out):
     return "running" if v.get("mdResync", 0) > 0 or v.get("mdResyncDt", 0) > 0 else "paused"
 
 
-SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2}
-LANE_ORDER = ("x264", "cf_score", "cutoff", "missing")
+# the upgrade lanes look for a better copy of a file that is fine; the fix lanes (language, hdr, badfile) look for a
+# copy without a problem a report found. The fix lanes come last (a title is in the first lane that has it) and are
+# off (0) until the owner gives each searches a day in sweep.lanes. Every lane only searches: never a delete.
+SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "language": 0, "hdr": 0, "badfile": 0}
+UPGRADE_LANES = ("x264", "cf_score", "cutoff", "missing")
+FIX_LANES = ("language", "hdr", "badfile")
+LANE_ORDER = UPGRADE_LANES + FIX_LANES
 LANE_WHY = {"x264": "x264 file: an x265 tier would replace it",
             "cf_score": "x265 file scoring below the best tier its profile can reach",
             "cutoff": "quality below the profile's cutoff (e.g. 720p in a 1080p profile)",
-            "missing": "monitored, released, no file"}
+            "missing": "monitored, released, no file",
+            "language": "the file's name marks a wrong audio language (a language guard lowers its score): a "
+                        "right-language release scores higher",
+            "hdr": "4K file with Dolby Vision and no HDR10 fallback, SDR, or generated HDR: its profile scores a "
+                   "better HDR release higher",
+            "badfile": "the import check found the file broken (cut short, no sound, smaller video than its label, "
+                       "far too small)"}
+LANE_OFF_WORDS = "off until you give it searches a day (sweep.lanes.{lane} is 0)"
 
 
 def sweep_lanes(sw):
@@ -10066,9 +10437,10 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         elif b - sc >= min_gain:
             rows.append(dict(base, lane="cf_score", gain=b - sc, reason=f"scores {sc}, its profile reaches {b}"))
         elif sc >= b:
-            note(f"its file scores {sc}, at or above the best tier its profile reaches ({b}): nothing to upgrade to")
+            note(f"its file scores {sc:,}, at or above the best tier its profile reaches ({b:,}): nothing to upgrade "
+                 "to")
         else:
-            note(f"its file scores {sc}; the best tier its profile reaches is {b}. The gain of {b - sc} is under "
+            note(f"its file scores {sc:,}; the best tier its profile reaches is {b:,}. The gain of {b - sc:,} is under "
                  f"sweep.cf_score_min_gain ({min_gain})")
         return rows, unsafe
     seasons, other = collections.defaultdict(list), collections.defaultdict(list)
@@ -10139,11 +10511,11 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         elif low is None:
             note(f"season {sn}: no x264 episodes, and Sonarr gave no scores for its files")
         elif low >= b:
-            note(f"season {sn}: no x264 episodes; its lowest episode scores {low}, at or above the best tier its "
-                 f"profile reaches ({b})")
+            note(f"season {sn}: no x264 episodes; its lowest episode scores {low:,}, at or above the best tier its "
+                 f"profile reaches ({b:,})")
         else:
-            note(f"season {sn}: no x264 episodes; its lowest episode scores {low}, the best tier its profile reaches "
-                 f"is {b}. The gain of {b - low} is under sweep.cf_score_min_gain ({min_gain})")
+            note(f"season {sn}: no x264 episodes; its lowest episode scores {low:,}, the best tier its profile "
+                 f"reaches is {b:,}. The gain of {b - low:,} is under sweep.cf_score_min_gain ({min_gain})")
     return rows, unsafe
 
 
@@ -10314,6 +10686,343 @@ def wanted_targets(model, clients, sw, lane):
     return rows
 
 
+# ---------------------------------------------------------------- the fix lanes (language, hdr, badfile)
+# Search only, like every lane: search_target's MoviesSearch / EpisodeSearch / SeasonSearch. Never a delete, a
+# blocklist or a queue change (a file a search can't replace is listed for the owner's own Replace file…). Managed
+# and add-on libraries only: a protected library never gets them (Client._sweep_search_write allows only the
+# missing and cutoff lanes' searches there, and fix_lane_targets leaves it out before that).
+LANGUAGE_GUARD_FORMATS = frozenset(ADDON_LANGUAGE + ADDON_LANGUAGE_BLOCKS)
+HDR_LANE_GOOD = ("DV Boost", "HDR", "HDR10+ Boost")            # the 4K pack's HDR formats a clean release can have
+HDR_LANE_FORMATS = frozenset(HDR_LANE_GOOD + ("DV (w/o HDR fallback)", "HLG", "SDR (no WEBDL)", "Generated Dynamic HDR"))
+LANG_PROBLEM_RX = re.compile(r"^(audio is |first audio track is |default audio track is )")   # language_problem()
+LANG_MISSING_RX = re.compile(r"^audio is (?!tagged )")          # no track in the original or a wanted language
+FIX_REST_DAYS = 90               # a bad file the search didn't fix rests this long
+BADFILE_EMPTY_MAX = 2            # ... after this many empty searches, or at once when the same release comes back
+FIX_CANT = {
+    "language": "a search can't replace it: its name doesn't say the language, so a right-language copy scores the "
+                "same. Use Replace file…",
+    "language_guard_off": "a search can't replace it: its profile scores the language guards 0, so a right-language "
+                          "copy scores the same. Use Replace file…",
+    "badfile": "a search can't replace it: the arr counts this file as good as its profile wants (cutoff met, top "
+               "score), so it won't grab another copy. Use Replace file…",
+    "hdr_profile": "its profile doesn't reach 2160p, so a search won't bring a 4K HDR copy",
+    "hdr_score": "its profile scores no HDR release higher than this file, so a search can't replace it",
+    "upgrades_off": "its profile has upgrades turned off, so a search can't replace the file. Use Replace file…",
+    "cf_cutoff": "the file has reached its profile's upgrade-until score, so a search can't replace it. Use Replace "
+                 "file…",
+}
+FIX_REST_WORDS = "the search didn't fix it ({why}): use Replace file…"
+
+
+def profile_max_res(prof):
+    """the highest resolution a quality profile allows (2160 for a 4K profile), 0 when it can't be told"""
+    best = 0
+    for it in (prof or {}).get("items") or []:
+        if not isinstance(it, dict) or not it.get("allowed"):
+            continue
+        qs = [x.get("quality") or {} for x in it.get("items") or [] if isinstance(x, dict)] or [it.get("quality") or {}]
+        best = max([best] + [q.get("resolution") or 0 for q in qs if isinstance(q.get("resolution") or 0, int)])
+    return best
+
+
+def release_mark(f):
+    """what tells one release from another for the bad-file lane's memory: the stored release name (sceneName), the
+    group and the size. No path, no title words beyond the release name the arr stored."""
+    return {"file": f.get("id"), "scene": str(f.get("sceneName") or "").strip()[:200],
+            "group": str(f.get("releaseGroup") or "").strip().lower()[:60], "size": f.get("size") or 0}
+
+
+def same_release(f, mark):
+    """is file f the release `mark` remembers? The same stored release name, or the same group and byte size"""
+    if not isinstance(mark, dict):
+        return False
+    scene = str(f.get("sceneName") or "").strip()
+    if scene and mark.get("scene") and scene.lower() == str(mark["scene"]).lower():
+        return True
+    size = f.get("size") or 0
+    return bool(size) and size == mark.get("size") and \
+        str(f.get("releaseGroup") or "").strip().lower() == str(mark.get("group") or "")
+
+
+def _fix_findings(rep, n):
+    """one library's rows of import-check.json or hdr-audit.json that name a title and a file"""
+    v = ((rep or {}).get("instances") or {}).get(n) if isinstance(rep, dict) and \
+        isinstance(rep.get("instances"), dict) else None
+    rows = (v or {}).get("rows") if isinstance(v, dict) else None
+    return [r for r in rows or [] if isinstance(r, dict) and _plain_int(r.get("item_id"))
+            and _plain_int(r.get("file_id"))]
+
+
+def fix_lane_targets(model, clients, sw, meta=None, lanes_on=FIX_LANES, now_ts=None, only=None, notes=None):
+    """the fix lanes' targets -> (rows, listed). Read-only: reads the latest import-check.json and hdr-audit.json and
+    each Managed / add-on library's titles, profiles and files (no indexer call, no write).
+    - language: files whose custom formats include a language guard the profile scores below 0 (their name marks a
+      wrong language), plus the import check's "no audio in a wanted language" files. Only the first are searched: a
+      right-language release scores higher. A finding whose file the guards don't lower is listed (FIX_CANT), never
+      searched: a right-language copy would score the same and the arr would grab nothing.
+    - hdr: hdr-audit's 4K findings (DV without HDR10 fallback, SDR at 2160p, generated HDR) on a profile that reaches
+      2160p and scores a clean HDR release above this file.
+    - badfile: import-check's broken files (cut short, no audio, smaller video than its label, far too small), only
+      where the arr would take another copy (quality cutoff unmet, or a higher score reachable). The release searched
+      over is remembered (meta "bad"): when the same release comes back, or after BADFILE_EMPTY_MAX empty searches,
+      the title rests FIX_REST_DAYS and is listed for Replace file… (meta is changed in memory; only the sweep saves).
+    rows: plan rows like sweep_targets'; listed: {lane, instance, app, id, season, title, year, file, reason}.
+    only: (library, item id) for why-not. notes: a list that gets why a part is left out."""
+    now_ts = now_ts or time.time()
+    want = [L for L in FIX_LANES if L in (lanes_on or ())]
+    rows, listed = [], []
+    if not want:
+        return rows, listed
+    meta = meta if isinstance(meta, dict) else {}
+    ic = read_json_quiet(state_path(model, "import-check.json")) if {"language", "badfile"} & set(want) else None
+    ha = read_json_quiet(state_path(model, "hdr-audit.json")) if "hdr" in want else None
+    prot = sweep_protected(model, sw)
+    for n, (cli, app, ver) in clients.items():
+        if only and n != only[0]:
+            continue
+        cfg = model.inst(n)
+        # never a protected library (read only, or listed in sweep.protected_libraries): its searches are the
+        # missing and cutoff lanes' only
+        if model.protected(n) or n in prot or not cfg or cfg.get("mode") not in ("tiered", "addon") or \
+                app not in ("radarr", "sonarr"):
+            continue
+        try:
+            r, l_ = _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes)
+        except Abort:
+            raise
+        except Exception as e:                 # noqa: BLE001  one library's read error leaves only it out
+            print(f"  {n}: fix lanes skipped ({redact(str(e))[:80]})")
+            continue
+        rows += r
+        listed += l_
+    return rows, listed
+
+
+def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes):
+    note = notes.append if notes is not None else (lambda *_: None)
+    rows, listed = [], []
+    lang_f, bad_f, hdr_f = {}, {}, {}           # file id -> (item id, [problems])
+    for r in _fix_findings(ic, n):
+        ps = [str(p) for p in r.get("problems") or [] if isinstance(p, str)]
+        lp = [p for p in ps if LANG_MISSING_RX.match(p)]
+        bp = [p for p in ps if not LANG_PROBLEM_RX.match(p)]
+        if lp and "language" in want:
+            lang_f[r["file_id"]] = (r["item_id"], lp)
+        if bp and "badfile" in want:
+            bad_f[r["file_id"]] = (r["item_id"], bp)
+    for r in _fix_findings(ha, n) if "hdr" in want else []:
+        ps = [str(p) for p in r.get("problems") or [] if isinstance(p, str) and not str(p).startswith("labelled ")]
+        if ps:
+            hdr_f[r["file_id"]] = (r["item_id"], ps)
+    # the bad-file lane's memories in this library: their titles are read too, so a release that came back is seen
+    mem = {}
+    if "badfile" in want:
+        for k, v in meta.items():
+            if isinstance(v, dict) and v.get("lane") == "badfile" and isinstance(v.get("bad"), list) and \
+                    k.startswith(n + ":"):
+                parts = k.split(":")
+                if len(parts) == 3 and parts[1].isdigit():
+                    mem[k] = int(parts[1])
+    ids = {x[0] for d in (lang_f, bad_f, hdr_f) for x in d.values()} | set(mem.values())
+    scan_all = "language" in want             # a language guard is looked for in every file, report or not
+    if only:
+        ids &= {only[1]}
+    if not ids and not scan_all:
+        return rows, listed
+    items = {it["id"]: it for it in cli.get("/movie" if app == "radarr" else "/series") or []
+             if isinstance(it, dict) and _plain_int(it.get("id"))}
+    if only:
+        items = {k: v for k, v in items.items() if k == only[1]}
+    plist = cli.get("/qualityprofile")
+    if not isinstance(plist, list):
+        raise RuntimeError("quality profiles not read")
+    pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
+    try:
+        tsets = sweep_tag_sets(cli, sw)
+    except Exception:                          # noqa: BLE001  set but not read: every title stays out
+        print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and the arr's tags were not read")
+        return rows, listed
+    tier_names = set(Builder(model, n).build()["tier_cf"].values())
+    best = {pid: _tier_best(p, tier_names) for pid, p in pfull.items()}
+    if scan_all:
+        read = sorted({i for i, it in items.items() if it.get("monitored") and
+                       (app == "sonarr" or it.get("hasFile"))} | (ids & set(items)))
+    else:
+        read = sorted(ids & set(items))
+    files_of = collections.defaultdict(list)
+    if app == "radarr":
+        for f in scored_movie_files(cli, read).values():
+            files_of[f.get("movieId")].append(f)
+    else:
+        for sid in read:
+            fl = cli.get(f"/episodefile?seriesId={sid}")
+            if not isinstance(fl, list):
+                note("its files weren't read")
+                continue
+            files_of[sid] = [f for f in fl if isinstance(f, dict)]
+    for iid in read:
+        it = items.get(iid)
+        if not it:
+            continue
+        r_, l_ = _fix_item(model, n, cli, app, it, files_of.get(iid) or [], pfull, best, tier_names, sw, tsets,
+                           meta, mem, want, lang_f, bad_f, hdr_f, now_ts, note)
+        rows += r_
+        listed += l_
+    return rows, listed
+
+
+def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets, meta, mem, want, lang_f, bad_f, hdr_f,
+              now_ts, note):
+    """one title's fix-lane rows and listed files"""
+    rows, listed = [], []
+    prof = pfull.get(it.get("qualityProfileId")) or {}
+    pname = prof.get("name") or ""
+    pscore = {fi.get("name"): fi.get("score") or 0 for fi in prof.get("formatItems") or [] if isinstance(fi, dict)}
+    b = best.get(it.get("qualityProfileId"))
+    cf_cut = prof.get("cutoffFormatScore")
+    mu = prof.get("minUpgradeFormatScore")
+    min_up = max(1, mu if isinstance(mu, int) and not isinstance(mu, bool) else 1)   # the arr's own upgrade step
+    title = it.get("title") or "?"
+    base_l = {"instance": n, "app": app, "id": it["id"], "title": title, "year": it.get("year")}
+    if not it.get("monitored"):
+        note(f"not monitored in {app.capitalize()}")
+        return rows, listed
+    if sw.get("skip_keep") and variant_of(pname) == "Keep":
+        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+        return rows, listed
+    why = tag_skip(it.get("tags"), tsets)
+    if why:
+        note(why)
+        return rows, listed
+    smon = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
+    if app == "sonarr" and any(file_misscored(model, tier_names, f)[0] for f in files):
+        # a season search could pull a pack over top-tier x265 episodes that still score as unknown (the Silo case)
+        note("it holds top-tier x265 files that still score as unknown, so the fix lanes skip it until they're "
+             "renamed (rename-plan, rename-apply)")
+        return rows, listed
+    noup = prof.get("upgradeAllowed") is False
+    wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
+    # lane -> season ("" for a movie) -> [(file, reason, gain)]
+    cand = {L: collections.defaultdict(list) for L in FIX_LANES}
+
+    def cant(lane, f, why_):
+        listed.append(dict(base_l, lane=lane, season=f.get("seasonNumber") if app == "sonarr" else "",
+                           file=os.path.basename(f.get("relativePath") or f.get("path") or "")[:200],
+                           file_id=f.get("id"), reason=why_))
+
+    for f in files:
+        fid = f.get("id")
+        sn = f.get("seasonNumber") if app == "sonarr" else ""
+        if app == "sonarr":
+            if sw.get("skip_specials") and sn == 0:
+                continue
+            if not smon.get(sn):
+                note(f"season {sn}: not monitored in Sonarr")
+                continue
+        names = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
+        sc = f.get("customFormatScore")
+        cf_room = not isinstance(cf_cut, int) or isinstance(cf_cut, bool) or not isinstance(sc, int) or sc < cf_cut
+        if "language" in want:
+            guards = sorted(x for x in names if x in LANGUAGE_GUARD_FORMATS and (pscore.get(x) or 0) < 0)
+            known = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG]
+            if guards and known and not language_problem(f, it, wanted):
+                # the audio the arr read is fine by the import check's own rule (a foreign film in its own spoken
+                # language, wanted-language subtitles, ...): never searched, whatever its name scores
+                note("its name carries a language guard, but its audio passes the import check's language rule")
+                guards = []
+            elif guards:
+                neg = sum(pscore[x] for x in guards)
+                if noup:
+                    cant("language", f, FIX_CANT["upgrades_off"])
+                elif not cf_room:
+                    cant("language", f, FIX_CANT["cf_cutoff"])
+                else:
+                    cand["language"][sn].append((f, f"its name carries {', '.join(guards)} ({neg:+}): a "
+                                                    f"right-language release scores {-neg} more", -neg))
+            elif fid in lang_f and (not known or language_problem(f, it, wanted)):   # a stale finding: re-checked
+                off = [x for x in names if x in LANGUAGE_GUARD_FORMATS]
+                cant("language", f, (FIX_CANT["language_guard_off"] if off else FIX_CANT["language"])
+                     + f" ({lang_f[fid][1][0]})")
+        if "hdr" in want and fid in hdr_f:
+            probs = hdr_f[fid][1]
+            now_h = sum(pscore.get(x) or 0 for x in names if x in HDR_LANE_FORMATS)
+            best_h = sum(max(0, pscore.get(x) or 0) for x in HDR_LANE_GOOD)
+            if profile_max_res(prof) < 2160:
+                cant("hdr", f, FIX_CANT["hdr_profile"])
+            elif noup:
+                cant("hdr", f, FIX_CANT["upgrades_off"])
+            elif best_h - now_h < min_up:
+                cant("hdr", f, FIX_CANT["hdr_score"])
+            elif not cf_room:
+                cant("hdr", f, FIX_CANT["cf_cutoff"])
+            else:
+                cand["hdr"][sn].append((f, f"{probs[0]}; its profile scores a clean HDR release {best_h:+}, this "
+                                           f"file's HDR formats {now_h:+}", best_h - now_h))
+        if "badfile" in want and fid in bad_f:
+            probs = bad_f[fid][1]
+            room = f.get("qualityCutoffNotMet") is True or (isinstance(sc, int) and b is not None and
+                                                            b - sc >= min_up and cf_room)
+            if noup:
+                cant("badfile", f, FIX_CANT["upgrades_off"])
+            elif not room:
+                cant("badfile", f, FIX_CANT["badfile"] + f" ({probs[0]})")
+            else:
+                cand["badfile"][sn].append((f, probs[0], (b - sc) if isinstance(sc, int) and b is not None else 0))
+    # Sonarr: the episodes behind each file, monitored ones only (a search for an unmonitored one is the owner's)
+    eps_of = {}
+    if app == "sonarr" and any(cand[L] for L in FIX_LANES):
+        for e in cli.get(f"/episode?seriesId={it['id']}") or []:
+            if isinstance(e, dict) and e.get("episodeFileId") and e.get("monitored") is not False and \
+                    _plain_int(e.get("id")):
+                eps_of.setdefault(e["episodeFileId"], []).append(e)
+    for lane in FIX_LANES:
+        for sn, got in sorted(cand[lane].items(), key=lambda kv: str(kv[0])):
+            row = {"instance": n, "app": app, "id": it["id"], "title": title, "year": it.get("year"), "season": sn,
+                   "gbh": 0, "lane": lane, "gain": max(g for _, _, g in got), "score": min(
+                       (f.get("customFormatScore") for f, _, _ in got if isinstance(f.get("customFormatScore"), int)),
+                       default=None),
+                   "path": got[0][0].get("path"), "files": sorted(f.get("id") for f, _, _ in got),
+                   "reason": got[0][1] + (f" (+{len(got) - 1} more file(s))" if len(got) > 1 else "")}
+            if app == "radarr":
+                row.update(tmdb=it.get("tmdbId"), last_search=it.get("lastSearchTime"))
+            else:
+                es = [e for f, _, _ in got for e in eps_of.get(f.get("id")) or []]
+                if not es:
+                    note(f"season {sn}: its {lane} files' episodes aren't monitored")
+                    continue
+                row.update(tvdb=it.get("tvdbId"), tmdb=it.get("tmdbId"), episodes=sorted({e["id"] for e in es}),
+                           last_search=min((e.get("lastSearchTime") or "") for e in es) or None)
+                row["reason"] += f" ({len(row['episodes'])} episode(s))"
+            if tag_skip(it.get("tags"), tsets, lane):
+                note(tag_skip(it.get("tags"), tsets, lane))
+                continue
+            if lane == "badfile":
+                row["release"] = [release_mark(f) for f, _, _ in got][:20]
+            rows.append(row)
+    # the bad-file lane's memory: a grab brought the same release back -> rest, listed for Replace file…
+    for k, iid in mem.items():
+        if iid != it["id"]:
+            continue
+        m = meta.get(k)
+        sn_ = k.split(":", 2)[2]
+        here = [f for f in files if app == "radarr" or str(f.get("seasonNumber")) == sn_]
+        old = {x.get("file") for x in m.get("bad") or [] if isinstance(x, dict)}
+        back = [f for f in here if f.get("id") not in old and any(same_release(f, x) for x in m["bad"])]
+        if back and not m.get("manual"):
+            m["next"] = max(m.get("next") or 0, now_ts + FIX_REST_DAYS * 86400)
+            m["fix_rest"] = "the same release came back"
+            m["bad"] = [release_mark(f) for f in back][:20]   # the files now there: the same check next time
+    for k, m in meta.items():
+        if not (isinstance(m, dict) and m.get("lane") == "badfile" and m.get("fix_rest") and
+                (m.get("next") or 0) > now_ts and k.startswith(f"{n}:{it['id']}:")):
+            continue
+        sn_ = k.split(":", 2)[2]
+        listed.append(dict(base_l, lane="badfile", season=int(sn_) if sn_.isdigit() else "", file="",
+                           file_id=None, rested=True, until=m["next"],
+                           reason=FIX_REST_WORDS.format(why=m["fix_rest"])))
+    return rows, listed
+
+
 def rank_lane(rows, lane):
     """x264: lowest bitrate first (as before). cf_score: biggest tier gain, then most GB/h. missing/cutoff: the one
     searched longest ago first."""
@@ -10321,6 +11030,8 @@ def rank_lane(rows, lane):
         return sorted(rows, key=lambda r: r["gbh"])
     if lane == "cf_score":
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), -(r.get("gbh") or 0), r.get("last_search") or ""))
+    if lane in FIX_LANES:              # the biggest score gain first, then the one searched longest ago
+        return sorted(rows, key=lambda r: (-(r.get("gain") or 0), r.get("last_search") or "", r["title"]))
     return sorted(rows, key=lambda r: (r.get("last_search") or "", r["title"]))
 
 
@@ -10513,7 +11224,9 @@ def load_meta(model, lenient=False):
     sha = model.tool_info().get("data_sha")
     if m.get("_data_sha") != sha:
         for k, v in m.items():
-            if isinstance(v, dict) and not v.get("manual"):     # the owner's own snooze stays (the page's Snooze)
+            # the owner's own snooze stays (the page's Snooze), and so does a bad file's rest (fix_rest): new rank
+            # data doesn't mend a broken file
+            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest"):
                 v.update(streak=0, next=0)
         m["_data_sha"] = sha
     return m
@@ -10564,7 +11277,6 @@ def settle_snoozes(meta, clients, sw, now_ts=None, grabbed=None):
         days = max(1, (now_ts - since) / 86400 + 0.1)
         grabbed |= recent_grabs(clients, days, failed)
         grabbed |= queued_targets(clients, failed)
-    after, base, cap = sw.get("snooze_after", 3), sw.get("snooze_days", 7), sw.get("snooze_max_days", 90)
     for k, v in list(pend.items()):
         inst, i, s = k.split(":", 2)
         if inst in failed:          # its history or queue wasn't read: settle next time, never snooze on an error
@@ -10579,12 +11291,25 @@ def settle_snoozes(meta, clients, sw, now_ts=None, grabbed=None):
             continue
         if hit:
             v.update(streak=0, next=0)
+            v.pop("fix_rest", None)
         else:
-            v["streak"] = (v.get("streak") or 0) + 1
-            if v["streak"] >= after:
-                v["next"] = now_ts + min(cap, base * 2 ** (v["streak"] - after)) * 86400
+            bump_streak(v, sw, now_ts)
         v["pending"] = None
     return len(pend)
+
+
+def bump_streak(m, sw, t):
+    """one more empty search for a target: after snooze_after of them it sleeps snooze_days, doubling, up to
+    snooze_max_days. The bad-file lane is stricter: after BADFILE_EMPTY_MAX it rests FIX_REST_DAYS and the search
+    report lists it for Replace file… (fix_rest)"""
+    m["streak"] = (m.get("streak") or 0) + 1
+    if m.get("lane") == "badfile" and m["streak"] >= BADFILE_EMPTY_MAX:
+        m["next"] = t + FIX_REST_DAYS * 86400
+        m["fix_rest"] = f"{m['streak']} empty searches"
+        return
+    after = sw.get("snooze_after", 3)
+    if m["streak"] >= after:
+        m["next"] = t + min(sw.get("snooze_max_days", 90), sw.get("snooze_days", 7) * 2 ** (m["streak"] - after)) * 86400
 
 
 QUIET_HOURS_RX = re.compile(r"^\s*([01]?\d|2[0-3]):([0-5]\d)\s*-\s*([01]?\d|2[0-3]):([0-5]\d)\s*\Z")
@@ -10773,15 +11498,15 @@ def cloudflare_findings(s):
     F = []
     for b in s["backoff"]:
         F.append(finding("warn", "cloudflare-backoff", f"{b['host']} is backing off for {b['minutes_left']:g} more min "
-                         "after repeated Cloudflare solve failures; the sweep waits", "nothing to do unless it keeps "
-                         "coming back: then test the indexer in Prowlarr"))
+                         "after repeated Cloudflare solve failures; the sweep waits", "Wait; if it keeps coming back, "
+                         "test the indexer in Prowlarr"))
     for b in s["bypassed"]:
         F.append(finding("info", "cloudflare-bypass", f"{b['host']}: Cloudflare rejects replayed cookies, so every request "
                          f"is solved fresh for {b['hours_left']:g} h more"))
     c = s["counters"]
     if c["solver_unreachable"]:
         F.append(finding("warn", "cloudflare-unreachable", f"the Cloudflare cache could not reach the solver {c['solver_unreachable']} "
-                         "time(s) since it started", "check the solver container (Byparr or FlareSolverr) and "
+                         "time(s) since it started", "Check the solver container (Byparr or FlareSolverr) and "
                          "cloudflare.solver_url"))
     if c["solve_failures"]:
         F.append(finding("info", "cloudflare-solve-failures", f"{c['solve_failures']} of {c['solves']} solve(s) failed "
@@ -11062,8 +11787,8 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
     m = meta.get(k) if isinstance(meta.get(k), dict) else {}
-    if r["instance"] in blocked and r["lane"] in ("x264", "cf_score", "cutoff"):
-        return "naming fix not applied"         # cutoff unmet is an upgrade too, from the same unknown scores
+    if r["instance"] in blocked and r["lane"] != "missing":
+        return "naming fix not applied"         # cutoff unmet and the fix lanes go by the same unknown scores
     why = series_skip(meta, r, now_ts)          # a whole series skipped on its page wins over its seasons
     if why:
         return why
@@ -11131,14 +11856,23 @@ def requested_first(rows, req):
     return sorted(rows, key=hit)
 
 
-def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None):
+def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
-    lane only (the first of x264, cf_score, cutoff, missing)."""
+    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile).
+    include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
+    the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
+    can't fix (fix_lane_targets)."""
     now_ts = now_ts or time.time()
     lanes = sweep_lanes(sw)
     rows = sweep_targets(model, clients, sw)
     for lane in ("cutoff", "missing"):
         rows += wanted_targets(model, clients, sw, lane)
+    fix_on = [L for L in FIX_LANES if include_off or lanes.get(L) != 0]
+    if fix_on:                         # off by default: nothing is read for a lane that is off
+        fr, fl = fix_lane_targets(model, clients, sw, meta, fix_on, now_ts)
+        rows += fr
+        if listed is not None:
+            listed += fl
     blocked = naming_blocked(model, clients, sw)
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
@@ -11148,7 +11882,8 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None):
     req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
         else None
     for lane in LANE_ORDER:
-        if lanes.get(lane) == 0:
+        off = lanes.get(lane) == 0
+        if off and not (include_off and lane in FIX_LANES):
             continue
         out = []
         ordered = watch_order(rank_lane([r for r in rows if r["lane"] == lane], lane), watch, recent_days, now_ts)
@@ -11158,8 +11893,10 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None):
             k = target_key(r)
             if k in seen:
                 continue
-            seen.add(k)
-            r["skip"] = plan_skip(r, meta, state, recent, blocked, sw, now_ts)
+            if not off:                # an off lane's rows (the preview's) never hide a later lane's
+                seen.add(k)
+            r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
+                plan_skip(r, meta, state, recent, blocked, sw, now_ts)
             out.append(r)
         if lane == "missing":       # a retry in the window after release goes first: its window is short
             out.sort(key=lambda r: not (r.get("hot") and not r["skip"]))
@@ -11204,18 +11941,25 @@ def search_target(model, cli, app, r, near):
     return "searched", None, True
 
 
-def print_preview(plan, lanes, show, why):
+def print_preview(plan, lanes, show, why, listed=None):
     print(f"\n  guards now: {why or 'all clear'}")
     for lane, rs in plan.items():
         ok = [r for r in rs if not r["skip"]]
         cap = lanes.get(lane)
-        print(f"\n  == {lane}: {len(ok)} eligible of {len(rs)} ({'no lane cap' if cap is None else f'{cap}/day'}); "
-              f"{LANE_WHY[lane]}")
+        kind = "a fix lane: " if lane in FIX_LANES else ""
+        capw = "no lane cap" if cap is None else LANE_OFF_WORDS.format(lane=lane) if cap == 0 else f"{cap}/day"
+        print(f"\n  == {lane}: {len(ok)} eligible of {len(rs)} ({capw}); {kind}{LANE_WHY[lane]}")
         for r in rs[:show]:
             s = f" [{r['skip']}]" if r["skip"] else ""
             extra = f" {r['gbh']:.1f} GB/h" if lane == "x264" else f" gain {r['gain']}" if r.get("gain") else ""
             w = f" ({r['watch']})" if r.get("watch") else ""
             print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}")
+    if listed:
+        print(f"\n  == not searched: {len(listed)} file(s) a search can't fix (the fix lanes list them for Replace "
+              "file…, which asks first)")
+        for x in listed[:show * 3]:
+            sn = f" S{x['season']:02d}" if isinstance(x.get("season"), int) else ""
+            print(f"    [{x['lane']}] {x['instance']} {x['title']}{sn}: {x['reason']}")
 
 
 # ---------------------------------------------------------------- sweep history
@@ -11303,7 +12047,9 @@ def _cmd_sweep(model, args):
     if hist_failed and (args.apply or getattr(args, "probe", None)):     # fail closed, as the other guards do
         die(f"could not read the grab history of {', '.join(sorted(hist_failed))}: the sweep can't tell what was "
             "grabbed recently, so it searches nothing. Try again when the arr answers.")
-    plan = sweep_plan(model, clients, sw, meta, state, recent)
+    fix_listed = []
+    plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
+                      listed=fix_listed)
     path = write_sweep_targets(model, plan)
     print(f"  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
                                              for k, v in plan.items()) + f"; list: {path}")
@@ -11315,7 +12061,7 @@ def _cmd_sweep(model, args):
         near = {}
     if getattr(args, "preview", None) is not None:
         why = sweep_guards(model, clients, sw, state)
-        print_preview(plan, lanes, args.preview or 10, why)
+        print_preview(plan, lanes, args.preview or 10, why, fix_listed)
         return 0
     if getattr(args, "probe", None):
         k = 0
@@ -11330,10 +12076,7 @@ def _cmd_sweep(model, args):
             if res["beats"] and res["approved"]:
                 m.update(streak=0, next=0)
             else:
-                m["streak"] = (m.get("streak") or 0) + 1
-                if m["streak"] >= sw.get("snooze_after", 3):
-                    m["next"] = time.time() + min(sw.get("snooze_max_days", 90), sw.get("snooze_days", 7) *
-                                                  2 ** (m["streak"] - sw.get("snooze_after", 3))) * 86400
+                bump_streak(m, sw, time.time())
             print(f"  PROBE [{r['lane']}] {r['instance']} {r['title']} {r['season']}: {res['found']} found, "
                   f"{res['approved']} approved; best {res.get('score')} {res.get('tier') or ''} "
                   f"{(res.get('best') or '-')[:70]} -> " + ("would upgrade" if res["beats"] and res["approved"]
@@ -11477,6 +12220,8 @@ def _cmd_sweep(model, args):
                     print(f"  {now():%m-%d %H:%M} queue not readable, skipped for now: {r['instance']} {r['title']} "
                           f"{r['season']}", flush=True)
                     continue
+                if r["lane"] in FIX_LANES and r["instance"] in prot_sweep:
+                    continue                            # never: a protected library gets missing and cutoff only
                 cap = lanes.get(r["lane"])
                 if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
                     continue                            # this lane's share for today is spent
@@ -11508,16 +12253,18 @@ def _cmd_sweep(model, args):
                 state[key] = t
                 m = meta.setdefault(key, {})
                 m.update(lane=r["lane"], last=t, pending=t if pending else None)
+                if r["lane"] == "badfile":              # the release searched over: is it the one that comes back?
+                    m["bad"] = r.get("release") or []
+                else:
+                    m.pop("bad", None)
+                m.pop("fix_rest", None)
                 if r.get("hot"):                        # sweep.recent_release_retry: counted, never snoozed meanwhile
                     m.update(hot_last=t, hot_until=r["hot"])
                 if not pending:                         # a min-tier search knows its result right away
                     if grabbed:
                         m.update(streak=0, next=0)
                     else:
-                        m["streak"] = (m.get("streak") or 0) + 1
-                        if m["streak"] >= sw.get("snooze_after", 3):
-                            m["next"] = t + min(sw.get("snooze_max_days", 90), sw.get("snooze_days", 7) *
-                                                2 ** (m["streak"] - sw.get("snooze_after", 3))) * 86400
+                        bump_streak(m, sw, t)
                 print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
                       f"({r['reason']})", flush=True)
                 log_sweep(model, {"instance": r["instance"], "app": app, "id": r["id"], "season": r["season"],
@@ -11609,6 +12356,7 @@ def cmd_search_report(model, args):
            "give_up": sorted(give, key=lambda r: -r["streak"])[:200],
            "near_miss_reasons": reasons.most_common(15), "budget": budget,
            "caps": sweep_caps(model, _read_sweep_state(model), meta, t)}
+    out["fix_lanes"] = fix_lane_report(model, sw, meta, t)
     write_json_atomic(state_path(model, "search-report.json"), out)
     print("lanes today: " + ", ".join(f"{L} {v['today']}/{'-' if v['per_day'] is None else v['per_day']}"
                                      for L, v in out["lanes"].items()))
@@ -11627,8 +12375,52 @@ def cmd_search_report(model, args):
         for i in budget["indexers"]:
             if i["failed_share"] and i["failed_share"] >= 0.2:
                 print(f"  {i['name']}: {int(i['failed_share'] * 100)}% of queries failed in 24 h")
+    fx = out["fix_lanes"]
+    if fx.get("error"):
+        print(f"fix lanes not read: {fx['error']}")
+    for L in FIX_LANES:
+        v = fx.get(L) or {}
+        if not v:
+            continue
+        cap = v.get("per_day")
+        print(f"fix lane {L}: {v.get('targets', 0)} to search, {v.get('cant_n', 0)} a search can't fix"
+              + (f" ({LANE_OFF_WORDS.format(lane=L)})" if cap == 0 else ""))
+        for x in (v.get("cant") or [])[:5]:
+            print(f"  [{L}] {x.get('instance')} {x.get('title')}: {x.get('reason')}")
     print(f"\nSEARCH REPORT: {len(snoozed)} snoozed, {len(give)} to give up on")
     return 0
+
+
+FIX_REPORT_ROWS, FIX_REPORT_CANT = 50, 200
+
+
+def fix_lane_report(model, sw, meta, now_ts=None):
+    """the search report's fix lanes, whether on or off: per lane its daily share, how many titles it would search
+    (each with its reason and why it waits) and the files a search can't fix, each with its reason (the page links
+    them to their title's Replace file…). Read-only: no search, no write; meta is not saved."""
+    now_ts = now_ts or time.time()
+    lanes = sweep_lanes(sw)
+    try:
+        clients = connect(model)
+        rows, listed = fix_lane_targets(model, clients, sw, meta, FIX_LANES, now_ts)
+        blocked = naming_blocked(model, clients, sw)
+    except (Abort, Exception) as e:            # noqa: BLE001  a report: say it, never stop the rest
+        return {"error": redact(str(e))[:160]}
+    state = _read_sweep_state(model)
+    out = {}
+    for L in FIX_LANES:
+        mine = rank_lane([r for r in rows if r["lane"] == L], L)
+        cant = [x for x in listed if x["lane"] == L]
+        out[L] = {"per_day": lanes.get(L), "targets": len(mine), "cant_n": len(cant),
+                  "rows": [{"instance": r["instance"], "id": r["id"], "season": r["season"], "title": r["title"],
+                            "year": r.get("year"), "reason": str(r["reason"])[:300],
+                            "episodes": len(r.get("episodes") or []),
+                            "skip": LANE_OFF_WORDS.format(lane=L) if lanes.get(L) == 0 else
+                            plan_skip(r, meta, state, None, blocked, sw, now_ts)}
+                           for r in mine[:FIX_REPORT_ROWS]],
+                  "cant": [{k: x.get(k) for k in ("instance", "id", "season", "title", "year", "file", "file_id",
+                                                  "reason", "rested", "until")} for x in cant[:FIX_REPORT_CANT]]}
+    return out
 
 
 # ================================================================= why-not (read-only)
@@ -11841,6 +12633,12 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         # an add-on library has only the missing and cutoff lanes (no tier formats to upgrade towards)
         rows = item_targets(model, n, cli, app, it, ctx, res["notes"])[0] if cfg["mode"] == "tiered" else []
         rows += item_wanted(n, cli, app, it, ctx, res["notes"], now_ts)
+        # the fix lanes (language, hdr, badfile), on or off: off ones are said below as off
+        fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta, FIX_LANES, now_ts, only=(n, it["id"]))
+        rows += fr
+        for x in fl:
+            res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
+                                f"the {x['lane']} lane won't search it: {x['reason']}")
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
@@ -12153,11 +12951,12 @@ def cmd_title_info(model, args):
 # the page, so the keys never enter the service process.
 TITLE_EPISODES_MAX = 3000
 POSTER_MAX = 2 * 1024 * 1024          # bytes: a poster bigger than this is not cached
-POSTER_MAX_AGE = 7 * 86400            # seconds a cached poster is used before it is fetched again
+POSTER_MAX_AGE = 30 * 86400           # seconds a cached poster is used before it is fetched again (1.0.5: was 7 days)
 POSTER_DIR = "posters"
 POSTER_LIB_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
 POSTER_FILES = ("poster-250.jpg", "poster.jpg")
-POSTER_RUN_MAX = 300                  # posters one run fetches at most (missing ones first, then the oldest)
+POSTER_RUN_MAX = 5000                 # missing posters one run fetches at most (1.0.5: was 300 in all)
+POSTER_REFRESH_MAX = 300              # posters past POSTER_MAX_AGE one run fetches again, at most
 POSTER_RUN_CAP = 5000                 # the most --max may ask for
 WANTED_PAGE = 50
 WANTED_PAGES_MAX = 1000
@@ -12337,7 +13136,8 @@ def _touch_quietly(path):
 
 def cmd_posters(model, args):
     """read-only: cache the arr posters of the titles the page lists (Leaving Soon first, then every title of the
-    last audit), at most --max fetches a run: missing posters first, then the oldest past POSTER_MAX_AGE"""
+    last audit): at most --max missing posters a run, then at most POSTER_REFRESH_MAX (and never past --max in all)
+    of the oldest past POSTER_MAX_AGE. A big library fills in a night or two; a refresh stays small"""
     want = _posters_wanted(model, getattr(args, "only", None))
     try:
         cap = int(getattr(args, "max", None) or POSTER_RUN_MAX)
@@ -12366,7 +13166,8 @@ def cmd_posters(model, args):
             else:
                 due.append(((1, mt), n, i))            # stale: the oldest first
     due.sort(key=lambda x: x[0])                       # stable: Leaving Soon stays ahead among the missing
-    todo = due[:cap]
+    new = [x for x in due if x[0][0] == 0][:cap]
+    todo = new + [x for x in due if x[0][0] == 1][:max(0, min(POSTER_REFRESH_MAX, cap - len(new)))]
     got = failed = 0
     if todo:
         found = {}
@@ -13609,7 +14410,7 @@ QUEUE_IGNORE_KEYS = ("trackers", "categories", "tags")
 QUEUE_CATEGORIES = {
     # category: (blocklist, search for another release, needs strikes, what it means)
     "malware": (True, True, False, "executable or dangerous file in the download"),
-    "fake": (True, True, True, "grabbed days before the episode aired, or far too small to be real"),
+    "fake": (True, True, True, "grabbed before the episode or film was out, or far too small to be real"),
     "not_upgrade": (True, False, False, "finished, but the arr won't import it: not an upgrade over the file on disk"),
     "failed_import": (True, True, True, "finished, but nothing in it can be imported (sample, no video, archive)"),
     "stalled": (True, True, True, "torrent stalled: no peers, or stuck fetching metadata"),
@@ -14377,7 +15178,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                "category": cat, "detail": detail, "strikes": s["count"], "act": bool(enabled and ripe),
                "waiting": "" if held else waiting, "score": r.get("customFormatScore"),
                "movieId": r.get("movieId"), "seriesId": r.get("seriesId"), "added": r.get("added"),
-               "status": str(r.get("status") or "")[:40]}
+               "status": str(r.get("status") or "")[:40],
+               # the download's size: the page tells a full film the arr took for a sample from a real one
+               "size": sum(_qnum(x.get("size")) for x in rs)}
         if app == "lidarr":
             row.update(artistId=r.get("artistId"), albumId=r.get("albumId"), app="lidarr")
         if held:
@@ -14402,9 +15205,11 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if t is not None:
             row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "tracker", "category",
                                                "last_activity", "amount_left", "ratio", "seeding_time", "progress")}
+            if snap.get("many_qbit"):
+                row["qb"]["client"] = snap_label(snap, tid(t))     # several qBittorrents: which one it is in
         # keep in the client: private torrents, unknown privacy, and below the indexer's seed target
         if proto == "torrent":
-            why = torrent_keep_reason(row["indexer"], t, snap, ctx, seed, n)
+            why = torrent_keep_reason(row["indexer"], t, snap, ctx, seed, n, dc_name=row["client"])
             if why:
                 row["keep_in_client"] = why
         # stop re-searching a title that keeps failing
@@ -14415,19 +15220,24 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     return rows
 
 
-def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None):
+def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_name=None):
     """why a torrent must stay in the download client ("" = it may go). Fails closed: it may go only when
     qBittorrent was read and says it is not private, Prowlarr was read and doesn't list its indexer as private, and
     a finished torrent has met the indexer's seed target, no other library's queue still has it (ctx["queue_owners"]
     from queue_id_owners: an HD and a 4K library can grab the same torrent), and its payload is known not to be
     shared with another torrent (cross-seeds: shared_payload_reason). seed_targets: a callable -> {indexer: (ratio,
-    minutes)}. Any torrent client works (qbit_snapshot reads them all)."""
+    minutes)}. Any torrent client works (qbit_snapshot reads them all). Several qBittorrents: the torrent must be in
+    the one the arr's download client (dc_name, the queue record's downloadClient) points at, else it stays
+    (wrong_client_reason)."""
     lbl = snap.get("label") or "qBittorrent"
     if snap.get("configured") and not snap.get("ok"):
         return f"{lbl} not readable, so its private flag is unknown"
     if t is None:
         return (f"not found in {lbl}, so its private flag is unknown" if snap.get("configured") else
                 "qBittorrent not configured, so its private flag is unknown")
+    why = wrong_client_reason(snap, t, instance, dc_name)
+    if why:
+        return why
     if t.get("private") is True:
         return "private torrent"
     if t.get("private") is not False:
@@ -14637,7 +15447,7 @@ def category_move_block(t, snap, target):
         return ""
     if at is not True:
         return "its Automatic Torrent Management setting is unknown"
-    qb = (snap.get("clients") or {}).get("qbit")
+    qb = (snap.get("clients") or {}).get(tid(t))         # the qBittorrent server it is in (several: by its id)
     try:
         cats = qb_shape(qb.get("torrents/categories"), dict, "torrents/categories")
         c = cats.get(target)
@@ -14673,7 +15483,7 @@ def label_move_block(t, snap, target):
     why = shared_payload_reason(t, snap)
     if why:
         return why
-    cl = (snap.get("clients") or {}).get(kind)
+    cl = (snap.get("clients") or {}).get(tid(t))
     try:
         labels = cl.labels() if cl is not None else None
     except (QbitError, PermissionError, AttributeError):
@@ -15262,16 +16072,41 @@ class QbitClient:
                 "minutes": p.get("max_seeding_time") if p.get("max_seeding_time_enabled") else None, "action": act}
 
 
-def arr_qb_clients(clients, kinds=("qbit",)):
+def _host_port(url):
+    """(lower-case host, port) of an address, or None"""
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+        port = u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        return None
+    return ((u.hostname or "").lower(), port) if u.hostname else None
+
+
+def qbit_server_of(dc, servers):
+    """which qBittorrent server (its id) an arr's download client points at: the one whose url has the same host and
+    port; None when none or more than one does (then it can't be told, and the guards keep the torrent)"""
+    try:
+        want = (str(dc.get("host") or "").strip().lower().strip("[]"), int(dc.get("port")))
+    except (TypeError, ValueError):
+        return None
+    hits = [sv["name"] for sv in servers or () if _host_port(sv.get("url")) == want]
+    return hits[0] if len(hits) == 1 else None
+
+
+def arr_qb_clients(clients, kinds=("qbit",), servers=None):
     """{instance: {"category": c, "host": h, "port": p, "ssl": b, "urlBase": u, "name": n}} for each arr's enabled
     qBittorrent download client. Only these fields are kept (the password comes back masked anyway). kinds: other
-    torrent clients too (TORRENT_CLIENT_KINDS); theirs are keyed "instance (kind)" and carry "kind"."""
+    torrent clients too (TORRENT_CLIENT_KINDS); theirs are keyed "instance (kind)" and carry "kind". servers: the
+    qbit block's servers (block_confs); with several, every enabled qBittorrent client of an arr is kept (the
+    first keyed by the instance, the rest "instance #2", ...), each with "server": the id qbit_server_of finds
+    (None: can't be told), and every row says its "instance"."""
+    many = isinstance(servers, list) and len(servers) > 1
     out = {}
     for n, (cli, app, ver) in clients.items():
-        found = set()
+        found = collections.Counter()
         for dc in _safe_get(cli, "/downloadclient", []) or []:
             kind = next((k for k in kinds if ARR_DL_IMPL.get(k) == dc.get("implementation")), None)
-            if kind is None or kind in found or dc.get("enable") is False:
+            if kind is None or (found[kind] and not (many and kind == "qbit")) or dc.get("enable") is False:
                 continue
             f = {x.get("name"): x.get("value") for x in dc.get("fields") or []
                  if x.get("name") in ("host", "port", "useSsl", "urlBase", "movieCategory", "tvCategory",
@@ -15279,21 +16114,57 @@ def arr_qb_clients(clients, kinds=("qbit",)):
             row = {"name": dc.get("name"), "host": f.get("host"), "port": f.get("port"), "ssl": bool(f.get("useSsl")),
                    "urlBase": (f.get("urlBase") or "").strip("/"),
                    "category": f.get("movieCategory") or f.get("tvCategory") or f.get("musicCategory")}
-            found.add(kind)
+            found[kind] += 1
+            if many:
+                row["instance"] = n
             if kind == "qbit":
-                out[n] = row
+                if many:
+                    row["server"] = qbit_server_of(row, servers)
+                out[n if found[kind] == 1 else f"{n} #{found[kind]}"] = row
             else:
                 out[f"{n} ({kind})"] = dict(row, kind=kind)
     return out
 
 
-def qbit_client(model, arr_dcs=None):
+def wrong_client_reason(snap, t, instance, dc_name):
+    """several qBittorrents: "" when the torrent is in the qBittorrent server the arr's download client (dc_name, the
+    queue record's downloadClient) points at; else why it stays in the client (the queue record alone may go). Fails
+    closed: the arr's client not found, its server not told apart by host and port, or the torrent in another
+    server. "" with one qBittorrent, or for another kind of client (as before)."""
+    if not (snap or {}).get("many_qbit") or id_kind(tid(t)) != "qbit":
+        return ""
+    dcs = [d for d in (snap.get("arr_clients") or {}).values()
+           if isinstance(d, dict) and d.get("instance") == instance and d.get("kind", "qbit") == "qbit"
+           and str(d.get("name") or "") == str(dc_name or "")]
+    lb = snap_label(snap, tid(t))
+    if len(dcs) != 1:
+        return (f"several qBittorrents, and the arr's download client {str(dc_name or '?')[:60]!r} isn't one this "
+                f"tool can match, so which one holds it can't be told (the torrent is in {lb})")
+    sv = dcs[0].get("server")
+    if not sv:
+        return (f"several qBittorrents, and the arr's download client {str(dc_name)[:60]!r} "
+                f"({dcs[0].get('host')}:{dcs[0].get('port')}) matches no qbit server's address (host and port), so "
+                f"which one holds it can't be told (the torrent is in {lb})")
+    if sv != tid(t):
+        return (f"the arr's download client {str(dc_name)[:60]!r} is {snap_label(snap, sv)}, but this torrent is in "
+                f"{lb}: another server's torrent with the same hash")
+    return ""
+
+
+def qbit_client(model, arr_dcs=None, server=None):
     """(QbitClient or None, why). Off unless the config has a `qbit` block; its url defaults to the first arr's
-    qBittorrent host and port."""
-    qc = model.c.get("qbit")
-    if qc is None:
+    qBittorrent host and port (one qBittorrent only: with several each has its url). server: which qBittorrent, by
+    its id (block_confs); None: the only one"""
+    confs = block_confs(model, "qbit")
+    if not confs:
         return None, "no qbit block in the config"
+    qc = block_conf(model, "qbit", server)
+    if qc is None:
+        return None, (f"no qBittorrent named {server!r} in the config" if server else
+                      "several qBittorrents in the config: name one")
     url = qc.get("url")
+    if not url and len(confs) > 1:
+        return None, f"qbit {qc['name']} has no url"
     if not url:
         d = next((v for v in (arr_dcs or {}).values() if v.get("host") and v.get("kind", "qbit") == "qbit"), None)
         if not d:
@@ -15306,32 +16177,41 @@ def qbit_client(model, arr_dcs=None):
 
 
 def qbit_snapshot(model, clients, qb=None, readers=None):
-    """what the torrent clients see (qBittorrent, and Transmission, Deluge and rTorrent through the same read
-    surface: every one with a block in the config), or why they can't be read. Fails closed: ok is False on any
-    error or a partial list from any of them, and then no torrent-based decision is made. qb, readers ({kind:
-    client}): stand-ins for the tests."""
-    kinds = [k for k in TORRENT_CLIENT_KINDS if model.c.get(k) is not None]
-    dcs = arr_qb_clients(clients, tuple(kinds) or ("qbit",))
-    snap = {"configured": bool(kinds), "ok": False, "why": "", "version": None,
+    """what the torrent clients see (every qBittorrent of the qbit block, and Transmission, Deluge and rTorrent through
+    the same read surface: every one with a block in the config), or why they can't be read. Fails closed: ok is
+    False on any error or a partial list from any of them, and then no torrent-based decision is made. Rows, clients
+    and path_maps are keyed by client id (tid): a qBittorrent other than "qbit" puts client_id on its rows; a hash in
+    two servers is a cross-seed (also_in: the other ids). qb, readers ({id: client}): stand-ins for the tests."""
+    qconfs = block_confs(model, "qbit")
+    many = len(qconfs) > 1
+    ids = [x["name"] for x in qconfs] + [k for k in TORRENT_CLIENT_KINDS[1:] if model.c.get(k) is not None]
+    kinds = [k for k in TORRENT_CLIENT_KINDS if any(id_kind(i) == k for i in ids)]
+    dcs = arr_qb_clients(clients, tuple(kinds) or ("qbit",), servers=qconfs)
+    snap = {"configured": bool(ids), "ok": False, "why": "", "version": None,
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
-            "label": " + ".join(DL_CLIENT_LABELS[k] for k in kinds) or "qBittorrent", "path_maps": {},
+            "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
             "torrent_roots": [], "copies": {}}
+    if many:
+        snap["many_qbit"], snap["ids"] = True, list(ids)
     if not snap["configured"]:
         snap["why"] = "qBittorrent not configured (add a qbit block, or a transmission, deluge or rtorrent one)"
         return snap
     versions = []
-    for kind in kinds:
-        conf = model.c.get(kind) if isinstance(model.c.get(kind), dict) else {}
-        snap["path_maps"][kind] = {k: v for k, v in (conf.get("path_map") or {}).items() if not k.startswith("_")}
+    for cid in ids:
+        kind = id_kind(cid)
+        conf = (qbit_server_conf(model, cid) if kind == "qbit" else model.c.get(kind)) or {}
+        conf = conf if isinstance(conf, dict) else {}
+        snap["path_maps"][cid] = {k: v for k, v in (conf.get("path_map") or {}).items() if not k.startswith("_")}
         snap["torrent_roots"] += list(conf.get("torrent_roots") or [])
-        label = DL_CLIENT_LABELS[kind]
-        cl = qb if kind == "qbit" else (readers or {}).get(kind)
+        label = client_label(cid, many)
+        plain = cid == "qbit" and not many          # the one qBittorrent: its errors read as they always have
+        cl = qb if kind == "qbit" and cid == qconfs[0]["name"] and qb is not None else (readers or {}).get(cid)
         if cl is None:
-            cl, why = qbit_client(model, dcs) if kind == "qbit" else dl_client(model, kind)
+            cl, why = qbit_client(model, dcs, cid) if kind == "qbit" else dl_client(model, kind)
             if cl is None:
-                snap["why"] = why if kind == "qbit" else f"{label}: {why}"
+                snap["why"] = why if plain else f"{label}: {why}"
                 return snap
-        snap["clients"][kind] = cl
+        snap["clients"][cid] = cl
         if snap["client"] is None:
             snap["client"] = cl
         try:
@@ -15339,14 +16219,14 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
             tr = qb_shape(cl.get("transfer/info"), dict, "transfer/info")
             ts = qb_shape(cl.get("torrents/info"), list, "torrents/info")
         except (QbitError, PermissionError) as e:
-            snap["why"] = (str(e) if kind == "qbit" else f"{label}: {e}")[:200]
+            snap["why"] = (str(e) if plain else f"{label}: {e}")[:200]
             snap["torrents"], snap["copies"] = {}, {}
             return snap
-        versions.append(ver if len(kinds) == 1 else f"{label} {ver}")
+        versions.append(ver if len(ids) == 1 else f"{label} {ver}")
         cs = tr.get("connection_status")
         if cs in ("firewalled", "disconnected") or snap["connection_status"] is None:
             snap["connection_status"] = cs         # the worst of them: one firewalled client freezes the strikes
-        if kind == "qbit":
+        if kind == "qbit" and "up_limit" not in snap:     # the first qBittorrent's speeds (the slow rule's)
             snap["up_limit"] = tr.get("up_rate_limit")
             snap["dl_speed"], snap["dl_limit"] = tr.get("dl_info_speed"), tr.get("dl_rate_limit")
             try:                                   # 1: the alternate (scheduled or manual) speed limits are on
@@ -15378,14 +16258,16 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
                     row["private"] = None
             if kind != "qbit":
                 row["client_kind"] = kind
-            if h in snap["torrents"]:                 # the same torrent in two clients: a cross-seed
-                snap["torrents"][h].setdefault("also_in", []).append(kind)
+            if cid != kind:
+                row["client_id"] = cid             # a qBittorrent other than "qbit": which server it is in
+            if h in snap["torrents"]:                 # the same torrent in two clients (or two qBittorrents): a cross-seed
+                snap["torrents"][h].setdefault("also_in", []).append(cid)
                 # its copy here keeps its own paths: the cross-seed and quarantine checks count every client's
                 # files as in use (torrent_rows_all), not only the first client's
                 snap["copies"].setdefault(h, []).append(dict(row, client_kind=kind))
                 continue
             snap["torrents"][h] = row
-    snap["version"] = versions[0] if len(kinds) == 1 else "; ".join(str(v) for v in versions)
+    snap["version"] = versions[0] if len(ids) == 1 else "; ".join(str(v) for v in versions)
     snap["ok"] = True
     return snap
 
@@ -15549,18 +16431,23 @@ def qbit_writes_conf(model_or_c):
     out = dict(QBIT_WRITES_DEFAULTS, **{k: v for k, v in q.items() if not k.startswith("_")})
     m = out.get("max_per_confirm")
     out["max_per_confirm"] = max(1, min(QBIT_WRITES_HARD_MAX, m if _plain_int(m) else 20))
-    out["enabled"] = out.get("enabled") is True and isinstance(c.get("qbit"), dict)
-    # the clients whose torrent writes are on: qBittorrent by qbit_writes.enabled, the others by their own block's
-    # `writes` (TORRENT_WRITE_KINDS); qbit_writes' other keys are the policy for all of them
-    out["kinds"] = tuple(k for k in TORRENT_CLIENT_KINDS if (out["enabled"] if k == "qbit" else
-                                                            isinstance(c.get(k), dict) and c[k].get("writes") is True))
+    qconfs = block_confs(c, "qbit")
+    out["enabled"] = out.get("enabled") is True and any(x["name"] == "qbit" for x in qconfs)
+    # the client ids whose torrent writes are on: the qBittorrent named qbit by qbit_writes.enabled, every other
+    # qBittorrent server by its own `writes` (several qBittorrents), the other clients by their own block's `writes`
+    # (TORRENT_WRITE_KINDS); qbit_writes' other keys are the policy for all of them
+    out["kinds"] = tuple([x["name"] for x in qconfs if (out["enabled"] if x["name"] == "qbit" else
+                                                        x.get("writes") is True)] +
+                         [k for k in TORRENT_WRITE_KINDS if isinstance(c.get(k), dict) and c[k].get("writes") is True])
     out["any"] = bool(out["kinds"])
+    out["many_qbit"] = len(qconfs) > 1
     return out
 
 
 def torrent_writes_words(conf):
-    """"qBittorrent", "qBittorrent and Deluge", ...: the clients whose writes are on (conf: qbit_writes_conf)"""
-    names = [DL_CLIENT_LABELS[k] for k in conf.get("kinds") or ()]
+    """"qBittorrent", "qBittorrent and Deluge", "qBittorrent (qbit2)", ...: the clients whose writes are on (conf:
+    qbit_writes_conf)"""
+    names = [client_label(k, conf.get("many_qbit")) for k in conf.get("kinds") or ()]
     return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names) or "no torrent client"
 
 
@@ -15684,14 +16571,15 @@ def _qb_tags(t):
 
 def qbit_summary(t, **extra):
     """what a journal row and the confirm page say about one torrent: never a path, cookie or key. A torrent of
-    another client than qBittorrent says which (client: its kind)"""
+    another client than the qBittorrent named qbit says which (client: its id, tid: "deluge", "qbit2"), so its Undo
+    goes back to that server"""
     out = {"hash": str(t.get("hash") or "").lower(), "name": str(t.get("name") or "")[:200],
            "category": str(t.get("category") or "")[:60],
            "tracker": _tracker_host(t.get("tracker")),
            "size": t.get("size") if isinstance(t.get("size"), (int, float)) else None}
-    kind = t.get("client_kind") or t.get("client")
-    if kind in TORRENT_WRITE_KINDS:
-        out["client"] = kind
+    cid = str(t.get("client_id") or t.get("client_kind") or t.get("client") or "qbit")
+    if cid in TORRENT_WRITE_KINDS or (cid != "qbit" and QBIT_SERVER_RX.match(cid)):
+        out["client"] = cid
     return dict(out, **extra)
 
 
@@ -15822,7 +16710,7 @@ def qbit_unreg_scan(snap, qb, lookups=200):
             out["complete"] = False
             continue
         lookups -= 1
-        cl = (snap.get("clients") or {}).get(t.get("client_kind") or "qbit") or qb
+        cl = (snap.get("clients") or {}).get(tid(t)) or qb
         msg, host = qbit_unregistered_host(cl, str(t.get("hash") or "").lower())
         if msg:
             out["unreg"][str(t.get("hash") or "").lower()] = (msg, host)
@@ -15860,11 +16748,19 @@ def qbit_unreg_seen(model, scan, now_ts=None, save=True):
     return new
 
 
+USENET_BLOCKS = ("sab", "nzbget")
+
+
 def usenet_client_dirs(c):
     """the local folders sab.path_map and nzbget.path_map point at: the Usenet clients' download folders, never
     walked, moved or deleted in (whatever they are named; a 'usenet' path component is refused anyway)"""
-    return [v for blk in ("sab", "nzbget") for k, v in ((c.get(blk) or {}).get("path_map") or {}).items()
-            if not k.startswith("_") and isinstance(v, str)]
+    out = []
+    for blk in USENET_BLOCKS:
+        for conf in block_confs(c, blk):              # every server of each: a second SABnzbd's folders too
+            pm = conf.get("path_map")
+            out += [v for k, v in (pm.items() if isinstance(pm, dict) else ())
+                    if isinstance(k, str) and not k.startswith("_") and isinstance(v, str)]
+    return out
 
 
 def _sab_forbid(model):
@@ -15920,9 +16816,10 @@ def qbit_library_guard(model, clients, snap, full=True):
     g["arr_roots"] = sorted(arr_roots | {os.path.realpath(r) for r in arr_roots})
     dl = [os.path.normpath(x) for x in (conf.get("torrent_roots") or []) + list(snap.get("torrent_roots") or [])
           if isinstance(x, str) and x.startswith("/")]
-    qb = (snap.get("clients") or {}).get("qbit")
-    qpm = (snap.get("path_maps") or {}).get("qbit") or {}
-    if qb is not None and qpm:
+    for cid, qb in sorted((snap.get("clients") or {}).items()):       # every qBittorrent's save paths
+        qpm = (snap.get("path_maps") or {}).get(cid) or {}
+        if id_kind(cid) != "qbit" or qb is None or not qpm:
+            continue
         try:
             prefs = qb.preferences() or {}
         except (QbitError, PermissionError, AttributeError, OSError):
@@ -16189,9 +17086,8 @@ QBIT_DO_CAN = {"qbit-remove-done": "remove", "qbit-remove-unreg": "remove", "qbi
 
 
 def _ctx_client(snap, t, ctx):
-    """the client a row came from (its own reader in the snapshot), else ctx's qb (the tests' stand-in)"""
-    kind = t.get("client_kind") or "qbit"
-    return (snap.get("clients") or {}).get(kind) or ctx.get("qb")
+    """the client a row came from (its own reader in the snapshot, by its id), else ctx's qb (the tests' stand-in)"""
+    return (snap.get("clients") or {}).get(tid(t)) or ctx.get("qb")
 
 
 def qbit_check(do, t, snap, ctx):
@@ -16202,13 +17098,15 @@ def qbit_check(do, t, snap, ctx):
     kind = t.get("client_kind") or "qbit"
     if t.get("also_in"):
         return False, "in two torrent clients at once: left alone", {}
-    if ctx.get("kinds") is not None and kind not in ctx["kinds"]:
-        return False, f"{DL_CLIENT_LABELS.get(kind, kind)}'s writes are off", {}
+    if ctx.get("kinds") is not None and tid(t) not in ctx["kinds"]:
+        return False, f"{snap_label(snap, tid(t))}'s writes are off", {}
+    if ctx.get("client") is not None and tid(t) != ctx["client"]:
+        return False, f"it is in {snap_label(snap, tid(t))}, not the server this button names", {}
     why = torrent_can(kind, QBIT_DO_CAN.get(do, ""))
     if why:
         return False, why, {}
     cl = _ctx_client(snap, t, ctx)
-    glob = (ctx.get("globs") or {}).get(kind, ctx.get("glob") if kind == "qbit" else None)
+    glob = (ctx.get("globs") or {}).get(tid(t), ctx.get("glob") if tid(t) == "qbit" else None)
     if do.startswith("qbit-remove") or do == "qbit-tag-obsolete":
         if ctx.get("tracked") is None:
             return False, "an arr's queue could not be read, so it may still be waiting to import", {}
@@ -16360,9 +17258,10 @@ def qbit_journaled(jdir, batch):
 
 
 def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_completed=None, kinds=("qbit",)):
-    """undo one tag, skip-files or Seed without limit change, in whichever torrent client each torrent is (kinds:
-    the clients whose writes are on). remove_completed: arrs_remove_completed's answer (a stand-in for the tests;
-    read only when the change set share limits)"""
+    """undo one tag, skip-files or Seed without limit change, in the torrent server each change was made in (the
+    journal row's client id: absent = "qbit"); refused for a server no longer in the config or a torrent that is in
+    another server now (kinds: the client ids whose writes are on). remove_completed: arrs_remove_completed's answer
+    (a stand-in for the tests; read only when the change set share limits)"""
     done, undone = qbit_journaled(os.path.dirname(jpath), b)
     done = [r for r in done if r.get("do") in QBIT_UNDOABLE]
     if not done:
@@ -16375,10 +17274,15 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
         row = dict({k: r.get(k) for k in ("hash", "name", "category", "tracker", "size", "client")}, ok=t is not None,
                    why="" if t is not None else "not in the torrent client now", undo=r.get("do"))
         kind = (t or {}).get("client_kind") or "qbit"
-        if t is not None and (r.get("client") or "qbit") != kind:
-            row.update(ok=False, why=f"it is in {DL_CLIENT_LABELS.get(kind, kind)} now, not where it was changed")
-        elif t is not None and kind not in kinds:
-            row.update(ok=False, why=f"{DL_CLIENT_LABELS.get(kind, kind)}'s writes are off")
+        was = str(r.get("client") or "qbit")
+        gone = model is not None and was not in torrent_ids(model)
+        if gone:
+            row.update(ok=False, why=f"{client_label(was)} is no longer in the config: nothing to undo it in")
+        elif t is not None and was != tid(t):
+            row.update(ok=False, why=f"it is in {snap_label(snap, tid(t))} now, not where it was changed "
+                                     f"({snap_label(snap, was)})")
+        elif t is not None and tid(t) not in kinds:
+            row.update(ok=False, why=f"{snap_label(snap, tid(t))}'s writes are off")
         elif t is not None and t.get("also_in"):
             row.update(ok=False, why="in two torrent clients at once: left alone")
         if r.get("do") == "qbit-skip-files":
@@ -16411,24 +17315,24 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
             if row["undo"] != "qbit-unlimit-seed" or not row["ok"]:
                 continue
             t = snap["torrents"][row["hash"]]
-            kind = t.get("client_kind") or "qbit"
-            if kind not in rc_by:
-                rc_by[kind] = remove_completed if remove_completed is not None else \
+            kind, cid = t.get("client_kind") or "qbit", tid(t)
+            if cid not in rc_by:
+                rc_by[cid] = remove_completed if remove_completed is not None else \
                     (arrs_remove_completed(model, kinds=(kind,)) if model is not None else None)
                 try:
-                    prefs_by[kind] = _ctx_client(snap, t, {"qb": qb}).seed_prefs()
+                    prefs_by[cid] = _ctx_client(snap, t, {"qb": qb}).seed_prefs()
                 except (QbitError, PermissionError, AttributeError):
-                    prefs_by[kind] = None
+                    prefs_by[cid] = None
             params, why = qbit_unlimit_undo_params(t, row["before"])
-            why = why or qbit_unlimit_undo_refusal(t, row["before"], prefs_by[kind], rc_by[kind])
+            why = why or qbit_unlimit_undo_refusal(t, row["before"], prefs_by[cid], rc_by[cid])
             if why:
                 row.update(ok=False, why=why)
             else:
                 row["params"] = params
     if preview:
         return out(ok=True, preview={"do": "qbit-undo", "rows": rows, "batch": b})
-    label = " + ".join(DL_CLIENT_LABELS[k] for k in sorted({r.get("client") or "qbit" for r in rows},
-                                                            key=TORRENT_CLIENT_KINDS.index)) or "qBittorrent"
+    label = " + ".join(snap_label(snap, k) for k in sorted({r.get("client") or "qbit" for r in rows},
+                                                           key=id_order)) or "qBittorrent"
     clients = dict(snap.get("clients") or {})
     if qb is not None:
         clients.setdefault("qbit", qb)
@@ -16438,7 +17342,7 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
     for row in [r for r in rows if r["ok"]]:
         summ = dict(qbit_summary(row), do="qbit-undo", undo_of=b, batch=batch)
         w = tw.get(row.get("client"))
-        prios = ("0",) + TORRENT_FILE_PRIOS.get(row.get("client") or "qbit", ())
+        prios = ("0",) + TORRENT_FILE_PRIOS.get(id_kind(row.get("client")), ())
         if row["undo"] == "qbit-skip-files":
             by = collections.defaultdict(list)
             for idx, prio, _ in row["files"]:
@@ -16510,6 +17414,17 @@ def qbit_quarantine_plan(model, clients, snap, rows, day):
     return rows
 
 
+def act_client_arg(model, args):
+    """act --client for a torrent button: None (any server the hashes are in, as before), or one torrent server's id
+    from the config (tid; a fixed shape, \\Z), and then every torrent of the press must be in that server"""
+    cl = getattr(args, "client", None)
+    if cl in (None, ""):
+        return None
+    if not (isinstance(cl, str) and CLIENT_ARG_RX.match(cl)) or cl not in torrent_ids(model):
+        die(f"--client: no torrent client named {str(cl)[:40]!r} in the config: nothing was sent")
+    return cl
+
+
 def act_qbit(model, args, jpath, out, snap=None, clients=None):
     """one qBittorrent button (QBIT_ACTIONS). --preview reads only and lists what each torrent gets. snap, clients:
     stand-ins for the tests"""
@@ -16538,11 +17453,13 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     if not snap.get("ok") or not on:
         die(f"{torrent_writes_words(conf)} not readable ({redact(str(snap.get('why') or 'no client block'))[:120]}): "
             "nothing was sent")
+    client = act_client_arg(model, args)
     qb = snap["clients"].get("qbit")
     batch = f"qb{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
     if do == "qbit-undo":
         return _qbit_undo(snap, qb, jpath, str(raw), preview, out, batch, model=model, kinds=conf["kinds"])
-    ctx = {"glob": None, "globs": {}, "tracked": None, "conf": conf, "qb": qb, "kinds": conf["kinds"]}
+    ctx = {"glob": None, "globs": {}, "tracked": None, "conf": conf, "qb": qb, "kinds": conf["kinds"],
+           "client": client}
     if do.startswith("qbit-remove-done"):
         for k in on:
             try:
@@ -16573,8 +17490,8 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     go = [r for r in rows if r["ok"]]
     if not go:
         die("none of them qualifies now: " + "; ".join(f"{r['name'] or r['hash'][:8]}: {r['why']}" for r in rows[:3]))
-    label = " + ".join(DL_CLIENT_LABELS[k] for k in sorted({r.get("client") or "qbit" for r in go},
-                                                            key=TORRENT_CLIENT_KINDS.index))
+    label = " + ".join(snap_label(snap, k) for k in sorted({r.get("client") or "qbit" for r in go}, key=id_order))
+    # the cap is per confirm, across every server: go is at most cap rows whichever servers they are in
     tw = TorrentWriters(snap, _ActJournal(jpath, f"{label}: {QBIT_WORDS[do]}: {plural_n(len(go), 'torrent')}"), cap,
                         conf["kinds"])
     with_files, moved, qfail = 0, 0, []
@@ -16678,7 +17595,8 @@ def torrent_snap_check(snap, conf, apply):
     """the clients a scheduled torrent job reads (every configured one; with apply, those whose writes are on);
     dies when the snapshot failed or none is left: nothing is sent"""
     have = (snap.get("clients") or {}) if isinstance(snap, dict) else {}
-    on = [k for k in TORRENT_CLIENT_KINDS if k in have and (not apply or k in conf["kinds"])]
+    on = [k for k in sorted(have, key=lambda x: id_order(x, (snap or {}).get("ids") or ()))
+          if not apply or k in conf["kinds"]]
     if not snap.get("ok") or not on:
         die(f"{torrent_writes_words(conf) if apply else 'the torrent clients'} not readable "
             f"({redact(str(snap.get('why') or 'no client block'))[:120]}): nothing was sent")
@@ -16723,7 +17641,7 @@ def qbit_tag_run(model, apply, snap=None, clients=None):
     for t, tag in go:
         summ = dict(qbit_summary(t), do="qbit-tag-tracker", batch=batch, tags=tag, scheduled=True)
         try:
-            tw.write(t.get("client_kind"), "torrents/addTags", {"hashes": summ["hash"], "tags": tag}, summ)
+            tw.write(tid(t), "torrents/addTags", {"hashes": summ["hash"], "tags": tag}, summ)
             n += 1
         except QbitError as e:
             failed.append(f"{summ['name'] or summ['hash'][:8]}: {redact(str(e))[:80]}")
@@ -16945,38 +17863,55 @@ def qb_pause_paths(webapi):
 
 
 def mover_pause_qbit(model, qb=None, kinds=(), readers=None):
-    """({kind: client}, torrents {hash: row}, {kind: (stop, start) paths}, unread {kind: why}) read now, each client
-    on its own: one that can't be read goes in unread (its held torrents stay held, and nothing is stopped while
-    any client is unread), and the rest still answer. Abort only when no client can be read. qBittorrent is read
-    whenever the config has a qbit block (or qb, a stand-in, is given), as before; the other torrent clients in kinds
-    (theirs are rows with client_kind). A torrent in two clients is never stopped (also_in). readers: {kind: client}
-    stand-ins for the tests."""
+    """({id: client}, torrents {hash: row}, {id: (stop, start) paths}, unread {id: why}) read now, each client on its
+    own: one that can't be read goes in unread (its held torrents stay held, and nothing is stopped while any client
+    is unread), and the rest still answer. Abort only when no client can be read. Every qBittorrent of the qbit block
+    is read whenever the config has one (or qb, a stand-in for the first, is given), as before; the other torrent
+    clients in kinds (client ids: theirs are rows with client_kind, an extra qBittorrent's with client_id). A torrent
+    in two clients is never stopped (also_in). readers: {id: client} stand-ins for the tests."""
     cls, rows, paths, unread = {}, {}, {}, {}
-    if qb is None and isinstance(model.c.get("qbit"), dict):
-        qc = model.c["qbit"]
+    qconfs = block_confs(model, "qbit")
+    many = len(qconfs) > 1
+    qids = [x["name"] for x in qconfs] or (["qbit"] if qb is not None or "qbit" in kinds else [])
+    for n, cid in enumerate(qids):
+        label = client_label(cid, many)
+        cl = qb if n == 0 and qb is not None else (readers or {}).get(cid)
+        if cl is None and qconfs:
+            qc = qconfs[n]
+            try:
+                dcs = {} if qc.get("url") else arr_qb_clients(connect(model))
+                cl, why = qbit_client(model, dcs, cid)
+            except Abort as e:
+                cl, why = None, str(e)
+            if cl is None:
+                unread[cid] = f"{label}: {why}"
+                continue
+        elif cl is None:
+            unread[cid] = "qBittorrent: no qbit block in the config"      # it holds torrents, and can't be reached
+            continue
         try:
-            dcs = {} if qc.get("url") else arr_qb_clients(connect(model))
-            qb, why = qbit_client(model, dcs)
-        except Abort as e:
-            qb, why = None, str(e)
-        if qb is None:
-            unread["qbit"] = f"qBittorrent: {why}"
-    elif qb is None and "qbit" in kinds:
-        unread["qbit"] = "qBittorrent: no qbit block in the config"      # it holds torrents, and can't be reached
-    if qb is not None:
-        try:
-            pp = qb_pause_paths(qb.get("app/webapiVersion"))
-            ts = qb_shape(qb.get("torrents/info"), list, "torrents/info")
+            pp = qb_pause_paths(cl.get("app/webapiVersion"))
+            ts = qb_shape(cl.get("torrents/info"), list, "torrents/info")
             if pp is None:
-                unread["qbit"] = ("qBittorrent's WebAPI version can't be read, so the stop and start calls can't be "
-                                  "chosen")
+                unread[cid] = (f"{label}'s WebAPI version can't be read, so the stop and start calls can't be "
+                               "chosen")
         except (QbitError, PermissionError) as e:
-            unread["qbit"] = f"qBittorrent not readable ({redact(str(e))[:160]})"
-        if "qbit" not in unread:
-            cls["qbit"], paths["qbit"] = qb, pp
-            for t in ts:
-                if isinstance(t, dict) and _QB_HASH.match(str(t.get("hash") or "").lower()):
-                    rows[str(t["hash"]).lower()] = t
+            unread[cid] = f"{label} not readable ({redact(str(e))[:160]})"
+        if cid in unread:
+            continue
+        cls[cid], paths[cid] = cl, pp
+        for t in ts:
+            h = str((t or {}).get("hash") or "").lower() if isinstance(t, dict) else ""
+            if not _QB_HASH.match(h):
+                continue
+            if h in rows:                           # the same torrent in two qBittorrents: never stopped
+                rows[h]["also_in"] = rows[h].get("also_in", []) + [cid]
+                continue
+            rows[h] = t if cid == "qbit" else dict(t, client_id=cid)
+    for cid in kinds:
+        if id_kind(cid) == "qbit" and cid not in qids:
+            # a qBittorrent a held torrent is in, gone from the config: its torrents stay held, never "gone"
+            unread[cid] = f"{client_label(cid)}: no longer in the config"
     for kind in [k for k in TORRENT_WRITE_KINDS if k in kinds]:
         cl = (readers or {}).get(kind)
         if cl is None:
@@ -17009,15 +17944,22 @@ def pause_kinds(model, held=None):
     is in (qBittorrent's block is read whenever it is there)"""
     on = qbit_writes_conf(model)["kinds"]
     held_k = {str(v.get("client") or "qbit") for v in (held or {}).values() if isinstance(v, dict)}
-    return tuple(k for k in TORRENT_CLIENT_KINDS if k in on or k in held_k)
+    ids = torrent_ids(model)
+    return tuple(sorted({k for k in set(on) | held_k if id_kind(k) in TORRENT_CLIENT_KINDS},
+                        key=lambda k: id_order(k, ids)))
+
+
+def _row_or_held_id(rows, held, h):
+    """the client id a torrent is in now (its row), else the one it was held in ("qbit" when the state names none:
+    a state file from before several qBittorrents)"""
+    t = rows.get(h)
+    return tid(t) if t is not None else str(((held or {}).get(h) or {}).get("client") or "qbit")
 
 
 def pause_clients_words(hashes, rows, held=None):
-    """the clients these torrents are in, by name ("qBittorrent", "qBittorrent + Deluge")"""
-    ks = {str((rows.get(h) or {}).get("client_kind") or ((held or {}).get(h) or {}).get("client") or "qbit")
-          for h in hashes}
-    return " + ".join(DL_CLIENT_LABELS.get(k, k) for k in sorted(
-        ks, key=lambda k: TORRENT_CLIENT_KINDS.index(k) if k in TORRENT_CLIENT_KINDS else 99)) or "qBittorrent"
+    """the clients these torrents are in, by name ("qBittorrent", "qBittorrent + Deluge", "qBittorrent (qbit2)")"""
+    ks = {_row_or_held_id(rows, held, h) for h in hashes}
+    return " + ".join(client_label(k) for k in sorted(ks, key=id_order)) or "qBittorrent"
 
 
 def held_unread(held, unread):
@@ -17038,16 +17980,15 @@ def _pause_send(cls, paths, kinds_on, journal, role, which, hashes, label, rows,
     writes are off (nothing sent for them)"""
     by = collections.defaultdict(list)
     for h in hashes:
-        k = (rows.get(h) or {}).get("client_kind") or str(((held or {}).get(h) or {}).get("client") or "qbit")
-        by[k].append(h)
+        by[_row_or_held_id(rows, held, h)].append(h)
     sent, failed, off = [], [], []
-    for kind in sorted(by, key=TORRENT_CLIENT_KINDS.index):
+    for kind in sorted(by, key=id_order):          # a client id: each qBittorrent server on its own writer
         hs = by[kind]
         if kind not in kinds_on or kind not in cls:
             off += hs
             continue
         w = torrent_writer(kind, cls[kind], journal, QBIT_WRITES_HARD_MAX, pause_ok=role)
-        s_, f_ = _mover_send(w, paths[kind][which], hs, label, rows, batch)
+        s_, f_ = _mover_send(w, paths[kind][which], hs, label, rows, batch, client=kind)
         sent += s_
         failed += f_
     return sent, failed, off
@@ -17225,14 +18166,16 @@ def arrs_remove_completed(model, kinds=("qbit",)):
     return None if unknown else False
 
 
-def _mover_send(w, path, hashes, label, rows, batch):
+def _mover_send(w, path, hashes, label, rows, batch, client=None):
     """stop or start `hashes` in chunks -> (sent, failed): sent counts a send whose answer was lost (it may have
-    happened), failed one qBittorrent refused"""
+    happened), failed one qBittorrent refused. client: the id they are in (journaled unless "qbit")"""
     sent, failed = [], []
     for i in range(0, len(hashes), MOVER_PAUSE_CHUNK):
         part = hashes[i:i + MOVER_PAUSE_CHUNK]
         summ = {"do": label, "batch": batch, "name": plural_n(len(part), "torrent"), "hashes": part,
                 "names": [str((rows.get(h) or {}).get("name") or "")[:120] for h in part]}
+        if client and client != "qbit":
+            summ["client"] = client
         try:
             w.write(path, {"hashes": "|".join(part)}, summ)
             sent += part
@@ -17250,7 +18193,7 @@ def _mover_send(w, path, hashes, label, rows, batch):
 def _held_row(rows, held, h):
     """the row of a held torrent in the client that holds it (None: gone, or in another client now)"""
     t = rows.get(h)
-    if t is None or (t.get("client_kind") or "qbit") != str((held.get(h) or {}).get("client") or "qbit"):
+    if t is None or tid(t) != str((held.get(h) or {}).get("client") or "qbit"):
         return None
     return t
 
@@ -17386,20 +18329,19 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
             if h in held or str(t.get("state")) not in MOVER_PAUSE_SEEDING or (t.get("progress") or 0) < 1:
                 continue
-            if t.get("also_in") or (apply and (t.get("client_kind") or "qbit") not in qw["kinds"]):
+            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]):
                 continue
-            seeding[t.get("client_kind") or "qbit"] += 1
+            seeding[tid(t)] += 1
             cp = mover_cache_path(t.get("content_path") or "", conf["cache_map"])
             if cp:
-                mapped[t.get("client_kind") or "qbit"] += 1
+                mapped[tid(t)] += 1
             if cp and "/usenet/" not in (cp + "/").lower():
                 cand.append((h, cp))
         # cache_map's keys are each client's own paths, as that client shows them: a client none of whose seeding
         # torrents falls under a key (its folder named differently from qBittorrent's) is said, not silently skipped
         outside = []
-        for k in sorted((k for k in seeding if not mapped[k] and conf["cache_map"]),
-                        key=lambda k: TORRENT_CLIENT_KINDS.index(k) if k in TORRENT_CLIENT_KINDS else 99):
-            outside.append(f"  none of {DL_CLIENT_LABELS.get(k, k)}'s {plural_n(seeding[k], 'seeding torrent')}"
+        for k in sorted((k for k in seeding if not mapped[k] and conf["cache_map"]), key=id_order):
+            outside.append(f"  none of {client_label(k)}'s {plural_n(seeding[k], 'seeding torrent')}"
                          f" is under a cache_map folder (its keys are each client's paths as that client shows them): "
                          f"none of them stopped")
         found = (on_cache or (lambda ps: mover_on_cache(model, ps)))([cp for _, cp in cand])
@@ -17419,7 +18361,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     prefs[k] = None
             now_ts = (when.timestamp() if when.tzinfo else time.mktime(when.timetuple()))
             risky = [h for h in go if arr_seed_limit_reached(
-                rows[h], prefs.get(rows[h].get("client_kind") or "qbit"), now_ts) is not False]
+                rows[h], prefs.get(tid(rows[h])), now_ts) is not False]
             seed_kept, seed_note = [], None
             if risky:
                 rk = tuple(sorted({rows[h].get("client_kind") or "qbit" for h in risky}, key=TORRENT_CLIENT_KINDS.index))
@@ -17447,8 +18389,8 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                 # recorded before each send too: a run cut off mid-send still starts them again next time
                 for h in go:
                     held[h] = {"at": stamp, "name": str(rows[h].get("name") or "")[:120], "sent": False}
-                    if rows[h].get("client_kind"):
-                        held[h]["client"] = rows[h]["client_kind"]
+                    if tid(rows[h]) != "qbit":            # the server it is in: started there again, nowhere else
+                        held[h]["client"] = tid(rows[h])
                 st["window"] = nxt.isoformat(timespec="minutes")
                 mover_pause_save(model, st)
                 sent, failed, off = _pause_send(cls, paths, qw["kinds"], j, True, 0, go, "mover-pause", rows, batch)
@@ -17601,7 +18543,7 @@ def _signal_row_ok(t, kinds):
     """a torrent qbit-signals may tag: one client only, a client with tags (qBittorrent, Transmission with a label
     already), and with kinds (the clients whose writes are on) one of those"""
     kind = t.get("client_kind") or "qbit"
-    if t.get("also_in") or torrent_can(kind, "tags") or (kinds is not None and kind not in kinds):
+    if t.get("also_in") or torrent_can(kind, "tags") or (kinds is not None and tid(t) not in kinds):
         return False
     return kind != "transmission" or bool(_qb_tags(t))
 
@@ -17628,7 +18570,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
             cut += 1
             continue
         lookups -= 1
-        kind, host, msg = qbit_tracker_state((snap.get("clients") or {}).get(t.get("client_kind") or "qbit") or qb, h)
+        kind, host, msg = qbit_tracker_state((snap.get("clients") or {}).get(tid(t)) or qb, h)
         if kind:
             trk[h] = (kind, host, msg)
             hosts[host]["unreg" if kind == "unreg" else "error"] += 1
@@ -17758,7 +18700,7 @@ def qbit_signals_run(model, apply, snap=None, clients=None, now_ts=None):
             summ = dict(qbit_summary(ts.get(r["hash"]) or {"hash": r["hash"], "name": r["name"]}),
                         do="qbit-tag-signal", batch=batch, tags=r["tag"], signal=r["signal"], scheduled=True)
             try:
-                tw.write((ts.get(r["hash"]) or {}).get("client_kind"), "torrents/addTags",
+                tw.write(tid(ts.get(r["hash"])), "torrents/addTags",
                          {"hashes": r["hash"], "tags": r["tag"]}, summ)
                 tagged += 1
                 r["has"] = True
@@ -17891,6 +18833,10 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         return 0
     cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
     stuck = held_unread(held, unread)
+    if free is None and not conf.get("path") and qw.get("many_qbit"):
+        # each qBittorrent reports its own disk: one server's free space can't stand for the others' folders
+        free = (None, "several qBittorrents, each with its own free space: set qbit_writes.space_pause.path (the "
+                      "download folder as this tool sees it)")
     if free is None and not conf.get("path") and "qbit" not in cls:
         free = (None, unread.get("qbit") or "only qBittorrent reports its free space here: set "
                 "qbit_writes.space_pause.path (the download folder as this tool sees it)")
@@ -17958,7 +18904,7 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
             if h in held or str(t.get("state")) not in SPACE_PAUSE_DOWNLOADING or (t.get("progress") or 0) >= 1:
                 continue
-            if t.get("also_in") or (apply and (t.get("client_kind") or "qbit") not in qw["kinds"]):
+            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]):
                 continue
             if "/usenet/" in (str(t.get("save_path") or "") + "/").lower():
                 continue
@@ -17975,8 +18921,8 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
             stamp = when.isoformat(timespec="seconds")
             for h in go:                       # recorded before the send: a run cut off mid-send still starts them
                 held[h] = {"at": stamp, "name": str(rows[h].get("name") or "")[:120], "sent": False}
-                if rows[h].get("client_kind"):
-                    held[h]["client"] = rows[h]["client_kind"]
+                if tid(rows[h]) != "qbit":            # the server it is in: started there again, nowhere else
+                    held[h]["client"] = tid(rows[h])
             write_json_atomic(state_path(model, SPACE_PAUSE_STATE), st, indent=1)
             j = _ActJournal(jpath, f"Space pause: stop {plural_n(len(go), 'downloading torrent')} "
                                    f"({gb:.1f} GB free, below {lo:g} GB)")
@@ -18159,8 +19105,8 @@ def category_rule_for(t, rules):
 
 def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("qbit",)):
     """-> rows [qbit_summary + ok, why, frm, to] for every torrent a rule matches, each checked now. cats:
-    qBittorrent's categories; labels: {kind: [label]} for Deluge and rTorrent (None: unread); kinds: the clients
-    moved in"""
+    the qBittorrent named qbit's categories; labels: {id: [label]} for Deluge and rTorrent, and {id: categories} for
+    every other qBittorrent server (None: unread); kinds: the client ids moved in"""
     rows = []
     for h, t in sorted((snap.get("torrents") or {}).items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         r = category_rule_for(t, conf["rules"])
@@ -18169,14 +19115,14 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
         row = dict(qbit_summary(t), frm=r["from"], to=r["to"], ok=False, why="")
         mh = r.get("min_hours") if _plain_int(r.get("min_hours")) else conf["min_hours"]
         done_at = _qb_float(t.get("completion_on"))
-        kind = t.get("client_kind") or "qbit"
-        have = cats if kind == "qbit" else (labels or {}).get(kind)
+        kind, cid = t.get("client_kind") or "qbit", tid(t)
+        have = cats if cid == "qbit" else (labels or {}).get(cid)
         if t.get("also_in"):
             row["why"] = "in two torrent clients at once"
         elif torrent_can(kind, "category"):
             row["why"] = torrent_can(kind, "category")
-        elif kind not in kinds:
-            row["why"] = f"{DL_CLIENT_LABELS[kind]}'s writes are off"
+        elif cid not in kinds:
+            row["why"] = f"{snap_label(snap, cid)}'s writes are off"
         elif (t.get("progress") or 0) < 1:
             row["why"] = "not finished"
         elif tracked is None:
@@ -18233,6 +19179,12 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
                 labels[k] = snap["clients"][k].labels()
             except (QbitError, PermissionError, AttributeError):
                 labels[k] = None
+    for k in on:                                   # every other qBittorrent server: its own categories
+        if k != "qbit" and id_kind(k) == "qbit":
+            try:
+                labels[k] = qb_shape(snap["clients"][k].get("torrents/categories"), dict, "torrents/categories")
+            except (QbitError, PermissionError):
+                labels[k] = None
     rows = category_moves_plan(snap, conf, tracked, cats, time.time() if now_ts is None else now_ts, labels=labels,
                                kinds=tuple(on))
     ok = [r for r in rows if r["ok"]]
@@ -18258,7 +19210,7 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
     ts = snap.get("torrents") or {}
     for r in go:
         t = ts.get(r["hash"]) or {}
-        kind = t.get("client_kind") or "qbit"
+        kind = tid(t)                              # the server it is in: read again and written there alone
         try:                                       # read again right before the send
             fresh = snap["clients"][kind].get("torrents/info", hashes=r["hash"]) or []
             ft = next((x for x in fresh if isinstance(x, dict) and str(x.get("hash") or "").lower() == r["hash"]), None)
@@ -18336,7 +19288,7 @@ def qbit_candidates(snap, clients, conf, lookups=200, lib=None, model=None):
         if ok:
             out["tag_tracker"].append(dict(qbit_summary(t), tag=extra["tags"]))
         # private torrents a ratio or time limit will stop before their goal is met: Seed without limit (hit and run)
-        tp = prefs.get(t.get("client_kind") or "qbit")
+        tp = prefs.get(tid(t))
         if t.get("private") is True and qb_has_seed_limit(t, tp) is True and \
                 qb_seed_limit_reached(t, tp, now_ts) is False and qbit_check("qbit-unlimit-seed", t, snap, ctx)[0]:
             out["seed_limited"].append(qbit_summary(t))
@@ -18382,12 +19334,79 @@ class TorrentPartialError(TorrentClientError):
 DL_CLIENT_LABELS = {"qbit": "qBittorrent", "transmission": "Transmission", "deluge": "Deluge", "rtorrent": "rTorrent",
                     "nzbget": "NZBGet", "sab": "SABnzbd"}
 TORRENT_CLIENT_KINDS = ("qbit", "transmission", "deluge", "rtorrent")
+
+
+# ---------------------------------------------------------------- torrent client ids (several qBittorrents)
+# A torrent server is named by its client id: a qBittorrent server's name in the qbit block (block_confs: qbit, qbit2,
+# ...; QBIT_SERVER_RX) or another client's kind (transmission, deluge, rtorrent). A snapshot row carries client_kind
+# (absent: qBittorrent) and, for a qBittorrent other than "qbit", client_id; snap["clients"] and snap["path_maps"],
+# qbit_writes_conf()["kinds"], journal rows' "client" and mover-pause / space-pause's held "client" are keyed by id.
+# With one qBittorrent every id is its kind, as before.
+def tid(t):
+    """the client id of a snapshot row (or a journal or held row's "client"): "qbit" when it names none"""
+    t = t if isinstance(t, dict) else {}
+    return str(t.get("client_id") or t.get("client_kind") or "qbit")
+
+
+def id_kind(cid):
+    """a client id's kind: "qbit" for every qBittorrent server, else the id itself"""
+    cid = str(cid or "qbit")
+    return "qbit" if cid.startswith("qbit") else cid
+
+
+def qbit_ids(c):
+    """the qBittorrent servers' ids in the config, in order ([] with no qbit block)"""
+    return [x["name"] for x in block_confs(c, "qbit")]
+
+
+def torrent_ids(c):
+    """every torrent server's id in the config: the qBittorrents in order, then Transmission, Deluge and rTorrent"""
+    c = getattr(c, "c", c) or {}
+    return qbit_ids(c) + [k for k in TORRENT_CLIENT_KINDS[1:] if c.get(k) is not None]
+
+
+def id_order(cid, ids=()):
+    """a sort key for client ids: the config's order (ids), then the kinds' order, then by name"""
+    ids = list(ids)
+    if cid in ids:
+        return (0, ids.index(cid), "")
+    k = id_kind(cid)
+    return (1, TORRENT_CLIENT_KINDS.index(k) if k in TORRENT_CLIENT_KINDS else 99, str(cid))
+
+
+def client_label(cid, many=None):
+    """a torrent server as a sentence names it: "qBittorrent", "qBittorrent (qbit2)", "Deluge". many: several
+    qBittorrents (then the first is "qBittorrent (qbit)" too); None: only a server other than "qbit" is named"""
+    cid = str(cid or "qbit")
+    k = id_kind(cid)
+    lb = DL_CLIENT_LABELS.get(k, k)
+    if k == "qbit" and (cid != "qbit" or many):
+        return f"{lb} ({cid})"
+    return lb
+
+
+def snap_label(snap, cid):
+    """client_label, by the snapshot's own count of qBittorrents"""
+    return client_label(cid, bool((snap or {}).get("many_qbit")))
+
+
+def torrent_block_confs(c):
+    """[(id, block)] for every torrent server in the config: each qBittorrent (block_confs), then Transmission,
+    Deluge and rTorrent (a dict block each)"""
+    c = getattr(c, "c", c) or {}
+    return [(x["name"], x) for x in block_confs(c, "qbit")] + \
+        [(k, c[k]) for k in TORRENT_CLIENT_KINDS[1:] if isinstance(c.get(k), dict)]
+
+
+def qbit_server_conf(c, cid):
+    """the qbit block's server of this id (block_confs), or None"""
+    return block_conf(c, "qbit", str(cid or "qbit"))
 # `writes`: that client's turn-on switch for the torrent buttons and jobs (off unless true; the owner sets it with its
 # card's danger confirm, never a card field), under qbit_writes' policy
 DL_CLIENT_KEYS = {"transmission": {"url", "user_env", "pass_env", "path_map", "torrent_roots", "timeout", "writes"},
                   "deluge": {"url", "pass_env", "path_map", "torrent_roots", "timeout", "writes"},
                   "rtorrent": {"url", "user_env", "pass_env", "path_map", "torrent_roots", "timeout", "writes"},
-                  "nzbget": {"url", "user_env", "pass_env", "path_map", "days", "stuck_hours", "timeout"}}
+                  "nzbget": {"name", "url", "user_env", "pass_env", "path_map", "days", "stuck_hours", "timeout"}}
 ARR_DL_IMPL = {"qbit": "QBittorrent", "transmission": "Transmission", "deluge": "Deluge", "rtorrent": "RTorrent",
                "nzbget": "Nzbget"}
 DL_MAX_BYTES = 256 << 20
@@ -18396,8 +19415,8 @@ DL_MAX_BYTES = 256 << 20
 def dl_client_conf_errors(c):
     """config problems in the transmission, deluge, rtorrent and nzbget blocks ([] when fine)"""
     errs = []
-    for kind, keys in DL_CLIENT_KEYS.items():
-        b = c.get(kind)
+    for kind, keys, b in [(k, ks, b) for k, ks in DL_CLIENT_KEYS.items()
+                          for b in (block_raw(c, k) if k in LIST_OK_SECTIONS else [c.get(k)])]:
         if b is None:
             continue
         schemes = "https?|scgi" if kind == "rtorrent" else "https?"
@@ -19208,8 +20227,9 @@ def _dl_reader(kind, conf, opener=None):
 
 
 def dl_client(model, kind, opener=None):
-    """(client or None, why) for a transmission, deluge, rtorrent or nzbget block"""
-    conf = model.c.get(kind)
+    """(client or None, why) for a transmission, deluge, rtorrent or nzbget block (NZBGet: only when there is one
+    server; several are read one by one through block_confs)"""
+    conf = block_conf(model, kind) if kind in LIST_OK_SECTIONS else model.c.get(kind)
     if not isinstance(conf, dict) or not conf.get("url"):
         return None, f"no {kind} block with a url"
     return _dl_reader(kind, conf, opener), ""
@@ -19217,7 +20237,7 @@ def dl_client(model, kind, opener=None):
 
 def _snap_client(snap, t):
     """the client a snapshot row came from"""
-    return (snap.get("clients") or {}).get((t or {}).get("client_kind") or "qbit") or snap.get("client")
+    return (snap.get("clients") or {}).get(tid(t)) or snap.get("client")
 
 
 # ================================================================= Transmission, Deluge and rTorrent writes
@@ -19782,8 +20802,10 @@ def rt_erase_refusal(cl, h):
 
 
 def torrent_writer(kind, read_client, journal, cap, pause_ok=False, category_ok=False):
-    """the writer for one torrent client: QbitWriter for qBittorrent, the kind's own for the others"""
-    if (kind or "qbit") == "qbit":
+    """the writer for one torrent client: QbitWriter for every qBittorrent server (kind: a kind or a client id, tid;
+    the read_client is that server's own), the kind's own for the others"""
+    kind = id_kind(kind)
+    if kind == "qbit":
         return QbitWriter(read_client, journal, cap, pause_ok=pause_ok, category_ok=category_ok)
     if kind not in TORRENT_WRITERS:
         raise PermissionError(f"{kind}: no writer")
@@ -19791,8 +20813,10 @@ def torrent_writer(kind, read_client, journal, cap, pause_ok=False, category_ok=
 
 
 class TorrentWriters:
-    """one writer per client, made when a row of that client is first written: write(row, path, params, summary).
-    kinds: the clients whose writes are on; a row of any other is refused"""
+    """one writer per client, made when a row of that client is first written: write(id, path, params, summary).
+    kinds: the client ids whose writes are on (qbit_writes_conf()["kinds"]: "qbit", "qbit2", "deluge", ...); a row of
+    any other is refused, and so is a server the snapshot didn't read. Each server gets its own writer, on its own
+    read client: a write never goes to another qBittorrent than the one the row is in"""
 
     def __init__(self, snap, journal, cap, kinds, pause_ok=False, category_ok=False, clients=None):
         self.clients = dict(clients if clients is not None else (snap or {}).get("clients") or {})
@@ -19800,13 +20824,13 @@ class TorrentWriters:
         self.pause_ok, self.category_ok, self.made = pause_ok, category_ok, {}
 
     def get(self, kind):
-        kind = kind or "qbit"
+        kind = str(kind or "qbit")
         if kind not in self.kinds:
-            raise PermissionError(f"{DL_CLIENT_LABELS.get(kind, kind)}'s writes are off")
+            raise PermissionError(f"{client_label(kind)}'s writes are off")
         if kind not in self.made:
             cl = self.clients.get(kind)
             if cl is None:
-                raise PermissionError(f"{DL_CLIENT_LABELS.get(kind, kind)} isn't read")
+                raise PermissionError(f"{client_label(kind)} isn't read")
             self.made[kind] = torrent_writer(kind, cl, self.journal, self.cap, self.pause_ok, self.category_ok)
         return self.made[kind]
 
@@ -19931,7 +20955,7 @@ def _xseed_state(snap):
             by_path[p].add(h)
             for a in _ancestors(p):
                 below[a].add(h)
-        pm = pms.get(t.get("client_kind") or "qbit")
+        pm = pms.get(tid(t))                  # each server's own path_map (two qBittorrents may both say /data)
         lp = _local_payload(t, pm)
         if lp:
             local.setdefault(h, lp)       # the row in snap["torrents"] comes first: its own payload
@@ -20079,18 +21103,19 @@ def shared_payload_reason(t, snap):
     h = str(t.get("hash") or "").lower()
     kind = t.get("client_kind") or "qbit"
     if t.get("also_in"):
-        return "cross-seeded: also in " + ", ".join(DL_CLIENT_LABELS.get(k, k) for k in t["also_in"])
+        return "cross-seeded: also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
     if not _payload_paths(t):
         return f"{DL_CLIENT_LABELS.get(kind, kind)} gives no path for it, so a cross-seed can't be ruled out"
     others = _path_sharers(h, t, st)
     if others:
         return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files"
-    pm = (snap.get("path_maps") or {}).get(kind)
+    pm = (snap.get("path_maps") or {}).get(tid(t))          # the server it is in: its own path_map
+    pmn = f"{kind}.path_map" if tid(t) == kind else f"the path_map of qbit {tid(t)}"
     if not pm:
-        return f"no {kind}.path_map, so a hardlinked cross-seed can't be ruled out"
+        return f"no {pmn}, so a hardlinked cross-seed can't be ruled out"
     lp = st["local"].get(h) or _local_payload(t, pm)
     if not lp:
-        return f"its path is outside {kind}.path_map, so a hardlinked cross-seed can't be ruled out"
+        return f"its path is outside {pmn}, so a hardlinked cross-seed can't be ruled out"
     if not os.path.exists(lp):
         return f"its files aren't readable here ({lp}), so a hardlinked cross-seed can't be ruled out"
     if os.path.islink(lp):
@@ -20234,7 +21259,7 @@ def torrent_hygiene(snap, tracked, history_has, max_lookups=TORRENT_HYGIENE_LOOK
         if history_has(h) is not False:
             continue                                  # known to an arr, or unknown: not reported
         row = {"hash": h, "name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
-               "client": DL_CLIENT_LABELS.get(t.get("client_kind") or "qbit"),
+               "client": snap_label(snap, tid(t)),
                "gb": round((t.get("size") or 0) / 1e9, 2), "added_on": t.get("added_on")}
         if in_cat:
             out["untracked"].append(row)
@@ -20717,7 +21742,7 @@ def tracker_errors(snap, arr_cats, limit=30):
             "tracker down" if any(QB_TRACKER_DOWN.search(m) for m in msgs) else "tracker error"
         out.append({"hash": t["hash"], "name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
                     "kind": kind, "message": (msgs[0] if msgs else "")[:150], "private": t.get("private"),
-                    "progress": t.get("progress"), "client": DL_CLIENT_LABELS.get(t.get("client_kind") or "qbit")})
+                    "progress": t.get("progress"), "client": snap_label(snap, tid(t))})
     return out
 
 
@@ -20731,37 +21756,37 @@ def qbit_lint(prefs, cats, snap, arr_dcs):
     for c, ns in sorted(arr_cat.items()):
         if c not in cats:
             F.append(finding("danger", "qbit-category", f"category '{c}' ({', '.join(ns)}) does not exist in qBittorrent",
-                             "qBittorrent → Categories: add it (the arr creates it on its first grab)"))
+                             "Add it: qBittorrent → Categories (the arr creates it on its first grab)"))
         if len(ns) > 1:
             F.append(finding("warn", "qbit-category", f"category '{c}' is shared by {', '.join(ns)}: each arr then "
-                             "sees the other's downloads", "give each arr its own category"))
+                             "sees the other's downloads", "Give each arr its own category"))
     for c, v in sorted(cats.items()):
         act = str(v.get("share_limit_action") or "")
         if c in arr_cat and act in ("RemoveWithContent", "3"):
             F.append(finding("danger", "qbit-share-limit", f"category '{c}' removes torrents with their files at its "
                              "share limit: an arr that hasn't imported yet loses the download",
-                             "qBittorrent → category → share limit action: Stop or Remove (not with content)"))
+                             "Set Stop or Remove (not with content): qBittorrent → category → share limit action"))
     if prefs:
         if prefs.get("max_ratio_enabled") and prefs.get("max_ratio_act") in (3, "3"):
             F.append(finding("danger", "qbit-share-limit", "the global share limit removes torrents with their files",
-                             "Options → BitTorrent → Seeding Limits: Stop torrent"))
+                             "Set Stop torrent: Options → BitTorrent → Seeding Limits"))
         if not prefs.get("excluded_file_names_enabled"):
             F.append(finding("info", "qbit-excluded-files", "Excluded file names is off: qBittorrent will write "
-                             "executables a bait torrent carries", "Options → Downloads → Excluded file names: "
-                             "*.exe, *.scr, *.lnk, *.bat, *.cmd, *.msi, *.vbs, *.pif"))
+                             "executables a bait torrent carries", "Turn it on with *.exe, *.scr, *.lnk, *.bat, *.cmd, *.msi, "
+                             "*.vbs, *.pif: Options → Downloads → Excluded file names"))
         if prefs.get("auto_tmm_enabled") is False:
             F.append(finding("info", "qbit-tmm", "Automatic Torrent Management is off: category save paths are ignored",
-                             "Options → Downloads → Default Torrent Management Mode: Automatic"))
+                             "Set Automatic: Options → Downloads → Default Torrent Management Mode"))
     up = snap.get("up_limit")
     if up is None and prefs:
         up = prefs.get("up_limit")
     if isinstance(up, (int, float)) and 0 < up < 50 * 1024:
         F.append(finding("info", "qbit-upload", f"upload is capped at {up / 1024:.0f} KiB/s: stalls on public swarms "
                          "are likely self-inflicted (peers choke leechers that don't upload)",
-                         "fine if intended; otherwise raise the cap"))
+                         "Leave it if intended; otherwise raise the cap"))
     if snap.get("connection_status") in ("firewalled", "disconnected"):
         F.append(finding("warn", "qbit-connection", f"qBittorrent is {snap['connection_status']}: stall strikes are "
-                         "frozen until it connects", "check the VPN and the forwarded port"))
+                         "frozen until it connects", "Check the VPN and the forwarded port"))
     return F
 
 
@@ -20774,32 +21799,32 @@ def torrent_client_lint(kind, st):
     if kind == "transmission":
         if st.get("start-added-torrents") is False:
             F.append(finding("warn", "client-paused-add", "Transmission adds torrents paused: what an arr grabs "
-                             "doesn't download until you start it", "Transmission → Preferences → Torrents: Start "
-                             "added torrents"))
+                             "doesn't download until you start it", "Tick Start added torrents: Transmission → Preferences → "
+                             "Torrents"))
         if st.get("rename-partial-files") is False and not st.get("incomplete-dir-enabled"):
             F.append(finding("info", "client-partial-names", "Transmission writes unfinished files under their final "
                              "names in the download folder: other tools (a media server scan, a backup) see "
-                             "half-written files", "Preferences → Torrents: Append \".part\" to incomplete files' names, "
-                             "or keep incomplete torrents in another folder"))
+                             "half-written files", "Tick Append \".part\" to incomplete files' names, or keep incomplete "
+                             "torrents in another folder: Preferences → Torrents"))
         r = st.get("seedRatioLimit")
         if st.get("seedRatioLimited") and isinstance(r, (int, float)) and not isinstance(r, bool) and r < 1:
             F.append(finding("info", "client-share-limit", f"Transmission stops seeding at ratio {r:g}: a private "
-                             "tracker's seed rules usually ask for more", "fine for public trackers; otherwise raise "
+                             "tracker's seed rules usually ask for more", "Leave it for public trackers; otherwise raise "
                              "it or use per-torrent limits"))
     elif kind == "deluge":
         if st.get("add_paused") is True:
             F.append(finding("warn", "client-paused-add", "Deluge adds torrents paused: what an arr grabs doesn't "
-                             "download until you resume it", "Deluge → Preferences → Downloads: untick Add torrents in "
-                             "Paused state"))
+                             "download until you resume it", "Untick Add torrents in Paused state: Deluge → Preferences → "
+                             "Downloads"))
         if st.get("stop_seed_at_ratio") and st.get("remove_seed_at_ratio"):
             F.append(finding("warn", "client-share-limit", f"Deluge removes torrents once they reach ratio "
                              f"{st.get('stop_seed_ratio')}: one the arr hasn't imported yet drops out of its queue "
-                             "(its files stay on disk)", "Preferences → Queue: untick Remove torrent when share ratio "
-                             "is reached (the arr removes it after import)"))
+                             "(its files stay on disk)", "Untick Remove torrent when share ratio is reached (the arr "
+                             "removes it after import): Preferences → Queue"))
         if st.get("move_completed") is True:
             F.append(finding("info", "client-move-completed", "Deluge moves finished downloads to another folder: "
                              "the arrs import from the new place only if their remote path mapping covers it",
-                             "check Settings → Download Clients → Remote Path Mappings in each arr"))
+                             "Check Settings → Download Clients → Remote Path Mappings in each arr"))
     return F
 
 
@@ -21089,8 +22114,7 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
 def cmd_torrent_audit(model, args):
     banner(model, "torrent-audit")
     pm, roots, clash = {}, [], []
-    for kind in TORRENT_CLIENT_KINDS:              # every torrent client's path_map: one view of the folders
-        qc = model.c.get(kind) if isinstance(model.c.get(kind), dict) else {}
+    for _cid, qc in torrent_block_confs(model):   # every torrent server's path_map: one view of the folders
         for a, b in (qc.get("path_map") or {}).items():
             if not a.startswith("_"):
                 if a in pm and pm[a] != b:
@@ -21725,6 +22749,14 @@ def language_problem(f, item, wanted=("English",), default_lang=None):
         return (f"audio is tagged {tagged[0]}, and \"{tagged[1]}\" is a word in the title: probably a wrong tag, "
                 "not a dub")
     if not _lang_hit(known, ok):
+        if not release_says_language(f, known) and (
+                orig and orig != "English" or _lang_hit(subtitle_langs(f.get("mediaInfo")), _lang_set(list(wanted)))):
+            # 1.0.5: the arr's "original language" is TMDB's one field: often the country that made the film, not the
+            # language spoken in it (Emilia Pérez: French, spoken in Spanish; Letters from Iwo Jima: English, spoken in
+            # Japanese). A file whose release name names no language and no dub is the film as it was made when the arr
+            # says a foreign original anyway, or when it carries subtitles in a wanted language (a copy made for you to
+            # read along). A real dub is named (Latino, iTA, MULTi, DUBBED...) and has no subtitles in your language.
+            return None
         return f"audio is {'/'.join(langs)}; wanted {want}"
     if default_lang and default_lang not in UNKNOWN_LANG:
         if not _lang_hit([default_lang], ok):
@@ -21733,6 +22765,24 @@ def language_problem(f, item, wanted=("English",), default_lang=None):
     if not _lang_hit([langs[0]], ok) and langs[0] not in UNKNOWN_LANG:
         return f"first audio track is {langs[0]} ({'/'.join(langs)}); players start with it"
     return None
+
+
+# words a release name uses for a dubbed or extra-language copy (beside the language's own name and 3-letter code)
+DUB_WORDS = re.compile(r"(?<![A-Za-z0-9])(?:dub(?:bed)?|dual|multi(?:-?audio)?|latino|castellano|truefrench|vff|vfq|vf2|"
+                       r"vfi|ita|ger|esp|spa|fre|rus|hin|jap|kor|chi|por|pol|dutch|vostfr)(?![A-Za-z0-9])", re.I)
+
+
+def release_says_language(f, known):
+    """True when the file's release name (or file name) names one of these audio languages or a dub: its English
+    name ("Spanish") or a code of it ("spa"), or a dub word (DUB_WORDS)"""
+    name = " ".join(str(f.get(k) or "") for k in ("sceneName", "relativePath", "path"))
+    if DUB_WORDS.search(name):
+        return True
+    for lang, cs in ISO639_2.items():
+        if set(known) & (cs | {ISO639_1.get(lang, "")}) and re.search(
+                rf"(?<![A-Za-z0-9]){re.escape(lang)}(?![A-Za-z0-9])", name, re.I):
+            return True
+    return False
 
 
 def title_language_tag(f, known):
@@ -21951,7 +23001,12 @@ def hdr_rows(model, items, files):
                          "group": (f.get("releaseGroup") or "").strip(),
                          "problems": [f"labelled {res}p but the video is {m.group(1)}x{m.group(2)}: not a 4K file "
                                       f"(under {UHD_MIN_WIDTH} wide and under {UHD_MIN_HEIGHT} high)"],
-                         "item_id": it.get("id"), "file_id": f.get("id")})
+                         "item_id": it.get("id"), "file_id": f.get("id"),
+                         # what fix-resolution-label checks the file against before it sets the label (the page's
+                         # Set to 1080p…): the label and the frame as this check saw them
+                         "quality": str(((f.get("quality") or {}).get("quality") or {}).get("name") or "")[:60],
+                         "quality_id": ((f.get("quality") or {}).get("quality") or {}).get("id"),
+                         "video": f"{m.group(1)}x{m.group(2)}"})
             continue
         rt = (mi.get("videoDynamicRangeType") or "").strip()
         kinds[rt or "SDR"] += 1
@@ -22201,7 +23256,9 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
                 if len(rep["missing"]) < 500:
                     rep["missing"].append({"instance": n, "title": item.get("title"), "year": item.get("year"),
                                            "path": path, "id": item.get("id")})
-        rep["instances"][n] = {"app": app, "files": count, "missing": miss, "in_plex_roots": bool(covered)}
+        # roots: the library's root folders, so the media server cards can say which library feeds each server library
+        rep["instances"][n] = {"app": app, "files": count, "missing": miss, "in_plex_roots": bool(covered),
+                               "roots": [str(r) for r in roots][:20]}
     for path, it in pfiles.items():
         if _under(path, arr_roots) and path not in arr_files and len(rep["stale"]) < 500:
             rep["stale"].append({"section": it["section"], "title": it["title"], "episode": it["episode"],
@@ -24862,6 +25919,22 @@ def write_ls_report(model, args, now_ts, conf, report, error=None, journal=None,
     return rep
 
 
+def ls_undo_rows(rows):
+    """a leaving-soon journal's rows an undo can reverse -> (collection adds/removes, Plex promotions): the newest row
+    per title and per promotion, errors left out. Both empty: the run wrote only the collection itself (the page
+    says so instead of offering Undo this run…)"""
+    latest, prom = {}, {}
+    for r in rows:
+        if isinstance(r, dict) and r.get("instance") in LS_SERVERS and r.get("ls_op") in ("add", "remove") and \
+                not r.get("undo") and isinstance(r.get("key"), str):
+            latest[(r.get("instance_name"), r["key"])] = r
+        elif isinstance(r, dict) and r.get("instance") == "plex" and r.get("ls_op") == "promote" and \
+                not r.get("undo") and isinstance(r.get("path"), str) and _LS_PROMOTE_PATH.match(r["path"]):
+            prom[r["path"]] = r
+    return ([r for r in latest.values() if r.get("phase") != "error"],
+            [r for r in prom.values() if r.get("phase") != "error"])
+
+
 def leaving_soon_undo(model, args, conf):
     """reverse what a leaving-soon journal did to the collection, where Plex still shows it: a title it added is
     taken out again (and held out, so the job doesn't add it back), a title it took out goes back in with its old
@@ -24873,16 +25946,7 @@ def leaving_soon_undo(model, args, conf):
             rows = [json.loads(x) for x in fh if x.strip()]
     except (OSError, ValueError) as e:
         die(f"cannot read the journal {args.undo}: {e}")
-    latest, prom = {}, {}
-    for r in rows:
-        if isinstance(r, dict) and r.get("instance") in LS_SERVERS and r.get("ls_op") in ("add", "remove") and \
-                not r.get("undo") and isinstance(r.get("key"), str):
-            latest[(r.get("instance_name"), r["key"])] = r
-        elif isinstance(r, dict) and r.get("instance") == "plex" and r.get("ls_op") == "promote" and \
-                not r.get("undo") and isinstance(r.get("path"), str) and _LS_PROMOTE_PATH.match(r["path"]):
-            prom[r["path"]] = r
-    rows = [r for r in latest.values() if r.get("phase") != "error"]
-    prom = [r for r in prom.values() if r.get("phase") != "error"]
+    rows, prom = ls_undo_rows(rows)
 
     def run():
         rc = 0
@@ -25659,8 +26723,10 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window):
             extra["_last"][key] = max(lasts) or None
         rules = " / ".join(x for x in (f"over {wm:g} d" if wm else "", f"never played over {npd:g} d" if npd else "",
                                        f"tagged {ts[0]} over {ts[1]:g} d" if ts else "") if x)
-        kept = (f"; the newest {lib['keep_latest_episodes']:g} episode(s) kept (S{', S'.join(str(x) for x in sorted(newest))})"
-                if newest else "")
+        # "the newest episode kept" or "the newest 2 episodes kept", never "episode(s)"
+        kle = lib.get("keep_latest_episodes") if newest else None
+        kept = (f"; the newest {'episode' if kle == 1 else f'{kle:g} episodes'} kept "
+                f"(S{', S'.join(str(x) for x in sorted(newest))})" if newest else "")
         return True, f"{'; '.join(why)} (per season; rule: {rules}){kept}", sort
     if unmon:
         return False, "not monitored", None
@@ -27520,6 +28586,18 @@ def coverage(app, items_4k, items_hd, n_ex=30):
             "only_hd": len(onlyhd), "only_hd_titles": th, "only_hd_ids": ih}
 
 
+def mb_words(mb):
+    """an arr's size setting in MB (MiB) as a finding writes it, in the GB the rest of the sentence uses: "10 GB"
+    for 10000; under 1 GB it stays in MB"""
+    try:
+        mb = float(mb or 0)
+    except (TypeError, ValueError):
+        return f"{mb} MB"
+    if mb * 1048576 >= 1e9:
+        return f"{mb * 1048576 / 1e9:,.0f} GB"
+    return f"{mb:,.0f} MB"
+
+
 def finding(sev, check, msg, fix="", ref=None, names=None):
     """ref: ids the Apps page's fix buttons need (an indexer's or delay profile's id, a current value). Plain ints,
     bools and short enum strings only: never a record or a field of one. names: the things a message lists, exactly
@@ -27637,7 +28715,7 @@ def _paths_under(path, roots):
 MEDIAINFO_OFF_WHY = ("Analyse video files is off: new files get no media info, so the naming fix's codec token "
                      "comes out empty and import-check, hdr-audit and the language and subtitle checks skip them "
                      "without saying so")
-MEDIAINFO_FIX = "Settings → Media Management → Analyse video files (Show Advanced)"
+MEDIAINFO_FIX = "Turn on Analyse video files: Settings → Media Management (Show Advanced)"
 
 
 def mediainfo_off(cli):
@@ -27645,7 +28723,7 @@ def mediainfo_off(cli):
     without the field: None (nothing is claimed)."""
     mm = _safe_get(cli, "/config/mediamanagement", {})
     if isinstance(mm, dict) and mm.get("enableMediaInfo") is False:
-        return f"{MEDIAINFO_OFF_WHY}. Turn it on: {MEDIAINFO_FIX}"
+        return f"{MEDIAINFO_OFF_WHY}. {MEDIAINFO_FIX}"
     return None
 
 
@@ -27662,27 +28740,27 @@ def lint_instance(model, n, app, cli, now_ts=None):
         if rb and dl_hit:
             F.append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a download folder: the arr's "
                              f"daily cleanup deletes files there older than {mm.get('recycleBinCleanupDays')} days",
-                             "Settings → Media Management → Recycling Bin: a folder of its own, e.g. "
-                             f"/data/recycle/{n}/"))
+                             "Give it a folder of its own, e.g. "
+                             f"/data/recycle/{n}/: Settings → Media Management → Recycling Bin"))
         elif rb and _paths_under(rb, roots):
             F.append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a root folder (the library)",
-                             "Settings → Media Management → Recycling Bin: a folder outside the library"))
+                             "Move it to a folder outside the library: Settings → Media Management → Recycling Bin"))
         elif not rb:
             F.append(finding("warn", "recycle-bin", "no recycle bin: upgrades and deletes are permanent",
-                             f"Settings → Media Management → Recycling Bin, e.g. /data/recycle/{n}/"))
+                             f"Set a folder of its own, e.g. /data/recycle/{n}/: Settings → Media Management → Recycling Bin"))
     cfs = _safe_get(cli, "/customformat", []) or []
     if mm.get("downloadPropersAndRepacks") not in (None, "doNotPrefer") and \
             any(re.search(r"repack|proper", c.get("name") or "", re.I) for c in cfs):
         F.append(finding("warn", "propers", f"Propers and Repacks is '{arr_value_words(mm['downloadPropersAndRepacks'])}' while a "
                          "Repack/Proper format scores them: both act, and a repack can outrank a better release",
-                         "Settings → Media Management → Propers and Repacks: Do not Prefer",
+                         "Set Do not Prefer: Settings → Media Management → Propers and Repacks",
                          ref={"value": str(mm["downloadPropersAndRepacks"])[:40]}))
     # from Recyclarr / Profilarr: two formats with one name, and a size spec that can never match
     dup = [k for k, v in collections.Counter((c.get("name") or "").strip().lower() for c in cfs).items() if v > 1 and k]
     if dup:
         F.append(finding("warn", "cf-duplicate", f"{len(dup)} custom format name(s) used twice: "
                          f"{', '.join(dup[:5])}; a sync tool updates one and the other keeps scoring",
-                         "Settings → Custom Formats: delete the copy that no profile scores"))
+                         "Delete the copy that no profile scores: Settings → Custom Formats"))
     for c in cfs:
         for sp in c.get("specifications") or []:
             if sp.get("implementation") == "SizeSpecification" and not sp.get("negate"):
@@ -27690,28 +28768,28 @@ def lint_instance(model, n, app, cli, now_ts=None):
                 if mx is not None and mx <= 0:
                     F.append(finding("warn", "cf-size-zero", f"format '{c.get('name')}': size condition "
                                      f"'{sp.get('name')}' has max {mx}, so it never matches",
-                                     "set a real maximum (GB), or delete the condition"))
+                                     "Set a real maximum (GB), or delete the condition"))
     if mm.get("copyUsingHardlinks") is False:
         F.append(finding("warn", "hardlinks", "Use Hardlinks instead of Copy is off: every import copies the file",
-                         "Settings → Media Management → Use Hardlinks instead of Copy"))
+                         "Turn on Use Hardlinks instead of Copy: Settings → Media Management"))
     if mm.get("enableMediaInfo") is False:
         F.append(finding("warn", "mediainfo", MEDIAINFO_OFF_WHY, MEDIAINFO_FIX))
     dlc = _safe_get(cli, "/config/downloadclient", {}) or {}
     if dlc.get("enableCompletedDownloadHandling") is False:
         F.append(finding("danger", "completed-handling", "Completed Download Handling is off: nothing imports",
-                         "Settings → Download Clients → Completed Download Handling"))
+                         "Turn on Completed Download Handling: Settings → Download Clients"))
     for k, what in (("autoRedownloadFailed", "Redownload Failed"),
                     ("autoRedownloadFailedFromInteractiveSearch", "Redownload Failed from Interactive Search")):
         if dlc.get(k) is False:
             F.append(finding("warn", "redownload", f"{what} is off: a removed or failed download is not replaced "
                              "(queue-clean's \"search again\" then does nothing)",
-                             f"Settings → Download Clients → Failed Download Handling → {what}"))
+                             f"Turn on {what}: Settings → Download Clients → Failed Download Handling"))
     il = _safe_get(cli, "/config/importlist", {}) or {}
     lists = _safe_get(cli, "/importlist", []) or []
     lvl = il.get("listSyncLevel")
     if lvl and "delete" in str(lvl).lower() and lists:
         F.append(finding("danger", "import-list-sync", f"import list sync level '{lvl}': a title dropped from a list "
-                         "is removed with its files", "Settings → Import Lists → Clean Library Level: Log only"))
+                         "is removed with its files", "Set Clean Library Level to Log only: Settings → Import Lists"))
     off, off_ids = [], []
     for ix in _safe_get(cli, "/indexer", []) or []:
         fl = {f.get("name"): f.get("value") for f in ix.get("fields") or []
@@ -27725,7 +28803,8 @@ def lint_instance(model, n, app, cli, now_ts=None):
         F.append(finding("warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(off)} "
                          f"indexer{'' if len(off) == 1 else 's'}: {', '.join(off)} (a removed release can come "
                          "straight back under another name)",
-                         "the indexer's settings in the arr (Prowlarr keeps it on later syncs)",
+                         "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
+                         "(Show Advanced). Prowlarr keeps it on when it syncs",
                          ref={"indexers": off_ids[:FIX_TARGETS_MAX]} if off_ids else None, names=off))
     for p in _safe_get(cli, "/qualityprofile", []) or []:
         pos = sum(max(0, fi.get("score") or 0) for fi in p.get("formatItems") or [])
@@ -27733,18 +28812,18 @@ def lint_instance(model, n, app, cli, now_ts=None):
         if p.get("upgradeAllowed") and cut is not None and pos and cut > pos:
             F.append(finding("warn", "cutoff-score", f"profile '{p['name']}': cutoff score {cut} is above the {pos} "
                              "its formats can reach together, so it never stops upgrading",
-                             "Settings → Profiles → Upgrade Until Custom Format Score",
+                             "Lower Upgrade Until Custom Format Score: Settings → Profiles",
                              ref={"profile": p.get("id"), "cutoff": cut, "max": pos} if _plain_int(p.get("id")) and
                              _plain_int(pos) else None))
     nm = _safe_get(cli, "/config/naming", {}) or {}
     for k, v in nm.items():
         if isinstance(v, str) and k.endswith("Format") and v != v.strip():
             F.append(finding("warn", "naming-space", f"naming {k} has leading/trailing space: {v!r} (folders ending "
-                             "in a space break on SMB/Windows)", "Settings → Media Management: remove the space"))
+                             "in a space break on SMB/Windows)", "Remove the space: Settings → Media Management"))
     if app == "sonarr" and mm.get("episodeTitleRequired") == "always" and (model.inst(n) or {}).get("mode") == "tiered":
         F.append(finding("info", "episode-title", "Episode Title Required is 'always': a fresh episode with a TBA "
-                         "title waits up to 12 h for the next refresh", "Settings → Media Management: "
-                         "Only for Bulk Season Releases", ref={"value": "always"}))
+                         "title waits up to 12 h for the next refresh", "Set Only for Bulk Season Releases: Settings → "
+                         "Media Management → Episode Title Required", ref={"value": "always"}))
     clients_dl = _safe_get(cli, "/downloadclient", []) or []
     protos = {c.get("protocol") for c in clients_dl if c.get("enable")}
     for d in _safe_get(cli, "/delayprofile", []) or []:
@@ -27753,7 +28832,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
             to = {"usenet": "torrent", "torrent": "usenet"}.get(pp)
             ok = to in protos and d.get(f"enable{str(to).capitalize()}", True) is not False and _plain_int(d.get("id"))
             F.append(finding("info", "delay-profile", f"delay profile {d.get('id')} prefers {pp}, but no {pp} download "
-                             "client is enabled", "Settings → Profiles → Delay Profiles",
+                             "client is enabled", "Change its preferred protocol: Settings → Profiles → Delay Profiles",
                              ref={"delay": d["id"], "protocol": pp, "to": to} if ok else None))
     if app == "radarr":
         items = _safe_get(cli, "/movie", []) or []
@@ -27762,7 +28841,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
         if hist.get("announced"):
             F.append(finding("info", "availability", f"{hist['announced']} monitored movie(s) with Minimum Availability "
                              "'Announced': they can grab cam/telesync releases before release",
-                             "Movie → Edit → Minimum Availability: Released"))
+                             "Set Minimum Availability to Released: Movie → Edit"))
     # release profiles: a required/ignored term that rejects a tier's own release names
     tiers = model.d.get("x265_tiers") or {}
     samples = [(k, f"Show.S01E01.1080p.WEB-DL.x265-{nm_}" if app == "sonarr" else
@@ -27787,48 +28866,49 @@ def lint_instance(model, n, app, cli, now_ts=None):
                       (req and not any(term_hit(x, t) for x in req))})
         if bad:
             F.append(finding("warn", "release-profile", f"release profile '{rp.get('name') or rp.get('id')}' rejects "
-                             f"tier release names: {', '.join(bad)}", "Settings → Profiles → Release Profiles"))
+                             f"tier release names: {', '.join(bad)}", "Remove those terms: Settings → Profiles → Release Profiles"))
     # hygiene
     rf = _safe_get(cli, "/rootfolder", []) or []
     unm = []
     for r in rf:
         if r.get("accessible") is False:
             F.append(finding("danger", "root-folder", f"root folder {r.get('path')} is not accessible (disk or mount "
-                             "missing?)", "check the array and the container's path mapping"))
+                             "missing?)", "Check the array and the container's path mapping"))
         unm += [u.get("name") for u in r.get("unmappedFolders") or []]
     S["unmapped"] = len(unm)
     floor = int(mm.get("minimumFreeSpaceWhenImporting") or 0) * 1048576 + ROOT_FREE_MARGIN_GB * 1e9
     for r in rf:
         free = r.get("freeSpace")
         if r.get("accessible") is not False and isinstance(free, (int, float)) and free < floor:
-            F.append(finding("warn", "root-free", f"root folder {r.get('path')} has {free / 1e9:.0f} GB free: below "
-                             f"{floor / 1e9:.0f} GB the arr soon refuses imports (minimum free space when importing "
-                             f"is {mm.get('minimumFreeSpaceWhenImporting')} MB)",
-                             "free space on the array, or lower Settings → Media Management → Minimum Free Space"))
+            F.append(finding("warn", "root-free", f"root folder {r.get('path')} has {free / 1e9:,.0f} GB free: below "
+                             f"{floor / 1e9:,.0f} GB the arr soon refuses imports (minimum free space when importing "
+                             f"is {mb_words(mm.get('minimumFreeSpaceWhenImporting'))})",
+                             "Free space on the array, or lower Minimum Free Space: Settings → Media Management"))
     if unm:
         F.append(finding("info", "unmapped-folders", f"{len(unm)} folder{'' if len(unm) == 1 else 's'} in the root "
                          "folders that no title owns: " + ", ".join(unm[:8]) + (" …" if len(unm) > 8 else ""),
-                         "Library Import, or move them out (never deleted by this tool)", names=unm[:8]))
+                         "Import them with Library Import, or move them out (never deleted by this tool)", names=unm[:8]))
     for t in _safe_get(cli, "/tag/detail", []) or []:
         if not any(v for k, v in t.items() if k.endswith("Ids")):
             F.append(finding("info", "unused-tag", f"tag '{t.get('label')}' is used by nothing",
-                             "Settings → Tags: delete it"))
+                             "Delete it: Settings → Tags"))
     for t in _safe_get(cli, "/system/task", []) or []:
         iv, last = t.get("interval") or 0, parse_utc(t.get("lastExecution"))
         if iv > 0 and last and now_ts - last > 3 * iv * 60 and iv < 7 * 1440:
             F.append(finding("warn", "stuck-task", f"task '{t.get('name')}' last ran {int((now_ts - last) / 3600)} h "
-                             f"ago (every {iv} min): the scheduler may be stuck", "restart the container"))
+                             f"ago (every {iv} min): the scheduler may be stuck", "Restart the container"))
     # the arr's own backups: Sonarr v5 (and any major upgrade) migrates the database, with no way back but a backup
     bk = _safe_get(cli, "/system/backup", None)
     if isinstance(bk, list):
         times = [t for t in (parse_utc(b.get("time")) for b in bk) if t]
         if not times:
             F.append(finding("warn", "backup-age", "the arr has no backups: a bad upgrade or database fault has no "
-                             "way back", "System → Backup → Backup Now; Settings → General → Backups: every 7 days"))
+                             "way back", "Take one: System → Backup → Backup Now; then set Settings → General → Backups to "
+                             "every 7 days"))
         elif now_ts - max(times) > BACKUP_MAX_DAYS * 86400:
             F.append(finding("warn", "backup-age", f"newest backup is {int((now_ts - max(times)) / 86400)} days old "
                              f"(over {BACKUP_MAX_DAYS}): take one before a major upgrade",
-                             "System → Backup → Backup Now; check Settings → General → Backups"))
+                             "Take one: System → Backup → Backup Now; check Settings → General → Backups"))
     # settings snapshot for sibling drift
     for src, keys in ((mm, ("recycleBinCleanupDays", "downloadPropersAndRepacks", "deleteEmptyFolders",
                             "copyUsingHardlinks", "rescanAfterRefresh", "episodeTitleRequired", "importExtraFiles",
@@ -27964,7 +29044,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if ix.get("name") in nodef:
             F.append(finding("warn" if ix.get("enable") else "info", "prowlarr-definition",
                              f"{ix['name']} has no definition{' and is enabled' if ix.get('enable') else ' (disabled)'}",
-                             "Prowlarr → Indexers: delete it (without its definition Prowlarr can't open, edit or "
+                             "Delete it: Prowlarr → Indexers (without its definition Prowlarr can't open, edit or "
                              "disable it)",
                              ref={"indexer": ix["id"], "enable": bool(ix.get("enable"))}
                              if _plain_int(ix.get("id")) else None))
@@ -27979,7 +29059,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
                          "host": _host_of(fl.get("baseUrl") or ""), "cats": cats})
         if a.get("syncLevel") not in ("fullSync",):
             F.append(finding("info", "prowlarr-sync", f"app {a.get('name')} sync level is {a.get('syncLevel')}: "
-                             "indexer changes in Prowlarr don't reach it", "Prowlarr → Settings → Apps"))
+                             "indexer changes in Prowlarr don't reach it", "Set its Sync Level to Full Sync: Prowlarr → Settings → Apps"))
     app_tags = {t for a in app_rows for t in a["tag_ids"]}
 
     def ix_cats(ix):
@@ -28002,7 +29082,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if routing and loose and ix.get("enable"):
             F.append(finding("warn", "prowlarr-tags", f"{ix['name']} is tagged {', '.join(tags.get(t, str(t)) for t in routing)}"
                              f" for some apps, but also syncs to every untagged app: {', '.join(loose)}",
-                             "Prowlarr → Settings → Apps: tag the apps (tag the indexers they should keep first)",
+                             "Tag the apps (tag the indexers they should keep first): Prowlarr → Settings → Apps",
                              names=loose))
     for s in status:
         first = parse_utc(s.get("initialFailure")) or parse_utc(s.get("mostRecentFailure"))
@@ -28013,7 +29093,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
                 continue                     # turned off already: nothing searches it, nothing to do
             nm_ = hit["name"] if hit else s.get("indexerId")
             F.append(finding("warn", "prowlarr-failing", f"{nm_} has been failing for "
-                             f"{int((now_ts - first) / 3600)} h", "Prowlarr → Indexers: test it, or disable it",
+                             f"{int((now_ts - first) / 3600)} h", "Test it, or disable it: Prowlarr → Indexers",
                              ref={"indexer": s["indexerId"], "enable": bool(hit.get("enable"))}
                              if hit and _plain_int(s.get("indexerId")) else None))
     # what each arr should have from Prowlarr against what it has (sync: the same, as rows for the Indexers page)
@@ -28042,20 +29122,20 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if a == "ambiguous":        # radarr:7878 and radarr-4k:7878: the first one found must not be taken for both
             row["state"] = "ambiguous"
             F.append(finding("info", "prowlarr-app", f"{n}: more than one Prowlarr app could be this one (same port); "
-                             "its indexers are not compared", "point the config's url at the same host name Prowlarr "
+                             "its indexers are not compared", "Point the config's url at the same host name Prowlarr "
                              "uses"))
             continue
         from_p = {x["name"][:-len(" (Prowlarr)")] for x in have if str(x.get("name", "")).endswith(" (Prowlarr)")}
         other = [x["name"] for x in have if not str(x.get("name", "")).endswith(" (Prowlarr)")]
         if other:
             F.append(finding("info", "prowlarr-local", f"{n}: indexer{'' if len(other) == 1 else 's'} not from "
-                             f"Prowlarr: {', '.join(other)}", "fine if intended; Prowlarr can't manage them",
+                             f"Prowlarr: {', '.join(other)}", "Leave them if that is intended; Prowlarr can't manage them",
                              names=other))
         if not a:
             row["state"] = "no app"
             if from_p:
                 F.append(finding("info", "prowlarr-app", f"{n} has Prowlarr indexers but no Prowlarr app points at it",
-                                 "Prowlarr → Settings → Apps"))
+                                 "Add an app for it: Prowlarr → Settings → Apps"))
             continue
         want = {ix["name"] for ix in ixs if ix.get("enable") and handled(a, ix)}
         may = {ix["name"] for ix in ixs if handled(a, ix)}           # a disabled one can linger: not "extra"
@@ -28064,10 +29144,10 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
                    state="drift" if missing or extra else "ok")
         if missing:
             F.append(finding("warn", "prowlarr-missing", f"{n} lacks {', '.join(missing)} that Prowlarr should sync",
-                             "Prowlarr → Settings → Apps → Sync App Indexers", names=missing))
+                             "Run Sync App Indexers: Prowlarr → Settings → Apps", names=missing))
         if extra:
             F.append(finding("warn", "prowlarr-extra", f"{n} has {', '.join(extra)} that Prowlarr no longer syncs "
-                             "to it", "Prowlarr → Settings → Apps → Sync App Indexers", names=extra))
+                             "to it", "Run Sync App Indexers: Prowlarr → Settings → Apps", names=extra))
     summary = {"health": [{k: h.get(k) for k in ("source", "type", "message")} for h in health],
                "indexers": [{"name": ix.get("name"), "enable": ix.get("enable"),
                              "tags": [tags.get(t, t) for t in ix.get("tags") or []]} for ix in ixs],
@@ -28170,10 +29250,12 @@ def cmd_fleet(model, args):
             if k >= fs["file_loss_alarm"]:
                 r["findings"].append(finding("danger", "file-loss", f"{k} file(s) deleted as MissingFromDisk in 24 h "
                                              f"(a disk or mount gone?): {', '.join(t for t, _ in fl['missing_titles'][:5])}",
-                                             "check the array and the root folders before anything rescans"))
+                                             "Check the array and the root folders before anything rescans"))
             elif fl["week"].get("MissingFromDisk"):
                 r["findings"].append(finding("info", "file-loss", f"{fl['week']['MissingFromDisk']} MissingFromDisk "
-                                             f"delete(s) in 7 days: {', '.join(t for t, _ in fl['missing_titles'][:5])}"))
+                                             f"delete(s) in 7 days: {', '.join(t for t, _ in fl['missing_titles'][:5])}",
+                                             "Check those titles' files are where the arr expects them: Activity → "
+                                             "History"))
         except Exception as e:
             r["findings"].append(finding("info", "file-loss", f"history not read: {str(e)[:100]}"))
         r["findings"].sort(key=lambda x: SEV_ORDER.get(x["sev"], 3))
@@ -28189,7 +29271,9 @@ def cmd_fleet(model, args):
         if len(ns) > 1:
             for n in ns:
                 out["instances"][n]["findings"].append(finding("warn", "recycle-shared", f"recycle bin {p} is shared "
-                                                               f"with {', '.join(x for x in ns if x != n)}"))
+                                                               f"with {', '.join(x for x in ns if x != n)}",
+                                                               "Give each app its own folder: Settings → Media "
+                                                               "Management → Recycling Bin"))
     # Lidarr, Readarr, Whisparr: read-only (health, version, naming and media-management settings)
     out["instances"].update(other_arrs(model, disc, args.only, skip))
     out["drift"] = sibling_drift(out["instances"], fs.get("baseline"), model)
@@ -28198,16 +29282,25 @@ def cmd_fleet(model, args):
         if titles[a][0] == titles[b][0]:
             out["coverage"].append(dict(coverage(titles[a][0], titles[a][1], titles[b][1]), uhd=a, hd=b,
                                         app=titles[a][0]))
-    if model.c.get("qbit") is not None:
+    if block_confs(model, "qbit"):
         snap = qbit_snapshot(model, clients)
         qr = {"version": snap.get("version"), "connection_status": snap.get("connection_status"), "findings": []}
         if snap["ok"]:
-            try:
-                qr["findings"] = qbit_lint(snap["client"].preferences(), snap["client"].get("torrents/categories") or {},
-                                           snap, {k: v for k, v in snap["arr_clients"].items()
-                                                  if v.get("kind", "qbit") == "qbit"})
-            except QbitError as e:
-                qr["error"] = str(e)[:150]
+            qids = [i for i in qbit_ids(model) if i in snap["clients"]]
+            for cid in qids:          # each qBittorrent against the arr download clients that point at it
+                cl = snap["clients"][cid]
+                dcs = {k: v for k, v in snap["arr_clients"].items() if v.get("kind", "qbit") == "qbit" and
+                       (not snap.get("many_qbit") or v.get("server") == cid)}
+                try:
+                    # the speeds and connection state are the snapshot's (the first server's): said once
+                    fs = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
+                                   snap if cid == qids[0] else {}, dcs)
+                except QbitError as e:
+                    qr["error"] = str(e)[:150]
+                    break
+                if snap.get("many_qbit"):
+                    fs = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in fs]
+                qr["findings"] += fs
         else:
             qr["error"] = snap["why"]
         out["qbit"] = qr
@@ -28573,16 +29666,16 @@ def indexer_health_findings(ih):
         if ref and _plain_int(r.get("priority")):
             ref["priority"] = r["priority"]
         if "FAILING" in fl:
-            F.append(finding("warn", "indexer-failing", f"{r['name']}: {round(100 * r['fail_share'])}% of {tot} "
-                             f"queries failed in {d:g} days", "Prowlarr → Indexers: test it, and check its login or "
-                             "Cloudflare solver", ref=ref))
+            F.append(finding("warn", "indexer-failing", f"{r['name']}: {round(100 * r['fail_share'])}% of {tot:,} "
+                             f"queries failed in {d:g} days", "Test it, and check its login or Cloudflare solver: Prowlarr → "
+                             "Indexers", ref=ref))
         if "SLOW" in fl:
             F.append(finding("info", "indexer-slow", f"{r['name']} answers in {r['avg_ms']:,.0f} ms on average (over "
-                             f"{ih.get('slow_ms'):,} ms)", "every search waits for it: give it a higher priority "
-                             "number or disable it", ref=ref))
+                             f"{ih.get('slow_ms'):,} ms)", "Try it last (a higher priority number) or disable it: every "
+                             "search waits for it", ref=ref))
         if "ZERO-YIELD" in fl:
-            F.append(finding("info", "indexer-zero-yield", f"{r['name']}: {tot} queries and no grab in {d:g} days",
-                             "it costs queries and finds nothing that gets taken: consider disabling it", ref=ref))
+            F.append(finding("info", "indexer-zero-yield", f"{r['name']}: {tot:,} queries and no grab in {d:g} days",
+                             "Consider disabling it: it costs queries and finds nothing that gets taken", ref=ref))
     return F
 
 
@@ -28723,7 +29816,7 @@ def history_rollup(model, n, app, cli, files, mis, items):
 BAZARR_KEYS = {"name", "url", "api_key_env", "instances", "timeout", "min_score"}
 BAZARR_MIN_SCORE = 80          # percent, as Bazarr's History shows a subtitle's score: below it is a finding
 SEERR_KEYS = {"url", "api_key_env", "timeout", "days"}
-SAB_KEYS = {"url", "api_key_env", "timeout", "path_map", "days", "stuck_hours"}
+SAB_KEYS = {"name", "url", "api_key_env", "timeout", "path_map", "days", "stuck_hours"}
 SUB_AUDIT_KEYS = {"languages", "instances", "skip_instances"}
 SAB_MISC_KEEP = ("download_free", "complete_dir", "download_dir", "direct_unpack", "pause_on_post_processing",
                  "fail_hopeless_jobs")      # "Abort jobs that cannot be completed" (Config > Switches)
@@ -29296,7 +30389,8 @@ def rename_preview(cli, app, item, season):
 def act_cross_seed_keep(model, clients, q, instance=None):
     """why the page's Remove from queue keeps this torrent in its client ("" = it may go): another torrent shares its
     files (same content path, save path + name, one inside the other, another client, hardlinked or symlinked
-    files), another library's queue still has it, or the torrent clients or a queue can't be read (fail safe).
+    files), another library's queue still has it, it is in another qBittorrent than the one the arr's download client
+    points at (several qBittorrents), or the torrent clients or a queue can't be read (fail safe).
     Reads only."""
     try:
         snap = qbit_snapshot(model, clients)
@@ -29310,7 +30404,8 @@ def act_cross_seed_keep(model, clients, q, instance=None):
     t = (snap.get("torrents") or {}).get(str(q.get("downloadId") or "").lower())
     if t is None:
         return f"not found in {snap.get('label') or 'qBittorrent'}, so a cross-seed can't be ruled out"
-    why = shared_payload_reason(t, snap)
+    # several qBittorrents: only the server the arr's download client points at may lose it
+    why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or shared_payload_reason(t, snap)
     if why:
         return why
     return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)
@@ -30167,6 +31262,31 @@ def cmd_act(model, args):
             + f" ({redact(what)})")
 
 
+CLIENT_ARG_RX = re.compile(r"[a-z][a-z0-9_-]{0,39}\Z")      # act --client: a server's name (SERVER_NAME_RX)
+
+
+def resume_target(model, blk, client):
+    """sab-resume / nzbget-resume: (the server's block, its label). --client names one server of the block, checked
+    against the config's own names (block_confs); without it there must be exactly one server, never a guess."""
+    confs = block_confs(model, blk)
+    what = MANY_LABEL[blk]
+    if not confs:
+        die(f"no {blk} block in the config")
+    if client is None:
+        if len(confs) != 1:
+            die(f"--client: there are {len(confs)} {what} servers; name one ({', '.join(c['name'] for c in confs)})")
+        conf = confs[0]
+    else:
+        if not CLIENT_ARG_RX.match(str(client)):
+            die(f"--client: a {what} server's name from the config")
+        conf = block_conf(model, blk, client)
+        if conf is None:
+            die(f"--client: no {what} server named {client!r} in the config")
+    if not conf.get("url"):
+        die(f"{blk} {conf['name']} has no url")
+    return conf, server_label(blk, conf, len(confs) > 1)
+
+
 def cmd_act_send(model, args):
     """one safe command from the page (SAFE_ACTIONS), printed as one JSON line. Libraries must be in the config;
     protect mode is allowed (the client then takes only SAFE_COMMAND_SHAPES, a release grab, and the one item a
@@ -30190,20 +31310,16 @@ def cmd_act_send(model, args):
         return act_add_title(model, args, jpath, out)
     if do in REPLACE_ACTIONS:
         return act_replace_corrupt(model, args, jpath, out)
-    if do == "sab-resume":
-        conf = model.c.get("sab")
-        if not conf:
-            die("no sab block in the config")
-        side_action("SABnzbd", conf, None, "apikey", "/api", {"mode": "resume", "output": "json"},
-                    _ActJournal(jpath, "Resume SABnzbd"), "sabnzbd")
-        return out(ok=True, message="SABnzbd resumed")
-    if do == "nzbget-resume":
-        conf = model.c.get("nzbget")
-        if not isinstance(conf, dict) or not conf.get("url"):
-            die("no nzbget block in the config")
-        side_action("NZBGet", conf, None, None, "/jsonrpc", {"method": "resumedownload"},
-                    _ActJournal(jpath, "Resume NZBGet"), "nzbget")
-        return out(ok=True, message="NZBGet resumed")
+    if do in ("sab-resume", "nzbget-resume"):
+        blk = "sab" if do == "sab-resume" else "nzbget"
+        conf, lb = resume_target(model, blk, getattr(args, "client", None))
+        if do == "sab-resume":
+            side_action("SABnzbd", conf, None, "apikey", "/api", {"mode": "resume", "output": "json"},
+                        _ActJournal(jpath, f"Resume {lb}"), "sabnzbd" if conf["name"] == "sab" else conf["name"])
+        else:
+            side_action("NZBGet", conf, None, None, "/jsonrpc", {"method": "resumedownload"},
+                        _ActJournal(jpath, f"Resume {lb}"), conf["name"])
+        return out(ok=True, message=f"{lb} resumed")
     if do == "ms-fix-date":
         kind = getattr(args, "server", None)
         iid, sec = str(getattr(args, "rk", None) or ""), str(getattr(args, "section", None) or "")
@@ -30496,9 +31612,8 @@ def side_conf_errors(c):
     """config problems in the bazarr, seerr, sab and sub_audit blocks ([] when fine)"""
     errs = []
     url_ok = lambda u: bool(re.match(r"^https?://[^/\s]+", str(u or "")))
-    bz = c.get("bazarr")
-    if bz is not None:
-        for b in (bz if isinstance(bz, list) else [bz]):
+    if block_raw(c, "bazarr"):
+        for b in block_raw(c, "bazarr"):
             if not isinstance(b, dict) or not url_ok(b.get("url")) or not isinstance(b.get("api_key_env"), str):
                 errs.append('bazarr must be {"url": "http://bazarr:6767", "api_key_env": "BAZARR_API_KEY"}, '
                             'plus "instances": [...] (optional: the libraries it serves), or a list of them')
@@ -30517,8 +31632,8 @@ def side_conf_errors(c):
             if ms is not None and (isinstance(ms, bool) or not isinstance(ms, (int, float)) or not 0 <= ms <= 100):
                 errs.append("bazarr.min_score is a percent from 0 to 100 (a subtitle's score as Bazarr's History "
                             f"shows it; default {BAZARR_MIN_SCORE})")
-    for blk, keys, eg in (("seerr", SEERR_KEYS, "http://seerr:5055"), ("sab", SAB_KEYS, "http://sabnzbd:8080")):
-        bc = c.get(blk)
+    for blk, keys, eg, bc in [("seerr", SEERR_KEYS, "http://seerr:5055", c.get("seerr"))] + [
+            ("sab", SAB_KEYS, "http://sabnzbd:8080", b) for b in block_raw(c, "sab")]:
         if bc is None:
             continue
         if not isinstance(bc, dict) or not url_ok(bc.get("url")) or not isinstance(bc.get("api_key_env"), str):
@@ -30607,12 +31722,117 @@ def sub_languages(model, n):
             (model.c.get("import_check") or {}).get("languages") or ["English"])
 
 
-def bazarr_confs(model):
-    bz = model.c.get("bazarr")
+def block_confs(c, block):
+    """every server of a block that may be several (LIST_OK_SECTIONS: Bazarr, SABnzbd, NZBGet, qBittorrent): [] for none, else one
+    copy per server with its "name": the one the config gives, else the block's own name for the first and block2,
+    block3, ... for the rest. c: the config or a model. The one reader of these blocks: a list never reaches code that
+    expects one object (a test checks no other code reads them)."""
+    c = getattr(c, "c", c)
+    bz = c.get(block) if isinstance(c, dict) else None
     out = []
-    for i, b in enumerate(bz if isinstance(bz, list) else [bz] if bz else []):
-        out.append(dict(b, name=b.get("name") or (f"bazarr{i + 1}" if i else "bazarr")))
+    # an empty qbit object is a qBittorrent too (its address from the arr's download client)
+    for i, b in enumerate(bz if isinstance(bz, list) else [bz] if bz or (block == "qbit" and bz == {}) else []):
+        if isinstance(b, dict):
+            out.append(dict(b, name=b.get("name") or (f"{block}{i + 1}" if i else block)))
     return out
+
+
+def block_raw(c, block):
+    """the config checks' view of a block that may be several: each entry as written (a list's items, or the one
+    value, whatever its type), [] when the key is left out"""
+    c = getattr(c, "c", c)
+    v = c.get(block) if isinstance(c, dict) else None
+    return [] if v is None else list(v) if isinstance(v, list) else [v]
+
+
+def block_is_list(c, block):
+    """True when the config writes the block as a list (several servers, even a list of one)"""
+    c = getattr(c, "c", c)
+    return isinstance(c.get(block) if isinstance(c, dict) else None, list)
+
+
+def block_conf(c, block, name=None):
+    """one server of a list block by its name (block_confs), or the only one when name is None; None when there is
+    no such server, or name is None and there are several (a command must then say which)"""
+    xs = block_confs(c, block)
+    if name is None:
+        return xs[0] if len(xs) == 1 else None
+    return next((x for x in xs if x["name"] == name), None)
+
+
+def server_label(block, conf, many):
+    """a server as a sentence names it: "SABnzbd" for the only one, "SABnzbd (sab2)" when there are several"""
+    lb = MANY_LABEL.get(block, block)
+    return f"{lb} ({conf.get('name') or block})" if many else lb
+
+
+def qbit_conf_errors(c):
+    """config problems in the qbit block: one object, or a list of them (several qBittorrents, block_confs). Each
+    server's name is a client id (QBIT_SERVER_RX); with several, each needs its own url (the arr fallback picks one
+    server only). `writes` (that server's buttons switch) is for a server other than "qbit", whose switch is
+    qbit_writes.enabled ([] when fine)"""
+    errs = []
+    raw = block_raw(c, "qbit")
+    for i, qc in enumerate(raw):
+        if not isinstance(qc, dict):
+            errs.append('qbit must be {"url": "http://host:8080"} plus optional api_key_env or user_env/pass_env '
+                        "(or a list of them, one per qBittorrent)")
+            continue
+        badq = [k for k in qc if not k.startswith("_") and k not in QB_KNOWN_KEYS | {"torrent_roots", "name", "writes"}]
+        if badq:
+            errs.append(f"unknown qbit key(s) {sorted(badq)} (secrets come from environment variables: "
+                        "api_key_env, user_env, pass_env)")
+        pm = qc.get("path_map")
+        if pm is not None and (not isinstance(pm, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
+            errs.append('qbit.path_map must map paths, e.g. {"/data": "/mnt/user/data/torrents"}')
+        nm = qc.get("name")
+        if nm is not None and not (isinstance(nm, str) and QBIT_SERVER_RX.match(nm)):
+            errs.append('qbit: a server\'s name starts with "qbit" (then letters, digits, - and _), e.g. "qbit2"')
+        if "name" in qc and not block_is_list(c, "qbit"):
+            errs.append("qbit.name is for a list of qBittorrents (several servers)")
+        if "writes" in qc:
+            own = qc.get("name") or ("qbit" if i == 0 else f"qbit{i + 1}")
+            if not isinstance(qc["writes"], bool):
+                errs.append("qbit: a server's writes must be true or false")
+            elif own == "qbit" or not block_is_list(c, "qbit"):
+                errs.append("qbit.writes: the qBittorrent named qbit is switched by qbit_writes.enabled; writes is "
+                            "for another server of the list")
+    if len(raw) > 1 and not all(isinstance(q, dict) and q.get("url") for q in raw):
+        errs.append("qbit: with several qBittorrents each one needs its url")
+    return errs
+
+
+def many_conf_errors(c):
+    """config problems in a list block (several servers): an empty list, a name that isn't one plain word or one two
+    servers share ([] when fine)"""
+    errs = []
+    for blk in sorted(LIST_OK_SECTIONS):
+        v = c.get(blk)
+        if not isinstance(v, list):
+            continue
+        if not v:
+            errs.append(f"{blk} is an empty list: leave the key out for none")
+            continue
+        names = [x.get("name") for x in v if isinstance(x, dict)]
+        # Bazarr's names were free words before SABnzbd and NZBGet could be several: any short plain name stays
+        # good there; a Usenet server's name rides on a command line (act --client), so it is one plain word
+        ok = (lambda n: isinstance(n, str) and BAZARR_NAME_RX.match(n)) if blk == "bazarr" else \
+            (lambda n: isinstance(n, str) and QBIT_SERVER_RX.match(n)) if blk == "qbit" else \
+            (lambda n: isinstance(n, str) and SERVER_NAME_RX.match(n))
+        bad = [n for n in names if n is not None and not ok(n)]
+        if bad:
+            errs.append(f"{blk}: a server's name is one plain lower-case word (letters, digits, - and _), e.g. "
+                        f'"{blk}2"')
+        got = [x["name"] for x in block_confs(c, blk)]
+        if len(set(got)) != len(got):
+            errs.append(f"{blk}: two servers have the same name {sorted({n for n in got if got.count(n) > 1})}: "
+                        "give each its own")
+    return errs
+
+
+def bazarr_confs(model):
+    return block_confs(model, "bazarr")
 
 
 def _side_obj(client, path, **params):
@@ -31328,66 +32548,76 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
             keep[hid] = {"mbleft": left, "at": now_ts}       # a new window from here
         else:
             keep[hid] = p if p else {"mbleft": left, "at": now_ts}
-    if label == "SABnzbd" and str((snap.get("settings") or {}).get("fail_hopeless_jobs")) in ("0", "False", "false"):
-        out.append({"kind": "setting", "text": "SABnzbd's \"Abort jobs that cannot be completed\" is off (Config > "
+    if label.startswith("SABnzbd") and str((snap.get("settings") or {}).get("fail_hopeless_jobs")) in ("0", "False",
+                                                                                                    "false"):
+        out.append({"kind": "setting", "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
                     "Switches): a dead post keeps downloading until the end before it fails, and the arr waits for it"})
     return out, keep
 
 
 def sab_guard(model, sw, make_sab=None, make_nzbget=None):
     """None, or why the batch waits on SABnzbd or NZBGet (paused: grabs would pile up). Only with a sab or nzbget
-    block and sweep.sab_guard not false. Fails closed like every guard: a client that can't be read holds the batch
-    (set sweep.sab_guard to false to sweep without it)."""
+    block and sweep.sab_guard not false. Every server of each is read (block_confs): one paused or unreadable holds
+    the batch. Fails closed like every guard: a client that can't be read holds the batch (set sweep.sab_guard to
+    false to sweep without it)."""
     c = getattr(model, "c", None) or {}
-    conf, ngc = c.get("sab"), c.get("nzbget")
-    if (not conf and not ngc) or sw.get("sab_guard") is False:
+    sabs, ngs = block_confs(c, "sab"), block_confs(c, "nzbget")
+    if (not sabs and not ngs) or sw.get("sab_guard") is False:
         return None
-    if conf:
+    for conf in sabs:
+        lb = server_label("sab", conf, len(sabs) > 1)
         try:
             sab = (make_sab or (lambda c: SideClient("SABnzbd", c, query="apikey")))(conf)
             q = _sab_get(sab, mode="queue", limit=1).get("queue") or {}
         except RuntimeError as e:
-            return f"SABnzbd can't be read ({str(e)[:120]})"
+            return f"{lb} can't be read ({str(e)[:120]})"
         if q.get("paused") in (True, "True", "true", 1):
-            return "SABnzbd is paused"
-    if ngc:
+            return f"{lb} is paused"
+    for ngc in ngs:
+        lb = server_label("nzbget", ngc, len(ngs) > 1)
         try:
             st = (make_nzbget or (lambda c: _dl_reader("nzbget", c)))(ngc).call("status")
-        except (RuntimeError, PermissionError) as e:
-            return f"NZBGet can't be read ({str(e)[:120]})"
+        except (RuntimeError, PermissionError, KeyError) as e:
+            return f"{lb} can't be read ({str(e)[:120]})"
         if not isinstance(st, dict):
-            return "NZBGet can't be read (status is not an object)"
+            return f"{lb} can't be read (status is not an object)"
         if st.get("DownloadPaused") or st.get("Download2Paused"):
-            return "NZBGet is paused"
+            return f"{lb} is paused"
     return None
 
 
 def cmd_usenet_audit(model, args):
     banner(model, "usenet-audit")
-    conf, ngc = model.c.get("sab"), model.c.get("nzbget")
-    if not conf and not ngc:
+    sabs, ngs = block_confs(model, "sab"), block_confs(model, "nzbget")
+    if not sabs and not ngs:
         print('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
               "(SABnzbd > Config > General > API Key), or an nzbget block: {\"url\": \"http://nzbget:6789\", "
               "\"user_env\": \"NZBGET_USER\", \"pass_env\": \"NZBGET_PASSWORD\"}. Optional: path_map to check "
               "complete/ folders, read-only.")
         return 0
-    # each client reads its own history window (nzbget.days counts even when a sab block is there too); the
-    # arrs' history covers the longest of them
-    cdays = {"SABnzbd": args.days or (conf or {}).get("days") or 7, "NZBGet": args.days or (ngc or {}).get("days") or 7}
-    days = max(d for k, d in cdays.items() if (conf if k == "SABnzbd" else ngc))
-    readers = []
-    if conf:
-        try:
-            sab = SideClient("SABnzbd", conf, query="apikey")
-        except RuntimeError as e:
-            print(f"STOP: {e}")
-            return 2
-        readers.append(("SABnzbd", conf, lambda: sab_snapshot(sab, cdays["SABnzbd"])))
-    if ngc:
-        ng, _ = dl_client(model, "nzbget")
-        readers.append(("NZBGet", ngc, lambda: nzbget_snapshot(ng, cdays["NZBGet"])))
+    # one reader per server (block_confs: a list block is several); each reads its own history window (nzbget.days
+    # counts even when a sab block is there too); the arrs' history covers the longest of them
+    readers, cdays = [], {}
+    for blk, confs in (("sab", sabs), ("nzbget", ngs)):
+        for conf in confs:
+            label = server_label(blk, conf, len(confs) > 1)
+            cdays[label] = args.days or conf.get("days") or 7
+            if blk == "sab":
+                try:
+                    sab = SideClient("SABnzbd", conf, query="apikey")
+                except RuntimeError as e:
+                    print(f"STOP: {label}: {e}")
+                    return 2
+                readers.append((label, conf, blk, lambda sab=sab, d=cdays[label]: sab_snapshot(sab, d)))
+            else:
+                if not conf.get("url"):
+                    print(f"STOP: {label} not read: no url")
+                    return 2
+                ng = _dl_reader("nzbget", conf)
+                readers.append((label, conf, blk, lambda ng=ng, d=cdays[label]: nzbget_snapshot(ng, d)))
+    days = max(cdays.values())
     snaps = []
-    for label, c, read in readers:
+    for label, c, blk, read in readers:
         s = read()
         if not s["ok"]:
             print(f"STOP: {label} not read: {s['why']}")
@@ -31415,6 +32645,8 @@ def cmd_usenet_audit(model, args):
     new_prog = {}
     for label, c, s in snaps:
         dead, keep = usenet_dead_posts(s, label, prog.get(label) if isinstance(prog.get(label), dict) else {})
+        for f in dead:
+            f["client"] = c["name"]
         found += dead
         new_prog[label] = keep
     try:
@@ -31428,6 +32660,8 @@ def cmd_usenet_audit(model, args):
             if label != "SABnzbd" and f["kind"] != "arr_stuck":
                 f["text"] = (f["text"].replace("SABnzbd", label) if "SABnzbd" in f["text"] else
                              f"{label}: {f['text']}")
+            if f["kind"] != "arr_stuck":
+                f["client"] = c["name"]          # the server it is about: the page's Resume names it (--client)
             found.append(f)
     q = snap["queue"]
     rep = {"at": now().isoformat(timespec="seconds"), "version": snap["version"], "status": q.get("status"),
@@ -32051,6 +33285,11 @@ def storage_rows_uhd(rows):
     or quality name; when no row knows either, by the library's own 4K setting (is_4k, kept on the row as "lib_4k"
     by storage-audit)"""
     rs = [r for r in rows or () if isinstance(r, dict)]
+    # 1.0.5: a measured frame (MediaInfo's WxH) decides first: a 1920x800 file Radarr labels Bluray-2160p is an HD
+    # copy, so it and a real 4K copy are a pair, not two copies at the same resolution
+    frames = [re.match(r"^\s*(\d+)x(\d+)\s*\Z", str(r.get("res") or "")) for r in rs]
+    if any(frames):
+        return any(m and measured_res({"resolution": f"{m.group(1)}x{m.group(2)}"}) >= 2160 for m in frames)
     if any(STORAGE_UHD_RX.search(f"{r.get('res') or ''} {r.get('quality') or ''}") for r in rs):
         return True
     if any(r.get("res") or r.get("quality") for r in rs):
@@ -32150,8 +33389,7 @@ def cmd_storage_audit(model, args):
     else:
         forbid = usenet_client_dirs(model.c)
         qroots = []
-        for kind in TORRENT_CLIENT_KINDS:          # qBittorrent's folders, and any other torrent client's
-            qc = model.c.get(kind) if isinstance(model.c.get(kind), dict) else {}
+        for _cid, qc in torrent_block_confs(model):     # every qBittorrent's folders, and any other client's
             qpm = qc.get("path_map") or {}
             qroots += list(qc.get("torrent_roots") or []) or \
                 sorted({v for k, v in qpm.items() if not k.startswith("_") and isinstance(v, str)})
@@ -32311,8 +33549,8 @@ def quarantine_roots(c):
     q = c.get("quarantine") if isinstance(c.get("quarantine"), dict) else {}
     cand = list(q.get("roots") or [])
     if not cand:
-        for blk in ("storage",) + TORRENT_CLIENT_KINDS:
-            b = c.get(blk) if isinstance(c.get(blk), dict) else {}
+        for b in [c.get("storage") if isinstance(c.get("storage"), dict) else {}] + \
+                [x for _i, x in torrent_block_confs(c)]:
             cand += [v for k, v in (b.get("path_map") or {}).items() if not k.startswith("_") and isinstance(v, str)]
     roots = sorted({os.path.normpath(x) for x in cand if isinstance(x, str) and x.startswith("/") and x.strip("/")})
     roots = [r for r in roots if not usenet_forbidden(r)]
@@ -32662,7 +33900,7 @@ def quarantine_references(model, clients, snap):
                          "ruled out"
         pms = snap.get("path_maps") or {}
         for h, t in torrent_rows_all(snap):          # every client's copy of a torrent in several clients
-            lp = _local_payload(t, pms.get(t.get("client_kind") or "qbit"))
+            lp = _local_payload(t, pms.get(tid(t)))
             if not lp:
                 return None, f"torrent {str(t.get('name') or h)[:60]} is outside the path_map, so it can't be ruled out"
             refs.add(os.path.normpath(lp))
@@ -36091,15 +37329,17 @@ def download_clients_status(model, clients):
     """each configured download client's connection, queue depth and free space, for the Apps page. Reads only,
     through the read-only client classes (and SABnzbd's API); an error is reported in the row, never raised."""
     rows, dcs = [], None
-    for kind in TORRENT_CLIENT_KINDS:
-        if model.c.get(kind) is None:
-            continue
-        row = {"kind": kind, "client": DL_CLIENT_LABELS[kind], "ok": False}
+    qconfs = block_confs(model, "qbit")
+    for cid in [x["name"] for x in qconfs] + [k for k in TORRENT_CLIENT_KINDS[1:] if model.c.get(k) is not None]:
+        kind = id_kind(cid)
+        row = {"kind": kind, "client": client_label(cid, len(qconfs) > 1), "ok": False}
+        if kind == "qbit" and len(qconfs) > 1:
+            row["server"] = cid                  # one row per qBittorrent: its card's row says which
         try:
             if kind == "qbit":
                 if dcs is None:
-                    dcs = arr_qb_clients(clients, ("qbit",))
-                cl, why = qbit_client(model, dcs)
+                    dcs = {} if all(x.get("url") for x in qconfs) else arr_qb_clients(clients, ("qbit",))
+                cl, why = qbit_client(model, dcs, cid)
             else:
                 cl, why = dl_client(model, kind)
             if cl is None:
@@ -36128,19 +37368,20 @@ def download_clients_status(model, clients):
             row["why"] = redact(str(e))[:150]
         rows.append(row)
     usenet = []
-    if isinstance(model.c.get("sab"), dict):
-        def sab_read():
-            return sab_snapshot(SideClient("SABnzbd", model.c["sab"], query="apikey"), 1)
-        usenet.append(("sab", "SABnzbd", sab_read))
-    if isinstance(model.c.get("nzbget"), dict) and model.c["nzbget"].get("url"):
-        def ng_read():
-            ng, why = dl_client(model, "nzbget")
-            if ng is None:
-                return {"ok": False, "why": why}
-            return nzbget_snapshot(ng, 1)
-        usenet.append(("nzbget", "NZBGet", ng_read))
-    for kind, label, read in usenet:
-        row = {"kind": kind, "client": label, "ok": False}
+    for blk in USENET_BLOCKS:                    # one row per server (block_confs)
+        confs = block_confs(model, blk)
+        for conf in confs:
+            if blk == "nzbget" and not conf.get("url"):
+                continue
+            label = server_label(blk, conf, len(confs) > 1)
+
+            def read(blk=blk, conf=conf):
+                if blk == "sab":
+                    return sab_snapshot(SideClient("SABnzbd", conf, query="apikey"), 1)
+                return nzbget_snapshot(_dl_reader("nzbget", conf), 1)
+            usenet.append((blk, label, read, conf["name"]))
+    for kind, label, read, sname in usenet:
+        row = {"kind": kind, "client": label, "ok": False, "server": sname}
         try:
             s = read()
         except (RuntimeError, PermissionError, ValueError) as e:
@@ -36202,26 +37443,29 @@ def secret_slots(c):
     se = c.get("seerr")
     if isinstance(se, dict):
         add("seerr", "Seerr API key", se.get("url"), se.get("api_key_env"))
-    bz = c.get("bazarr")
-    bzs = bz if isinstance(bz, list) else [bz] if bz else []
-    for i, b in enumerate(bzs):
-        if isinstance(b, dict):
-            # one Bazarr is just "Bazarr API key"; several say which server, by the name the config gives it
-            add("bazarr", "Bazarr API key" if len(bzs) == 1 else
-                f"Bazarr API key (server: {b.get('name') or ('bazarr' + str(i + 1) if i else 'bazarr')})",
+    # one Bazarr or SABnzbd is just "Bazarr API key"; several say which server, by the name the config gives it
+    for blk in ("bazarr", "sab"):
+        bzs = block_confs(c, blk)
+        for b in bzs:
+            add(blk, f"{MANY_LABEL[blk]} API key" + (f" (server: {b['name']})" if len(bzs) > 1 else ""),
                 b.get("url"), b.get("api_key_env"))
-    sb = c.get("sab")
-    if isinstance(sb, dict):
-        add("sab", "SABnzbd API key", sb.get("url"), sb.get("api_key_env"))
-    qb = c.get("qbit")
-    if isinstance(qb, dict) and qb.get("url"):
-        for k, what in (("api_key_env", "API key"), ("user_env", "user name"), ("pass_env", "password")):
-            add("qbit", f"qBittorrent {what}", qb.get("url"), qb.get(k))
-    for kind in ("transmission", "deluge", "rtorrent", "nzbget"):
+    qbs = block_confs(c, "qbit")                 # one qBittorrent's slots as before; several say which server
+    for qb in qbs:
+        if qb.get("url"):
+            for k, what in (("api_key_env", "API key"), ("user_env", "user name"), ("pass_env", "password")):
+                add("qbit", f"qBittorrent {what}" + (f" (server: {qb['name']})" if len(qbs) > 1 else ""),
+                    qb.get("url"), qb.get(k))
+    for kind in ("transmission", "deluge", "rtorrent"):
         b = c.get(kind)
         if isinstance(b, dict) and b.get("url"):
             for k, what in (("user_env", "user name"), ("pass_env", "password")):
                 add(kind, f"{DL_CLIENT_LABELS[kind]} {what}", b.get("url"), b.get(k))
+    ngs = block_confs(c, "nzbget")
+    for b in ngs:
+        if b.get("url"):
+            for k, what in (("user_env", "user name"), ("pass_env", "password")):
+                add("nzbget", f"NZBGet {what}" + (f" (server: {b['name']})" if len(ngs) > 1 else ""),
+                    b.get("url"), b.get(k))
     nt = c.get("notify")
     for i, t in enumerate((nt.get("targets") or []) if isinstance(nt, dict) and isinstance(nt.get("targets"), list)
                           else []):
@@ -36489,16 +37733,24 @@ def test_key(model, env):
                 d = SideClient("Bazarr", b, header="X-API-KEY").get("/api/system/status") or {}
                 msg = f"Bazarr {((d.get('data') or {}) if isinstance(d, dict) else {}).get('bazarr_version') or '?'} answered"
             elif k == "sab":
-                d = SideClient("SABnzbd", model.c["sab"], query="apikey").get("/api", mode="queue", output="json",
-                                                                              limit=1) or {}
+                b = next(b for b in block_confs(model, "sab") if b.get("api_key_env") == env and
+                         str(b.get("url") or "") == s["url"])
+                d = SideClient("SABnzbd", b, query="apikey").get("/api", mode="queue", output="json", limit=1) or {}
                 if isinstance(d, dict) and d.get("error"):
                     raise RuntimeError("SABnzbd: " + str(d["error"])[:100])
                 msg = "SABnzbd answered"
             elif k == "qbit":
-                qb, why = qbit_client(model)
+                qbs = block_confs(model, "qbit")
+                b = next(b for b in qbs if env in (b.get("api_key_env"), b.get("user_env"), b.get("pass_env")) and
+                         str(b.get("url") or "") == s["url"])
+                qb, why = qbit_client(model, None, b["name"])
                 if qb is None:
                     raise RuntimeError(why)
-                msg = f"qBittorrent {qb.get('app/version') or '?'} answered"
+                msg = f"{client_label(b['name'], len(qbs) > 1)} {qb.get('app/version') or '?'} answered"
+            elif k == "nzbget":
+                b = next(b for b in block_confs(model, "nzbget") if env in (b.get("user_env"), b.get("pass_env")) and
+                         str(b.get("url") or "") == s["url"])
+                msg = dl_client_answer(model, k, b)
             elif k in DL_CLASSES:
                 msg = dl_client_answer(model, k)
             elif k in ("arr", "prowlarr"):
@@ -36517,23 +37769,54 @@ def test_key(model, env):
     return out
 
 
-def dl_client_answer(model, kind):
+def dl_client_answer(model, kind, conf=None):
     """one read through a Transmission, Deluge, rTorrent or NZBGet block's read-only client -> "Deluge 2.1 answered",
-    else raises (its version: an allowlisted read; nothing is written)"""
+    else raises (its version: an allowlisted read; nothing is written). conf: one NZBGet server (block_confs)"""
+    if kind == "nzbget":
+        confs = block_confs(model, "nzbget")
+        conf = conf or (confs[0] if len(confs) == 1 else None)
+        if conf is None or not conf.get("url"):
+            raise RuntimeError("no nzbget block with a url" if not confs else "several NZBGet servers: name one")
+        v = _dl_reader("nzbget", conf).call("version")
+        return f"{server_label('nzbget', conf, len(confs) > 1)} {v or '?'} answered"
     cl, why = dl_client(model, kind)
     if cl is None:
         raise RuntimeError(why)
-    v = cl.call("version") if kind == "nzbget" else cl.get("app/version")
+    v = cl.get("app/version")
     return f"{DL_CLIENT_LABELS[kind]} {v or '?'} answered"
 
 
 def cmd_test_client(model, args):
     """the page's Test on a download client's card: one read-only call with the login the block names (none for an
-    scgi:// rTorrent or a Transmission without one). Same lines as test-key."""
+    scgi:// rTorrent or a Transmission without one). Same lines as test-key. --client: one NZBGet server by its name
+    (block_confs), needed when there are several."""
     kind = args.kind
-    label = f"{DL_CLIENT_LABELS[kind]} connection"
+    client = getattr(args, "client", None)
+    conf = None
+    if kind in ("nzbget", "qbit"):
+        what = MANY_LABEL[kind]
+        confs = block_confs(model, kind)
+        if client is not None and not CLIENT_ARG_RX.match(str(client)):
+            die(f"--client: an {what} server's name from the config")
+        conf = block_conf(model, kind, client)
+        if client is not None and conf is None:
+            die(f"--client: no {what} server named {client!r} in the config")
+        if conf is None and len(confs) > 1:
+            die(f"--client: there are {len(confs)} {what} servers; name one")
+        label = f"{server_label(kind, conf or {}, len(confs) > 1)} connection"
+    else:
+        if client is not None:
+            die("--client is for NZBGet and qBittorrent only")
+        conf = model.c.get(kind) if isinstance(model.c.get(kind), dict) else None
+        label = f"{DL_CLIENT_LABELS[kind]} connection"
     try:
-        msg = dl_client_answer(model, kind)
+        if kind == "qbit":                       # one read: its version, with the login that server names
+            qb, why = qbit_client(model, None, (conf or {}).get("name"))
+            if qb is None:
+                raise RuntimeError(why)
+            msg = f"{label[:-len(' connection')]} {qb.get('app/version') or '?'} answered"
+        else:
+            msg = dl_client_answer(model, kind, conf) if kind == "nzbget" else dl_client_answer(model, kind)
         print(f"  OK     {label}: {msg}")
         print(f"TEST KEY: OK {kind}")
         return 0
@@ -36541,11 +37824,11 @@ def cmd_test_client(model, args):
         msg = str(e.code or "stopped")
     except Exception as e:                       # noqa: BLE001  said in words, never a traceback
         msg = str(e)
-    for k in ("user_env", "pass_env"):
-        env = ((model.c.get(kind) or {}).get(k) if isinstance(model.c.get(kind), dict) else None) or ""
+    conf = conf or {}
+    for k in ("user_env", "pass_env", "api_key_env"):
+        env = conf.get(k) or ""
         if env and os.environ.get(env):
             msg = msg.replace(os.environ[env], "[redacted]")
-    conf = model.c.get(kind) if isinstance(model.c.get(kind), dict) else {}
     msg = conn_words(DL_CLIENT_LABELS[kind], msg, conf.get("url"), kind)[:600]
     print(f"  FAILED {label}: {msg}")
     print(f"TEST KEY: FAILED {kind}")
@@ -37635,7 +38918,7 @@ def import_huntarr(res, obj, opts):
                                            else []):
         pre = f"{app}."
         if app in ("lidarr", "readarr", "whisparr", "eros"):
-            res.miss(app, f"{app.capitalize()} is never searched by Optimizearr's sweep (read-only)")
+            res.miss(app, f"{app.capitalize()} is never searched by Optimizearr's upgrade search (read-only)")
             continue
         if app == "general":
             used = set()
@@ -37712,7 +38995,7 @@ def _huntarr_one(res, c, pre, acc):
         if k in c:
             used.add(k)
             if c[k]:
-                res.miss(pre + k, "it writes tags into the arr; Optimizearr's sweep writes none (why-not and the "
+                res.miss(pre + k, "it writes tags into the arr; Optimizearr's upgrade search writes none (why-not and the "
                          "Upgrade search page say what was searched)", c[k] if not isinstance(c[k], dict) else None)
     if str(c.get("upgrade_mode") or "").lower() in ("seasons_packs", "season_packs", "seasons"):
         used.add("upgrade_mode")
@@ -37725,7 +39008,7 @@ def _huntarr_one(res, c, pre, acc):
     for k in ("search_order", "hunt_missing_mode", "upgrade_selection_method"):
         if k in c:
             used.add(k)
-            res.miss(pre + k, "the sweep ranks its own targets (watched titles, largest gain first)", c[k])
+            res.miss(pre + k, "the upgrade search ranks its own targets (watched titles, largest gain first)", c[k])
     if "max_seed_queue_size" in c:
         used.add("max_seed_queue_size")
         res.miss(pre + "max_seed_queue_size", "no seed-queue gate", c["max_seed_queue_size"])
@@ -37824,7 +39107,7 @@ def _huntarr2(res, glob, insts):
     for name, app, own in insts:
         pre = f"instances.{name}."
         if app not in ("radarr", "sonarr"):
-            res.miss(pre.rstrip("."), f"{app.split('-')[0].capitalize()} is never searched by Optimizearr's sweep "
+            res.miss(pre.rstrip("."), f"{app.split('-')[0].capitalize()} is never searched by Optimizearr's upgrade search "
                      "(read-only)")
             continue
         c = dict(_H2_DEFAULTS)
@@ -37870,7 +39153,7 @@ def _huntarr2(res, glob, insts):
         acc.quiet.append(q)
         acc.active = hrs / 24
     elif windows:
-        res.miss("search_window", "the instances have different search windows; the sweep has one quiet_hours "
+        res.miss("search_window", "the instances have different search windows; the upgrade search has one quiet_hours "
                  "for all: set it yourself")
     acc.emit(res, "")
     names = {"sweep.pause": "search_interval", "sweep.batch": "batch_size", "sweep.lanes": "batch_size",
@@ -37943,7 +39226,7 @@ def import_rangarr(res, obj, opts):
     for k in ("interleave_instances", "interleave_types"):
         if k in g:
             used.add(k)
-            res.miss(pre + k, "the sweep picks the order itself", g[k])
+            res.miss(pre + k, "the upgrade search picks the order itself", g[k])
     if "dry_run" in g:
         used.add("dry_run")
         res.mapped.append({"from": pre + "dry_run", "to": "(the default)", "value": g["dry_run"],
@@ -37952,10 +39235,10 @@ def import_rangarr(res, obj, opts):
     for n, ic in (obj.get("instances") or {}).items() if isinstance(obj.get("instances"), dict) else []:
         t = str((ic or {}).get("type") or "") if isinstance(ic, dict) else ""
         if t and t not in ("radarr", "sonarr"):
-            res.miss(f"instances.{n}", f"{t}: never searched by Optimizearr's sweep")
+            res.miss(f"instances.{n}", f"{t}: never searched by Optimizearr's upgrade search")
         elif isinstance(ic, dict) and ic.get("enabled") is False:
-            res.miss(f"instances.{n}", "this instance is off in the file: skipped (the lanes come from global:, "
-                     "and the sweep searches every library this tool manages)")
+            res.miss(f"instances.{n}", "this instance is off in the file: skipped (the searches come from global:, "
+                     "and the upgrade search searches every library this tool manages)")
     acc.emit(res, "")
 
 
@@ -37984,7 +39267,7 @@ def import_upgradinatorr(res, text, opts):
         if sec == "General":
             continue
         if app is None:
-            res.miss(pre + k, f"{sec}: never searched by Optimizearr's sweep", v)
+            res.miss(pre + k, f"{sec}: never searched by Optimizearr's upgrade search", v)
             continue
         seen = True
         if k == "Count":
@@ -37996,20 +39279,20 @@ def import_upgradinatorr(res, text, opts):
                 acc.excl.append(v)
         elif k == "TagName":
             if v:
-                res.miss(pre + k, "it tags searched titles in the arr; Optimizearr's sweep writes no tags", v)
+                res.miss(pre + k, "it tags searched titles in the arr; Optimizearr's upgrade search writes no tags", v)
         elif k == "Monitored":
             if v.lower() != "true":
-                res.miss(pre + k, "the sweep searches monitored titles only", v)
+                res.miss(pre + k, "the upgrade search searches monitored titles only", v)
         elif k == "MovieStatus" and v.lower() == "released":
             res.mapped.append({"from": pre + k, "to": "(always)", "value": v,
                                "note": "the sweep never searches an unreleased title"})
         elif k == "SeriesStatus":
             if v:
-                res.miss(pre + k, "the sweep searches series in every status; to leave ended or continuing ones out, "
+                res.miss(pre + k, "the upgrade search searches series in every status; to leave ended or continuing ones out, "
                          "tag them and list the tag in sweep.exclude_tags", v)
         elif k == "MovieStatus":
             if v:
-                res.miss(pre + k, "the sweep searches released movies in every status; to leave some out, tag them "
+                res.miss(pre + k, "the upgrade search searches released movies in every status; to leave some out, tag them "
                          "and list the tag in sweep.exclude_tags", v)
         elif k == "Unattended":
             res.mapped.append({"from": pre + k, "to": "(the schedule)", "value": v,
@@ -38017,7 +39300,7 @@ def import_upgradinatorr(res, text, opts):
                                        "Schedule)"})
         elif k == "QualityProfileName":
             if v:
-                res.miss(pre + k, "the sweep looks at every profile; leave titles out with sweep.exclude_tags", v)
+                res.miss(pre + k, "the upgrade search looks at every profile; leave titles out with sweep.exclude_tags", v)
         else:
             res.miss(pre + k, "no setting here does the same", v)
     if not seen:
@@ -38052,10 +39335,10 @@ def import_decluttarr(res, obj, opts):
     if "test_run" in g:
         used_g.add("test_run")
         res.mapped.append({"from": "general.test_run", "to": "(the default)", "value": g["test_run"],
-                           "note": "queue-clean only reports until you tick its removals on Settings → Schedule"})
+                           "note": "Queue cleaning only reports until you tick its removals on Settings → Schedule"})
     if "timer" in g:
         used_g.add("timer")
-        res.miss("general.timer", "the schedule is Settings → Schedule (queue-clean runs every 30 minutes)",
+        res.miss("general.timer", "the schedule is Settings → Schedule (Queue cleaning runs every 30 minutes)",
                  g["timer"])
     if g.get("ignored_download_clients"):
         used_g.add("ignored_download_clients")
@@ -38112,7 +39395,7 @@ def import_decluttarr(res, obj, opts):
                 res.miss("jobs.remove_bad_files.keep_archives", "unpacking is left to Unpackerr: an archive waiting "
                          "to be unpacked gets no strikes for unpack_wait_hours", conf["keep_archives"])
         if job == "remove_failed_imports" and conf.get("message_patterns"):
-            res.miss("jobs.remove_failed_imports.message_patterns", "queue-clean sorts the arr's own messages "
+            res.miss("jobs.remove_failed_imports.message_patterns", "Queue cleaning sorts the arr's own messages "
                      "itself (failed import, not an upgrade, malware, needs you); patterns are not copied")
     for job in ("remove_done_seeding",):
         if job in jobs:
@@ -38123,7 +39406,7 @@ def import_decluttarr(res, obj, opts):
         if job in jobs:
             used_j.add(job)
             conf = jobs[job] if isinstance(jobs[job], dict) else {}
-            res.miss(f"jobs.{job}", "searching is the upgrade search (sweep): its missing and cutoff lanes are on "
+            res.miss(f"jobs.{job}", "searching is the upgrade search: it looks for missing titles and cutoff upgrades "
                      "by default once you turn it on")
             own = "min_days_between_searches" in conf
             d = _imp_num(conf.get("min_days_between_searches", jd.get("min_days_between_searches")), 1)
@@ -38314,9 +39597,9 @@ def import_cleanuparr(res, db, opts):
     if qc:
         if qc.get("enabled") is not None and not qc["enabled"]:
             res.warn("Cleanuparr's queue cleaner is off in this database: its numbers are imported anyway, and "
-                     "queue-clean only reports until you tick its removals")
+                     "Queue cleaning only reports until you tick its removals")
         if qc.get("cron_expression"):
-            res.miss("queue_cleaner.cron_expression", "the schedule is Settings → Schedule (queue-clean every 30 "
+            res.miss("queue_cleaner.cron_expression", "the schedule is Settings → Schedule (Queue cleaning every 30 "
                      "minutes)", qc["cron_expression"])
         n = _imp_num(qc.get("failed_import_max_strikes"), 0)
         if n is not None:
@@ -38332,7 +39615,7 @@ def import_cleanuparr(res, db, opts):
             res.miss("queue_cleaner.failed_import.force_import", "Force Import is not offered: those downloads are "
                      "listed as needs you", True)
         if qc.get("failed_import_pattern_mode"):
-            res.miss("queue_cleaner.failed_import.patterns", "queue-clean sorts the arr's own messages itself; "
+            res.miss("queue_cleaner.failed_import.patterns", "Queue cleaning sorts the arr's own messages itself; "
                      "patterns are not copied")
         if _imp_num(qc.get("errored_max_strikes"), 1):
             res.miss("queue_cleaner.errored.max_strikes", "errored downloads: no rule of their own here",
@@ -38434,8 +39717,8 @@ def import_cleanuparr(res, db, opts):
         if iv:
             acc.pause.append(int(iv) * 60)
         if sk.get("selection_strategy"):
-            res.miss("seeker: selection strategy", "the sweep ranks by watched titles and the largest gain (its "
-                     "cf_score lane is the custom-format strategy)", sk["selection_strategy"])
+            res.miss("seeker: selection strategy", "the upgrade search ranks by watched titles and the largest gain (its "
+                     "custom-format score search is that strategy)", sk["selection_strategy"])
     for r in db.get("seeker_instance_configs") or []:
         if not r.get("enabled"):
             continue
@@ -38454,7 +39737,7 @@ def import_cleanuparr(res, db, opts):
     acc.emit(res, "seeker: ")
     if (db.get("general_configs") or [{}])[0].get("dry_run"):
         res.mapped.append({"from": "general: dry run", "to": "(the default)", "value": True,
-                           "note": "queue-clean only reports until you tick its removals"})
+                           "note": "Queue cleaning only reports until you tick its removals"})
 
 
 def import_qbit_manage(res, obj, opts):
@@ -39141,6 +40424,7 @@ def cmd_import(model, args):
 RECENT_RETRY_DEFAULTS = {"hours": 24, "every_hours": 2, "max_per_day": 20}
 RECENT_RETRY_LIMITS = {"hours": (1, 168), "every_hours": (1, 168), "max_per_day": (1, 200)}
 SWEEP_HOURLY_MAX = 1000
+SWEEP_LANE_MAX = 5000            # searches a day for one lane (sweep.lanes), as max_searches_per_day's field
 
 
 def sweep_extras_check(c):
@@ -39170,8 +40454,15 @@ def sweep_extras_check(c):
         if not isinstance(lx, dict) or any(not k.startswith("_") and (k not in LANE_ORDER or not isinstance(v, list) or
                                                                       not all(isinstance(t, str) for t in v))
                                            for k, v in lx.items()):
-            die('config: sweep.lane_exclude_tags maps a lane (x264, cf_score, cutoff, missing) to tag labels, e.g. '
+            die(f'config: sweep.lane_exclude_tags maps a lane ({", ".join(LANE_ORDER)}) to tag labels, e.g. '
                 '{"cutoff": ["no-upgrade"]}')
+    lv = sw.get("lanes")
+    if lv is not None:
+        bad = [k for k, v in lv.items() if not k.startswith("_") and (k not in LANE_ORDER or not (
+            v is None or (_plain_int(v) and v <= SWEEP_LANE_MAX)))] if isinstance(lv, dict) else ["(not an object)"]
+        if bad:
+            die(f"config: sweep.lanes gives each lane ({', '.join(LANE_ORDER)}) its searches a day: a whole number "
+                f"from 0 (off) to {SWEEP_LANE_MAX}, or null (no lane cap); wrong: {bad[:5]}")
     uc = c.get("unpackerr")
     if uc is not None:
         if not isinstance(uc, dict) or [k for k in uc if not k.startswith("_") and k not in UNPACKERR_KEYS]:
@@ -39829,6 +41120,9 @@ def main(argv=None):
                                               help="read-only: what unblock, rename, plex-fix-date or ms-fix-date "
                                                    "would do")
     sp.add_argument("--server", choices=MS_KINDS, help="ms-fix-date, ms-refresh: jellyfin or emby")
+    sp.add_argument("--client", help="sab-resume, nzbget-resume, and the torrent buttons with several qBittorrents: "
+                                     "which server, by its name in the config (sab/nzbget: needed "
+                                     "when there are several)")
     sp.add_argument("--profile", type=int, help="add-title: the quality profile's id")
     sp.add_argument("--monitored", choices=("yes", "no"), help="add-title: monitor the title or not")
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
@@ -39872,8 +41166,8 @@ def main(argv=None):
     sp = p("posters", help="read-only: cache the arr posters of the titles the page lists (Leaving Soon first, then "
                            "the audit's titles) in state/posters")
     sp.add_argument("--max", type=int, default=POSTER_RUN_MAX,
-                    help=f"fetch at most this many posters a run (missing first, then the oldest; at most "
-                         f"{POSTER_RUN_CAP})")
+                    help=f"fetch at most this many missing posters a run (at most {POSTER_RUN_CAP}); then at most "
+                         f"{POSTER_REFRESH_MAX} older than {POSTER_MAX_AGE // 86400} days, within the same total")
     p("backup-check", help="read-only: open each arr's newest backup zip and integrity-check its database copy")
     p("load-report")
     p("plex-check", help="read-only: arr files vs Plex (missing, stale paths, duplicates, unmatched, watched state)")
@@ -39922,7 +41216,9 @@ def main(argv=None):
     sp.add_argument("--draft-lib", metavar="NAME=APP=VARIABLE=URL", help=WIZARD_LIB_HELP)
     sp = p("test-client", help="one read-only call to a Transmission, Deluge, rTorrent or NZBGet block (the page's "
                                "Test on its card)")
-    sp.add_argument("kind", choices=sorted(DL_CLASSES))
+    sp.add_argument("kind", choices=sorted(set(DL_CLASSES) | {"qbit"}))
+    sp.add_argument("--client", help="NZBGet, qBittorrent: which server, by its name in the config (needed when there "
+                                     "are several)")
     sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, read-only)")
@@ -39957,6 +41253,15 @@ def main(argv=None):
     sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
+    sp = p("fix-resolution-label", help="files labelled 2160p whose video is smaller: set the label to the same "
+                                         "source at the measured resolution (dry run unless --apply --understood)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY:WxH",
+                    help="one file as the 4K HDR check saw it (the page passes these); without it every such file")
+    sp.add_argument("--max", type=int, default=RESLABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
     sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
     sp.add_argument("dir", help="the backup folder to restore from")
     sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
@@ -39991,7 +41296,7 @@ def main(argv=None):
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
               "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
               "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
-              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,

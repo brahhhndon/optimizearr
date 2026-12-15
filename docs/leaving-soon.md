@@ -21,7 +21,7 @@ Leaving Soon rules**. Under the collection's name and grace period, **Libraries*
 library that isn't read only: its media server (the only one you have is the default), its library there (the names
 the last Plex or Jellyfin/Emby check read are suggested) and the two rules that put a title in (watched more than, and
 never played and added more than, in days). **Save libraries…** shows the change on a confirm page; it also adds the
-library to that server's **Libraries it may change** when it isn't there. A blank library takes it out of Leaving
+library to that server's **Libraries the date fix may change** when it isn't there. A blank library takes it out of Leaving
 Soon (only when the config file gives it no other rule). Leaving Soon itself has no on button yet: while it is off,
 the **Leaving Soon** page says so once and lists the three real steps (fill in the rules; set `"enabled": true` in
 the `leaving_soon` block of the config file, the one step with no button; turn on the Leaving Soon sync on
@@ -31,7 +31,7 @@ reads both switches: **Off** (or **Off: no library set**), **On, deleting off**,
 below are the same settings in the config file.
 
 1. A media server block: `plex`, `jellyfin` or `emby`, with the library in its `sections` (the only libraries this
-   tool may change; the **Libraries it may change** field on its card). A library's `"server"` is `plex`, `jellyfin`
+   tool may change; the **Libraries the date fix may change** field on its card). A library's `"server"` is `plex`, `jellyfin`
    or `emby`. **Save libraries…** always writes it. Left out in a hand-written config, it is Plex when the config has
    Plex, else the only Jellyfin or Emby there is (with both Jellyfin and Emby and no Plex, each library names its
    own); adding or removing a media server on Settings → Integrations then writes the server such a library uses now,

@@ -76,10 +76,10 @@ class WritersNotSetUp(unittest.TestCase):
 
     def test_a_writer_not_set_up_is_not_counted_as_changing_things(self):
         h = sched(self.JOBS, blocks=TORRENT_BLOCKS, writer_setup={})
-        self.assertIn("1 on, 0 changing things", words(h))
+        self.assertIn("1 of 3 on · 0 can change your apps", words(h))
         h = sched(self.JOBS, blocks=TORRENT_BLOCKS,
                   writer_setup={"mover-pause": True, "space-pause": True, "qbit-category": True})
-        self.assertIn("1 on, 1 changing things", words(h))
+        self.assertIn("1 of 3 on · 1 can change your apps", words(h))
         r = row(h, "mover-pause")
         self.assertNotIn("Not set up", r)
         self.assertIn(S.PAUSE_JOB_SET_UP, words(r))
@@ -142,12 +142,12 @@ class RecommendedOff(unittest.TestCase):
 
     def test_a_recommended_job_off_is_named_and_its_fold_opens(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": False}, "arr-settings": {}})
-        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class=mut>3 of 4 on · 1 "
+        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class='mut scnt'>3 of 4 on · 1 "
                       "recommended job off: Format and profile backup</span>", h)
 
     def test_all_recommended_on_stays_folded(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": True}})
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class=mut>3 of 3 on · all of them "
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt'>3 of 3 on · all of them "
                       "recommended</span>", h)
 
     def test_two_off_is_counted(self):
@@ -269,7 +269,7 @@ class Words(unittest.TestCase):
         self.assertIn("title='24-hour clock, for example 03:30'", h)
         self.assertIn("hours between runs <input type=number name='every_fleet'", h)
         self.assertNotIn("> hours</label>", h)                          # no "every [1] hours"
-        self.assertIn("every hour <span class=mut>· Change…", h)
+        self.assertIn("every hour · Change</summary>", h)
 
     def test_refusals_are_plain_and_name_their_row(self):
         for f, job, said in (({"sw_shown": "1", "sw_quiet": "25:00-07:00"}, "sweep",
@@ -288,7 +288,7 @@ class Words(unittest.TestCase):
             self.assertNotIn("sweep.", str(cm.exception))
 
     def test_repair_imports_says_it_renames_and_where(self):
-        self.assertIn("then renames those files, in every library that isn't read only", S.job_label("repair-imports")[1])
+        self.assertIn("renames the file, in every library that isn't read only", S.job_label("repair-imports")[1])
         self.assertEqual(S.writer_does("repair-imports")[0], S.REPAIR_IMPORTS_DOES)
         self.assertIn(S._e(S.REPAIR_IMPORTS_DOES), S.schedule_danger_text([("repair-imports", "Repair imports")], []))
         h = sched({"repair-imports": {}}, modes={"radarr": {"mode": "tiered"}, "sonarr-ro": {"mode": "protect"},
@@ -296,7 +296,7 @@ class Words(unittest.TestCase):
         self.assertIn("Renames files in: radarr, sonarr.", words(row(h, "repair-imports")))
 
     def test_backup_says_weekly_by_default(self):
-        self.assertIn("weekly copy by default", S.job_label("backup")[1])
+        self.assertIn("each week", S.job_label("backup")[1])
         self.assertNotIn("nightly", S.job_label("backup")[1])
 
     def test_the_intro_covers_the_boxes_under_downloads(self):
@@ -304,10 +304,8 @@ class Words(unittest.TestCase):
         self.assertIn("torrent jobs under Downloads", lead)
         h = sched({"qbit-tag": {}, "qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
         for n in ("qbit-tag", "qbit-category"):
-            self.assertIn("only reports until you tick the box below", row(h, n), n)
+            self.assertIn("Reads only until you tick the box below", row(h, n), n)
             self.assertNotIn("Settings → Schedule is ticked", row(h, n), n)
-        # Tasks keeps the sentence that names the page
-        self.assertIn(S.APPLY_SELF_REF, S.job_label("qbit-tag")[1])
         self.assertNotIn("qbit_writes.category_moves", S.APPLY_TICK["qbit-category"][1])
 
 
@@ -331,11 +329,11 @@ class Layout(unittest.TestCase):
         h = sched({}, sweep={})
         names = re.findall(r"<input (?:type=number )?name=(sw_\w+)[^>]*class=pace", h)
         self.assertEqual(names, ["sw_quiet", "sw_batch", "sw_pause_min", "sw_max_searches_per_day"])
-        # 6.2 (P30): no grey "no limit" in the field; the defaults are the line under the fields
-        self.assertNotIn("placeholder='no limit'", h)
-        self.assertIn("no daily limit", h)
+        # 1.0.5 (owner's call, reversing 6.2): each default is the field's grey placeholder, said once
+        self.assertIn("placeholder='no limit (default)'", h)
+        self.assertNotIn("no daily limit", h)
         w = [d["width"][0] for sels, d, _o in _rules(S.CSS) if "input.pace" in sels]
-        self.assertEqual(w, ["9.5em"])
+        self.assertEqual(w, ["11em"])          # 1.0.5: room for the grey "no limit (default)"
         # on a phone the pace fields keep one width (the cards' number-field cap and auto width don't win)
         m = "(max-width:760px)"
         self.assertEqual(css_winner("table.cards td.when label input.pace",
@@ -386,3 +384,132 @@ class BigDemo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WriterRequirementsEachSaid(unittest.TestCase):
+    """1.0.5: "It needs (1)… (2)…" didn't say which of the two was met"""
+
+    def test_parts_from_the_config(self):
+        p = S.writer_setup_parts({})["mover-pause"]
+        self.assertEqual([ok for ok, _ in p], [False, False])
+        self.assertIn("none yet", p[0][1])
+        self.assertIn("off (<code>qbit_writes.mover_pause.enabled</code> isn't true)", p[1][1])
+        c = {"qbit": {"url": "http://qb.example:8080"},
+             "qbit_writes": {"enabled": True, "mover_pause": {"enabled": True}}}
+        p = S.writer_setup_parts(c)["mover-pause"]
+        self.assertEqual([ok for ok, _ in p], [True, False])
+        self.assertIn("qBittorrent", p[0][1])
+        self.assertIn("on, but it has no cache_map (which folders are on the cache)", p[1][1])
+        c["qbit_writes"]["mover_pause"]["cache_map"] = {"/data": "/mnt/cache/data"}
+        self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["mover-pause"]], [True, True])
+
+    def test_the_row_marks_each(self):
+        parts = S.writer_setup_parts({"qbit": {"url": "http://qb.example:8080"}, "qbit_writes": {"enabled": True}})
+        h = sched(WritersNotSetUp.JOBS, blocks=TORRENT_BLOCKS, writer_setup={}, writer_parts=parts)
+        r = row(h, "mover-pause")
+        self.assertIn("Not set up: does nothing yet.", words(r))
+        self.assertIn("<li class=wok><span aria-hidden=true>✓</span> <span class=sr>done: </span>A torrent client "
+                      "with its buttons on: qBittorrent.</li>", r)
+        # K17b: a step still to do is the amber ○, not the red ✗ of a failed check
+        self.assertIn("<li class=wtodo><span aria-hidden=true>○</span> <span class=sr>not yet: </span>Mover pausing", r)
+
+
+class CompareJobsSayWhatAndWhere(unittest.TestCase):
+    """1.0.5: "Compares … with TRaSH" said neither what, whether it writes, nor where to read it"""
+
+    def test_rows(self):
+        h = sched({"trash-watch": {}, "dict-watch": {}}, blocks={})
+        t, d = row(h, "trash-watch"), row(h, "dict-watch")
+        self.assertIn("Reads only.", words(t))
+        self.assertIn("<a href='/trash'>See its results →</a>", t)
+        self.assertIn("<a href='/dict'>See its results →</a>", d)
+        self.assertIn("Nothing changes unless you stage a fix", words(d))
+
+
+
+class EveryRowSaysWhatItDoes(unittest.TestCase):
+    """1.0.5: a first-time user knows what each job looks at, what it does and where to see it; every page or setting
+    named is a link"""
+    ALL = {n: {} for n in S.JOB_ORDER}
+
+    def page(self, **extra):
+        jobs = dict(self.ALL, sweep={})
+        return sched(jobs, blocks={}, **extra)
+
+    def test_every_job_has_words_and_they_lead_with_reads_or_changes(self):
+        for n in ["sweep"] + list(S.JOB_ORDER):
+            line = S.job_label(n)[1]
+            self.assertTrue(line.strip(), n)
+            if n == "posters":
+                continue
+            # Round 26 J10: the backup writes only its own folder, so it says plainly it doesn't change the arrs
+            self.assertRegex(line, r"^(Reads only|Changes things|Doesn't change your arrs:)", n)
+            self.assertNotIn("[[", line, n)
+            self.assertIn(n, S.JOB_WORDS)
+
+    def test_no_settings_arrow_outside_a_link(self):
+        for extra in ({}, {"writer_setup": {"qbit-category": True, "mover-pause": True, "space-pause": True}},
+                      {"rules_on": {"leaving_soon": "off"}}):
+            h = self.page(**extra)
+            for n in ["sweep"] + list(S.JOB_ORDER):
+                r = row(h, n)
+                self.assertTrue(r, n)
+                bare = re.sub(r"<a\b[^>]*>.*?</a>", "", r, flags=re.S)
+                self.assertNotIn("Settings →", words(bare), n)
+
+    def test_every_marker_resolves_to_a_served_page(self):
+        served = set(S.NAV_PAGES) | {"/", "/fix", "/settings", "/system/logs", "/activity", "/leaving-soon", "/search",
+                                     "/templates", "/dict", "/trash", "/backups", "/mismatches", "/profiles/lidarr"}
+        texts = list(S.JOB_WORDS.values()) + [v[1] for v in S.APPLY_TICK.values()] + list(S.APPLY_TICK_NEEDS.values())
+        keys = set()
+        for t in texts:
+            keys |= {m.group(1) for m in S._MARKER_RX.finditer(t)}
+        self.assertTrue(keys)
+        for k in keys:
+            href, ext = S.marker_href(k)
+            self.assertTrue(href, k)
+            if ext:
+                self.assertTrue(href.startswith(S.REPO_URL + "/blob/main/docs/"), k)
+            else:
+                self.assertIn(urllib.parse.urlsplit(href).path, served, k)
+
+    def test_guide_anchors_exist(self):
+        for k, (doc, anchor) in S.SCHEDULE_GUIDES.items():
+            with open(os.path.join(os.path.dirname(HERE), "docs", doc), encoding="utf-8") as fh:
+                heads = [re.sub(r"^#+\s*", "", x).strip() for x in fh.read().splitlines() if re.match(r"#+ ", x)]
+            slugs = {re.sub(r"[^a-z0-9 _-]", "", h.lower()).replace(" ", "-") for h in heads}
+            self.assertIn(anchor, slugs, k)
+
+    def test_markers_never_let_text_make_html(self):
+        self.assertEqual(S.marked_html("<b>x</b> [[nope|a]]"), "&lt;b&gt;x&lt;/b&gt; a")
+        self.assertIn("<a href='/queue'>Queue</a>", S.marked_html("see [[queue|Queue]]"))
+
+    def test_torrent_rows_explain_the_jargon(self):
+        sig = S.job_label("qbit-signals")[1]
+        for part in ("unlinked", "no copy of its files in your library", "dead", "tracker error"):
+            self.assertIn(part, sig)
+        self.assertNotIn("qbit_manage", " ".join(S.job_label(n)[1] for n in S.JOB_ORDER))
+        t = S.job_label("torrent-audit")[1]
+        self.assertIn("To fix → Torrent clients", t)
+
+    def test_apply_tick_says_what_ticking_does_and_where_undo_is(self):
+        h = sched({"qbit-tag": {}}, blocks=TORRENT_BLOCKS)
+        r = row(h, "qbit-tag")
+        self.assertIn("add the tags (unticked: it only lists what it would tag, in its log)", r)
+        self.assertIn("Undo: <a href='/fix?area=torrents'>To fix → Torrent clients: torrents to tidy</a>", r)
+
+    def test_category_says_its_requirements_once(self):
+        h = sched({"qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={},
+                  writer_parts={"qbit-category": S.writer_setup_parts({})["qbit-category"]})
+        r = words(row(h, "qbit-category"))
+        self.assertEqual(r.count("whose buttons are on"), 0)
+        self.assertIn("Not set up: does nothing yet.", r)
+        h = sched({"qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
+        self.assertIn("by the rules set in the config file", words(row(h, "qbit-category")))
+
+    def test_results_link_not_doubled(self):
+        h = self.page()
+        for n in ("drift", "import-check", "trash-watch", "dict-watch"):
+            r = row(h, n)
+            href = S.SCHEDULE_RESULTS_PAGE.get(n) or S.FINDINGS_LINK[n]
+            self.assertEqual(r.count(f"href='{S._e(href)}'"), 1, n)

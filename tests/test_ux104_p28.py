@@ -241,7 +241,7 @@ class GeneralTab(SCF.Base):
     def test_unchanged_general_form_changes_nothing(self):
         _, body, _ = self.save({"section": "general", "allowed_hosts": "", "ui_theme": "dark",
                                 "update_check_shown": "1"}, False)
-        self.assertIn("Nothing changes", words(body.decode()))
+        self.assertIn("Nothing to save The form already matches the settings", words(body.decode()))
 
     def test_theme_save_still_passes_the_model_check(self):
         self.save({"section": "general", "allowed_hosts": "", "ui_theme": "light", "update_check_shown": "1"})

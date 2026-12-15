@@ -155,7 +155,7 @@ class SectionBars(unittest.TestCase):
             fid = S.section_form_id("mm", n)
             self.assertEqual(h.count(f"<form id={fid} "), 1)
             self.assertEqual(h.count(f"type=checkbox form={fid} "), 1)              # names only its own rows
-        self.assertEqual(h.count("Select the first 10"), 2)
+        self.assertEqual(h.count("Select all (1)"), 2)                           # one title each: all of them
         one = S.render_mismatches(mm, lambda *a: [], libs=libs, q={"select_all": "radarr2"})
         ticked = re.findall(r"type=checkbox form=([\w-]+) [^>]* checked>", one)
         self.assertEqual(ticked, [S.section_form_id("mm", "radarr2")])            # Select all is per section

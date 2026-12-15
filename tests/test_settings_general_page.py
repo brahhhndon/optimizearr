@@ -185,7 +185,7 @@ class PlanSummary(RV.Base):
         self.assertNotIn("other change", html)
         # the confirm page doesn't repeat the formats this tool didn't build: one muted line (Changes has the table)
         self.assertNotIn("&lt;x&gt;", html)
-        self.assertIn("1 format this tool didn't build is left as it is (decided on Changes).", html)
+        self.assertIn("1 format you didn't build stays as it is (you can decide them on Changes).", html)
         h2 = S.render_plan_summary({"libraries": [], "foreign": [{"instance": "radarr", "name": "<x>",
                                                                   "profiles": [["HD", 1500]]}]})
         self.assertIn("&lt;x&gt;", h2)
@@ -210,7 +210,7 @@ class BackupNow(C.ServiceBase):
         self.assertIn("running", S.backup_now_html({"enabled": True, "running": True}))
 
     def test_backups_page_staged_note_stands_alone(self):
-        note = "<span class=mut>To turn this job on here (Turn on and run now…), first apply or discard the staged changes.</span>"
+        note = S.turn_on_off_html(2)               # round 26: the greyed button and its reason
         with mock.patch.object(S, "turn_on_form", lambda n, back: note):
             out = S.backup_now_html({"enabled": False})
         # one note that names the weekly job and why there is no button (7.15), no dangling "turns the … on"

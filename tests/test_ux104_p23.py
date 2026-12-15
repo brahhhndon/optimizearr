@@ -244,9 +244,13 @@ class LibraryRefusals(Served):
              "offered": [("protect", ""), ("addon", ""), ("tiered", ""), ("anime", "")]}
         h = S.libraries_mode_select("radarr", m, ["standard"])
         self.assertIn("<option value=protect disabled>Read only (not while Leaving Soon lists it)</option>", h)
-        self.assertIn("Read only: radarr is in Leaving Soon&#x27;s libraries (<a href='/settings?tab=rules&amp;open="
-                      "leaving_soon#ls-libraries'>Settings → Rules</a>): take it out there first.", h)
+        # K10: the reason is its own muted line, under the row's per-title copies (libraries_ls_note)
+        self.assertNotIn("Leaving Soon uses", h)
+        self.assertEqual("<div class='mut fhelp'>Can't switch to Read only while Leaving Soon uses radarr: take "
+                         "it out on <a class=nw href='/settings?tab=rules&amp;open=leaving_soon#ls-libraries'>Settings → "
+                         "Rules</a> first.</div>", S.libraries_ls_note("radarr", m))
         m["ls_listed"] = False
+        self.assertEqual("", S.libraries_ls_note("radarr", m))
         self.assertIn("<option value=protect>Read only</option>", S.libraries_mode_select("radarr", m, ["standard"]))
         cfg = {"leaving_soon": {"enabled": True, "libraries": {"radarr": {}}}}
         self.assertTrue(S.ls_blocks_read_only(cfg, "radarr"))
@@ -363,8 +367,8 @@ class Words(unittest.TestCase):
     """1.F25, 1.35, 1.F22, 1.F20, 1.F23, 1.F26"""
     def test_rules_lead_and_its_jobs(self):
         lead = S.settings_tab_lead("rules")
-        self.assertIn("Saving changes no app. Queue rules sort the Queue page right away; removals and Leaving Soon "
-                      "act once their job is on.", lead)
+        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app. Queue rules sort the Queue "
+                      "page right away; removals and Leaving Soon act once their job is on.", lead)
         self.assertNotIn("Saving changes nothing", lead)
         h = S.render_integration_forms({"blocks": {}}, rules=True)
         self.assertIn(f"<a href='{S.schedule_href('queue-clean')}'>Queue cleaning</a>", h)
@@ -374,16 +378,16 @@ class Words(unittest.TestCase):
         cfg = {"service": {"jobs": jobs}}
         v = {"jobs": S.service_config(cfg)["jobs"], "blocks": blocks, "sweep": {}}
         h = S.render_config_tab("schedule", v, True)
-        return dict(re.findall(r"<summary><b>([^<]*)</b> <span class=mut>([^<]*)</span>", h))
+        return dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", h))
 
     def test_writers_count_what_changes_things(self):
         blocks = {k: {"url": "http://x:1"} for k in ("qbit", "sab", "plex", "bazarr", "tautulli", "seerr")}
         got = self.schedule({"queue-clean": {"enabled": True}}, blocks)
         w = got[S.SCHEDULE_WRITERS_GROUP]
-        self.assertRegex(w, r"^\d+ on, \d+ changing things")
-        on, changing = map(int, re.match(r"^(\d+) on, (\d+)", w).groups())
+        self.assertRegex(w, r"^\d+ of \d+ on · \d+ can change your apps")
+        on, changing = map(int, re.match(r"^(\d+) of \d+ on · (\d+)", w).groups())
         got2 = self.schedule({"queue-clean": {"enabled": True, "apply": True}}, blocks)
-        on2, changing2 = map(int, re.match(r"^(\d+) on, (\d+)", got2[S.SCHEDULE_WRITERS_GROUP]).groups())
+        on2, changing2 = map(int, re.match(r"^(\d+) of \d+ on · (\d+)", got2[S.SCHEDULE_WRITERS_GROUP]).groups())
         self.assertEqual(on, on2)
         self.assertEqual(changing2, changing + 1)       # the remove tick is what makes it change things
 
@@ -461,10 +465,10 @@ class BigDemo(unittest.TestCase):
     def test_rules_and_schedule(self):
         st, page = get(DEMO.port, "/settings?tab=rules")
         self.assertIn("Defaults, removals off", page)
-        self.assertIn("Saving changes no app.", page)
+        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.", page)
         st, page = get(DEMO.port, "/settings?tab=schedule")
-        summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class=mut>([^<]*)</span>", page))
-        self.assertRegex(summ[S.SCHEDULE_WRITERS_GROUP], r"^\d+ on, \d+ changing things")
+        summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", page))
+        self.assertRegex(summ[S.SCHEDULE_WRITERS_GROUP], r"^\d+ of \d+ on · \d+ can change your apps")
         self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ ticked, none running \(app not set up\)")
 
 

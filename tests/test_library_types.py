@@ -199,7 +199,7 @@ class Wizard(unittest.TestCase):
         self.assertIn(("Managed (4K)", ["radarr-4k"]), g["modes"])
         self.assertIn(("Managed (anime)", ["sonarr-anime"]), g["modes"])
         prof = S._wiz_profiles(d, W.ctx(cfg))
-        self.assertIn("radarr-4k <span class=mut>radarr, Managed (4K)</span>", prof)
+        self.assertIn("<b>radarr-4k</b> <span class=mut>· Radarr · Managed (4K)</span>", prof)   # Round 26 J16
         self.assertIn("Managed (anime): its own formats, profiles and qualities stay", prof)
 
 
@@ -387,7 +387,7 @@ class RulesWords(unittest.TestCase):
         self.assertIn("for each library its media server (Plex, Jellyfin or Emby), its library there and the rules "
                       "that put a title in. Exclusions and the other rules are set in the config file", html)
         self.assertNotIn("which titles go in", html)
-        self.assertIn("an executable inside the download; at once", html)              # each category says what
+        self.assertIn("An executable inside the download; at once", html)              # each category says what (K16: capital)
         self.assertIs(S.INTEGRATION_DEFAULTS["leaving_soon"]["efficient_first"]["enabled"], False)
 
     def test_internal_names_left_the_page_words(self):
@@ -408,3 +408,21 @@ class RulesWords(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SchedulePostersPerNight(unittest.TestCase):
+    def test_saved_blank_and_refused(self):
+        cfg = W.fixture(service={"jobs": {"posters": {"enabled": True, "at": "03:20"}}})
+        base = {"section": "schedule", "en_posters": "on", "kind_posters": "at", "at_posters": "03:20", "po_shown": "1"}
+        m, _w = S.config_mutation(dict(base, po_per_night="800"), cfg)
+        work = copy.deepcopy(cfg)
+        m(work)
+        self.assertEqual(work["service"]["jobs"]["posters"]["per_night"], 800)
+        m, _w = S.config_mutation(dict(base, po_per_night=""), work)
+        m(work)
+        self.assertNotIn("per_night", work["service"]["jobs"]["posters"])
+        for bad in ("0", "5001", "x"):
+            with self.assertRaises(S.ScheduleFieldError):
+                S.config_mutation(dict(base, po_per_night=bad), cfg)
+        with self.assertRaises(ValueError):
+            S.service_config({"service": {"jobs": {"verify": {"per_night": 5}}}})

@@ -55,16 +55,23 @@ class TorrentRowsWithButtonsOff(C.ServiceBase):
         svc.cfg = dict(svc.cfg, qbit={"url": "http://q:8080"})
         items = [dict(i, ignored=False) for i in svc.fix_items()]
         html_ = S.render_fix(items, tab="storage")
-        self.assertNotIn("turned on at see", html_)
-        self.assertIn("No Remove… button", html_)
+        self.assertNotIn("on at see", html_)
+        # the amber note at the top says there is no Remove… button; the bands don't repeat it (round 26, D8)
+        self.assertNotIn("No Remove… button", html_)
+        self.assertIn("torrent rows here have no Remove…", html_)
+        self.assertIn("remove it in the torrent client.", html_)
         self.assertNotIn("Remove… asks first", html_)
+        self.assertNotIn("((", html_)
+        self.assertNotIn("…))", html_)
         tor = [i for i in items if i["area"] == "torrents"]
         sig = next(i for i in tor if i["id"].endswith("signal:dead"))
         self.assertIn("1 seen dead so far: it is tagged after 3 runs in a row", sig["detail"])
+        self.assertTrue(sig["fix"].startswith('The "Tag dead and unlinked torrents" job tags these once it is on'))
+        self.assertNotIn("(Turn", sig["fix"])
         self.assertNotIn("0 ready", sig["detail"])
         self.assertEqual(sig["link"], "/settings?tab=schedule&open=qbit-signals#job-qbit-signals")
         html_t = S.render_fix(items, tab=S.FIX_TABS and next(t for t, v in S.FIX_TABS.items() if "torrents" in v[1]))
-        self.assertNotIn("turned on at see", html_t)
+        self.assertNotIn("on at see", html_t)
 
 
 if __name__ == "__main__":

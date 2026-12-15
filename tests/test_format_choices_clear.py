@@ -154,7 +154,7 @@ class Recommend(unittest.TestCase):
             self.assertEqual(c, want)
             self.assertIn("judged from its name only", why)
         h = "".join(S.apply_warnings({"foreign": [{"instance": "r", "name": "IMAX", "profiles": [["HD", 50]]}]}, []))
-        self.assertIn("judged from its name only", h)
+        self.assertIn("Judged from its name only", h)                     # the row's own line says it
         self.assertIn("its conditions aren&#x27;t in this plan", h)
 
 
@@ -180,7 +180,12 @@ class Table(unittest.TestCase):
         row = h[h.index("id='fmt-lib-c-0'"):]
         row = row[:row.index("</tr>")]
         self.assertIn("title matches Islanders (required)", row)
-        self.assertIn("<b>Recommended: Keep it scored as it is</b>", row)
+        # the conditions and the recommendation are in the row's Details fold; the row says what it does in one sentence
+        det = row[row.index("<details class=fkdet>"):]
+        self.assertIn("title matches Islanders (required)", det)
+        self.assertIn("We recommend <b>Keep it scored as it is</b>", det)
+        self.assertIn("<span class=fkrec>It only applies to titles matching Islanders and PMTP: your own pick for "
+                      "those.</span>", row)
         self.assertLess(row.index("class='small pri rowpri'"), row.index(">Stop scoring it</button>"))
         self.assertLess(row.index(">Keep it scored as it is</button>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
@@ -188,13 +193,14 @@ class Table(unittest.TestCase):
         self.assertNotIn("Not sure?", h)
         self.assertNotIn("staged in step 1", h)
         self.assertNotIn("Keep all of these", h)
-        self.assertIn("Formats to decide: 0 of 6 decided.", h)
-        self.assertEqual(h.count("Use the recommendations (6)"), 1)     # the page's one
-        self.assertEqual(h.count("Use the recommendations ("), 5)       # and one per library with undecided rows
+        self.assertIn("<div class=fkprog><p>0 of 6 decided</p>", h)
+        self.assertEqual(h.count(">Use all 6 recommendations</button>"), 1)     # the page's one, for every library
+        self.assertEqual(h.count("name='all' value='recommended'"), 1)
+        self.assertNotIn("name='instance' value='lib-a'><input type=hidden name='all'", h)   # no per-library one
 
     def test_one_library_has_one_bulk_button(self):
         pd = dict(PD, foreign=[dict(f, instance="lib-a") for f in SIX[:2]])
-        self.assertEqual(page(pd=pd).count("Use the recommendations ("), 1)
+        self.assertEqual(page(pd=pd).count("name='all' value='recommended'"), 1)
 
     def test_a_press_keeps_the_table_with_its_staged_state(self):
         e = keep("lib-c", "PMTP - Islanders")
@@ -209,7 +215,7 @@ class Table(unittest.TestCase):
         self.assertIn("Staged: keep it scored as it is", row[:row.index("</tr>")])
         self.assertIn("<summary>Change…</summary>", row[:row.index("</tr>")])
         self.assertIn(flash, row[:row.index("</tr><tr id='fmt-lib-c-1'")])   # the result right under its row
-        self.assertIn("Formats to decide: 1 of 6 decided.", h)
+        self.assertIn("<div class=fkprog><p>1 of 6 decided</p>", h)
         self.assertNotIn("<button class=pri>Apply…</button>", h)
         self.assertNotIn("Run plan again</button></form></div><table", h)    # not yet: some are undecided
 
@@ -219,24 +225,27 @@ class Table(unittest.TestCase):
         self.assertIn("All 6 decided. Run plan again to see what they change.", h)
         blk = h[h.index("All 6 decided"):]
         self.assertIn("action='/changes/plan'", blk[:blk.index("</div>")])
-        self.assertNotIn("Formats to decide:", h)
+        self.assertNotIn("of 6 decided</p>", h)
 
     def test_other_staged_changes_still_show_the_choices(self):
         h = page([{"kind": "move", "group": "X", "tier": "t1"}])
-        self.assertIn("<h2>Formats to decide</h2>", h)
+        # the plan is out of date: the answer says so, and the optional choices stay under it
+        self.assertIn("<h2 class='answer warn'>Plan is out of date: the staged changes differ from this plan.", h)
+        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
         self.assertIn("id='fmt-lib-a-0'", h)
-        self.assertNotIn("<h2>What Apply changes</h2>", h)
+        self.assertNotIn("What Apply changes</h3>", h)
 
     def test_plan_step_has_one_line_not_the_table(self):
         h = page()
         step2 = h[h.index("<section id=plan"):h.index("<section id=apply")]
-        self.assertIn("<a href='#formats'>6 formats this tool didn't build still carry a score: choose for each "
-                      "above</a>", step2)
+        self.assertIn("<a href='#formats'>6 optional choices about formats you didn't build ↑</a> (leaving them is "
+                      "safe)", step2)
+        self.assertNotIn("⚠", step2)
         self.assertNotIn("turn the other sync tool off", h)
         self.assertNotIn("<th>library</th><th>format</th><th>scores</th>", step2)
         h = page([keep(f["instance"], f["name"]) for f in SIX])
         step2 = h[h.index("<section id=plan"):h.index("<section id=apply")]
-        self.assertNotIn("choose for each above", step2)
+        self.assertNotIn("optional choices about formats", step2)
 
     def test_own_formats_case_same_differs_and_old(self):
         own = [{"name": "x265 Sev", "to": "x265 SEV", "how": "renamed", "same": "case", "diff": []},
@@ -647,14 +656,15 @@ class ApplyConfirm(unittest.TestCase):
         self.assertEqual(h.count("<li>"), 1)
         self.assertNotIn("<table", h)                                       # no foreign-formats table
         self.assertNotIn("class=warn", h)
-        self.assertIn("<p class=mut>6 formats this tool didn&#x27;t build are left as they are (decided on Changes).",
-                      h.replace("didn't", "didn&#x27;t"))
+        self.assertIn("<p class=mut>6 formats you didn&#x27;t build stay as they are (you can decide them on "
+                      "Changes).", h.replace("didn't", "didn&#x27;t"))
 
     def test_different_libraries_keep_their_own_lines_and_long_lists_fold(self):
         many = [f"F{i}" for i in range(9)]
         pd = {"libraries": [self.lib("lib-a"), self.lib("lib-b", many)]}
         h = S.apply_confirm_text({"plan": ""}, pd, {})
-        self.assertIn("<h2>Apply 10 changes to lib-a, lib-b?</h2>", h)            # nothing staged: the counts title
+        # nothing staged: the counts title; a name's hyphen never breaks (U+2011)
+        self.assertIn("<h2>Apply 10 changes to lib\u2011a, lib\u2011b?</h2>", h)
         self.assertIn("<li><b>lib-b</b>: 5 formats updated. Updated: F0, F1, F2, F3, F4, F5, +3 more</li>", h)
         self.assertNotIn("You staged", h)
 
@@ -735,7 +745,7 @@ class SafetyCheckValues(unittest.TestCase):
         self.assertIn("name=p_mover size=28 maxlength=250 value='/host/run/mover.pid'", mv)
         self.assertIn("/host/run is mounted ✓", mv)
         self.assertNotIn("Usual value", mv)
-        self.assertIn("> Check it, reading:</label>", mv)
+        self.assertIn("> <span>Check it, reading:</span></label>", mv)
         self.assertIn("This server has none (the search won't wait for it)", mv)
 
     def test_not_mounted_says_the_template_step_and_the_usual_value(self):
@@ -750,6 +760,22 @@ class SafetyCheckValues(unittest.TestCase):
                       "/host/run/mover.pid", mv.replace("isn't", "isn&#x27;t"))
         self.assertIn("/proc/mdstat isn", self.fieldset(h, "parity"))
         self.assertIn("/host/cache is mounted ✓", self.fieldset(h, "cache"))
+
+    def test_a_check_that_reads_fine_has_no_mount_advice_and_a_waiting_one_is_amber(self):
+        # K8: "OK: cache is 41% full" never sits beside "/host/cache isn't mounted"; a check that makes the upgrade
+        # search wait is an amber line
+        conf = S.host_guard_conf({"connection": {"cache_pool": "/mnt/cache", "mdstat": "/proc/mdstat"}})
+        st = {"cache": {"state": "ok", "detail": "cache is 41% full, 1,123 GB free"},
+              "parity": {"state": "ok", "detail": "idle"}, "mover": MOVER_UNSET}
+        with Mounted():
+            h = S.render_host_guards_form(guard_view(host_guards=conf, guard_state=st))
+        ca, pa, mv = self.fieldset(h, "cache"), self.fieldset(h, "parity"), self.fieldset(h, "mover")
+        self.assertIn("<p class=help>Now: OK: cache is 41% full", ca)
+        self.assertNotIn("mounted", ca)
+        self.assertNotIn("/proc/mdstat isn", pa)
+        self.assertIn("<p class='help warn'>Now: no path set yet, so the upgrade search waits.", mv)
+        self.assertIn("/host/run isn&#x27;t mounted", mv)             # its fix stays under it
+        self.assertIn("p.help.warn{color:var(--warn)}", S.CSS)
 
     def test_a_saved_path_is_kept_and_a_skipped_row_isnt_prefilled(self):
         conf = S.host_guard_conf({"connection": {"mover_pid": "/elsewhere/mover.pid"},
@@ -795,7 +821,11 @@ class FoldersHelp(unittest.TestCase):
         with Mounted("/host/media"):
             h = S.render_folders_form({"storage": {"path_map": {"/data": "/host/media", "/other": "/host/x"}}})
         self.assertIn("<code>/data = /host/media</code>: <span class=ok>exists and is readable ✓</span>", h)
-        self.assertIn("<code>/other = /host/x</code>: <span class=bad>missing ✗</span>", h)
+        # K8: amber, with the next step, not a red cross
+        self.assertIn("<code>/other = /host/x</code>: <span class=warn>this container can't see /host/x. Add it "
+                      "to the template (Docker → optimizearr → Edit → Show more settings → Media share (read-only)) or "
+                      "fix the right-hand side.</span>", h)
+        self.assertNotIn("missing ✗", h)
 
 
 class FoldersSuggestGet(PR.Base):

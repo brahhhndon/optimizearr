@@ -68,6 +68,16 @@ class BulkRename(Base):
             self.assertIn("error=", h["Location"], extra)
         self.assertEqual(self.renamed, [])
 
+    def test_nothing_ticked_is_a_blue_note_not_an_error(self):
+        # G6-msg (round 26): a hint, shown as the note= flash (section.note), not the red error box
+        code, _, h = self.post(S.BULK_RENAME_POST, [("back", "/mismatches")])
+        self.assertEqual(code, 303)
+        self.assertIn("note=", h["Location"])
+        self.assertNotIn("error=", h["Location"])
+        k = urllib.parse.parse_qs(urllib.parse.urlsplit(h["Location"]).query)["note"][0]
+        self.assertEqual(self.svc.flash.get(k), "Tick at least one title, then press Rename selected.")
+        self.assertEqual(self.previewed, [])
+
     def test_more_than_the_cap_is_refused_before_any_read(self):
         code, _, h = self.post(S.BULK_RENAME_POST, [("sel", f"radarr|{i}|") for i in range(S.BULK_RENAME_MAX + 1)])
         self.assertIn("error=", h["Location"])

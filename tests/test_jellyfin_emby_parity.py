@@ -273,7 +273,7 @@ class LibrariesForm(unittest.TestCase):
         cfg["jellyfin"]["sections"] = ["movies"]                     # already listed (any case): nothing to add
         with self.assertRaises(ValueError) as cm:
             self.apply({"sec~radarr": "Movies", "srv~radarr": "jellyfin", "wm~radarr": "9"}, cfg)
-        self.assertIn("nothing changed", str(cm.exception))
+        self.assertIn("Nothing to save", str(cm.exception))
         with self.assertRaises(ValueError) as cm:
             self.apply({"sec~radarr": "Movies", "wm~radarr": "9"}, {"instances": CFG["instances"]})
         self.assertIn("add Plex, Jellyfin or Emby", str(cm.exception))
@@ -351,13 +351,16 @@ class SectionsField(unittest.TestCase):
         self.assertEqual(new["jellyfin"]["sections"], ["Movies", "Kids, Films", "Shows"])   # a comma stays in a name
         html = S._integration_card("jellyfin", new["jellyfin"], None, None,
                                    known={"jellyfin": [("Movies", "movie"), ("Anime", "show")]})
-        self.assertIn("Libraries it may change", html)
-        self.assertIn("name='sections~0' value='Anime'", html)
-        self.assertNotIn("value='Movies'>", html)
+        self.assertIn("Libraries the date fix may change", html)
+        # 1.0.5: every library the server listed is a tick box, the chosen ones ticked; names it can't list are typed
+        self.assertIn("name='sections~0' value='Movies' checked>", html)
+        self.assertIn("name='sections~1' value='Anime'>", html)
+        self.assertIn("Kids, Films\nShows</textarea>", html)
         # the {name: [libraries]} form is the config file's: no field that would flatten it
         html = S._integration_card("emby", {"url": "http://e:8096", "sections": {"TV": ["sonarr"]}}, None, None)
+        self.assertNotIn("<textarea name=sections", html)
         self.assertNotIn("<textarea name='sections'", html)
-        self.assertIn("set per library in the config file", html)
+        self.assertIn("Set per library in the config file", html)
 
 
 class LeavingSoonPage(unittest.TestCase):

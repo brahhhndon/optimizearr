@@ -82,7 +82,7 @@ class Rows(unittest.TestCase):
     def test_5_13_found_address_as_text_override_folded(self):
         r = row(self.html, "films")
         # the fleet report's address for the library (the base its API was read at), dated to the check
-        self.assertIn("Found: <code>http://box:7878</code> <span class=mut>(at the last Apps check)</span>", r)
+        self.assertIn("Found: <code>http://box:7878</code> <span class='mut nw'>(at the last Apps check)</span>", r)
         self.assertIn("<details class=hfold><summary>Use a different address</summary><input name='url_films'", r)
         # an override set: said, and the fold open
         r4 = row(self.html, "films-4k")

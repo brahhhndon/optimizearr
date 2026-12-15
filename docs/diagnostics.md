@@ -16,7 +16,7 @@ and none of these delete anything.
 | **"… isn't answering"** (connection refused or timed out; `doctor`: `configured but not reachable`) | Nothing answered at that address from inside the container | Check the app is running, then its address on **Settings → Libraries**: the server's LAN IP and port (`http://192.168.1.10:7878`), not `localhost` |
 | **"Config check failed"** (`VERIFY FAILED`) | A test release no longer scores the way your config expects, most often because a format or score was edited in Radarr or Sonarr. Nothing is deleted; the upgrade search waits | Press **Check for edits** on Status, then **Run plan** and **Apply…** on Changes to apply. Why it waits: [upgrade-search.md](upgrade-search.md#when-it-waits) |
 | **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Safety checks** |
-| **"Plan is out of date"** (`this plan was made with a different tool (1.0.3 -> 1.0.4)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
+| **"Plan is out of date"** (`this plan was made with a different tool (1.0.4 -> 1.0.5)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
 | **"Its own state can't be saved"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
 | The page asks for a password you lost | Only you can set a new one | Five steps in [status-page.md](status-page.md#lost-the-password) |
 | **Safe mode** (a banner; nothing runs) | The config was refused at start | [Safe mode](#safe-mode-the-config-was-refused-at-start) below |
@@ -110,7 +110,7 @@ On the page, every queued download, and each history row on a title page, has an
 
 | Symptom | Usual cause | Fix |
 |---|---|---|
-| A foreign dub (iTA, PL, Lektor, DLMux) scores high | No language-code block, `language_guards` off, or the original language isn't set | Enable `language_blocks`; check `features.language_guards`; check the movie's original language |
+| A foreign dub (iTA, PL, Lektor, DLMux, an AI dub like PL.Ai) scores high | No language-code block, `language_guards` off, or the original language isn't set | Enable `language_blocks`; check `features.language_guards`; check the movie's original language |
 | A dual-audio or non-English release you wanted scores -10000 or -3000 (-2000 on an addon library) | The language guards (on by default) | Set `features.language_guards: false` on that library (docs/FAQ.md) |
 | A 720p or SD release sits above a good 1080p x264 | A legacy label or tier match without a resolution condition, or a missing size floor | Run `audit`; enable `size_floor` |
 | Good x265 file "upgraded" to x264 | The **file** scores 0 because its name has no codec or group | The naming fix (below) |
@@ -143,7 +143,9 @@ lists the libraries the fix covers and the ones it leaves out (read only, or not
 On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
 no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed
 afterwards needs its group in a rank. The cause only checks the group: a name in it that lacks the codec is
-counted apart on the page, and Rename… adds the codec to it. *No stored release name* files are fixed by `repair-names` (command line only).
+counted apart on the page, and Rename… adds the codec to it. *No stored release name* files whose names lack the codec or group get Rename…; the rest score from the file name only and
+play fine: replace one from its title page (a movie's Replace file…, a series' season search) or leave it. The
+scene-name repair (`repair-names`) is in the page's Command line fold.
 
 Don't use the `{Custom Formats}` token: it changes names whenever scores change. Use `repair-names` as a fallback only, for files whose names still can't be parsed.
 

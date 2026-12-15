@@ -138,6 +138,8 @@ The page (service.py) writes only through the gates in docs/write-gates.md. When
   image, optional, run as an argv list with fixed arguments and a timeout (today: ffprobe for integrity-scan;
   without it the job does nothing).
 - Every change comes with tests (`python3 -m unittest discover -s tests`); all must pass.
+- Every page or CSS change is checked in a browser with `python3 tools/layout_check.py` (CONTRIBUTING.md, Layout
+  check); it must pass before a release.
 - Work on a branch; the maintainer merges.
 - Versions follow CONTRIBUTING.md: patch for fixes, minor for features. Never bump the major version unless the
   maintainer asks for it.

@@ -84,24 +84,28 @@ class Words(unittest.TestCase):
 
     def test_same_scores_say_how_many_profiles(self):
         self.assertEqual(S.fmt_scores_words([["1080p", 2800], ["1080p · Keep", 2800], ["1080p · Efficient", 2800]]),
-                         ("+2800 in 3 profiles", "1080p +2800; 1080p · Keep +2800; 1080p · Efficient +2800"))
+                         ("+2,800 in 3 profiles", "1080p +2,800; 1080p · Keep +2,800; 1080p · Efficient +2,800"))
         self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD -500; UHD +300",) * 2)
-        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p +2150",) * 2)
+        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p +2,150",) * 2)
 
 
 class Summary(unittest.TestCase):
     def test_summary_card_leads_the_page_with_the_one_apply(self):
         h = page()
-        self.assertLess(h.index("<section class='applysum' id=summary><h2>What Apply changes</h2>"),
-                        h.index("<section id=staged"))
-        self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)
-        self.assertLess(h.index("<p class=golook><b>2 things above are marked ⚠: read them first.</b></p>"),
+        self.assertLess(h.index("<section class='applysum tone-go' id=summary><h2 class='answer'>52 changes ready "
+                                "in 2 libraries: review them, then Apply.</h2>"), h.index("<section id=staged"))
+        self.assertLess(h.index("<h3 class=applyhead>What Apply changes</h3>"), h.index("<section id=staged"))
+        # the top's Apply… and step 3's copy of it (the same form, gate and confirm): the last step ends on it
+        self.assertEqual(h.count("<button class=pri>Apply…</button>"), 2)
+        # the optional formats are no longer counted: only the unusual-library note is marked
+        self.assertLess(h.index("<p class=golook><b>1 thing above is marked ⚠: read it first.</b></p>"),
                         h.index("<button class=pri>Apply…</button>"))
-        self.assertIn("↑ Apply… is at the top", h)
+        self.assertIn("a confirm page comes next · <a href='#summary' class=nw>what it changes ↑</a>", h)
         self.assertIn("No media file is deleted, moved or downloaded", h)
         self.assertIn("puts back each library's formats, profiles, size limits, naming and media management", h)
-        self.assertRegex(h, r"<b>binhex-radarr-docs</b></div></td><td data-span colspan=5 class=mut><div class=v>"
-                            r"nothing changes</div></td></tr>")
+        # a library where nothing changes is not a row: it is named once, under the table
+        self.assertNotIn("<b>binhex-radarr-docs</b></div></td>", h)
+        self.assertIn("Nothing changes in the other 1 managed library: binhex-radarr-docs.", h)
 
     def test_unusual_library_note_links_settings(self):
         h = page()
@@ -134,13 +138,13 @@ class Summary(unittest.TestCase):
 
     def test_foreign_formats_get_choices_and_the_recommended_bulk(self):
         h = page()
-        warn = h[h.index("Look at these first"):h.index("What Apply does")]
+        warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
         self.assertIn("its points still add to this tool's rank scores", warn)
-        for c, label, cls in (("keep", "Keep it scored as it is", "small pri rowpri"), ("zero", "Stop scoring it",
-                                                                                         "small")):
+        for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri", " (recommended)"),
+                                   ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
-                          f"value='{c}'><button class='{cls}' aria-label='{label}: PMTP - Example in binhex-radarr'>"
-                          f"{label}</button>", warn)
+                          f"value='{c}'><button class='{cls}' aria-label='{label}{rec}: PMTP - Example in "
+                          f"binhex-radarr'>{label}</button>", warn)
         self.assertNotIn("value='later'", warn)                           # the default needs no button
         self.assertIn("name='all' value='recommended'", warn)
         self.assertNotIn("Keep all of these", warn)
@@ -152,7 +156,8 @@ class Summary(unittest.TestCase):
     def test_format_buttons_wrap_inside_their_column(self):
         # cardify puts <div class=v> between the cell and .acts, so the CSS must reach .acts as a descendant
         self.assertIn("class='act fx'><div class=v><div class=acts>", page())
-        self.assertIn("table.fmttab td.act.fx .acts{justify-content:flex-end;flex-wrap:wrap}", S.CSS)
+        # the recommended button is first in every row, so the buttons line up on the left
+        self.assertIn("table.fmttab td.act.fx .acts{justify-content:flex-start;flex-wrap:wrap}", S.CSS)
         self.assertIn("table.cards.fmttab td.act.fx .acts{justify-content:flex-start}", S.CSS)
         self.assertNotIn("fmttab td.act.fx>", S.CSS)
 
@@ -214,7 +219,13 @@ class BeforeAndAfterApply(unittest.TestCase):
         self.assertEqual(S.setup_next_step({"checklist": [["page password", True, ""]]}), ())
 
     def test_add_a_change_stays_folded_while_nothing_is_staged(self):
-        self.assertIn("<details class=hfold><summary>Add a change</summary>", self.applied(self.NAMING))
+        # nothing staged: step 1 is one line, closed; opening it shows the forms as they are (no second fold)
+        h = self.applied(self.NAMING)
+        self.assertIn("<section id=staged class='fold step stepfold st-past'><details><summary><h2>", h)
+        self.assertIn("<span class=stepsum>Nothing staged · Add a change</span></h2></summary>", h)
+        step1 = h[h.index("<section id=staged"):h.index("<section id=plan")]
+        self.assertIn("<h3>Add a change</h3>", step1)
+        self.assertIn("action='/changes/move'", step1)
         e = {"kind": "move", "group": "CleanTree", "tier": "t1"}
         h = S.render_changes(changes_cs(edits=[e], describe=["x"], apply={"at": "2026-12-10T10:05:00", "rc": 0}),
                              CHOICES)
@@ -240,7 +251,8 @@ class BeforeAndAfterApply(unittest.TestCase):
         pd = {"libraries": [lib("binhex-radarr", changes=0, created=0, adopted=0, updated=0, profiles=0)],
               "foreign": [], "deletes": []}
         h = S.render_changes(changes_cs(plan=dict(self.PL), plan_details=pd, apply_command="a"), CHOICES)
-        self.assertIn("Nothing to apply: Radarr and Sonarr already match.", h)
+        self.assertIn("Everything is applied: Radarr and Sonarr match your settings.", h)
+        self.assertNotIn("class=applytab", h)                             # no table when nothing changes
         self.assertNotIn("<button class=pri>Apply…", h)
         self.assertNotIn("nextsteps", h)
         self.assertNotIn("Or run it on the server", h)
@@ -265,7 +277,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         h = page()
         self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is</button>"))
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0 in those profiles", h)
-        self.assertLess(h.index("<b>Stop scoring it</b>: the plan"), h.index("<code>keep_formats</code>"))
+        self.assertNotIn("<code>keep_formats</code>", h)        # no config keys in the page's words (round 26)
         d = S.render_format_deletes([{"instance": "r", "name": "Old", "why": "x", "scored": ["HD"]}])
         self.assertLess(d.index("lose their points"), d.index("<table>"))
         self.assertIn("<a href='/backups'>Undo an apply</a> puts them back", d)

@@ -307,7 +307,7 @@ class Steps(unittest.TestCase):
         cfg = local()
         d = walk(cfg, FULL)
         html = S.render_wizard(7, d, ctx(cfg, staged=True))
-        self.assertIn("Changes holds staged changes", html)
+        self.assertIn("The wizard can&#x27;t save until you apply or discard them.", html)
         self.assertIn("name=go value=save disabled>", html)
         html = S.render_wizard(7, d, ctx(cfg, staged=False))
         self.assertIn("<button class=pri name=go value=save>Save…</button>", html)
@@ -318,7 +318,7 @@ class Steps(unittest.TestCase):
         self.assertIn("Nothing to change", html)
         # 3.F40: nothing to save, so the way on is Done: back to Setup (no greyed Save beside it)
         self.assertNotIn("value=save", html)
-        self.assertIn("<input type=hidden name='to' value='setup'><button class='nav'>Done: back to Setup</button>", html)
+        self.assertIn("<input type=hidden name='to' value='setup'><button class='pri'>Done: back to Setup</button>", html)   # Round 26 J11
 
 
 class Draft(unittest.TestCase):
@@ -404,8 +404,10 @@ class Page(ST.D.HttpBase):
             if path != "/setup":                              # Settings offers it only while the config is seeded
                 self.assertNotIn("Run the setup wizard", body, path)
                 continue
-            self.assertIn("Run the setup wizard", body, path)
-            self.assertIn("name='go' value='start'", body, path)
+            # Round 26 J18: past the first steps Setup names its Setup wizard tab instead of a second button
+            self.assertIn("Run the setup wizard" if "name='go' value='start'" in body else S.SETUP_WIZARD_LINE,
+                          body, path)
+            self.assertIn("href='/wizard'", body, path)
         c, _, h = self.post({"step": "1", "go": "start"})
         self.assertEqual(h["Location"], "/wizard?step=1")
 
@@ -496,13 +498,14 @@ class StepWords(unittest.TestCase):
         self.assertIn("<legend>Private trackers?</legend>", html)
         tr = html[html.index("<legend>Private trackers?</legend>"):]
         tr = tr[:tr.index("</p>")]
-        self.assertIn("until you turn removals on", tr)                  # never a bare "removes"
+        # Round 26 J17: one sentence, true whether removals are on or off; never a bare "removes"
+        self.assertIn(S._e(S.PRIVATE_TRACKERS_ASK), tr)
+        self.assertNotIn("removes stuck downloads", tr)
         on = fixture(service={"jobs": {"queue-clean": {"apply": True}}})
         tr = S._wiz_apps(S.wizard_draft_from_config(on), ctx(on, detected=None))
         tr = tr[tr.index("<legend>Private trackers?</legend>"):]
         tr = tr[:tr.index("</p>")]
-        self.assertNotIn("until you turn", tr)
-        self.assertIn("Queue cleaning removes stuck downloads", tr)
+        self.assertIn(S._e(S.PRIVATE_TRACKERS_ASK), tr)
 
     def test_managed_library_with_no_profile_is_a_note_not_a_refusal(self):
         cfg = local()
@@ -523,7 +526,9 @@ class StepWords(unittest.TestCase):
     def test_read_the_profiles_is_primary_until_it_has_run(self):
         cfg = local()
         d = S.wizard_draft_from_config(cfg)
-        self.assertIn("class='pri'>Read the profiles</button>", S._wiz_profiles(d, ctx(cfg)))
+        # Round 26 J11: Next is the step's one primary button; Read the profiles is a plain helper
+        self.assertIn(">Read the profiles</button>", S._wiz_profiles(d, ctx(cfg)))
+        self.assertNotIn("class='pri'>Read the profiles", S._wiz_profiles(d, ctx(cfg)))
         after = S._wiz_profiles(d, ctx(cfg, usage={"libraries": {"radarr": {"app": "radarr", "profiles": []}}}))
         self.assertIn(">Read again</button>", after)
         self.assertNotIn("class='pri'>Read again", after)
@@ -531,8 +536,8 @@ class StepWords(unittest.TestCase):
     def test_add_by_hand_names_the_key_not_a_variable(self):
         cfg = fixture()
         html = S._wiz_libraries(S.wizard_draft_from_config(cfg), ctx(cfg, found=None))
-        self.assertIn("Name for its key row (optional)", html)
-        self.assertIn("<summary>More</summary>", html)
+        self.assertIn("Key name", html)                                     # Round 26 J5
+        self.assertIn("<summary>Optional: key name</summary>", html)
         self.assertIn("its row appears in the table above with a field for its API key", html)
         self.assertNotIn("Variable with its key", html)
 

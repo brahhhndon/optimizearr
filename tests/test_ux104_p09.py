@@ -193,7 +193,7 @@ class Rows(C.ServiceBase):
              "file_id": 40}]}}})
         rows = {i["library"]: i for i in self.area(svc, "size")}
         self.assertEqual(rows["sonarr"]["what"], "Show Z · S19E04")
-        self.assertEqual(rows["sonarr"]["acts"][0]["label"], "Replace S19E04's file…")
+        self.assertEqual(rows["sonarr"]["acts"][0]["label"], "Replace file…")     # the row names the episode
         self.assertIn("File: Show.Z.S19E04.1080p.x265-SEV.mkv", rows["sonarr"]["why"])
         self.assertEqual(rows["radarr"]["what"], "Film Y (1999)")
         self.assertIn("OddGrp is usually", rows["radarr"]["detail"])
@@ -224,12 +224,16 @@ class Rows(C.ServiceBase):
         self.assertEqual(d["what"], "Show D (2021) (S1, S2, S3)")
         self.assertEqual([a["label"] for a in d["acts"]],
                          ["Interactive Search season 1", "Interactive Search season 2", "Interactive Search season 3"])
-        self.assertEqual(d["acts_shown"], 3)
+        # one Interactive Search on the row, the other seasons under More (round 26, D7)
+        self.assertNotIn("acts_shown", d)
         s = self.area(svc, "subs")[0]
         self.assertEqual(s["what"], "Show E (2015) (Specials, S1)")
         self.assertIn("Interactive Search: Specials", [a["label"] for a in s["acts"]])
         h = S.fix_actions(d, back="/fix")
-        self.assertNotIn("Interactive Search season 3", h.split("More")[-1] if "More" in h else "")
+        menu = h[h.index("class=rmenu"):]
+        self.assertNotIn("Interactive Search season 1", menu)
+        self.assertIn("Interactive Search season 2", menu)
+        self.assertIn("Interactive Search season 3", menu)
 
     def test_remux_rows_in_plain_words(self):
         svc = self.svc()
@@ -486,8 +490,9 @@ class BigDemo(unittest.TestCase):
 
     def test_language_rows_split_twelve_and_twelve(self):
         t = text(get(DEMO.port, "/fix?area=language")[1])
-        self.assertIn("What to do (12): No track in English", t)
-        self.assertIn("What to do (12): English is in the file, just not first", t)
+        self.assertIn("What to do: No track in English", t)          # no count in the band (R9)
+        self.assertIn("What to do: English is in the file, just not first", t)
+        self.assertEqual(t.count("the first audio track is"), 12)
         self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
         self.assertNotIn("(spa/eng)", t)
 
@@ -503,7 +508,8 @@ class BigDemo(unittest.TestCase):
     def test_size_rows_and_dubbed_row(self):
         t = text(get(DEMO.port, "/fix?area=size")[1])
         self.assertRegex(t, r"· S02E01 sonarr")
-        self.assertIn("Replace S02E01's file…", t)
+        self.assertIn("Replace file…", t)
+        self.assertNotIn("Replace S02E01's file…", t)                  # the row title names the episode (R6)
         t = text(get(DEMO.port, "/fix?area=dubbed")[1])
         self.assertIn("Also under Audio language", t)
         self.assertIn("Interactive Search season 3", t)

@@ -214,7 +214,7 @@ class CountsAndBanner(unittest.TestCase):
         h = self.page({"run_now": True})
         sec = re.search(r"<section class=warn>.*?</section>", h, re.S).group(0)
         self.assertNotRegex(sec, r"<p>[^<]*<form")
-        self.assertIn("<div class=pline>", sec)
+        self.assertIn("<div class=btnrow>", sec)
         self.assertIn("Check again runs the audit now", text(sec))
 
     def test_stale_banner_words_follow_the_button(self):

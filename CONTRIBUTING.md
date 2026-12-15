@@ -106,6 +106,22 @@ re-encode suspects), a plan with note lines and six undecided formats, long Want
 and collection gaps, title pages with hard states, 30 days of upgrades, a 19-hour-old scorecard, five days of Trends
 and a weekly report for this week only. `tests/test_big_demo.py` checks each of these states on its page.
 
+## Layout check
+
+Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed into a 44 px column with every test
+green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
+one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400 and 390 px wide:
+squeezed text columns, sideways overflow, overlapping buttons and links, clipped text, and 5xx answers. Run it before
+every release, and after any page or CSS change; it must pass:
+
+```bash
+python3 tools/layout_check.py                    # about three minutes; exit 1 on any finding
+python3 tools/layout_check.py --only /setup /fix # just these pages
+python3 tools/layout_check.py --demo broken --width 390 --json report.json
+```
+
+Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` with the reason, never a looser rule.
+
 ## Pull requests
 
 - Work on a branch, keep each PR to one change, and add a line to `CHANGELOG.md`.

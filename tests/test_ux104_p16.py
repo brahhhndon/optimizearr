@@ -62,7 +62,8 @@ class StateWords(unittest.TestCase):
          "searches a day", "as older searches age out"),
         ("waiting", "30 downloads queued (limit 25)", {}, "waiting on a safety check", "p-find",
          "Waiting on the download queue check", "when the check clears"),
-        ("error", VERIFY, {"blocked": VERIFY}, "held", "p-bad", "Held: the config check failed",
+        # held is amber: it waits on purpose (round 26, A14)
+        ("error", VERIFY, {"blocked": VERIFY}, "held", "p-find", "Held: the config check failed",
          "after the config check passes"),
         ("stopped", "stopped from the status page; resumes after the next nightly config check passes", {},
          "stopped by you", "p-mut", "Stopped by you", "after the config check passes"),
@@ -167,7 +168,7 @@ class Safety(unittest.TestCase):
         guards.append({"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)",
                        "checked": "12:00:00"})
         h = S.render_safety(guards, {})
-        self.assertIn("<span class=ok>Queue OK (9 of 25) · 3 need Unraid</span>", h)
+        self.assertIn("<span class=ok>Queue OK (9 of 25)</span> <span class=mut>· 3 need Unraid</span>", h)
         self.assertNotIn("of 1 OK", h)
         self.assertNotIn("mover runs", h)                     # no cache tip: the cache check isn't in use
         self.assertNotIn("<code>sweep.disk_guards</code>", h)
@@ -191,7 +192,10 @@ class CapsAndBudget(unittest.TestCase):
     def test_lanes_table_says_where_set(self):
         page = S.render_search({"at": "x", "lanes": {"x264": {"per_day": None, "today": 2}}})
         self.assertIn("no daily limit", page)
-        self.assertIn("Each kind's daily limit is set in the config file", page)
+        # 1.0.5: the fix kinds on Settings → Schedule (a field each), the upgrade kinds in the config file
+        self.assertIn("The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>",
+                      page)
+        self.assertIn("The upgrade kinds' limits are set in the config file", page)
 
     def test_budget_table(self):
         b = {"wait": None, "stop_share": 0.8, "indexers": [
@@ -364,7 +368,8 @@ class BigDemo(unittest.TestCase):
         self.assertNotIn("continuously", row)
 
     def test_why_not_page(self):
-        st, page = get(DEMO.port, "/why-not?title=Heat")
+        # a title with an x264 file (the demo's Why not follows the title's own files since round 26)
+        st, page = get(DEMO.port, "/why-not?title=The%20Dark%20Knight")
         self.assertEqual(st, 200)
         words = text(page)
         self.assertNotIn("(waiting:", words)
@@ -474,7 +479,7 @@ class ReviewFixes(unittest.TestCase):
                                 "snoozed": [{"key": "radarr:2:", "lane": "missing", "next": 9999999999}]})
         for bad in ("<th>lane</th>", "<th>what</th><th>searched", "Cutoff lane"):
             self.assertNotIn(bad, page)
-        self.assertIn("<th>kind</th><th>searched in 24 h</th>", page)
+        self.assertIn("<th>kind</th><th>what it looks for</th><th>searched in 24 h</th>", page)
         self.assertNotIn("<th>search</th>", SRC[SRC.index("def why_not_card"):SRC.index("def why_not_card") + 6000])
 
     def test_small_words(self):
@@ -490,7 +495,8 @@ class ReviewFixes(unittest.TestCase):
         tiles = S.status_tiles(st)
         tile = tiles[tiles.index("href='/search#sweep'"):]
         tile = tile[:tile.index("</a>")]
-        self.assertIn("mover check not set up", tile)
+        # round 26 C4: the big value is one word, what it waits on goes on the small line
+        self.assertIn("<b>waiting</b><span>on the mover check: not set up</span>", tile)
         self.assertNotIn("on mover", tile)
 
     def test_budget_hour_words(self):

@@ -142,8 +142,12 @@ class UndoService(D.HttpBase):
         ck = self.login()
         self.out = dict(dry(0), summary=["0 item(s) would be restored; 2 left alone (changed since)"])
         h = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": PLEX_J})[2]
-        self.assertIn("error=", h["Location"])
-        self.assertIn("Nothing to undo", list(self.svc.flash.values())[-1])
+        # A3: nothing to put back is a blue note on the page, not a red error, and has no "Undo this run:" prefix
+        self.assertIn("note=", h["Location"])
+        self.assertNotIn("error=", h["Location"])
+        said = list(self.svc.flash.values())[-1]
+        self.assertTrue(said.startswith("Nothing to put back: 0 item(s) would be restored"), said)
+        self.assertNotIn("Undo this run:", said)
         self.out = dict(dry(), ok=False, busy=True)
         h = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": PLEX_J})[2]
         self.assertIn("error=", h["Location"])
@@ -153,6 +157,31 @@ class UndoService(D.HttpBase):
         h = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": LS_J})[2]
         self.assertIn("error=", h["Location"])
         self.assertEqual(len(self.ran), before)
+
+    def test_set_to_1080p_journal_has_the_same_gate(self):
+        # 1.0.5: a Set to 1080p… run's journal goes through the same dry run, danger confirm and tick box
+        j = "res-label-20261214-101010.jsonl"
+        self.start()
+        with open(os.path.join(self.jd, j), "w") as fh:
+            fh.write("{}\n")
+        ck = self.login()
+        self.out = dict(dry(1), rows=[{"title": "Made Up", "change": "quality label (radarr)",
+                                       "from": "Bluray-1080p", "to": "Bluray-2160p"}])
+        code, body, _ = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": j, "back": "/activity"})
+        body = body.decode()
+        self.assertEqual(code, 200, body)
+        path = os.path.join(self.jd, j)
+        self.assertEqual(self.ran[0][-4:], ["fix-resolution-label", "--undo", path, "--page"])
+        self.assertIn("dlg-bad", body)
+        self.assertIn("Bluray-1080p → Bluray-2160p", body)
+        code, _, h = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": j, "back": "/activity", "confirmed": "1"})
+        self.assertIn("error=", h["Location"])                          # no tick box: refused, nothing run
+        self.assertEqual(len(self.ran), 1)
+        code, _, h = self.req("POST", S.UNDO_POST, self.html(ck),
+                              {"journal": j, "back": "/activity", "confirmed": "1", "understood": "1"})
+        self.assertTrue(h["Location"].startswith("/activity?msg="), h["Location"])
+        self.assertEqual(self.ran[1][-6:], ["fix-resolution-label", "--undo", path, "--page", "--apply",
+                                            "--understood"])
 
     def test_cross_origin_refused(self):
         self.start()

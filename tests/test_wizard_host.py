@@ -231,7 +231,7 @@ class Step3(unittest.TestCase):
         html = S._wiz_taste(d, W.ctx(cfg))
         self.assertIn("name='mode~radarr' value=addon", html)
         self.assertIn("<th>Language guards only</th>", html)
-        self.assertIn("<li><b>Language guards only</b>: pick this for ", html)
+        self.assertIn("<dt>Language guards only</dt>", html)                   # Round 26 J9: said once, in the fold
         d = S.wizard_update(3, {"files": "small", "originals": "no", "mode~radarr": "addon"}, d, W.ctx(cfg))
         new, forms, err = S.wizard_preview(d, cfg)
         self.assertIsNone(err)
@@ -264,7 +264,7 @@ class Step3(unittest.TestCase):
         html = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn("<b>Mostly English (recommended)</b>", html)
         self.assertIn("still grabbed in its original language", html)
-        self.assertIn("<b>I want dubs or dual-audio (anime, K-drama…)</b>", html)
+        self.assertIn("<b>I want dubs or dual-audio (anime, K\u2011drama…)</b>", html)
         self.assertNotIn("English is what I watch", html)
         # what the words promise: the guard that refuses "not original language" needs a language other than the
         # title's original (Language -2 = Original, excepted)
@@ -576,7 +576,7 @@ class Step3Help(unittest.TestCase):
     def test_rendering_suggestions_and_pick_this_if(self):
         # a re-run of a config the owner already has: every library keeps its saved type, nothing is suggested
         html = self.html()
-        self.assertIn("Nothing is marked Suggested", html)
+        self.assertIn(S._e(S.WIZ_TASTE_PLAIN), html)                       # Round 26 J9: the plain lead
         self.assertNotIn("<span class='pill p-ok'>Suggested</span>", html)
         self.assertNotIn("value=suggest", html)
         # a first-start config: the suggestions are offered
@@ -584,9 +584,11 @@ class Step3Help(unittest.TestCase):
         self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", html)
         for h, _why in S.WIZ_PICK_IF:
             self.assertIn(f"<th>{S._e(h)}</th>", html)                # the header names the type only
-            self.assertIn(f"<li><b>{S._e(h)}</b>: pick this for ", html)  # when to pick it, said once above
+            for k in S._e(h).replace(" or (anime)", "|Managed (anime)").split("|"):
+                self.assertIn(f"<dt>{k}</dt>", html)                       # when to pick it, said once, in the fold
+        self.assertNotIn("<ul class=wpick>", html)
         self.assertIn("value=tiered checked> Managed</label> <span class='pill p-ok'>Suggested</span>", html)
-        self.assertIn("radarr-4k: the 1080p ladder would block HDR", html)
+        self.assertIn(S._e(S.WIZ_4K_GREY), html)
         self.assertIn("<button name=go value=suggest>Use the suggestions (", html)
         # a seeded config: Read only stays picked, the pill only points
         seeded = W.local(_seeded_by="x")
@@ -691,7 +693,7 @@ class FourKRow(unittest.TestCase):
         cfg = W.local()
         html = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn("<input type=radio name='mode~radarr-4k' value=tiered disabled> Managed", html)
-        self.assertIn("radarr-4k: the 1080p ladder would block HDR. Use Managed (4K), Language guards only", html)
+        self.assertIn(S._e(S.WIZ_4K_GREY), html)                                 # Round 26 J9: beside the greyed box
         with self.assertRaisesRegex(ValueError, "1080p ladder would block HDR"):
             S.wizard_update(3, {"files": "small", "originals": "no", "mode~radarr-4k": "tiered"},
                             S.wizard_draft_from_config(cfg), W.ctx(cfg))
@@ -790,7 +792,7 @@ class Step5KeySlots(W.Page):
     def test_update_shows_the_field_of_a_new_pick_and_enter_means_next(self):
         self.fresh(det={"available": True, "apps": []})
         body = self.page5()
-        self.assertIn("<button class=wquiet name=go value=update>Update</button> Keeps this step's picks and keys "
+        self.assertIn("<button name=go value=update>Update</button> Keeps this step's picks and keys "
                       "and stays here", body)
         # 5.6: the key field is in the row from the start, before any pick
         self.assertIn("name='appkey~TAUTULLI_API_KEY'", self.row(body, "tautulli"))
@@ -857,7 +859,8 @@ class Step5KeySlots(W.Page):
         self.svc.detect_cache = (S.time.monotonic(), {"available": True, "apps": []})
         self.post({"step": "1", "go": "start"})
         seerr = self.row(self.page5(), "seerr")
-        self.assertIn("Connected", seerr)
+        self.assertIn("name='appurl~seerr' value='http://10.0.0.2:5055'", seerr)    # 1.0.5 J3: in the config, editable
+        self.assertNotIn("Connected", seerr)                                    # but no key yet
         self.assertIn("name='cfgkey~SEERR_API_KEY'", seerr)
         tested = []
         self.svc.test_key = lambda env, draft=None: (tested.append(env) or True, ["OK Seerr API key: it answered"])
@@ -865,7 +868,7 @@ class Step5KeySlots(W.Page):
         self.assertTrue(h["Location"].startswith("/wizard?step=5&msg="), h["Location"])
         self.assertEqual(tested, ["SEERR_API_KEY"])
         self.assertEqual(self.svc._store()["keys"]["SEERR_API_KEY"]["value"], "seerr-key-1234567")
-        self.assertIn("Saved ✓", self.row(self.page5(), "seerr"))
+        self.assertIn("<span class='pill p-ok'>Connected</span>", self.row(self.page5(), "seerr"))
 
     def test_save_removes_a_key_whose_app_was_set_to_not_now(self):
         """QBIT_PASSWORD typed with Update; qBittorrent is then set to Not now; the wizard's Save (confirmed) leaves

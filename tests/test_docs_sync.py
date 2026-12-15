@@ -76,6 +76,8 @@ def _resolve(node, parts):
     for i, p in enumerate(parts):
         if "$ref" in node:
             node = SCHEMA["$defs"][node["$ref"].split("/")[-1]]
+        if "oneOf" in node:
+            node = node["oneOf"][0]              # one block or a list of it (several servers): the block's keys
         props = node.get("properties")
         if props is None:
             add = node.get("additionalProperties")

@@ -22,6 +22,8 @@ SECTION_CASES = {
     "integration": "skip",             # test_integration_cards
     "integration_many": {"block": "bazarr", "url~0": "http://192.168.1.10:6767", "url~1": "http://192.168.1.10:6768"},
     "integration_remove": {"block": "prowlarr"},
+    # several servers of one app: need the app set up first (tests/test_many_servers.py)
+    "integration_add": "skip", "integration_server": "skip", "integration_server_remove": "skip",
     "instance_add": {"new_name": "radarr-4k", "new_app": "radarr", "new_url": "http://192.168.1.10:7879"},
     "instance_add_many": "skip",       # local connection only: test_find_libraries
     "instance_remove": {"instance": "sonarr"},
@@ -31,6 +33,7 @@ SECTION_CASES = {
     "start_jobs": "skip",              # seeded configs only: test_seeds
     "sweep_on": {},
     "ls_delete": "skip", "quarantine_on": "skip", "writer_switch": "skip",   # writer switches: their own tests
+    "ro_exceptions": "skip",           # read-only libraries only: tests/test_d105_config_fields.py
     "storage_folders": {"storage_path_map": "/data = /host/media"},
     "host_guards": {"g_mover": "none", "g_parity": "read"},   # test_host_guards_field has the paths and the confirm
     # Leaving Soon's libraries: a server, library and rule each (test_jellyfin_emby_parity has the media servers)
@@ -186,7 +189,8 @@ class IntegrationCards(Base):
                         try:
                             mutate, _ = S.integration_mutation({"block": blk, key: v}, cfg)
                         except ValueError as e:
-                            self.assertEqual(str(e), "nothing changed")
+                            self.assertIsInstance(e, S.NothingToSave)
+                            self.assertEqual(str(e), S.NOTHING_TO_SAVE_WORDS)
                             continue
                         mutate(cfg)
                         self.loads(cfg, f"{blk}.{key}={v}")
@@ -213,7 +217,9 @@ class IntegrationCards(Base):
                 self.assertTrue(keys, f"{blk}: no key slot once its variable is named")
                 after = S._integration_card(blk, named, None, None, keys=keys)
                 self.assertIn("class='inline keyform'", after, f"{blk}: says a key field appears, none does")
-                self.assertIn("Paste the secret itself in the field below.", after)
+                # a media server card names its secret (1.0.5: under How does it log in?)
+                self.assertIn("Paste the secret itself in the field below." if blk not in S.MS_SECTION_CARDS else
+                              "below, then press Save and test.", after)
 
 
 class Seeds(Base):

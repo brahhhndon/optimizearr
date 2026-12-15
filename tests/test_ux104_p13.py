@@ -100,7 +100,8 @@ class Zone(unittest.TestCase):
             cal = S._calendar_html([("sonarr", "sonarr", dict(ep, title="Show", item=1))], "/wanted", {},
                                    today="2026-12-14")
             self.assertIn("Monday 14 December", cal)
-            self.assertIn("(times in EST)", cal)
+            self.assertIn("<p class=mut>Times in EST.</p>", cal)          # said once, above the table
+            self.assertIn("<th>release</th>", cal)
             self.assertNotIn("are in UTC", cal)
         with tz("UTC"):
             self.assertIn(">Dec 15</time>", S.wanted_date(ep))
@@ -145,7 +146,8 @@ class DemoPagesSayTheZone(unittest.TestCase):
                      "/report/weekly", "/backups", "/settings?tab=notifications", "/settings?tab=schedule"):
             st, h = get(DEMO.port, path)
             self.assertEqual(st, 200, path)
-            self.assertEqual(h.count("class='mut zone'"), 1, path)
+            # Status and Notifications carry it as the amber "Times are in UTC" card with its steps (round 26, A11)
+            self.assertEqual(h.count("class='mut zone'") + h.count("<section class=warn id=tz>"), 1, path)
             self.assertIn("Docker → Optimizearr → Edit → TZ", text(h), path)
 
     def test_status_note_is_not_a_problem(self):
@@ -223,21 +225,22 @@ class Weekly(C.ServiceBase):
         with open(os.path.join(self.state, "upgrades.json"), "w") as fh:
             json.dump({"days": 30, "instances": {"radarr": {"counts": {"up": 2870}}}}, fh)
         w = svc.weekly_data()
-        self.assertIn("2870 upgrades in 30 days", w["headline"])           # 1.F49: never read as this week's
+        self.assertIn("2,870 upgrades in 30 days", w["headline"])           # 1.F49: never read as this week's
         self.assertTrue(any(x.startswith("upgrades imported in 30 days") for x in w["robots"]))
         self.assertEqual(len(w["robots"]), len(w["robot_links"]))
         h = S.render_weekly(w)
         self.assertEqual(h.count("Week of"), 2)                            # the h1 and the browser tab only
         self.assertNotIn("<h2>Week of", h)
-        self.assertIn("Disk full in <span class=mut>(one share for every library)</span>", h)   # one share
-        self.assertIn(">-2 · about", h)                                    # 1.F72: whole numbers
+        self.assertIn("(one share for every library).</p>", h)                # one share: a line, not a column
+        self.assertNotIn("<th>Disk full in</th>", h)
+        self.assertIn(">\u22122 · about", h)                              # 1.F72: whole numbers; a true minus
         self.assertNotIn("-2.0", h)
         self.assertNotIn("+0.0", h)
         # one x265 share: the gauge says the same number as the headline, to one decimal
         self.assertIn(f">{w['x265_pct']}%<", h)
         self.assertNotIn("<span>x265 share</span>", h)
         self.assertIn("in 30 days", h)
-        self.assertIn("<a href='/search'>titles searched", h)              # 3.F35
+        self.assertRegex(h, r"<li>Titles searched [^<]*: <a href='/search'>")     # 3.F35: only the count a link
         self.assertIn("<h2>What the jobs did</h2>", h)
 
     def test_one_share_forecast_once_and_why_none(self):
@@ -260,7 +263,7 @@ class Weekly(C.ServiceBase):
         i = next(i for i, x in enumerate(w["robots"]) if x.startswith("failed last time"))
         self.assertIn("job=audit", w["robot_links"][i])
         h = S.render_weekly(w)
-        self.assertIn("<li class=bad><a href='/system/logs?job=audit'>failed last time", h)
+        self.assertIn("<li class=bad>Failed last time: <a href='/system/logs?job=audit'>Library audit</a>", h)
 
     def test_empty_past_week_and_pager_stops(self):
         svc = self.service(jobs={})
@@ -292,7 +295,7 @@ class Trends(unittest.TestCase):
                          ("90 days of history", "last 90 days"))
         h = S.render_trends({"a": self.lib((datetime.datetime.now() - datetime.timedelta(days=5)).isoformat())}, [])
         self.assertNotIn("90 days", h)
-        self.assertIn("history since", h)
+        self.assertIn("since ", h)
         self.assertNotIn("Forecasts are a straight line", h)
         self.assertIn("Forecasts appear after about 2 weeks", h)
         h = S.render_trends({"a": self.lib((datetime.datetime.now() - datetime.timedelta(days=20)).isoformat(),
@@ -398,8 +401,9 @@ class Activity(unittest.TestCase):
         self.assertEqual(ev[0]["what"], "prowlarr: Harbor: Enabled on → off")
         h = S.render_history(ev, files=[{"journal": "actions-20261214.jsonl", "path": "/x/actions-20261214.jsonl",
                                          "rows": 1, "unknown": 0}], cmd=lambda a: " ".join(a))
-        self.assertIn("<details class='mut call'><summary>Details</summary><code>PUT /library/collections/1/items",
-                      h)
+        # Round 26 J19: a plain line first, then the call
+        self.assertIn("<details class='mut call'><summary>Details</summary><p class=cwords>Changed the Leaving Soon "
+                      "collection in Plex</p><code>PUT /library/collections/1/items", h)
         self.assertNotIn("title='PUT /library", h)
         # 7.19: the journal's undo in words for what it did
         self.assertIn("change it back in Prowlarr", h)

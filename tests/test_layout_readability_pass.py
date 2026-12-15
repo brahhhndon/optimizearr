@@ -31,7 +31,7 @@ class IntegrationCards(unittest.TestCase):
         self.assertNotIn("details.icard:nth-of-type(2n)", S.CSS)
         self.assertNotIn("details.icard{display:inline-block", S.CSS)
         rules = S.render_integration_forms(integ_view(), rules=True)
-        self.assertEqual(rules.count("<div class=igrid>"), 1)
+        self.assertEqual(rules.count("<div class=igrid>"), 2)            # download rules, files and checks
 
     def test_a_groups_shared_sentence_is_said_once(self):
         html = S.render_integration_forms(integ_view())
@@ -46,15 +46,18 @@ class IntegrationCards(unittest.TestCase):
 
     def test_empty_number_fields_show_their_default(self):
         html = S.render_integration_forms(integ_view())
-        # 6.2: the default is the line under the field, never a grey placeholder that reads as a value
-        self.assertIn("name='min_score' value='' size=20 type=number min=0 max=100><span class=fhelp>", html)
-        for frag in ("Blank: 80 (the default).", "Blank: 24 (the default).", "Blank: 365 (the default).",
-                     "Blank: 6 (the default).", "Blank: the first administrator."):
+        # 1.0.5 (owner's call, reversing 6.2): a number's default is its grey placeholder, and not said again
+        self.assertIn("name='min_score' value='' size=20 type=number min=0 max=100 placeholder='80 (default)'>"
+                      "<span class=fhelp>", html)
+        for frag in ("placeholder='24 (default)'", "placeholder='365 (default)'", "placeholder='6 (default)'",
+                     "Blank: the first administrator."):
             self.assertIn(frag, html)
-        self.assertNotIn("(default)'", html)
+        for frag in ("Blank: 80 (the default).", "Blank: 24 (the default).", "Blank: 365 (the default)."):
+            self.assertNotIn(frag, html)
         rules = S.render_integration_forms(integ_view(), rules=True)
-        self.assertIn("name='efficient_first.second_grace_days' value='' size=20 type=number min=1 max=365>", rules)
-        self.assertIn("Blank: 30 (the default).", rules)
+        self.assertIn("name='efficient_first.second_grace_days' value='' size=20 type=number min=1 max=365 "
+                      "placeholder='30 (default)'>", rules)
+        self.assertNotIn("Blank: 30 (the default).", rules)
 
     def test_queue_cleaning_fields_in_three_groups(self):
         rules = S.render_integration_forms(integ_view(blocks={"queue_clean": {}}), rules=True)

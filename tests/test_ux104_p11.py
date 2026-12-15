@@ -173,8 +173,9 @@ class SeriesRing(unittest.TestCase):
         self.assertIn(">at target</text>", g)
         self.assertIn("1 of 2 episodes are at their target", S.title_verdict_html(res))
         self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p and score 2,200 · 1 of 2 episodes there")
-        # no file score known: the quality cutoff alone, and the ring says so
-        self.assertIn(">quality at cutoff</text>", S.title_ladder_gauge(series([ep(1), ep(2)])))
+        # no file score known: the quality cutoff alone; the ring says "at target" as the verdict beside it does
+        self.assertIn(">at target</text>", S.title_ladder_gauge(series([ep(1), ep(2)])))
+        self.assertNotIn("quality at cutoff", S.title_ladder_gauge(series([ep(1), ep(2)])))
 
     def test_seasons_mark_low_scores_and_unaired(self):
         res = series([ep(1, score=2500), ep(2, score=0)] + [ep(n, has=False, air=day(7 * n)) for n in range(3, 7)],

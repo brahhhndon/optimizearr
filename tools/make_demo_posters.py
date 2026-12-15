@@ -1186,7 +1186,7 @@ def demo_titles():
 
 
 def render(html_path, out_path):
-    subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=300,450",
+    subprocess.run([CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-gpu", "--hide-scrollbars", "--window-size=300,450",
                     "--force-device-scale-factor=1", "--virtual-time-budget=3000",
                     f"--screenshot={out_path}", "file://" + html_path], check=True, capture_output=True, timeout=120)
 
