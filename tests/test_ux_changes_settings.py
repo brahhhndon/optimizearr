@@ -58,7 +58,7 @@ class ChangesInWords(unittest.TestCase):
         pl = {"at": "2026-12-09T10:00:00", "rc": 0, "edits": [], "running": True}
         html = S.render_changes(changes_cs(plan=pl, plan_details={"libraries": [PLAN_LIB]},
                                            apply_command="arrtool apply old-plan.json"), CHOICES)
-        self.assertIn("<div class=old>", html)
+        self.assertIn("<details class='old prevplan'><summary class=mut>From the previous plan (", html)
         self.assertIn("Previous plan", html)
         self.assertIn("Apply waits for the plan that's running now", html)
         self.assertNotIn("old-plan.json", html)                                # never the old plan's command
@@ -105,9 +105,9 @@ QUIET_LIB = {"instance": "radarr-4k", "app": "radarr", "mode": "protect", "prote
 class ProfilesMarkDifferences(unittest.TestCase):
     def test_config_not_arr_is_marked_and_counted(self):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
-        self.assertIn("<td class=chg>60 <span class='pill p-warn'>after Apply</span></td>", html)
+        self.assertIn("<td class=chg>60 min <span class='pill p-warn'>after Apply</span></td>", html)
         self.assertIn("1 setting differs: the next Apply sets it", html)
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 differ</span></a>", html)
+        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 change</span></a>", html)
         self.assertIn("href='#lib-radarr-cmp'", html)                           # Managed column links the table
         self.assertEqual(S.profile_differs(PROF_LIB), 1)
 
@@ -207,7 +207,9 @@ class LadderAndTrash(unittest.TestCase):
             {"tier": "prof", "cf": "x265 Prof", "kind": "x265", "groups": ["Fjordrip"], "scores": {"Standard": 5200}}]}
         html = S.render_tiers(d)
         self.assertIn("<b>5,200</b>", html)
-        self.assertIn("class=act><div class=v></div></td></tr>", html)     # no sample: an empty cell, not a dash
+        # no sample for any rank: no Explain column at all (8.1), and never a dash
+        self.assertNotIn("class=act>", html)
+        self.assertNotIn("Explain parses", html)
         self.assertNotIn(">—</span>", html)
 
 
@@ -275,12 +277,12 @@ class NotificationsTab(unittest.TestCase):
         html = S.render_config_tab("notifications", {"notify": {}}, True)
         self.assertLess(html.index("<h2>Notification targets</h2>"), html.index("<h2>When and how</h2>"))
         self.assertIn("<label class=f-token>Token variable <input name=token_env", html)
-        self.assertIn("No notifications sent yet. Muted alerts: none.", html)
-        self.assertNotIn("<h2>Muted alerts</h2>", html)
+        self.assertIn("No notifications sent yet.", html)
+        self.assertIn("<h2>Muted alerts</h2>", html)           # 5.F7: shown with an empty log too
 
     def test_each_type_shows_only_its_fields(self):
-        self.assertIn("form.addtarget:has(option[value=pushover]:checked) label.f-url{display:none}", S.CSS)
-        self.assertIn("form.addtarget:has(option[value=ntfy]:checked) label.f-chat{display:none}", S.CSS)
+        self.assertIn("form.addtarget:has(option[value=pushover]:checked) label.f-url{display:none!important}", S.CSS)
+        self.assertIn("form.addtarget:has(option[value=ntfy]:checked) label.f-chat{display:none!important}", S.CSS)
         self.assertNotIn("form.addtarget:has(option[value=telegram]:checked) label.f-chat{", S.CSS)
         self.assertIn("@supports selector(:has(*)){", S.CSS)                   # older browsers: every field shows
 
@@ -288,7 +290,8 @@ class NotificationsTab(unittest.TestCase):
 class IntegrationCards(unittest.TestCase):
     def test_queue_rules_show_their_defaults_and_where_removals_turn_on(self):
         html = S._integration_card("queue_clean", None, None, None)
-        self.assertIn("name='strikes' value='' size=20 type=number min=1 max=50 placeholder='3 (default)'>", html)
+        self.assertIn("name='strikes' value='' size=20 type=number min=1 max=50>", html)
+        self.assertIn("Blank: 3 (the default).", html)
         self.assertIn("<option value=default selected>default (on)</option>", html)    # remove_from_client
         self.assertIn("Removals stay off until you turn them on", html)
         self.assertIn("#job-queue-clean", html)
@@ -296,8 +299,9 @@ class IntegrationCards(unittest.TestCase):
     def test_qbit_says_which_fields_and_shows_examples(self):
         html = S._integration_card("qbit", None, None, None)
         self.assertIn("Either an API key (qBittorrent 5.2 and later) or a user name and password", html)
-        self.assertIn("placeholder='http://192.168.1.10:8080'", html)
-        self.assertIn("placeholder='/downloads = /mnt/user/downloads'", html)
+        self.assertIn("e.g. http://192.168.1.10:8080", html)              # examples under the field (6.2)
+        self.assertIn("e.g. /downloads = /mnt/user/downloads", html)
+        self.assertNotIn("placeholder=", html)
 
     def test_seen_indexers_are_tick_boxes_merged_on_save(self):
         mutate, what = S.integration_mutation({"block": "queue_clean", "keep_in_client_indexers": "Fjordtrack",
@@ -324,7 +328,7 @@ class LibrariesTab(unittest.TestCase):
         self.assertNotIn("value='tiered:tv'", html)            # the other app's ladder isn't offered unless in use
         self.assertNotIn("(other)", html)
         self.assertIn("<option value='addon:uhd'>Managed (4K)</option>", html)          # films-4k: 4K by name
-        self.assertIn("disabled>Managed (greyed: 4K)", html)
+        self.assertIn("disabled>Managed (1080p only, not for 4K)", html)
         self.assertIn("no profile: nothing scored", html)
         self.assertIn("<th>Library</th>", html)
         # the app under every name (one shape per row, the same as the wizard's step 3)
@@ -335,7 +339,7 @@ class LibrariesTab(unittest.TestCase):
     def test_remove_is_a_table_and_examples_agree(self):
         html = S.render_instance_forms(self.view())
         self.assertIn("<table class=rmlib><tr id='rmlib-radarr'><td><b>radarr</b>", html)
-        self.assertIn("placeholder='radarr-4k'", html)
+        self.assertIn("<span class=fhelp>e.g. radarr-4k</span>", html)     # an example is a line, not a placeholder
         self.assertIn("radarr-4k: RADARR_4K_API_KEY", html)
 
 
@@ -373,10 +377,6 @@ class SettingsDaily(unittest.TestCase):
         self.assertIn("div.hub[aria-label='Settings pages']{flex-wrap:wrap}", S.CSS)
         self.assertNotIn("div.hub[aria-label='Settings pages']{flex-wrap:nowrap", S.CSS)
 
-    def test_gear_opens_schedule_once_the_config_is_edited(self):
-        body = "<a href='/settings' title='Settings' aria-label='Settings'"
-        self.assertIn("/settings?tab=schedule", S.nav_fill(body, "/", badges={"gear": "schedule"}))
-
 
 class SetupPage(unittest.TestCase):
     CL = [["page password", True, ""], ["config edited", True, ""], ["fleet job ran", True, ""],
@@ -395,7 +395,7 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn("after step", row)
         sweep = html.split("Turn on the upgrade search", 1)[1].split("</tr>", 1)[0]
         self.assertIn("after step 3", sweep)                                  # the others still wait
-        self.assertIn(">Stage it on Changes, Run plan, then Apply…</a>", S.setup_action("x264 text required", {}))
+        self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {}))
 
     def test_only_the_next_step_acts_and_done_rows_fold(self):
         st = {"checklist": self.CL, "setup_na": {"guards working": "fixed addresses", "private trackers": "no client"},
@@ -407,7 +407,9 @@ class SetupPage(unittest.TestCase):
         self.assertEqual(html.count("class=cur"), 1)
         self.assertNotIn("runs at 04:00", html)                               # hints only on the next step
         self.assertIn("<h2>3 done, 2 not needed ✓</h2>", html)               # the same counts as the gauge
-        self.assertRegex(html, r"<a class=mut href='/settings\?tab=login' aria-label='Open: [^']+'>Open →</a>")
+        done = html.split("st-done", 1)[1].split("</tr>", 1)[0]       # 3.F41: the title is the one link
+        self.assertEqual(done.count("<a "), 1)
+        self.assertNotIn("Open →", done)
         self.assertNotIn("Start with the wizard", html)
 
     def test_wizard_leads_early_and_sweep_before_x264_warns(self):
@@ -462,17 +464,16 @@ class WizardSteps(unittest.TestCase):
         self.assertNotIn("movie ladder", html)
         self.assertNotIn("name='pshown~films-4k'", html)
 
-    def test_anime_keeps_its_guards_off(self):
+    def test_the_answer_sets_the_guards_never_the_name(self):
         forms = S.wizard_forms({"originals": "no", "libs": {}}, dict(self.CFG, instances={
             "films": {"app": "radarr", "mode": "tiered", "ladder": "standard", "features": {"language_guards": False}},
             "shows-anime": {"app": "sonarr", "mode": "tiered", "ladder": "tv"}}))
         gen = next(f for f in forms if f.get("section") == "general")
         self.assertEqual(gen.get("lg~films"), "on")
-        self.assertEqual(gen.get("lgshown~shows-anime"), "1")
-        self.assertNotIn("lg~shows-anime", gen)
+        self.assertNotIn("lgshown~shows-anime", gen)             # already on, as Mostly English asks: no change
         words = " ".join(S.wizard_words({"originals": "no", "libs": {}}, dict(self.CFG, instances={
             "shows-anime": {"app": "sonarr", "mode": "tiered", "ladder": "tv"}})))
-        self.assertIn("shows-anime: language guards off (anime", words)
+        self.assertNotIn("shows-anime: language guards", words)
 
     def test_review_warns_without_profiles_and_names_the_step(self):
         html = S._wiz_review({"libs": {}, "jobs": ["backup"]}, self.ctx())

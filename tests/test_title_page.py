@@ -348,8 +348,11 @@ class Tiers(Base):
     def test_page_chips_filter_and_what_if(self):
         d = self.svc.tier_ladder()
         html = S.render_tiers(d, "", "", "radarr")
-        self.assertIn("href='/what-if?group=Prof'", html)
-        self.assertIn("<th class=num>Efficient</th>", html)
+        self.assertIn("href='/what-if?group=Tigole'", html)
+        self.assertNotIn("href='/what-if?group=Prof'", html)                # the only group in its rank: no move
+        self.assertIn(">Lossless</th>", html)                   # radarr's own copy gets a column
+        self.assertNotIn(">Efficient</th>", html)                 # one it doesn't use folds below the table
+        self.assertIn("doesn't use: Efficient, Keep</summary>", html)
         self.assertIn("/explain?title=", html)                            # a fixture sample
         one = S.render_tiers(d, "prof", "", "radarr")
         self.assertIn("class='chip on'", one)
@@ -400,7 +403,7 @@ class Profiles(Base):
         rad = html.split("id='lib-radarr'")[1].split("</section>")[0]
         self.assertNotIn("name=section value=release", rad)                 # Radarr has no release profiles
         self.assertNotIn("name=language", rad)                              # Managed sets it to Any
-        self.assertIn("Any, set by Managed", rad)
+        self.assertIn("Set by Optimizearr to Any in the scored profiles", rad)
 
     def test_stage_quality_delay_release_and_describe(self):
         self.svc.stage(S.profile_form_edit({"section": "quality", "instance": "radarr", "profile": "1080p",

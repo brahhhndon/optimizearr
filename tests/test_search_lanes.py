@@ -344,7 +344,7 @@ class SearchPage(unittest.TestCase):
             "budget": {"wait": "Limited has used 85 of its 100 queries per day",
                        "indexers": [{"name": "Limited", "used": 85, "limit": 100, "unit": "day", "failed_share": 0.3}]}})
         page = S.render_search(rep)
-        for want in ("no cap", "off", "Give up? <span class=mut>1", "Not an upgrade", "720p is not wanted",
+        for want in ("no daily limit", "off", "Titles the search gave up on <span class=mut>(1)", "Not an upgrade", "720p is not wanted",
                      "The upgrade search waits", "30%"):
             self.assertIn(want, page)
         self.assertNotIn("<b>r:1:</b>", page)

@@ -199,7 +199,7 @@ class Lint(RV.Base):
         self.sonarr.indexers = [ix("A", False), ix("B", False), ix("C", True)]
         f = [x for x in self.lint()[0] if x["check"] == "indexer-blocklist"]
         self.assertEqual(len(f), 1)
-        self.assertIn("2 indexer(s): A, B", f[0]["msg"])
+        self.assertIn("2 indexers: A, B", f[0]["msg"])
         self.assertNotIn("SECRET", json.dumps(self.lint()))
 
     def test_cutoff_score_above_reach(self):
@@ -415,7 +415,7 @@ class ServiceFleet(C.ServiceBase):
         cl = {x[0]: x[1] for x in st["checklist"]}
         self.assertTrue(cl["config edited"])
         self.assertFalse(cl["sweep enabled"])
-        self.assertIn("Setup and Plan and apply are the owner&#x27;s job", S.render(st))
+        self.assertIn("Setup and Plan and apply are theirs to do", S.render(st))
         self.assertNotIn("Continue setup", S.render(st))
 
     def test_no_job_failed_alerts_while_the_config_is_seeded(self):

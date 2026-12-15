@@ -33,7 +33,8 @@ class Commands(unittest.TestCase):
         self.assertIn(path, out)
         with open(path) as fh:
             rep = json.load(fh)
-        self.assertEqual(set(rep), {"made", "naming", "folders", "affected", "order", "libraries", "unread"})
+        self.assertEqual(set(rep), {"made", "naming", "folders", "affected", "order", "libraries", "unread",
+                                    "hash", "skipped"})
 
     def test_repair_imports_dry_run_sends_nothing(self):
         rc, out = self.run_cmd(T.cmd_repair_imports, days=1, apply=False)

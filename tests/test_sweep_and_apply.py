@@ -226,7 +226,7 @@ class ApplyChecks(RV.Base):
     def test_apply_refuses_a_plan_made_from_another_config(self):
         path, _, _ = self.plan()
         self.model.c["decisions"]["size_floor_exact"]["enabled"] = True
-        with self.assertRaisesRegex(T.Abort, "different tool/data/config"):
+        with self.assertRaisesRegex(T.Abort, "made with a different config\\. Run plan again"):
             self.run_cmd(T.cmd_apply, planfile=path)
         self.assertEqual(self.radarr.writes + self.sonarr.writes, [])
 

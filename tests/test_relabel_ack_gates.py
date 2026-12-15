@@ -396,7 +396,7 @@ class ReusedGates(D.HttpBase):
         self.assertIn("href='/dict'", body)                       # a tab of the Profiles hub
         st = [x.get("stage") for x in self.svc.fix_items() if x["area"] == "dict"]
         self.assertEqual(st[0], {"action": "/changes/move", "fields": {"group": "CleanTree", "tier": "lq"},
-                                 "label": "Stage as low quality"})
+                                 "label": "Stage: block this group"})
 
 
 # ------------------------------------------------------------------ Leaving Soon: Why is it in, or not?

@@ -24,7 +24,7 @@ class PlainAnswers(unittest.TestCase):
         self.assertTrue(h.startswith("<p class=pans>"))
         self.assertIn("<table class=usum>", h)                       # more than one library: the small table
         self.assertIn("Nothing for you to do", h)
-        self.assertIn("Looping titles", S.upgrades_summary_html({"days": 30}, insts, 2))
+        self.assertIn("Replaced with worse, or back and forth", S.upgrades_summary_html({"days": 30}, insts, 2))
 
     def test_search_answer(self):
         st = {"sweep": {"state": "running"}}
@@ -38,7 +38,7 @@ class PlainAnswers(unittest.TestCase):
         h = S.queue_summary_html({"normal": [{}], "delayed": []}, by, "report only", False, [])
         self.assertIn("<p class=pans>", h)
         self.assertIn("4 downloads", h)
-        self.assertIn("<p class=pans><b>The queue is empty.</b>", S.queue_summary_html({}, {}, None, False, []))
+        self.assertIn("<b class=ach>Nothing is downloading.</b>", S.queue_summary_html({}, {}, None, False, []))
 
     def test_storage_hogs_answer_links_storage_ideas(self):
         h = S.storage_hogs_summary([{"size": 10e9, "codec": "x264"}, {"size": 5e9, "codec": "x265"}])
@@ -55,7 +55,7 @@ class PlainAnswers(unittest.TestCase):
     def test_why_not_answer_with_details_fold(self):
         t = {"verdict": "held", "targets": [{"queued": True}]}
         self.assertIn("<p class=pans>", S.why_not_sentence(t))
-        self.assertIn("<span class=mut>(held)</span>", S.why_not_sentence(t))
+        self.assertNotIn("(held)", S.why_not_sentence(t))           # no bracketed verdict (7.1)
         self.assertIn("<details class=wndet><summary>Details", SRC)
 
     def test_find_none_is_a_sentence(self):

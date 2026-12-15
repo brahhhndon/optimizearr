@@ -161,6 +161,10 @@ class Wizard(unittest.TestCase):
     def test_step3_rows_and_suggestions(self):
         cfg = anime_cfg()
         html = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
+        # saved Read only (not a first-start config) is a pick: no Suggested pill pulls it away
+        self.assertNotIn("name='mode~radarr-4k' value=uhd> Managed (4K)</label> <span class='pill p-ok'>", html)
+        cfg["_seeded_by"] = "x"
+        html = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn("name='mode~radarr-4k' value=uhd> Managed (4K)</label> <span class='pill p-ok'>Suggested", html)
         self.assertIn("name='mode~sonarr-anime' value=anime> Managed (anime)</label> <span class='pill p-ok'>"
                       "Suggested", html)
@@ -213,9 +217,13 @@ class Libraries(unittest.TestCase):
                  for n, i in cfg["instances"].items()}
         k4 = S.libraries_mode_select("radarr-4k", modes["radarr-4k"], ["standard", "tv"])
         self.assertIn("<option value='addon:uhd'>Managed (4K)</option>", k4)
-        self.assertIn("disabled>Managed (greyed: 4K)", k4)
-        self.assertIn("<span class='pill p-ok'>Suggested</span> Managed (4K)", k4)
-        an = S.libraries_mode_select("sonarr-anime", modes["sonarr-anime"], ["standard", "tv"])
+        self.assertIn("disabled>Managed (1080p only, not for 4K)", k4)
+        # saved Read only is the owner's pick: no Suggested pill pulls at it (2.F10); on a first-start config it
+        # is suggested, as a neutral pill (2.11)
+        self.assertNotIn("Suggested", k4)
+        k4 = S.libraries_mode_select("radarr-4k", dict(modes["radarr-4k"], seeded=True), ["standard", "tv"])
+        self.assertIn("<span class='pill p-mut'>Suggested</span> Managed (4K)", k4)
+        an = S.libraries_mode_select("sonarr-anime", dict(modes["sonarr-anime"], seeded=True), ["standard", "tv"])
         self.assertIn("<option value='addon:anime'>Managed (anime)</option>", an)
         self.assertIn("Suggested</span> Managed (anime): the 1080p ladder and language guards would refuse", an)
         main = S.libraries_mode_select("radarr", modes["radarr"], ["standard", "tv"])
@@ -299,14 +307,15 @@ class PlanNotes(unittest.TestCase):
         anime = next(z for z in cat["radarr"]["sizes"] if z["name"] == "anime")
         self.assertIn("Bluray-1080p", S.trash_size_x265_hostile(movie))
         self.assertEqual(S.trash_size_fit(movie, "radarr", {"mode": "tiered"}),
-                         "refuses small x265 encodes: not for a Managed library")
+                         "refuses small x265 encodes, so it isn't for a Managed library")
         self.assertEqual(S.trash_size_fit(movie, "radarr-4k", {"mode": "addon"}), "")
         self.assertIn("4K libraries only", S.trash_size_fit(uhd, "radarr", {"mode": "addon"}))
         self.assertEqual(S.trash_size_fit(anime, "radarr", {"mode": "tiered"}), "")
         html = S.render_trash_sizes(cat, {"radarr": ["radarr"], "sonarr": []}, {}, "", "",
                                     {"radarr": {"app": "radarr", "mode": "tiered"}})
         mv = html[html.index("ts-radarr-movie"):html.index("ts-radarr-sqp-streaming")]
-        self.assertIn("Refuses small x265 encodes", mv)
+        self.assertIn("can&#x27;t be staged: it refuses small x265 encodes", mv)        # said once, on the header
+        self.assertEqual(mv.count("refuses small x265 encodes"), 1)
         self.assertNotIn("<button>Stage</button>", mv)
 
     def test_x264_text_losses_from_the_audit(self):
@@ -363,7 +372,7 @@ class ProfilesLanguage(unittest.TestCase):
         lb = {"instance": "radarr", "app": "radarr", "lang_any": True, "live": {}}
         html = S.profile_forms(lb)
         self.assertNotIn("name=language", html)
-        self.assertIn("Any, set by Managed", html)
+        self.assertIn("Set by Optimizearr to Any in the scored profiles", html)
         self.assertIn("name=language", S.profile_forms(dict(lb, lang_any=False)))
         svc = S.Service.__new__(S.Service)
         svc.cfg = W.fixture()

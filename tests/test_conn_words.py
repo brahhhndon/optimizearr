@@ -233,7 +233,8 @@ class Versions(unittest.TestCase):
         row = row[:row.index("</tr>")]
         self.assertIn(f"Optimizearr was tested with Radarr {major - 1}, so it reads this library but changes "
                       "nothing in it", row)
-        self.assertIn("<small class=mut><code>decisions.allow_untested_arr_versions</code></small>", row)
+        self.assertIn("title='Config file: decisions.allow_untested_arr_versions'", row)     # on hover (7.2)
+        self.assertIn("<small class=mut>(set in the config file)</small>", row)
         with mock.patch.object(S, "ALLOWED_VERSIONS_FN", lambda: (f"radarr {major}",)):
             out = S.render_settings([], True, tab="libraries", view=view)
         self.assertNotIn("Optimizearr was tested with", out)

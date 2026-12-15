@@ -343,7 +343,9 @@ class LeavingSoonSnippet(unittest.TestCase):
         self.assertEqual(blk["delete"], {"enabled": False})
         self.assertFalse(any(k.startswith("_") for k in blk))
         page = S.render_leaving_soon({"enabled": False, "job": {}})
-        self.assertIn("Set up Leaving Soon on", page)
+        # the off page lists the real steps instead, with only the one key folded (P20, 3.1 / 5.F9)
+        self.assertIn("Leaving Soon is off", page)
+        self.assertNotIn("Config file details", page)
 
 
 if __name__ == "__main__":

@@ -132,21 +132,22 @@ class Summary(unittest.TestCase):
         self.assertIn("about 189 GB larger", est)
         self.assertNotIn("~", est)
 
-    def test_foreign_formats_get_choices_and_keep_all(self):
+    def test_foreign_formats_get_choices_and_the_recommended_bulk(self):
         h = page()
         warn = h[h.index("Look at these first"):h.index("What Apply does")]
-        self.assertIn("its points stack with the ladder's", warn)
-        for c, label in (("keep", "Keep it scored as it is"), ("zero", "Stop scoring it")):
+        self.assertIn("its points still add to this tool's rank scores", warn)
+        for c, label, cls in (("keep", "Keep it scored as it is", "small pri rowpri"), ("zero", "Stop scoring it",
+                                                                                         "small")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
-                          f"value='{c}'><button class='small' aria-label='{label}: PMTP - Example in binhex-radarr'>"
+                          f"value='{c}'><button class='{cls}' aria-label='{label}: PMTP - Example in binhex-radarr'>"
                           f"{label}</button>", warn)
         self.assertNotIn("value='later'", warn)                           # the default needs no button
-        self.assertIn("name='all' value='1'", warn)
-        self.assertIn("Keep all of these", warn)
+        self.assertIn("name='all' value='recommended'", warn)
+        self.assertNotIn("Keep all of these", warn)
         self.assertIn(f"action='{S.FMTKEEP_POST}'", warn)
-        own = h[h.index("Your own formats the plan replaces"):h.index("What Apply does")]
-        self.assertIn("renamed to x264 Tier 1, into the ladder", own)
-        self.assertIn(">Keep this one instead</button>", own)
+        own = h[h.index("Formats of yours this tool takes over"):h.index("What Apply does")]
+        self.assertIn("Yours: <b>HD Bluray Tier 01</b> → becomes the tool's <b>x264 Tier 1</b>", own)
+        self.assertIn(">Keep mine separate</button>", own)
 
     def test_format_buttons_wrap_inside_their_column(self):
         # cardify puts <div class=v> between the cell and .acts, so the CSS must reach .acts as a descendant
@@ -160,8 +161,10 @@ class Summary(unittest.TestCase):
         h = page(edits=[e], describe=[S.describe_edit(e)])
         row = h[h.index("<b>PMTP - Example</b>"):]
         row = row[:row.index("</tr>")]
-        self.assertIn("staged: kept scored as it is", row)
-        self.assertIn("value='later'", row)
+        self.assertIn("Staged: keep it scored as it is", row)
+        self.assertIn("<summary>Change…</summary>", row)
+        self.assertIn("value='later'", row)                                # Unstage, under Change…
+        self.assertIn(">Unstage</button>", row)
         self.assertNotIn("value='keep'", row)
         self.assertEqual(S.describe_edit(e), "binhex-radarr: keep PMTP - Example scored as it is "
                                              "(instances.json)")
@@ -231,7 +234,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         h = self.applied(self.NAMING, verify_rc=1, verify_summary="VERIFY FAILED - the sweep is locked. Why: 2 "
                          "formats differ")
         self.assertIn("the config check <b class=bad>failed</b>: 2 formats differ", h)
-        self.assertIn("then the config check", S.render_apply_state({"running": True}))
+        self.assertIn("→ config check", S.render_apply_state({"running": True}))
 
     def test_a_plan_with_nothing_to_apply_has_no_apply(self):
         pd = {"libraries": [lib("binhex-radarr", changes=0, created=0, adopted=0, updated=0, profiles=0)],
@@ -260,9 +263,9 @@ class BeforeAndAfterApply(unittest.TestCase):
 
     def test_rule_of_thumb_and_the_delete_table_lead(self):
         h = page()
-        self.assertLess(h.index("Not sure?"), h.index(">Keep it scored as it is</button>"))
-        self.assertIn("does the ladder's job twice", h)
-        self.assertLess(h.index("Not sure?"), h.index("<code>keep_formats</code>"))
+        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is</button>"))
+        self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0 in those profiles", h)
+        self.assertLess(h.index("<b>Stop scoring it</b>: the plan"), h.index("<code>keep_formats</code>"))
         d = S.render_format_deletes([{"instance": "r", "name": "Old", "why": "x", "scored": ["HD"]}])
         self.assertLess(d.index("lose their points"), d.index("<table>"))
         self.assertIn("<a href='/backups'>Undo an apply</a> puts them back", d)

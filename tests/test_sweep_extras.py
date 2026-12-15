@@ -184,7 +184,7 @@ class SeriesSkip(unittest.TestCase):
         self.assertEqual(meta["sonarr:42:*"]["manual"], "30")
         for sn in (1, 3):                                            # the series wins over every season
             self.assertIn("whole series skipped by you", T.plan_skip(self.row(sn), meta, {}, None, set(), {}, now))
-        self.assertEqual(S.search_key_label("sonarr:42:*"), "sonarr title 42 · whole series")
+        self.assertEqual(S.search_key_label("sonarr:42:*"), "a title not in the last audit (sonarr, id 42) · whole series")
         T.sweep_snooze_series(self.m, "sonarr", "sonarr", 42, None, "Show", self.j)
         meta = T.load_meta(self.m)
         self.assertNotIn("sonarr:42:*", meta)
@@ -553,7 +553,7 @@ class SearchCaps(unittest.TestCase):
         self.assertEqual(caps["recent_release_retry"], {"hours": 12, "every_hours": 2, "max_per_day": 20})
         self.assertEqual(caps["series_skipped"], ["sonarr:4:*"])
         h = S.render_search_caps(caps)
-        for s in ("Searches in the last hour", "one season search per season", "every 2 h", "cutoff: no-upgrade",
+        for s in ("Searches in the last hour", "one season search per season", "every 2 h", "Cutoff unmet: no-upgrade",
                   "Whole series skipped"):
             self.assertIn(s, h)
         self.assertEqual(S.render_search_caps(None), "")

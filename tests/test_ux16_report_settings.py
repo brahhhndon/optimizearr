@@ -35,7 +35,7 @@ class SuggestionPicker(unittest.TestCase):
         self.assertEqual(st["default"], "lq")
         html = S.fix_actions(frow("newgroups", stage=st))
         self.assertEqual(selected(html), "lq")
-        self.assertIn("Stage as low quality", html)
+        self.assertIn("Stage: block this group", html)
 
     def test_the_watchers_own_suggestion_wins(self):
         st = S.new_group_pick("Kxz", {"suggest": "t2", "known": ["TRaSH: LQ"]})
@@ -115,8 +115,8 @@ class ReportLeads(unittest.TestCase):
         mm = {"at": "2026-12-12T00:00:00", "instances": {"radarr": {"rows": [
             {"cause": "name_lacks_group", "title": "T", "name": "n", "group": "G"}], "counts": {"name_lacks_group": 1}}}}
         html = S.render_mismatches(mm, lambda *a: [], libs={"radarr": {"app": "radarr"}, "radarr-4k": {"app": "radarr"}})
-        self.assertIn("<b>1 file scores wrong</b>", html)
-        self.assertIn("Not checked: radarr-4k", html)
+        self.assertIn("<b>1 file in 1 group scores wrong</b>", html)
+        self.assertIn("Not checked (not in the last audit): radarr-4k", html)
 
     def test_indexers_names_the_one_to_look_at(self):
         fleet = {"prowlarr": {"indexer_health": {"rows": [
@@ -126,7 +126,7 @@ class ReportLeads(unittest.TestCase):
         self.assertIn("1 indexer needs a look", lead)
         self.assertIn("only 61% of its grabs import", lead)
         self.assertIn("20 → 30", lead)
-        self.assertIn("All 1 indexer work normally", S.indexers_lead(rep, {"prowlarr": {"indexer_health": {
+        self.assertIn("The 1 indexer works normally", S.indexers_lead(rep, {"prowlarr": {"indexer_health": {
             "rows": [{"name": "Fine", "enable": True}]}}}))
 
     def test_whatif_leads_with_its_verdict_and_names_lists_in_words(self):
@@ -139,7 +139,7 @@ class ReportLeads(unittest.TestCase):
         d = {"rows": [{"groups": ["A", "B"]}, {"groups": ["A"]}]}
         lead = S.tiers_lead(d, "radarr", ["Efficient"])
         self.assertIn("Top = the files radarr prefers", lead)
-        self.assertIn("1 group sits on two rungs (A)", lead)
+        self.assertIn("1 group is on more than one rank (A)", " ".join(S.tiers_notes(d, ["Efficient"])))
 
     def test_profiles_lead_lists_what_apply_changes(self):
         lb = {"instance": "radarr", "app": "radarr", "live": {"delay": [{"tags": [], "torrent_delay": 60}]},
@@ -148,7 +148,7 @@ class ReportLeads(unittest.TestCase):
         self.assertIn("1 setting in 1 library will change", lead)
         self.assertIn("60 min → 120 min", lead)
         same = dict(lb, live={"delay": [{"tags": [], "torrent_delay": 120}]})
-        self.assertIn("Every managed setting matches", S.profiles_lead([same]))
+        self.assertIn("The next Apply changes no profile setting", S.profiles_lead([same]))
 
     def test_tasks_link_a_finding_to_to_fix_and_ids_are_on_hover(self):
         self.assertIn("href='/fix?tab=problems#misscored'", S.job_findings_link("audit", "findings"))
@@ -176,7 +176,7 @@ class SettingsAndHelp(unittest.TestCase):
         self.assertNotIn("<details class=sched open>", html)
         self.assertIn("pill p-rec", html)
         self.assertIn("<details class=when><summary>daily at 03:30", html)
-        self.assertIn("waiting for an app", html)
+        self.assertIn("none running (app not set up)", html)
 
     def test_usenet_or_unknown_indexers_are_not_offered_as_private_trackers(self):
         rows = [{"name": "TL", "protocol": "torrent"}, {"name": "NZB", "protocol": "usenet"}, {"name": "Old"}]
@@ -201,7 +201,8 @@ class SettingsAndHelp(unittest.TestCase):
     def test_import_parts_read_as_words_with_the_json_folded(self):
         words = S.import_part_words("queue_clean", [{"from": "max_strikes", "to": "queue_clean.strikes",
                                                      "value": 3, "note": "Strikes: 3"}])
-        self.assertIn("max_strikes: Strikes: 3", words)
+        self.assertIn("<b>3</b>", words)                            # the note only repeated the value
+        self.assertIn("from max_strikes", words)
 
 
 

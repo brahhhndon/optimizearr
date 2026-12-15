@@ -241,9 +241,15 @@ class Backups(PageBase):
         self.start()
         self.write("pre-apply-20261201-010101", "radarr", snap())
         for q in ("a=../../etc&b=latest&instance=radarr", "a=pre-apply-20261201-010101&b=latest&instance=../x",
-                  "a=pre-apply-20261201-010101&b=/etc&instance=radarr",
-                  "a=pre-apply-20261201-010101&b=latest&instance=sonarr"):
+                  "a=pre-apply-20261201-010101&b=/etc&instance=radarr"):
             self.assertEqual(self.req("GET", "/backups?" + q)[0], 400, q)
+        # a library the backup doesn't hold is said as a note naming the backup (3.F28), not an error page; the API
+        # still answers 400
+        q = "a=pre-apply-20261201-010101&b=latest&instance=sonarr"
+        code, body, _ = self.req("GET", "/backups?" + q, self.html())
+        self.assertEqual(code, 200)
+        self.assertIn("pre-apply-20261201-010101 has no copy of sonarr", body.decode())
+        self.assertEqual(self.req("GET", "/api/backups?" + q)[0], 400)
         self.assertEqual(json.loads(self.req("GET", "/api/backups")[1])["backups"][0]["instances"], ["radarr"])
 
 

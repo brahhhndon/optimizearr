@@ -374,7 +374,7 @@ class Upgrades(RV.Base):
         self.assertIn("+Bluray, +DTS-HD MA, −WEB", html)
         # an older report without the lists still says the tier stayed
         feed[0]["gained"] = feed[0]["lost"] = []
-        self.assertIn("(no rank), same rank", S.render_recent_upgrades(feed))
+        self.assertIn("(no rank)</a>, same rank", S.render_recent_upgrades(feed))     # linked to Help's ranks (1.28)
 
     def test_alerts_once_per_flag(self):
         self.radarr.history = self.hist()

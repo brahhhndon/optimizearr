@@ -463,7 +463,7 @@ class Render(unittest.TestCase):
         S.TITLE_NAME_FN = lambda lib, item: "Heat (1995)" if (lib, item) == ("radarr", 5) else None
         self.addCleanup(lambda: setattr(S, "TITLE_NAME_FN", lambda lib, item: None))
         self.assertEqual(S.search_key_label("radarr:5:"), "Heat (1995)")
-        self.assertEqual(S.search_key_label("radarr:9:"), "radarr title 9")       # never the raw key
+        self.assertEqual(S.search_key_label("radarr:9:"), "a title not in the last audit (radarr, id 9)")       # never the raw key
         rep = {"at": "x", "give_up": [{"key": "radarr:5:", "lane": "x265", "streak": 9}], "snoozed": []}
         h = S.render_search(rep, None, {"radarr": {"app": "radarr", "mode": "tiered"}})
         self.assertIn("Heat (1995)", h)

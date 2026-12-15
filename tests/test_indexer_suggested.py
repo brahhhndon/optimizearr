@@ -153,7 +153,7 @@ class Shown(unittest.TestCase):
         self.assertNotIn("value='indexer-priority'", table)
         lead = S.indexers_lead(self.REP, fl)
         # the button sets 2 numbers: the lead says so, not just this indexer's
-        self.assertIn("<a href='#suggested'>Set the suggested priorities…</a> sets it and the other 1 suggested "
+        self.assertIn("<a href='#suggested'>Set the suggested priorities…</a> sets it and the other suggested "
                       "number in the table; it lists each change and asks first.", lead)
         self.assertIn("Lower its priority… on its health row sets 50, the lowest, instead", lead)
         # no ids in the scorecard: no batch button, the row's own button and the old words stay

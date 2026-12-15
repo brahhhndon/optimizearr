@@ -16,6 +16,7 @@ COPY LICENSES/ ./LICENSES/
 COPY data/ ./data/
 COPY tools/ ./tools/
 COPY config/instances.example.json config/overlay.example.json ./config/
+COPY config/examples/media-servers.json ./config/examples/
 COPY unraid/icon.svg unraid/icon.png unraid/logo.svg ./unraid/
 COPY fonts/ ./fonts/
 LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png"

@@ -157,8 +157,8 @@ class CopiesShowAll(unittest.TestCase):
     def test_show_all_drops_the_library(self):
         h = F.Storage().copies({"q": "nowhere", "lib": "radarr"})
         self.assertIn("Nothing matches “nowhere” in radarr. <a href='/storage?view=copies&amp;lib='>Show all</a>", h)
-        h = F.Storage().copies({"q": "nowhere", "hide4k": "1"})
-        self.assertIn("<a href='/storage?view=copies&amp;hide4k=1&amp;lib='>Show all</a>", h)
+        h = F.Storage().copies({"q": "nowhere", "show4k": "1"})
+        self.assertIn("<a href='/storage?view=copies&amp;show4k=1&amp;lib='>Show all</a>", h)
 
 
 class IndexersWithoutScorecard(unittest.TestCase):

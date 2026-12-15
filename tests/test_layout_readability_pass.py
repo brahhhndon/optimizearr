@@ -42,17 +42,19 @@ class IntegrationCards(unittest.TestCase):
 
     def test_the_variable_rule_is_in_the_lead_not_on_every_card(self):
         html = S.render_integration_forms(integ_view())
-        self.assertEqual(html.count("takes the <i>name</i> of a variable"), 1)
+        self.assertEqual(html.count("takes the <i>name</i> the secret is saved under"), 1)
 
     def test_empty_number_fields_show_their_default(self):
         html = S.render_integration_forms(integ_view())
-        for frag in ("name='min_score' value='' size=20 type=number min=0 max=100 placeholder='80 (default)'",
-                     "placeholder='24 (default)'", "placeholder='365 (default)'", "placeholder='6 (default)'",
-                     "placeholder='blank: the first administrator'"):
+        # 6.2: the default is the line under the field, never a grey placeholder that reads as a value
+        self.assertIn("name='min_score' value='' size=20 type=number min=0 max=100><span class=fhelp>", html)
+        for frag in ("Blank: 80 (the default).", "Blank: 24 (the default).", "Blank: 365 (the default).",
+                     "Blank: 6 (the default).", "Blank: the first administrator."):
             self.assertIn(frag, html)
+        self.assertNotIn("(default)'", html)
         rules = S.render_integration_forms(integ_view(), rules=True)
-        self.assertIn("name='efficient_first.second_grace_days' value='' size=20 type=number min=1 max=365 "
-                      "placeholder='30 (default)'", rules)
+        self.assertIn("name='efficient_first.second_grace_days' value='' size=20 type=number min=1 max=365>", rules)
+        self.assertIn("Blank: 30 (the default).", rules)
 
     def test_queue_cleaning_fields_in_three_groups(self):
         rules = S.render_integration_forms(integ_view(blocks={"queue_clean": {}}), rules=True)

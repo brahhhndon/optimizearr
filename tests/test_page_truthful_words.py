@@ -84,7 +84,7 @@ class StatusHero(unittest.TestCase):
         h = S.needs_you_html(self.st(to_fix={"newgroups": 2, "hdr": 1, "storage": 3}))
         self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>3</b>", h)   # To fix's count
         self.assertIn("<a href='/fix?tab=storage'>Storage ideas</a> <b class=tn>3</b>", h)
-        self.assertIn("<b><em>6</em> to decide</b>", h)                # the headline adds up the rows: 3 + 3
+        self.assertIn("<b><span class=nw><em>6</em> to decide</span></b>", h)                # the headline adds up the rows: 3 + 3
 
     def test_help_names_no_missing_button(self):
         self.assertNotIn("Continue setup", SRC)
@@ -186,7 +186,7 @@ class ArrKeyTest(unittest.TestCase):
 
     def test_ok(self):
         res, seen = self.run_test("arr", {"appName": "Radarr", "version": "5.28.0"})
-        self.assertEqual(res, [("radarr API key", True, "Radarr 5.28.0 answered")])
+        self.assertEqual(res, [("API key (library: radarr)", True, "Radarr 5.28.0 answered")])
         self.assertEqual(seen, [("http://radarr.test:7878/api/v3", self.KEY, True), "/system/status"])  # protected
 
     def test_refused(self):
@@ -296,7 +296,7 @@ class Words(unittest.TestCase):
 
 class KeepAdvice(unittest.TestCase):
     def test_loops_advise_keep_only_where_it_exists(self):
-        self.assertIn("profile ticked for {n} on Settings → Libraries); ", SRC)
+        self.assertIn('f": tick a Keep profile for {n} first; Keep this copy then shows here."', SRC)
 
 
 class Queue(unittest.TestCase):

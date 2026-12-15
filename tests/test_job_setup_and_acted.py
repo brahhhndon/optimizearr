@@ -33,7 +33,7 @@ class Jobs(unittest.TestCase):
         m = re.search(r"(\d+) jobs on: ([^.]*)\.", h)
         self.assertEqual(sum(int(x) for x in re.findall(r"(\d+) \w", m.group(2))), int(m.group(1)))
         self.assertIn("1 need setup", m.group(2))
-        self.assertIn("amber found something or needs a setting", h)
+        self.assertIn("blue found something, amber needs a setting", h)
         tile = S.status_tiles({"jobs": jobs, "strip": {}})
         self.assertIn("1 needs setup", tile)
         self.assertNotIn("all OK", tile)
@@ -133,7 +133,7 @@ class ScorecardAfterPresses(C.ServiceBase):
         r = self.rows()
         self.assertEqual(r["Orbit, NZB"]["priority"], 20)
         h = S.render_scorecard(self.svc.report("scorecard"))
-        self.assertIn("20 <b class=warn>→ 30</b>", h)
+        self.assertIn("20 <b class=sugp>→ 30</b>", h)
         self.assertIn("Set the suggested priorities (1)…", h)
 
     def test_set_it_to_50_drops_it_from_the_count(self):

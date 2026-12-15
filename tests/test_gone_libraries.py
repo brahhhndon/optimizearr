@@ -159,7 +159,7 @@ class JobResult(unittest.TestCase):
              "state; binhex-sonarr: 3 differences; 'Large x264 (legacy import)' missing")
         h = S.job_result_html(t)
         summary = h[h.index("<summary"):h.index("</summary>")]
-        self.assertIn("48 differences from your settings", summary)   # arrtool's "desired state" is the page's "your settings"
+        self.assertIn("48 formats or scores differ from what Optimizearr set", summary)   # arrtool's "difference(s) from desired state" (7.3)
         self.assertIn("· 3 more", summary)
         self.assertNotIn("disney", summary)
         self.assertEqual(h.count("<li>"), 4)

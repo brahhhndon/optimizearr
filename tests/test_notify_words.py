@@ -114,7 +114,7 @@ class Digest(unittest.TestCase):
                  {"at": "3", "key": "drift found", "msg": "DRIFT: radarr: format differs"},
                  {"at": "4", "key": "new to fix: fleet", "msg": "Apps: 2. First: x."}]
         title, body = S.digest_message(items, {"verify failed": {}})
-        self.assertEqual(title, "Optimizearr daily digest: 4 updates, 1 problem still open")
+        self.assertEqual(title, "Optimizearr daily digest: 4 updates, 1 alert still open")
         for d in items:
             self.assertNotIn(f"{d['key']}: {d['key']}", body)
         self.assertNotIn("verify failed: verify failed", body)
@@ -124,7 +124,7 @@ class Digest(unittest.TestCase):
         self.assertNotIn("DRIFT:", body)
         # the no-details target still reads the counts from the new title
         self.assertEqual(S.public_body(title, body, "low", "digest"),
-                         "4 things waited for the digest; 1 problem still open. Details are on the status page.")
+                         "4 things waited for the digest; 1 alert still open. Details are on the status page.")
 
 
 class Delivery(unittest.TestCase):

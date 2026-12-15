@@ -57,7 +57,7 @@ class Layout(unittest.TestCase):
         self.assertEqual(re.findall(r"href='([^']+)'", main), ["/", "/fix", "/queue", "/changes"])
         self.assertNotIn(" open>", menu)                                     # on Status every section starts closed
         # Settings: one link at the end (its tabs are on the page)
-        self.assertTrue(menu.endswith("<a href='/settings'>Settings</a></div></nav>"))
+        self.assertTrue(menu.endswith("<a href='/settings?tab=libraries'>Settings</a></div></nav>"))
         self.assertLessEqual(len(S.NAV), 20)                                # the site map: about 20 links
         for g in ("Library", "Ranks and profiles", "Media server", "System"):
             self.assertIn(f"'>{g}</summary>", menu)
@@ -66,7 +66,7 @@ class Layout(unittest.TestCase):
         for u in ("/upgrades", "/indexers", "/trends", "/media", "/tiers", "/changes", "/apps", "/mismatches",
                   "/setup", "/settings", "/wanted", "/profiles", "/system/tasks", "/activity", "/storage",
                   "/leaving-soon"):
-            self.assertIn(f"href='{u}'", menu)
+            self.assertIn(f"href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}'", menu)
             self.assertIsNotNone(S.ui_icon_svg(S.nav_icon(u)), u)          # every sidebar link has an icon
         for u in ("/search", "/naming", "/templates", "/what-if", "/explain", "/trash", "/report/weekly",
                   "/system/logs", "/backups", "/system/about", "/wizard", "/profiles/lidarr"):
@@ -132,10 +132,11 @@ class Layout(unittest.TestCase):
         """Settings is one sidebar link; its sections are the tabs on the page"""
         for cur in ("/settings", "/settings?tab=notifications", "/settings?tab=nope", "/settings?tab=rules"):
             nav = S.nav_html(cur)
-            self.assertIn("<a href='/settings' aria-current=page>Settings</a>", nav, cur)
+            self.assertIn("<a href='/settings?tab=libraries' aria-current=page>Settings</a>", nav, cur)
             self.assertEqual(nav.count("aria-current"), 1)
             self.assertNotIn(" open>", nav)
-        self.assertNotIn("/settings?tab=", S.nav_html())
+        # the one Settings link opens the landing tab, the same as the header's gear (3.27); no other tab is linked
+        self.assertEqual(sorted(set(re.findall(r"/settings\?tab=\w+", S.nav_html()))), ["/settings?tab=libraries"])
         self.assertEqual([k for k, _ in S.SETTINGS_TABS],
                          ["keys", "login", "libraries", "schedule", "notifications", "integrations", "rules",
                           "general", "import"])
@@ -183,7 +184,7 @@ class Pills(unittest.TestCase):
         self.assertEqual(self.kind("audit", rc=0), "ok")
         k, pill = S.job_pill("plex-check", {"rc": 1, "fails": 0})
         self.assertEqual(k, "findings")
-        self.assertIn("href='/plex'", pill)
+        self.assertIn("href='/fix?area=plex'", pill)          # the check's rows are on To fix
         for n in ("drift", "groups-report", "trash-watch"):
             self.assertEqual(self.kind(n, rc=1, fails=0), "findings", n)
         self.assertEqual(self.kind("audit", rc=1, fails=1), "failed")        # not a report job
@@ -230,7 +231,7 @@ class StatusPage(C.ServiceBase):
         self.assertEqual(order[0], "drift")                                      # failing first
         self.assertLess(order.index("plex-check"), order.index("verify"))          # findings before OK
         self.assertIn("(exit code 2); its log has the details'>failed", jobs)
-        self.assertIn("<a class='pill p-find' href='/plex'>Findings</a>", jobs)
+        self.assertIn("<a class='pill p-note' href='/fix?area=plex'>Findings</a>", jobs)
         self.assertIn("<span class='pill p-ok'>OK</span>", jobs)
         # the log is in its own row
         row = re.search(r"<tr id='job-drift'.*?</tr>", jobs, re.S).group(0)
@@ -264,7 +265,7 @@ class StatusPage(C.ServiceBase):
         self.assertEqual(st["jobs"]["verify"]["run_now_wait"], 90)
         row = re.search(r"<tr id='job-verify'.*?</tr>", S.render_tasks(st), re.S).group(0)
         self.assertIn("<button disabled", row)
-        self.assertIn("Run now in 2 min", row)
+        self.assertIn("Run now (ready in 2 min)", row)
         self.clock.advance(minutes=2)
         st = svc.status()
         self.assertEqual(st["jobs"]["verify"]["run_now_wait"], 0)
@@ -307,7 +308,7 @@ class Pages(C.ServiceBase):
                 self.assertEqual(code, 200, u)
                 self.assertEqual(body.count("<html"), 1, u)
                 nav = nav_of(body)
-                self.assertIn(f"<a href='{u}' aria-current=page>", nav, u)
+                self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}' aria-current=page>", nav, u)
                 self.assertEqual(nav.count("aria-current"), 1, u)
                 self.assertIn("To fix <span class='n bad' title='1 problem to fix'><span aria-hidden=true>1", nav, u)   # the queue row
                 self.assertNotIn("<script", body, u)
@@ -413,7 +414,7 @@ class PlexPage(C.ServiceBase):
         self.assertIn("not in Plex (yet)", html)
         self.assertNotIn("no earlier date known", html)
         self.assertIn("titles held by an undo: <b>2</b>", html)
-        self.assertIn("2</b> missing", html)
+        self.assertIn("2</b> not in Plex", html)
         self.assertIn("href='/fix?area=plex'", html)
         self.assertNotIn("Run now", html)
         # nothing to press but the toolbar's Refresh (plex-check, read-only) and Undo this run… (a confirm page first)
@@ -556,7 +557,7 @@ class WhyNot(C.ServiceBase):
                     "R<1>", "<2160p>", "<big>", "t<1>", "<searched>", "<a>"):
             self.assertNotIn(raw, html, raw)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;Heat&quot; &#x27;x&#x27;", html)
-        self.assertIn("<span class=mut>(held: &lt;searched&gt; recently)</span>", html)  # the verdict, after the answer
+        self.assertNotIn("(held: &lt;searched&gt; recently)", html)      # no bracketed verdict: the answer says it
         self.assertIn("41st in line of 300", html)
         self.assertIn("in the queue now", html)
         self.assertIn("not monitored", html)

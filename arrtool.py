@@ -65,7 +65,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -2593,7 +2593,7 @@ def other_arr_read(n, app, base, key, make_client=None):
     mk = make_client or (lambda b, k, a, name: Client(b, k, a, name, True, retry_waits=PROBE_WAITS, timeout=30))
     cli = mk(re.sub(r"/api/v\d+$", OTHER_ARR_API[app], base), key, app, n)
     r = {"app": app, "version": None, "protected": True, "read_only": True, "health": [], "findings": [],
-         "settings": {}}
+         "settings": {}, "ui": re.sub(r"/api/v\d+$", "", str(base or "")).rstrip("/")}   # the page's Open links
     try:
         st = cli.get("/system/status") or {}
     except Exception as e:
@@ -2645,8 +2645,8 @@ def other_arrs(model, disc, only=None, skip=(), make_client=None):
     out = {}
     for n, (base, key) in sorted((disc or {}).items()):
         app = other_arr_app(n)
-        if not app or n in skip or (only and n not in only):
-            continue
+        if not app or n in skip or (only and n not in only) or _archived_folder(n):
+            continue                         # an archived copy (_archived_folder) is never read as a live app
         out[n] = other_arr_read(n, app, base, key, make_client)
     return out
 
@@ -3568,6 +3568,35 @@ def quality_size_invariants(name, R, live):
     return fails
 
 
+# Radarr and Sonarr cache their quality definitions: a GET right after PUT /qualitydefinition/update can still return
+# the old sizes. A read-back waits these seconds between tries (about 15 s in all), then says what it saw; never a
+# second write
+QDEF_READBACK_WAITS = (1, 2, 4, 8)
+SIZE_OPS = ("qdef_update", "size_update", "qsize_update", "qsize_profile_update")
+
+
+def _settle_sleep(sec):
+    time.sleep(sec)
+
+
+def read_until(read, ok):
+    """read() until ok(result), waiting QDEF_READBACK_WAITS between tries -> (last result, seconds waited, ok)"""
+    got, waited = read(), 0
+    for w in QDEF_READBACK_WAITS:
+        if ok(got):
+            return got, waited, True
+        _settle_sleep(w)
+        waited += w
+        got = read()
+    return got, waited, ok(got)
+
+
+def only_size_ops(ops):
+    """a re-plan whose only changes are quality sizes (the definitions the arr may still be serving from its cache)"""
+    return bool(count_ops(ops)) and count_ops(ops) == sum(
+        (1 if ops.get(k) else 0) if k == "qdef_update" else len(ops.get(k) or []) for k in SIZE_OPS)
+
+
 def execute_quality_sizes(cli, ops, R, log, readback=True):
     """write the planned quality sizes and read each back: the definitions through /qualitydefinition/update
     (Radarr, Sonarr 4), or each profile's items with a profile PUT (Sonarr 5)"""
@@ -3581,10 +3610,15 @@ def execute_quality_sizes(cli, ops, R, log, readback=True):
                 _qs_set(q, want[qn])
         cli.put("/qualitydefinition/update", qd)
         if readback:
-            got = {q.get("id"): q for q in cli.get("/qualitydefinition") or []}
+            got, waited, ok = read_until(
+                lambda: {q.get("id"): q for q in cli.get("/qualitydefinition") or []},
+                lambda g: all(i in g and not _qs_changes(g[i], want.get(qn) or {}) for i, qn in ids.items()))
             for i, qn in ids.items():
                 if i not in got or _qs_changes(got[i], want.get(qn) or {}):
-                    die(f"read-back mismatch for the quality size of {qn} on {name}")
+                    die(f"read-back mismatch for the quality size of {qn} on {name} (not visible yet after "
+                        f"{waited} s)")
+            if waited:
+                log(f"  quality sizes read back after {waited} s")
         log("  quality sizes set: " + "; ".join(f"{o['quality']} {_qs_text(o['changes'])}"
                                                 for o in ops["qsize_update"]))
     for o in ops.get("qsize_profile_update") or []:
@@ -3671,6 +3705,141 @@ def regex_bugfix(cf):
             set_sval(s, nv)
             notes.append(f"{s.get('name')}: {v} -> {nv}")
     return new, notes
+
+
+# ---- what a format's conditions match, in short words, for the Changes page's format choices (pure, no secrets:
+# a condition's implementation and its value, each value cut to 60 characters)
+CF_CODEC_RX = re.compile(r"x26[45]|h\W{0,3}26[45]|\[xh\]|hevc|\bavc\b|av1|xvid|divx|vc-?1|\bmpeg", re.I)
+CF_CONTAINER_RX = re.compile(r"\b(mp4|mkv|avi|wmv|m2ts|m4v|iso|ts)\b", re.I)
+# title words about the release, not about which titles: a title regex of these alone is not "scoped"
+CF_TECH_RX = re.compile(
+    r"remux|blu-?ray|bdrip|brrip|web[ ._-]?(dl|rip)?|hdtv|dvd|hdr|\bdv\b|dovi|dolby|vision|atmos|truehd|dts|aac|"
+    r"\bdd\+?|ddp|eac3|ac3|flac|opus|10.?bit|imax|repack|proper|\brerip|hybrid|\d{3,4}p|\b[48]k\b|uhd|sdr|hlg|"
+    r"amzn|amazon|atvp|\bnf\b|netflix|dsnp|disney|hmax|\bmax\b|hulu|pcok|peacock|pmtp|paramount|stan|crav|it?unes|"
+    r"criterion|extended|director|uncut|unrated|remaster|dubbed|multi|dual|subbed|season|complete|pack|x26[45]|"
+    r"hevc|avc|av1|xvid|mp4|mkv|avi|scene|internal|\blq\b|\bhq\b|upscale|3d|sample|\bts\b|\bcam\b|telesync", re.I)
+CF_SOURCES = {"radarr": {0: "unknown", 1: "CAM", 2: "telesync", 3: "telecine", 4: "workprint", 5: "DVD", 6: "TV",
+                         7: "WEB-DL", 8: "WEBRip", 9: "Blu-ray"},
+              "sonarr": {0: "unknown", 1: "TV", 2: "raw TV", 3: "WEB-DL", 4: "WEBRip", 5: "DVD", 6: "Blu-ray",
+                         7: "raw Blu-ray"}}
+CF_MODIFIERS = {0: "none", 1: "regional", 2: "screener", 3: "RAWHD", 4: "BRDISK", 5: "REMUX"}
+CF_RELEASE_TYPES = {0: "unknown", 1: "single episode", 2: "multi episode", 3: "season pack"}
+
+
+def cf_cut(v, n=60):
+    """one condition value as plain text, at most n characters"""
+    s = re.sub(r"[\x00-\x1f\x7f]", " ", str(v)).strip()
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def cf_rx_words(v):
+    """a title or group regex, a little easier to read: \\b, (?i), ^ and $ and one pair of outer brackets dropped"""
+    s = re.sub(r"\\b|\(\?i\)", "", str(v)).strip()
+    s = re.sub(r"^\^|\$$", "", s)
+    if s.startswith("(") and s.endswith(")") and s.count("(") == 1:
+        s = s[1:-1]
+    return cf_cut(s or v)
+
+
+def cf_rx_plain(v):
+    """a title regex with its letter escapes (\\b, \\s, \\d …) turned into spaces, for the word patterns above"""
+    return re.sub(r"\\[a-zA-Z]", " ", str(v))
+
+
+def cf_title_kind(v):
+    """a ReleaseTitleSpecification's value -> "codec" | "container" | "tech" | "title" (some show or movie names)"""
+    s = str(v)
+    plain = cf_rx_plain(s)   # the patterns run on the value without its escapes: "\\bAVC\\b" keeps no stray "b"
+    if CF_CODEC_RX.search(plain) and not re.sub(r"x26[45]|h26[45]|xh|hevc|avc|av1|xvid|divx|vc1|mpeg2|mpeg|265|264", "",
+                                                re.sub(r"\\b|[\W_]", "", s), flags=re.I).strip():
+        return "codec"
+    if CF_CONTAINER_RX.search(plain) and len(re.sub(r"\\[a-z]|[\W_]", "", s)) <= 12:
+        return "container"
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9+]+", plain) if len(w) > 1]
+    if words and not CF_CODEC_RX.search(plain) and not CF_TECH_RX.search(plain):
+        return "title"
+    return "tech"
+
+
+def cf_codec_word(v):
+    s = str(v).lower()
+    return ("x265" if re.search(r"265|hevc", s) else "x264" if re.search(r"264|avc", s) else "AV1" if "av1" in s
+            else "XviD" if "xvid" in s or "divx" in s else cf_rx_words(v))
+
+
+def cf_cond_words(sp, app=None):
+    """one condition -> a short line: "release group PMTP", "title matches Islanders (required)", "codec x265" """
+    impl = str(sp.get("implementation") or "")
+    v = sval(sp)
+    if impl == "ReleaseGroupSpecification":
+        w = f"release group {cf_rx_words(v)}"
+    elif impl == "ReleaseTitleSpecification":
+        k = cf_title_kind(v)
+        w = (f"codec {cf_codec_word(v)}" if k == "codec" else
+             f"container {(CF_CONTAINER_RX.search(cf_rx_plain(v)).group(1)).lower()}" if k == "container" else
+             f"title matches {cf_rx_words(v)}")
+    elif impl == "EditionSpecification":
+        w = f"edition matches {cf_rx_words(v)}"
+    elif impl == "ResolutionSpecification":
+        w = f"resolution {v}p" if isinstance(v, int) and not isinstance(v, bool) else f"resolution {cf_cut(v)}"
+    elif impl == "SourceSpecification":
+        w = f"source {CF_SOURCES.get(app, CF_SOURCES['radarr']).get(v, cf_cut(v)) if app else cf_cut(v)}"
+    elif impl == "QualityModifierSpecification":
+        w = f"quality modifier {CF_MODIFIERS.get(v, cf_cut(v))}"
+    elif impl == "ReleaseTypeSpecification":
+        w = f"release type {CF_RELEASE_TYPES.get(v, cf_cut(v))}"
+    elif impl == "LanguageSpecification":
+        w = f"language {({-2: 'Original', -1: 'Any', 0: 'Unknown', 1: 'English'}).get(v, cf_cut(v))}"
+    elif impl in ("SizeSpecification", "YearSpecification"):
+        lo, hi = fval(sp, "min"), fval(sp, "max")
+        w = f"{'size' if impl == 'SizeSpecification' else 'year'} {cf_cut(lo, 12)} to {cf_cut(hi, 12)}" + \
+            (" GB" if impl == "SizeSpecification" else "")
+    elif impl == "IndexerFlagSpecification":
+        w = f"indexer flag {cf_cut(v)}"
+    else:
+        w = f"{cf_cut(impl.replace('Specification', '') or 'condition', 40)} {cf_cut(v)}"
+    return ("not " if sp.get("negate") else "") + w + (" (required)" if sp.get("required") else "")
+
+
+def cf_conditions(cf, app=None):
+    """a live custom format -> (kind, conds, more): kind is "scoped" (a required title regex naming some titles, not
+    a group, codec or other release word), "groups" (a release group it matches), "codec" (only codec title
+    regexes), else "other"; conds the first 4 conditions in short words; more how many were left out"""
+    specs = [s for s in (cf or {}).get("specifications") or [] if isinstance(s, dict)]
+    pos = [s for s in specs if not s.get("negate")]
+    title = lambda s: s.get("implementation") == "ReleaseTitleSpecification"  # noqa: E731
+    if any(title(s) and s.get("required") and cf_title_kind(sval(s)) == "title" for s in pos):
+        kind = "scoped"
+    elif any(s.get("implementation") == "ReleaseGroupSpecification" for s in pos):
+        kind = "groups"
+    elif pos and all(title(s) and cf_title_kind(sval(s)) == "codec" for s in pos):
+        kind = "codec"
+    else:
+        kind = "other"
+    # the conditions that say most first: the titles it is tied to, then what it matches, then what it rules out
+    order = sorted(range(len(specs)), key=lambda i: (bool(specs[i].get("negate")),
+                                                    not (title(specs[i]) and cf_title_kind(sval(specs[i])) == "title"
+                                                         and specs[i].get("required")), i))
+    words = [cf_cond_words(specs[i], app) for i in order]
+    return kind, words[:4], max(0, len(words) - 4)
+
+
+def cf_spec_diff(mine, ladder, app=None):
+    """your format's conditions against the ladder's -> ("same" | "differs", up to 3 short lines of what differs)"""
+    a = collections.Counter(norm_spec(s) for s in mine if isinstance(s, dict))
+    b = collections.Counter(norm_spec(s) for s in ladder if isinstance(s, dict))
+    if a == b:
+        return "same", []
+    only_a = a - b
+    only_b = b - a
+    out, seen = [], set()
+    for who, specs, only in (("yours", mine, only_a), ("the ladder's", ladder, only_b)):
+        for s in specs:
+            k = norm_spec(s) if isinstance(s, dict) else None
+            if k in only and (who, k) not in seen:
+                seen.add((who, k))
+                out.append(f"only {who}: {cf_cond_words(s, app)}")
+    return "differs", out[:3]
 
 
 def plan_instance(model, name, app, live):
@@ -3874,13 +4043,33 @@ def plan_instance(model, name, app, live):
                     and nm not in deleting:
                 foreign.setdefault(nm, []).append([p["name"], fi["score"]])
     zero = set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list) else set()
-    ops["foreign_scored"] = [{"name": n, "profiles": v, "kept": n in keep, "zeroed": n in zero}
-                             for n, v in sorted(foreign.items())]
-    # the library's own formats this plan takes over (renamed into the ladder) or deletes: the page offers to keep each
-    ops["own_replaced"] = ([{"name": u["old_name"], "to": u["body"]["name"], "how": "renamed"}
-                            for u in ops["cf_update"] if u["old_name"] != u["body"]["name"]]
-                           + [{"name": c["name"], "to": None, "how": "deleted", "why": c.get("why")}
-                              for c in ops["cf_delete"]])
+    ops["foreign_scored"] = []
+    for n, v in sorted(foreign.items()):
+        row = {"name": n, "profiles": v, "kept": n in keep, "zeroed": n in zero}
+        if isinstance(by_name.get(n), dict):    # what it matches: the page's recommendation reads it, not the name
+            row["kind"], row["conds"], more = cf_conditions(by_name[n], app)
+            if more:
+                row["more"] = more
+        ops["foreign_scored"].append(row)
+    # the library's own formats this plan takes over (renamed into the ladder) or deletes: the page offers to keep each,
+    # and says how yours differs from the ladder's ("case": only the name's capital letters, "same", "differs")
+    ops["own_replaced"] = []
+    for u in ops["cf_update"]:
+        if u["old_name"] == u["body"]["name"]:
+            continue
+        row = {"name": u["old_name"], "to": u["body"]["name"], "how": "renamed"}
+        mine = by_name.get(u["old_name"])
+        if isinstance(mine, dict):
+            same, diff = cf_spec_diff(mine.get("specifications") or [], u["body"].get("specifications") or [], app)
+            row["same"] = ("case" if same == "same" and u["old_name"].lower() == u["body"]["name"].lower() else same)
+            row["diff"] = diff
+        ops["own_replaced"].append(row)
+    for c in ops["cf_delete"]:
+        row = {"name": c["name"], "to": None, "how": "deleted", "why": c.get("why")}
+        m = re.match(r"superseded by '(.+)'\Z", str(c.get("why") or ""))
+        if m:
+            row["by"] = m.group(1)
+        ops["own_replaced"].append(row)
     # ---- quality definitions: raise to the floor, never lower. Sonarr 5 keeps sizes per profile: raised there, in
     # every profile (as the global definition did), and /qualitydefinition is never written
     if R["size_floor"] and live.get("sizes_in_profiles"):
@@ -4357,6 +4546,34 @@ def bonus_stack(R, season_pack=True):
     own = sum(max(S.get(n, 0), 0) for n in R.get("user_cfs") or [])
     return g("Preferred edition") + g("Repack/Proper", "Repack v2", "Repack v3") + max(bluray, web) + \
         g("Audio surround") + g("Criterion Collection") + (g("Season pack (prefer)") if season_pack else 0) + own
+
+
+def cf_score_headroom(model, name, R=None, fmt=None):
+    """the highest score one of the owner's own custom formats (fmt, by name: its current score is left out) can
+    have in tiered library `name` and still keep tiered_score_invariants' promises: every bonus together stays
+    under the x265 tier gap, and a block stays a block under the best tier plus every bonus. None where no such
+    limit applies (not a tiered library). A library whose rank scores are overridden on purpose keeps only the block
+    limit. Can be 0 or less: then no positive score fits."""
+    cfg = model.inst(name) or {}
+    if cfg.get("mode") != "tiered":
+        return None
+    R = R or Builder(model, name).build()
+    S, th, d = R["scores"], R.get("thresholds") or {}, model.d
+    b = Builder(model, name)
+    eff = b.scores()
+    own = max(S.get(fmt, 0), 0) if fmt and fmt in (R.get("user_cfs") or ()) else 0
+    stack = bonus_stack(R) - own
+    floor = th.get("minFormatScore", 0)
+    x264 = [d["x264_tier_cf"][g] for g in ("t1", "t2", "t3")] + ["Large x264 (other group)"]
+    top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] + [0])
+    lad = [t for t in ("prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid") if t in b.ladder()]
+    gaps = [eff[a] - eff[b_] for a, b_ in zip(lad, lad[1:])]
+    # a library whose rank scores are overridden on purpose (a compressed ladder) skips the gap rule, as
+    # tiered_score_invariants does; the block rule still holds there, so its limit still applies
+    compressed = any(t in (cfg.get("score_overrides") or {}) for t in lad)
+    lims = [min(gaps) - 1 - stack] if gaps and not compressed else []
+    lims += [floor - 1 - eff[k] - top - stack for k, v in d["scores"].items() if v <= -10000 and k in eff]
+    return min(lims) if lims else None
 
 
 def tiered_score_invariants(model, name, R):
@@ -4860,21 +5077,21 @@ def execute(model, cli, ops, R, log, readback=True):
                 cutoff_name(p), quality_layout(p.get("items")), (p.get("language") or {}).get("id"))
     for body in ops["cf_create"]:
         made = cli.post("/customformat", body)
-        log(f"  created CF '{body['name']}'")
+        log(f"  created custom format '{body['name']}'")
         if readback and made and made.get("id"):
             check_one = next((c for c in cli.get("/customformat") if c["id"] == made["id"]), None)
             if not check_one or norm(check_one) != norm(body):
-                die(f"read-back mismatch for new CF '{body['name']}' on {name}")
+                die(f"read-back mismatch for new custom format '{body['name']}' on {name}")
     for u in ops["cf_update"]:
         cli.put(f"/customformat/{u['id']}", u["body"])
-        log(f"  updated CF '{u['body']['name']}'")
+        log(f"  updated custom format '{u['body']['name']}'")
         if readback:
             got = next((c for c in cli.get("/customformat") if c["id"] == u["id"]), None)
             if not got or norm(got) != norm(u["body"]):
-                die(f"read-back mismatch for CF '{u['body']['name']}' on {name}")
+                die(f"read-back mismatch for custom format '{u['body']['name']}' on {name}")
     for c in ops["cf_delete"]:
         cli.delete(f"/customformat/{c['id']}")
-        log(f"  deleted CF '{c['name']}' ({c['why']})")
+        log(f"  deleted custom format '{c['name']}' ({c['why']})")
     if ops.get("size_update"):
         # Sonarr 5 size floors, per profile, before variant profiles are copied from their base (they inherit them)
         want = {u["id"] for u in ops["size_update"]}
@@ -4950,6 +5167,12 @@ def execute(model, cli, ops, R, log, readback=True):
         if done:
             cli.put("/qualitydefinition/update", qd)
             log(f"  size floors set: {', '.join(done)}")
+            if readback:
+                mins = {q["id"]: q["minSize"] for q in qd if q["quality"]["name"] in done}
+                _, waited, ok = read_until(lambda: cli.get("/qualitydefinition") or [], lambda g: all(
+                    (next((x.get("minSize") or 0 for x in g if x.get("id") == i), -1)) >= m for i, m in mins.items()))
+                log("  size floors read back" + (f" after {waited} s" if waited else "") if ok else
+                    f"  size floors not visible yet after {waited} s (the arr may still be serving its cached sizes)")
     if ops.get("qsize_update"):
         execute_quality_sizes(cli, dict(ops, qsize_profile_update=None), R, log, readback)
     if ops["mm_update"]:
@@ -5094,6 +5317,11 @@ def lock_sweep(model):
         os.remove(state_path(model, "verified.json"))
     except FileNotFoundError:
         pass
+
+
+def desired_parts(model):
+    """desired_hash's parts, each hashed alone: apply then names which one differs"""
+    return {"data": stable_hash(model.d), "config": stable_hash(model.c), "overlay": stable_hash(model.o)}
 
 
 def desired_hash(model):
@@ -5600,7 +5828,8 @@ def cmd_doctor(model, args):
 def cmd_plan(model, args):
     banner(model, "plan")
     clients = connect(model, args.only, need_all_listed=not args.only)
-    plan = {"made": now().isoformat(), "tool": model.tool_info(), "desired_hash": desired_hash(model), "instances": {}}
+    plan = {"made": now().isoformat(), "tool": model.tool_info(), "desired_hash": desired_hash(model),
+            "parts": desired_parts(model), "instances": {}}
     fails, total = [], 0
     all_profiles = {}
     unlisted = sorted(n for n in clients if model.inst(n) is None)
@@ -5725,14 +5954,38 @@ def cmd_backup(model, args):
     return 0
 
 
+def plan_stale_part(plan, model):
+    """which part of what a plan was made from differs now -> "tool (1.0.2 -> 1.0.3)", "rank data (v12 -> v13)",
+    "config", "overlay", or "" when nothing does"""
+    was, ti = plan.get("tool") or {}, model.tool_info()
+    if was.get("sha") != ti["sha"]:
+        v = was.get("version")
+        return "tool" + (f" ({v} -> {ti['version']})" if v and v != ti["version"] else "")
+    if plan.get("desired_hash") == desired_hash(model):
+        return ""
+    parts, now_ = plan.get("parts") if isinstance(plan.get("parts"), dict) else {}, desired_parts(model)
+    if (was.get("data_sha") and was.get("data_sha") != ti["data_sha"]) or \
+            (parts.get("data") and parts["data"] != now_["data"]):
+        v = was.get("data_version")
+        return "rank data" + (f" (v{v} -> v{ti['data_version']})" if v is not None and v != ti["data_version"]
+                              else "")
+    if parts.get("config"):
+        return "config" if parts["config"] != now_["config"] else "overlay" if parts.get("overlay") != \
+            now_["overlay"] else "config"
+    if not was.get("config_sha") or was.get("config_sha") != ti["config_sha"]:
+        return "config"
+    return "config or overlay"
+
+
 def cmd_apply(model, args):
     banner(model, "apply")
     if getattr(args, "only", None):
         die("apply writes exactly what the plan holds and does not take --only (it was ignored before): make the "
             "plan with plan --only NAME ..., then apply that plan")
     plan = load_json(args.planfile, "plan file")
-    if plan["tool"]["sha"] != model.tool_info()["sha"] or plan.get("desired_hash") != desired_hash(model):
-        die("this plan was made with a different tool/data/config/overlay. Run plan again.")
+    stale = plan_stale_part(plan, model)
+    if stale:
+        die(f"this plan was made with a different {stale}. Run plan again.")
     names = list(plan["instances"])
     # before anything is read or written: a protected instance in the plan is refused here, not only by the client
     # after the instances listed before it were already applied
@@ -5811,6 +6064,14 @@ def cmd_apply(model, args):
         f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
         f += resource_invariants(n, R, live)
         ops2, _ = plan_instance(model, n, app, live)
+        if only_size_ops(ops2):
+            # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
+            def replan():
+                return plan_instance(model, n, app, read_live(cli, app))[0]
+            ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
+            if waited:
+                log(f"  {n}: re-read the quality sizes after {waited} s: "
+                    + ("they match the plan now" if _ok else "still the old sizes"))
         if count_ops(ops2):
             f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
         fails += f
@@ -6484,14 +6745,19 @@ def cmd_rename_plan(model, args):
     banner(model, "rename-plan")
     clients = connect(model, args.only)
     nm = model.dec.get("naming") or {}
-    report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": []}
+    report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {}}
     for n, (cli, app, ver) in clients.items():
-        if not model.rename_ok(n) or not (model.rename_default(n) or args.all_instances or args.only):
+        if not model.rename_ok(n):
+            report["skipped"][n] = "read_only"           # the Naming fix page says why each library is left out
+            continue
+        if not (model.rename_default(n) or args.all_instances or args.only):
+            report["skipped"][n] = "not_primary"
             continue
         cur = cli.get("/config/naming")
         want = naming_target(model, app, cur, n)
         diff = {k: (cur.get(k), v) for k, v in want.items() if cur.get(k) != v}
         report["naming"][n] = diff
+        report["hash"][n] = naming_hash(want)            # set-format records the same hash (RENAME_FORMAT)
         fold = {k: diff[k] for k in NAMING_FOLDER_FIELDS if k in diff}
         if fold:
             report["folders"][n] = fold
@@ -6613,6 +6879,25 @@ def naming_hash(want):
 
 
 RENAME_PILOT = "rename-pilot.json"     # {instance: {"hash", "title", "id", "at"}}: the last pilot under each format
+# {instance: {"hash", "at", "old": {field: the value before}}}: the naming format set-format last set in each library
+# (the Naming fix keeps step 2 done across later steps, and shows the old format as the undo). A local file; the
+# arr write itself is journaled before it is sent, as every write is
+RENAME_FORMAT = "rename-format.json"
+
+
+def rename_format_record(model, n, want, old):
+    """after set-format changed library n's naming: its hash and every field it replaced (text capped, the Rename
+    switch as true/false), the Naming fix's Undo. A library set again keeps the first old value it had while the hash
+    is the same"""
+    p = state_path(model, RENAME_FORMAT)
+    cur = read_json_quiet(p)
+    cur = cur if isinstance(cur, dict) else {}
+    prev = cur.get(n) if isinstance(cur.get(n), dict) else {}
+    keep = prev.get("old") if prev.get("hash") == naming_hash(want) and isinstance(prev.get("old"), dict) else {}
+    olds = {k: (v if isinstance(v, bool) else str(v)[:500]) for k, v in (old or {}).items()
+            if isinstance(v, (str, bool, int, float))}
+    cur[n] = {"hash": naming_hash(want), "at": now().isoformat(timespec="seconds"), "old": dict(olds, **keep)}
+    write_json_atomic(p, cur)
 
 
 def rename_pilot_record(model, n, want, t):
@@ -6696,11 +6981,14 @@ def cmd_rename_apply(model, args):
             diff = {k: v for k, v in want.items() if cur.get(k) != v}
             if not diff:
                 print(f"  {n}: naming already set")
+                if args.apply:
+                    rename_format_record(model, n, want, {})   # step 2 is done here too (nothing was sent)
                 continue
             print(f"  {n}: {'SET' if args.apply else 'would set'} {list(diff)}")
             if args.apply:
                 npath = f"/config/naming/{cur.get('id', 1)}"   # the journal named "/config/naming", which undo can't PUT
                 journaled_write(cli, journal, n, "PUT", npath, dict(cur, **diff), diff, {k: cur.get(k) for k in diff})
+                rename_format_record(model, n, want, {k: cur.get(k) for k in diff})
         print("Future imports and upgrades are now named with codec + group; nothing was renamed yet." if args.apply
               else "dry run (add --apply)")
         return 0
@@ -8331,10 +8619,47 @@ def group_position(d, g):
     return pos
 
 
+def move_refusal(d, g, t):
+    """why moving group g to target t can't be done on tier data d, in plain words, or None. A move that would take
+    the last group out of an x265 rank is refused: a rank with no group left has no group condition, so it would
+    match every x265 release and stack on top of the real rank (a file scoring two ranks at once)."""
+    if not isinstance(g, str) or not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", g):
+        return "a release group name is letters, digits and . _ + - only (up to 40)"
+    if t not in whatif_targets(d):
+        return "pick one of the ranks in the list"
+    k = next((k for k in sole_group_ranks(d, g) if k != t), None)
+    if k:
+        cf = d["x265_tiers"][k].get("cf") or k
+        return (f"{g} is the only group in {cf}. Moving it out would leave that rank with no group, and a rank with "
+                "no group would match every x265 release, so files would score two ranks at once. Leave this group "
+                f"where it is and change the rank's score instead: on Changes, Add a change, Score override, {cf} "
+                "for a library (-10000 blocks it: its releases are never grabbed)")
+    return None
+
+
+def sole_group_ranks(d, g):
+    """the x265 rank keys whose only group is g (ranks no move may empty: move_refusal). A trusted-groups rank
+    follows other lists and is never one."""
+    gl = str(g or "").lower()
+    out = []
+    for k, tt in d["x265_tiers"].items():
+        if tt.get("trusted_groups"):
+            continue
+        names = [n for n in tt.get("names") or [] if isinstance(n, str)]
+        if names and all(n.lower() == gl for n in names):
+            out.append(k)
+    return out
+
+
 def apply_moves(d, moves):
     """a copy of the tier data with each (group, target) move applied: the group leaves every tier, x264 list and LQ
-    list it was on (trust flags such as no_trusted265_extra stay), then joins the target. Pure."""
-    d = copy.deepcopy(d)
+    list it was on (trust flags such as no_trusted265_extra stay), then joins the target. A target x265 rank that
+    excludes the group by name (QxR excludes Tigole and UTR, so their releases score as their own rank) stops
+    excluding it, or the moved group's releases would match no rank at all. Pure."""
+    return _apply_moves_in_place(copy.deepcopy(d), moves)
+
+
+def _apply_moves_in_place(d, moves):
     targets = whatif_targets(d)
     for g, t in moves:
         if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", g or ""):
@@ -8351,6 +8676,8 @@ def apply_moves(d, moves):
             d[k] = [x for x in d[k] if x.lower() != gl]
         if t in d["x265_tiers"]:
             d["x265_tiers"][t]["names"].append(g)
+            if d["x265_tiers"][t].get("exclude"):
+                d["x265_tiers"][t]["exclude"] = [x for x in d["x265_tiers"][t]["exclude"] if str(x).lower() != gl]
         elif t in WHATIF_X264:
             d["x264_groups"][WHATIF_X264[t]].append(g)
         elif t == "lq":
@@ -8413,12 +8740,22 @@ def apply_rank_moves(d, doc):
     rank this data no longer has is left out (and said), never a stop: an update must not lock the tool."""
     moves, skipped = [], []
     targets = whatif_targets(d)
+    src = d
     for g, m in ((doc or {}).get("moves") or {}).items():
         if m["to"] not in targets:
             skipped.append((g, m["to"], f"this version has no rank '{m['to']}'"))
-        else:
-            moves.append((g, m["to"]))
-    return (apply_moves(d, moves) if moves else d), skipped
+            continue
+        # one at a time: a move that would leave an x265 rank with no group (it would match every x265 release) is
+        # left out and said, never laid on
+        why = move_refusal(d, g, m["to"])
+        if why:
+            skipped.append((g, m["to"], why))
+            continue
+        if d is src:                      # one copy for all the moves (up to RANK_MOVES_MAX of them)
+            d = copy.deepcopy(src)
+        _apply_moves_in_place(d, [(g, m["to"])])
+        moves.append((g, m["to"]))
+    return d, skipped
 
 
 def load_tier_data(data_path, moves_path=None):
@@ -8470,14 +8807,16 @@ def set_rank_move(doc, shipped, g, t):
 
 def rank_moves_rows(shipped, doc):
     """the Ranks panel: each move with the shipped rank then and now -> [{group, to, shipped_then, shipped_now,
-    changed, unused}]"""
+    changed, unused, why}]. unused: the move is left out when the moves are laid on this data (apply_rank_moves:
+    a rank this version lacks, or a move that would empty an x265 rank), why: the reason in words"""
     out = []
-    targets = whatif_targets(shipped)
+    skipped = {g: why for g, _, why in apply_rank_moves(shipped, doc)[1]}
     for g, m in ((doc or {}).get("moves") or {}).items():
         now = rank_positions(shipped, g)
         then = list(m.get("shipped") or [])
         out.append({"group": g, "to": m["to"], "shipped_then": then, "shipped_now": now,
-                    "changed": "shipped" in m and sorted(then) != sorted(now), "unused": m["to"] not in targets})
+                    "changed": "shipped" in m and sorted(then) != sorted(now), "unused": g in skipped,
+                    "why": skipped.get(g)})
     return sorted(out, key=lambda r: r["group"].lower())
 
 
@@ -8513,10 +8852,26 @@ def rank_moves_from_copy(copy_d, shipped):
     return moves, other
 
 
+def _ranks(names, R):
+    """the rank formats a file matches, best first: x265 ranks (ladder order), then x264 Tier 1-3 and LQ"""
+    tiers = [c for c in dict.fromkeys(R["tier_cf"].values()) if c in names]
+    return tiers + sorted(c for c in names if c.startswith(("x264 Tier", "LQ")))
+
+
 def _label(names, R):
-    tiers = [c for c in R["tier_cf"].values() if c in names]
-    other = sorted(c for c in names if c.startswith(("x264 Tier", "Large x264", "LQ")))
-    return (tiers + other or ["(no rank)"])[0]
+    """every rank format a file matches, joined with " + " (two ranks stacking show as such, never only the first);
+    with none, a Large x264 label, else (no rank)"""
+    ranks = _ranks(names, R)
+    if ranks:
+        return " + ".join(ranks)
+    other = sorted(c for c in names if c.startswith("Large x264"))
+    return (other or ["(no rank)"])[0]
+
+
+def _stacks(names, R):
+    """True when a file matches two rank formats that both add points (two x265 ranks, or an x265 and an x264 one):
+    its score is both ranks' added together"""
+    return len([c for c in _ranks(names, R) if not c.startswith("LQ")]) > 1
 
 
 def _whatif_score(builder, R, names, profile):
@@ -8533,8 +8888,16 @@ def what_if(model, moves, state_dir=None, limit=200):
     or its alias regex, in the file name / title, or as the stored group); only changed rows are returned."""
     state_dir = state_dir or model.state_dir
     files, grabs = read_snapshot(state_dir, "snapshot-files.json.gz"), read_snapshot(state_dir, "snapshot-grabs.json.gz")
+    # one move at a time on the data the moves before it made (as apply_rank_moves lays them on): several moves
+    # that each leave a group in a rank could empty it together
+    so_far = copy.deepcopy(model.d)
+    for g, t in moves:
+        why = move_refusal(so_far, g, t)
+        if why:
+            die(f"what-if: {why}")
+        _apply_moves_in_place(so_far, [(g, t)])
     new = copy.copy(model)
-    new.d = apply_moves(model.d, moves)
+    new.d = so_far
     pats = [model.d["group_aliases"].get(g, re.escape(g)) for g, _ in moves]
     hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
     out = {"moves": [{"group": g, "to": t, "now": group_position(model.d, g)} for g, t in moves],
@@ -8550,8 +8913,11 @@ def what_if(model, moves, state_dir=None, limit=200):
         Ro, Rn = bo.build(), bn.build()
         co, cn = list(Ro["cfs"].values()), list(Rn["cfs"].values())
         app = cfg["app"]
+        # *_changed: every row that changed (the lists keep the first `limit`, so the page can say how many more);
+        # *_stacked: rows that would match two ranks at once after the move
         res = {"files": [], "grabs": [], "counts": {"files_up": 0, "files_down": 0, "grabs_up": 0, "grabs_down": 0,
-                                                    "files_checked": 0, "grabs_checked": 0}}
+                                                    "files_checked": 0, "grabs_checked": 0, "files_changed": 0,
+                                                    "grabs_changed": 0, "files_stacked": 0, "grabs_stacked": 0}}
         for f in ((files or {}).get("instances", {}).get(n) or {}).get("files", []):
             if not (hit.search(f["name"]) or hit.fullmatch(f["group"] or "")):
                 continue
@@ -8563,9 +8929,13 @@ def what_if(model, moves, state_dir=None, limit=200):
                 continue
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
+            stack = _stacks(mn, Rn) and not _stacks(mo, Ro)
+            res["counts"]["files_stacked"] += int(stack)
+            res["counts"]["files_changed"] += 1
             res["files"].append({"title": f["title"], "year": f.get("year"), "season": f.get("season"),
                                  "group": f["group"], "name": f["name"], "profile": f["profile"],
-                                 "from": _label(mo, Ro), "to": _label(mn, Rn), "score_from": so, "score_to": sn})
+                                 "from": _label(mo, Ro), "to": _label(mn, Rn), "score_from": so, "score_to": sn,
+                                 "stacked": stack})
         for r in ((grabs or {}).get("instances", {}).get(n) or {}).get("grabs", []):
             if not (hit.search(r["title"]) or hit.fullmatch(r["group"] or "")):
                 continue
@@ -8576,8 +8946,12 @@ def what_if(model, moves, state_dir=None, limit=200):
                 continue
             if sn != so:
                 res["counts"]["grabs_up" if sn > so else "grabs_down"] += 1
+            stack = _stacks(mn, Rn) and not _stacks(mo, Ro)
+            res["counts"]["grabs_stacked"] += int(stack)
+            res["counts"]["grabs_changed"] += 1
             res["grabs"].append({"title": r["title"], "group": r["group"], "date": r.get("date"),
-                                 "from": _label(mo, Ro), "to": _label(mn, Rn), "score_from": so, "score_to": sn})
+                                 "from": _label(mo, Ro), "to": _label(mn, Rn), "score_from": so, "score_to": sn,
+                                 "stacked": stack})
         for k in ("files", "grabs"):
             res[k].sort(key=lambda x: -abs(x["score_to"] - x["score_from"]))
             res[k] = res[k][:limit]
@@ -8615,6 +8989,9 @@ def cmd_what_if(model, args):
                   f"{' S' + str(x['season']) if x.get('season') not in (None, '') else ''}")
         for x in res["grabs"][:args.show]:
             print(f"  grab  {x['score_from']:>6} -> {x['score_to']:<6} {x['from']} -> {x['to']}  {x['title']}")
+        if c.get("files_stacked") or c.get("grabs_stacked"):
+            print(f"  WARNING: {c.get('files_stacked', 0)} file(s) and {c.get('grabs_stacked', 0)} grab(s) would match "
+                  "two ranks at once (their score is both ranks added together)")
     print("\nwhat-if only: nothing was changed. To make it real, stage the move on the page's What if (it goes live "
           "through plan and Apply on Changes), or change scores per library with score_overrides in "
           "config/instances.json. Don't edit data/tiers.json: an update replaces it.")
@@ -8781,7 +9158,7 @@ MISMATCH_CAUSES = {
     "scores_as_x264": "an x265 file from a ranked encoder matches x264 formats (its name lacks x265/HEVC)",
     "no_release_name": "no stored release name (typical of season-pack imports): scored from the file name only",
     "name_lacks_group": "the file name doesn't carry the release group, so the group's rank can't match",
-    "no_tier_match": "an x265 file from a ranked encoder matches no x265 tier",
+    "no_tier_match": "an x265 file from a ranked encoder matches no x265 rank",
 }
 REENCODE_X264 = re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)
 REENCODE_X265 = re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I)
@@ -8827,19 +9204,33 @@ def explain_title(model, n, cli, app, title):
     live = cli.get("/parse?title=" + urllib.parse.quote(title)) or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     got = sorted(cf["name"] for cf in (live.get("customFormats") or []))
+    # matched_title: the arr tied the name to a title in its library (it scores a name only for such a title)
     out = {"instance": n, "app": app, "parsed_group": info.get("releaseGroup") or "",
-           "live": {"formats": got, "score": live.get("customFormatScore")}}
+           "live": {"formats": got, "score": live.get("customFormatScore"),
+                    "matched_title": bool(live.get("movie") or live.get("series"))}}
     cfg = model.inst(n)
     if cfg and cfg["mode"] in ("tiered", "addon"):
         b = Builder(model, n)
         R = b.build()
         exp = evaluate(list(R["cfs"].values()), title, app)
         sc = R["scores"]
+        lab = _label(exp, R)
+        # no rank format matched: an empty rank (the page then says "no rank matched" and offers What if)
         out["expected"] = {"formats": sorted(exp), "score": sum(sc.get(c, 0) for c in exp),
-                           "tier": _label(exp, R), "scores": {c: sc.get(c, 0) for c in sorted(exp)}}
+                           "tier": "" if lab == "(no rank)" else lab, "scores": {c: sc.get(c, 0) for c in sorted(exp)}}
         managed = set(R["cfs"])
         out["mismatch"] = sorted(set(got) & managed ^ exp)
     return out
+
+
+def explain_unscored(r):
+    """True when the arr's formats for a name match but it scores it 0 where this tool expects points: Radarr/Sonarr
+    scores a name only for a title in its library (matched_title False, or not said by an older answer)"""
+    live = r.get("live") if isinstance(r.get("live"), dict) else {}
+    e = r.get("expected") if isinstance(r.get("expected"), dict) else {}
+    sc, want = live.get("score"), e.get("score")
+    return (sc == 0 and not isinstance(sc, bool) and bool(live.get("formats")) and live.get("matched_title") is not True
+            and isinstance(want, int) and not isinstance(want, bool) and want != 0)
 
 
 def cmd_explain(model, args):
@@ -8854,8 +9245,10 @@ def cmd_explain(model, args):
         results = bench_titles(model, titles, args.only)
     else:
         clients = connect(model, args.only)
-        results = [{"title": t, "instances": [explain_title(model, n, cli, app, t) for n, (cli, app, ver)
-                                               in clients.items() if model.inst(n) is not None]} for t in titles]
+        # the library that holds the title (the arr tied the name to one of its titles) first
+        results = [{"title": t, "instances": sorted(
+            [explain_title(model, n, cli, app, t) for n, (cli, app, ver) in clients.items()
+             if model.inst(n) is not None], key=lambda r: not r["live"]["matched_title"])} for t in titles]
     if getattr(args, "fixtures", False):
         print(json.dumps(fixture_entries(model, results), indent=1))
         return 0
@@ -8881,9 +9274,12 @@ def _print_explain(res):
         print(f"  live      {r['live']['score']!s:>6}  {', '.join(r['live']['formats']) or '(no formats)'}")
         if "expected" in r:
             e = r["expected"]
-            print(f"  expected  {e['score']:>6}  {', '.join(e['formats']) or '(no formats)'}   [{e['tier']}]")
+            print(f"  expected  {e['score']:>6}  {', '.join(e['formats']) or '(no formats)'}   "
+                  f"[{e['tier'] or '(no rank)'}]")
             if r["mismatch"]:
                 print(f"  DIFFERS: {', '.join(r['mismatch'])} (live formats differ from data/config: run plan)")
+            if explain_unscored(r):
+                print("  NOTE: the arr scores a name only for a title in its library; this one isn't, so it says 0")
 
 
 # ================================================================= groups-report (read-only)
@@ -8900,6 +9296,30 @@ def grab_history(cli, since_iso, max_pages=50):
         if len(recs) < 1000 or min((r.get("date") or "") for r in recs) < since_iso:
             break
     return out
+
+
+# words the arrs (or a release title's last dash) hand over as a "release group" that are codec, audio, source,
+# resolution or language tags, never a group: the groups report leaves them out, and the page doesn't list them
+NOT_GROUP_TOKENS = frozenset("""
+aac ac3 eac3 dd ddp dd5 ddp5 dd2 ddp2 dts dtshd dts-hd dtsx truehd atmos flac mp3 lpcm pcm
+x264 x265 h264 h265 h.264 h.265 hevc avc av1 vp9 xvid divx 10bit 8bit 12bit hdr hdr10 hdr10plus dovi sdr hlg
+br bd bluray blu-ray bdrip brrip bdremux web webrip web-dl webdl hdtv hdrip dvdrip dvd dvd5 dvd9 remux uhd
+480p 576p 720p 1080p 1080i 2160p 4k 8k
+eng english ger german deu fre french fra ita italian spa spanish esp rus russian ukr jpn japanese jap kor korean
+chi chinese chs cht hin hindi tam tel multi multisub dual dubbed dub subbed subs nordic pol polish por
+portuguese ptbr dut dutch swe swedish norwegian danish finnish tur turkish ara arabic heb hebrew
+cze czech hun hungarian gre greek vie thai tha
+proper repack rerip extended uncut unrated imax nf amzn dsnp hmax atvp hulu pcok pmtp
+""".split())
+# left out on purpose: names real release groups use (OPUS is on the shipped x264 lists) and short words a group
+# could be called (pl, nl, pt, dv, fin, dan, nor, lat, sub, complete, hybrid, internal). A test keeps every name in
+# data/tiers.json off this list.
+
+
+def not_a_group(g):
+    """True when a "release group" is really a codec, audio, source, resolution or language tag (AC3, BR, ENG)"""
+    gl = str(g or "").strip().lower()
+    return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 
 
 def unknown_groups(model, clients, days, collect=None):
@@ -8927,7 +9347,7 @@ def unknown_groups(model, clients, days, collect=None):
             if collect is not None and title:
                 collect.setdefault(n, {"app": app, "grabs": []})["grabs"].append(
                     {"title": title, "group": g, "date": r.get("date")})
-            if not g:
+            if not g or not_a_group(g):         # AC3, BR, ENG: a tag, not a group to place
                 continue
             key = (src, g.lower())
             if key not in known:
@@ -8975,7 +9395,7 @@ def suggest_tier(refs):
 
 # the map from the guides' verdicts to this tool's ranks (docs/tiers.md, "Suggested ranks"). Only the x264 tiers and
 # LQ: TRaSH's and Dictionarry's x265 lists are not this ladder's order, so no x265 rank is ever suggested.
-SUGGEST_LABELS = {"t1": "x264 Tier 1", "t2": "x264 Tier 2", "t3": "x264 Tier 3", "lq": "low quality"}
+SUGGEST_LABELS = {"t1": "x264 Tier 1", "t2": "x264 Tier 2", "t3": "x264 Tier 3", "lq": "LQ, blocked (never grabbed)"}
 
 
 def _one_verdict(txt, source):
@@ -9064,7 +9484,8 @@ def cmd_groups_report(model, args):
     write_snapshot(model, "snapshot-grabs.json.gz", grabs)
     seen_path = state_path(model, "groups-seen.json")
     seen = read_json_aside(seen_path)       # only the "new since last time" baseline: a torn file starts it over
-    new = sorted(g for g in found if g.lower() not in seen)
+    # most grabbed first: the groups that reach you most are the ones worth placing
+    new = sorted((g for g in found if g.lower() not in seen), key=lambda g: (-found[g]["grabs"], g.lower()))
     for g in found:
         seen.setdefault(g.lower(), now().isoformat(timespec="seconds"))
     known = who_is(model)
@@ -9077,7 +9498,12 @@ def cmd_groups_report(model, args):
                       {"at": now().isoformat(timespec="seconds"), "days": args.days, "groups": rows, "new": new},
                       indent=1)
     write_json_atomic(seen_path, seen, indent=1, sort_keys=True)
+    tags = collections.Counter(str(x.get("group")) for v in grabs.values() for x in v.get("grabs") or []
+                               if x.get("group") and not_a_group(x.get("group")))
     print(f"\n{len(rows)} grabbed group(s) in the last {args.days:g} days match no tier, alias or LQ list:")
+    if tags:
+        print(f"  ({sum(tags.values())} grab(s) named a codec, audio, source or language tag as their group, "
+              f"left out: {', '.join(sorted(tags, key=str.lower)[:10])}{' ...' if len(tags) > 10 else ''})")
     for r in rows:
         print(f"  {'NEW ' if r['new'] else '    '}{r['group']:20} {r['grabs']:4} grab(s)  {', '.join(r['instances'])}"
               f"\n        e.g. {r['example']}" + (f"\n        known as: {'; '.join(r['known'])}" if r["known"] else "")
@@ -9431,7 +9857,8 @@ def local_guards(con, sw):
                     "detail": f"cache is {pct}% full, {free / 1e9:.0f} GB free" + (f" (limit {mx}%)" if pct > mx
                                                                                     else "")})
     except OSError as e:
-        out.append({"guard": "cache", "state": "wait", "detail": f"cannot read cache pool {pool}: {e}"})
+        out.append({"guard": "cache", "state": "wait",
+                    "detail": f"cannot read cache pool {pool or '(no path set)'}: {e}"})
     pid = con.get("mover_pid")
     run = os.path.dirname(pid or "")
     try:
@@ -9443,7 +9870,8 @@ def local_guards(con, sw):
         out.append({"guard": "mover", "state": "wait" if running else "ok",
                     "detail": "mover is running" if running else "idle"})
     except OSError as e:
-        out.append({"guard": "mover", "state": "wait", "detail": f"cannot check the mover ({pid}): {e}"})
+        out.append({"guard": "mover", "state": "wait",
+                    "detail": f"cannot check the mover ({pid or 'no path set'}): {e}"})
     md = con.get("mdstat")
     try:
         if not md:
@@ -9456,7 +9884,8 @@ def local_guards(con, sw):
         out.append({"guard": "parity", "state": "wait" if ps == "running" else "ok",
                     "detail": "parity check is running" if ps == "running" else ps})
     except OSError as e:
-        out.append({"guard": "parity", "state": "wait", "detail": f"cannot read parity state ({md}): {e}"})
+        out.append({"guard": "parity", "state": "wait",
+                    "detail": f"cannot read parity state ({md or 'no path set'}): {e}"})
     return out
 
 
@@ -10162,7 +10591,8 @@ QUIET_HOURS_RX = re.compile(r"^\s*([01]?\d|2[0-3]):([0-5]\d)\s*-\s*([01]?\d|2[0-
 
 
 def in_quiet_hours(spec, when=None):
-    """"23:00-07:00" -> True inside the window (local time)"""
+    """"23:00-07:00" -> True inside the window, in this process's local time (the container's TZ: with none set
+    that is UTC, and the window is read as UTC hours; the status page says so next to the field)"""
     m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*\Z", str(spec or ""))
     if not m:
         return False
@@ -10217,7 +10647,7 @@ def prowlarr_budget(pcli, stop_share=0.8, now_ts=None, used_ids=None):
     closed. used_ids: the Prowlarr indexer ids the swept arrs search (prowlarr_ids_used); only those can hold the
     sweep. None: every enabled indexer counts. Both the query limit and the grab limit are checked."""
     now_ts = now_ts or time.time()
-    out = {"indexers": [], "wait": None}
+    out = {"indexers": [], "wait": None, "stop_share": stop_share}
     try:
         ixs = [i for i in pcli.get("/indexer") or [] if i.get("enable")]
         day = pcli.get("/indexerstats?startDate=" + utc_from_ts(now_ts - 86400).strftime(
@@ -10246,7 +10676,9 @@ def prowlarr_budget(pcli, stop_share=0.8, now_ts=None, used_ids=None):
         row = {"name": ix.get("name"), "limit": lim, "unit": "hour" if unit == 1 else "day", "used": used,
                "share": round(used / lim, 2) if lim else None,
                "failed_share": round((s.get("numberOfFailedQueries") or 0) / q, 2),
-               "counts": used_ids is None or ix.get("id") in used_ids}
+               "counts": used_ids is None or ix.get("id") in used_ids,
+               # for the page: searches sent (a failure share of nothing is "-") and grabs, limit or not
+               "queries": s.get("numberOfQueries") or 0, "grabs": s.get("numberOfGrabs") or 0}
         glim = f.get("baseSettings.grabLimit")
         if isinstance(glim, int) and not isinstance(glim, bool) and glim > 0:
             grabs = s.get("numberOfGrabs") or 0
@@ -11155,7 +11587,16 @@ def cmd_search_report(model, args):
             give.append(row)
     try:
         pcli = prowlarr_client(model, discover(model))[0]
-        budget = prowlarr_budget(pcli, sw.get("budget_stop_share", 0.8)) if isinstance(pcli, Client) else None
+        used = None
+        if isinstance(pcli, Client):
+            # the indexers the libraries searched use, as the sweep's own budget check counts them: the others
+            # never hold the search. Read only (each arr's indexer list); unknown → every indexer counts
+            try:
+                used = prowlarr_ids_used(pcli, connect(model))[0]
+            except (Abort, Exception):
+                used = None
+        budget = (prowlarr_budget(pcli, sw.get("budget_stop_share", 0.8), used_ids=used)
+                  if isinstance(pcli, Client) else None)
     except (Abort, Exception) as e:
         budget = {"wait": f"Prowlarr not read ({str(e)[:80]})", "indexers": []}
     reasons = collections.Counter()
@@ -11577,6 +12018,26 @@ def title_file_row(f):
             "formats": [str(c.get("name"))[:80] for c in f.get("customFormats") or [] if isinstance(c, dict)][:20]}
 
 
+def title_profile_best(model, n, prof):
+    """(best, top) for a title page: the best score a rank format gives in this profile, and the most any release
+    could score there (that rank plus every other format with a positive score, as if one release had them all).
+    None when the profile has no rank format or the library's ranks can't be built here. A target above top can't be
+    reached by any release"""
+    try:
+        if (model.inst(n) or {}).get("mode") != "tiered" or not isinstance(prof, dict):
+            return None
+        tier_names = set(Builder(model, n).build()["tier_cf"].values())
+    except Exception:                        # noqa: BLE001  the page shows the title without the warning
+        return None
+    best = _tier_best(prof, tier_names)
+    if best is None:
+        return None
+    extra = sum(fi.get("score") for fi in prof.get("formatItems") or [] if isinstance(fi, dict)
+                and fi.get("name") not in tier_names and isinstance(fi.get("score"), int)
+                and not isinstance(fi.get("score"), bool) and fi.get("score") > 0)
+    return best, best + extra
+
+
 def title_info(model, n, cli, app, item_id, why=False, ver=None):
     """one movie or series for the page's /title: the title, its profile, files with MediaInfo, seasons and the arr's
     recent history. Read-only (GETs only). why: also the why-not result for exactly this title"""
@@ -11612,9 +12073,17 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
         for r in sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""),
                         reverse=True)[:TITLE_HISTORY_MAX]:
             q = ((r.get("quality") or {}).get("quality") or {}) if isinstance(r.get("quality"), dict) else {}
-            hist.append({"date": str(r.get("date") or "")[:25], "event": str(r.get("eventType") or "")[:40],
-                         "release": str(r.get("sourceTitle") or "")[:300], "quality": str(q.get("name") or "")[:60],
-                         "score": r.get("customFormatScore") if isinstance(r.get("customFormatScore"), int) else None})
+            data = r.get("data") if isinstance(r.get("data"), dict) else {}
+            row = {"date": str(r.get("date") or "")[:25], "event": str(r.get("eventType") or "")[:40],
+                   "release": str(r.get("sourceTitle") or "")[:300], "quality": str(q.get("name") or "")[:60],
+                   "score": r.get("customFormatScore") if isinstance(r.get("customFormatScore"), int) else None}
+            # a deleted file's reason (an upgrade replaced it, or it went missing) and, for a series, which episode:
+            # the page says "upgraded" only for the same episode with a higher score
+            if str(data.get("reason") or ""):
+                row["reason"] = str(data["reason"])[:40]
+            if app == "sonarr" and _plain_int(r.get("episodeId")):
+                row["ep_id"] = r["episodeId"]
+            hist.append(row)
     except Exception as e:                   # an older arr without the per-title history: the page says so
         hist = None
         print(f"  note: history not read: {str(e)[:120]}", file=sys.stderr)
@@ -11634,8 +12103,23 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
            "upgrades": prof.get("upgradeAllowed") if isinstance(prof.get("upgradeAllowed"), bool) else None,
            "mode": cfg.get("mode"), "protected": model.protected(n), "seasons": seasons, "files": files,
            "files_total": len(raw), "history": hist}
+    if app == "radarr":
+        # when it comes out (digital, physical, in cinemas) and whether Radarr counts it as out: an announced film is
+        # "not out yet" on its page, not a title the upgrade search works on
+        out["release"] = {k: str(it[f])[:25] for k, f in (("digital", "digitalRelease"), ("physical", "physicalRelease"),
+                                                           ("cinemas", "inCinemas")) if it.get(f)}
+        if isinstance(it.get("isAvailable"), bool):
+            out["available"] = it["isAvailable"]
+    best = title_profile_best(model, n, prof)
+    if best:
+        out["profile_best"], out["profile_top"] = best
     if app == "sonarr":
         out["episodes"] = title_episodes(cli, item_id, raw)
+        eps = {e["id"]: f"S{e['season']:02d}E{e['episode']:02d}" for e in out["episodes"]
+               if e.get("episode") is not None}
+        for h in hist or []:
+            if h.get("ep_id") in eps:
+                h["ep"] = eps[h["ep_id"]]
     if why:
         if app == "radarr" and not it.get("movieFile") and raw:
             it = dict(it, movieFile=raw[0], hasFile=True)
@@ -11697,8 +12181,13 @@ BACKUP_DB_RX = re.compile(r"^[A-Za-z0-9_-]{1,60}\.db\Z")
 
 def title_episodes(cli, item_id, raw_files):
     """a series' episodes for its /title page: number, title, air date, monitored, has a file, below the cutoff (from
-    the episode file's qualityCutoffNotMet). Plain values only; [] when Sonarr can't list them."""
+    the episode file's qualityCutoffNotMet) and the file's score. Plain values only; [] when Sonarr can't list
+    them."""
     cut = {f.get("id"): bool(f.get("qualityCutoffNotMet")) for f in raw_files or [] if isinstance(f, dict)}
+    # the file's score as the arr gives it now: the page counts an episode at its target only when its quality and
+    # its score both are
+    score = {f.get("id"): f.get("customFormatScore") for f in raw_files or [] if isinstance(f, dict)
+             and isinstance(f.get("customFormatScore"), int) and not isinstance(f.get("customFormatScore"), bool)}
     try:
         eps = cli.get(f"/episode?seriesId={int(item_id)}") or []
     except Exception as e:                   # noqa: BLE001  the page shows the files without the grid
@@ -11715,7 +12204,8 @@ def title_episodes(cli, item_id, raw_files):
                     "title": str(e.get("title") or "")[:200],
                     "air": str(e.get("airDateUtc") or e.get("airDate") or "")[:25],
                     "monitored": bool(e.get("monitored")), "has_file": has,
-                    "cutoff_unmet": bool(has and fid is not None and cut.get(fid))})
+                    "cutoff_unmet": bool(has and fid is not None and cut.get(fid)),
+                    "score": score.get(fid) if has and fid is not None else None})
     out.sort(key=lambda x: (x["season"], x["episode"] if x["episode"] is not None else 10 ** 6, x["id"]))
     return out[:TITLE_EPISODES_MAX]
 
@@ -11920,7 +12410,8 @@ def _wanted_row(app, r, window=None):
             date, kind = dates[0]
         return {"item": r.get("id") if _plain_int(r.get("id")) else None, "title": str(r.get("title") or "")[:200],
                 "year": r.get("year") if _plain_int(r.get("year")) else None, "monitored": bool(r.get("monitored")),
-                "has_file": bool(r.get("hasFile")), "date": date, "kind": kind}
+                "has_file": bool(r.get("hasFile")), "date": date, "kind": kind,
+                **({"available": r["isAvailable"]} if isinstance(r.get("isAvailable"), bool) else {})}
     s = r.get("series") if isinstance(r.get("series"), dict) else {}
     return {"item": r.get("seriesId") if _plain_int(r.get("seriesId")) else None,
             "title": str(s.get("title") or "")[:200], "year": s.get("year") if _plain_int(s.get("year")) else None,
@@ -11942,8 +12433,10 @@ def _wanted_list(cli, app, which, page, sort="newest"):
     return {"total": total if total is not None else len(rows), "rows": rows[:WANTED_PAGE]}
 
 
-def collection_gaps(cli):
-    """Radarr: movies in a collection you have part of, that you don't have. -> [{collection, have, missing}]"""
+def collection_gaps(cli, every=False):
+    """Radarr: movies in a collection you have part of, that you don't have. -> [{collection, have, missing,
+    missing_total}]: the first COLLECTIONS_MAX collections (every: all of them), each list cut at
+    COLLECTION_GAPS_MAX (missing_total counts the whole list)"""
     cols = cli.get("/collection") or []
     have = {m.get("tmdbId") for m in cli.get("/movie") or [] if isinstance(m, dict) and _plain_int(m.get("tmdbId"))}
     out = []
@@ -11960,9 +12453,9 @@ def collection_gaps(cli):
                     "missing": [{"title": str(m.get("title") or "")[:200], "tmdbId": m["tmdbId"],
                                  "year": m.get("year") if _plain_int(m.get("year")) else None}
                                 for m in sorted(gaps, key=lambda m: (_int0(m.get("year")), str(m.get("title"))))
-                                ][:COLLECTION_GAPS_MAX]})
-    out.sort(key=lambda c: (-len(c["missing"]), c["collection"].lower()))
-    return out[:COLLECTIONS_MAX]
+                                ][:COLLECTION_GAPS_MAX], "missing_total": len(gaps)})
+    out.sort(key=lambda c: (-c["missing_total"], c["collection"].lower()))
+    return out if every else out[:COLLECTIONS_MAX]
 
 
 def cmd_wanted(model, args):
@@ -12004,7 +12497,8 @@ def cmd_wanted(model, args):
     out["collections"] = None
     if app == "radarr" and not getattr(args, "no_collections", False):
         try:
-            out["collections"] = collection_gaps(cli)
+            gaps = collection_gaps(cli, every=True)
+            out["collections"], out["collections_total"] = gaps[:COLLECTIONS_MAX], len(gaps)
         except Exception as e:               # noqa: BLE001  an older Radarr without /collection
             out["errors"].append(f"collections: {redact(str(e))[:160]}")
     print(json.dumps(out), flush=True)
@@ -12878,6 +13372,7 @@ def cmd_restore(model, args):
         if why:
             print(f"  WARNING: {why}")
         if not args.apply:
+            print("  " + restore_titles_line(cli, app, s))
             continue
         try:
             restore_instance(cli, app, s, acts, ver)
@@ -12889,6 +13384,38 @@ def cmd_restore(model, args):
     if not args.apply:
         print("\ndry run (add --apply). Variant profiles created after the backup are left in place, unused.")
     return 0
+
+
+def restore_title_moves(cli, app, s):
+    """the dry run's count of titles a restore puts back in another profile: each title the backup's profile_map
+    names that is still in the arr and whose profile now has another name than the backup's profile had (a profile
+    deleted since comes back under its old name, so its titles count). Reads only. -> int"""
+    pm = s.get("profile_map") if isinstance(s.get("profile_map"), dict) else {}
+    if not pm:
+        return 0
+    was = {p.get("id"): p.get("name") for p in s.get("qualityprofile") or [] if isinstance(p, dict)}
+    now_ = {p.get("id"): p.get("name") for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+    n = 0
+    for it in cli.get("/movie" if app == "radarr" else "/series") or []:
+        if not isinstance(it, dict):
+            continue
+        want = pm.get(str(it.get("id")))
+        if want is None:
+            continue
+        if was.get(want, ("id", want)) != now_.get(it.get("qualityProfileId"), ("id", it.get("qualityProfileId"))):
+            n += 1
+    return n
+
+
+def restore_titles_line(cli, app, s):
+    """the dry run's line about title profiles, in words the page reads back (RESTORE_TITLES_RX in service.py)"""
+    try:
+        n = restore_title_moves(cli, app, s)
+    except (RuntimeError, OSError, ValueError, TypeError) as e:
+        return f"titles: could not count the ones that go back to their old profile ({str(e)[:120]})"
+    if n == 1:
+        return "1 title goes back to the profile it had then"
+    return f"{n} titles go back to the profile they had then"
 
 
 def restore_sizes_note(app, s, ver):
@@ -20765,17 +21292,24 @@ def fmt_bytes_signed(b):
     return f"{b / 1e12:.2f} TB" if abs(b) >= 1e12 else f"{b / 1e9:.1f} GB" if abs(b) >= 1e8 else f"{b / 1e6:.0f} MB"
 
 
+def _space_of(rs):
+    g = [r for r in rs if r["size"] > r["old_size"]]
+    return {"saved": sum(r["old_size"] - r["size"] for r in rs), "grew": len(g),
+            "grew_bytes": sum(r["size"] - r["old_size"] for r in g), "sized": len(rs)}
+
+
 def space_saved(rows, days, at=None):
-    """{days: {saved, grew, grew_bytes, sized}} over the upgrade rows with both sizes: saved is old minus new
-    summed (negative when upgrades grew the library); grew counts the upgrades that made a file larger"""
+    """{days: {saved, grew, grew_bytes, sized, up, other}} over the replacements with both sizes (every import that
+    replaced a file: upgrades, downgrades and same-score swaps): saved is old minus new summed (negative when the
+    replacements grew the library); grew counts the replacements that made a file larger. up: the same four numbers
+    for the real upgrades only (a higher score), other: for the rest (downgrades, same score, score unknown)"""
     at = at or utcnow()
     out = {}
     for d in days:
         cut = (at - datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%S")
         rs = [r for r in rows if r.get("old_size") and r.get("size") and str(r.get("date") or "") >= cut]
-        g = [r for r in rs if r["size"] > r["old_size"]]
-        out[str(d)] = {"saved": sum(r["old_size"] - r["size"] for r in rs), "grew": len(g),
-                       "grew_bytes": sum(r["size"] - r["old_size"] for r in g), "sized": len(rs)}
+        out[str(d)] = dict(_space_of(rs), up=_space_of([r for r in rs if r.get("change") == "up"]),
+                           other=_space_of([r for r in rs if r.get("change") != "up"]))
     return out
 
 
@@ -20925,7 +21459,8 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             chain.append(row)
         flags = []
         # a steady climb is the arr doing its job; churn is a repeat import that did not raise the score
-        if len(chain) >= loop_min and any(c.get("change") in ("same", "down", "?") for c in chain[1:]):
+        if len(chain) >= loop_min and any(c.get("change") in ("same", "down", "?") for c in chain[1:]) and \
+                not chain_rising(chain):
             flags.append(f"imported {len(chain)} times in {days:g} days")
         if any(c.get("change") == "down" for c in chain):
             flags.append("score went down")
@@ -20939,6 +21474,17 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                           "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old", "old_score", "old_tier", "by")}
                                     for c in chain]})
     return rows, items
+
+
+def chain_rising(chain):
+    """True when every import of a title's chain scored higher than the one before it (each score known): a steady
+    climb, never a loop, even where an import's own record of the file it replaced is missing ("?")"""
+    sc = [c.get("score") for c in chain or [] if isinstance(c, dict)]
+    return len(sc) >= 2 and len(sc) == len(chain) and \
+        all(isinstance(x, int) and not isinstance(x, bool) for x in sc) and all(b > a for a, b in zip(sc, sc[1:]))
+
+
+UPGRADE_RECENT_KEEP = 50      # the newest imports the upgrade report keeps per library (the page's Latest imports)
 
 
 def cmd_upgrade_report(model, args):
@@ -20958,22 +21504,26 @@ def cmd_upgrade_report(model, args):
         space = space_saved(rows, sorted({7, 30, int(args.days)}))
         hist = [h for h in load_sweep_history(state_path(model, "sweep-history.jsonl"), args.days + 3)
                 if h.get("instance") == n]
-        yld = sweep_yield(rows, hist, (model.c.get("sweep") or {}).get("yield_days", 3))
+        ydays = (model.c.get("sweep") or {}).get("yield_days", 3)
+        yld = sweep_yield(rows, hist, ydays)
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
-                               "space": space, "sweep": {k: v for k, v in yld.items() if k != "earned"},
+                               "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
+                                                             yield_days=ydays),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
                                "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
                                "moves": moves.most_common(15), "flagged": items[:200],
-                               "recent": sorted(rows, key=lambda r: r["date"] or "", reverse=True)[:50]}
+                               "recent": sorted(rows, key=lambda r: r["date"] or "", reverse=True)[:UPGRADE_RECENT_KEEP]}
         problems += len(items)
         print(f"\n===== {n}: {len(rows)} import(s) in {args.days:g} days: {cnt.get('up', 0)} up, "
               f"{cnt.get('down', 0)} down, {cnt.get('same', 0)} same, {cnt.get('new', 0)} new"
               + (f"; net score {gain:+d}" if gain else ""))
         sp = space[str(int(args.days))]
         if sp["sized"]:
-            print(f"  space: {fmt_bytes_signed(sp['saved'])} saved by {sp['sized']} upgrade(s)"
+            print(f"  space: {fmt_bytes_signed(sp['saved'])} saved by {sp['sized']} replacement(s)"
                   + (f"; {sp['grew']} grew a file (+{sp['grew_bytes'] / 1e9:.1f} GB, lossless audio or a larger "
-                     "encode)" if sp["grew"] else ""))
+                     "encode)" if sp["grew"] else "")
+                  + (f"; upgrades alone: {fmt_bytes_signed(sp['up']['saved'])} by {sp['up']['sized']}"
+                     if sp["up"]["sized"] != sp["sized"] else ""))
         if yld["searches"]:
             print(f"  sweep: {yld['searches']} search(es), then {yld['upgrades']} upgrade(s) and {yld['new']} new "
                   f"import(s) within {(model.c.get('sweep') or {}).get('yield_days', 3)} days of one"
@@ -21338,9 +21888,10 @@ def size_outliers(bands, share=0.4, min_n=5):
             continue
         for gbh, it, f in b["rows"]:
             if gbh < share * b["median"]:
-                out.append({"title": it.get("title"), "season": f.get("seasonNumber"), "group": g, "res": res,
-                            "codec": codec, "gbh": round(gbh, 2), "median": round(b["median"], 2), "n": b["n"],
-                            "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                out.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                            "group": g, "group_name": str(f.get("releaseGroup") or "").strip()[:100] or None,
+                            "res": res, "codec": codec, "gbh": round(gbh, 2), "median": round(b["median"], 2),
+                            "n": b["n"], "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
                             "item_id": it.get("id"), "file_id": f.get("id")})
     return sorted(out, key=lambda r: r["gbh"] / (r["median"] or 1))
 
@@ -21649,7 +22200,7 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
                 miss += 1
                 if len(rep["missing"]) < 500:
                     rep["missing"].append({"instance": n, "title": item.get("title"), "year": item.get("year"),
-                                           "path": path})
+                                           "path": path, "id": item.get("id")})
         rep["instances"][n] = {"app": app, "files": count, "missing": miss, "in_plex_roots": bool(covered)}
     for path, it in pfiles.items():
         if _under(path, arr_roots) and path not in arr_files and len(rep["stale"]) < 500:
@@ -21676,6 +22227,10 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     rep["counts"] = {k: len(rep[k]) for k in ("missing", "stale", "duplicates", "unmatched", "watched_lost")}
     rep["counts"]["missing"] = sum(v["missing"] for v in rep["instances"].values())
     return rep, watched
+
+
+# a media server check's headline when no server library covers any library's folders (service.py reads it)
+NOTHING_COMPARED = "nothing compared: no {s} library covers your libraries' folders"
 
 
 def cmd_plex_check(model, args):
@@ -21710,7 +22265,10 @@ def cmd_plex_check(model, args):
                 print(f"  {r.get('title')}{' ' + r['episode'] if r.get('episode') else ''}"
                       f"{' (' + str(r['year']) + ')' if r.get('year') else ''}  {r.get('path') or ''}")
     found = {k: v for k, v in rep["counts"].items() if v}
-    print("\nPLEX CHECK: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in found.items()) if found else "clean"))
+    # no Plex library covers any library's folders: "clean" would be a guess, so the headline says it compared nothing
+    none = bool(rep["instances"]) and not any(v["in_plex_roots"] for v in rep["instances"].values())
+    print("\nPLEX CHECK: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in found.items()) if found else
+                              NOTHING_COMPARED.format(s="Plex") if none else "clean"))
     return 1 if found else 0
 
 
@@ -22059,7 +22617,9 @@ def plex_conf_or_none(model):
         print('no "plex" block in the config: nothing to do (see config/instances.example.json)')
         return None
     if not plex_sections_conf(conf):
-        print('plex.sections lists no library: name the Plex sections this may touch, e.g. ["Movies", "TV Shows"]')
+        # a fixed line the page reads as "needs setup" (service._NEEDS_SECTIONS_RX): nothing was read or saved
+        print("plex.sections lists no library: tick the Plex libraries it may change on Plex's card (Settings → "
+              "Integrations), or list them under plex.sections in the config file; nothing was read or saved")
         return None
     return conf
 
@@ -26769,7 +27329,8 @@ def trash_conflicts(cat_app, entries, keep=()):
 def bench_titles(model, titles, only=None):
     """offline: what this tool's formats make of each title, per tiered/addon library (no arr is called)"""
     out = []
-    libs = [n for n, c in model.c["instances"].items() if c["mode"] in ("tiered", "addon") and (not only or n in only)]
+    libs = [n for n, c in model.c["instances"].items() if c["mode"] in ("tiered", "addon") and (not only or n in only)
+            and not lib_skipped(model, n)]          # --app and --exclude narrow it, as they do a live explain
     builds = {n: Builder(model, n).build() for n in libs}
     for t in titles:
         res = []
@@ -26947,16 +27508,27 @@ def coverage(app, items_4k, items_hd, n_ex=30):
 
     def t(i):
         return f"{i.get('title')} ({i.get('year')})" if i.get("year") else str(i.get("title"))
-    return {"only_4k": len(only4), "only_4k_titles": sorted(t(i) for i in only4)[:n_ex],
-            "only_hd": len(onlyhd), "only_hd_titles": sorted(t(i) for i in onlyhd)[:n_ex]}
+
+    def ex(items):
+        # the examples by name, and each one's id in its own library (the Apps page links its title page)
+        rows = sorted(((t(i), i.get("id")) for i in items), key=lambda x: x[0])[:n_ex]
+        return [x[0] for x in rows], [x[1] if isinstance(x[1], int) and not isinstance(x[1], bool) else None
+                                      for x in rows]
+    t4, i4 = ex(only4)
+    th, ih = ex(onlyhd)
+    return {"only_4k": len(only4), "only_4k_titles": t4, "only_4k_ids": i4,
+            "only_hd": len(onlyhd), "only_hd_titles": th, "only_hd_ids": ih}
 
 
-def finding(sev, check, msg, fix="", ref=None):
+def finding(sev, check, msg, fix="", ref=None, names=None):
     """ref: ids the Apps page's fix buttons need (an indexer's or delay profile's id, a current value). Plain ints,
-    bools and short enum strings only: never a record or a field of one"""
+    bools and short enum strings only: never a record or a field of one. names: the things a message lists, exactly
+    as it lists them (joined by ", "), so the page shows them as a list without splitting a name that has a comma"""
     f = {"sev": sev, "check": check, "msg": msg, "fix": fix}
     if ref:
         f["ref"] = ref
+    if names:
+        f["names"] = [str(x)[:200] for x in names][:50]
     return f
 
 
@@ -27151,9 +27723,10 @@ def lint_instance(model, n, app, cli, now_ts=None):
                 off_ids.append(ix["id"])
     if off:
         F.append(finding("warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(off)} "
-                         f"indexer(s): {', '.join(off)} (a removed release can come straight back under another name)",
+                         f"indexer{'' if len(off) == 1 else 's'}: {', '.join(off)} (a removed release can come "
+                         "straight back under another name)",
                          "the indexer's settings in the arr (Prowlarr keeps it on later syncs)",
-                         ref={"indexers": off_ids[:FIX_TARGETS_MAX]} if off_ids else None))
+                         ref={"indexers": off_ids[:FIX_TARGETS_MAX]} if off_ids else None, names=off))
     for p in _safe_get(cli, "/qualityprofile", []) or []:
         pos = sum(max(0, fi.get("score") or 0) for fi in p.get("formatItems") or [])
         cut = p.get("cutoffFormatScore")
@@ -27233,9 +27806,9 @@ def lint_instance(model, n, app, cli, now_ts=None):
                              f"is {mm.get('minimumFreeSpaceWhenImporting')} MB)",
                              "free space on the array, or lower Settings → Media Management → Minimum Free Space"))
     if unm:
-        F.append(finding("info", "unmapped-folders", f"{len(unm)} folder(s) in the root folders that no title owns: "
-                         + ", ".join(unm[:8]) + (" …" if len(unm) > 8 else ""),
-                         "Library Import, or move them out (never deleted by this tool)"))
+        F.append(finding("info", "unmapped-folders", f"{len(unm)} folder{'' if len(unm) == 1 else 's'} in the root "
+                         "folders that no title owns: " + ", ".join(unm[:8]) + (" …" if len(unm) > 8 else ""),
+                         "Library Import, or move them out (never deleted by this tool)", names=unm[:8]))
     for t in _safe_get(cli, "/tag/detail", []) or []:
         if not any(v for k, v in t.items() if k.endswith("Ids")):
             F.append(finding("info", "unused-tag", f"tag '{t.get('label')}' is used by nothing",
@@ -27315,7 +27888,8 @@ def prowlarr_client(model, disc):
             return None, f"prowlarr.api_key_env ({pc.get('api_key_env')}) is not set"
         return Client(pc["url"].rstrip("/") + "/api/v1", key, "prowlarr", "prowlarr", True,
                       retry_waits=PROBE_WAITS, timeout=30), "prowlarr"
-    for n, (base, key) in sorted(disc.items()):
+    # a live Prowlarr before an archived copy of one (_archived_folder), which is used only when it is all there is
+    for n, (base, key) in sorted(disc.items(), key=lambda kv: (_archived_folder(kv[0]), kv[0])):
         if "prowlarr" in n.lower():
             return Client(re.sub(r"/api/v3$", "/api/v1", base), key, "prowlarr", n, True,
                           retry_waits=PROBE_WAITS, timeout=30), n
@@ -27360,6 +27934,19 @@ def prowlarr_nodef(health):
             m = re.search(r":\s*(.+?)\.\s", (h.get("message") or "") + " ")
             nodef |= {x.strip() for x in (m.group(1) if m else "").split(",") if x.strip()}
     return nodef
+
+
+def prowlarr_health_fault(h, indexers):
+    """a Prowlarr health error that counts as a fault: not an IndexerNoDefinitionCheck whose indexers are all turned
+    off (nothing searches them, so the page shows it as a note), the same rule the page's Status and Apps use"""
+    if not isinstance(h, dict) or h.get("type") != "error":
+        return False
+    if h.get("source") == "IndexerNoDefinitionCheck":
+        names = prowlarr_nodef([h])
+        on = {str(x.get("name")): x.get("enable") for x in indexers or [] if isinstance(x, dict)}
+        if names and all(on.get(n) is False for n in names):
+            return False
+    return True
 
 
 def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
@@ -27415,12 +28002,15 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if routing and loose and ix.get("enable"):
             F.append(finding("warn", "prowlarr-tags", f"{ix['name']} is tagged {', '.join(tags.get(t, str(t)) for t in routing)}"
                              f" for some apps, but also syncs to every untagged app: {', '.join(loose)}",
-                             "Prowlarr → Settings → Apps: tag the apps (tag the indexers they should keep first)"))
+                             "Prowlarr → Settings → Apps: tag the apps (tag the indexers they should keep first)",
+                             names=loose))
     for s in status:
         first = parse_utc(s.get("initialFailure")) or parse_utc(s.get("mostRecentFailure"))
         till = parse_utc(s.get("disabledTill"))
         if first and till and till > now_ts and now_ts - first > failing_hours * 3600:
             hit = next((ix for ix in ixs if ix.get("id") == s.get("indexerId")), None)
+            if hit and not hit.get("enable"):
+                continue                     # turned off already: nothing searches it, nothing to do
             nm_ = hit["name"] if hit else s.get("indexerId")
             F.append(finding("warn", "prowlarr-failing", f"{nm_} has been failing for "
                              f"{int((now_ts - first) / 3600)} h", "Prowlarr → Indexers: test it, or disable it",
@@ -27458,8 +28048,9 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         from_p = {x["name"][:-len(" (Prowlarr)")] for x in have if str(x.get("name", "")).endswith(" (Prowlarr)")}
         other = [x["name"] for x in have if not str(x.get("name", "")).endswith(" (Prowlarr)")]
         if other:
-            F.append(finding("info", "prowlarr-local", f"{n}: indexer(s) not from Prowlarr: {', '.join(other)}",
-                             "fine if intended; Prowlarr can't manage them"))
+            F.append(finding("info", "prowlarr-local", f"{n}: indexer{'' if len(other) == 1 else 's'} not from "
+                             f"Prowlarr: {', '.join(other)}", "fine if intended; Prowlarr can't manage them",
+                             names=other))
         if not a:
             row["state"] = "no app"
             if from_p:
@@ -27473,10 +28064,10 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
                    state="drift" if missing or extra else "ok")
         if missing:
             F.append(finding("warn", "prowlarr-missing", f"{n} lacks {', '.join(missing)} that Prowlarr should sync",
-                             "Prowlarr → Settings → Apps → Sync App Indexers"))
+                             "Prowlarr → Settings → Apps → Sync App Indexers", names=missing))
         if extra:
             F.append(finding("warn", "prowlarr-extra", f"{n} has {', '.join(extra)} that Prowlarr no longer syncs "
-                             "to it", "Prowlarr → Settings → Apps → Sync App Indexers"))
+                             "to it", "Prowlarr → Settings → Apps → Sync App Indexers", names=extra))
     summary = {"health": [{k: h.get(k) for k in ("source", "type", "message")} for h in health],
                "indexers": [{"name": ix.get("name"), "enable": ix.get("enable"),
                              "tags": [tags.get(t, t) for t in ix.get("tags") or []]} for ix in ixs],
@@ -27486,15 +28077,18 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
     return F, summary
 
 
-def sibling_drift(insts, baseline=None):
-    """settings that differ between instances of the same app: [{app, key, majority, outliers{inst: value}}].
-    The majority (or the config's fleet.baseline[app][key]) is the reference."""
+def sibling_drift(insts, baseline=None, model=None):
+    """settings that differ between instances of the same kind: [{app, role, key, majority, split, outliers{inst:
+    value}}]. A kind is the app, 4K or not (the Apps page's settings matrix compares the same way: a 4K library only
+    with other 4K ones). The majority (or the config's fleet.baseline[app][key]) is the reference; split: no value
+    has a majority, so every library's value is listed and none is the odd one out. model: the config's own 4K rule
+    (is_4k: "uhd", the uhd pack, the 4K-only profiles), not the name alone"""
     rows = []
     by_app = collections.defaultdict(dict)
     for n, r in insts.items():
         if r.get("settings"):
-            by_app[r["app"]][n] = r["settings"]
-    for app, ss in by_app.items():
+            by_app[(r["app"], f"{r['app']} 4K" if is_4k(n, model) else str(r["app"]))][n] = r["settings"]
+    for (app, role), ss in sorted(by_app.items()):
         if len(ss) < 2:
             continue
         for k in sorted({k for s in ss.values() for k in s}):
@@ -27504,20 +28098,17 @@ def sibling_drift(insts, baseline=None):
             if len(vals) < 2:
                 continue
             ref_set = ((baseline or {}).get(app) or {})
+            tie = False
             if k in ref_set:
                 ref = ref_set[k]
             else:
                 c = collections.Counter(json.dumps(v, sort_keys=True) for v in vals.values())
                 top = c.most_common()
-                if len(top) > 1 and top[0][1] == top[1][1]:
-                    ref = None                      # a tie: no majority to compare with
-                else:
-                    ref = json.loads(top[0][0])
-            out = {n: v for n, v in vals.items() if ref is None or v != ref} if ref is not None else {}
-            if ref is None and len({json.dumps(v, sort_keys=True) for v in vals.values()}) > 1:
-                out = vals
+                tie = len(top) > 1 and top[0][1] == top[1][1]   # no majority to compare with (a null one still is)
+                ref = None if tie else json.loads(top[0][0])
+            out = dict(vals) if tie else {n: v for n, v in vals.items() if v != ref}
             if out:
-                rows.append({"app": app, "key": k, "majority": ref, "outliers": out})
+                rows.append({"app": app, "role": role, "key": k, "majority": ref, "split": tie, "outliers": out})
     return rows
 
 
@@ -27536,7 +28127,12 @@ def cmd_fleet(model, args):
                n for n in getattr(model, "unreachable_ro", None) or [] if n not in skip],
            # why each one wasn't reached: a refused key (401) is not a library that is down (redacted, short)
            "connect_errors": {str(n): redact(str(e))[:300]
-                              for n, e in (getattr(model, "connect_errors", None) or {}).items()}}
+                              for n, e in (getattr(model, "connect_errors", None) or {}).items()},
+           # the address each of those was tried at (as "ui" for the ones that answered): Apps' "Open <name>'s
+           # logs" for one that answered with an error, where the config has no url (an Unraid connection)
+           "unreachable_ui": {str(n): str(u).rstrip("/") for n, u in (getattr(model, "connect_urls", None) or {}).items()
+                              if n in (getattr(model, "connect_errors", None) or {})
+                              and str(u).startswith(("http://", "https://"))}}
     arr_bases = {}
     titles = {}
     for n, (cli, app, ver) in sorted(clients.items()):
@@ -27596,7 +28192,7 @@ def cmd_fleet(model, args):
                                                                f"with {', '.join(x for x in ns if x != n)}"))
     # Lidarr, Readarr, Whisparr: read-only (health, version, naming and media-management settings)
     out["instances"].update(other_arrs(model, disc, args.only, skip))
-    out["drift"] = sibling_drift(out["instances"], fs.get("baseline"))
+    out["drift"] = sibling_drift(out["instances"], fs.get("baseline"), model)
     out["coverage"] = []
     for a, b in sorted(fleet_pairs(model, set(titles)).items()):
         if titles[a][0] == titles[b][0]:
@@ -27665,14 +28261,18 @@ def cmd_fleet(model, args):
     if out["drift"]:
         print("\n===== settings that differ between siblings")
         for d in out["drift"]:
-            print(f"  {d['app']} {d['key']}: most have {json.dumps(d['majority'])[:60]}; "
+            print(f"  {d.get('role') or d['app']} {d['key']}: "
+                  + ("no majority" if d.get("split") else f"most have {json.dumps(d['majority'])[:60]}")
+                  + "; "
                   + "; ".join(f"{n}={json.dumps(v)[:50]}" for n, v in d["outliers"].items()))
     pr = out["prowlarr"] or {}
     print(f"\n===== Prowlarr ({pr.get('name') or '-'})" + (f": {pr['error']}" if pr.get("error") else ""))
     for h in pr.get("health") or []:
         if h.get("type") == "error":
-            cnt["health_error"] += 1
-            print(f"  health error   {h.get('source')}: {str(h.get('message') or '')[:140]}")
+            fault = prowlarr_health_fault(h, pr.get("indexers"))
+            cnt["health_error"] += fault
+            print(f"  health {'error' if fault else 'note '}   {h.get('source')}: {str(h.get('message') or '')[:140]}"
+                  + ("" if fault else " (every indexer it names is turned off)"))
     for f in pr.get("findings") or []:
         cnt[f["sev"]] += 1
         print(f"  {f['sev'].upper():6} [{f['check']}] {f['msg'][:200]}")
@@ -27703,7 +28303,8 @@ def cmd_fleet(model, args):
         keys |= {f"{n}|{f['check']}|{f['msg'][:80]}" for f in r["findings"] if f["sev"] == "danger"}
         keys |= {f"{n}|health|{h.get('source')}" for h in r["health"] if h.get("type") == "error"}
     keys |= {f"prowlarr|{f['check']}|{f['msg'][:80]}" for f in pr.get("findings") or [] if f["sev"] == "danger"}
-    keys |= {f"prowlarr|health|{h.get('source')}" for h in pr.get("health") or [] if h.get("type") == "error"}
+    keys |= {f"prowlarr|health|{h.get('source')}" for h in pr.get("health") or []
+             if prowlarr_health_fault(h, pr.get("indexers"))}
     keys |= {f"qbit|{f['check']}|{f['msg'][:80]}" for f in (out.get("qbit") or {}).get("findings") or []
              if f["sev"] == "danger"}
     new = sorted(keys - seen)
@@ -27903,6 +28504,10 @@ def indexer_health(pcli, days=30, slow_ms=3000, fail_share=0.2, cf=None, now_ts=
     except Exception as e:                       # an older Prowlarr answers 404 here: carry on without backoff
         status = {}
         out["status_error"] = f"/indexerstatus not read ({str(e)[:80]})"
+    try:                                         # the indexers whose definition is gone (Prowlarr can't save them)
+        nodef = prowlarr_nodef(pcli.get("/health") or [])
+    except Exception:                            # noqa: BLE001  not known: no row is marked
+        nodef = set()
     cf_hosts = []
     for state, key, unit, word in (("backoff", "backoff", "minutes_left", "min"),
                                    ("bypass", "bypassed", "hours_left", "h")):
@@ -27924,6 +28529,7 @@ def indexer_health(pcli, days=30, slow_ms=3000, fail_share=0.2, cf=None, now_ts=
         avg = s.get("averageResponseTime")
         avg = avg if isinstance(avg, (int, float)) and not isinstance(avg, bool) and tot else None
         row = {"name": ix.get("name"), "id": ix.get("id"), "enable": bool(ix.get("enable")),
+               "no_definition": ix.get("name") in nodef,
                "privacy": ix.get("privacy") if ix.get("privacy") in ("public", "private", "semiPrivate") else None,
                "protocol": ix.get("protocol") if ix.get("protocol") in ("torrent", "usenet") else None,
                "priority": ix.get("priority"), "avg_ms": avg, "queries": queries, "rss_queries": rss,
@@ -28626,6 +29232,26 @@ def plex_fix_one(model, rk, section, apply, jdir):
             f"{j.path} --apply")
 
 
+def release_current(cli, app, item, file_id=None):
+    """the file on disk an Interactive Search compares against (read only): a movie's file, or one episode's
+    (file_id). -> {name, group, codec, quality, score} or None (no file, or it can't be read: the results still
+    show)"""
+    try:
+        if app == "radarr":
+            fs = cli.get(f"/moviefile?movieId={int(item)}") or []
+            f = next((x for x in fs if isinstance(x, dict)), None) if isinstance(fs, list) else None
+        elif _plain_int(file_id) and file_id > 0:
+            f = cli.get(f"/episodefile/{int(file_id)}")
+        else:
+            return None
+    except Exception:                        # noqa: BLE001  the comparison is a help, not the answer
+        return None
+    if not isinstance(f, dict) or not f:
+        return None
+    row = title_file_row(f)
+    return {k: row.get(k) for k in ("name", "group", "codec", "quality", "score")}
+
+
 def episode_of(cli, item, episode):
     """the arr's episode record, checked to be the series' own"""
     ep = cli.get(f"/episode/{episode}") or {}
@@ -28899,6 +29525,12 @@ def scorecard_stamp(at):
     return d if len(d) == 14 else ""
 
 
+def priority_move_skipped(row):
+    """a Prowlarr indexer row (indexer_health) the suggested priorities leave out: turned off in Prowlarr (an older
+    report without the flag counts as on), or one whose definition is gone (Prowlarr can't save it)"""
+    return row.get("enable") is False or row.get("no_definition") is True
+
+
 def suggested_priority_moves(model):
     """-> (stamp, [{"id", "name", "before", "after"}]): the scorecard's suggestions that differ from the priority it
     read, matched to Prowlarr's indexer ids by name in the same report; all of them (act_fix stops after
@@ -28909,10 +29541,12 @@ def suggested_priority_moves(model):
     except (OSError, ValueError):
         die("no scorecard yet: run the Indexer scorecard first")
     ih = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
-    ids = {}
+    ids, skip = {}, set()
     for x in ih.get("rows") or []:
         if isinstance(x, dict) and _plain_int(x.get("id")) and isinstance(x.get("name"), str):
             ids.setdefault(x["name"], []).append(x["id"])
+            if priority_move_skipped(x):
+                skip.add(x["name"])
     out = []
     for r in rep.get("indexers") or []:
         if not isinstance(r, dict):
@@ -28921,6 +29555,8 @@ def suggested_priority_moves(model):
         if not (_plain_int(sug) and _plain_int(pr) and 1 <= sug <= 50 and sug != pr):
             continue
         if len(ids.get(nm) or []) != 1:            # no id, or two indexers by that name: never a guess
+            continue
+        if nm in skip:                             # off in Prowlarr, or its definition is gone (Prowlarr answers 404)
             continue
         out.append({"id": ids[nm][0], "name": str(nm)[:100], "before": pr, "after": sug})
     return scorecard_stamp(rep.get("at")), out
@@ -29637,7 +30273,8 @@ def cmd_act_send(model, args):
         rows = [release_row(r) for r in cli.get("/release?" + urllib.parse.urlencode(q)) or [] if isinstance(r, dict)]
         rows.sort(key=lambda r: (r["rejected"], -(r["score"] if r["score"] is not None else -10 ** 6),
                                  -(r["seeders"] or 0)))
-        return out(ok=True, releases=rows[:SAFE_RELEASES_MAX], total=len(rows))
+        cur = release_current(cli, app, args.item) if app == "radarr" else None
+        return out(ok=True, releases=rows[:SAFE_RELEASES_MAX], total=len(rows), **({"current": cur} if cur else {}))
     if do in ("episode-search", "episode-releases"):
         ep_id = getattr(args, "episode", None)
         if not _plain_int(ep_id):
@@ -29648,7 +30285,9 @@ def cmd_act_send(model, args):
             rows = [release_row(r) for r in cli.get(f"/release?episodeId={ep_id}") or [] if isinstance(r, dict)]
             rows.sort(key=lambda r: (r["rejected"], -(r["score"] if r["score"] is not None else -10 ** 6),
                                      -(r["seeders"] or 0)))
-            return out(ok=True, releases=rows[:SAFE_RELEASES_MAX], total=len(rows), episode=name)
+            cur = release_current(cli, app, args.item, ep.get("episodeFileId"))
+            return out(ok=True, releases=rows[:SAFE_RELEASES_MAX], total=len(rows), episode=name,
+                       **({"current": cur} if cur else {}))
         cli.journal = _ActJournal(jpath, f"Search: {name}")
         cli.post("/command", {"name": "EpisodeSearch", "episodeIds": [ep_id]})
         return out(ok=True, message=f"{n}: searching {name}")
@@ -29790,8 +30429,11 @@ def cmd_act_send(model, args):
             bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
                 {"ok": False, "why": "only with Replace file… (delete the file, then search)"}
             mm0 = cli.get("/config/mediamanagement") or {}
+            sc = f.get("customFormatScore")
             pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
-                  "size": f.get("size") if _plain_int(f.get("size")) else None}
+                  "size": f.get("size") if _plain_int(f.get("size")) else None,
+                  # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
+                  "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
             if isinstance(mm0, dict) and "recycleBin" in mm0:    # the confirm page words the delete by it
                 pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
                 pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
@@ -31400,6 +32042,50 @@ def storage_files_rows(per, durations=None, pm=None):
     return rows
 
 
+# a 2160p file, by its resolution or quality name: the one 4K rule the storage log and Storage → Copies count by
+STORAGE_UHD_RX = re.compile(r"2160|3840|4k|uhd", re.I)
+
+
+def storage_rows_uhd(rows):
+    """does any of these explorer rows (one library's files of a title) hold a 2160p copy? By the files' resolution
+    or quality name; when no row knows either, by the library's own 4K setting (is_4k, kept on the row as "lib_4k"
+    by storage-audit)"""
+    rs = [r for r in rows or () if isinstance(r, dict)]
+    if any(STORAGE_UHD_RX.search(f"{r.get('res') or ''} {r.get('quality') or ''}") for r in rs):
+        return True
+    if any(r.get("res") or r.get("quality") for r in rs):
+        return False
+    return any(r.get("lib_4k") is True for r in rs)
+
+
+def storage_4k_pairs(rows):
+    """the titles kept once in 4K and once in HD: exactly two libraries hold the same TMDB (Radarr) or TVDB (Sonarr)
+    id, one of them with a 2160p file (storage_rows_uhd) and one without. The storage log's "4K copies" and Storage →
+    Copies' "pairs of an HD and a 4K copy" are both this list -> [{"app", "id", "title", "year", "copies": {library:
+    bytes}, "uhd": library}]"""
+    groups = collections.OrderedDict()
+    for r in rows or ():
+        if not isinstance(r, dict):
+            continue
+        app = r.get("app")
+        k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
+        if not _plain_int(k) or k <= 0:
+            continue
+        groups.setdefault((app, k), collections.OrderedDict()).setdefault(str(r.get("lib")), []).append(r)
+    out = []
+    for (app, k), by in groups.items():
+        if len(by) != 2:
+            continue
+        marks = {n: storage_rows_uhd(rs) for n, rs in by.items()}
+        if sorted(marks.values()) != [False, True]:
+            continue
+        first = next(iter(by.values()))[0]
+        out.append({"app": app, "id": k, "title": first.get("title"), "year": first.get("year"),
+                    "copies": {n: sum(_num(r.get("size")) or 0 for r in rs) for n, rs in by.items()},
+                    "uhd": next(n for n, m in marks.items() if m)})
+    return out
+
+
 def write_storage_files(model, rows):
     path = state_path(model, STORAGE_FILES)
     tmp = path + ".tmp"
@@ -31480,10 +32166,19 @@ def cmd_storage_audit(model, args):
     rep = {"at": now().isoformat(timespec="seconds"), "duplicates": dups, "copies_4k": copies, "space": space,
            "fs": f}
     write_json_atomic(state_path(model, "storage-audit.json"), rep)
+    frows = None
     try:                                 # the Storage page's explorer: a side product, never stops the audit
-        write_storage_files(model, storage_files_rows(per, integrity_durations(model), (conf or {}).get("path_map")))
+        frows = storage_files_rows(per, integrity_durations(model), (conf or {}).get("path_map"))
+        k4 = {n: is_4k(n, model) for n in per}
+        for r in frows:                  # the 4K rule's fallback for a file whose resolution is unknown
+            if k4.get(r.get("lib")):
+                r["lib_4k"] = True
+        write_storage_files(model, frows)
     except OSError as e:
         print(f"  note: {STORAGE_FILES} not written ({e.strerror or type(e).__name__})")
+    # the 4K copies counted as Storage → Copies counts them (storage_4k_pairs: one rule for both)
+    pairs = storage_4k_pairs(frows) if frows is not None else None
+    n4k = len(pairs) if pairs is not None else len(copies)
     for n, s in sorted(space.items()):
         print(f"\n===== {n}: {s['files']} file(s), {s['gb']:.1f} GB")
         print("  by codec:   " + (", ".join(f"{k} {v:.1f} GB" for k, v in s["by_codec"].items()) or "-"))
@@ -31493,7 +32188,12 @@ def cmd_storage_audit(model, args):
         for d in dups[:40]:
             print(f"  {d['title']} ({d['year']}) [{d['app']} {d['id']}], {d['gb']:.1f} GB: " +
                   "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]))
-    if copies:
+    if pairs:
+        print(f"\n4K COPIES ({n4k}, expected): {sum(c['copies'][c['uhd']] for c in pairs) / 1e9:.1f} GB in the 4K "
+              "copies")
+        for c in pairs[:10]:
+            print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{n} {b / 1e9:.1f} GB" for n, b in c["copies"].items()))
+    elif copies and pairs is None:
         print(f"\n4K COPIES ({len(copies)}, expected): {sum(c['gb_4k'] for c in copies):.1f} GB in the 4K libraries")
         for c in copies[:10]:
             print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{x['instance']} {x['gb']:.1f} GB" for x in c["copies"]))
@@ -31519,7 +32219,7 @@ def cmd_storage_audit(model, args):
             print(f"  STOPPED WALKING: {f['stopped']}")
         print(f"  {f['files_seen']} file(s) looked at")
     found = bool(dups or f["untracked_count"] or f["not_linked_count"])
-    print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {len(copies)} 4K cop{'y' if len(copies) == 1 else 'ies'}, "
+    print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
              f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
           + ". Read-only: nothing was deleted, moved or renamed.")
@@ -33506,7 +34206,8 @@ def anime_type_check(cli, limit=500):
             why = f"tag {hit}" if hit else ""
         if why:
             out.append({"id": s.get("id"), "title": str(s.get("title") or "?")[:200], "year": s.get("year"),
-                        "type": str(s.get("seriesType") or "standard"), "why": why})
+                        "type": str(s.get("seriesType") or "standard"), "why": why,
+                        "slug": str(s.get("titleSlug") or "")[:200] or None})
     return sorted(out, key=lambda x: x["title"].lower())[:limit]
 
 
@@ -34921,7 +35622,13 @@ def cmd_media_check(model, args):
             if v:
                 found[f"{kind} {k.replace('_', ' ')}"] = v
     write_json_atomic(state_path(model, MS_CHECK_REPORT), out)
-    print("\nMEDIA CHECK: " + (", ".join(f"{k} {v}" for k, v in found.items()) if found else "clean")
+    read = [r for r in out["servers"].values() if not r.get("error")]
+    # every server read, and none of their libraries covers any library's folders: it compared nothing
+    none = bool(read) and not errors and all(r.get("instances") and not any(v["in_plex_roots"] for v in
+                                                                            r["instances"].values()) for r in read)
+    print("\nMEDIA CHECK: " + (", ".join(f"{k} {v}" for k, v in found.items()) if found else
+                               NOTHING_COMPARED.format(s=" or ".join(r.get("label") or "" for r in read)) if none
+                               else "clean")
           + (f"; {errors} server(s) not read" if errors else ""))
     return 1 if found or errors else 0
 
@@ -34936,8 +35643,9 @@ def ms_files(kind):
 def ms_conf_or_none(model, kind):
     conf = model.c.get(kind)
     if not plex_sections_conf(conf):
-        print(f'{kind}.sections lists no library: name the {MS_LABEL[kind]} libraries this may touch, e.g. '
-              '["Movies", "Shows"]')
+        print(f"{kind}.sections lists no library: tick the {MS_LABEL[kind]} libraries it may change on "
+              f"{MS_LABEL[kind]}'s card (Settings → Integrations), or list them under {kind}.sections in the config "
+              "file; nothing was read or saved")
         return None
     return conf
 
@@ -35495,9 +36203,12 @@ def secret_slots(c):
     if isinstance(se, dict):
         add("seerr", "Seerr API key", se.get("url"), se.get("api_key_env"))
     bz = c.get("bazarr")
-    for i, b in enumerate(bz if isinstance(bz, list) else [bz] if bz else []):
+    bzs = bz if isinstance(bz, list) else [bz] if bz else []
+    for i, b in enumerate(bzs):
         if isinstance(b, dict):
-            add("bazarr", f"Bazarr API key ({b.get('name') or ('bazarr' + str(i + 1) if i else 'bazarr')})",
+            # one Bazarr is just "Bazarr API key"; several say which server, by the name the config gives it
+            add("bazarr", "Bazarr API key" if len(bzs) == 1 else
+                f"Bazarr API key (server: {b.get('name') or ('bazarr' + str(i + 1) if i else 'bazarr')})",
                 b.get("url"), b.get("api_key_env"))
     sb = c.get("sab")
     if isinstance(sb, dict):
@@ -35534,8 +36245,24 @@ def secret_slots(c):
             add("prowlarr", "Prowlarr API key", pr.get("url"), pr.get("api_key_env"))
         for n, i in (c.get("instances") or {}).items():
             if isinstance(i, dict) and i.get("url"):
-                add("arr", f"{n} API key", i.get("url"), i.get("api_key_env"), i.get("app"))
+                add("arr", arr_key_label(n, i.get("app")), i.get("url"), i.get("api_key_env"), i.get("app"))
     return out
+
+
+def arr_key_label(name, app=None):
+    """a library's key as the page names it: "Radarr API key (library: radarr-4k)"; with no app in the config, "API
+    key (library: name)". slot_library reads the library back"""
+    a = str(app or "").strip().lower()
+    return f"{(a.capitalize() + ' ') if a else ''}API key (library: {name})"
+
+
+def slot_library(label):
+    """the library a library key's label names (arr_key_label), or the 1.0.3 shape "radarr-4k API key"; else None"""
+    lb = str(label or "")
+    m = re.search(r"\(library: ([^()]{1,120})\)\Z", lb)
+    if m:
+        return m.group(1)
+    return lb[:-len(" API key")] if lb.endswith(" API key") and "(" not in lb else None
 
 
 def notify_binding(t):
@@ -35714,8 +36441,7 @@ def slot_app(slot):
     k = slot.get("kind")
     if k == "arr":
         a = str(slot.get("app") or "").lower()
-        lib = str(slot.get("label") or "")
-        lib = lib[:-len(" API key")] if lib.endswith(" API key") else lib
+        lib = slot_library(slot.get("label")) or str(slot.get("label") or "")
         return (a.capitalize() or lib or "the arr"), (a or None)        # no app in the config: the library's name
     return (CONN_APP_LABELS.get(k) or MS_LABEL.get(k) or DL_CLIENT_LABELS.get(k) or str(k)), k
 

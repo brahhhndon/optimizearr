@@ -49,7 +49,8 @@ for `unpack_wait_hours` (24).
   their scores may be your hand edits, not ours.
 
 A torrent it does remove is taken out of its torrent client with its files while **Removing torrents from the client** is on
-(the default; `queue_clean.remove_from_client`). The switch is on the Queue cleaning rules card: **Turn off…** is one
+(the default; `queue_clean.remove_from_client`). The switch is on the Queue cleaning rules card (its line says files are deleted with the torrent, the default,
+lists the exceptions, and says nothing happens while removals are off): **Keep files in the client…** is one
 plain save, and turning it back on is a red confirm with a tick box, since files are deleted from then on.
 
 ## Turning it on

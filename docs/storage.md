@@ -23,11 +23,11 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
    `path_map` maps the arrs' root folders to the same folders as this container sees them, mounted read-only
    ([download-clients.md](download-clients.md#path_map-the-same-folder-as-each-side-sees-it)). The walk never enters
    the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000).
-2. **Read the Storage page** after the Sunday `storage-audit`, or press **Run now**.
+2. **Read the Storage page** after the Sunday `storage-audit`, or press **Check again** on Storage (or **Run now** on Tasks).
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
    Read/Write; Compose: drop `:ro`), then **Settings → General → Quarantine**. To fix says so while the share is
    read-only.
-4. **Empty expired…** (optional, a separate switch): `quarantine.cleanup_enabled`.
+4. **Empty expired…** (optional, set in the config file only: no page has a switch for it): `quarantine.cleanup_enabled`.
 5. **Integrity scan** (optional): turn the job on under **Settings → Schedule**.
 
 ## The Storage page
@@ -36,19 +36,40 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
-  yet, by library, with CSV and JSON. A text box filters by title, path, library, codec or quality, and the score
+  yet, by library, with CSV and JSON. The headline promises the upgrade search shrinks only the x264 in libraries it
+  searches (Managed ones) and says how much sits in libraries it doesn't search. **Rows: Each season** adds up a
+  series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
+  files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
   library takes it, so the upgrade search looks for a smaller copy; a library whose rows have no such button says why
-  above the list, with the one thing to do (for example, tick Efficient on Settings → Libraries). Rows replaced since
+  in one muted line above the list, each library's reason and the one thing to do folded under it (for example,
+  tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what keeping only the biggest copy would free.
-  A 4K copy next to a 1080p one is listed apart, as expected. For a movie, **Delete this copy…** removes one copy
+  A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
+  a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
+  twice at the same resolution (with the space the smaller copies take), and a shown pair says "HD + 4K: kept on
+  purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
+  the headline, and only the smaller copy of the same resolution counts. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there. A series pair
-  has **Open the title** and **Open in Sonarr ↗** instead: a whole series is unmonitored and deleted in Sonarr.
-- **Integrity scan:** how much of each library `integrity-scan` has checked ([below](#integrity-scan)).
-- **Quarantine:** each dated quarantine folder with its age, file count and size; open it to see the files.
-- **Disk space:** free space now. The trend and the day each disk fills are on [Trends](trends.md#disk-forecast).
+  has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
+  address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a
+  whole series is unmonitored and deleted in Sonarr. A series' Folder is the series folder, also when its season
+  folders are named "{Series} Season N" ({Series} being the series folder's own name; a title folder such as "Open
+  Season 2006" is left alone); when a series' files sit under different folders, it is the folder most of them use.
+  A title in the summary table opens its own fold. The storage log's "4K copies" count uses the same rule as these
+  pairs (one HD and one 4K library, by the files' resolution, or by the library's 4K setting when no file says its
+  resolution). The `copies_4k` list in `storage-audit.json` is still built by the library's 4K setting alone, so it
+  can differ (a 4K library's copy that is 1080p); the page doesn't read it.
+- **Integrity scan:** how much of each library `integrity-scan` has checked ([below](#integrity-scan)). A run that
+  checked nothing says **Nothing checked yet** and why (and, once Folders are set, that the next run will check).
+- **Quarantine:** says first whether quarantine is on (when off: where to turn it on), its help folded; then each
+  dated quarantine folder with its age, file count and size, open it to see the files, and **Move back…** beside a
+  folder whose move is still inside the 30 days.
+- **Disk space:** free space now; the cache pool by its name, libraries on one disk sharing a row, the libraries with
+  no reading yet named, and the colours (green under 80% used, amber from 80%, red above 90%). The trend and the day
+  each disk fills are on [Trends](trends.md#disk-forecast).
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files (each untracked title folder with **Add to** *library*…, the arr's own lookup
 to add it, nothing searched; not on Read only libraries), recent
@@ -76,6 +97,12 @@ the payload whenever another torrent or a hardlink shares it, and sends the file
 Off until you turn it on (Settings → General → Quarantine, `quarantine.enabled`). Untracked library files and
 orphaned torrent-folder files then get a **Quarantine…** button.
 
+What it catches: only files this tool's own buttons take out of library or torrent folders (**Quarantine…**, and a
+torrent client's **Remove with files** while quarantine is on). It does not catch deletes made through Radarr or
+Sonarr (**Delete this copy…**, **Replace file…**, Leaving Soon, or a delete in the arr itself: those go to the arr's
+Recycle Bin, if it has one) or queue cleaning's removals (the download client deletes those). Storage → Quarantine
+and the turn-on confirm say the same.
+
 - It **moves**, never copies or deletes: a link and unlink on the same file system into
   `<root>/.optimizearr-quarantine/<YYYYMMDD>/`, keeping the path under the root. A move across file systems is
   refused.
@@ -84,8 +111,9 @@ orphaned torrent-folder files then get a **Quarantine…** button.
   still uses. If it can't read the arrs or the torrent client, it moves nothing.
 - A video's subtitle files beside it go with it, each checked the same way.
 - At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
-- **Undo:** To fix → Storage ideas → **Move back…** puts the files back exactly where they were, and refuses if
-  something already sits at the old path.
+- **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →
+  Quarantine) puts the files back exactly where they were for 30 days after the move, and refuses if something
+  already sits at the old path. It works only while quarantine is on.
 
 The Unraid template's media share is optional and read-only, so the container itself can't change your library.
 Quarantine needs it read-write: on Unraid set the template's *Media share* (`/host/media`) Access Mode to Read/Write (with Compose,
@@ -93,7 +121,8 @@ drop `:ro`). To fix says so while the mount is read-only.
 
 ## Empty expired…
 
-Off until `quarantine.cleanup_enabled`, a switch of its own (turning quarantine on doesn't turn this on). On
+Off until `quarantine.cleanup_enabled`, set in the config file only: no page has a switch for it, and turning
+quarantine on doesn't turn this on. On
 **Storage → Quarantine**, **Empty expired…** permanently deletes quarantined files whose dated folder is older than
 `quarantine.expire_days` (30; never less than 7). A red confirm page lists each file and says it can't be undone; you
 tick the box; at most `quarantine.max_per_confirm` files a press. Every file is checked again right before it goes:

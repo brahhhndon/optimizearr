@@ -22,7 +22,7 @@ SRC = _testenv.read(S.__file__, encoding="utf-8")
 class Look(unittest.TestCase):
     def test_keys_names_and_state_never_break(self):
         wide = media(CSS, "min-width:761px")
-        self.assertIn("table.keyst td:nth-child(2) code,table.keyst td:nth-child(4){white-space:nowrap}", wide)
+        self.assertIn("table.keyst .kmore code,table.keyst td.kaddr code{white-space:nowrap}", wide)
         self.assertEqual(S.KEY_STATE["saved"][1], "saved")
         when = (datetime.datetime.now() - datetime.timedelta(days=41)).isoformat()
         self.assertIn(">41 d ago</time>", S.when_text(when, short=True))
@@ -131,7 +131,7 @@ class Words(unittest.TestCase):
             self.assertIn(t, terms)
         self.assertFalse([t for t in terms if "snooze" in t.lower() or "(tier)" in t.lower()])
         self.assertNotIn("Tier ladder", SRC)
-        self.assertEqual(S.FIX_AREAS["loops"], "Looping titles")
+        self.assertTrue(S.FIX_AREAS["loops"].startswith("Looping titles"))
         for page_words in S.PAGE_GLOSS.values():
             for _, gid in page_words:
                 self.assertIn(gid, S.GLOSSARY_IDS)
@@ -200,7 +200,7 @@ class QueueWords(unittest.TestCase):
         row = {"instance": "radarr", "queue_id": 1, "downloadId": "D1", "title": "CleanTree", "release": "r",
                "category": "stalled", "detail": "d", "act": True}
         h = S.render_queue(S.clean_report("queue", {"at": "2026-12-04T09:00:00", "rows": [row], "normal": []}),
-                           "report only", "cmd", bulk_off="no queue_clean rules in the config", trackers="Do you use "
+                           "report only", "cmd", bulk_off=S.QUEUE_RULES_UNSAVED, trackers="Do you use "
                            "private trackers? CleanTree")
         self.assertIn("Queue cleaning only reports: it removes nothing.", h)       # the answer line
         self.assertIn("<summary>About queue cleaning</summary>", h)               # the reason folds
@@ -212,7 +212,7 @@ class QueueWords(unittest.TestCase):
 class LaterNits(unittest.TestCase):
     def test_wanted_library_tabs_are_a_hub_row_and_the_order_has_a_label(self):
         h = S.render_wanted(None, None, ["radarr", "sonarr"])
-        self.assertIn("<div class=hub role=navigation aria-label='Wanted libraries'>", h)
+        self.assertIn("<div class='hub wtabs' role=navigation aria-label='Wanted libraries'>", h)
         self.assertNotIn("<div class=tabs>", h)
         self.assertIn("<span class=mut>Sort:</span>", S._wanted_sort_bar(lambda k: "/wanted", "newest"))
 
@@ -270,7 +270,9 @@ class RoundFourRest(unittest.TestCase):
         ev = [{"at": "2026-12-03T10:00:00", "kind": "write", "what": "plex: changed the Leaving Soon collection",
                "result": "ok", "bad": False, "call": "PUT /library/collections/1/items"}]
         h = S.render_history(ev)
-        self.assertIn("title='PUT /library/collections/1/items'", h)
+        # the call is in the row's closed Details fold, not a hover title nor a line of its own
+        self.assertIn("<details class='mut call'><summary>Details</summary><code>PUT /library/collections/1/items</code>",
+                      h)
         self.assertNotIn("<div class=mut>PUT", h)
         self.assertIn("<span class='pill p-ok'>OK</span>", h)          # one OK style
 

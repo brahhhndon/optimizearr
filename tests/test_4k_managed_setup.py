@@ -106,7 +106,7 @@ class Prowlarr(unittest.TestCase):
         self.assertEqual(new["prowlarr"]["api_key_env"], "PROWLARR_API_KEY")
         html = S._wiz_apps(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn("name='appurl~prowlarr'", html)
-        self.assertIn("placeholder='http://192.168.1.10:9696'", html)
+        self.assertIn("e.g. http://192.168.1.10:9696", html)
 
     def test_wizard_step5_row_local(self):
         cfg = W.local()

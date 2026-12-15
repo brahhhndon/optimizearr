@@ -156,7 +156,8 @@ class RestorePage(A.PageBase):
         self.assertEqual(self.calls, [])
         page = self.req("GET", "/backups", h)[1].decode()
         self.assertEqual(page.count("value='radarr-4k'><button"), 0)                     # no button on protect
-        self.assertIn("value='radarr'><button class=sm>Restore…", page)
+        self.assertIn("value='radarr'><button class=sm aria-label='Restore radarr from pre-apply-20261201-010101'>Restore…",
+                      page)
 
     def test_cross_origin_refused(self):
         h = self.ready()

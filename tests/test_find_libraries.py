@@ -128,7 +128,8 @@ class Page(unittest.TestCase):
         self.assertIn("binhex-lidarr", html)
         self.assertIn("never a library here", html)
         self.assertNotIn("name='add~binhex-lidarr'", html)
-        self.assertIn("Indexers and Apps", html)
+        self.assertIn("its indexers show on Indexers", html)               # 3.F30: linked, apart from the arrs
+        self.assertIn("<a href='/indexers'>Indexers</a>", html)
         self.assertIn("Add one by hand", html)                               # the manual form stays
         self.assertIn("value=instance_add>", html)
         self.assertNotIn("<script", html)

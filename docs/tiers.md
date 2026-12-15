@@ -172,8 +172,9 @@ written until you plan and Apply.
 - **`anime` on Sonarr** scores what Sonarr parses as anime: set each anime series' type to **Anime** (the
   `hygiene-audit` job lists those that aren't on To fix) and merge the qualities as TRaSH's anime profile does. `plan`
   says so for every Sonarr anime library.
-- **Plain Managed on an anime library.** Made Managed from the page, a library whose name says anime gets the language
-  guards and codec rules off (dual audio and Hi10P x264 are normal there); Managed (anime) is the better fit.
+- **Plain Managed on an anime library.** Made Managed on Settings → Libraries, a library whose name says anime gets the
+  language guards and codec rules off (dual audio and Hi10P x264 are normal there); Managed (anime) is the better fit.
+  The setup wizard sets the language guards from its Languages answer only, never from the name.
 
 How a pack library behaves:
 
@@ -357,7 +358,7 @@ in three ways. They are not the same, and which one you use is your call:
 |---|---|---|
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
-| **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage as low quality** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)
 and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the pack's format names). An unknown key
@@ -401,7 +402,7 @@ Per-server tweaks (`score_overrides`, `bonus`, `tier_names`) belong in your `con
 
 For a release group none of your ranks or lists place, the tool suggests one from what the TRaSH and Dictionarry
 checks last read (`trash-watch`, `dict-watch`): TRaSH first, Dictionarry as the second opinion. TRaSH's LQ and bad
-dual-audio lists and Dictionarry's Banned lists suggest **low quality**; TRaSH's HD Bluray / WEB Tier 0N and
+dual-audio lists and Dictionarry's Banned lists suggest **LQ, blocked (never grabbed)**; TRaSH's HD Bluray / WEB Tier 0N and
 Dictionarry's "Quality Tier N" (N 1 to 3) suggest **x264 Tier N** (the best one listed). No x265 rank is ever
 suggested: the guides' x265 lists don't follow this ladder's order. The suggestion shows on To fix's new-group rows
 ("suggested: x264 Tier 2 (TRaSH)") and under **Suggested ranks** on the Rank ladder page, each with a Stage button

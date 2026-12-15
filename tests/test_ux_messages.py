@@ -104,7 +104,7 @@ class ErrorFix(unittest.TestCase):
 class Pages(unittest.TestCase):
     def test_bulk_off_link_names_the_place(self):
         self.assertIn("/settings?tab=login", S.bulk_off_link("set a page password first"))
-        self.assertIn(S.PRIVATE_TRACKERS_HREF, S.bulk_off_link("the queue_clean rules aren't set"))
+        self.assertIn(S.PRIVATE_TRACKERS_HREF, S.bulk_off_link(S.QUEUE_RULES_UNSAVED))
         self.assertEqual(S.bulk_off_link(None), "")
 
     def test_not_found_hint(self):
@@ -194,7 +194,7 @@ class Http(D.HttpBase):
         code, body, _ = self.req("GET", "/what-if?group=Foo+Bar&tier=t1", {"Accept": "text/html"})
         self.assertEqual(code, 400)
         body = body.decode()
-        self.assertIn("Not asked:", body)
+        self.assertIn("Can&#x27;t show this:", body)
         self.assertIn("value='Foo Bar'", body)
         self.assertIn("<form", body)
 

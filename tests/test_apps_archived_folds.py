@@ -45,7 +45,8 @@ class Archived(unittest.TestCase):
         self.assertNotIn("id='i-_archive-20261205_binhex-readarr'", h)
         fold = h[h.index("2 archived library copies"):]
         fold = fold[:fold.index("</details>")]
-        self.assertIn("not reachable: not read: GET /system/status: HTTP 401", fold)
+        self.assertIn("couldn't be read (answered with an error): GET /system/status: HTTP 401", fold)
+        self.assertNotIn("not read: GET", fold)
         self.assertEqual(fold.count(">Stop checking…</button>"), 2)
         probs = S._fleet_problems(self.r, libs)
         self.assertFalse(any("archive" in t or "radarr-old" in t for _, t in probs), probs)

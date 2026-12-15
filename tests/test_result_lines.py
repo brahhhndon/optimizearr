@@ -76,7 +76,7 @@ class SweepStates(unittest.TestCase):
              ("stopped", "stopped from the status page; resumes after the next nightly config check passes",
               "stopped by you"),
              ("paused", "nightly verify", "paused"), ("paused", "a plan is being applied from the page", "paused"),
-             ("waiting", "restarts at 14:20", "between runs"), ("waiting", "queue guard: 12 waiting", "waiting"),
+             ("waiting", "restarts at 14:20", "between runs"), ("waiting", "queue guard: 12 waiting", "waiting on a safety check"),
              ("stopping", "ending its batch for the nightly verify", "stopping"),
              ("error", "verify failed (VERIFY FAILED - the sweep is locked. Why: radarr: Some.Movie (and 2 more))",
               "held"), ("error", "STOP: queue not read", "error")]

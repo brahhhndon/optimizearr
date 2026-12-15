@@ -442,7 +442,8 @@ class LibraryCheck(Base):
         svc = S.Service(self.cpath, runner=CT.FakeRunner(None), clock=CT.Clock(), notifier=lambda t, m: None)
         rows = [i for i in svc.fix_items() if i["area"] == "plex"]
         self.assertTrue(any("not in Jellyfin" in i["detail"] for i in rows), rows)
-        self.assertTrue(all(i.get("link") == "/media" for i in rows))
+        # a row whose title is known opens it (1.0.4, 3.F17); the rest open /media
+        self.assertTrue(all(i.get("link") == "/media" or str(i.get("link")).startswith("/title?") for i in rows))
 
     def test_server_down_is_reported_not_raised(self):
         self.srv.close()
@@ -892,7 +893,7 @@ class Apps(unittest.TestCase):
         self.assertIn("id='clients'", html)
         self.assertNotIn("failing since", html)                             # the indexer table: on Indexers
         ix = S.render_scorecard(None, fleet=S.clean_report("fleet", self.rep()))
-        for s in ("id=health", "<h2>Prowlarr indexer health</h2>", "Flaky", local, "failing since", ">20<"):
+        for s in ("id=health", "<h2>Prowlarr indexer health</h2>", "Flaky", local, "failing since", ">20 (40%)<"):
             self.assertIn(s, ix)
 
     def test_nothing_to_show_has_no_sections(self):
@@ -928,7 +929,7 @@ class RecentUpgrades(unittest.TestCase):
         a = rows[1]
         self.assertEqual((a["size_delta_gb"], a["score_delta"], a["old_codec"], a["codec"]), (-6.0, 300, "x264", "x265"))
         html = S.render_recent_upgrades(rows, "2026-12-07T12:00:00")
-        for s in ("Recent upgrades", "x264 → x265", "(6\u00a0GB smaller)", "(+300)", "(new)",
+        for s in ("Recent downloads and upgrades", "x264 → x265", "(6\u00a0GB smaller)", "(+300)", "(new)",
                   "<span class=nw><span class='tier lt-x2'>T2</span><span class=tarr aria-hidden=true>→</span></span>"
                   "<span class='tier lt-x1'>T1</span>", "<span class='sbar dn' aria-hidden=true><span style='--w:60'>"):
             self.assertIn(s, html)
@@ -966,7 +967,7 @@ class NotifyPreview(CT.ServiceBase):
             pv = svc.notify_preview()
         self.assertEqual(sent, [])
         self.assertEqual(len(svc.digest), 1)                           # nothing cleared
-        self.assertIn("daily digest: 1 update, 1 problem still open", pv["digest"]["title"])
+        self.assertIn("daily digest: 1 update, 1 alert still open", pv["digest"]["title"])
         self.assertIn("Still open: App problems", pv["digest"]["body"])
         self.assertIn("weekly report", pv["weekly"]["title"])
         html = S.render_notify_preview(pv)

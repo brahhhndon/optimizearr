@@ -287,7 +287,7 @@ class Storage(unittest.TestCase):
         h = self.copies({"q": "orchard"})
         self.assertIn("Quiet Orchard", h)
         self.assertNotIn("Amber Field", h)
-        self.assertIn("1 title in more than one library", h)
+        self.assertIn("1 title kept twice at the same resolution", h)
         h = self.copies({"q": "nowhere"})
         self.assertIn("Nothing matches “nowhere”", h)
         self.assertIn("<a href='/storage?view=copies&amp;lib='>Show all</a>", h)       # clears a remembered library too
@@ -368,7 +368,7 @@ class QueueFiltered(unittest.TestCase):
         self.assertIn("Nothing matches “nowhere”", h)
         self.assertNotIn("The queue is empty", h)
         self.assertNotIn("The queue is clean", h)
-        self.assertIn("The queue is empty", S.queue_summary_html({}, {}, None, False, []))      # no filter: as before
+        self.assertIn("Nothing is downloading.", S.queue_summary_html({}, {}, None, False, []))      # no filter: as before
 
 
 class MismatchesFiltered(unittest.TestCase):
@@ -387,7 +387,7 @@ class MismatchesFiltered(unittest.TestCase):
         self.assertNotIn("No mis-scored files", h)
         h = self.page({"lib": "sonarr"})                                           # one clean library: said as such
         self.assertIn("<b>No mis-scored files in sonarr</b>", h)
-        self.assertIn("No mis-scored files in sonarr ✓", h)
+        self.assertEqual(h.count("No mis-scored files"), 1)                       # said once, in the lead
         self.assertIn("<b>No mis-scored files</b>: every file", S.mismatches_lead({"instances": {}}))  # no filter
 
 
@@ -411,12 +411,12 @@ class UpgradesFiltered(unittest.TestCase):
         h = self.page({"q": "nowhere", "lib": "radarr"})
         self.assertIn("Nothing matches “nowhere” in radarr", h)
         h = self.page({"q": "orchard"})                                     # an import matches, no looping title
-        self.assertIn("No looping title matches “orchard”", h)
+        self.assertIn("No title under Replaced with worse, or back and forth matches", h)
         self.assertNotIn("Nothing for you to do", h)
 
     def test_a_library_filter_names_the_library(self):
         h = self.page({"lib": "sonarr"})
-        self.assertIn("<b>Last 30 days in sonarr: 0 titles upgraded.</b> Nothing for you to do.", h)
+        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b> Nothing for you to do.", h)
         self.assertNotIn("Last 30 days in", self.page({}))
 
 

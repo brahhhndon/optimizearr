@@ -44,6 +44,29 @@ The search waits (and says why on **Upgrade search**) while any safety check hol
 With a static connection (not Unraid) the cache, mover and parity checks don't run, because they read the Unraid
 host; every other check above still does, plus any `sweep.disk_guards` you add.
 
+## What the page says
+
+**Upgrade search** gives its state in one word, the same in the pill, the answer line at the top, Tasks' row and
+Status' tile:
+
+| Word | What it means | Colour |
+|---|---|---|
+| searching | it is searching now | green |
+| between runs | the last run finished; it starts again by itself at the time shown | grey |
+| quiet hours | your quiet hours; it goes on by itself when they end | grey |
+| limit reached | the hourly or daily limit is used up; it goes on as older searches age out | grey |
+| waiting on a safety check | a check holds it (named: the download queue, the mover…); a cache, mover or parity check that isn't set up, or is set but can't be read (a missing mount), says so with its **Set up** button and won't clear by itself | amber |
+| paused | the config check runs or a plan is being applied, or the settings file has an error | amber |
+| stopping | it ends after its current batch | amber |
+| held | the config check failed; **What to do** follows the cause: a format or score differs → **Open Changes**, run the plan and Apply; a library didn't answer → **Open Apps**; a key isn't saved → **Settings → Keys**; the check stopped on an error → its log. It starts again once the check passes | red |
+| error | it stopped on an error; it starts again after the next config check passes | red |
+| stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | grey |
+| off | it doesn't search until you turn it on on **Settings → Schedule** | grey |
+
+While it is held, stopped, paused or off, or waits on a check that isn't set up or can't be read, the page shows no
+hit rate and no time estimate. An empty Upgrade search log
+says where to turn it on; the first lines appear after its first batch.
+
 ## Turning it on
 
 1. **Finish Setup's naming and x264 steps first (a Managed library).** Do **Fix the file names**, then **Require x264
@@ -54,8 +77,8 @@ host; every other check above still does, plus any `sweep.disk_guards` you add.
    **Check config** on **Status**, or let **Apply…** run it for you; with nothing to apply (every library Read only)
    it passes at once. A failed nightly check stops the search again until one passes.
 3. **Check the safety checks.** **Upgrades → Upgrade search** lists each one; on Unraid, cache, mover and parity must
-   say OK. If one says it can't be read, open **Settings → General → Connection → Safety checks**: each of the
-   cache, mover and parity rows is either **Read it from** a path or **This server has none: don't wait for it**
+   say OK. If one says it can't be read, open **Settings → General → Safety checks**: each of the
+   cache, mover and parity rows is either **Check it, reading:** a path or **This server has none (the search won't wait for it)**
    (a red confirm names what stops being checked). The Unraid template's paths are the other way to make one
    readable: its **Download cache pool** is `/host/cache` inside the container, its empty **Host /var/run** gives the
    mover check `/host/run/mover.pid`, and the parity check reads `/proc/mdstat`. Setup's **Safety checks working** step
@@ -68,7 +91,7 @@ host; every other check above still does, plus any `sweep.disk_guards` you add.
    - For command-line users the page writes these keys: `connection.cache_pool`, `connection.mover_pid`,
      `connection.mdstat` and the `"cache"`, `"mover"` and `"parity"` entries of `sweep.skip_guards`.
 4. **See what it would do.** **Upgrades → Upgrade search** shows the lanes, what is waiting and each safety check,
-   with the search still off (from the daily `search-report`; **Run now** refreshes it). For a full dry run from a
+   with the search still off (from the daily `search-report`; **Check again** on Upgrade search, or **Run now** on Tasks, refreshes it). For a full dry run from a
    terminal: `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json sweep
    --preview` (`-u` is your PUID:PGID; on the command line, `python3 arrtool.py sweep --preview`). It searches nothing
    and saves nothing.
@@ -100,8 +123,9 @@ the page picks up an edit within a minute, with no restart):
 
 - `batch` / `pause`: titles per batch (5) and seconds between batches (900). A bigger batch or a shorter pause
   searches more an hour; the caps below still hold.
-- `lanes`: searches a day per lane (`null` = no lane cap, `0` = lane off). **Upgrades** hints at a change once a lane
-  has 50 searches.
+- `lanes`: searches a day per lane (`null` = no lane cap, `0` = lane off). **Upgrades** (each library's fold) hints at
+  a change once a lane has 50 searches; the page names the lanes *x264 files*, *x265 below its best rank*, *Cutoff
+  unmet* and *Missing*, and changes nothing itself.
 - `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.

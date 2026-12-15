@@ -340,18 +340,33 @@ class Page(SC.Page):
                     row("kr", "radarr", 2, 12, "Alone", 3e9, tmdb=78)])
         ck = self.set_password()
         page = self.get("/storage?view=copies", ck)
-        self.assertIn("1 title", page)
+        # three libraries, two of them HD: a real duplicate at the same resolution, shown by default (only the smaller
+        # HD copy counts, not the HD copy beside the 4K one)
+        self.assertIn("<b>1 title kept twice at the same resolution</b>", page)
+        self.assertIn("Delete the other copy: 1.0\xa0GB back", page)
+        self.assertNotIn("of an HD and a 4K copy", page)
         self.assertNotIn("Alone", page)
         self.assertIn("DV HDR10", page)
         self.assertIn("3840x2160", page)
         self.assertEqual(page.count("value='delete-file'"), 2)                     # not for a library outside config
         self.assertIn("name='do' value='delete-file'", page)
         self.assertIn("name='after' value='unmonitor'", page)
-        self.assertIn("name=back value='/storage?view=copies'", page)
+        # one HD and one 4K library: a pair, hidden by default (1.0.4): no headline, no Delete this copy…, one link
+        self.files([row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77),
+                    row("kr4k", "radarr", 5, 51, "Film", 40e9, codec="x265", tmdb=77, hdr="DV HDR10", res="3840x2160"),
+                    row("kr", "radarr", 2, 12, "Alone", 3e9, tmdb=78)])
+        page = self.get("/storage?view=copies", ck)
+        self.assertIn("No title is kept twice at the same resolution", page)
+        self.assertIn("Show the 1 pair of an HD and a 4K copy", page)
+        self.assertNotIn("value='delete-file'", page)
+        page = self.get("/storage?view=copies&show4k=1", ck)
+        self.assertIn("HD + 4K: kept on purpose in both", page)
+        self.assertEqual(page.count("value='delete-file'"), 2)
+        self.assertIn("name=back value='/storage?view=copies&amp;show4k=1'", page)
         self.assertEqual(S.act_back("/storage?view=copies&lib=kr"), "/storage?view=copies&lib=kr")
         self.assertEqual(S.act_back("/storage?view=copies\n"), "/fix")
         self.assertEqual(S.act_back("/storage?view=x"), "/fix")
-        self.assertIn("1 title", self.get("/storage?view=copies&lib=kr4k", ck))
+        self.assertIn("HD + 4K: kept on purpose in both", self.get("/storage?view=copies&lib=kr4k&show4k=1", ck))
         self.files([row("kr", "radarr", 2, 12, "Alone", 3e9, tmdb=78)])
         self.assertIn("No title has files in two libraries", self.get("/storage?view=copies", ck))
 

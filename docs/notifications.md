@@ -11,7 +11,14 @@ pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, T
 [Leaving Soon for the household](#leaving-soon-for-the-household) · [Delivery log and mutes](#delivery-log-and-mutes)
 
 Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
-the weekly report would send now, built the same way and sent nowhere), or in the config's `notify` block.
+the weekly report would send now, built the same way and sent nowhere), or in the config's `notify` block. The page's
+**What gets sent** list names every kind of message (high and low alerts, the 24 h and 72 h reminders, the "fixed"
+message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, read
+only: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
+messages carry no links, and the page says so. The target table says "Everything" or "High alerts only" in its Sends
+column. After **Add target…** the page says "Added. Next: paste your Discord webhook URL on Keys →" and the link goes
+to that variable's row; the confirm for adding or removing is one sentence (a removed target's saved URL stays on
+Keys).
 
 ## Your first target
 
@@ -91,7 +98,8 @@ high.
 New release groups to rank", "Optimizearr: fixed: Config check"); the body says what happened in plain words and
 ends with what to do ("Place them on Changes."). The alert keys in this table, `notify.levels`, `only` and the mutes
 don't change: they are the stable names. The daily digest's title is "Optimizearr daily digest: 4 updates, 2
-problems still open", and each line starts with the kind's name. (Before 1.0.2 titles were the raw key, such as
+alerts still open" (open alerts, as Status' Broken now lists them; To fix's problems are counted on the page), and
+each line starts with the kind's name. (Before 1.0.4 it said "problems still open".) (Before 1.0.2 titles were the raw key, such as
 "Optimizearr: new release groups" or "resolved: Config check failed": a filter on that text needs updating.)
 
 ## Quiet hours, digest and the weekly report
@@ -103,22 +111,29 @@ problems still open", and each line starts with the kind's name. (Before 1.0.2 t
   and every problem still open past its last reminder. It is not sent inside quiet hours, and nothing is sent when
   there is nothing to say.
 - **Weekly report** (`notify.weekly_at`, `"Sun 09:00"`): one low push with the week's headline (the x265 share and its
-  change over 4 weeks, upgrades, problems, things to decide) and what needs you, linking to **Trends → Weekly report**
-  when `notify.base_url` is set. See [trends.md](trends.md#weekly-report).
+  change over 4 weeks, upgrades in the upgrade report's window, "in 30 days" by default, problems, things to decide)
+  and what needs you, linking to **Trends → Weekly report** when `notify.base_url` is set. See
+  [trends.md](trends.md#weekly-report).
+
+Quiet hours, the digest time and the weekly day and time are the container's local time (`TZ`). With no `TZ` set the
+container runs on UTC, and Settings → Notifications says so next to the fields: set `TZ` in the template
+([install.md](install.md#time-zone)).
 
 ## Leaving Soon for the household
 
 A household target, `"only": ["leaving soon"]` ("Leaving Soon only" on Settings → Notifications), gets Leaving Soon's
 lines only (titles entering the collection, nearing their deadline, or to stage as Efficient), sent when the job runs,
 with their titles, one line each, under a title such as "Leaving soon: new this week": point it at a topic the
-household reads. It gets no other alert and no digest.
+household reads. It gets no other alert and no digest. It always sends the titles: ticking it turns on titles and
+details for that target, whatever the details box says, and the page's confirm says so.
 
 **Per-requester notice (opt in).** A target with `"requester": "alice"` (Settings → Notifications, "For one requester
 only"; a Seerr user name) gets only that person's Leaving Soon notice: when a title they requested in Seerr enters
 the collection or reaches a warning, one push ("Leaving soon: titles you requested") lists which titles and when
 they leave. No other target and not the
 digest gets it, and that target gets nothing else. It needs the `seerr` block; the log names the requester by a hash,
-never by name. More in [leaving-soon.md](leaving-soon.md#notifications).
+never by name. It sends titles too (details on). With both "Leaving Soon only" and a requester set, the requester
+choice applies and the confirm says that the target won't get the household notice. More in [leaving-soon.md](leaving-soon.md#notifications).
 
 ## Delivery log and mutes
 

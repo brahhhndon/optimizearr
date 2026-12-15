@@ -108,7 +108,7 @@ class Cards(unittest.TestCase):
         self.assertIn("id='int-deluge'", card)
         self.assertIn("value='http://d:8112'", card)
         self.assertIn(">/host/x</textarea>", card)
-        self.assertIn("placeholder='http://192.168.1.10:8112'", card)
+        self.assertIn("e.g. http://192.168.1.10:8112", card)
         self.assertIn("action='/settings/key'", card)                       # Save and test, the Keys gate
         self.assertIn("Save and test", card)
         tests = re.findall(r"<form class=inline method=post action='/settings/test'>.*?</form>", card)
@@ -121,7 +121,7 @@ class Cards(unittest.TestCase):
         self.assertNotIn("/settings/test", S._integration_card("qbit", {"url": "http://q"}, None, None))
         rt = S._integration_card("rtorrent", {"url": "scgi://r:5000"}, None, None)
         self.assertIn("value='scgi://r:5000'", rt)
-        self.assertIn("placeholder='http://192.168.1.10:80/RPC2'", rt)
+        self.assertIn("e.g. http://192.168.1.10:80/RPC2", rt)
         self.assertIn("takes no login", rt)
         # no field that turns a writer on, on any of the three: their one switch is its own danger confirm
         for kind in KINDS:
@@ -287,7 +287,7 @@ class Wizard(unittest.TestCase):
         self.assertIn("it shows here once Radarr or Sonarr lists it as a download client", html)
         html = S._wiz_apps(d, W.ctx(cfg, arr_dl_kinds=["deluge", "qbit"], arr_dl_read=True))
         self.assertIn("name='appurl~deluge'", html)
-        self.assertIn("placeholder='http://192.168.1.10:8112'", html)
+        self.assertIn("e.g. http://192.168.1.10:8112", html)
         self.assertNotIn("name='appurl~transmission'", html)
 
     def test_static_address_saved_and_checked(self):

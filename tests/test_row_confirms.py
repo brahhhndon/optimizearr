@@ -123,7 +123,7 @@ class TheSixAppsFixes(unittest.TestCase):
 
     def test_headings_and_buttons_say_the_effect(self):
         self.assertEqual(self.parts("indexer-disable", True, False), ("Turn off the indexer Slow in Prowlarr?",
-                                                                       "Turn it off"))
+                                                                       "Disable it"))
         self.assertEqual(self.parts("indexer-priority", 25, 50), ("Give Slow a lower priority in Prowlarr?",
                                                                    "Lower its priority"))
         self.assertEqual(self.parts("indexer-reject-blocklisted", False, True),
@@ -131,9 +131,10 @@ class TheSixAppsFixes(unittest.TestCase):
         self.assertEqual(self.parts("delay-protocol", "usenet", "torrent"),
                          ("Have radarr prefer torrents when both are found?", "Prefer torrents"))
         self.assertEqual(self.parts("mm-propers", "preferAndUpgrade", "doNotPrefer"),
-                         ("Stop radarr upgrading to Propers and Repacks on its own?", "Stop it"))
+                         ("Stop radarr upgrading to Propers and Repacks on its own?", "Set Do not Prefer"))
         self.assertEqual(self.parts("mm-episode-title", "always", "bulkSeasonReleases"),
-                         ("Let radarr import season packs before episode titles are known?", "Allow it"))
+                         ("Let radarr import season packs before episode titles are known?",
+                          "Set Only for Bulk Season Releases"))
 
     def test_an_undo_reads_as_putting_back(self):
         self.assertEqual(self.parts("indexer-disable", False, True),
@@ -148,7 +149,7 @@ class TheSixAppsFixes(unittest.TestCase):
                                 "rows": [{"name": "Slow", "setting": "Enabled", "before": True, "after": False}]})
         self.assertNotIn("Change Enabled", str(t))
         self.assertIn("Change Enabled in Prowlarr?", t.slots["detail"])
-        self.assertIn("Apps → Changed from this page", t.slots["undo"])
+        self.assertIn("Apps → <a href='/apps#changed'>Changed from this page</a>", t.slots["undo"])
         self.assertNotIn("Journaled", S.confirm_flat(t))
 
 
@@ -221,8 +222,12 @@ class QueueUsenetNeedsYou(unittest.TestCase):
         self.assertNotIn("value='import'", cell)
         self.assertTrue(cell.startswith("<a class=btn href='http://radarr:7878/activity/queue'"), cell[:120])
         self.assertIn("Open in Radarr ↗", cell)
-        self.assertIn("No Import… here for a Usenet download", cell)
-        self.assertNotIn("known off", cell)
+        # the why moved into the Why cell (1.0.4): the buttons' column keeps only buttons
+        self.assertNotIn("No Import… here", cell)
+        note = S.queue_noimport_note(r, libs)
+        self.assertIn("No Import… here: import it in Radarr", note)
+        self.assertIn("its Remove Completed setting", note)                  # the hover says why
+        self.assertNotIn("known off", note)
 
 
 if __name__ == "__main__":

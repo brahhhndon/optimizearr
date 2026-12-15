@@ -33,7 +33,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   the same switch on their card, `writes` in their block, off by default).
 - **Queue cleaning's removals take a torrent's files.** Once its *remove* is ticked, a removed torrent leaves
   its client with its files: **Removing torrents from the client** is **on by default** (Settings → Rules → Queue
-  cleaning rules, `queue_clean.remove_from_client`). **Turn off…** there is one save and leaves removed torrents in
+  cleaning rules, `queue_clean.remove_from_client`). **Keep files in the client…** there is one save and leaves removed torrents in
   the client; turning it back on is a red confirm. It never deletes Usenet data, a private or cross-seeded torrent,
   or one below its seed target.
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
@@ -95,7 +95,7 @@ nightly audit; the newest backup of each library is always kept).
 | A plex-addedat, media-addedat or Leaving Soon run | **Undo this run…** (Media servers, Leaving Soon, or the Activity log for each run): a dry run on a red confirm page, then each item read again before it is put back |
 | An Apps fix button (disable an indexer, set a priority, a setting) | **Apps → Changed from this page → Undo…** (7 days) writes the old value back |
 | Monitor / Unmonitor | The other button |
-| A quarantine move (and Remove with files into the quarantine) | **To fix → Storage ideas → Move back…** ([storage.md](storage.md#quarantine)) |
+| A quarantine move (and Remove with files into the quarantine) | **To fix → Storage ideas → Move back…**, also beside its dated folder on Storage → Quarantine, for 30 days ([storage.md](storage.md#quarantine)) |
 | Torrent tags (qBittorrent, Transmission's labels), skipped files, seed without limit, a category move (qBittorrent, Deluge, rTorrent) | **Undo** on To fix → Storage ideas (removes only the tags it added; old priorities, limits and category back; Deluge's skipped-files Undo only while the torrent is unfinished) |
 | Torrents mover-pause or space-pause stopped | They start again on their own; To fix → Storage ideas has a button to start them now |
 | Relabelled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
@@ -114,16 +114,18 @@ again instead).
   `restore` command if anything goes wrong.
 - **`backup` job:** the same snapshot on a schedule (weekly, off until you turn it on), or **Take a backup now** on
   **Undo an apply**. GETs only.
-- **Undo an apply** (`/backups`) lists these backups with a per-library diff of any two (or one against live).
-  **Restore…** (one backup, one library; never a Read only library or while the upgrade search runs) shows the
-  restore's dry run on a red confirm page, takes a pre-restore backup, then restores. From a terminal:
+- **Undo an apply** (`/backups`) lists these backups, one group per backup with what it was taken before, and a
+  per-library diff of any two (never a backup with itself, never against the library now). **Restore…** (one backup,
+  one library; never a Read only library or while the upgrade search runs) shows the restore's dry run on a red
+  confirm page (it counts the titles that go back to their old profile), takes a pre-restore backup, then restores. From a terminal:
   `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
   backup is left and listed.
 - **The arrs' own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens
   each arr's newest backup zip and checks its database on a temporary copy, so you find out a backup is broken
   before you need it.
-- **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`
-  (`secrets.json` is never rolled back).
+- **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`, with a
+  one-line note of what the save changed (area names and a count, never a value; an Apply that puts a staged config
+  live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back.
 
 Going back completely is in [install.md](install.md#undoing-and-uninstalling). How keys are kept and what leaves
 your server: [SECURITY.md](../SECURITY.md).

@@ -317,7 +317,7 @@ class Decision4(Base):
         page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()
         self.assertIn("class='dlg dlg-bad'", page)
         self.assertIn("name=understood value=1 required", page)
-        self.assertIn("Empty expired… (the one delete) stays off", page)
+        self.assertIn("Empty expired… (the one delete, for folders older than", page)        # off, said truthfully
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("error=", h["Location"])                                 # no tick: refused
         self.assertIsNot((self.live().get("quarantine") or {}).get("enabled"), True)

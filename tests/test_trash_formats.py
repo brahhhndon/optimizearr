@@ -208,7 +208,8 @@ class Stage(P3.Base):
         self.assertEqual(self.svc.pending_files(), {})
 
     def test_a_score_that_breaks_the_ladder_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "breaks a scoring rule"):
+        # one line with the highest score that fits, never every rule it breaks
+        with self.assertRaisesRegex(ValueError, r"^score 5,000 is too high for radarr: the highest that fits is \d"):
             self.stage(format=fid("radarr", "HDR"), score="5000")
         self.assertEqual(self.svc.pending_files(), {})
 
@@ -246,7 +247,7 @@ class Stage(P3.Base):
         # TRaSH's Movie minimum refuses compact x265 encodes: never onto a Managed library
         mode = self.svc.cfg["instances"]["radarr"]["mode"]
         if mode in ("tiered", "ladder"):
-            with self.assertRaisesRegex(ValueError, "refuses small x265 encodes: not for a Managed library"):
+            with self.assertRaisesRegex(ValueError, "refuses small x265 encodes, so it isn't for a Managed library"):
                 self.svc.stage_trash_sizes({"app": "radarr", "preset": "movie", "instance": "radarr"})
             self.svc.cfg["instances"]["radarr"]["mode"] = "addon"
             self.svc.cfg["instances"]["radarr"].pop("ladder", None)
@@ -283,7 +284,7 @@ class Stage(P3.Base):
         self.assertNotIn("look-behind requires", allp)
         self.assertNotIn("doesn&#x27;t compile", allp.replace("'", "&#x27;"))
         fold = allp.split("id='tf-dotnet'", 1)[1]
-        self.assertIn("5 formats use regex features Python can", fold)       # MA, German, German DL, 2.0, 7.1
+        self.assertIn("5 formats can&#x27;t be checked safely here, so they aren&#x27;t offered", fold)       # MA, German, German DL, 2.0, 7.1
         self.assertIn("<details><summary>", fold[:40])                        # folded shut
         for name in ("<li>MA</li>", "<li>2.0 Stereo</li>", "<li>7.1 Surround</li>", "<li>German</li>"):
             self.assertIn(name, fold)
@@ -384,15 +385,16 @@ class Suggestions(unittest.TestCase):
         self.assertEqual((st["fields"], st["label"]), ({"group": "Kxz", "tier": "t2"}, "Stage as x264 Tier 2"))
 
     def test_ranks_section(self):
-        rows = [{"group": "G%d" % i, "tier": "t1", "source": "TRaSH", "second": None, "grabs": i, "staged": None}
+        rows = [{"group": "Grp%d" % i, "tier": "t1", "source": "TRaSH", "second": None, "grabs": i, "staged": None}
                 for i in range(30)]
-        rows[0]["staged"] = "lq"
+        rows[0]["staged"] = "lq"                  # never grabbed: in the fold, still saying it is staged
+        rows[1]["staged"] = "lq"
         html = S.suggested_ranks_html(rows)
         self.assertIn("Suggested ranks", html)
         self.assertIn("suggested: x264 Tier 1 (TRaSH)", html)
         self.assertIn("staged: LQ, blocked", html)
         self.assertEqual(html.count("action='/changes/move'"), S.SUGGEST_SHOWN - 1)
-        self.assertIn("Show all 30", html)
+        self.assertIn("Show all 29", html)
         self.assertNotIn("Show all", S.suggested_ranks_html(rows, True))
         self.assertEqual(S.suggested_ranks_html([]), "")
 

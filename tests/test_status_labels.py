@@ -34,22 +34,22 @@ class Verdict(unittest.TestCase):
         # Suggestions and Storage ideas, the same counts), then one Plan and apply step
         h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "newgroups": 2, "hdr": 3}, pending_changes=1))
         self.assertIn("<section class='needs hero warn haslist'>", h)
-        self.assertIn("<b><em>3</em> problems</b> <span class=vsub>· 5 to decide · 1 change staged", h)
+        self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub>· <span class=nw>5 to decide</span> · <span class=nw>1 change staged</span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
         self.assertIn("<a href='/fix?area=queue'>Downloads waiting for you</a> <b class=tn>2</b>", h)
         self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
-                      "<span class=nw><span class=dl>4K HDR</span> <span class=dn>3</span></span><span class=sr>, </span>"
-                      "<span class=nw><span class=dl>New release groups to place</span> <span class=dn>2</span></span>"
+                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span><span class=sr>, </span>"
+                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span>"
                       "</span>", h)
         # problems first, the staged changes last, named for what they do (never "press Apply" for a caretaker)
         self.assertLess(h.index("Problems"), h.index("To decide"))
         self.assertLess(h.index("To decide"), h.index("Plan and apply"))
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
-        self.assertIn("<b><em>3</em> to decide</b> <span class=vsub>Nothing is broken.", ideas)
+        self.assertIn("<b><span class=nw><em>3</em> to decide</span></b> <span class=vsub>Nothing is broken.", ideas)
         self.assertIn("<li class=th>After that</li>", h)                  # after the problems, not "last"
         one = S.needs_you_html(status(pending_changes=1))
         self.assertIn("<section class='needs hero info haslist'>", one)
-        self.assertIn("<b><em>1 change</em> staged</b>", one)
+        self.assertIn("<b><span class=nw><em>1 change</em> staged</span></b>", one)
         self.assertNotIn("All good", one)
         self.assertNotIn("class=gauge", one)                          # no x265 share known: no gauge
 
@@ -118,7 +118,8 @@ class Sections(unittest.TestCase):
         guards = [{"guard": "cache", "state": "ok", "detail": "41% used"},
                   {"guard": "queue", "state": "ok", "detail": "9/25"}]
         h = S.render_safety(guards, {})
-        self.assertIn("<details><summary><b>Safety checks:</b> <span class=ok>2 of 2 OK</span>", h)
+        self.assertIn("<details><summary><b>Safety checks:</b> <span class=ok>Cache OK (41% used) · Queue OK (9/25)"
+                      "</span>", h)
         self.assertIn("<th>waits when</th>", h)
         self.assertIn("the cache is filling up", h)
         guards[1]["state"] = "wait"

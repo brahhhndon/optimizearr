@@ -375,7 +375,7 @@ class Pages(Base):
                           "tier": "x265 Prof", "name": "Fast Five (2011).mkv"}]}}}, fh)
         code, body, _ = self.req("GET", "/mismatches")
         self.assertIn(b"Fast Five", body)
-        self.assertIn(b"<a href='/naming'>Naming fix</a> previews every rename first", body)  # the page has the buttons
+        self.assertIn(b"<a href='/naming'>Naming fix</a> sets the naming format", body)  # the page has the buttons
         self.assertIn(b"repair-names --only radarr", body)                                  # only what has none
         self.assertNotIn(b"--pilot=", body)
         self.assertEqual(json.loads(self.req("GET", "/api/mismatches")[1])["instances"]["radarr"]["counts"],

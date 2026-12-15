@@ -50,7 +50,7 @@ class General(unittest.TestCase):
         self.assertIn("<option value=protect selected>Read only</option>", out)      # short: the help says more
         self.assertIn(">Managed</option>", out)
         self.assertIn("What do these types do?", out)
-        self.assertIn("the page's Search buttons still work", out)
+        self.assertIn("the page's Search buttons still work", out.replace("&#x27;", "'"))
         self.assertNotIn("movie ladder", out)                                     # plain Managed
         self.assertIn("name='mode_lib'", out)                         # same field names
         self.assertIn("value='tiered:standard'", out)
@@ -75,7 +75,8 @@ class General(unittest.TestCase):
         out = S.render_settings([], True, tab="libraries", view=self.view())
         # the table's help is said once, under it, not on every row
         self.assertIn("type the names, separated by commas.", out)
-        self.assertEqual(out.count("Language guards: a foreign dub"), 1)
+        # the language guards box has its own line under it (5.16), not a line in the fold
+        self.assertNotIn("Language guards: a foreign dub", out)
         self.assertIn("A key saved on Settings → Keys is tied to the address", out)
         self.assertIn("takes effect when you plan and Apply there", out)
         self.assertNotIn("Read only: never written, only reported on.", out)

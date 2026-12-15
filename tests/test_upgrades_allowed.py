@@ -118,13 +118,15 @@ class EstimatePage(unittest.TestCase):
         self.assertIn("Est. change is unknown where one side has fewer than 5 files", html)
         self.assertIn("An estimate needs 5 or more files that would upgrade and 5 or more already at the target", html)
         self.assertIn("and 2 ranked x265 files to measure from", html)
-        self.assertIn("often 4 to 6 GB (README, How much space?)", html)
+        self.assertIn("often 4 to 6 GB (<a href='https://github.com/brahhhndon/optimizearr#how-much-space' "
+                      "target=_blank rel=noopener>How much space? ↗</a>)", html)
         self.assertIn("<td class=num>unknown</td>", html)                # the table keeps "unknown", no number
         self.assertNotIn("Not counted", html)
 
     def test_not_counted_line(self):
         html = S.render_simulate(self.sim(noup=3))
-        self.assertIn("Not counted: radarr: 3 files on profiles with upgrades off", html)
+        self.assertIn("Not counted: radarr: 3 files on <a href='/profiles#lib-radarr'>profiles with upgrades off</a>",
+                      html)
 
 
 if __name__ == "__main__":

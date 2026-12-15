@@ -67,7 +67,7 @@ class Palette(unittest.TestCase):
         for k, v in {"bg": "#0e1319", "side": "#0a0e13", "head": "#0a0e13", "surf": "#151c24", "surf2": "#1c2530",
                      "line": "#253040", "line2": "#33414f", "inb": "#5b6b7c", "text": "#c5d0db", "hi": "#eef3f8",
                      "mut": "#8d9bab", "link": "#93b4ff", "focus": "#93b4ff", "accent": "#2ec478", "sky": "#38bdf8",
-                     "amber": "#f59e0b", "x264": "#e8a33a", "ok": "#34d399", "warn": "#fbbf24", "bad": "#f87171",
+                     "amber": "#f59e0b", "x264": "#a9b4c3", "ok": "#34d399", "warn": "#fbbf24", "bad": "#f87171",
                      "other": "#64748b", "ink": "#04130b", "t1": "#2ec478", "t2": "#2bc59a", "t3": "#2fc2bb",
                      "t4": "#38bdf8", "t5": "#5aa9f5", "t6": "#7a97f0"}.items():
             self.assertEqual(d[k], v, k)

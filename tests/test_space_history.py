@@ -24,8 +24,10 @@ class SpaceAndYield(unittest.TestCase):
     def test_space_saved_windows_and_growth(self):
         rows = [up(1, 2, 10e9, 4e9), up(2, 20, 6e9, 8e9), up(3, 40, 9e9, 3e9), {"date": utc(days=-1), "size": 5e9}]
         sp = T.space_saved(rows, [7, 30, 90])
-        self.assertEqual(sp["7"], {"saved": 6e9, "grew": 0, "grew_bytes": 0, "sized": 1})
-        self.assertEqual(sp["30"], {"saved": 4e9, "grew": 1, "grew_bytes": 2e9, "sized": 2})   # growth shown, not hidden
+        top = ("saved", "grew", "grew_bytes", "sized")
+        self.assertEqual({k: sp["7"][k] for k in top}, {"saved": 6e9, "grew": 0, "grew_bytes": 0, "sized": 1})
+        self.assertEqual({k: sp["30"][k] for k in top},
+                         {"saved": 4e9, "grew": 1, "grew_bytes": 2e9, "sized": 2})   # growth shown, not hidden
         self.assertEqual(sp["90"]["saved"], 10e9)
         self.assertEqual(T.fmt_bytes_signed(-2e9), "-2.0 GB")
         self.assertEqual(T.fmt_bytes_signed(6.2385e12), "6.24 TB")
@@ -84,14 +86,14 @@ class Ledger(F.RV.Base):
             fh.write(json.dumps({"at": utc(days=-3), "instance": "radarr", "id": 1, "season": "",
                                  "result": "searched"}) + "\n")
         rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=3)
-        self.assertIn("space: 7.0 GB saved by 1 upgrade(s)", out)
+        self.assertIn("space: 7.0 GB saved by 1 replacement(s)", out)
         self.assertIn("sweep: 1 search(es), then 1 upgrade(s)", out)
         with open(os.path.join(self.model.state_dir, "upgrades.json")) as fh:
             rep = json.load(fh)["instances"]["radarr"]
         self.assertEqual(rep["space"]["30"]["saved"], 7e9)
         self.assertEqual(rep["sweep"]["upgrades"], 1)
         html = S.render_upgrades({"days": 30, "at": "x", "instances": {"radarr": rep}})
-        self.assertIn("Space saved by upgrades", html)
+        self.assertIn("Space saved by replacements", html)
         self.assertIn("7.0 GB", html)
 
 
@@ -390,8 +392,8 @@ class ReleaseCheck(unittest.TestCase):
 
     def test_issues_link_on_about_and_help(self):
         self.assertEqual(S.ISSUES_URL, "https://github.com/brahhhndon/optimizearr/issues")
-        link = "<a href='https://github.com/brahhhndon/optimizearr/issues' rel='noopener noreferrer' target=_blank>"
-        self.assertIn(link + "Open an issue on GitHub</a>", S.render_about({}, {}))
+        link = "<a href='https://github.com/brahhhndon/optimizearr/issues' target=_blank rel='noopener noreferrer'>"
+        self.assertIn(link + "Open an issue on GitHub ↗</a>", S.render_about({}, {}))
         self.assertIn("<section id=help>", S.render_about({}, {}))
         self.assertIn("href='/system/about#help'", S.render_help())             # Help points there: one copy
 

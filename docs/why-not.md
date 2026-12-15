@@ -23,12 +23,18 @@ on To fix link to it. One card per match shows:
   turned off, x265 files that still score as unknown;
 - what holds it now: skipped (snoozed), searched or grabbed recently, in the queue, waiting for the naming fix;
 - its last searches by the upgrade search, the releases the arr rejected and why, and its place in the last plan;
-- the verdict, in bold.
+- the answer in plain words, ending with what to do: "Nothing to do" only for a normal wait (searched lately, in
+  line); a title you skipped names **Stop skipping**, one that isn't monitored names **Monitor…**, one waiting for
+  the naming fix links it, and a title that isn't on the list says why (a Read only library, a library kind the
+  search skips, or the first rule that keeps it out). Config keys are on hover, not in the sentence.
+
+Under the answer: **← Upgrade search**, **Check again** (the same lookup again) and the search's log. The command
+line's `WHY NOT` line keeps the tool's own verdict.
 
 It uses the same rules as the upgrade search and calls no indexer. From a terminal:
 `arrtool.py why-not --title NAME [--season N] [--json]`; dashboards can ask `/api/why-not`.
 
-If the verdict is "nothing better exists yet", **Skip in upgrade search** (7, 30, 90 days or for good) rests the
+If the answer is "nothing better exists yet", **Skip in upgrade search** (7, 30, 90 days or for good) rests the
 title, and **Stage: Keep this copy** stops upgrades for it altogether. How the lanes work:
 [upgrade-search.md](upgrade-search.md).
 
@@ -43,7 +49,7 @@ apply, and is saved as one line in `/config/rank-moves.json` on top of the image
 ## Explain a release
 
 **Ranks → Explain a release** takes a release name (up to 50 at once) and shows what Radarr's or Sonarr's own parser
-makes of it next to what the formats expect: the formats that matched and the score. Every queued download, history row and file on a title page has an Explain link. **Explain → sandbox**
+makes of it next to what the formats expect: the formats that matched and the score. Every queued download, history row and file on a title page has an Explain link. **Explain → Sandbox (no arr)**
 (`/explain?sandbox=1`) scores names with this tool's formats alone, without asking an arr, and tests a regex of your
 own against the same names. From a terminal: `arrtool.py explain --title A --title B [--offline]`.
 
@@ -63,7 +69,7 @@ The fix is a naming format that carries the quality, the video codec and the rel
 1. **Preview the renames** (reads only).
 2. **Set the format…**: a confirm page with each library's change (new titles only; folders untouched).
 3. **Rename this one…**: one pilot title. Open it in your media server and check it still plays and matches.
-4. Tick **I checked the pilot**. Only then **Rename the next batch…** (10, 25 or 50 titles, a red confirm page).
+4. Tick **I checked it in my media server…** and press **I checked the pilot**. Only then **Rename the next batch…** (10, 25 or 50 titles, a red confirm page).
 
 A rename has no undo button (rename back in the arr), which is why the pilot comes first. The commands, the naming
 presets for Plex, Jellyfin and Emby folder names, and what to do with files that still can't be parsed are in

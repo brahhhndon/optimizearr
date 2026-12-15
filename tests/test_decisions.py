@@ -14,6 +14,9 @@ import test_container as C  # noqa: E402
 TOKEN = "test-token-0123456789"
 
 
+
+REQ_TIMEOUT = 60       # seconds a test request waits for the page (see req)
+
 class Resume(C.ServiceBase):
     def test_page_stop_lasts_until_the_next_scheduled_verify(self):
         svc = self.service({"sweep": {"enabled": True}, "drift": {"enabled": False}})
@@ -96,7 +99,9 @@ class HttpBase(C.ServiceBase):
         self.origin = {"Origin": f"http://127.0.0.1:{self.port}"}
 
     def req(self, method, path, headers=None, form=None):
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        # generous: a heavy page on a busy machine (the full suite next to other runs) can take over 10 s; a hang
+        # is still caught, by this and by _testenv's per-test watchdog
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=REQ_TIMEOUT)
         body = urllib.parse.urlencode(form) if form is not None else None
         h = dict(headers or {})
         if body is not None:

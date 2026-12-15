@@ -108,7 +108,7 @@ class Upgrades(unittest.TestCase):
         out = S.render_upgrades(self.rep(40))
         self.assertIn("<section class='fold' id='u-binhex-radarr'><details><summary><h2>binhex-radarr</h2>", out)
         self.assertIn("<section class='fold' id='u-binhex-sonarr'>", out)
-        self.assertIn("Looping titles <span class=mut>(40)</span>", out)
+        self.assertIn("Replaced with worse, or back and forth <span class=mut>(40)</span>", out)
         self.assertIn("Show 20 more", out)
 
     def test_a_long_chain_shows_three_imports(self):

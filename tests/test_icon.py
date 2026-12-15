@@ -50,7 +50,9 @@ class IconRoutes(D.HttpBase):
             self.assertEqual(st, 200, u)
             self.assertTrue(body.startswith(b"<svg"), u)
             self.assertIn("max-age", h["Cache-Control"])                     # static: cached, not re-asked
-            self.assertIn(f"nav .links a[href='{u}']{{--ic:url(/ui/{S.nav_icon(u)}.svg)}}", S.CSS)
+            # Settings links to its landing tab (/settings?tab=…): its rule matches the prefix
+            sel = f"a[href^='{u}']" if u == "/settings" else f"a[href='{u}']"
+            self.assertIn(f"nav .links {sel}{{--ic:url(/ui/{S.nav_icon(u)}.svg)}}", S.CSS)
         self.assertEqual(self.req("GET", "/ui/nope.svg")[0], 404)
         self.assertEqual(self.req("GET", "/ui/../secrets.json")[0], 404)
 

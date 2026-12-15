@@ -85,7 +85,7 @@ class ChangesHeading(unittest.TestCase):
 class ConfirmButtonsEndInDots(unittest.TestCase):
     def test_turn_on_and_remove(self):
         self.assertIn("value=sweep_on><button>Turn on…</button>", SRC)
-        self.assertIn("<button>Remove…</button></form></td></tr>", SRC)
+        self.assertRegex(SRC, r"<button[^>]*>Remove…</button></form></td></tr>")
         self.assertNotIn("<button>Turn on</button>", SRC)
         self.assertNotIn("<button>Remove</button>", SRC)
 

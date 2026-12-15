@@ -3,6 +3,94 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.4
+
+Built from a page-by-page review of the whole interface and a full bug test. The theme: every page says what is true
+now, every suggestion has a button or a plain reason why not, and nothing new turns itself on.
+
+**Pages say what is true**
+- **One answer everywhere.** Status, To fix, Mis-scored files, Tasks, Apps, Upgrades and Wanted now count the same
+  things the same way ("N files in M groups", one upgrade-search state word, one name per number). Old results from
+  before an update are marked as such, a report that only found something is a finding and not a failure, and a safety
+  check with no path set says "(no path set)".
+- **Title pages and Wanted.** A title page gives one answer about its upgrade (hero, Why no upgrade?, Seasons), and
+  Wanted lists what you can get now.
+- **Apps and Indexers.** Counts, reachability and health agree. The arrs' Allowed Hosts message is an optional note.
+  Indexers' lead counts what was actually read, and its tables say where each number comes from. Apps has working
+  links, folds and fix confirms, and says which libraries are set to Read only.
+- **Time and reports.** With no `TZ` the container runs on UTC and the pages say so. The weekly report, Trends and the
+  Activity log use one time zone, and an earlier week reads its numbers at the end of that week.
+- **Colour and phone layout.** Amber means only "needs you". Findings has its own blue pill, waits and Read only
+  libraries are grey, a selected filter is the accent colour, and on a phone Wanted's library tabs fold into one
+  select. The sidebar's Settings link has its gear again.
+
+**Changes, Profiles and plans**
+- **Format choices explain themselves.** Each format of yours the plan would take over shows what it matches and what
+  we recommend, with **Use the recommendations (N)** to stage them all at once. The press comes back to its own row,
+  and "ladder" is now "rank formats" or "group rankings".
+- **Plans stay honest.** A plan made by another version, or before new rank data, is out of date and says why. Plan and
+  Apply show a neutral "running" box, Apply's confirm leads with what you staged, size floors no longer fail Apply's
+  check by arriving late, and Changes lists only the libraries it can change.
+- **Profiles say what Apply sets.** The Managed column is "Set by Optimizearr", and a Managed profile that already
+  carries scores is handled and explained.
+- **Ranks, What if and Explain.** The Ranks lead is right about "rank" and order. What if starts where the group is and
+  says what moving it really does. A saved rank move this version leaves out is said on Ranks. The LQ rank has one
+  name, Suggested ranks lists recently grabbed groups first, and Templates say which scores fit.
+- **Add a change starts blank**, and the decision pickers start on "pick a decision…".
+
+**Fixes, Wanted and the Naming fix**
+- **To fix gives advice that fits each row** (audio language, a looping row in Review one by one, the Naming fix, an
+  x265 file that matches no rank) instead of one generic line.
+- **The Naming fix keeps its place.** Step 2 stays done after the pilot and counts only when arrtool's own record says
+  so. From Setup, one link opens Changes with the x264 choice staged for you to confirm, and Setup's step says where
+  you stand.
+- **Legacy import tag.** A file whose group is a label Optimizearr gave it (`LEGACY264` and the like) shows a small
+  **legacy import** tag linked to a Help entry that says nothing is wrong with the file.
+- **Upgrade search.** Held and unreadable checks name the real cause, the Finishing and Stopped states match the pages,
+  and the lists say what they hold.
+
+**Undo, backups and confirms**
+- **Undo an apply says which Apply each backup came before**, never compares a backup with itself, and Restore… says
+  what it does to titles. The Applied and checked card links its undo, and each saved config copy has a one-line note
+  about what the save changed.
+- **Confirms say what stays and what can't be undone**: Turn delete on… (Leaving Soon), Rotate… on the viewer key,
+  and the queue, Copies and Schedule confirms say what really happens. Quarantine says where its undo is.
+
+**Settings and Setup**
+- **Settings says what is true, and a save comes back where you were.** A form opened before something else changed is
+  refused with a reason. Libraries show what each row does and, with discovery, the address found at the last Apps
+  check. Integrations and Rules are cards, grey placeholders are only format hints, and Schedule says what each job
+  does now. Notifications, General and Import read plainly.
+- **Safety checks.** One way to the fix when a cache, mover or parity check can't be read, each row says whether this
+  container can see what it reads, Folders explains both sides with an example, and Save… no longer always fails.
+- **Setup wizard.** Each step says what is true now (a library the last check couldn't reach, an exact Review), Review
+  and step 2 are exact, and the wizard no longer turns off language guards because of a library's name.
+- **Login help** is in one place, and the read-only viewer help leads with what it is for.
+
+**Other pages**
+- **Storage, logs and job rows.** The integrity view after a run that checked nothing says so, the Service log has no
+  Tasks button it can't use, and job rows say what is true.
+- **Media servers and Leaving Soon.** Plex, Jellyfin and Emby say what is really set up, and the Jellyfin and Emby
+  pages are laid out as Plex's. While Leaving Soon is off the page says so once, with the real steps. Jellyfin and
+  Emby tabs no longer dead-end in the image.
+- **Help** lists every sidebar page, defines the upgrade search and its four kinds, and has entries for the Naming
+  fix, Quality profile, Remux, Writers, Dictionarry, Hardlink and Legacy import. The Rank ladder's Explain column is
+  no longer empty in the image.
+
+**Bug-test fixes**
+- A format of yours whose only condition is a codec or container written with word boundaries (`\bAVC\b`) reads as a
+  codec or container on Changes, so its recommendation is zero for a codec.
+- A refused Connection save keeps what was typed behind an id, as every other card does, so a link can't pre-fill it.
+- Removing a staged rank move is refused when it would leave a later staged move unused.
+- Settings drift and the Apps matrix use the one 4K rule (the library's `uhd` setting, its pack and profiles).
+- A bare `/settings` opens the same tab as the gear, and Settings → Rules links Leaving Soon's steps only while it is
+  off. An old "job failed" alert for a report that only found something is no longer counted.
+
+**For contributors**
+- A review demo the size of a real install: `docs/screenshots/make.py --unraid --big`, with `--state applied|staged`
+  and `tests/_bigdemo.py` to test pages against it. Its headline numbers are tested against the pages they link to.
+- Every README and docs screenshot is made again from the final pages.
+
 ## Version 1.0.3
 
 - **Changes to apply reads as tables.** What Apply changes is one row per library (formats, profiles, other changes,

@@ -50,7 +50,9 @@ class Page(SC.Base):
         for q in ("", "&open=nonsense", "&open=audit%27%3E", "&open=leaving_soon"):
             with self.subTest(q=q):
                 body = self.get(q)
-                self.assertNotIn("<details class=sched open>", body)
+                # only a group with a recommended job off opens by itself (P27 5.F2); here, Core checks
+                opened = [g for g in groups(body) if g.startswith("<details class=sched open>")]
+                self.assertTrue(all(re.search(r"recommended jobs? off:", g.split("</summary>")[0]) for g in opened), q)
                 self.assertIn("<details class=sched>", body)
 
 

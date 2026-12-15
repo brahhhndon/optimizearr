@@ -13,14 +13,15 @@ import service as S  # noqa: E402
 
 class IntegrationWords(unittest.TestCase):
     def test_apps_say_connected_rules_say_on(self):
-        on = S._integration_card("plex", {"url": "http://p:32400"}, None, None)
+        on = S._integration_card("plex", {"url": "http://p:32400", "sections": ["Movies"]}, None, None)
         off = S._integration_card("bazarr", None, None, None)
         rule = S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None, rule_on=True)
         # a rules block with settings but its writer off says so, not "On"
         self.assertIn("Set, removals off", S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None,
                                                                rule_on=False))
-        self.assertIn("Set, deleting off", S._integration_card("leaving_soon", {"grace_days": 9}, None, None,
-                                                               rule_on=False))
+        # Leaving Soon's pill comes from both of its switches (ls_rule_state)
+        self.assertIn("On, deleting off", S._integration_card("leaving_soon", {"grace_days": 9}, None, None,
+                                                              rule_on="on"))
         rule_off = S._integration_card("leaving_soon", None, None, None)
         self.assertIn("pill p-ok'>Configured", on)  # set up in the config; Apps says whether it answers
         self.assertIn("pill p-mut'>Not set up", off)

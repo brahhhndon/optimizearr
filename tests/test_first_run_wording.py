@@ -25,15 +25,18 @@ class Words(unittest.TestCase):
         self.assertEqual(S.wiz_save_warnings(new), [])
 
     def test_each_address_hint_has_its_apps_port(self):
-        h = S._wiz_libraries({}, {"auth": "password", "cfg": STATIC})
-        self.assertIn("aria-label='sonarr address' placeholder='http://192.168.1.10:8989'", h)
-        self.assertIn("aria-label='radarr address' placeholder='http://192.168.1.10:7878'", h)
+        cfg = {"connection": {"method": "static"}, "instances": {
+            n: dict(i, url="") for n, i in STATIC["instances"].items()}}
+        h = S._wiz_libraries({}, {"auth": "password", "cfg": cfg})
+        # 6.2: the example is a line under the empty field, never grey text in it
+        self.assertIn("aria-label='sonarr address'><span class=fhelp>e.g. http://192.168.1.10:8989</span>", h)
+        self.assertIn("aria-label='radarr address'><span class=fhelp>e.g. http://192.168.1.10:7878</span>", h)
 
     def test_add_by_hand_points_at_the_table_for_the_key(self):
         h = S._wiz_libraries({}, {"auth": "password", "cfg": STATIC})
         self.assertIn("<summary>More</summary>", h)
-        self.assertIn("placeholder=radarr_4k", h)
-        self.assertNotIn("placeholder=RADARR_API_KEY", h)
+        self.assertIn("<span class=fhelp>e.g. radarr_4k</span>", h)
+        self.assertNotIn("placeholder=", h.split("Add one by hand")[1])
 
     def test_integrity_scan_need_names_real_places(self):
         need = S.WIZ_JOB_NEEDS["integrity-scan"]
@@ -50,15 +53,15 @@ class Words(unittest.TestCase):
                       "already at the target score to measure from", h)
         self.assertNotIn("Est. saved is unknown", h)
 
-    def test_keep_all_says_which_formats_double_the_ladder(self):
+    def test_an_old_plan_recommends_from_the_name(self):
         pd = {"foreign": [{"instance": "radarr", "name": "x265 (HD)", "profiles": [["HD", -10000]]},
                           {"instance": "radarr", "name": "IMAX", "profiles": [["HD", 50]]},
                           {"instance": "radarr", "name": "HD Bluray Tier 01", "profiles": [["HD", 1700]]}]}
         h = "".join(S.apply_warnings(pd, []))
-        self.assertEqual(h.count("ranks codecs or groups: Stop scoring it is usual"), 2)
-        self.assertIn("Keep all also keeps the ones marked", h)
-        pd["foreign"] = [pd["foreign"][1], dict(pd["foreign"][1], name="Repack")]
-        self.assertNotIn("ranks codecs or groups", "".join(S.apply_warnings(pd, [])))
+        # a block (every score negative) stays; a tier name is judged from its name: stop scoring it
+        self.assertEqual(h.count("<b>Recommended: Stop scoring it</b>"), 1)
+        self.assertEqual(h.count("judged from its name only"), 2)
+        self.assertNotIn("Keep all", h)
 
     def test_review_points_at_a_list_only_when_there_is_one(self):
         cfg = W.local()

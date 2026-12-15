@@ -195,7 +195,7 @@ class SystemPages(C.ServiceBase):
         about = S.render_about(st, {"config": svc.config_path, "state": svc.state_dir, "python": "3.12"})
         self.assertIn(svc.config_path, about)
         self.assertIn("Optimizearr", about)
-        self.assertIn("href='https://buymeacoffee.com/brahhhndon' rel='noopener noreferrer'", about)
+        self.assertIn("href='https://buymeacoffee.com/brahhhndon' target=_blank rel='noopener noreferrer'", about)
         self.assertNotIn("github.com/sponsors", about)                   # no Sponsors listing: no link to one
         self.assertIn("https://thanks.dev/u/gh/brahhhndon", about)
 
@@ -228,7 +228,8 @@ class FixAreaPaging(unittest.TestCase):
         self.assertIn("Page 1 of 2", html)
         self.assertIn("Webhooks<span class=sr> </span><span class=c>1</span>", html)
         html = S.render_history(ev, "config")
-        self.assertIn("config saved from Settings", html)
+        self.assertIn("Settings saved", html)
+        self.assertIn("#config-backups'>Config backups</a>", html)
         self.assertNotIn("PUT /x", html)
         self.assertIn("Nothing yet", S.render_history([]))
 

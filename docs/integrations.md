@@ -68,7 +68,13 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 - **`path_map`**: the folder Plex calls `/media`, as the arrs call it, when the two containers mount the media at
   different places.
 - **`sections`**: the only Plex libraries plex-addedat and Leaving Soon may change, by name or id. As an object it also
-  names the libraries that feed each one, e.g. `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`.
+  names the libraries that feed each one, e.g. `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`. With none picked,
+  the card's pill says **Connected · libraries not picked** (amber) and a line above the field says to tick them; the
+  snapshot and the date fix then read nothing and save nothing, and their run shows **needs setup** on Tasks and
+  Media servers (never a green OK). Picking libraries turns it into **probably fixed** until the next run. After a
+  failed Apps check the pill reads **Set up · libraries not picked**. The libraries picked here don't change what the
+  check compares: a library no server library covers is fixed by **Folders** on the card (the server's path = this
+  machine's path); the check then says **nothing compared** (a grey pill, never a green OK) until one is covered.
 - `plex-check` runs weekly and reads only. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See
   [commands.md](commands.md#media-servers-and-leaving-soon).
@@ -265,9 +271,9 @@ Once the page has a login (a password or `OPTIMIZEARR_TOKEN`), dashboards and Pr
 Rather than hand your own token or password to a dashboard, make a **viewer token** on Settings → Login →
 Read-only viewer (**Make a token…**, after a confirm page; the page needs a password or `OPTIMIZEARR_TOKEN` first).
 It is shown once, when it is made; `secrets.json` keeps only its hash. Send it the same way (`Authorization: Bearer
-<viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page, `/api/*` and
-`/metrics`; it never opens Settings, and every POST it sends gets 403. **Rotate…** makes a new one and the old one
-stops at once; **Remove…** ends it.
+<viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page except Settings, and it reads `/api/*`
+and `/metrics`; every POST it sends gets 403. **Rotate…** makes a new one and the old one
+stops at once; **Remove…** ends it. Both use the red confirm, since both stop every dashboard using the old token.
 
 For people, **Set a password…** there adds a viewer password: logging in with it at `/login` shows every page except
 Settings with the buttons hidden, and the page refuses any write from that login. A viewer's **Log out** clears only

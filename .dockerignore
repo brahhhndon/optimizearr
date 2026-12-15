@@ -18,4 +18,5 @@ secrets.json
 config/*
 !config/instances.example.json
 !config/overlay.example.json
+!config/examples/media-servers.json
 **/.DS_Store

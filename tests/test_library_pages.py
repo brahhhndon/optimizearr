@@ -42,7 +42,7 @@ class Upgrades(unittest.TestCase):
 
     def test_needs_a_look_comes_first(self):
         h = self.page()
-        self.assertIn("Looping titles <span class=mut>(1)</span>", h)
+        self.assertIn("Replaced with worse, or back and forth <span class=mut>(1)</span>", h)
         self.assertLess(h.index("id=needs"), h.index("id=titles"))
         self.assertLess(h.index("id=titles"), h.index("id='u-radarr'"))
         self.assertIn("<span class='pill lab'>radarr</span>", h)
@@ -77,24 +77,28 @@ class Upgrades(unittest.TestCase):
         h = S.render_upgrade_titles(upgrades(), {}, LIBS, NOW)
         row = h[h.index("Glass Harbor"):h.index("Paper Moons")]
         self.assertIn("Interactive Search", row)
-        self.assertIn("Looping titles ↑", row)
+        self.assertIn("Replaced with worse, or back and forth ↑", row)
 
     def test_space_grew_is_said_plainly(self):
         h = self.page()
         self.assertIn("<b class=warn>grew</b> the library by <b class=warn>30.0 GB</b>", h)
         self.assertIn("href='/upgrades?show=grew&amp;lib=radarr#titles'", h)
-        self.assertIn("Space saved by upgrades: <b class=ok>12.0 GB</b>", self.page(saved=12_000_000_000))
+        self.assertIn("Space saved by replacements: <b class=ok>12.0 GB</b>", self.page(saved=12_000_000_000))
 
     def test_tiles_and_lanes(self):
         h = self.page(sweep={"searches": 400, "upgrades": 20, "saved": 5_000_000_000,
-                             "lanes": {"cutoff": {"searches": 300, "earned": 12, "rate": 0.04, "suggest": "slow it down"}}})
+                             "lanes": {"cutoff": {"searches": 300, "earned": 3, "rate": 0.01, "suggest": "slow it down"}}})
         self.assertIn("per upgrade", h)
         self.assertNotIn("total score gained", h)
         self.assertIn("title='re-imported at the same score: a repack or proper'", h)
-        self.assertIn("<b class=ok>→ 20</b> upgrades (5%)", h)
+        self.assertIn("<b class=ok>→ 20</b> upgrades imported (5%)", h)
         self.assertIn(">Cutoff unmet<", h)
-        self.assertNotIn(">cutoff<", h)
-        self.assertIn("<a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>slow it down</a>", h)
+        self.assertNotIn("<td>cutoff</td>", h)          # the key only in the Config file fold
+        # the suggestion in words, with no link to a setting the page doesn't have (shares are in the config file)
+        self.assertIn("give this kind fewer searches a day", h)
+        self.assertNotIn("slow it down", h)
+        self.assertNotIn("open=sweep#job-sweep'>", h)
+        self.assertIn("<code>sweep.lanes</code>", h)
 
     def test_labels_and_intro(self):
         self.assertEqual(S.VARIANT_WORDS["Efficient"], "Efficient")
@@ -122,7 +126,7 @@ class Mismatches(unittest.TestCase):
         h = S.render_mismatches(mm(), self.cmds, libs=LIBS)
         self.assertIn("scores as now → should", h)
         self.assertIn("x264 Tier 1 (+1,800)</span> → <b>x265 Tier 5</b>", h)
-        self.assertIn("no rank (0)</span> → <b>x265 Tier 5</b>", h)
+        self.assertIn("no rank format matched (score 0)</span> → <b>x265 Tier 5</b>", h)
 
     def test_a_cause_the_counts_leave_out_still_shows(self):
         h = S.render_mismatches(mm(), self.cmds, libs=LIBS)
@@ -215,7 +219,9 @@ class NamingFix(unittest.TestCase):
         self.assertNotIn("(suggested) Glass Harbor", S.render_naming(st))        # step 2 first, when a format is pending
         st["run"] = {"kind": "rename-format", "rc": 0, "at": "2099-01-01T00:00:00"}
         self.assertIn("(suggested) Glass Harbor", S.render_naming(st))
-        self.assertIn("<a href='/backups'>", S.naming_confirm_text("rename-format", naming(), {}))
+        # the undo is the old format (journaled first), not a backup that isn't taken
+        self.assertNotIn("<a href='/backups'>", S.naming_confirm_text("rename-format", naming(), {}))
+        self.assertIn("Set it back to:", S.naming_confirm_text("rename-format", naming(), {}))
 
 
 def hog(i, lib="radarr"):
@@ -278,9 +284,9 @@ class TrendsWeekly(unittest.TestCase):
         sw = {"days": 30, "libraries": {"radarr": {"searches": 40, "grabbed": 10, "remaining": 5}}}
         self.assertNotIn("href='/upgrades?lib=radarr'", S.render_trends(trend_libs(), [], sw))   # one copy: /search
         h = S.render_search(None, activity=sw)
-        self.assertIn("href='/upgrades?lib=radarr'", h)
+        self.assertIn("href='/upgrades?lib=radarr#u-radarr'", h)      # that library's fold, open
         self.assertIn(">25%<", h)
-        self.assertIn("<a href='/upgrades'>Upgrades page</a>", h)
+        self.assertIn("<a href='/upgrades#per-library'>Upgrades</a> counts the upgrades imported", h)
 
     def test_week_names(self):
         self.assertEqual(S.week_label("2026-W50"), "Dec 7–13")
@@ -401,7 +407,7 @@ class Find(unittest.TestCase):
     def test_says_when_the_hit_is_in_the_details(self):
         item = {"ignored": False, "what": "Dark Water", "detail": "Dark.Water.x265-SEV.mkv", "library": "sonarr",
                 "area": next(iter(S.FIX_AREAS))}
-        self.assertIn("matched in its details", S.render_find("sev", [item], [], LIBS, ([], 0)))
+        self.assertIn("matched “SEV” in its details", S.render_find("sev", [item], [], LIBS, ([], 0)))  # quoted (1.37)
 
 
 class CopiesSeries(unittest.TestCase):

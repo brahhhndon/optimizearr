@@ -97,6 +97,11 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(len(kept), 1)
         self.assertEqual(self.read(os.path.join(bdir, kept[0])), before)
         self.assertNotEqual(self.read(self.svc.config_path), before)
+        # Config backups says which save replaced it, as it does for a Settings save
+        note = self.svc.config_backup_notes()[kept[0]]
+        self.assertTrue(note.startswith("Before an Apply: "), note)
+        self.assertIn("1 change", note)
+        self.assertIn(note, S.render_config_backups(self.svc.config_backup_rows()))
 
     def test_an_out_of_date_plan_has_no_apply_and_no_confirm_page(self):
         self.start()

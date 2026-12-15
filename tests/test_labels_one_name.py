@@ -21,7 +21,7 @@ class Labels(unittest.TestCase):
     def test_one_count_for_problems_everywhere(self):
         tf = {"queue": 4, "misscored": 3, "hdr": 2, "storage": 6}
         h = S.needs_you_html({"to_fix": tf, "jobs": {}})
-        self.assertIn("<b><em>7</em> problems</b> <span class=vsub>· 8 to decide</span>", h)
+        self.assertIn("<b><span class=nw><em>7</em> problems</span></b> <span class=vsub>· <span class=nw>8 to decide</span></span>", h)
         self.assertEqual(S.tab_counts(tf)["problems"], 7)                       # the sidebar badge's number
         self.assertNotIn("things') to fix", SRC)
         self.assertIn("plural(ftc['problems'], 'problem')", SRC)                 # the weekly report's headline
@@ -45,7 +45,7 @@ class Labels(unittest.TestCase):
         self.assertEqual(S.mode_words("tiered", "tv"), "Managed")
         self.assertEqual(S.mode_words("tiered", "kids"), "Managed (kids ladder)")  # a ladder of the config's own
         self.assertEqual(S.sweep_lane_words("cf_score"), "x265 below its best rank")
-        self.assertEqual(S.search_key_label("sonarr:9:2"), "sonarr title 9 · season 2")
+        self.assertEqual(S.search_key_label("sonarr:9:2"), "a title not in the last audit (sonarr, id 9) · season 2")
 
 
 if __name__ == "__main__":

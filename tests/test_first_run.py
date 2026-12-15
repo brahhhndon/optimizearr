@@ -423,8 +423,8 @@ class StatusWhileSettingUp(unittest.TestCase):
     def test_not_all_good_while_a_needed_step_is_open(self):
         h = self.verdict([["page password", True, ""], ["naming fixed", False, ""], ["sweep enabled", False, ""]])
         self.assertNotIn("All good", h)
-        self.assertIn("Setting up: <em>2</em> steps left.", h)
-        self.assertIn("href='/naming'>Fix the file names →</a>", h)
+        self.assertIn("Setting up: <span class=nw><em>2</em> steps left.</span>", h)
+        self.assertIn("<p class=nextstep><b>Next step:</b> <a href='/naming'>Fix the file names →</a>", h)
         # a step not needed here isn't counted; with none left it is All good
         h = self.verdict([["page password", True, ""], ["private trackers", False, ""]],
                          na={"private trackers": "no torrent client"})

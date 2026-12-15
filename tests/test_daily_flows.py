@@ -36,7 +36,7 @@ class PublicAndTitles(unittest.TestCase):
         self.assertIn("http://tower:8484/report/weekly", b)
         b = S.public_body("Optimizearr: daily digest: 3 waiting, 2 still open", "- new release groups: Foo", "low",
                           "digest")
-        self.assertEqual(b, "3 things waited for the digest; 2 problems still open. Details are on the status page.")
+        self.assertEqual(b, "3 things waited for the digest; 2 alerts still open. Details are on the status page.")
         self.assertIn("A job failed: Plex check.",
                       S.public_body("t", "Plex: timed out", "low", "job failed: plex-check"))
         self.assertNotIn("Movie", S.public_body("t", "Movie (2001) looped", "low", "upgrade loops"))
@@ -126,7 +126,7 @@ class ServiceFlows(C.ServiceBase):
         self.assertIn("Nothing would be sent", S.render_notify_preview(pv))
         self.assertFalse(svc.send_digest(self.clock()))
         svc.problems["fleet problems"]["since"] = S.iso(self.clock() - datetime.timedelta(days=4))
-        self.assertIn("0 updates, 1 problem still open", svc.notify_preview()["digest"]["title"])
+        self.assertIn("0 updates, 1 alert still open", svc.notify_preview()["digest"]["title"])
 
     def test_weekly_push_counts_every_tab_and_says_the_cut(self):
         svc = self.service(jobs={})
@@ -264,8 +264,9 @@ class MismatchesAfterApply(unittest.TestCase):
     def test_all_clear_from_before_apply(self):
         mm = {"at": "2026-12-10T00:10:00", "instances": {"radarr": {"rows": [], "counts": {}}}}
         h = S.render_mismatches(mm, lambda *a: [], applied_at="2026-12-10T00:39:00")
-        self.assertIn("From before the last Apply", h)
+        self.assertIn("This list is from before the last Apply", h)
         self.assertNotIn("No mis-scored files in radarr ✓", h)
+        self.assertIn("No mis-scored files before the last Apply in radarr.", h)
         h = S.render_mismatches(mm, lambda *a: [], applied_at="2026-12-09T00:39:00")
         self.assertIn("No mis-scored files in radarr ✓", h)
 

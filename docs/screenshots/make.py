@@ -9,9 +9,11 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py 8800                     # another port
     python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
     python3 docs/screenshots/make.py --broken                 # the same demo, with things failing (for review shots)
+    python3 docs/screenshots/make.py --unraid --big           # a real-sized Unraid install, just applied (review)
+    python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
 """
-import argparse, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
-import base64, html, re, time, urllib.parse, urllib.request
+import argparse, collections, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
+import base64, hashlib, html, re, time, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
@@ -83,7 +85,12 @@ SEVERANCE_EPS = ["Good News About Hell", "Half Loop", "In Perpetuity", "The You 
 
 TIER_OF = {"Prof": "x265 Prof", "SEV": "x265 SEV", "QxR": "x265 QxR", "TAoE": "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
            "Tigole": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", "FLUX": "x264 Tier 1", "CtrlHD": "x264 Tier 1",
-           "NTb": "x264 Tier 2"}
+           "NTb": "x264 Tier 2",
+           # the labels Optimizearr gives a file itself (the big demo's legacy imports): each earns its own format
+           "LEGACY264": "Legacy import x264", "LEGACY265": "Legacy import x265",
+           "LEGACY264HQ": "Legacy import x264 (high bitrate)", "LEGACY264LO": "Legacy import x264 (low bitrate)"}
+# what those formats score (data/tiers.json's legacy264, legacy265, legacy264hq, legacy264lo)
+LEGACY_SCORE = {"LEGACY264": 1950, "LEGACY265": 5600, "LEGACY264HQ": 2450, "LEGACY264LO": 1050}
 
 
 POSTERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo-posters")
@@ -258,7 +265,8 @@ def write_history(sd, files):
         for n, rows in by.items():
             tot = len(rows)
             now_x265 = sum(1 for r in rows if r["codec"] == "x265") / tot
-            share = now_x265 - (now_x265 - start_x265[n]) * d / 60 * (1 if now_x265 >= start_x265[n] else 0)
+            sx = start_x265.get(n, 0.6)
+            share = now_x265 - (now_x265 - sx) * d / 60 * (1 if now_x265 >= sx else 0)
             x265 = int(round(tot * share))
             mis = {"radarr": 1, "sonarr": 2}.get(n, 0)        # the last point matches write_audit
             cut = {"radarr": 7, "sonarr": 46, "sonarr-anime": 3}.get(n, 0)
@@ -268,7 +276,8 @@ def write_history(sd, files):
                           "misscored": mis + (d // 6 if mis else 0), "monitored": tot,
                           "cutoff_unmet": cut + (d * (2 if n == "sonarr" else 1) // 3 if cut else 0),
                           "missing": {"radarr": 2, "sonarr": 9}.get(n, 0),
-                          "free_bytes": int(free[n] + d * 2.6e10 + (d * 7919 % 13) * 1e9), "data_sha": "demo"})
+                          "free_bytes": int(free.get(n, 7.9e12) + d * 2.6e10 + (d * 7919 % 13) * 1e9),
+                          "data_sha": "demo"})
     os.makedirs(os.path.join(sd, "history"), exist_ok=True)
     for ln in lines:
         with open(os.path.join(sd, "history", ln["at"][:7] + ".jsonl"), "a") as fh:
@@ -718,11 +727,17 @@ def guards():
         [{"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)"}]
 
 
+SNOOZED_UNKNOWN = ("sonarr", 950)       # a series id the demo's arr doesn't have: its title page says not found
+SNOOZED = [(101, 4), (102, 3), (105, 2), (107, 1), (108, 4), (SNOOZED_UNKNOWN[1], 1)]   # (series id, season)
+
+
 def write_search_report(sd):
     """search-report.json, as the search-report job writes it: lanes today, snoozed titles, the give-up list"""
     t = time.time()
-    snoozed = [{"key": f"sonarr:{950 + i}:1", "lane": "cf_score", "streak": 3 + i % 3, "next": t + (2 + i) * 86400,
-                "near": [], "manual": False} for i in range(6)]
+    # real series (the audit snapshot names them) and one id the last audit doesn't list (SNOOZED_UNKNOWN): the
+    # page's wording for a title it can't name
+    snoozed = [{"key": f"sonarr:{sid}:{sn}", "lane": "cf_score", "streak": 3 + i % 3, "next": t + (2 + i) * 86400,
+                "near": [], "manual": False} for i, (sid, sn) in enumerate(SNOOZED)]
     give = [{"key": "radarr:25:", "lane": "x264", "streak": 7, "next": t + 5 * 86400,
              "near": [["x264 below the lowest rank this profile takes", 9]], "manual": False}]
     wj(os.path.join(sd, "search-report.json"), {
@@ -767,6 +782,8 @@ def report_summaries(sd):
 # ------------------------------------------------------------------------------------------------ live lookups
 def title_info(lib, item, why=False):
     res = _title_info(lib, item)
+    if VARIANT["big"]:
+        res = big_title_patch(res)
     if why:
         res["why_not"] = why_not_for(res)
     return res
@@ -780,22 +797,28 @@ def why_not_for(res):
                         "profile": res.get("profile"), "policy": "x265",
                         "file": (res.get("files") or [{}])[0].get("name") or "no file", "profile_best": 2500,
                         "notes": [],
-                        "targets": [{"lane": "upgrade", "season": "", "reason": "x264 file", "skip": "searched 2 d ago",
+                        # arrtool's own shapes: a real lane, plan_skip's words and a sweep-history result
+                        "targets": [{"lane": "x264", "season": "", "reason": "x264 file",
+                                     "skip": "searched in the last 30 days",
                                      "queued": False, "streak": 3, "last_search": utc(2),
-                                     "history": [{"at": utc(2), "result": "nothing better found",
-                                                  "release": ""}],
+                                     "history": [{"at": utc(2), "result": "nothing", "release": ""}],
                                      "near_miss": None, "min_tier": "t2",
                                      "plan": {"at": utc(0, 1), "position": 41, "eligible": 300},
                                      "lane_today": 4, "lane_per_day": 20}],
-                        "verdict": "held: searched recently"}]}
+                        "verdict": "waiting: searched in the last 30 days"}]}
 
 
 def _title_info(lib, item):
     item = int(item)
+    if (lib, item) == SNOOZED_UNKNOWN or (VARIANT["big"] and lib in BIG_NEW and (lib, item) not in BIG_INDEX):
+        # what title-info stops with for an id the arr doesn't have (answered from memory)
+        raise RuntimeError(f"STOP: {lib}: no title with id {item} (HTTP 404 Not Found)")
+    meta = BIG_INDEX.get((lib, item))
     sf = [r for r in ALL_FILES if r["lib"] == lib and r["item"] == item]
     if APP.get(lib) == "radarr":
         mid = item if lib == "radarr" else item - 500
-        _, title, year, tmdb, rt = MOVIE.get(mid, MOVIE[1])
+        _, title, year, tmdb, rt = (0, meta["title"], meta["year"], meta["id"], meta["rt"]) if meta else \
+            MOVIE.get(mid, MOVIE[1])
         files = []
         for r in sf:
             name = os.path.basename(r["path"])
@@ -816,10 +839,12 @@ def _title_info(lib, item):
                 "status": "released", "path": os.path.dirname(sf[0]["path"]) if sf else "", "size": sum(r["size"] for r in sf),
                 "slug": dotted(title).lower(), "tmdbId": tmdb, "tvdbId": None, "imdbId": None,
                 "profile": "1080p" if lib == "radarr" else "2160p", "variant": "Standard", "cutoff": "Bluray-1080p", "cutoff_score": 5600,
-                "upgrades": True, "mode": "tiered" if lib == "radarr" else "protect", "protected": lib == "radarr-4k",
+                "upgrades": True, "mode": lib_mode(lib, "tiered" if lib == "radarr" else "protect"),
+                "protected": lib_mode(lib, "protect" if lib == "radarr-4k" else "tiered") == "protect",
                 "seasons": [], "files": files, "files_total": len(files), "history": hist}
     sid = item if lib != "sonarr-4k" else item - 600
-    _, title, year, tvdb, seasons, eps, rt = SHOW.get(sid, SHOW[103])
+    _, title, year, tvdb, seasons, eps, rt = (0, meta["title"], meta["year"], meta["id"], meta["seasons"], meta["eps"],
+                                              meta["rt"]) if meta else SHOW.get(sid, SHOW[103])
     files, episodes = [], []
     by_ep = {}
     for r in sf:
@@ -830,10 +855,15 @@ def _title_info(lib, item):
             r = by_ep.get((sn, ep))
             name = SEVERANCE_EPS[(sn - 1) * 10 + ep - 1] if sid == 103 and (sn - 1) * 10 + ep - 1 < len(SEVERANCE_EPS) \
                 else f"Episode {ep}"
-            air = (datetime.date(year, 2, 18) + datetime.timedelta(days=7 * (ep - 1) + 365 * (sn - 1) * 3)).isoformat()
+            # the big demo's seasons a year apart, and an episode with a file never airs after today
+            gap = 1 if VARIANT["big"] else 3
+            air = (datetime.date(year, 2, 18)
+                   + datetime.timedelta(days=7 * (ep - 1) + 365 * (sn - 1) * gap)).isoformat()
             if sid == 103 and sn == 2:
                 air = (datetime.date(2025, 1, 17) + datetime.timedelta(days=7 * (ep - 1))).isoformat()
             has = r is not None and not (sid == 103 and sn == 1 and ep == 7)
+            if VARIANT["big"] and has:
+                air = min(air, NOW.date().isoformat())
             episodes.append({"id": sid * 1000 + sn * 100 + ep, "season": sn, "episode": ep, "title": name, "air": air,
                              "monitored": True, "has_file": has,
                              "cutoff_unmet": has and r["codec"] == "x264"})
@@ -858,11 +888,14 @@ def _title_info(lib, item):
     return {"instance": lib, "app": "sonarr", "id": item, "title": title, "year": year, "monitored": True,
             "status": "continuing", "path": f"/data/media/tv/{title} ({year})", "size": sum(f["size"] for f in files),
             "slug": dotted(title).lower(), "tmdbId": None, "tvdbId": tvdb, "imdbId": None, "profile": "1080p",
-            "variant": "Standard", "cutoff": "WEB 1080p", "upgrades": True, "mode": "tiered", "protected": False,
+            "variant": "Standard", "cutoff": "WEB 1080p", "upgrades": True, "mode": lib_mode(lib, "tiered"),
+            "protected": lib_mode(lib, "tiered") == "protect",
             "seasons": season_rows, "episodes": episodes, "files": files, "files_total": len(files), "history": hist}
 
 
 def wanted(lib, page_n=1, sort="newest"):
+    if VARIANT["big"] and lib in ("radarr", "sonarr"):
+        return big_wanted_answer(lib, page_n, sort)
     app = APP.get(lib, "radarr")
     cal = ([{"item": 112, "title": "Slow Horses", "season": 5, "episode": e, "ep_id": 112500 + e,
              "ep_title": f"Episode {e}", "date": at(-(7 * (e - 3) + 2))} for e in (3, 4)]
@@ -888,6 +921,25 @@ def now_playing(wait=False):
 ALL_FILES = []
 
 
+SIM_MEMO = {}       # (variant, state, plan file name) -> the day-one estimate --big made once in this process
+
+
+def estimate(svc):
+    """svc.compute_simulate(), as the plan job runs it. At --big's 12,000 files that takes about ten seconds, so a
+    big build makes it once per process and later builds (the tests build several) reuse it; the default demo
+    always computes its own (it takes a moment)"""
+    if not VARIANT["big"]:
+        return svc.compute_simulate()
+    key = (VARIANT["unraid"], VARIANT["state"], os.path.basename((svc.plan_result or {}).get("file") or ""))
+    if key not in SIM_MEMO:
+        SIM_MEMO[key] = svc.compute_simulate()
+        return SIM_MEMO[key]
+    k = svc._simulate_key()
+    svc.simulate_cache = (k, SIM_MEMO[key])
+    wj(os.path.join(svc.state_dir, svc.SIMULATE_FILE), {"key": k, "estimate": SIM_MEMO[key]})
+    return SIM_MEMO[key]
+
+
 def stage_changes(svc):
     """two staged edits and a plan for them, as the Changes page shows mid-review"""
     svc.stage({"kind": "move", "group": "PixelForge", "tier": "t2"})
@@ -909,16 +961,40 @@ def stage_changes(svc):
         o.update(kw)
         return o
     upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "PixelForge added to its names"}]
+    three = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Efficient", 0]]
+
+    def sc(v, ps=None):
+        return [[p, v] for p, _ in (ps or three)]
+
+    def fs(name, profiles, kind, conds):
+        return {"name": name, "profiles": profiles, "kept": False, "zeroed": False, "kind": kind, "conds": conds}
+    # the six kinds a first-time owner meets: a container penalty, a remux bonus and block, a show-scoped group,
+    # a resolution bonus, and an unscoped group ranking (the one Stop scoring is for)
     plan = {"instances": {
-        "radarr": {"ops": ops("radarr", "radarr", "tiered", cf_update=upd, foreign_scored=[
-            {"name": "IMAX Enhanced", "profiles": [["1080p", 100], ["1080p · Efficient", 100]], "kept": False,
-             "zeroed": False}])},
+        "radarr": {"ops": ops("radarr", "radarr", "tiered", cf_update=upd + [
+            {"old_name": "x265 Sev", "body": {"name": "x265 SEV"}},
+            {"old_name": "x265 Tier 7 WEB (Driftline)", "body": {"name": "x265 Tier 7 WEB (DriftLine)"}}],
+            own_replaced=[
+                {"name": "x265 Sev", "to": "x265 SEV", "how": "renamed", "same": "case", "diff": []},
+                {"name": "x265 Tier 7 WEB (Driftline)", "to": "x265 Tier 7 WEB (DriftLine)", "how": "renamed",
+                 "same": "differs", "diff": ["only yours: release group Driftline",
+                                             "only the tool's: release group DriftLine"]}],
+            foreign_scored=[
+                fs("MP4", sc(-500, three[:2]), "other", ["container mp4"]),
+                fs("Legacy remux HD-1080p", sc(2150, three[:1]), "other",
+                   ["quality modifier REMUX (required)", "resolution 1080p (required)"]),
+                fs("Remux (block new)", sc(-2000, three[:1]), "other", ["quality modifier REMUX"]),
+                fs("HD Bluray Tier 01", sc(1700), "groups", ["release group Lumenfall", "release group Northlight",
+                                                             "release group Quietbay", "release group Tidewater"])])},
         "sonarr": {"ops": ops("sonarr", "sonarr", "tiered", cf_update=upd, profile_update=[
             {"name": "1080p", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]},
             {"name": "1080p · Efficient", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}],
-            foreign_scored=[{"name": "x265 (HD)", "profiles": [["1080p", -10000], ["1080p · Efficient", -10000]],
-                             "kept": False, "zeroed": False},
-                            {"name": "AMZN", "profiles": [["1080p", 50]], "kept": False, "zeroed": False}])},
+            foreign_scored=[
+                fs("PMTP - Islanders", sc(2800), "scoped",
+                   ["title matches Islanders (required)", "title matches PMTP (required)"]),
+                fs("x265 (Harbor) - Islanders", sc(2000), "scoped",
+                   ["title matches Islanders (required)", "codec x265 (required)", "release group Harbor (required)"]),
+                fs("1080", sc(300, three[:1]), "other", ["resolution 1080p"])])},
         "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": []}
     # made from the staged files, as `arrtool plan` records it: Changes then calls the plan current
     plan["desired_hash"] = T.desired_hash(T.Model(data_path=S.IMAGE_TIERS,
@@ -941,7 +1017,7 @@ def stage_changes(svc):
                  "  PROFILE     '1080p': score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800\n"
                  "\nFORMAT DELETES: none\n5 change(s) planned across 3 instance(s); 0 format delete(s)\n"
                  f"plan file: {pf}\n")
-    svc.compute_simulate()      # as the plan job does after a good plan: Changes only reads the estimate
+    estimate(svc)               # as the plan job does after a good plan: Changes only reads the estimate
 
 
 def write_plan(svc, config, data, overlay, edits, moves=None):
@@ -1066,10 +1142,12 @@ class DemoRunner:
         elif cmd == "restore":
             lines = ["restored the backup's formats and profiles (demo: nothing was sent)", "RESTORE: done"]
         elif cmd == "rename-plan":
-            write_rename_plan(self.svc.state_dir)
+            write_rename_plan(self.svc.state_dir, self.svc.cfg)
             lines = [f"rename plan: {os.path.join(self.svc.state_dir, 'rename-plan.json')}  (3 titles, monitored "
                      "first)", "RENAME PLAN: 3 titles"]
         elif cmd == "rename-apply":
+            if "--set-format" in rest:
+                write_rename_format(self.svc.state_dir)
             lines = ["renamed (demo: nothing was sent)", "RENAME: done"]
         else:
             lines = [JOB_RESULTS.get(name, (0, 0, 1, f"{cmd}: done (demo: answered from memory)"))[3]]
@@ -1081,9 +1159,20 @@ class DemoRunner:
         return DemoProc()
 
 
-def write_rename_plan(sd):
+def write_rename_format(sd):
+    """rename-format.json as `arrtool rename-apply --set-format --apply` keeps it: each library's naming hash (the
+    plan's own) and the format it replaced"""
+    rp = T.read_json_quiet(os.path.join(sd, "rename-plan.json")) or {}
+    wj(os.path.join(sd, T.RENAME_FORMAT), {
+        n: {"hash": (rp.get("hash") or {}).get(n), "at": at(0),
+            "old": {k: v[0] for k, v in d.items() if isinstance(v, list) and isinstance(v[0], str)}}
+        for n, d in (rp.get("naming") or {}).items() if d})
+
+
+def write_rename_plan(sd, cfg=None):
     """rename-plan.json as `arrtool rename-plan` writes it: the naming formats that lack codec and group, and the
-    mis-scored titles (mismatches.json's three), monitored first"""
+    mis-scored titles (mismatches.json's three), monitored first; the libraries it covered (each one's naming hash)
+    and the ones it left out, with why"""
     old_m = "{Movie CleanTitle} {(Release Year)} {Quality Full}"
     new_m = ("{Movie CleanTitle} {(Release Year)} {edition-{Edition Tags}} {[Custom Formats]}{[Quality Full]}"
              "{[MediaInfo 3D]}{[MediaInfo VideoDynamicRangeType]}{[Mediainfo AudioCodec}{ Mediainfo AudioChannels]}"
@@ -1096,7 +1185,12 @@ def write_rename_plan(sd):
         "made": at(0), "folders": {},
         "naming": {"radarr": {"standardMovieFormat": [old_m, new_m]},
                    "sonarr": {"standardEpisodeFormat": [old_e, new_e]}},
-        "affected": [],
+        "affected": [], "libraries": ["radarr", "sonarr"],
+        "hash": {"radarr": hashlib.sha256(new_m.encode()).hexdigest()[:16],
+                 "sonarr": hashlib.sha256(new_e.encode()).hexdigest()[:16]},
+        "skipped": {n: "read_only" if c.get("mode") == "protect" and not c.get("rename") else "not_primary"
+                    for n, c in sorted(((cfg or {}).get("instances") or {}).items())
+                    if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and n not in ("radarr", "sonarr")},
         "order": [{"instance": "sonarr", "id": 101, "title": "Breaking Bad", "monitored": True},
                   {"instance": "sonarr", "id": 108, "title": "Fargo", "monitored": True},
                   {"instance": "radarr", "id": 12, "title": "Gladiator", "monitored": True}]})
@@ -1161,9 +1255,24 @@ def demo_act(args, timeout=None, stdin=None):
                      f"would import 1 file: {DOWNLOAD_TITLES.get(_opt(rest, 'download'), 'Prisoners (2013)')} "
                      "[Bluray-1080p] (demo)")
     if cmd == "restore":
-        return _done(args, "would restore 2 formats and 1 profile (demo: nothing was read)")
+        inst = rest[rest.index("--only") + 1] if "--only" in rest[:-1] else "radarr"
+        return _done(args, f"\n===== {inst}: 2 custom-format change(s) to restore; profiles, size floors, naming, "
+                           "settings, delay/release profiles\n  12 titles go back to the profile they had then\n\n"
+                           "dry run (add --apply). Variant profiles created after the backup are left in place, "
+                           "unused. (demo: answered from memory)")
     return _json_done(args, {"ok": True, "rows": [], "more": 0, "safety_stop": [], "summary": ["nothing to do (demo)"],
                              "preview": {"rows": []}, "message": f"{cmd}: nothing to do (demo: nothing was sent)"})
+
+
+def _demo_norm(text):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(text).lower()).split())
+
+
+def _demo_holds(release, lib):
+    """does the demo library hold the title a release name is for (its name, year left out, starts the release)?"""
+    rel = _demo_norm(release) + " "
+    return any(lb == lib and rel.startswith(_demo_norm(re.sub(r"\s*\(\d{4}\)\s*$", "", t)) + " ")
+               for lb, _i, t in DEMO_TITLES)
 
 
 def demo_explain(args):
@@ -1173,13 +1282,22 @@ def demo_explain(args):
         titles = [x.split("=", 1)[1] for x in rest if x.startswith("--title=")]
         only = rest[rest.index("--only") + 1:rest.index("--only") + 2] if "--only" in rest else None
         res = T.bench_titles(DEMO[0].load_model(), titles, only)
+        app = rest[rest.index("--app") + 1] if "--app" in rest[:-1] else None
+        for one in res:                 # --app: only that app's libraries, as arrtool's own lib_skipped does
+            one["instances"] = [r for r in one["instances"] if not app or r.get("app") == app]
         if "--offline" not in rest:
-            # asked the arr: the real explain's shape, with the demo arr agreeing with this tool's own formats
+            # asked the arr: the real explain's shape, with the demo arr agreeing with this tool's own formats. --big:
+            # the arr scores a name only for a title it holds (1.F52), and that library comes first (5.F11)
             for one in res:
                 for r in one["instances"]:
                     e = r["expected"]
+                    held = _demo_holds(one["title"], r["instance"]) if VARIANT["big"] else True
                     r.update(parsed_group=one["title"].rsplit("-", 1)[-1] if "-" in one["title"] else "",
-                             live={"formats": list(e["formats"]), "score": e["score"]}, mismatch=[])
+                             live={"formats": list(e["formats"]), "score": e["score"] if held else 0,
+                                   "matched_title": held}, mismatch=[])
+                    if e.get("tier") == "(no rank)":
+                        e["tier"] = ""
+                one["instances"].sort(key=lambda r: not r["live"]["matched_title"])
         return _done(args, json.dumps(res[0] if len(res) == 1 else {"results": res, "fixtures": []}))
     if cmd == "why-not":
         t = (_opt(rest, "title") or "").lower()
@@ -1191,6 +1309,52 @@ def demo_explain(args):
         return _done(args, json.dumps(wanted(_opt(rest, "instance"), int(_opt(rest, "page") or 1))))
     if cmd == "leaving-soon":
         return _done(args, "it stays out of Leaving Soon: played 12 days ago (demo: answered from memory)")
+    if cmd == "profile-usage":
+        # the setup wizard's profiles step: each library's profiles and how many titles use each, worked out by
+        # arrtool's own profile_usage_rows from the demo's profiles and titles (5.7)
+        names = [x for x in (_opt(rest, "names") or (rest[rest.index("--names") + 1] if "--names" in rest else ""))
+                 .split(",") if x]
+        libs = {}
+        for n in names:
+            if n not in APP:
+                libs[n] = {"app": None, "profiles": [], "error": "not found: not in the config with an address and "
+                                                                  "key, and not found by discovery"}
+                continue
+            items = [{"id": i, "qualityProfileId": 1} for (lb, i) in {(r["lib"], r["item"]) for r in ALL_FILES}
+                     if lb == n]
+            profs = [{"id": p["id"], "name": p["name"], "formatItems": [
+                {"name": f, "score": sc} for f, sc in (("x265 Prof", 5200), ("x265 SEV", 4700), ("x264 Tier 1", 1800))]}
+                for p in profiles(n)["quality"]]
+            libs[n] = {"app": APP[n], "profiles": T.profile_usage_rows(profs, items), "error": None}
+        return _done(args, json.dumps({"at": at(0), "libraries": libs}))
+    if cmd == "discover" and VARIANT["big"]:
+        # Settings → Libraries → Find libraries (3.F30): every library already added, one Radarr not added yet, and
+        # the apps that are never libraries (the Lidarr, the Prowlarr, the archived Readarr copy), each listed apart
+        rows = [{"name": n, "app": APP.get(n), "version": BIG_VERSIONS.get(APP.get(n)), "address": u, "answering": True,
+                 "error": None, "configured": True, "archived": False, "duplicate_of": None, "same_address": [],
+                 "holyarrs": False} for n, u in sorted(UI.items()) if n in APP]
+        rows += [{"name": "radarr-concerts", "app": "radarr", "version": BIG_VERSIONS["radarr"],
+                  "address": "http://192.168.1.10:7890", "answering": True, "error": None, "configured": False,
+                  "archived": False, "duplicate_of": None, "same_address": [], "holyarrs": False},
+                 {"name": "lidarr", "app": "lidarr", "version": BIG_VERSIONS["lidarr"],
+                  "address": "http://192.168.1.10:8686", "answering": True, "error": None, "configured": False,
+                  "archived": False, "duplicate_of": None, "same_address": [], "holyarrs": False},
+                 {"name": "prowlarr", "app": "prowlarr", "version": BIG_VERSIONS["prowlarr"],
+                  "address": "http://192.168.1.10:9696", "answering": True, "error": None, "configured": False,
+                  "archived": False, "duplicate_of": None, "same_address": [], "holyarrs": False},
+                 {"name": BIG_ARCHIVE, "app": "readarr", "version": None, "address": "http://192.168.1.10:8787",
+                  "answering": False, "error": "connection refused", "configured": False, "archived": True,
+                  "duplicate_of": None, "same_address": [], "holyarrs": False}]
+        return _done(args, json.dumps({"at": at(0), "found": rows}))
+    if cmd == "detect-apps" and VARIANT["big"]:
+        # Settings → Integrations → Look for apps (1.F24): a Bazarr that answered, and an Emby folder left over that
+        # doesn't answer (stopped): one app found, one silent folder listed apart
+        return _done(args, json.dumps({"at": at(0), "available": True, "apps": [
+            {"block": "bazarr", "title": "Bazarr", "address": "http://bazarr:6767", "version": "1.4.5",
+             "found": [{"address": "http://bazarr:6767", "version": "1.4.5"}], "folders": ["bazarr"],
+             "found_by": [], "configured": False},
+            {"block": "emby", "title": "Emby", "address": None, "version": None, "folders": ["emby"],
+             "found_by": [], "configured": False}]}))
     return _done(args, json.dumps({"ok": True, "found": [], "apps": [], "instances": {}, "errors": [], "at": at(0)}))
 
 
@@ -1209,7 +1373,13 @@ def demo_regex(rx, titles, timeout=None):
 
 
 def demo_test_notify(index):
-    raise ValueError("the demo sends no notification (nothing leaves this machine)")
+    """7.F10: a note, not a red error: the demo only says that nothing was sent"""
+    ts = (DEMO[0].cfg.get("notify") or {}).get("targets") or []
+    if not (isinstance(index, int) and 0 <= index < len(ts) and isinstance(ts[index], dict)):
+        raise ValueError("no such notification target")
+    kind = str(ts[index].get("type") or "ntfy").lower()
+    return (f"Demo: no test was sent to the {S.NOTIFY_TYPE_WORDS.get(kind, kind)} target. Nothing leaves this "
+            "machine from the demo; on a real install the test arrives within a few seconds.")
 
 
 def demo_update_check(now):
@@ -1334,6 +1504,7 @@ def make_broken(svc):
         fl["instances"].pop(n, None)
     fl["unreachable"] = list(BROKEN_DOWN)
     fl["connect_errors"] = dict(BROKEN_DOWN)
+    fl["unreachable_ui"] = {n: UI[n] for n in BROKEN_DOWN}     # where the app check tried each (arrtool's fleet)
     wj(fp, fl)
     fleet_sum = "FLEET: 0 danger, 1 warning(s), 0 health error(s) on 2 library(ies); 3 not reachable"
     stop = "SAFETY STOP (nothing removed there): radarr: 14 downloads would go (limit 5)"
@@ -1399,15 +1570,1519 @@ def make_broken(svc):
     svc.save()
 
 
-def build(tmp, broken=False):
+BASE_JOB_RESULTS = dict(JOB_RESULTS)
+# ------------------------------------------------------------------------------------------------ --unraid and --big
+# Two flags for review screenshots and the page tests: a server like the ones real owners run, not the tidy
+# five-library README demo. --unraid: the local connection (Unraid's way: each app found in a made-up appdata folder),
+# the cache, mover and parity checks answered from memory, the container's clock on UTC. --big: twelve libraries (four
+# read-only, two 4K pairs), a Lidarr, an archived copy, current arr versions with their Allowed Hosts warning, and
+# the optional features as a new owner has them (Leaving Soon and quarantine off, no notification target). --state
+# applied (the --big default): just applied, nothing staged, some results from an older version; staged: the
+# README's mid-review Changes. Nothing here changes the default demo: every new piece is behind a flag.
+VARIANT = {"unraid": False, "big": False, "state": "staged", "jellyfin": False}
+BASE_UI = dict(UI)                     # the default five (build() puts these back before each build)
+# name: (app, mode, port) for the libraries --big adds; radarr-4k and sonarr-4k turn read-only there too
+BIG_NEW = {"radarr-docs": ("radarr", "protect", 7880), "radarr-kids": ("radarr", "tiered", 7881),
+           "radarr-anime": ("radarr", "tiered", 7882), "radarr-classics": ("radarr", "tiered", 7883),
+           "sonarr-kids": ("sonarr", "protect", 8992), "sonarr-docs": ("sonarr", "tiered", 8993),
+           "sonarr-daily": ("sonarr", "tiered", 8994)}
+BIG_READ_ONLY = ("radarr-4k", "radarr-docs", "sonarr-4k", "sonarr-kids")
+BIG_MODES = {}                          # library -> mode, for title_info (filled by big_config)
+BIG_INDEX = {}                          # (library, id) -> the generated title (title, year, id, rt, seasons, eps)
+BIG_ARCHIVE = "_archive-20260101_readarr"
+# versions that pass arrtool.version_gate (Radarr 6, Sonarr 4: both under TESTED_MAJOR) and are new enough to raise
+# the Allowed Hosts health warning real installs show
+BIG_VERSIONS = {"radarr": "6.0.4.10291", "sonarr": "4.0.17.2952", "lidarr": "2.13.3.4711", "readarr": "0.4.18.2805",
+                "prowlarr": "2.1.5.5216"}
+ALLOWED_HOSTS = {"source": "AllowedHostsCheck", "type": "warning",
+                 "message": "Allowed Hosts is empty: requests by host name may be refused after an update",
+                 "wikiUrl": "https://wiki.servarr.com/"}
+# made-up words for the generated titles (two words and a year): never a real library's names
+WORDS_A = ["Silent", "Crimson", "Hollow", "Northern", "Glass", "Iron", "Paper", "Velvet", "Distant", "Broken",
+           "Golden", "Quiet", "Burning", "Frozen", "Hidden", "Lonely", "Painted", "Restless", "Salt", "Scarlet",
+           "Silver", "Sudden", "Twin", "Wild", "Amber", "Electric", "Falling", "Pale", "Rising", "Copper"]
+WORDS_B = ["Harbor", "Orchard", "Signal", "Meridian", "Lantern", "Garden", "Valley", "Engine", "Archive", "Island",
+           "Kingdom", "River", "Station", "Frontier", "Mirror", "Circuit", "Tide", "Compass", "Canyon", "Atlas",
+           "Ember", "Horizon", "Letter", "Machine", "Passage", "Summit", "Theory", "Voyage", "Lighthouse", "Quarry"]
+# library -> (generated titles, first id, episodes a title for Sonarr (seasons, episodes a season))
+BIG_SIZES = {"radarr": (1370, 3000, None), "radarr-docs": (300, 3000, None), "radarr-kids": (350, 3000, None),
+             "radarr-anime": (200, 3000, None), "radarr-classics": (300, 3000, None),
+             "sonarr": (190, 3000, (3, 9)), "sonarr-kids": (60, 3000, (2, 8)), "sonarr-docs": (40, 3000, (1, 10)),
+             "sonarr-daily": (12, 3000, (1, 25)), "sonarr-anime": (30, 3000, (1, 24))}
+BIG_4K_SHARED = 793                     # radarr titles that also have a 4K copy (radarr-4k), and sonarr-4k's share
+BIG_4K_SHARED_TV = 60
+
+
+def reset_variant(unraid=False, big=False, state=None, jellyfin=False):
+    """the module's shared tables back to the default demo, then the flags: a test can build the default demo after
+    a big one in the same process and get the same pages. jellyfin (only with big): a connected Jellyfin too"""
+    global NOW
+    VARIANT.update(unraid=bool(unraid), big=bool(big), state=state or ("applied" if big else "staged"),
+                   jellyfin=bool(jellyfin and big))
+    UI.clear()
+    UI.update(BASE_UI)
+    if big:
+        UI.update({n: f"http://192.168.1.10:{port}" for n, (_a, _m, port) in BIG_NEW.items()})
+    APP.clear()
+    APP.update({n: ("radarr" if n.startswith("radarr") else "sonarr") for n in UI})
+    JOB_RESULTS.clear()
+    JOB_RESULTS.update(BASE_JOB_RESULTS)
+    BIG_MODES.clear()
+    BIG_INDEX.clear()
+    BIG_REENCODED.clear()
+    rnd.seed(7)                         # the default demo's numbers, the same on every build
+    NOW = datetime.datetime.now().replace(second=0, microsecond=0)
+
+
+def lib_mode(lib, default):
+    """a library's mode as the demo's title lookups give it: the big config's, else the default demo's"""
+    return BIG_MODES.get(lib, default) if VARIANT["big"] else default
+
+
+def big_name(i, salt=0):
+    """the i-th generated title: two made-up words and a year"""
+    k = i * 7 + salt * 13
+    a, b = WORDS_A[k % len(WORDS_A)], WORDS_B[(k // len(WORDS_A) + i) % len(WORDS_B)]
+    n = i // (len(WORDS_A) * len(WORDS_B) // 3)
+    return (f"The {a} {b}" + (f" {n + 1}" if n else "")), 1962 + (k * 31 + i) % 63
+
+
+def big_config(cfg, tmp):
+    """--big: the twelve libraries, the Lidarr and the archived copy, the optional features as a new owner has them"""
+    inst = cfg["instances"]
+    base_r, base_s = dict(inst["radarr"]), dict(inst["sonarr"])
+    for n, (app, mode, port) in BIG_NEW.items():
+        src = base_r if app == "radarr" else base_s
+        c = {k: v for k, v in src.items() if k not in ("quality_profiles", "delay_profiles", "features", "primary")}
+        c.update(app=app, mode=mode, url=UI[n], api_key_env=n.upper().replace("-", "_") + "_API_KEY")
+        if mode != "protect":
+            c["score_profiles"] = ["1080p"]
+        else:
+            c.pop("score_profiles", None)
+        inst[n] = c
+    for n in ("radarr-4k", "sonarr-4k"):
+        inst[n] = {k: v for k, v in inst[n].items() if k not in ("features", "naming", "group_relabel",
+                                                                  "_group_relabel_why", "score_profiles")}
+        inst[n].update(mode="protect", uhd=True)
+        inst[n].pop("rename", None)
+    for n in ("radarr", "sonarr"):
+        inst[n]["primary"] = True
+    # the Lidarr and the old Readarr copy are not libraries in the config (only Radarr and Sonarr are): the app
+    # check finds them in the appdata folder and reports them (big_fleet)
+    BIG_MODES.update({n: c.get("mode") for n, c in inst.items()})
+    # a new owner's switches: Leaving Soon written but off, no notification target, Plex connected with no library
+    # picked, no queue_clean block (its defaults), qBittorrent set up with its buttons off
+    cfg["leaving_soon"]["enabled"] = False
+    cfg["notify"] = {"ntfy_url": None}
+    cfg["plex"]["sections"] = []
+    cfg.pop("queue_clean", None)
+    cfg.pop("quarantine", None)
+    # Folders filled in on Settings after the integrity scan last ran (it still says to set them: big_tasks)
+    cfg["storage"] = {"path_map": {"/data/media": "/media"}}
+    jobs = cfg["service"]["jobs"]
+    jobs["leaving-soon"] = {"enabled": False, "at": "06:00"}
+    jobs["hygiene-audit"] = {"enabled": True, "at": "07:45", "weekday": "sun"}
+    if VARIANT["jellyfin"]:
+        # --jellyfin: a Jellyfin connected beside Plex (its key saved on Settings), the date snapshot on and the
+        # date fix off, as a new owner turns them on (big_media writes what their runs left)
+        cfg["jellyfin"] = {"url": "http://jellyfin:8096", "api_key_env": "JELLYFIN_API_KEY",
+                           "sections": {"Movies": ["radarr"], "Shows": ["sonarr"]}}
+        jobs["media-snapshot"] = {"enabled": True, "at": "01:40"}
+        jobs["media-addedat"] = {"enabled": False, "every_hours": 1}
+    return cfg
+
+
+def unraid_config(cfg, tmp):
+    """--unraid: the local connection over a made-up appdata folder (each arr's config.xml with a port and a made-up
+    key), the server's address, the cache pool and parity file named, the mover's pid file left empty"""
+    appdata = os.path.join(tmp, "appdata")
+    ports = {n: int(u.rsplit(":", 1)[1]) for n, u in UI.items()}
+    ports.update({"prowlarr": 9696})
+    if VARIANT["big"]:
+        ports.update({"lidarr": 8686, BIG_ARCHIVE: 8787})
+    for n, port in ports.items():
+        d = os.path.join(appdata, *n.split("_", 1)) if n.startswith("_archive") else os.path.join(appdata, n)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "config.xml"), "w") as fh:
+            fh.write(f"<Config><Port>{port}</Port><UrlBase></UrlBase><ApiKey>demo-not-a-key-{len(n)}</ApiKey>"
+                     "</Config>\n")
+    for other in ("plex", "qbittorrent", "sabnzbd", "tautulli"):           # names only: nothing inside is read
+        os.makedirs(os.path.join(appdata, other), exist_ok=True)
+    cfg["connection"] = {"method": "local", "appdata": appdata, "host": "192.168.1.10", "cache_pool": "/mnt/cache",
+                         "mdstat": "/host/proc/mdstat"}
+    for c in cfg["instances"].values():           # local: each address and key comes from the app's own config.xml
+        c.pop("url", None)
+        c.pop("api_key_env", None)
+    return cfg
+
+
+def unraid_guards():
+    """the safety checks as an Unraid server with the mover's pid file not mounted answers them: cache and parity
+    read, the mover can't be checked (so the upgrade search waits), the queue fine. The mover's line is arrtool's own
+    (local_guards with no mover_pid; with nothing set it reads no path), so the demo shows whatever arrtool says"""
+    mover = next(g for g in T.local_guards({}, {}) if g["guard"] == "mover")
+    return [{"guard": "cache", "state": "ok", "detail": "cache is 41% full, 1123 GB free", "free_bytes": int(1123 * GB)},
+            mover,
+            {"guard": "parity", "state": "ok", "detail": "idle"},
+            {"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)"}]
+
+
+BIG_REENCODED = []           # (library, id) of the LEGACY264 files re-encoded to HEVC under their old name (big_files)
+
+
+def big_files():
+    """the generated libraries' files, as storage-audit lists them: about 3,000 movie files and 9,000 episode files,
+    radarr and sonarr sharing hundreds of titles with their 4K copies. Seeded on its own, so the default demo's
+    numbers stay the same"""
+    br = random.Random(11)
+    rows = []
+    for lib, (count, first, tv) in BIG_SIZES.items():
+        app = APP[lib]
+        salt = sorted(BIG_SIZES).index(lib)
+        for i in range(count):
+            title, year = big_name(i, salt)
+            item = first + i
+            ext = 900000 + salt * 10000 + i
+            x265 = br.random() < (0.9 if lib in BIG_READ_ONLY else 0.62)
+            g = ("Prof", "SEV", "QxR", "TAoE")[i % 4] if x265 else ("FLUX", "NTb", "CtrlHD")[i % 3]
+            # 8.3: files Optimizearr labelled itself (no release group when the naming fix ran; a big x264 file)
+            if lib in ("radarr", "sonarr", "radarr-classics") and i % 19 == 7:
+                g = "LEGACY265" if x265 else ("LEGACY264HQ" if lib == "radarr-classics" else "LEGACY264")
+            codec = "x265" if x265 else "x264"
+            if app == "radarr":
+                rt = 85 + (i * 17) % 80
+                BIG_INDEX[(lib, item)] = {"title": title, "year": year, "id": ext, "rt": rt}
+                size = int(rt * (0.05 if x265 else 0.1) * GB * (0.8 + 0.4 * br.random()))
+                name = f"{dotted(title)}.{year}.1080p.BluRay.{codec}-{g}.mkv"
+                if lib == "radarr" and g == "LEGACY264" and len(BIG_REENCODED) < 2:
+                    # re-encoded to HEVC in place after label-imports labelled it: the name (and its score) still
+                    # say x264, the video is x265 (the audit's re-encode suspects: big_mismatches)
+                    codec = "x265"
+                    BIG_REENCODED.append((lib, item))
+                rows.append(_big_row(lib, app, item, item * 10, title, year, None, ext, size, rt, codec, g, name,
+                                     f"/data/media/{lib}/{title} ({year})/{name}"))
+                if lib == "radarr" and i < BIG_4K_SHARED:
+                    k4 = item + 50000
+                    BIG_INDEX[("radarr-4k", k4)] = dict(BIG_INDEX[(lib, item)])
+                    nm = f"{dotted(title)}.{year}.2160p.UHD.BluRay.DV.HDR.x265-W4NK3R.mkv"
+                    rows.append(_big_row("radarr-4k", app, k4, k4 * 10, title, year, None, ext,
+                                         int(rt * 0.21 * GB * (0.9 + 0.2 * br.random())), rt, "x265", "W4NK3R", nm,
+                                         f"/data/media/movies-4k/{title} ({year})/{nm}", res="3840x2160", score=2400,
+                                         quality="Bluray-2160p"))
+                continue
+            seasons, eps = tv
+            rt = 24 if lib in ("sonarr-anime", "sonarr-kids") else 45
+            BIG_INDEX[(lib, item)] = {"title": title, "year": year, "id": ext, "rt": rt, "seasons": seasons,
+                                      "eps": eps}
+            for sn in range(1, seasons + 1):
+                for ep in range(1, eps + 1):
+                    nm = f"{dotted(title)}.S{sn:02d}E{ep:02d}.1080p.WEB-DL.{codec}-{g}.mkv"
+                    rows.append(_big_row(lib, app, item, item * 1000 + sn * 100 + ep, title, year, sn, ext,
+                                         int(rt * (0.012 if x265 else 0.028) * GB * (0.85 + 0.3 * br.random())), rt,
+                                         codec, g, nm, f"/data/media/{lib}/{title} ({year})/Season {sn:02d}/{nm}"))
+            if lib == "sonarr" and i < BIG_4K_SHARED_TV:
+                k4 = item + 50000
+                BIG_INDEX[("sonarr-4k", k4)] = dict(BIG_INDEX[(lib, item)])
+                for sn in range(1, seasons + 1):
+                    for ep in range(1, eps + 1):
+                        nm = f"{dotted(title)}.S{sn:02d}E{ep:02d}.2160p.WEB-DL.DV.HDR.H.265-FLUX.mkv"
+                        rows.append(_big_row("sonarr-4k", app, k4, k4 * 1000 + sn * 100 + ep, title, year, sn, ext,
+                                             int(rt * 0.11 * GB * (0.85 + 0.3 * br.random())), rt, "x265", "FLUX", nm,
+                                             f"/data/media/tv-4k/{title} ({year})/Season {sn:02d}/{nm}",
+                                             res="3840x2160", score=2100, quality="WEBDL-2160p"))
+    return rows
+
+
+def _big_row(lib, app, item, file_id, title, year, season, ext, size, rt, codec, group, name, path, res="1920x1080",
+             score=None, quality=None):
+    return {"lib": lib, "app": app, "item": item, "file": file_id, "title": title, "year": year, "season": season,
+            "tmdb": ext if app == "radarr" else None, "tvdb": ext if app == "sonarr" else None, "size": size,
+            "hours": round(rt / 60, 3), "codec": codec, "video": "HEVC" if codec == "x265" else "AVC", "res": res,
+            "hdr": "DV HDR10" if res.startswith("3840") else "", "audio": "EAC3 5.1",
+            "score": score if score is not None else LEGACY_SCORE[group] if group in LEGACY_SCORE else
+            ({"Prof": 5200, "SEV": 4700, "QxR": 3700}.get(group, 2700) if codec == "x265" else 1800),
+            "quality": quality or ("Bluray-1080p" if app == "radarr" else "WEBDL-1080p"), "path": path}
+
+
+# ---- the big variant, one function per area of the page. P01 fills the fleet, the jobs, the plan and Apply state
+# and the safety checks; the other areas are hooks a later change fills with the states real libraries have.
+def big_fleet(svc, sd):
+    """Apps: every library at a current version with the Allowed Hosts warning, the Lidarr (read only), the
+    archived copy (an old Readarr whose key no longer works), the 4K pairs' coverage"""
+    def matrix(n):
+        uhd = n.endswith("4k")
+        return {"profile": "2160p" if uhd else "1080p", "cutoff": "Remux-2160p" if uhd else "Bluray-1080p",
+                "upgrades": True, "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+                "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
+                "recycleBin set": True, "recycleBinCleanupDays": 7, "rssSyncInterval": 15,
+                "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 1}
+    insts = {}
+    for n in UI:
+        insts[n] = {"app": APP[n], "version": BIG_VERSIONS[APP[n]], "ui": UI[n], "health": [dict(ALLOWED_HOSTS)],
+                    "findings": [], "protected": n in BIG_READ_ONLY, "matrix": matrix(n), "profiles": profiles(n)}
+    insts["lidarr"] = {"app": "lidarr", "version": BIG_VERSIONS["lidarr"], "ui": "http://192.168.1.10:8686",
+                       "health": [dict(ALLOWED_HOSTS)], "findings": [], "read_only": True,
+                       "settings": {"naming": {"standardTrackFormat": "{Album Title}/{track:00} {Track Title}"},
+                                    "mediamanagement": {"copyUsingHardlinks": True, "recycleBin": ""}}}
+    insts[BIG_ARCHIVE] = {"app": "readarr", "read_only": True, "health": [], "findings": [
+        {"sev": "warn", "check": "unreachable", "msg": "not read: GET /system/status: HTTP 401 Unauthorized"}]}
+    fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
+    pr = dict(fl.get("prowlarr") or {}, version=BIG_VERSIONS["prowlarr"], health=[dict(ALLOWED_HOSTS)])
+    pr["sync"] = [{"arr": n, "state": "ok"} for n in UI if n not in BIG_READ_ONLY] + \
+        [{"arr": n, "state": "no app"} for n in BIG_READ_ONLY]
+    shared = sum(1 for k in BIG_INDEX if k[0] == "radarr-4k")
+    hd_only = sum(1 for k in BIG_INDEX if k[0] == "radarr") + len(MOVIES) - shared
+    wj(os.path.join(sd, "fleet.json"), dict(
+        fl, at=at(0, 1, 20), instances=insts, unreachable=[BIG_ARCHIVE],
+        connect_errors={BIG_ARCHIVE: "HTTP 401 Unauthorized"}, drift=[], prowlarr=pr,
+        coverage=[{"uhd": "radarr-4k", "hd": "radarr", "only_4k": 0, "only_4k_titles": [], "only_hd": hd_only,
+                   "only_hd_titles": ["Alien (1979)", "Arrival (2016)", "Drive (2011)"]},
+                  {"uhd": "sonarr-4k", "hd": "sonarr", "only_4k": 0, "only_4k_titles": [],
+                   "only_hd": sum(1 for k in BIG_INDEX if k[0] == "sonarr") - BIG_4K_SHARED_TV,
+                   "only_hd_titles": ["Breaking Bad (2008)", "Fargo (2014)"]}]))
+    big_fleet_findings(sd)
+
+
+def big_fleet_findings(sd):
+    """Apps: what a real fleet check finds besides Prowlarr. Eleven warnings over the libraries (with the archived
+    copy's one: twelve), one of them ending in a "(reason)" clause; folder names with commas in them; the naming
+    setting split two, two and one between the HD Radarr libraries (no majority), one side over 150 characters long;
+    the download clients with stalled torrents and downloads in post-processing; a 4K library with ten titles that have no 1080p copy. 8.3 for 2.x"""
+    fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
+    insts = fl.get("instances") or {}
+    ix_off = [x[0] for x in BIG_INDEXERS if x[1] == "torrent" and x[2]]
+    for n in ("radarr", "radarr-kids", "radarr-anime", "radarr-classics", "sonarr", "sonarr-docs"):
+        insts[n]["findings"].append(T.finding(
+            "warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(ix_off)} indexers: "
+            f"{', '.join(ix_off)} (a removed release can come straight back under another name)",
+            "the indexer's settings in the arr (Prowlarr keeps it on later syncs)", names=ix_off))
+    for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
+        insts[n]["findings"].append(T.finding(
+            "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB the arr soon refuses "
+            "imports (minimum free space when importing is 10000 MB)",
+            "free space on the array, or lower Settings → Media Management → Minimum Free Space"))
+    for a, b in (("radarr-kids", "radarr-anime"), ("radarr-anime", "radarr-kids")):
+        insts[a]["findings"].append(T.finding("warn", "recycle-shared", f"recycle bin /data/recycle/movies is shared "
+                                                                        f"with {b}"))
+    folders = ["Crimson, Harbor (2004)", "Salt, Iron and Glass (1998)", "Quiet Valley (2011)",
+               "Twin, Paper Lantern (1987)", "Velvet Signal (2019)"]
+    insts["radarr"]["findings"].append(T.finding(
+        "info", "unmapped-folders", f"{len(folders)} folders in the root folders that no title owns: "
+        + ", ".join(folders), "Library Import, or move them out (never deleted by this tool)", names=folders))
+    long_fmt = ("{Movie CleanTitle} {(Release Year)} {edition-{Edition Tags}} {[Custom Formats]}{[Quality Full]}"
+                "{[MediaInfo VideoDynamicRangeType]}{[HDR]}{-Release Group}")      # over 150 characters
+    short_fmt = "{Movie Title} ({Release Year}) {Quality Full}"
+    # the HD Radarr libraries split two against two, with a fifth on its own: no majority (the 4K one is compared
+    # only with 4K libraries, as the settings matrix does)
+    for i, n in enumerate(sorted(x for x in insts if APP.get(x) == "radarr" and not x.endswith("4k"))):
+        insts[n]["settings"] = {"standardMovieFormat": "{Movie Title} {Quality Full}" if i == 4 else
+                                long_fmt if i % 2 else short_fmt, "copyUsingHardlinks": True, "rssSyncInterval": 15}
+    insts["radarr-4k"]["settings"] = {"standardMovieFormat": long_fmt, "copyUsingHardlinks": True,
+                                      "rssSyncInterval": 15}
+    for n in insts:
+        insts[n]["findings"].sort(key=lambda x: T.SEV_ORDER.get(x["sev"], 3))
+    fl["drift"] = T.sibling_drift(insts)
+    fl["download_clients"] = [
+        {"kind": "qbit", "client": "qBittorrent", "version": "v5.1.2", "ok": True, "connection": "connected",
+         "queue": 37, "downloading": 9, "stalled": 4, "free_gb": 1123.0},
+        # SABnzbd (its block set on Settings after the Usenet check last ran: big_tasks) with three downloads still
+        # unpacking: the row's stalled / post-processing count
+        {"kind": "sab", "client": "SABnzbd", "ok": True, "version": "4.5.2", "connection": "downloading",
+         "queue": 6, "downloading": 4, "post_processing": 3, "free_gb": 1123.0}]
+    gone = [big_name(BIG_SIZES["radarr"][0] + i, 1) for i in range(10)]
+    # P25 (3.F37): the 4K-only examples are titles of radarr-4k (their 1080p copy gone), with their ids there, so
+    # each links its title page as the 1080p side's do
+    gone_ids = {}
+    for i, (t, y) in enumerate(gone):
+        k4 = BIG_SIZES["radarr"][1] + BIG_SIZES["radarr"][0] + i + 50000
+        BIG_INDEX[("radarr-4k", k4)] = {"title": t, "year": y, "id": 980000 + i, "rt": 120}
+        gone_ids[f"{t} ({y})"] = k4
+    t4 = sorted(gone_ids)
+    fl["coverage"] = [dict(c, only_4k=10, only_4k_titles=t4, only_4k_ids=[gone_ids[t] for t in t4])
+                      if c.get("uhd") == "radarr-4k" else c for c in fl.get("coverage") or []]
+    # P25 (3.F37): the 1080p-only examples are real titles of the 1080p library (no 4K copy), with their ids, as
+    # arrtool's coverage() writes them: each links its title page, "and N more" after them
+    for c in fl["coverage"]:
+        hd, uhd = c.get("hd"), c.get("uhd")
+        has4k = {(BIG_INDEX[k]["title"], BIG_INDEX[k]["year"]) for k in BIG_INDEX if k[0] == uhd}
+        ex = sorted((f"{v['title']} ({v['year']})", k[1]) for k, v in BIG_INDEX.items()
+                    if k[0] == hd and (v["title"], v["year"]) not in has4k)[:30]
+        if ex:
+            c["only_hd_titles"], c["only_hd_ids"] = [t for t, _ in ex], [i for _, i in ex]
+    wj(os.path.join(sd, "fleet.json"), fl)
+
+
+# ---- P02 (8.3): the states real libraries have. Every report below has the shape arrtool writes it in (the shapes
+# are built with arrtool's own functions where it has one: prowlarr_report, indexer_health, sibling_drift,
+# scorecard_table, ...). Each block names the review issues it serves. The numbers agree on purpose, except where a
+# comment says they differ on purpose (a report from before the Apply, a scorecard 19 hours old).
+class _MemClient:
+    """an app's GET answers from memory, for arrtool's report builders (prowlarr_report, indexer_health): nothing is
+    sent anywhere"""
+
+    def __init__(self, answers, base=""):
+        self.answers, self.base = answers, base
+
+    def get(self, path):
+        return self.answers.get(str(path).split("?", 1)[0], [])
+
+
+def _with_clock(t, fn, *a, **k):
+    """run an arrtool writer as if it were `t` (its journals stamp now())"""
+    old = T.now
+    T.now = lambda: t
+    try:
+        return fn(*a, **k)
+    finally:
+        T.now = old
+
+
+# Prowlarr's thirteen indexers (made-up names): (name, protocol, enable, priority, queries, rss, failed, grabs,
+# avg ms, tags). Five are off: two of them have lost their definition, one is the indexer failing for 219 hours that
+# the page turned off (Activity holds that write), two the owner turned off long ago. 8.3: 2.x, 3.x
+BIG_INDEXERS = [
+    ("UsenetPrime", "usenet", True, 10, 9120, 3040, 12, 410, 640, ["hd"]),
+    ("NZBVault", "usenet", True, 15, 8410, 2800, 30, 352, 990, ["hd"]),
+    ("Orbit NZB", "usenet", True, 20, 7230, 2410, 2650, 96, 5210, ["hd"]),
+    ("TorrentHub", "torrent", True, 25, 9800, 3260, 80, 214, 1730, ["hd"]),
+    ("Pinewood NZB", "usenet", True, 25, 6020, 2010, 20, 141, 880, ["hd"]),
+    ("Lumen Torrents", "torrent", True, 30, 5810, 1940, 61, 88, 2410, ["hd"]),
+    ("Copperfield NZB", "usenet", True, 30, 4400, 1470, 15, 0, 1210, ["hd"]),
+    ("Meridian Torrents", "torrent", True, 35, 3920, 1310, 44, 37, 2980, ["hd"]),
+    ("Harborline", "torrent", False, 25, 2210, 740, 2950, 3, 8400, []),
+    ("DriftNZB", "usenet", False, 40, 0, 0, 0, 0, None, []),
+    ("SignalBay", "torrent", False, 40, 0, 0, 0, 0, None, []),
+    ("OpenTracker", "torrent", False, 50, 0, 0, 0, 0, None, []),
+    ("Quarry Tracker", "torrent", False, 50, 0, 0, 0, 0, None, []),
+]
+BIG_NODEF = ("DriftNZB", "SignalBay")
+BIG_FAILING = "Harborline"                 # failing for 219 h when the Apps check ran; the page then turned it off
+BIG_FAILING_H = 219
+
+
+def _big_prowlarr_answers(when_ts):
+    """Prowlarr's GET answers as the Apps check read them, `when_ts` its run time"""
+    ixs = [{"id": i + 1, "name": n, "protocol": p, "enable": on, "priority": pr, "tags": [1] if tags else [],
+            "privacy": "public" if p == "torrent" else "private",
+            "fields": [{"name": "baseUrl", "value": f"https://{n.lower().replace(' ', '')}.example"}]}
+           for i, (n, p, on, pr, q, rss, fail, gr, ms, tags) in enumerate(BIG_INDEXERS)]
+    stats = {"indexers": [{"indexerId": i + 1, "numberOfQueries": q, "numberOfRssQueries": rss,
+                           "numberOfFailedQueries": fail, "numberOfFailedRssQueries": 0, "numberOfGrabs": gr,
+                           "numberOfAuthQueries": 0, "numberOfFailedGrabs": 0, "averageResponseTime": ms}
+                          for i, (n, p, on, pr, q, rss, fail, gr, ms, tags) in enumerate(BIG_INDEXERS)]}
+    k = next(i + 1 for i, x in enumerate(BIG_INDEXERS) if x[0] == BIG_FAILING)
+    iso_ = lambda s: datetime.datetime.utcfromtimestamp(s).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
+    status = [{"indexerId": k, "initialFailure": iso_(when_ts - BIG_FAILING_H * 3600 - 600),
+               "mostRecentFailure": iso_(when_ts - 900),
+               # Prowlarr's backoff ran out between the Apps check and now: the page reads a time in the past
+               "disabledTill": iso_(when_ts + 40 * 60)}]
+    health = [dict(ALLOWED_HOSTS),
+              {"source": "IndexerNoDefinitionCheck", "type": "error",
+               "message": f"Indexers have no definition and will not work: {', '.join(BIG_NODEF)}. Please remove "
+                          "and (or) re-add to Prowlarr", "wikiUrl": "https://wiki.servarr.com/"}]
+    apps = [{"id": i + 1, "name": n, "implementation": APP[n].capitalize(), "syncLevel": "fullSync",
+             "tags": [1] if n in ("radarr-4k", "sonarr-4k") else [],
+             "fields": [{"name": "baseUrl", "value": UI[n]}]}
+            for i, n in enumerate(n for n in UI if n not in ("radarr-docs", "sonarr-kids"))]
+    return {"/health": health, "/indexer": ixs, "/applications": apps, "/tag": [{"id": 1, "label": "hd"}],
+            "/indexerstatus": status, "/indexerstats": stats}
+
+
+def big_prowlarr(svc, sd):
+    """Apps and Indexers: Prowlarr's thirteen indexers (five off, two with no definition named by one health error,
+    one failing for 219 hours that the page already turned off), the same indexer-tags finding eight times, and a
+    scorecard 19 hours old that disagrees with the Apps check. 8.3 for 2.x, 3.x, 4.x (Apps, Indexers)"""
+    fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
+    when = S.parse_iso(fl.get("at")) or NOW
+    when_ts = time.mktime(when.timetuple())
+    ans = _big_prowlarr_answers(when_ts)
+    pcli = _MemClient(ans, "http://192.168.1.10:9696")
+    arrs = {n: (_MemClient({"/indexer": [{"id": i + 1, "name": f"{x[0]} (Prowlarr)", "priority": x[3]}
+                                         for i, x in enumerate(BIG_INDEXERS) if x[2]]}), APP[n], UI[n])
+            for n in UI if n not in BIG_READ_ONLY}
+    findings, summ = T.prowlarr_report(pcli, arrs, 6, when_ts)
+    ih = T.indexer_health(pcli, 30, 3000, 0.2, None, when_ts)
+    findings = sorted(findings + T.indexer_health_findings(ih), key=lambda x: T.SEV_ORDER.get(x["sev"], 3))
+    pr = dict(summ, name="prowlarr", version=BIG_VERSIONS["prowlarr"], findings=findings, indexer_health=ih)
+    pr["sync"] = [dict(r, state="no app") if r["arr"] in BIG_READ_ONLY else r for r in pr["sync"]] + \
+        [{"arr": n, "app": APP[n], "state": "no app", "missing": [], "extra": [], "local": [], "priority": []}
+         for n in BIG_READ_ONLY]
+    fl["prowlarr"] = pr
+    wj(os.path.join(sd, "fleet.json"), fl)
+    big_scorecard(svc, sd)
+
+
+def big_scorecard(svc, sd):
+    """the scorecard as its run 19 hours ago left it: it disagrees with the newer Apps check (other query counts, a
+    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 32% of the time
+    (Orbit NZB), eight suggested
+    priorities of which two are for indexers now off or without a definition, release groups with no result yet and
+    groups that are only a piece of a name. 8.3 for 4.x (Indexers)"""
+    br = random.Random(23)
+    t0 = NOW - datetime.timedelta(hours=19)
+    rows = []
+    # (indexer, grabs, imported share, failed share) -> one row per grab, as score_grabs makes them
+    plan = [("UsenetPrime", 214, 0.94, 0.03), ("NZBVault", 167, 0.9, 0.05), ("TorrentHub", 121, 0.78, 0.04),
+            ("Orbit NZB", 58, 0.35, 0.5), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
+            ("Harborline", 14, 0.5, 0.36), ("DriftNZB", 9, 0.67, 0.22)]
+    # groups as grabs carry them (never one of Optimizearr's own LEGACY labels: those are given to files after import)
+    groups = ["Prof", "SEV", "QxR", "TAoE", "FLUX", "NTb", "CtrlHD", "NTG", "DDP5", "H", "x265", "AAC2"]
+    for ix, n, ok, bad in plan:
+        for k in range(n):
+            g = groups[(k * 7 + len(ix)) % len(groups)]
+            r = br.random()
+            res = "imported" if r < ok else "failed" if r < ok + bad else "pending"
+            row = {"instance": "radarr" if k % 3 else "sonarr", "app": "radarr" if k % 3 else "sonarr",
+                   "at": (t0 - datetime.timedelta(hours=k * 3)).isoformat(timespec="seconds"),
+                   "title": f"Some.Title.{k}.1080p.BluRay.x265-{g}", "indexer": ix, "group": g,
+                   "codec": "x265" if g in ("Prof", "SEV", "QxR", "TAoE", "x265") else "x264", "result": res}
+            if res == "imported":
+                row["hours"] = round(0.2 + br.random() * 6, 2)
+            rows.append(row)
+    # groups seen only in grabs that haven't finished: a row with no result
+    for g in ("NovaEnc", "Vyndros"):
+        rows.append({"instance": "sonarr", "app": "sonarr", "at": at(0, 20), "title": f"Some.Show.S01E01.1080p.WEB."
+                     f"x265-{g}", "indexer": "UsenetPrime", "group": g, "codec": "x265", "result": "pending"})
+    # one group's grabs spread over cut-off pieces of its name (release titles the scorecard couldn't parse whole):
+    # the page leaves the pieces out and says so. P15 (1.F33)
+    for k, g in enumerate(("N", "Nor", "Nort", "Northlight", "Northlight")):
+        rows.append({"instance": "radarr", "app": "radarr", "at": at(1, k), "title": f"Some.Film.{k}.1080p.BluRay."
+                     f"x265-{g}", "indexer": "NZBVault", "group": g, "codec": "x265", "result": "imported",
+                     "hours": 1.5})
+    ix = T.scorecard_table(rows, "indexer")
+    grp = T.scorecard_table(rows, "group")
+    pri = T.suggest_priorities(ix)
+    # Prowlarr's numbers as the scorecard read them then (not the Apps check's, run since)
+    old = {x[0]: x for x in BIG_INDEXERS}
+    for r in ix:
+        o = old.get(r["indexer"])
+        r["priority"], r["suggest"] = (o[3] if o else None), pri.get(r["indexer"])
+        r["prowlarr"] = {"queries": int(o[4] * 0.97), "grabs": o[7], "failed_queries": o[6], "avg_ms": o[8]} \
+            if o else None
+    flags = {"Orbit NZB": ["SLOW", "FAILING"], "Harborline": ["DISABLED", "FAILING"]}
+    ih = {"days": 30, "slow_ms": 3000, "fail_share": 0.2, "cloudflare_unmatched": [], "rows": [
+        {"name": n, "id": i + 1, "enable": on or n == BIG_FAILING, "privacy": None, "protocol": p, "priority": pr,
+         "avg_ms": ms, "queries": int(q * 0.97), "rss_queries": rss, "auth_queries": 0, "grabs": gr,
+         "failed_queries": int(fail * 0.97), "failed_grabs": 0,
+         "fail_share": round(int(fail * 0.97) / (int(q * 0.97) + rss), 3) if q else None,
+         "flags": flags.get(n, []), "cloudflare": [],
+         **({"disabled_till": (datetime.datetime.utcnow() - datetime.timedelta(hours=2)).strftime(
+             "%Y-%m-%dT%H:%M:%SZ")} if n == BIG_FAILING else {})}
+        for i, (n, p, on, pr, q, rss, fail, gr, ms, tags) in enumerate(BIG_INDEXERS)]}
+    wj(os.path.join(sd, "scorecard.json"), {"at": t0.isoformat(timespec="seconds"), "days": 30, "grabs": len(rows),
+                                            "indexers": ix, "groups": grp[:300], "lq_candidates": [],
+                                            "indexer_health": ih})
+    flagged = sum(1 for r in ih["rows"] if r["flags"])
+    _job(svc, "scorecard", 19, 0, f"SCORECARD: {len(ix)} indexer(s), {len(grp)} group(s), 0 LQ candidate(s), "
+                                  f"{flagged} flagged Prowlarr indexer(s)", 44)
+
+
+def _job(svc, name, hours, rc, summary, dur=30, runs=None, log_runs=None, log_lines=None):
+    """a job's last result as the scheduler stores it (service.run_job): its run dots worked out the same way, and
+    its log with one ===== line a run. runs: hours ago of earlier runs (oldest first, each with this rc and summary);
+    log_runs: how many of the newest runs the log still holds (an older log was rotated away); log_lines: the last
+    run's printed lines"""
+    t = NOW - datetime.timedelta(hours=hours)
+    j = {"last": t.isoformat(timespec="seconds"), "rc": rc, "duration": dur, "summary": summary, "fails": 0}
+    kind = "setup" if S.needs_setup(j) else "findings" if rc or S.report_findings(name, summary) else "ok"
+    starts = [NOW - datetime.timedelta(hours=h) for h in (runs or [])] + [t]
+    j["runs"] = [{"at": s.isoformat(timespec="seconds"), "rc": rc, "kind": kind} for s in starts][-S.JOB_RUNS_KEPT:]
+    if name == "verify":
+        j["passed"] = j["last"] if rc == 0 else None
+    svc.jobs[name] = j
+    keep = starts[-(log_runs or len(starts)):]
+    with open(os.path.join(svc.state_dir, "logs", f"{name}.log"), "w") as fh:
+        for s in keep:
+            fh.write(f"\n===== {s:%Y-%m-%d %H:%M:%S} arrtool {name} (demo: answered from memory)\n")
+            fh.write("\n".join(log_lines if (log_lines and s == t) else [summary]) + "\n")
+    return j
+
+
+def big_tasks(svc, sd):
+    """Tasks and Status: results that mislead today when read alone. The Apps check found warnings and a health error
+    but exit 0 (nothing new); the upgrade report found loops but exit 0; drift found differences before the last
+    Apply; the Plex snapshot read no library; the Usenet check and the integrity scan need setting up (the scan's
+    Folders are set now, after it ran); the scorecard flagged indexers with no To fix row; the config check's log is
+    long; one job keeps seven run dots while its log holds two runs. Leaving Soon is off (no result of its own).
+    8.3 for 1.x (Tasks, Status)"""
+    for p in (os.path.join(sd, T.LEAVING_SOON_REPORT),):
+        if os.path.exists(p):
+            os.remove(p)
+    shutil.rmtree(os.path.join(sd, "journals"), ignore_errors=True)
+    svc.jobs["leaving-soon"] = {}                 # never ran: the job is off
+    fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
+    cnt = collections.Counter()
+    for v in (fl.get("instances") or {}).values():
+        cnt.update(f["sev"] for f in v.get("findings") or [])
+        cnt["health_error"] += sum(1 for h in v.get("health") or [] if h.get("type") == "error")
+    pr = fl.get("prowlarr") or {}
+    cnt.update(f["sev"] for f in pr.get("findings") or [])
+    cnt["health_error"] += sum(1 for h in pr.get("health") or [] if h.get("type") == "error")
+    _job(svc, "fleet", 1.3, 0, f"FLEET: {cnt['danger']} danger, {cnt['warn']} warning(s), {cnt['health_error']} "
+                               f"health error(s) on {len(fl.get('instances') or {})} instance(s), 0 new", 71)
+    # (the upgrade report's loops: big_agree, once big_upgrades wrote its report)
+    # drift ran before the Apply (50 minutes ago): its differences were what the Apply then sent
+    _job(svc, "drift", 3, 1, "DRIFT: radarr: 48 difference(s) from desired state", 39,
+         log_lines=["DRIFT:", "  radarr: 48 difference(s) from desired state"])
+    _job(svc, "plex-snapshot", 6, 0, "PLEX SNAPSHOT: 0 item(s) in 0 section(s)", 4)
+    # the Usenet check ran before its sab block was set on Settings (Apps reads SABnzbd now): it still says to set it
+    sab = ('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
+           '(SABnzbd > Config > General > API Key), or an nzbget block: {"url": "http://nzbget:6789", '
+           '"user_env": "NZBGET_USER", "pass_env": "NZBGET_PASSWORD"}. Optional: path_map to check complete/ '
+           'folders, read-only.')
+    _job(svc, "usenet-audit", 7, 0, S.summary_of([sab]), 2, log_lines=[sab])
+    # the scan ran before Folders (storage.path_map) was filled in on Settings: it still says to set it
+    integ = "INTEGRITY SCAN: needs storage.path_map (the arrs' paths as this machine sees them); nothing scanned"
+    _job(svc, "integrity-scan", 30, 2, integ, 1)
+    wj(os.path.join(sd, "integrity-scan.json"), {"at": at(0, 30), "ffprobe": True, "skipped": "no storage.path_map",
+                                                 "failures": []})
+    # the config check: its newest run printed more than 400 lines, one ===== part per library (not a run of its
+    # own), and its count line says "0 failures" (not an error)
+    vlines = [x for n in sorted(UI) for x in [f"===== {n} (test title: demo)"]
+              + [f"  [ok  ] {n}: test release {k}" for k in range(36)]]
+    vlines += ["", f"{36 * len(UI)} parser checks, 0 failures, 0 inconclusive", "VERIFY PASSED"]
+    # each printed line stamped with its time, as the service's pump writes it (only the run's own ===== line isn't)
+    t_v = NOW - datetime.timedelta(hours=50 / 60)
+    vlines = [f"{t_v + datetime.timedelta(seconds=i // 10):%H:%M:%S} {x}" for i, x in enumerate(vlines)]
+    _job(svc, "verify", 50 / 60, 0, "VERIFY PASSED", 88, runs=[24 + 50 / 60, 48 + 50 / 60], log_lines=vlines)
+    # the service's own log: an alert and the line that says it cleared (nothing is wrong now), written ahead of the
+    # lines the service stamped "now", so the log reads in time order
+    t_alert, t_ok = NOW - datetime.timedelta(hours=5), NOW - datetime.timedelta(hours=3)
+    slog = os.path.join(svc.state_dir, "logs", "service.log")
+    try:
+        with open(slog, encoding="utf-8") as fh:
+            later = fh.read()
+    except OSError:
+        later = ""
+    with open(slog, "w", encoding="utf-8") as fh:
+        fh.write(f"{t_alert:%m-%d %H:%M} ALERT apply from the page failed: radarr: HTTP 500\n"
+                 f"{t_ok:%m-%d %H:%M} RESOLVED apply from the page failed: resolved after 2 h\n"
+                 f"{t_ok:%m-%d %H:%M} config reloaded\n" + later)
+    # (the audit's seven run dots and its rotated log: big_agree, once its report is written)
+    svc.next = {k: S.next_run(svc.job_spec(k), NOW, S.parse_iso((svc.jobs.get(k) or {}).get("last")))
+                for k in S.JOB_ORDER}
+
+
+def _big_titles(lib, codec=None, n=None, skip=0):
+    """the generated titles of one library (first file of each), optionally of one codec: [(file row)]"""
+    seen, out = set(), []
+    for r in ALL_FILES:
+        if r["lib"] != lib or (lib, r["item"]) not in BIG_INDEX or r["item"] in seen:
+            continue
+        if codec and r["codec"] != codec:
+            continue
+        seen.add(r["item"])
+        out.append(r)
+    return out[skip:skip + n] if n is not None else out[skip:]
+
+
+def _big_eps(lib, item, season=None):
+    return [r for r in ALL_FILES if r["lib"] == lib and r["item"] == item and (season is None or r["season"] == season)]
+
+
+def big_fix(svc, sd):
+    """To fix at the scale real libraries have: hundreds of broken-file rows (one short season, low bitrates, one
+    unreadable file), audio-language rows of both kinds, 349 mis-scored files from an audit made before the Apply,
+    two encodes held as Remux, 18 looping titles (15 a single downgrade), new groups that are only tokens, 18
+    suggested ranks, 25 requests, Dubbed and Subtitles rows over several seasons, encodes far smaller than their group,
+    169 Keep ideas, and files labelled LEGACY264 / LEGACY265 / LEGACY264HQ (the legacy import tag). 8.3 for 9.x, 7.x,
+    4.x (To fix, Mismatches, Ranks)"""
+    big_mismatches(svc, sd)
+    big_rename_plan(svc, sd)
+    big_import_check(sd)
+    big_groups(sd)
+    big_requests(sd)
+    big_subs(sd)
+    big_group_audit(sd)
+    big_watch(sd)
+
+
+def big_mismatches(svc, sd):
+    """the audit 10 hours ago (before the Apply): 349 mis-scored x265 files from the ranked groups, names that
+    already carry codec and group (the formats the Apply sent score them right; the audit hasn't run since): radarr
+    121, sonarr 226 (206 with no stored release name, as season packs leave them), sonarr-anime 2; two encodes
+    radarr holds as Remux-1080p (their reasons from arrtool's own remux_row); and two re-encode suspects labelled
+    LEGACY264 (label-imports labelled the x264 file, then it was re-encoded to HEVC in place, keeping its name).
+    Each row is about its file as the title page shows it (the file's own group and name), and the title pages with
+    special states (BIG_TITLE_*) are left out, so the audit and those pages never disagree. A file Optimizearr
+    labelled LEGACY26x is never a mis-scored row: arrtool's audit counts only groups with an x265 rank"""
+    special = {BIG_TITLE_UNREACHABLE, BIG_TITLE_ANNOUNCED, BIG_TITLE_HISTORY, BIG_TITLE_AT_CUTOFF}
+
+    def ranked(r):
+        return (r["lib"], r["item"]) not in special and r["path"].rsplit("-", 1)[-1][:-4] in TIER_OF and \
+            TIER_OF[r["path"].rsplit("-", 1)[-1][:-4]].startswith("x265")
+
+    def row(cause, r, name=None):
+        g = r["path"].rsplit("-", 1)[-1][:-4]
+        return {"cause": cause, "title": r["title"], "season": r["season"], "item": r["item"], "group": g,
+                "tier": TIER_OF[g], "name": name or os.path.basename(r["path"])[:-4], "x264_formats": [],
+                "score": 0, "monitored": True}
+    rad_titles = [r for r in _big_titles("radarr", "x265") if ranked(r)]
+    rad = [row("no_tier_match", r) for r in rad_titles[:121]]
+    son_files = [r for r in ALL_FILES if r["lib"] == "sonarr" and r["codec"] == "x265" and r["item"] >= 3000
+                 and ranked(r)]
+    son = [row("no_release_name", r, name=f"{dotted(r['title'])}.S{r['season']:02d}.1080p.BluRay.x265-"
+                                         f"{r['path'].rsplit('-', 1)[-1][:-4]}") for r in son_files[:206]]
+    son += [row("no_tier_match", r) for r in son_files[206:226]]
+    ani_files = [r for r in ALL_FILES if r["lib"] == "sonarr-anime" and r["item"] >= 3000 and ranked(r)][:2]
+    ani = [row("name_lacks_group", r, name=f"{r['title']} - S{r['season']:02d}E{k + 1:02d} [Bluray-1080p][x265].mkv")
+           for k, r in enumerate(ani_files)]
+    # two encodes held as Remux-1080p, judged by arrtool's own remux_row: one by its codec (no release name kept),
+    # one by its release name (the codec not read); each names its own group and release
+    model = svc.load_model()
+    remux = []
+    for k, r in enumerate(rad_titles[130:132]):
+        base = os.path.basename(r["path"])
+        f = {"id": r["file"], "relativePath": base, "releaseGroup": r["path"].rsplit("-", 1)[-1][:-4],
+             "quality": {"quality": {"name": "Remux-1080p", "source": "bluray", "modifier": "remux",
+                                     "resolution": 1080}},
+             "mediaInfo": {"videoCodec": "x265" if k == 0 else ""}}
+        if k:
+            f["sceneName"] = base[:-4]
+        x = T.remux_row(model, "radarr", "radarr", f"{r['title']} ({r['year']})", r["item"], f)
+        remux.append({k_: x.get(k_) for k_ in ("title", "item", "file", "season", "name", "quality", "to", "why")})
+    # re-encode suspects: HEVC on disk under a name that says x264 (mismatch_report's own test)
+    reenc = [{"title": r["title"], "item": r["item"], "season": None, "group": "LEGACY264",
+              "name": os.path.basename(r["path"])} for r in ALL_FILES if (r["lib"], r["item"]) in BIG_REENCODED]
+
+    def block(app, rows, rem=(), re_=()):
+        return {"app": app, "counts": dict(collections.Counter(r["cause"] for r in rows)),
+                "reencode_suspects": len(re_), "rows": rows[:500], "reencode": list(re_),
+                "remux_mislabeled": len(rem), "remux": list(rem)}
+    inst = {"radarr": block("radarr", rad, remux, reenc), "sonarr": block("sonarr", son),
+            "sonarr-anime": block("sonarr", ani)}
+    # as arrtool's audit writes it: every library it checked (each one not read only), the clean ones empty
+    for n, c in sorted((svc.cfg.get("instances") or {}).items()):
+        if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect":
+            inst.setdefault(n, block(c["app"], []))
+    wj(os.path.join(sd, "mismatches.json"), {"at": at(0, 10), "instances": inst})
+
+
+def big_rename_plan(svc, sd):
+    """the Naming fix's preview, made just after the audit: radarr's and sonarr's naming formats lack the codec and
+    the group, the read-only and other libraries left out (each with why), and five titles to rename from the
+    mis-scored list"""
+    write_rename_plan(sd, svc.cfg)
+    rp = T.read_json_quiet(os.path.join(sd, "rename-plan.json"))
+    mm = T.read_json_quiet(os.path.join(sd, "mismatches.json"))["instances"]
+    order = []
+    for n, k in (("sonarr", 2), ("radarr", 3)):
+        seen = set()
+        for x in mm[n]["rows"]:
+            if x["item"] not in seen and len(seen) < k:
+                seen.add(x["item"])
+                order.append({"instance": n, "id": x["item"], "title": x["title"], "monitored": True})
+    rp.update(made=at(0, 9), order=order)
+    wj(os.path.join(sd, "rename-plan.json"), rp)
+
+
+def big_import_check(sd):
+    """import-check: 460-odd rows. One sonarr season of 9 episodes all "runs 25 min, expected about 120" (the series'
+    runtime is wrong in its metadata), more of the same across other series, 50 files with a low bitrate (some of
+    them LEGACY264 / LEGACY264HQ), one unreadable file, and 24 audio-language rows: 12 where English is in the file
+    but not first, 12 with no track in a wanted language (three-letter codes, one with a long list), one of them a
+    title the Subtitles check lists as Dubbed"""
+    inst = collections.defaultdict(lambda: {"checked": 0, "no_mediainfo": 0, "rows": []})
+
+    def add(lib, r, probs, name=None):
+        inst[lib]["rows"].append({"title": r["title"], "year": r["year"], "season": r["season"],
+                                  "file": name or os.path.basename(r["path"]), "item_id": r["item"],
+                                  "file_id": r["file"], "problems": probs})
+    short = "runs 25 min, expected about 120 (cut short, or a sample)"
+    shows = _big_titles("sonarr")
+    for r in _big_eps("sonarr", shows[4]["item"], 2):            # the whole short season: one show, S02, 9 episodes
+        add("sonarr", r, [short])
+    k = 0
+    for s in shows[5:]:
+        for r in _big_eps("sonarr", s["item"]):
+            if k >= 380:
+                break
+            add("sonarr", r, [f"runs {18 + k % 9} min, expected about {45 if k % 3 else 60} (cut short, or a sample)"])
+            k += 1
+    for i, r in enumerate(_big_titles("radarr-kids", "x264", 50)):
+        g = ("LEGACY264", "LEGACY264", "LEGACY264HQ", "FLUX", "NTb")[i % 5]
+        nm = os.path.basename(r["path"]).rsplit("-", 1)[0] + f"-{g}.mkv"
+        add("radarr-kids", r, [f"{1.1 + (i % 9) / 10:.2f} Mbit/s overall: small for 1080p, maybe too small: play a "
+                               "minute of it"], name=nm)
+    r = _big_titles("radarr-classics", "x265", 1)[0]
+    add("radarr-classics", r, ["no runtime: the file may be unreadable"],
+        name=os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv")
+    for i, r in enumerate(_big_titles("radarr", "x264", 12, skip=40)):
+        add("radarr", r, [f"first audio track is {('spa', 'ita', 'fre', 'ger')[i % 4]} "
+                          f"({('spa', 'ita', 'fre', 'ger')[i % 4]}/eng); players start with it"])
+    langs = ["ita", "ger", "rus", "pol", "hun", "cze"]
+    for i, r in enumerate(_big_titles("radarr", "x264", 11, skip=60)):
+        add("radarr", r, [f"audio is {langs[i % 6]}; wanted English"])
+    # the long list, and the title the Subtitles check also lists as Dubbed (big_subs)
+    r = _big_titles("radarr", "x264", 1, skip=80)[0]
+    add("radarr", r, ["audio is fre/ger/ita/spa/por/rus/pol/cze/hun/tur/swe/dan; wanted English"])
+    BIG_DUBBED[:] = [r]
+    for n, v in inst.items():
+        v["checked"] = sum(1 for f in ALL_FILES if f["lib"] == n)
+    wj(os.path.join(sd, "import-check.json"), {"at": at(0, 3), "days": 2, "instances": {
+        n: dict(v, app=APP[n]) for n, v in sorted(inst.items())}})
+
+
+BIG_DUBBED = []          # the radarr title import-check and the Subtitles check both list (big_import_check)
+
+
+def big_groups(sd):
+    """new release groups, some only tokens a name split leaves (a codec, a language, an audio tag), and 18 suggested
+    ranks from Dictionarry's lists, 17 of them never grabbed here, some two or three letters long"""
+    new = ["PixelForge", "QuietStorm", "x265", "HEVC", "GERMAN", "DDP5", "AAC2", "Lumenfall"]
+    rows = [{"group": g, "new": True, "known": ["Dictionarry: Quality Tier 2"] if g == "Lumenfall" else [],
+             "suggest": None, "grabs": 2 + i, "instances": ["radarr", "sonarr"][: 1 + i % 2],
+             "example": f"Some.Title.2023.1080p.WEB-DL.{g}.x265-{g}" if g in ("x265", "HEVC") else
+             f"Some.Title.2023.1080p.WEB-DL.DDP5.1.H.264-{g}"} for i, g in enumerate(new)]
+    wj(os.path.join(sd, "groups-report.json"), {"at": at(0, 9), "days": 30, "new": new, "groups": rows})
+    # known-groups.json as dict-watch writes it: {group (lower case): [{"source": "Dictionarry", "list": format}]}
+    kg = {g.lower(): [{"source": "Dictionarry", "list": t}] for g, t in (
+        ("Kx", "Quality Tier 3"), ("Mo", "Quality Tier 3"), ("ZQ", "Quality Tier 2"), ("Rho", "Quality Tier 3"),
+        ("Ardent", "Quality Tier 1"), ("Basalt", "Quality Tier 2"), ("Cinder", "Quality Tier 3"),
+        ("Dovetail", "Quality Tier 2"), ("Eventide", "Quality Tier 1"), ("Fathom", "Quality Tier 3"),
+        ("Gossamer", "Quality Tier 2"), ("Halcyon", "Quality Tier 3"), ("Inkwell", "Quality Tier 2"),
+        ("Juniper", "Quality Tier 1"), ("Kestrel", "Quality Tier 3"), ("Larkspur", "Quality Tier 2"),
+        ("Mistral", "Quality Tier 3"), ("Nimbus", "Quality Tier 2"))}
+    wj(os.path.join(sd, "known-groups.json"), {"at": at(1, 2), "groups": kg})
+
+
+def big_requests(sd):
+    """25 open requests: 24 for films not out yet, one waiting for approval"""
+    rows = []
+    for i in range(24):
+        t, y = big_name(5000 + i, 3)
+        rows.append({"id": 700 + i, "type": "movie", "title": t, "year": str(2027 + i % 2), "is4k": False,
+                     "requested_by": "", "created": at(10 + i)[:10], "status": "approved",
+                     "media_status": "processing", "seasons": [], "instances": ["radarr"],
+                     "blocker": "radarr: not a sweep target: not released yet as Radarr counts it (minimum "
+                                "availability: released)", "detail": []})
+    t, y = big_name(5030, 3)
+    rows.append({"id": 724, "type": "tv", "title": t, "year": str(y), "is4k": False, "requested_by": "",
+                 "created": at(2)[:10], "status": "pending", "media_status": "unknown", "seasons": [1, 2],
+                 "instances": [], "blocker": "waiting for approval in Seerr", "detail": []})
+    wj(os.path.join(sd, "requests-audit.json"), {"at": at(0, 7), "days": 60, "requests": rows})
+
+
+def big_subs(sd):
+    """the Subtitles check: Dubbed rows over several seasons, foreign originals with no English subtitle over several
+    seasons, a Specials (season 0) row, and the radarr title import-check also lists"""
+    shows = _big_titles("sonarr", skip=30)
+
+    def srow(r, seasons, audio, orig, dub, files):
+        return {"title": r["title"], "year": r["year"], "id": r["item"], "audio": audio, "files": files,
+                "seasons": seasons, "subs": "none", "original": orig, "dub": dub, "slug": dotted(r["title"]).lower()}
+    son = [srow(shows[0], [1, 2, 3], "ita", "English", True, 27), srow(shows[1], [1, 2], "ger", "English", True, 18),
+           srow(shows[2], [1, 2, 3], "kor", "Korean", False, 27), srow(shows[3], [0, 1], "jpn", "Japanese", False, 10)]
+    rad = [dict(srow(BIG_DUBBED[0], [], "fre", "English", True, 1), seasons=[])] if BIG_DUBBED else []
+    inst = {"sonarr": {"app": "sonarr", "languages": ["English"], "bazarr": None, "checked": 1710, "need": 82,
+                       "embedded": 0, "sidecar": 0, "missing": son, "note": None},
+            "radarr": {"app": "radarr", "languages": ["English"], "bazarr": None, "checked": 1370, "need": 1,
+                       "embedded": 0, "sidecar": 0, "missing": rad, "note": None}}
+    wj(os.path.join(sd, "sub-audit.json"), {"at": at(0, 11), "instances": inst, "bazarr": {}, "profile_drift": []})
+
+
+def big_group_audit(sd):
+    """five encodes far smaller than their group's usual size, all from one season of one show"""
+    s = _big_titles("sonarr", "x265", skip=12)[0]
+    rows = [{"title": s["title"], "season": 2, "group": s["path"].rsplit("-", 1)[-1][:-4].lower(), "res": 1080,
+             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211,
+             "file": os.path.basename(r["path"]), "item_id": r["item"], "file_id": r["file"]}
+            for k, r in enumerate(_big_eps("sonarr", s["item"], 2)[:5])]
+    wj(os.path.join(sd, "group-audit.json"), {"at": at(1, 2), "instances": {
+        "sonarr": {"app": "sonarr", "files": sum(1 for f in ALL_FILES if f["lib"] == "sonarr"), "empty_group": 0,
+                   "rows": [], "size_outliers": rows}}})
+
+
+def big_watch(sd):
+    """watch history's ideas: 169 titles played often enough to Keep, all in libraries with no Keep profile turned on
+    (145 in radarr-classics, 24 in radarr-kids): To fix folds them into one line per library"""
+    rows = []
+    picks = _big_titles("radarr-classics", n=145, skip=100) + _big_titles("radarr-kids", n=24, skip=200)
+    for i, r in enumerate(picks):
+        rows.append({"kind": "keep", "instance": r["lib"], "app": "radarr", "id": r["item"], "title": r["title"],
+                     "year": r["year"], "tmdbId": r["tmdb"], "tvdbId": None, "gb": round(r["size"] / GB, 2),
+                     "gb_reclaimable": 0.0, "last_watched": at(3 + i % 40)[:10], "plays": 4 + i % 7,
+                     "transcodes": 0, "profile": "1080p"})
+    wj(os.path.join(sd, "watch-audit.json"), {
+        "at": at(0, 13), "window_days": 365, "settings": {}, "totals": {"efficient": 0, "keep": len(rows), "transcoded_4k": 0, "rules": 0,
+                                     "gb_reclaimable": 0.0}, "skipped": [], "rows": rows})
+
+
+def big_wanted(svc, sd):
+    """Wanted: answered by wanted() from big_wanted_answer (radarr: three films dated 2028 among the missing ones and
+    the collection gaps, capped at 100 with a 25-film collection; sonarr: 436 missing episodes, one show's eight
+    across the first page's end, a series with 2 of its 6 episodes aired). 8.3 for 11.x (Wanted)"""
+
+
+BIG_WANTED_FOLD = 8           # one show's missing episodes that straddle the end of the first page
+
+
+def big_wanted_answer(lib, page_n=1, sort="newest"):
+    """the big demo's Wanted for radarr and sonarr, built from arr records by arrtool's own row and gap functions"""
+    app = APP[lib]
+    size = T.WANTED_PAGE
+    if app == "radarr":
+        recs = []
+        for i, (t, y) in enumerate([big_name(6000 + k, 4) for k in range(37)]):
+            dated = i < 3
+            recs.append({"id": 8000 + i, "title": t, "year": 2028 if dated else y, "monitored": True,
+                         "hasFile": False, "digitalRelease": f"2028-0{i + 3}-14T00:00:00Z" if dated else
+                         f"{y + 1}-05-02T00:00:00Z"})
+        movies = [{"id": k, "tmdbId": v["id"]} for (n, k), v in BIG_INDEX.items() if n == "radarr"]
+        cols = []
+        for c in range(130):
+            mine = movies[c % len(movies)]
+            gap = 25 if c == 0 else 1 + c % 4
+            cols.append({"title": f"The {WORDS_A[c % 30]} Collection {c + 1}", "monitored": False,
+                         "movies": [{"tmdbId": mine["tmdbId"], "title": "", "year": 2001}] +
+                                   [{"tmdbId": 7000000 + c * 100 + k, "title": big_name(7000 + c * 30 + k, 5)[0],
+                                     "year": 1990 + k} for k in range(gap)]})
+        mem = _MemClient({"/collection": cols, "/movie": movies})
+        rows = [T._wanted_row("radarr", r) for r in recs]
+        miss = {"total": len(rows), "rows": rows[(page_n - 1) * size:page_n * size]}
+        cal = [T._wanted_row("radarr", {"id": 8100, "title": big_name(6100, 4)[0], "year": 2026, "monitored": True,
+                                        "hasFile": False, "digitalRelease": at(-5)[:10] + "T00:00:00Z"})]
+        return {"instance": lib, "app": app, "page": page_n, "page_size": size, "at": at(0, 0, 3), "sort": sort,
+                "errors": [], "missing": miss, "cutoff": {"total": 0, "rows": []}, "calendar": cal,
+                "collections": T.collection_gaps(mem), "collections_total": len(T.collection_gaps(mem, every=True))}
+    shows = [k for (n, k) in BIG_INDEX if n == "sonarr"]
+    recs = []
+    for i in range(436):
+        # newest first; the eight of one show sit at 46-53, across the first page's end
+        sid = shows[7] if 45 <= i < 45 + BIG_WANTED_FOLD else shows[(i // 6) % len(shows)]
+        sid = shows[8] if sid == shows[7] and not 45 <= i < 45 + BIG_WANTED_FOLD else sid
+        meta = BIG_INDEX[("sonarr", sid)]
+        fold = 45 <= i < 45 + BIG_WANTED_FOLD
+        num = BIG_WANTED_FOLD - (i - 45) if fold else 6 - i % 6          # newest first: the highest number
+        recs.append({"id": 900000 + i, "seriesId": sid, "seasonNumber": 4, "episodeNumber": num,
+                     "title": f"Episode {num}", "monitored": True, "hasFile": False,
+                     "airDateUtc": (NOW - datetime.timedelta(days=2 + i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "series": {"title": meta["title"], "year": meta["year"]}})
+    rows = [T._wanted_row("sonarr", r) for r in recs]
+    two_of_six = BIG_INDEX[("sonarr", shows[9])]
+    cal = [T._wanted_row("sonarr", {"id": 950000 + e, "seriesId": shows[9], "seasonNumber": 1, "episodeNumber": e,
+                                    "title": f"Episode {e}", "monitored": True, "hasFile": False,
+                                    "airDateUtc": (NOW + datetime.timedelta(days=7 * (e - 2))).strftime(
+                                        "%Y-%m-%dT%H:%M:%SZ"),
+                                    "series": {"title": two_of_six["title"], "year": two_of_six["year"]}})
+           for e in range(3, 5)]
+    return {"instance": lib, "app": app, "page": page_n, "page_size": size, "at": at(0, 0, 3), "sort": sort,
+            "errors": [], "missing": {"total": len(rows), "rows": rows[(page_n - 1) * size:page_n * size]},
+            "cutoff": {"total": 0, "rows": []}, "calendar": cal, "collections": None}
+
+
+# title pages with the states real titles have (8.3 for 11.x): (library, id) -> what big_title_patch changes
+BIG_TITLE_UNREACHABLE = ("radarr", 3000)      # its profile's target is above the best score its ranks give
+BIG_TITLE_ANNOUNCED = ("radarr", 2990)        # announced, no file yet
+BIG_TITLE_HISTORY = ("radarr", 3002)          # Renamed and Deleted in its history; twelve subtitle languages
+BIG_TITLE_AT_CUTOFF = ("sonarr", 3000)        # every episode at its target, the newest scoring 0
+BIG_TITLE_UNAIRED = ("sonarr", 3009)          # a new season: 2 of its 6 episodes aired (Wanted's calendar has 3, 4)
+
+
+def big_title(svc, sd):
+    """title pages: the announced film is a title of the library with no file (big_title_patch does the rest)"""
+    BIG_INDEX[BIG_TITLE_ANNOUNCED] = {"title": "The Quiet Meridian", "year": 2027, "id": 990001, "rt": 0}
+
+
+def big_title_patch(res):
+    """a title page's answer for the big demo's special titles (title_info calls it)"""
+    key = (res.get("instance"), res.get("id"))
+    if key == BIG_TITLE_UNREACHABLE and res.get("files"):
+        # a rising chain of three imports, the newest the file on disk (its group and score)
+        f = res["files"][0]
+        base = f["scene"].rsplit("-", 1)[0]
+        res["cutoff_score"] = 9000
+        res["profile_best"], res["profile_top"] = 5200, 5700       # the most its profile can give a release
+        res["history"] = [
+            {"date": at(2), "event": "downloadFolderImported", "release": f["scene"], "quality": f["quality"],
+             "score": f["score"]},
+            {"date": at(11), "event": "downloadFolderImported", "release": f"{base}-QxR", "quality": "Bluray-1080p",
+             "score": 3700},
+            {"date": at(23), "event": "downloadFolderImported", "release": base.replace("x265", "x264") + "-FLUX",
+             "quality": "WEBDL-1080p", "score": 1800}]
+    elif key == BIG_TITLE_ANNOUNCED:
+        res.update(status="announced", files=[], files_total=0, size=0, path="", history=[], available=False,
+                   release={"cinemas": "2027-03-12T00:00:00Z", "digital": "2027-05-04T00:00:00Z"})
+    elif key == BIG_TITLE_HISTORY and res.get("files"):
+        # newest first, as the arr lists it: grabbed, then on import the older file (the earlier import's release)
+        # deleted as an upgrade a minute before the new one landed, then the new file renamed
+        f = res["files"][0]
+        f["subs"] = ["eng", "spa", "fre", "ger", "ita", "por", "dut", "swe", "dan", "nor", "fin", "pol"]
+        hist = res.get("history") or []
+        imp = next((h for h in hist if h.get("event") == "downloadFolderImported"), None)
+        older = next((h for h in hist[1:] if h.get("event") == "downloadFolderImported"), None)
+        t_imp = datetime.datetime.fromisoformat(imp["date"]) if imp else NOW - datetime.timedelta(hours=3)
+        out = [{"date": (t_imp + datetime.timedelta(minutes=10)).isoformat(timespec="seconds"),
+                "event": "movieFileRenamed", "release": f["name"], "quality": f["quality"]}]
+        for h in hist:
+            out.append(h)
+            if h is imp and older:
+                out.append({"date": (t_imp - datetime.timedelta(minutes=1)).isoformat(timespec="seconds"),
+                            "event": "movieFileDeleted", "release": older["release"], "quality": older["quality"],
+                            "reason": "Upgrade"})
+        res["history"] = out
+    elif key == BIG_TITLE_UNAIRED:
+        sn = max([x["season"] for x in res.get("seasons") or []] or [0]) + 1
+        eps = []
+        for e in range(1, 7):
+            air = (NOW + datetime.timedelta(days=7 * (e - 2))).strftime("%Y-%m-%dT%H:%M:%SZ")
+            eps.append({"id": 3009000 + sn * 100 + e, "season": sn, "episode": e, "title": f"Episode {e}",
+                        "air": air, "monitored": True, "has_file": e <= 2, "cutoff_unmet": False})
+        res["episodes"] = (res.get("episodes") or []) + eps
+        res["seasons"] = (res.get("seasons") or []) + [{"season": sn, "monitored": True, "files": 2, "episodes": 6,
+                                                         "size": None}]
+    elif key == BIG_TITLE_AT_CUTOFF:
+        for e in res.get("episodes") or []:
+            e["cutoff_unmet"] = False
+        if res.get("files"):
+            newest = max(res["files"], key=lambda f: (f.get("season") or 0, f["name"]))
+            newest["score"] = 0
+        # the profile's upgrade-until score, and each episode's file score as title-info gives it (episode -> file)
+        res["cutoff_score"] = 2200
+        by = [(S.file_episodes(f["name"]), f) for f in res.get("files") or []]
+        for e in res.get("episodes") or []:
+            f = next((x for k, x in by if k and k[0] == e["season"] and e["episode"] in k[1]), None)
+            if e.get("has_file") and f:
+                e["score"] = f["score"]
+    return res
+
+
+def big_upgrades(svc, sd):
+    """Upgrades: 3,147 imports in 30 days, 2,888 of them upgrades saving 7,162.2 GB, a kept sample of 216 (the
+    newest UPGRADE_RECENT_KEEP a library), 18 looping titles (15 of them one downgrade, 3 of those among the newest
+    imports) whose 39 imports the radarr counts hold, and the upgrade search's share through the
+    x264 and cf_score lanes. Built with arrtool's own space_saved and sweep_yield. 8.3 for 17.x, 16.x"""
+    br = random.Random(31)
+    plan = {"radarr": 1330, "sonarr": 1112, "radarr-kids": 400, "sonarr-docs": 250, "radarr-anime": 16}
+    tiers = [("x265 Prof", 5200, "Prof"), ("x265 SEV", 4700, "SEV"), ("x265 QxR", 3700, "QxR")]
+    olds = [("x264 Tier 1", 1800, "FLUX"), ("x264 Tier 2", 1450, "NTb"), ("x265 Tier 6", 2700, "DarQ")]
+    hist, rows_by = [], {}
+    k = 0
+    for lib, n in plan.items():
+        titles = _big_titles(lib)
+        rows = []
+        for i in range(n):
+            r = titles[i % len(titles)]
+            k += 1
+            change = "new" if k % 13 == 0 and k != 13 else "up"         # 238 added, 2,870 upgrades (2,888 with the looping titles' 18)
+            # some of the 238 replaced a file after all: a same-score swap (a repack, some of them larger) and one
+            # whose old score isn't on record (the upgrade total and the space saved stay as they are; a downgrade
+            # would be a looping title, and those are the 18 below)
+            if change == "new":
+                change = "same" if k % 7 == 0 or k % 11 == 0 else "?" if k % 17 == 0 else "new"
+            t, sc, g = tiers[i % 3]
+            ot, osc, og = olds[i % 3]
+            if change == "up" and k % 50 == 0:
+                ot, osc = "(no rank)", 0                                # an upgrade over a file that matched no rank
+            date = NOW - datetime.timedelta(days=br.random() * 29.5)
+            sz = int(r["size"] * (0.55 + br.random() * 0.2))
+            sea = "" if APP[lib] == "radarr" else 1 + i % 3
+            name = f"{dotted(r['title'])}.{r['year']}.1080p.BluRay.x265-{g}"
+            row = {"instance": lib, "key": r["item"], "title": r["title"] + (f" S{sea:02d}" if sea else ""),
+                   "date": date.isoformat(timespec="seconds"), "release": name, "codec": "x265",
+                   "item": r["item"], "season": sea, "size": sz, "score": sc, "tier": t, "change": change}
+            if change == "?":
+                row.update(old=name.replace("x265-" + g, "x265-" + og), old_codec="x265",
+                           old_size=int(sz * 1.2))
+            elif change != "new":
+                row.update(old=name.replace("x265-" + g, ("x264-" if og != "DarQ" else "x265-") + og),
+                           old_codec="x264" if og != "DarQ" else "x265", old_score=osc if change == "up" else sc,
+                           old_tier=ot if change == "up" else t,
+                           old_size=int(sz * (1.6 + br.random())) if change == "up"
+                           else int(sz * (0.8 if k % 7 == 0 else 1.05)))       # a larger repack grew its file
+            else:
+                row["old_codec"] = ""
+            rows.append(row)
+            if i % 3 == 0:          # the upgrade search searched it a day before
+                hist.append({"at": (date - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                             "instance": lib, "app": APP[lib], "id": r["item"], "season": sea, "title": r["title"],
+                             "lane": "x264" if i % 2 else "cf_score", "result": "grabbed"})
+        rows_by[lib] = rows
+    # the 18 looping titles: 15 one downgrade (x265 replaced by x264), 3 imported three times in a row
+    flagged = {}
+    for j, r in enumerate(_big_titles("radarr", "x265", 18, skip=300)):
+        t0 = NOW - datetime.timedelta(days=20 - j % 9)
+        up_ = {"date": t0.isoformat(timespec="seconds"), "release": f"{dotted(r['title'])}.{r['year']}.1080p.BluRay"
+               ".x265-QxR", "score": 3700, "tier": "x265 QxR", "change": "up", "old": "", "old_score": 1800,
+               "old_tier": "x264 Tier 1", "by": "arr"}
+        # three of the downgrades are among the newest imports, so the Downgrades filter lists them
+        dn_at = NOW - datetime.timedelta(hours=3 * (j + 1)) if j < 3 else t0 + datetime.timedelta(days=6)
+        dn = {"date": dn_at.isoformat(timespec="seconds"),
+              "release": f"{dotted(r['title'])}.{r['year']}.1080p.BluRay.x264-CtrlHD", "score": 1800,
+              "tier": "x264 Tier 1", "change": "down", "old": up_["release"], "old_score": 3700,
+              "old_tier": "x265 QxR", "by": "arr"}
+        if j < 15:
+            chain, flags = [up_, dn], ["score went down", "x265 replaced by x264"]
+        else:
+            same = dict(dn, change="same", date=(t0 + datetime.timedelta(days=12)).isoformat(timespec="seconds"),
+                        old=dn["release"], old_score=1800, old_tier="x264 Tier 1")
+            if j == 17:             # the arr kept no record of the file the third import replaced: its score is "?"
+                same = {x: v for x, v in same.items() if x not in ("old_score", "old_tier")}
+                same["change"] = "?"
+            chain, flags = [up_, dn, same], ["imported 3 times in 30 days", "score went down", "x265 replaced by x264"]
+        flagged.setdefault("radarr", []).append({"instance": "radarr", "key": r["item"], "title": r["title"],
+                                                 "flags": flags, "imports": len(chain), "item": r["item"],
+                                                 "year": r["year"], "season": None, "chain": chain})
+    # 7,162.2 GB saved in 30 days, to the byte: every upgrade's saving scaled by the same factor (each one still
+    # shrank its file), the rounding left on one row
+    ups = [r for rs in rows_by.values() for r in rs if r.get("old_size")]
+    total = sum(r["old_size"] - r["size"] for r in ups)
+    for r in ups:
+        r["old_size"] = r["size"] + int((r["old_size"] - r["size"]) * 7162.2e9 / total)
+    ups[0]["old_size"] += int(7162.2e9) - sum(r["old_size"] - r["size"] for r in ups)
+    # the looping titles' imports are imports too, as arrtool counts them (no sizes: the space saved stays as above)
+    for it in flagged.get("radarr", []):
+        for c in it["chain"]:
+            down = c["release"].endswith("x264-CtrlHD")
+            rows_by["radarr"].append(dict(
+                {x: v for x, v in c.items() if x not in ("old", "by")}, instance="radarr", key=it["key"],
+                title=it["title"], item=it["item"], season=None, codec="x264" if down else "x265",
+                old_codec="x264" if ".x264-" in (c.get("old") or "") or c.get("old_tier") == "x264 Tier 1"
+                else "x265" if c.get("old") else ""))
+    out = {"at": at(0, 2), "days": 30, "instances": {}}
+    for lib, rows in rows_by.items():
+        cnt = collections.Counter(r["change"] for r in rows)
+        moves = collections.Counter(f"{r['old_tier']} -> {r['tier']}" for r in rows if r.get("old_tier"))
+        yld = T.sweep_yield(rows, [h for h in hist if h["instance"] == lib], 3)
+        out["instances"][lib] = {
+            "app": APP[lib], "imports": len(rows), "counts": dict(cnt),
+            "score_gain": sum(r["score"] - r["old_score"] for r in rows if "old_score" in r),
+            "space": T.space_saved(rows, [7, 30]),
+            "sweep": dict({k_: v for k_, v in yld.items() if k_ != "earned"}, yield_days=3),
+            "bonus_only": 0, "bonus_examples": [], "repack_other_group": 0, "repack_examples": [],
+            "moves": [list(x) for x in moves.most_common(15)], "flagged": flagged.get(lib, []),
+            "recent": sorted(rows, key=lambda r: r["date"], reverse=True)[:T.UPGRADE_RECENT_KEEP], "rows": []}
+    out["new_flags"] = 0
+    wj(os.path.join(sd, "upgrades.json"), out)
+    BIG_SWEEP_HIST[:] = hist
+
+
+BIG_SWEEP_HIST = []        # the upgrade search's searches big_upgrades counted (big_search writes them)
+
+
+def big_search(svc, sd):
+    """Upgrade search: its history in the x264 and cf_score lanes (the searches the upgrade report counts), nights it
+    waited for quiet hours, the caps table, and Prowlarr's budget rows (two indexers with a daily limit, one near
+    it). 8.3 for 16.x"""
+    hist = list(BIG_SWEEP_HIST)
+    for d in range(1, 30, 3):
+        hist.append({"at": utc(d, 3), "wait": "quiet hours (01:00-07:00)", "guard": S.guard_of("quiet hours")})
+    with open(os.path.join(sd, "sweep-history.jsonl"), "w") as fh:
+        for h in sorted(hist, key=lambda h: h["at"]):
+            fh.write(json.dumps(h) + "\n")
+    ans = _big_prowlarr_answers(time.time())
+    for ix in ans["/indexer"]:
+        if ix["name"] in ("UsenetPrime", "NZBVault"):
+            ix["fields"] += [{"name": "baseSettings.queryLimit", "value": 1000 if ix["name"] == "NZBVault" else 2500},
+                             {"name": "baseSettings.limitsUnit", "value": 0},
+                             {"name": "baseSettings.grabLimit", "value": 100}]
+    # one day's counts (the report's are thirty days'); NZBVault near its daily limit, short of the 80% stop
+    day = []
+    for st in ans["/indexerstats"]["indexers"]:
+        st = {k_: (v // 30 if isinstance(v, int) and k_ != "indexerId" else v) for k_, v in st.items()}
+        if BIG_INDEXERS[st["indexerId"] - 1][0] == "NZBVault":
+            st.update(numberOfQueries=690, numberOfRssQueries=30)
+        day.append(st)
+    ans = dict(ans, **{"/indexerstats": {"indexers": day}})
+    budget = T.prowlarr_budget(_MemClient(ans), 0.8)
+    rep = T.read_json_quiet(os.path.join(sd, "search-report.json")) or {}
+    model = svc.load_model()
+    state = T.read_json_quiet(os.path.join(sd, "sweep-state.json")) or {}
+    rep.update(at=at(0, 5), budget=budget, caps=T.sweep_caps(model, state, {}, time.time()),
+               lanes={"x264": {"per_day": 20, "today": 14}, "cf_score": {"per_day": 10, "today": 8},
+                      "cutoff": {"per_day": 0, "today": 0}, "missing": {"per_day": 0, "today": 0}})
+    wj(os.path.join(sd, "search-report.json"), rep)
+
+
+def big_storage(svc, sd):
+    """Storage: 866 titles with a 4K copy (expected) and two real duplicates (the same film in radarr and
+    radarr-classics, one of them 1.8 GB), space by codec per library (x264 in the managed and the read-only
+    libraries), from arrtool's own storage_duplicates and storage_space. The disk table's cache pool comes from the
+    --unraid safety checks. 8.3 for 21.x"""
+    for k, (r, gb) in enumerate(zip(_big_titles("radarr", "x264", 2, skip=500), (1.8, 9.4))):
+        d = dict(r, lib="radarr-classics", item=4900 + k, file=49000 + k, size=int(gb * GB),
+                 path=r["path"].replace("/radarr/", "/radarr-classics/"))
+        ALL_FILES.append(d)
+        BIG_INDEX[("radarr-classics", d["item"])] = dict(BIG_INDEX[("radarr", r["item"])])
+    per = {}
+    for r in ALL_FILES:
+        p = per.setdefault(r["lib"], {"app": r["app"], "items": {}, "files": [], "profiles": {1: "1080p"}})
+        key = "tmdbId" if r["app"] == "radarr" else "tvdbId"
+        it = p["items"].setdefault(r["item"], {"id": r["item"], key: r["tmdb"] or r["tvdb"], "title": r["title"],
+                                               "year": r["year"], "path": os.path.dirname(r["path"]),
+                                               "qualityProfileId": 1})
+        p["files"].append((it, {"id": r["file"], "size": r["size"], "mediaInfo": {"videoCodec": r["codec"]}}))
+    for p in per.values():
+        p["items"] = list(p["items"].values())
+    model = svc.load_model()
+    dups, copies = T.storage_duplicates(per, model)
+    space = {n: T.storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()}
+    st = T.read_json_quiet(os.path.join(sd, "storage-audit.json")) or {}
+    st.update(at=at(1, 3), duplicates=dups, copies_4k=copies, space=space)
+    wj(os.path.join(sd, "storage-audit.json"), st)
+    with gzip.open(os.path.join(sd, T.STORAGE_FILES), "wt", encoding="utf-8") as fh:
+        json.dump({"at": at(1, 3), "files": ALL_FILES}, fh)
+
+
+def big_plex(svc, sd):
+    """Plex with no library picked (big_config): the snapshot's last run said so in arrtool's own line (it saved
+    nothing), and the weekly check found no Plex library covering any library's folders, so it compared none"""
+    nosec = ("plex.sections lists no library: tick the Plex libraries it may change on Plex's card (Settings → "
+             "Integrations), or list them under plex.sections in the config file; nothing was read or saved")
+    _job(svc, "plex-snapshot", 6, 0, S.summary_of([nosec]), 4, log_lines=[nosec])
+    # the check's own headline for a run that compared nothing (arrtool.NOTHING_COMPARED): no green OK on Tasks
+    none = "PLEX CHECK: " + T.NOTHING_COMPARED.format(s="Plex")
+    _job(svc, "plex-check", 4, 0, S.summary_of([none]), 47, log_lines=[none])
+    wj(os.path.join(sd, "plex-check.json"), {
+        "at": at(0, 4), "sections": [], "counts": {"missing": 0, "stale": 0, "duplicates": 0, "unmatched": 0,
+                                                   "watched_lost": 0},
+        "instances": {n: {"files": 120 + 37 * i, "missing": 0, "in_plex_roots": False}
+                      for i, n in enumerate(sorted((svc.cfg or {}).get("instances") or {}))},
+        "missing": [], "stale": [], "duplicates": [], "unmatched": [], "watched_lost": []})
+
+
+def big_media(svc, sd):
+    """Media servers: Plex connected with no library picked (big_config); its snapshot read no section
+    (big_tasks). With --jellyfin, a connected Jellyfin: last night's snapshot, a dry run of the date fix with three
+    titles it would put back, and the weekly check (two movies not in Jellyfin), in arrtool's own shapes"""
+    if not VARIANT["jellyfin"]:
+        return
+    f = T.ms_files("jellyfin")
+    movies = {str(3000 + k): {"added": ts(400 + k)} for k in range(412)}
+    shows = {str(5000 + k): {"added": ts(500 + k)} for k in range(190)}
+    wj(os.path.join(sd, f["snapshot"]), {"at": at(0, 9), "sections": {
+        "1": {"title": "Movies", "type": "movie", "seen": 412, "items": movies},
+        "2": {"title": "Shows", "type": "show", "seen": 190, "items": shows}}})
+    wj(os.path.join(sd, f["state"]), {"last_ok": None, "undone": {}})
+    rows = []
+    for k, mid in enumerate((3, 8, 15)):
+        m = MOVIE[mid]
+        rows.append({"section": "Movies", "instance": "radarr", "title": f"{m[1]} ({m[2]})", "rk": str(3000 + mid),
+                     "section_key": "1", "upgraded": ts(1 + k), "old": ts(1 + k), "new": ts(600 + 40 * k),
+                     "source": "snapshot", "result": "would put back"})
+    wj(os.path.join(sd, f["report"]), {"at": at(0, 2), "mode": "dry run", "days": 2.0, "only": None, "error": None,
+                                       "include_renames": False,
+                                       "sections": [{"key": "1", "title": "Movies", "type": "movie",
+                                                     "instances": ["radarr"]},
+                                                    {"key": "2", "title": "Shows", "type": "show",
+                                                     "instances": ["sonarr"]}],
+                                       "rows": rows, "skipped": {"no snapshot date": 1}, "journal": None})
+    missing = [{"title": f"{MOVIE[mid][1]}", "year": MOVIE[mid][2], "path": f"/movies/{MOVIE[mid][1]}"}
+               for mid in (21, 27)]
+    rep = {"at": at(1, 3), "sections": [], "instances": {
+        "radarr": {"files": 414, "missing": 2, "in_plex_roots": True},
+        "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True}},
+        "missing": missing, "stale": [], "duplicates": [], "unmatched": [], "watched_lost": [], "label": "Jellyfin",
+        "shared_ids": [], "watch_read": True}
+    rep["counts"] = {k: len(rep[k]) for k in ("missing", "stale", "duplicates", "unmatched", "watched_lost",
+                                              "shared_ids")}
+    wj(os.path.join(sd, T.MS_CHECK_REPORT), {"at": at(1, 3), "servers": {"jellyfin": rep}})
+    # the Jobs fold and Tasks tell the same story: the snapshot ran last night (Movies 412 items, Shows 190), the
+    # weekly check yesterday (its findings exit 1, as arrtool's), in arrtool's own summary lines. The date fix stays
+    # off and never ran on the schedule: its dry run above was typed by hand
+    seen = 412 + 190
+    _job(svc, "media-snapshot", 9, 0, S.summary_of([f"JELLYFIN SNAPSHOT: {seen} item(s) in 2 library(ies)",
+                                                    "MEDIA SNAPSHOT: done"]), 12,
+         log_lines=["  Movies                         movie 412 item(s) now, 412 remembered",
+                    "  Shows                          show  190 item(s) now, 190 remembered",
+                    f"JELLYFIN SNAPSHOT: {seen} item(s) in 2 library(ies)", "MEDIA SNAPSHOT: done"])
+    found = ", ".join(f"jellyfin {k.replace('_', ' ')} {v}" for k, v in rep["counts"].items() if v)
+    _job(svc, "media-check", 27, 1, S.summary_of([f"MEDIA CHECK: {found}"]), 20,
+         log_lines=[f"MEDIA CHECK: {found}"])
+    for k in ("media-snapshot", "media-check"):
+        svc.next[k] = S.next_run(svc.job_spec(k), NOW, S.parse_iso(svc.jobs[k]["last"]))
+
+
+def big_settings(svc, sd):
+    """Settings: Folders (storage.path_map) filled in after the integrity scan last ran (big_config, big_tasks).
+    Keys: each saved key's last test (2.7): most passed 2 h ago, Tautulli's failed (a wrong key), SABnzbd's never ran;
+    a key nothing names any more (saved for a library taken out)"""
+    tests = {}
+    for r in svc.key_rows():
+        if r["state"] != "saved" or r.get("kind") == "notify":
+            continue
+        if r.get("kind") == "sab":
+            continue                                              # saved, not tested yet
+        if r.get("kind") == "tautulli":
+            tests[r["env"]] = {"at": at(0, 3), "ok": False, "words": (
+                "Tautulli API key failed the test: Tautulli refused the key. Copy it again from Tautulli (Settings → "
+                "Web Interface → API Key) and save it here. (Tautulli refused the key)")}
+        else:
+            tests[r["env"]] = {"at": at(0, 2), "ok": True, "words": f"{r['labels'][0]} works: it answered."}
+    wj(os.path.join(sd, S.KEY_TESTS), tests)
+    # Config backups (6.10): two saves from Settings, the newer with the line this version keeps about it, the older
+    # from before it did; the newer copy has the audit an hour later and no batch size, so its Diff has a "not set"
+    cb = os.path.join(sd, "config-backups")
+    os.makedirs(cb, exist_ok=True)
+    older, newer = (f"instances-{t:%Y%m%d-%H%M%S}.json" for t in (NOW - datetime.timedelta(days=6, hours=3),
+                                                                   NOW - datetime.timedelta(hours=5)))
+    with open(svc.config_path, encoding="utf-8") as fh:
+        live_cfg = json.load(fh)
+    old_cfg = json.loads(json.dumps(live_cfg))
+    old_cfg.setdefault("service", {}).setdefault("jobs", {}).setdefault("audit", {})["at"] = "05:30"
+    if isinstance(old_cfg.get("sweep"), dict):
+        old_cfg["sweep"].pop("batch", None)
+    for name, c in ((older, live_cfg), (newer, old_cfg)):
+        with open(os.path.join(cb, name), "w") as fh:
+            json.dump(c, fh, indent=2)
+    wj(os.path.join(sd, S.CONFIG_SUMMARIES), {newer: "Before a save: Schedule, Upgrade search, 2 changes"})
+    with svc.secrets_lock:
+        d = svc._store()
+        d.setdefault("keys", {})["TAUTULLI_OLD_API_KEY"] = {"value": "demo-placeholder-not-a-real-key",
+                                                          "urls": ["http://tautulli-old:8181"], "saved": at(60)}
+        svc._save_store(d)
+
+
+def big_changes(svc, sd):
+    """Changes, state "applied": nothing staged, a plan with nothing to change made after an Apply 50 minutes ago
+    that passed its config check, the apply log holding two runs (an older one that failed its checks, then the good
+    one), and a backup taken before each Apply. State "staged" keeps the README's mid-review Changes"""
+    if VARIANT["state"] != "applied":
+        stage_changes(svc)
+        return
+    tiered = [n for n, c in svc.cfg["instances"].items() if c.get("mode") not in ("protect",)
+              and c.get("app") in ("radarr", "sonarr")]
+    t_old, t_ok, t_plan = NOW - datetime.timedelta(days=1, hours=2), NOW - datetime.timedelta(minutes=50), \
+        NOW - datetime.timedelta(minutes=45)
+    # 8.3 for the backups' compare: between the two backups the first library's format was renamed only in its
+    # capital letters and 45 of its profile's scores moved; the last library is in the older backup only
+    fmt_names = [f"Format {k + 1:02d}" for k in range(45)]
+    for t in (t_old, t_ok):
+        d = os.path.join(sd, f"pre-apply-{t:%Y%m%d-%H%M%S}")
+        os.makedirs(d, exist_ok=True)
+        for n in tiered:
+            if t is t_ok and n == tiered[-1]:
+                continue
+            first = n == tiered[0]
+            wj(os.path.join(d, f"{n}.json"), {
+                "instance": n, "app": APP[n], "version": BIG_VERSIONS[APP[n]],
+                "customformat": [{"id": 1, "name": "x265 SEV" if t is t_ok else "x265 sev", "specifications": []}]
+                if first else [],
+                "qualityprofile": [{"id": 1, "name": "1080p", "upgradeAllowed": t is t_ok, "formatItems": [
+                    {"name": f, "score": (k + 1) * (100 if t is t_ok else 50)} for k, f in enumerate(fmt_names)]
+                    if first else []}],
+                "qualitydefinition": [], "config/naming": {}, "config/mediamanagement": {}, "delayprofile": [],
+                "tag": [], "profile_map": {}})
+        with open(os.path.join(d, "journal.jsonl"), "w") as fh:
+            fh.write(json.dumps({"at": t.isoformat(timespec="seconds"), "instance": tiered[0], "method": "PUT",
+                                 "path": "/qualityprofile/1", "phase": "ok",
+                                 "what": "1080p: Upgrades Allowed off -> on"}) + "\n")
+
+    # the plan made after the Apply changes nothing, but says what a real plan says on such a night: its note lines
+    # (two overlay titles gone from radarr, so OUTBOUND MOVES SUPPRESSED, in arrtool's own words) and six formats
+    # this tool didn't build that still carry a score, none of them decided yet (Changes asks about each)
+    gone = [f"{t} ({y})" for t, y in (big_name(8800, 2), big_name(8801, 2))]
+
+    def ops(n):
+        o = {"instance": n, "app": APP[n], "mode": "tiered", "cf_create": [], "cf_update": [], "cf_delete": [],
+             "profile_create": [], "profile_update": [], "profile_delete": [], "qdef_update": None,
+             "mm_update": None, "moves": [], "notes": [], "foreign_scored": []}
+        if n == tiered[0]:
+            o["notes"] = [f"{len(gone)} overlay titles not found live (deleted or renamed): {', '.join(gone)}",
+                          "OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles, so no title "
+                          "leaves Efficient/Keep this run. Fix overlay.json (or run overlay-pin) and re-plan."]
+
+            def fs(name, score, kind, conds):
+                return {"name": name, "profiles": [["1080p", score]], "kept": False, "zeroed": False, "kind": kind,
+                        "conds": conds}
+            o["foreign_scored"] = [
+                fs("BR-DISK", -10000, "other", ["release title matches BR-DISK"]),
+                fs("LQ (Release Title)", -10000, "other", ["release title matches a low-quality word"]),
+                fs("x265 (HD)", -10000, "other", ["codec x265 (required)", "resolution 1080p"]),
+                fs("Repack/Proper", 5, "other", ["release title matches REPACK or PROPER"]),
+                fs("HD Bluray Tier 02", 1650, "groups", ["release group Basalt", "release group Dovetail",
+                                                         "release group Gossamer"]),
+                fs("Streaming service (top)", 60, "other", ["release title matches a streaming service"])]
+        return o
+    model = svc.load_model()
+    plan = {"made": t_plan.isoformat(timespec="seconds"), "tool": model.tool_info(),
+            "desired_hash": T.desired_hash(model), "instances": {n: {"ops": ops(n)} for n in tiered},
+            "scored_deletes": []}
+    pf = os.path.join(sd, "plans", f"plan-{t_plan:%Y%m%d-%H%M%S}.json")
+    wj(pf, plan)
+    svc.plan_result = {"at": t_plan.isoformat(timespec="seconds"), "rc": 0, "file": pf, "pending": False, "edits": [],
+                       "config": svc.config_path, "data": S.IMAGE_TIERS, "overlay": svc.overlay_path,
+                       "moves": svc.moves_path, "promote": [], "confirm_deletes": False,
+                       "summary": "PLAN: 0 change(s) planned",
+                       "changes": f"0 change(s) planned across {len(tiered)} instance(s); 0 format delete(s)"}
+    with open(os.path.join(sd, "logs", "plan.log"), "w") as fh:
+        fh.write("plan against the live config (demo: answered from memory)\nread " + ", ".join(svc.cfg["instances"])
+                 + "\n" + "\n".join(T.describe(v["ops"]) for v in plan["instances"].values())
+                 + "\n\nFORMAT DELETES: none\n0 change(s) planned across "
+                 f"{len(tiered)} instance(s); 0 format delete(s)\nplan file: {pf}\n")
+    applied_plan = (t_ok - datetime.timedelta(minutes=5)).isoformat(timespec="seconds")
+    svc.apply_result = {"at": t_ok.isoformat(timespec="seconds"), "plan": applied_plan, "by": "admin", "rc": 0,
+                        "verify_rc": 0, "promoted": [], "summary": "APPLY: done", "verify_summary": "VERIFY PASSED"}
+    old_dir, ok_dir = (os.path.join(sd, f"pre-apply-{t:%Y%m%d-%H%M%S}") for t in (t_old, t_ok))
+    with open(os.path.join(sd, "logs", "apply.log"), "w") as fh:
+        fh.write(f"\n===== {t_old:%Y-%m-%d %H:%M:%S} arrtool apply (demo: answered from memory)\n"
+                 f"backup written to {old_dir}\n  UPDATE PROFILE '1080p' in {tiered[0]}: sent and read back\n"
+                 f"  FAIL {tiered[1]}: score 'x265 SEV' reads 0, expected 4700\nPOST-APPLY CHECKS FAILED\n"
+                 f"restore with: python3 arrtool.py restore {old_dir} --apply --understood\n"
+                 f"\n===== {t_ok:%Y-%m-%d %H:%M:%S} arrtool apply (demo: answered from memory)\n"
+                 f"backup written to {ok_dir}\n  UPDATE PROFILE '1080p' in {tiered[0]}: sent and read back\n"
+                 "every change sent and read back (demo: nothing was sent)\nAPPLY: done\n"
+                 f"\n===== {t_ok:%Y-%m-%d %H:%M:%S} arrtool verify (demo: answered from memory)\nVERIFY PASSED\n")
+    wj(os.path.join(sd, "verified.json"), {"at": t_ok.isoformat(timespec="seconds")})
+    svc.jobs["verify"] = dict(svc.jobs.get("verify") or {}, last=t_ok.isoformat(timespec="seconds"), rc=0,
+                              summary="VERIFY PASSED", passed=t_ok.isoformat(timespec="seconds"))
+    estimate(svc)
+
+
+BIG_AUDIT_H = 10            # the audit job's last run, hours ago (its report file, its Trends lines, its summary)
+
+
+def big_activity(svc, sd):
+    """Activity and Trends: the page's own Prowlarr write (Harborline turned off 40 minutes ago, after the Apps
+    check), five days of library history, and a weekly report for this week only. 8.3 for 13.x"""
+    t = NOW - datetime.timedelta(minutes=40)
+    k = next(i + 1 for i, x in enumerate(BIG_INDEXERS) if x[0] == BIG_FAILING)
+    jp = os.path.join(sd, "journals", f"actions-{t:%Y%m%d}.jsonl")
+    fix = {"do": "indexer-disable", "instance": "", "target": k, "name": BIG_FAILING, "field": "enable",
+           "before": True, "after": False}
+    j = _with_clock(t, T._FixJournal, jp, f"Prowlarr: {BIG_FAILING}: Enabled on → off", fix)
+    for phase in ("attempt", "ok"):
+        _with_clock(t, j.write, "prowlarr", "PUT", f"/indexer/{k}", None, phase=phase)
+    # Trends: the audit's nightly lines for the last five days only (a new install), each at that night's audit run
+    # (the audit job's runs: BIG_AUDIT_H hours ago, then a day apart), so no line is ever later than now
+    shutil.rmtree(os.path.join(sd, "history"), ignore_errors=True)
+    by = collections.defaultdict(list)
+    for r in ALL_FILES:
+        by[r["lib"]].append(r)
+    mis = {"radarr": 121, "sonarr": 226, "sonarr-anime": 2}
+    os.makedirs(os.path.join(sd, "history"), exist_ok=True)
+    for d in range(4, -1, -1):
+        stamp = NOW - datetime.timedelta(days=d, hours=BIG_AUDIT_H)
+        with open(os.path.join(sd, "history", f"{stamp:%Y-%m}.jsonl"), "a") as fh:
+            for n, rows in sorted(by.items()):
+                x265 = sum(1 for r in rows if r["codec"] == "x265")
+                fh.write(json.dumps({"at": stamp.isoformat(timespec="seconds"), "instance": n, "app": APP[n],
+                                     "files": len(rows), "bytes": int(sum(r["size"] for r in rows)),
+                                     "codec": {"x265": x265 - d * 3, "x264": len(rows) - x265 + d * 3}, "tier": {},
+                                     "misscored": mis.get(n, 0), "monitored": len(rows), "cutoff_unmet": 0,
+                                     "missing": 0, "free_bytes": int(4.1e12 + d * 3.1e10), "data_sha": "demo"})
+                         + "\n")
+    shutil.rmtree(os.path.join(sd, "reports"), ignore_errors=True)
+    try:
+        svc.weekly_report(NOW)
+    except Exception:                                   # noqa: BLE001  a demo extra: never stops the build
+        pass
+
+
+def big_agree(svc, sd):
+    """the jobs' summaries worked out from the big reports, so Tasks, Status and the report pages tell one story"""
+    rd = lambda n: T.read_json_quiet(os.path.join(sd, n)) or {}   # noqa: E731
+    mm = rd("mismatches.json").get("instances") or {}
+    rows = [r for v in mm.values() for r in v["rows"]]
+    tl = {(r["title"], r["season"]) for r in rows}
+    st = rd("storage-audit.json")
+    fs_ = st.get("fs") or {"untracked": [], "not_linked": []}
+    loops = sum(len(v.get("flagged") or []) for v in (rd("upgrades.json").get("instances") or {}).values())
+    sums = {"audit": f"AUDIT: {len(rows)} mis-scored file(s) in {len(tl)} title(s)",
+            "import-check": f"IMPORT CHECK: {sum(len(v['rows']) for v in rd('import-check.json')['instances'].values())}"
+                            " suspect file(s)",
+            "groups-report": f"GROUPS REPORT: {len(rd('groups-report.json')['new'])} new group(s): "
+                             + ", ".join(rd("groups-report.json")["new"]),
+            "requests-audit": f"REQUESTS AUDIT: {len(rd('requests-audit.json')['requests'])} open request(s) from "
+                              "the last 60 days. Read-only.",
+            "sub-audit": "SUB AUDIT: " + str(sum(x["files"] for v in rd("sub-audit.json")["instances"].values()
+                                                 for x in v["missing"]))
+                         + " file(s) with no subtitle in a wanted language; 0 Bazarr finding(s). Read-only.",
+            "watch-audit": f"WATCH AUDIT: 0 Efficient (0 GB reclaimable), {rd('watch-audit.json')['totals']['keep']} "
+                           "Keep, 0 transcoded 4K suggestion(s). Suggestions only: no file, profile or list was "
+                           "changed.",
+            "group-audit": "GROUP AUDIT: 0 file(s) with a known group the arr didn't store",
+            "storage-audit": f"STORAGE AUDIT: {len(st['duplicates'])} duplicate(s), {len(st['copies_4k'])} 4K copies, "
+                             f"{len(fs_['untracked'])} untracked file(s) "
+                             f"({sum(x['gb'] for x in fs_['untracked']):.1f} GB), {len(fs_['not_linked'])} not "
+                             f"hardlinked ({sum(x['gb'] for x in fs_['not_linked']):.1f} GB on disk twice). "
+                             "Read-only: nothing was deleted, moved or renamed.",
+            "upgrade-report": f"UPGRADE REPORT: {loops} title(s) looping or downgraded, 0 new"}
+    hours = {"audit": BIG_AUDIT_H, "import-check": 3, "groups-report": 9, "requests-audit": 7, "sub-audit": 11,
+             "watch-audit": 13, "group-audit": 26, "storage-audit": 27, "upgrade-report": 2}
+    rcs = {"audit": 0, "import-check": 0, "groups-report": 1, "requests-audit": 0, "sub-audit": 0, "watch-audit": 1,
+           "group-audit": 0, "storage-audit": 1, "upgrade-report": 0}
+    # the audit's own report file, as the Status page and Trends read it (before Apply: radarr's 48 differences)
+    for f in os.listdir(sd):
+        if re.match(r"^audit-\d{8}-\d{6}\.md\Z", f):
+            os.remove(os.path.join(sd, f))
+    md = ["# arrtool audit", ""]
+    for lib in sorted(set(BIG_SIZES) | {"radarr-4k", "sonarr-4k"}):
+        md.append(f"## {lib} ({APP[lib]} {BIG_VERSIONS[APP[lib]]})" + (" PROTECTED" if lib in BIG_READ_ONLY else ""))
+        if lib not in BIG_READ_ONLY:
+            r_ = (mm.get(lib) or {}).get("rows") or []
+            t_ = {(r["title"], r["season"]) for r in r_}
+            md += [f"- drift: {48 if lib == 'radarr' else 0} difference(s) from desired",
+                   f"- mis-scored x265 files: {len(r_)} in {len(t_)} titles "
+                   f"({sum(1 for r in r_ if r.get('monitored'))} in monitored titles)"]
+        md.append("")
+    # named from the audit job's own last run (arrtool names it audit-<run time>.md)
+    with open(os.path.join(sd, f"audit-{NOW - datetime.timedelta(hours=BIG_AUDIT_H):%Y%m%d-%H%M%S}.md"), "w") as fh:
+        fh.write("\n".join(md))
+    for name, summ in sums.items():
+        runs = [24 * d + hours[name] for d in range(6, 0, -1)] if name == "audit" else None
+        _job(svc, name, hours[name], rcs[name], summ, (svc.jobs.get(name) or {}).get("duration") or 40, runs=runs,
+             log_runs=2 if name == "audit" else None)
+
+
+def make_old_results(svc):
+    """results as 1.0.1 stored them, after an update: hygiene-audit's last run (exit 1 with its findings headline,
+    counted as 3 failures in a row by the old rule) and the problem that rule raised; its next run is 6 days away"""
+    sd = svc.state_dir
+    tags = {"radarr": ["old-import", "4k-later", "kids-temp-2024", "watched-dad", "trakt-list-old", "requested-old"],
+            "sonarr": ["anime-old", "hold", "ended-keep", "trakt-old", "tmp"]}
+    wj(os.path.join(sd, T.HYGIENE_REPORT), {
+        "at": at(1, 2), "watch_data": True, "low_watched": T.HYGIENE_LOW_WATCHED, "min_titles": T.HYGIENE_LIST_MIN,
+        "pairs": [], "pair_notes": [],
+        "instances": {n: {"app": APP[n], "unused_tags": [{"id": i + 1, "label": t} for i, t in enumerate(ts_)],
+                          "lists": [], "notes": [], "seasons": []} for n, ts_ in tags.items()}})
+    summ = f"HYGIENE AUDIT: {sum(len(v) for v in tags.values())} findings"
+    svc.jobs["hygiene-audit"] = {"last": at(1, 2), "rc": 1, "duration": 38, "summary": summ, "fails": 3}
+    svc.problems["job failed: hygiene-audit"] = {"since": at(15), "reminders": 2, "sent_to": [],
+                                                 "msg": f"hygiene-audit exited with code 1: {summ}"}
+    svc.next["hygiene-audit"] = NOW + datetime.timedelta(days=6)
+    # the update itself: recorded a day ago; every other job has run since (this version's stamp), hygiene-audit not
+    svc.ver_changed_at = at(0, 20)
+    for n, j in svc.jobs.items():
+        if isinstance(j, dict) and j.get("rc") is not None and n != "hygiene-audit":
+            j.setdefault("ver", T.VERSION)
+
+
+def make_big(svc):
+    """--big: every area's state, in page order"""
+    sd = svc.state_dir
+    for fn in (big_fleet, big_prowlarr, big_tasks, big_fix, big_wanted, big_title, big_upgrades, big_search,
+               big_storage, big_media, big_plex, big_settings, big_changes, big_activity):
+        fn(svc, sd)
+    big_agree(svc, sd)
+    make_old_results(svc)
+    svc.save()
+
+
+def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False):
+    """the demo's Service over made-up files in tmp. unraid, big, state: the --unraid, --big and --state variants
+    (state "applied" or "staged"; default "applied" with big, else "staged", the README's). With no flags the demo
+    is the README's, unchanged"""
+    if state not in (None, "applied", "staged"):
+        raise ValueError("state: applied or staged")
+    reset_variant(unraid, big, state, jellyfin)
+    if unraid:
+        # the container's clock, as an Unraid template leaves it (TZ unset: UTC); the test harness puts it back
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+        reset_variant(unraid, big, state, jellyfin)  # NOW again, on the UTC clock
     cfg = demo_config(tmp)
+    if big:
+        big_config(cfg, tmp)
+    if unraid:
+        unraid_config(cfg, tmp)
     cpath = os.path.join(tmp, "instances.json")
     wj(cpath, cfg)
     wj(os.path.join(tmp, "overlay.json"), {"schema": 1, "instances": {}})
     os.environ.pop(S.TOKEN_ENV, None)
     svc = S.Service(cpath, runner=None, clock=lambda: NOW, notifier=lambda *a: None)
     sd = svc.state_dir
-    ALL_FILES[:] = movie_files() + episode_files()
+    ALL_FILES[:] = movie_files() + episode_files() + (big_files() if big else [])
     hermetic(svc)                                 # before anything can run: every arrtool run answered from memory
     write_history(sd, ALL_FILES)
     write_audit(sd)
@@ -1427,7 +3102,7 @@ def build(tmp, broken=False):
     fill_posters(sd)
     write_service_state(svc)
     model_info = svc.load_model().tool_info()
-    svc._guards = lambda: (guards(), model_info)
+    svc._guards = lambda: (unraid_guards() if unraid else guards(), model_info)
     svc.password_set = lambda: True               # a page password exists, and we are logged in (DemoHandler._role)
     svc.title_info = title_info
     svc.wanted = wanted
@@ -1446,9 +3121,21 @@ def build(tmp, broken=False):
         svc._save_store(d)
     svc.webhook_stats.update({"radarr": {"count": 214, "last": at(0, 2, 41), "event": "Download"},
                               "sonarr": {"count": 1387, "last": at(0, 0, 52), "event": "Download"}})
-    stage_changes(svc)
+    if unraid:
+        # the mover can't be checked (its pid file isn't mounted), so the upgrade search waits, as tick() leaves it
+        why = next(g["detail"] for g in unraid_guards() if g["guard"] == "mover")
+        svc.sweep.update(state="waiting", reason=f"mover: {why}", wait_guard=S.guard_of(f"mover: {why}"),
+                         wait_since=NOW - datetime.timedelta(hours=3))
+    if big:
+        make_big(svc)
+    elif VARIANT["state"] == "applied":
+        big_changes(svc, sd)
+    else:
+        stage_changes(svc)
     svc.import_preview("decluttarr", DEMO_IMPORT, {})
-    SCRUB[:] = [(tmp, "/config"), (ROOT, "/app")]
+    SCRUB[:] = ([(os.path.join(tmp, "appdata"), "/host/appdata")] if unraid else []) + [(tmp, "/config"),
+                                                                                          (ROOT, "/app")]
+    svc.demo_scrub = list(SCRUB)                  # this demo's own (two demos served at once keep theirs)
     if broken:
         make_broken(svc)
     return svc
@@ -1512,7 +3199,7 @@ class DemoHandler(S.Handler):
         if isinstance(body, bytes) and str(ctype).startswith("text/css"):
             body = inline_icons(body.decode()).encode()
         elif isinstance(body, str):
-            for old, new in SCRUB:
+            for old, new in getattr(self.service, "demo_scrub", SCRUB):
                 body = body.replace(old, new)
             body = inline_icons(body)
         return super()._send(code, body, *a, **kw)
@@ -1548,7 +3235,7 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("title-movie-light.png", "/title?lib=radarr&id=5", 1150, "light", 1440),
          ("tiers.png", "/tiers", 1390, "dark", 1440),
          ("tiers-suggested.png", "/__at?u=/tiers&id=suggested-ranks", 590, "dark", 1440),
-         ("storage-copies.png", "/storage?view=copies&lib=radarr", 1130, "dark", 1440),
+         ("storage-copies.png", "/storage?view=copies&show4k=1", 1130, "dark", 1440),
          ("fix-storage.png", "/fix?tab=storage", 1455, "dark", 1440),
          ("apps.png", "/apps", 1110, "dark", 1440),
          ("indexers.png", "/indexers", 1275, "dark", 1440),
@@ -1637,10 +3324,21 @@ def main():
     ap.add_argument("--only", nargs="*", help="with --shoot: just these file names (a crop's name cuts just that crop)")
     ap.add_argument("--broken", action="store_true",
                     help="the demo with things failing: libraries down, failed jobs, open problems (not for the README)")
+    ap.add_argument("--unraid", action="store_true",
+                    help="the local connection (Unraid): apps found in a made-up appdata folder, the cache, mover and "
+                         "parity checks, the clock on UTC (for review shots)")
+    ap.add_argument("--big", action="store_true",
+                    help="twelve libraries (four read-only, two 4K pairs), a Lidarr, an archived copy, current arr "
+                         "versions, optional features off, results from an older version (for review shots)")
+    ap.add_argument("--state", choices=("applied", "staged"),
+                    help="applied: just applied, nothing staged (the --big default); staged: mid-review Changes "
+                         "(the default without --big)")
+    ap.add_argument("--jellyfin", action="store_true",
+                    help="with --big: a connected Jellyfin beside Plex (its snapshot, a dry run, the weekly check)")
     a = ap.parse_args()
     tmp = tempfile.mkdtemp(prefix="optimizearr-demo-")
     try:
-        svc = build(tmp, broken=a.broken)
+        svc = build(tmp, broken=a.broken, unraid=a.unraid, big=a.big, state=a.state, jellyfin=a.jellyfin)
         srv = serve(svc, a.port)
         stop = threading.Event()
         threading.Thread(target=demo_worker, args=(svc, stop), daemon=True, name="demo-worker").start()

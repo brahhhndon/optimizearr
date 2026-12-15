@@ -48,8 +48,10 @@ class Matrix(unittest.TestCase):
         html = S.render_matrix(rep)
         table, phone = html.split("<div class=mxphone>", 1)
         flagged = table.split("<details class=hmore>", 1)[0]                  # the flagged columns, before Every setting
-        self.assertEqual(flagged.count("libraries disagree on this"), 2)     # both sides, roots not flagged
-        self.assertEqual(phone.count("libraries disagree on this"), 2)       # the phone cards say the same
+        # both sides marked and named, neither amber (no check flags either), roots not flagged (1.0.4, 2.5)
+        self.assertEqual(flagged.count("sonarr and sonarr-anime differ on this"), 2)
+        self.assertEqual(phone.count("sonarr and sonarr-anime differ on this"), 2)    # the phone cards say the same
+        self.assertNotIn("class='warn", flagged)
         self.assertIn("0 cells differ from their kind's majority; 2 where libraries of a kind split evenly", html)
         self.assertIn("<table class=matrix>", html)
 
@@ -110,7 +112,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         self.start()
         ck = self.login()
         self.req("POST", "/settings/key", ck, {"env": "SEERR_API_KEY", "value": TS.KEY})
-        page = self.req("GET", "/settings", ck)[1].decode()
+        page = self.req("GET", "/settings?tab=keys", ck)[1].decode()
         self.assertRegex(page, "<button class='small' aria-label='Remove the saved [^']*…'>Remove…</button>")
         code, body, _ = self.req("POST", "/settings/remove", dict(ck, Accept="text/html"), {"env": "SEERR_API_KEY"})
         body = body.decode()

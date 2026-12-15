@@ -15,7 +15,7 @@ HTML_TIME = ("when_text",)
 class TimeNotEscaped(unittest.TestCase):
     def test_a_running_plan_shows_its_start_as_a_time(self):
         h = S.render_changes(changes_cs(plan={"running": True, "started": "2026-12-13T18:06:00"}), CHOICES)
-        self.assertIn("Plan is running (read-only on Radarr/Sonarr) · started <time title=", h)
+        self.assertIn("<p class=mut>started <time title=", h)
         self.assertNotIn("&lt;time", h)
 
     def test_the_deleted_file_check_heading_shows_a_time(self):

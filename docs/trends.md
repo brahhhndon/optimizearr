@@ -22,7 +22,9 @@ guess, and the page labels every number an estimate.
 ## Trends
 
 **Trends** (`/trends`, Library in the sidebar) draws a line per library from each nightly audit (kept in
-`state/history/`, up to 90 days; Read only libraries aren't drawn, and the page says "Not checked" for them):
+`state/history/`, up to 90 days; Read only libraries aren't drawn, and the page says "Not checked" for them). It
+says how much history there really is ("history since Dec 9, 5 days"), and until a forecast can be drawn it says
+"Forecasts appear after about 2 weeks of history" instead of explaining one that isn't there:
 
 - **x265 share,** with the codec mix: the number that should rise as the upgrade search works.
 - **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
@@ -54,11 +56,20 @@ The upgrade report pairs every import with the file it replaced and takes both s
 
 ## Weekly report
 
-**Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago, the
-backlog and its trend, what needs you on To fix (and how much is new this week), and what the jobs did: titles the
-upgrade search searched, upgrades imported, space saved in 7 days, the last queue clean-up, storage and watch-history
-findings, the best and worst indexer by share of grabs imported. Links at the bottom go to the week before and the
-week after; each week is kept in `state/reports/`.
+**Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago (one
+number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades the
+upgrade report counted (its own window, 30 days by default, and said so), what needs you on To fix (and how much is
+new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved in 7 days,
+the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported.
+Each line opens its page; a job that failed last time is listed by name, linking to its log. **Disk full in** is the
+free-space forecast: once above the table when every library is on one share, else per library, and "not enough
+history yet", "not filling up" or "no free-space reading" (no root folder reported free space) where there is none. The week runs Monday to Sunday in the container's time zone
+(with no `TZ` set that is UTC, and the page says so).
+
+The tabs at the top go to the week before and the week after, back to the first week with audit history and no
+further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
+only libraries left out as this week (a week where the audit saw only Read only libraries says so instead), or "No
+audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`.
 
 It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
 `notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.
@@ -68,7 +79,7 @@ It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what n
 **Indexers** (System, the weekly `scorecard`) follows every grab of the last 30 days to its import, failure or
 queue-clean removal: per indexer and per release group, the share imported, hours to import, the x265 share and
 removals by cause, with suggested Prowlarr priorities. When queue cleaning keeps removing one release group's
-downloads as fake or malware, that group shows on To fix with **Stage as low quality**. Nothing is changed in Prowlarr unless you press a button
+downloads as fake or malware, that group shows on To fix with **Stage: block this group**. Nothing is changed in Prowlarr unless you press a button
 ([status-page.md](status-page.md#system)).
 
 ## On a dashboard

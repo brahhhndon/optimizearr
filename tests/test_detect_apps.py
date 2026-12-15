@@ -312,7 +312,8 @@ class Cards(unittest.TestCase):
     def test_cards_say_state_and_keep_the_forms(self):
         html = self.html(detected=DETECTED)
         plex = html[html.index("id='int-plex'"):html.index("id='int-jellyfin'")]
-        self.assertIn("pill p-ok'>Configured", plex)
+        # an address and no library picked: amber, a step to do (P20, 1.5)
+        self.assertIn("pill p-find'>Connected · libraries not picked", plex)
         self.assertIn(">Edit<", plex)
         self.assertNotIn("Use this address", plex)
         qb = html[html.index("id='int-qbit'"):html.index("id='int-sab'")]
@@ -337,7 +338,9 @@ class Cards(unittest.TestCase):
 
     def test_detect_bar(self):
         self.assertIn("href='/settings?tab=integrations&amp;detect=1'>Look for apps", self.html())
-        self.assertIn("2 apps found, not set up yet", self.html(detected=DETECTED))
+        # only an app that answered counts (1.0.4, 1.F24): the folder that didn't answer is listed apart
+        self.assertIn("1 app found, not set up yet", self.html(detected=DETECTED))
+        self.assertIn("1 folder found that didn&#x27;t answer", self.html(detected=DETECTED))
         self.assertIn("detect=fresh", self.html(detected=DETECTED))
         self.assertIn("Method is Static (a fixed address per app), so it doesn&#x27;t look around for apps", self.html(static=True))
         self.assertIn("another read is running", self.html(detect_error="another read is running"))

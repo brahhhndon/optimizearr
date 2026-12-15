@@ -47,11 +47,13 @@ Settings → Import settings can read your `recyclarr.yml` or Configarr `config.
 Stop Recyclarr syncing a library before you make it Managed, or the two will fight. Your TRaSH formats that
 Optimizearr doesn't build are left as they are unless you choose otherwise, but in a profile the ladder scores their
 points add to the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → What Apply
-changes → Look at these first** lists each one with **Keep it scored as it is**, **Stop scoring it** (0 in those
-profiles, shown in the plan before you Apply) or **Decide later** (the default: nothing changes), and **Keep all of
-these** per library. A format that ranks release groups or codecs does the ladder's job twice: stop scoring it. One
-you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of yours the plan would
-rename into the ladder or delete has **Keep this one instead**. In the config these are the library's
+changes → Look at these first** lists each one with what it matches, a recommendation and why, **Keep it scored as
+it is** and **Stop scoring it** (0 in those profiles, shown in the plan before you Apply); not choosing leaves it as
+it is, and **Use the recommendations** stages every recommended choice at once. A format that ranks release groups
+or codecs on its own does the ladder's job twice: stop scoring it. One tied to some titles, one that only pushes
+releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
+yours the plan would rename into the ladder or delete has **Keep mine separate** (yours stays, the tool's is added
+beside it, both score); doing nothing is the usual choice. In the config these are the library's
 `keep_formats` and `zero_formats` lists. To have Optimizearr manage a format of your own instead, write it in the
 library's `custom_formats` (name, score, and conditions in the arr's export shape; see below). Going back is **Undo
 an apply → Restore…** on **Changes to apply** ([install.md](install.md#undoing-and-uninstalling)).
@@ -64,8 +66,8 @@ keys on Optimizearr's Settings → Keys, and remove the Huntarr container.
 
 Its settings come over with Settings → Import settings → Huntarr (`radarr.json` / `sonarr.json` from 6.x, NewtArr or
 NeutArr, or `huntarr.db` from 9.x). Keys in those files are dropped while they are read. The steps are in
-[switching.md](switching.md#huntarr-newtarr-neutarr). Huntarr2 comes over the same way: Settings → Import
-settings → Huntarr with its `huntarr2.db` ([switching.md](switching.md#huntarr2)).
+[switching.md](switching.md#huntarr-newtarr-neutarr). Huntarr2 comes over the same way: Settings → Import settings
+→ Huntarr with its `huntarr2.db` ([switching.md](switching.md#huntarr2)).
 
 The upgrade search (`sweep`) does Huntarr's job: missing and cutoff-unmet titles, a few each run, watched titles
 first. It stays off until the config check passes. Turn it on with Settings → Schedule after the plan is applied, the config check has passed and, for a Managed library, Setup's naming and x264 steps are done. Its pause guards (queue, disk, mover, parity, indexer limits) are listed on the status page.
@@ -142,8 +144,9 @@ is solved once and its cookies reused, instead of a fresh browser for every sear
 
 ### Where did my disk space go?
 
-**Storage** lists the biggest files and the most GB per hour, the same title kept twice, files stored twice instead of
-hardlinked (with the reason), and video files no arr knows: [storage.md](storage.md).
+**Storage** lists the biggest files and the most GB per hour, the same title kept in two libraries, and the quarantine.
+**To fix → Storage ideas** has files stored twice instead of hardlinked (with the reason) and video files no arr knows:
+[storage.md](storage.md).
 
 ### The page says something I don't understand.
 
@@ -293,7 +296,7 @@ Keep, Efficient and Lossless are per-title policies for the one file a library k
 
 ### Anime?
 
-The 1080p ladder isn't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for anime. Use a separate instance as **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`: TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), offered for any Radarr or Sonarr on the wizard's step 3 and Settings → Libraries and suggested for one whose name says anime; or TRaSH's anime profiles with the instance Read only here. On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as TRaSH's anime profile does. A library named anime made plain Managed gets its language guards and codec rules turned off.
+The 1080p ladder isn't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for anime. Use a separate instance as **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`: TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), offered for any Radarr or Sonarr on the wizard's step 3 and Settings → Libraries and suggested for one whose name says anime; or TRaSH's anime profiles with the instance Read only here. On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as TRaSH's anime profile does. A library named anime made plain Managed on Settings → Libraries gets its language guards and codec rules turned off (the setup wizard sets the guards from its Languages answer only).
 
 ### Kids, documentaries, remuxes, music videos?
 

@@ -465,7 +465,7 @@ class Render(unittest.TestCase):
         for url in ("http://rad:7878/settings/general", "http://rad:7878/add/import",
                     "http://rad:7878/activity/history", "http://rad:7878/settings/profiles"):
             self.assertIn(f"href='{url}' target=_blank rel='noopener noreferrer'", rad)
-        self.assertIn("Not a button: this library is Read only", rad)
+        self.assertIn("No button: Optimizearr has no button for cutoff scores", rad)
         lid = self.section(h, "'i-lid'")
         self.assertNotIn("action='/act'", lid)                            # read-only: never a button
         self.assertIn("http://lid:8686/settings/indexers", lid)
@@ -483,9 +483,11 @@ class Render(unittest.TestCase):
         rep["instances"]["calm"] = {"app": "sonarr", "version": "4.0", "ui": "http://calm:8989", "health": [],
                                     "findings": []}
         h = S.render_fleet(S.clean_report("fleet", rep), None, self.libs)
-        for n in re.findall(r"href='#(i-[^']+)'", h):
+        found = re.findall(r"href='/apps\?open=[^#']+#(i-[^']+)'", h)
+        self.assertTrue(found)
+        for n in found:
             self.assertIn(f"id='{n}'", h)
-        self.assertNotIn("href='#i-calm'", h)                              # nothing to show: plain text
+        self.assertNotIn("#i-calm'", h)                                    # nothing to show: plain text
         self.assertIn("<div class=v><span class='adot ok' aria-hidden=true></span>calm</div>", h)
 
     def test_viewer_back_link_lands_on_its_section(self):

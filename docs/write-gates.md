@@ -15,7 +15,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `/changes/apply`, the config save or any other page POST for the owner; never ticks a tick box; never sets a setting that
   turns a writer on (`enabled`, `apply`, `allow_protected`, `add_import_exclusion`, ...).
 - Page writes need a page password or token set, the login, and a same-origin POST (no bearer token). A bearer token
-  is accepted only for Run now, Stop the sweep, and To fix's and setup's Hide; never for Apply, a page command,
+  is accepted only for Run now, Stop upgrade search, and To fix's and setup's Hide; never for Apply, a page command,
   Settings (password, keys, config), an import, or any Changes POST (stage, unstage, Discard, Run plan). They are
   rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess, so keys never enter the
   service process.
@@ -62,10 +62,15 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - record who-and-when in the job log and show apply's output and the verify result on the page.
 - **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
   - Changes to apply: rank moves, score overrides, decisions. A rank move (What if, Suggested ranks, TRaSH compare,
-    Dictionarry, Stage as low quality, all `/changes/move`) stages only the move into the pending `rank-moves.json`
+    Dictionarry, Stage: block this group, all `/changes/move`) stages only the move into the pending `rank-moves.json`
     (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
     copies it to `/config/rank-moves.json` (the old file kept in `state/config-backups/`), and arrtool lays it on the
-    shipped `data/tiers.json` whenever it loads. **Stage the conversion** (`POST /changes/convert-tiers`, no fields)
+    shipped `data/tiers.json` whenever it loads. A move that would take the last group out of an x265 rank is
+    refused at staging, and so is a change (a move back to this version's rank too) that would leave another staged
+    or saved move unused (Remove on Changes runs the same check: taking a staged move away that a later move needs
+    is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ranks → Ranks in use
+    ("not used: why"): a rank with no group would match every x265 release. **Stage the conversion**
+    (`POST /changes/convert-tiers`, no fields)
     stages an old full copy `/config/tiers.json` as rank moves, one line per group, worked out from that file and the
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
@@ -80,12 +85,14 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
     tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
     stages exactly as above (same cap, same checks).
-  - Stage as low quality on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Profiles hub
+  - Stage: block this group on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Ranks hub
     (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
   - **Format choices on Changes** (`POST /changes/format-choice`, `instance`, `name`, `choice` = keep | zero |
-    later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool) stage the
+    later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool; or
+    `all=recommended`, with or without `instance`, for the recommended choice of every format that has none yet,
+    worked out again on the server from the last plan file, never from the form, at most 200) stage the
     library's `keep_formats` / `zero_formats` in the pending `instances.json`. Only a Managed library, and only a
     format the last good plan named for it (not built by this tool and still scored, or one of the library's own the
     plan renames or deletes) or one its config already lists; zero is refused for the library's own formats. Nothing
@@ -136,7 +143,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   **Turn quarantine on…**) shows a confirm page first, is refused while a staged change sets one of the same keys
   (`Service._staged_clash`; any other save goes ahead and the staged files are made again from the new config, the
   last plan marked out of date), must pass `service_config` and the arrtool model check before anything is written,
-  keeps the old file in `state/config-backups/`, and never touches an arr. A library's Mode on Settings → Libraries:
+  keeps the old file in `state/config-backups/`, and never touches an arr. A library's Type on Settings → Libraries:
   **managed → Read only** is saved at once as this same save (backup, model check; the plan has nothing to do for a
   read-only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
   staging it again if the save is refused); **Read only → Managed** is not saved there: it is staged on Changes to
@@ -144,8 +151,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   it). The server decides that: any `general` save holding a `mode_` field stages, whatever tab or `next` the request
   names (the wizard's Save writes its modes through its own `wizard_save` call).
 - Every Settings form carries a hidden `cfg_stamp` (`settings_stamp`: a hash of the config's `config_stamp` and the
-  staged edits it was drawn with). A save whose stamp no longer matches the file and Changes is refused ("the settings
-  changed since this page was drawn: reload it"), so a second tab can't undo another tab's save or a staged change;
+  staged edits it was drawn with). A save whose stamp no longer matches the file and Changes is refused ("Something
+  else changed these settings since you opened this page. Your changes weren't saved: make them again.", on the tab
+  and card it came from, with a Reload this tab link; a card whose typed values come back says they are still in its
+  fields instead, with no Reload link), so a second tab can't undo another tab's save or a staged change;
   `save_config` checks the file's stamp again under its lock. Settings and the wizard reload a changed file as they
   draw (`Service.reload_if_changed`, the tick's own `_maybe_reload`), so a page drawn after a hand edit carries the
   file's stamp and saves; one drawn before is still refused. Without a stamp (a scripted post) a pick back to the live
@@ -179,9 +188,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   sends only the address, names `PROWLARR_API_KEY`. The Transmission, Deluge and rTorrent cards hold only the keys
   `DL_CLIENT_KEYS` allows and run arrtool's own block check (`dl_client_conf_errors`) before the confirm page. None
   of their fields turns a writer on: each card's one writer switch (`transmission.writes`, `deluge.writes`,
-  `rtorrent.writes`, below) is its own danger confirm, shown once the card is set up. A Variable field a block can't
-  do without, left blank, gets the name its placeholder shows (`env_placeholder`, the same `DEFAULT_KEY_ENV` name the
-  wizard gives). Like every config save, the model check runs before the confirm page as well as in `save_config`;
+  `rtorrent.writes`, below) is its own danger confirm, shown once the card is set up. A Name for its … field a block can't
+  do without, left blank, gets the default name the line under it shows (`env_placeholder`, the same
+  `DEFAULT_KEY_ENV` name the wizard gives). Like every config save, the model check runs before the confirm page as well as in `save_config`;
   a refused card comes back open with what was typed (a variable name only if it is one, an address only with no
   `@` or `?`: never a key). An address can't be blanked on a configured card: **Remove X…** (`integration_remove`)
   takes the whole block out through the same config save (confirm page, staged-clash check, model check, backup,
@@ -203,7 +212,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (off to on, as the tool reads it, `page_switch_on`) is a red danger confirm that says what becomes possible (the
   client's buttons, each behind its own confirm, and the torrent jobs already set to write that start at
   their next run; or that queue cleaning deletes removed torrents' files, only torrents nothing else uses, never
-  Usenet data), with a tick box (`understood`) the service checks; **Turn off…** is one plain save. Undo: Turn
+  Usenet data), with a tick box (`understood`) the service checks; **Turn off…** (for
+  `queue_clean.remove_from_client`: **Keep files in the client…**) is one plain save. Undo: Turn
   off; files already deleted stay deleted. Roll back… counts them like every writer switch (`writers_turned_on`).
 - **Schedule** turns the scheduled writers on (`SCHEDULE_WRITERS`: the sweep, `repair-imports`, `plex-addedat`,
   `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`) and sets `service.jobs.queue-clean.apply`
@@ -255,15 +265,15 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`conn_static_confirm_text`) with the same tick box (`HOST_GUARDS_UNDERSTOOD`), which the service checks. Undo: save the old values again, or Config backups → Roll back.
 - **General → Connection: Safety checks** (`host_guards`, `host_guards_mutation`) is the same config save (confirm
   page, staged-clash check, model check, backup, service log line). One row each for the upgrade search's cache,
-  mover and parity checks: **Read it from** a path sets only `connection.cache_pool`, `connection.mover_pid` or
+  mover and parity checks: **Check it, reading:** a path sets only `connection.cache_pool`, `connection.mover_pid` or
   `connection.mdstat` (local connection only; a full path, no `..`, one this container can read: the cache pool a
   folder, the mover's folder there and not empty, mdstat a file; a path sent back unchanged isn't checked again) and
-  takes that name out of `sweep.skip_guards`; **This server has none: don't wait for it** adds `cache`, `mover` or
+  takes that name out of `sweep.skip_guards`; **This server has none (the search won't wait for it)** adds `cache`, `mover` or
   `parity` to `sweep.skip_guards`. Nothing else: the form is refused whole for any other field
   (`HOST_GUARD_FORM_KEYS`), so the download queue, disk, indexer, arr health and every other guard can never be
   skipped from the page, and no other key of either block changes. A save that adds a skip is a red danger confirm
   naming what stops being checked, with a tick box (`understood`) the service checks; taking a skip out or setting a
-  path is a plain confirm. Nothing is skipped by default. Undo: pick Read it from again, or Config backups → Roll
+  path is a plain confirm. Nothing is skipped by default. Undo: pick Check it, reading: again, or Config backups → Roll
   back.
 - **General → Folders** (`storage_folders`, `storage_folders_mutation`) is the same config save (confirm page,
   staged-clash check, model check, backup): it sets only `storage.path_map` (parsed like a client's Folders, checked
@@ -291,14 +301,16 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   line and nothing else (refused when it is gone). Libraries stay in their modes and no writer switch changes. Undo:
   Config backups → Roll back.
 - **Key fields in the integration cards and the wizard** are not a new write. A card's field is its own form posting
-  to the Keys gate (`/settings/key`, `env` and `value` only), which saves only a variable the config already uses.
+  to the Keys gate (`/settings/key`, `env` and `value`, plus `card`: the card's block name, checked against the fixed
+  list of cards, which only says where the answer goes back to), which saves only a variable the config already uses.
   On the wizard's step 5 each app row holds its key fields inside the step's own form, and they are saved when that
   form is posted with Next, Back or Update (`POST /wizard`, `go=next|back|update`, `step=5`;
   `Service.wizard_step_keys`), after the step's picks are in the draft; a blank field changes nothing.
   `appkey~VAR` (an app picked there) goes through the step-5 key gate, `Service.wizard_app_key`, the same function
   and checks as before: it saves only a variable the config will name after Save (`secret_slots` of the wizard's
   preview, for an app not yet in the config), bound to the address picked, as every saved key is, and it is tested
-  after Save. `cfgkey~VAR` (an app already in the config) goes through the Keys gate's own `save_key` and test. A
+  after Save. `cfgkey~VAR` (an app already in the config) goes through the Keys gate's own save and test
+  (`save_and_test_key`, with its put-back below). A
   refused key is said on its row by variable and reason (kept in memory only, never in the draft) and the step stays,
   its picks and typed addresses kept. The value is never shown back, logged, put in a redirect, or kept in the draft
   or the typed-fields copy (`WIZ_TYPED_RX`). qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are
@@ -366,9 +378,22 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   error text.
 - **Notifications → Send test** (`POST /settings/notify-test`, `index` only) sends one test push to the one target the
   config lists at that index, now; it writes nothing but the delivery log. Undo: none needed.
+- **Keys → Save and test** (`POST /settings/key`, `env` and `value`; from an Integrations card also `card`) is the
+  Keys gate: `save_key` saves one variable the config uses, for the addresses that use it, in `secrets.json` (0600),
+  then `Service.save_and_test_key` tests it once (`arrtool.py test-key`, one read). If that test fails and a key for
+  the same address was in use before, the entry saved before is put back in the same file under the same lock (only
+  if the entry is still the one this save wrote), and the answer says "Not saved … your old one is still in use";
+  with no key in use before, the new one stays and its row says the test failed. While another key test holds the
+  test lock, the save is refused before anything is written; a test that can't run after the save puts the entry
+  back as it was before it (again only while it is the one this save wrote). Nothing else moves a key. A
+  variable set in the container is refused (it wins over a saved key, so the row has no field, only Test and where to
+  change it), and so is an empty field. A notification target's URL, token or user key is saved without a test
+  (**Save**; Notifications → **Send test** sends one). The service log says the variable's name and what happened,
+  never a value. Undo: save the old key again.
 - **Keys → Test** (`POST /settings/test`) runs `arrtool.py test-key` for a variable the config uses: one read per
-  service, no write. With `client` instead (Integrations → Transmission, Deluge or rTorrent → **Test the
-  connection**; only those three kinds, only once the block has an address) it runs `arrtool.py test-client KIND`:
+  service, no write (from a card, `card` says where the answer goes back). With `client` instead (Integrations →
+  Transmission, Deluge, rTorrent or NZBGet → **Test the connection**; only those four kinds, only once the block has
+  an address) it runs `arrtool.py test-client KIND`:
   one allowlisted version read through the client's read-only class. Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
   danger confirm (`confirmed=1`); only a name already saved there. Keys also lists the saved keys no setting names
@@ -398,7 +423,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off.
-- The page may also stop the sweep after its batch (it resumes after the next nightly verify passes, never from a
+- The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
   page button), hide a To fix row (Ignore, or **Hide selected for 30 days** on
   up to 200 ticked rows at `/fix/ignore-bulk`, from each To fix section's own bar: only the service's own state) and queue a `plan`.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
@@ -556,13 +581,15 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   carries only the scorecard report's time (`--target`, 14 digits); arrtool reads the ids and numbers from its own
   `scorecard.json` and refuses when that report has changed since the page was drawn. An indexer is written only when
   Prowlarr still has the name and the priority the report read (one changed in Prowlarr since stays, and the confirm
-  page says so); each is read back after. An indexer Prowlarr no longer has is skipped and named. When no indexer
+  page says so); each is read back after. An indexer Prowlarr no longer has is skipped and named. An indexer that is
+  off in Prowlarr, or whose definition is gone (Prowlarr's IndexerNoDefinitionCheck; Prowlarr can't save it), is left
+  out of the batch and of the page's count (`priority_move_skipped`); the gate itself is unchanged. When no indexer
   would change, it refuses before the confirm page. Each write is journaled as an `indexer-priority` change (`via:
   indexer-suggested`), so Apps → Changed from this page has an Undo per indexer through that gate. arrtool returns
   what it wrote as data (`done`: id, name, number); the page lays it over the scorecard by Prowlarr id, as it does
   each `indexer-priority` press (an Undo included), until the next scorecard.
-- Also on the Indexers page: each flagged row of **Prowlarr: indexer health** (`/indexers#health`, FAILING, SLOW,
-  ZERO-YIELD or backed off) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
+- Also on the Indexers page: each flagged row of **Prowlarr indexer health** (`/indexers#health`; flagged failing, slow,
+  nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
   indexer), **Lower its priority…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
   from a request.
@@ -611,14 +638,21 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   and the same app as the backup's snapshot. The confirm page shows `restore <dir> --only <library>` (the dry run,
   reads only) with a red banner and a required tick box; the service checks `understood=1` and arrtool checks
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
-  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. Its confirm says the config still
-  asks for that Apply's changes (rank-moves.json, instances.json) and points to Settings → General → Config backups,
-  where both copies the Apply kept roll back. Undo: the page links **Restore…** for the pre-restore backup that run
+  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run's report also counts
+  the titles that go back to their old profile (reads only: `/qualityprofile` and the title list), which the confirm
+  and its tick sentence repeat; the gate, the tick and what the restore sends are unchanged. For a pre-apply backup
+  its confirm (and the Status card after the restore) says the config still asks for that Apply's changes
+  (rank-moves.json, instances.json) and points to Settings → General → Config backups, where both copies the Apply
+  kept roll back; for any other backup it says the config doesn't change and to roll it back too if it asks for
+  something the backup lacks. Undo: the page links **Restore…** for the pre-restore backup that run
   took.
 - **Mis-scored files → Naming fix** (`POST /naming/act`):
   - `rename-plan` (reads only; no confirm).
-  - **Set the format…**: a confirm page with each library's naming change (folder formats apart, "new titles
-    only"), then `rename-apply --set-format --apply`. Undo: the pre-apply backup, or the old format in the arr.
+  - **Set the format…**: a confirm page with each library's naming change (example names, the tokens folded; folder
+    formats apart, "new titles only"), then `rename-apply --set-format --apply`. The PUT is journaled first with the
+    old values of the fields it changes; arrtool then keeps the old formats and the naming hash in
+    `state/rename-format.json` (a local file, no arr write) so the page keeps step 2 done. Undo: set the old format
+    back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
     request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
   - **I checked the pilot**: a required tick box; it records the pilot's naming hash in
@@ -984,7 +1018,7 @@ stored group, so these score as the wrong group.
     after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
     qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped. A start that fails, or
     is held because its client's switch went off, is a high alert. Without `--apply` it prints what it would do.
-    Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → qBittorrent: torrents
+    Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → Torrent clients: torrents
     to tidy → **Start the torrents paused for the mover…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
     now.
 - **Queue removal** (`queue-review --apply`, `queue-clean --apply`, the page's Remove…): after the owner has seen the
@@ -1071,7 +1105,10 @@ stored group, so these score as the wrong group.
 - **Quarantine** (off until `quarantine.enabled`). Moves one untracked or orphaned library file into
   `<root>/.optimizearr-quarantine/<YYYYMMDD>/<path under the root>` with a link + unlink on the same file system
   only (never over a file already there): never a copy, never a delete, refused across file systems.
-  - Undo moves it back exactly, and refuses if something is already at the old path.
+  - Undo moves it back exactly, and refuses if something is already at the old path. **Move back…**
+    (`act --do=quarantine-undo --target=qr…`, one journal batch id, while `quarantine.enabled` is on, for 30 days) is
+    on To fix → Storage ideas and also shown on Storage → Quarantine, beside the dated folder its files went into: the
+    same button (same form, same target, same gate and confirm), not a second write.
   - The mover itself refuses, case-insensitively and after resolving symlinks: anything under `usenet/complete` or
     `usenet/incomplete` (or SABnzbd's or NZBGet's mapped folders), anything outside the media roots, directories, symlinks, and
     any file a torrent or an arr still references. It fails closed when it can't read the arrs or the torrent client,
@@ -1085,7 +1122,7 @@ stored group, so these score as the wrong group.
     100) a confirm.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
     `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
-- **Empty expired…** (off until `quarantine.cleanup_enabled`, a switch of its own:
+- **Empty expired…** (off until `quarantine.cleanup_enabled`, set in the config file only; no page switch:
   `quarantine.enabled` doesn't turn it on). On Storage → Quarantine, which lists each `<root>/.optimizearr-quarantine/
   <YYYYMMDD>/` folder read-only (date, age, file count, size, the files folded). It **permanently deletes** quarantined
   files whose dated folder is older than `quarantine.expire_days` (default 30; the code never takes less than 7):
@@ -1270,7 +1307,7 @@ starting app said it, and the arr may have applied the write.
 - Read-only pages that need an arr run arrtool subprocesses: `arrtool.py explain`, `arrtool.py title-info` (the
   Title page `/title?lib=&id=`, with `write_block` set, under the Explain lock; the library a Radarr/Sonarr in the
   config and the id a plain positive integer; it also caches posters), `arrtool.py wanted`, `arrtool.py now-playing`,
-  and the `posters` and `backup-check` jobs. **Rank ladder** (`/tiers`) and **review mode** (`/fix/review`) only
+  and the `posters` and `backup-check` jobs. **Ranks** (`/tiers`) and **Review one by one** (`/fix/review`) only
   read; their buttons are the existing commands and staging. Now playing keeps titles and a user count only; the backup check reads a temp copy of the backup's
   database (`PRAGMA integrity_check`), never config.xml.
 - The optional Cloudflare cache (`cfcache.py`, port 8191) forwards Prowlarr's solver requests. Don't publish that

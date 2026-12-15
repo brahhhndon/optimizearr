@@ -37,8 +37,8 @@ class AppsCounts(unittest.TestCase):
 
     def test_an_answered_error_is_not_called_unreachable(self):
         h = S.fleet_summary_table(S.apps_look(fleet_rep(), {})[0], fleet_rep())
-        self.assertIn("<td class=bad>can&#x27;t be read</td>", h)               # 401 and 500 answered
-        self.assertIn("<td class=bad>not reachable</td>", h)               # connection refused did not
+        self.assertIn("<td class=bad>answered with an error</td>", h)       # 401 and 500 answered
+        self.assertIn("<td class=bad>not answering</td>", h)               # connection refused did not
 
     def test_system_badge_is_the_sum_of_the_badges_under_it(self):
         nav = S.nav_html("/", 0, {"/apps": (4, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
@@ -194,8 +194,8 @@ class HogsPlural(unittest.TestCase):
         libs = {"radarr": {"app": "radarr", "mode": "tiered"}, "radarr-b": {"app": "radarr", "mode": "tiered"}}
         d = {"files": {"at": "x", "files": [hog(1, "radarr"), hog(2, "radarr-b")]}, "libs": libs, "ov": {}}
         h = S._storage_hogs(d, {})
-        # each library its own sentence, with its own Settings → Libraries row
-        self.assertIn("No Stage: Efficient button in radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
+        # each library its own sentence (folded under one muted line), with its own Settings → Libraries row
+        self.assertIn("<li><b>radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr-b'>Tick Efficient on Settings →</a>", h)
         self.assertNotIn("libraries has", h)
 
@@ -204,7 +204,8 @@ class JargonExplained(unittest.TestCase):
     def test_word_lists_and_the_apply_table(self):
         for pg in ("Changes", "Storage"):
             ids = [g for _w, g in S.PAGE_GLOSS[pg]]
-            self.assertIn("ladder", ids, pg)
+            # Changes never says "ladder" (it names the tool's rank formats instead); Storage keeps the word
+            self.assertEqual("ladder" in ids, pg == "Storage", pg)
             self.assertIn("min-score", ids, pg)
             for g in ids:
                 self.assertIn(g, S.GLOSSARY_IDS, (pg, g))

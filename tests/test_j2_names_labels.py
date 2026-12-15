@@ -48,14 +48,16 @@ class Schedule(unittest.TestCase):
             self.assertNotIn(f"aria-label='{n} day'", h)
             self.assertNotIn(f"aria-label='{n} hours'", h)
 
-    def test_the_id_is_small_code_not_a_name(self):
+    def test_the_id_is_on_hover_not_a_name(self):
         h = self.html()
-        self.assertRegex(h, r"<code(?: class=jkey)?>service\.jobs\.fleet</code>")
+        # the config key is on hover, out of the row's sentence (7.2)
+        self.assertIn("title='Config file: service.jobs.fleet'", h)
+        self.assertNotRegex(h, r"<code(?: class=jkey)?>service\.jobs\.fleet</code>")
         self.assertEqual(bare_ids(h), [])
 
     def test_the_pause_jobs_keep_their_keys_in_a_fold(self):
         h = self.html()
-        self.assertIn("It also needs: (1) a torrent client with its buttons on", h)
+        self.assertIn("It needs: (1) a torrent client with its buttons on", h)
         self.assertIn("<summary>Config file keys</summary>", h)
         self.assertNotIn("in the config file, qbit_writes", h)
 
@@ -73,7 +75,8 @@ class Headers(unittest.TestCase):
         for h in (S._qs_rows([], {}), S.render_indexers({}, {}) if hasattr(S, "render_indexers") else ""):
             for th in re.findall(r"<th[^>]*>(.*?)</th>", h, re.S):
                 self.assertNotRegex(th, r"\.json\b")
-        self.assertIn("Your config", S._qs_rows([], {}))
+        # the column shows when the config sets a size (2.F18: otherwise said once above the table)
+        self.assertIn("Your config", S._qs_rows([], {"WEBDL-1080p": {"min": 5}}))
 
     def test_quality_sizes_say_their_unit_once_and_in_decimal_gb(self):
         h = S._qs_rows([{"quality": "WEBDL-1080p", "min": 50, "preferred": 100, "max": 200}], {})
@@ -101,12 +104,13 @@ class Words(unittest.TestCase):
     def test_every_hours_in_words(self):
         self.assertEqual(S.every_hours_words(6), "every 6 hours")
         self.assertEqual(S.every_hours_words(1), "every hour")
-        self.assertEqual(S.every_hours_words(0.25), "every 0.25 hours")
+        self.assertEqual(S.every_hours_words(0.25), "every 15 minutes")       # 6.20
 
     def test_queue_cleaning_labels_name_a_strike(self):
         v = {"jobs": {}, "instances": {}, "modes": {}, "ladders": [], "blocks": {"queue_clean": {}}}
         h = S.render_settings([], True, tab="rules", view=v)
-        self.assertIn("Strikes before a stuck download may be removed", h)
+        self.assertIn(">Strikes <input name='strikes'", h)                     # short label, help under it (6.17)
+        self.assertIn("A stuck download gets one strike each run it is seen stuck", h)
         self.assertNotIn("Runs a stuck download must be seen in", h)
 
     def test_library_type_words_do_not_leak_the_config_value(self):

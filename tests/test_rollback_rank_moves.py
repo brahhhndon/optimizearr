@@ -97,7 +97,7 @@ class UndoWords(unittest.TestCase):
     def test_restore_note_points_to_the_roll_back(self):
         t = S.restore_config_note(["instances-20261201-010203.json", COPY])
         self.assertIn("your config still asks for this Apply's changes (rank-moves.json, instances.json)", t)
-        self.assertIn("Settings → General → Config backups: instances-20261201-010203.json, " + COPY, t)
+        self.assertIn("Settings → General → Config backups</a> (instances-20261201-010203.json, " + COPY + ")", t)
         self.assertIn("stage the moves back on Changes", t)
         self.assertIn("the nightly config check fails and the upgrade search waits", t)
 

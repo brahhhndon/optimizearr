@@ -8,7 +8,13 @@ changes until you stage them and Apply them on **Changes to apply**, like any ot
 - **On the page:** Settings → **Import settings**. Pick the tool, pick its file, press **Read the file**. The page shows
   what each part maps to, with a tick box per part, then **Stage these**. **Changes to apply** then lists one "Import from …"
   change; plan → Apply writes it into `instances.json` (the previous file is kept in `state/config-backups/`), or
-  Discard drops it.
+  Discard drops it. Back on Import settings, a staged proposal says so and links **Staged on Changes →** in place of a
+  second Stage these. The Tool menu starts blank (the last tool read is not the next file's tool). Each part lists its
+  settings in plain words with the value and any note together ("Slow min kbps: 100 KB/s") and the other tool's own
+  key small after it; a line that repeats shows once with "(× 14)", a long list ends "and N more", and the Upgrade
+  search part says the search itself stays off. If a new file is refused, the old result is folded under the error.
+  **Which libraries** names the media-server fields "Plex/Jellyfin movies library" and "TV library": only a
+  Maintainerr or Janitorr file needs them.
 - **On the command line:** `python3 arrtool.py import --from TOOL FILE` (add `--json` for the raw result). It only
   reads and prints; it never writes the config. `FILE` may be `-` for stdin.
 

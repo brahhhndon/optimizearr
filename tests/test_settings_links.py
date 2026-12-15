@@ -151,7 +151,7 @@ class EmptyStates(unittest.TestCase):
     def test_setup_hint_and_wizard_search_line_link(self):
         cfg = W.local()
         h = S._wiz_jobs(S.wizard_draft_from_config(cfg), W.ctx(cfg))
-        self.assertIn("turn it on later on <a href='/settings?tab=schedule'>Settings → Schedule</a>", h)
+        self.assertIn("in place; <a href='/settings?tab=schedule'>Settings → Schedule</a> has its switch.", h)
         st = {"checklist": [["private trackers", False, "list them on Settings → Rules → Queue cleaning rules, or "
                                                         "answer No"]], "setup_na": {}}
         h = S.render_setup(st)

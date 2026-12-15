@@ -634,7 +634,7 @@ class FixArea(C.ServiceBase):
         self.assertEqual(len(it), 1)
         it = it[0]
         self.assertEqual(it["library"], "radarr")
-        self.assertIn("held as Remux-1080p → should be Bluray-1080p", it["detail"])
+        self.assertIn("labelled Remux-1080p; it is an encode, so it should be Bluray-1080p", it["detail"])
         self.assertIn("encoded with x265", " ".join(it["why"]))      # the reason on its own line
         self.assertIn("repair-quality", " ".join(map(str, it["cmd"] if isinstance(it["cmd"], list) else [it["cmd"]])))
         self.assertEqual(it["link"], "/title?lib=radarr&id=2")

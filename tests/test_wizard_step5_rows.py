@@ -65,7 +65,7 @@ class OptionalLogins(unittest.TestCase):
         out = S.render_settings(self.ROWS, "password", tab="keys")
         row = lambda env: out[out.index(f"<tr id='key-{env}'>"):].split("</tr>")[0]  # noqa: E731
         for env, app in (("QBIT_USER", "qBittorrent"), ("QBIT_PASSWORD", "qBittorrent"), ("TR_PASS", "Transmission")):
-            self.assertIn(f"Optional: leave blank if {app} doesn't ask for a login", row(env))
+            self.assertIn(S._e(f"Optional: leave blank if {app} doesn't ask for a login"), row(env))
             self.assertNotIn("jobs that read it fail", row(env))
         self.assertIn("not set: the jobs that read it fail until it is saved", row("SEERR_API_KEY"))
         asked = [dict(r, login_asked=True) for r in self.ROWS[:2]]

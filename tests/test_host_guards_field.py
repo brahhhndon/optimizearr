@@ -124,7 +124,7 @@ class Page(VR.Base):
         tab = self.req("GET", "/settings?tab=general", self.html(ck))[1].decode()
         self.assertIn("name=section value=host_guards", tab)
         self.assertIn("name=g_mover value=none", tab)
-        self.assertIn("This server has none: don't wait for it", tab)
+        self.assertIn("This server has none (the search won't wait for it)", tab)
         self.assertNotIn("name=g_queue", tab)
         form = {"section": "host_guards", "g_mover": "none"}
         page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()

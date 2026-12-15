@@ -157,7 +157,7 @@ class Page(D.HttpBase):
         with open(self.svc.secrets_path) as fh:
             saved = json.load(fh)["keys"]["SEERR_API_KEY"]
         self.assertEqual((saved["value"], saved["urls"]), (KEY, ["http://seerr:5055"]))
-        page = self.req("GET", "/settings", ck)[1].decode()
+        page = self.req("GET", "/settings?tab=keys", ck)[1].decode()
         self.assertIn(">saved", page)
         self.assertNotIn(KEY, page)
         logs = ""

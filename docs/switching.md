@@ -163,7 +163,7 @@ save the new keys on Settings → Keys ([FAQ](FAQ.md), "Migrating from Huntarr?"
    - `MAX_STRIKES` → `queue_clean.strikes`
    - `MAX_DOWNLOAD_TIME` → `queue_clean.slow_max_hours` (or `queue_clean.slow_days` for a rule on the ETA)
    - `IGNORE_ABOVE_SIZE` → `queue_clean.ignore_above_gb`
-   - `REMOVE_FROM_CLIENT=false` → Settings → Rules → Queue cleaning rules → **Turn off…** on *Removing torrents from
+   - `REMOVE_FROM_CLIENT=false` → Settings → Rules → Queue cleaning rules → **Keep files in the client…** on *Removing torrents from
      the client* (`queue_clean.remove_from_client`, on by default; turning it back on is a red confirm)
    - `DRY_RUN` → nothing to set: queue cleaning only reports until you turn its removals on.
 

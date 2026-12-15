@@ -348,7 +348,7 @@ class Settings(Base):
         html_ = S.render_settings_changes(rep)
         self.assertIn("&lt;b&gt;X", html_)
         self.assertNotIn("<b>X", html_)
-        self.assertEqual(html_.count("changed since last run"), 1)
+        self.assertEqual(html_.count(">new</span>"), 1)            # a neutral pill (2.10)
         self.assertIn("Nothing changed", S.render_settings_changes({"instances": {"r": {"recent": []}}}))
         self.assertEqual(S.render_settings_changes(None), "")
 

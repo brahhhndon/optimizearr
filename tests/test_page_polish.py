@@ -154,8 +154,10 @@ class SettingsSidebar(AB.PageBase):
         page_ = body.decode()
         self.assertIn("<a href='/settings?tab=schedule' aria-current=page>Schedule</a>", page_)
         self.assertEqual(page_.count("aria-current=page>"), 2)          # the sidebar and the tab row
-        code, body, _ = self.req("GET", "/settings", self.html(ck))
+        code, body, _ = self.req("GET", "/settings?error=x", self.html(ck))     # no tab: Keys (a refusal's row)
         self.assertIn("<a href='/settings?tab=keys' aria-current=page>Keys</a>", body.decode())
+        code, body, _ = self.req("GET", "/settings", self.html(ck))     # bare: the gear's and sidebar's landing
+        self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF}' aria-current=page>", body.decode())
 
 
 class RunNowBack(AB.PageBase):

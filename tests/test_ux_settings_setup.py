@@ -71,7 +71,7 @@ class KeysAndLogin(SC.Base):
         self.assertIn("id=support", about)
         self.assertIn(f"action='{S.BUNDLE_POST}'", about)
         self.assertIn("<a href='#support'>", about)
-        old = self.req("GET", "/settings", self.html(self.ck))[1].decode()      # an old ?tab=keys link: Keys
+        old = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()   # an old ?tab=keys link: Keys
         self.assertIn("<title>Keys · Settings · Optimizearr</title>", old)
         self.assertIn("href='/settings?tab=login'", old)                         # with the way to what moved
 
@@ -106,7 +106,8 @@ class InlineKeys(unittest.TestCase):
         forms = re.findall(r"<form class='inline keyform'.*?</form>", card)
         self.assertEqual(len(forms), 1)
         self.assertIn("action='/settings/key'", forms[0])
-        self.assertEqual(sorted(re.findall(r"name=(\w+)", forms[0])), ["env", "value"])
+        self.assertEqual(sorted(re.findall(r"name=(\w+)", forms[0])), ["card", "env", "value"])
+        self.assertIn("name=card value='seerr'", forms[0])          # only where the answer goes back (3.F8)
         self.assertIn("type=password name=value autocomplete=off", forms[0])
         self.assertNotIn("value='x", forms[0])                              # never a saved value
         self.assertNotIn("keyform", S._integration_card("seerr", None, None, None))
@@ -203,7 +204,7 @@ class Wizard(unittest.TestCase):
     def test_keep_is_a_note_not_a_choice(self):
         out = S._wiz_taste({}, {"cfg": {}})
         self.assertNotIn("value=keep", out)
-        self.assertIn("press <b>Keep this copy</b> on that title", out)
+        self.assertIn("press <b>Stage: Keep this copy</b> on that title", out)
         self.assertNotIn("Stage: Keep this copy or Lossless", out)             # no Lossless stage exists
         self.assertIn("href='/upgrades'", out)
 

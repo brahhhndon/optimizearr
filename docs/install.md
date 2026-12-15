@@ -36,9 +36,9 @@ The [README](../README.md#install) has the short version. This page has the deta
    for the terminal), then turn on **Require x264 in the name** (the **Setup** page's x264 step opens Changes to apply
    with it picked) and apply again.
 7. Check that **Safety checks working** on **Setup** is done (the same checks are on **Upgrade search**; or run
-   `doctor`). They show cache and parity working. For the mover, open **Settings → General → Connection → Safety
+   `doctor`). They show cache and parity working. For the mover, open **Settings → General → Safety
    checks** and either pick **This server has none** on the mover row, or fill in the template's empty **Host
-   /var/run** path and pick **Read it from** `/host/run/mover.pid`
+   /var/run** path and pick **Check it, reading:** `/host/run/mover.pid`
    ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
    Then answer Setup's **Private trackers?** step.
 8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)), once the naming
@@ -82,12 +82,12 @@ program from connecting to a socket:
 Without the mount, `doctor` names the mover check as one it can't run, and the upgrade search (off until you turn it
 on) waits on it. Pick one:
 
-- **Skip the mover check:** on **Settings → General → Connection → Safety checks**, pick **This server has none:
-  don't wait for it** on the mover row and save (a red confirm names what stops being checked). The search then runs
+- **Skip the mover check:** on **Settings → General → Safety checks**, pick **This server has none
+  (the search won't wait for it)** on the mover row and save (a red confirm names what stops being checked). The search then runs
   while the mover does; the cache, parity and disk checks still hold it back.
 - **Mount it:** on the template's **Host /var/run (read-only)** entry (Unraid → Docker → Optimizearr → Edit → Show
-  more settings) set the host path to `/var/run` and apply. If you add it after the first start, then pick **Read it
-  from** `/host/run/mover.pid` on the same Safety checks row (filled in before the first start, the first start sets it).
+  more settings) set the host path to `/var/run` and apply. If you add it after the first start, then pick **Check it,
+  reading:** `/host/run/mover.pid` on the same Safety checks row (filled in before the first start, the first start sets it).
   `doctor` then prints which sockets it can see and whether the service's own user can open any of them.
 
 For command-line users, the same two choices are keys in `instances.json`: `"mover"` in `sweep.skip_guards` (under
@@ -97,9 +97,18 @@ minute, with no restart. The cache and parity rows work the same way (`connectio
 
 `mover-pause` needs the mount: without the mover check it stops no torrents.
 
+### Time zone
+
+Every time on the status page, the job schedule, quiet hours and the weekly report's week follow the container's
+`TZ`. The image starts on UTC. Set `TZ` in the template to your zone (Docker → Optimizearr → Edit → TZ, for example
+`America/New_York`), then Apply. Until a zone is set, Status, Setup, About, Tasks, the Wanted calendar, the weekly
+report, Undo an apply and the quiet-hours fields say that their times are UTC, and how to change it. An air time from
+Sonarr is moved to your zone before it is dated, so Wanted → Missing and the Calendar give an episode the same day;
+a Radarr release date is a day and is never moved.
+
 ### Time limits and stopping
 
-Each job has a time limit (`service.jobs.<name>.timeout_min`; 10 to 120 minutes depending on the job, 180 for any job without its own): past it the job is stopped and you get a "job failed" alert. A library that doesn't answer is marked unreachable after about 30 seconds instead of being retried for hours. The image's healthcheck calls `/healthz?live=1`, which only checks that the scheduler is alive, so a config edit that can't be read doesn't mark the container unhealthy (plain `/healthz` also checks that the config reads; [docs/integrations.md](integrations.md)). A config that can't be read or is refused when the container starts doesn't stop it: the service starts in safe mode, with the page up and nothing running, so you can roll back to a good config ([docs/diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)).
+Each job has a time limit (`service.jobs.<name>.timeout_min`; 10 to 120 minutes depending on the job, 180 for any job without its own): past it the job is stopped and you get a "job failed" alert. No Settings page has a field for it: change it in the config file. A library that doesn't answer is marked unreachable after about 30 seconds instead of being retried for hours. The image's healthcheck calls `/healthz?live=1`, which only checks that the scheduler is alive, so a config edit that can't be read doesn't mark the container unhealthy (plain `/healthz` also checks that the config reads; [docs/integrations.md](integrations.md)). A config that can't be read or is refused when the container starts doesn't stop it: the service starts in safe mode, with the page up and nothing running, so you can roll back to a good config ([docs/diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)).
 
 The template sets `--stop-timeout=70`: on `docker stop` the service writes `sweep.stop` and gives the upgrade search up to 60 seconds to end its batch. A mover that died and left `/var/run/mover.pid` behind keeps the upgrade search waiting; you get an alert after 12 hours on one safety check.
 
@@ -224,7 +233,7 @@ command is in [commands.md](commands.md).
 
 Each library has a mode. The page and the docs use the page's names; the config file uses the key:
 
-| On the page (Settings → Libraries → Mode) | In the config | What Optimizearr does to the library |
+| On the page (Settings → Libraries → Type) | In the config | What Optimizearr does to the library |
 |---|---|---|
 | **Read only** | `"mode": "protect"` | No plan, apply or scheduled writer. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…, the Apps fixes) still work, each behind its confirm page where it changes something. Add `"rename": true` to allow the naming fix only |
 | **Managed** | `"mode": "tiered"`, `"ladder": "standard"` (Radarr) or `"tv"` (Sonarr) | Writes the custom formats and scores of the full rank ladder into the profiles you tick, after you apply a plan |
@@ -268,7 +277,7 @@ Integrations, Rules, General with the Connection and Config backups, Import sett
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.3`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.4`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 

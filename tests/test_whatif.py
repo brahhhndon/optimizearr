@@ -81,7 +81,8 @@ class WhatIf(RV.Base):
         r = T.what_if(self.model, [("ZZNEW", "qxr")])
         res = r["instances"]["radarr"]
         self.assertEqual(res["counts"], {"files_up": 1, "files_down": 0, "grabs_up": 1, "grabs_down": 0,
-                                         "files_checked": 1, "grabs_checked": 1})
+                                         "files_checked": 1, "grabs_checked": 1, "files_changed": 1,
+                                         "grabs_changed": 1, "files_stacked": 0, "grabs_stacked": 0})
         f = res["files"][0]
         self.assertEqual((f["title"], f["from"], f["to"]), ("New Group Film", "(no rank)", "x265 QxR"))
         self.assertGreater(f["score_to"], f["score_from"])

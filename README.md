@@ -73,7 +73,7 @@
   is a button you press.
 
 <table>
-  <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Force import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>
+  <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>
 </table>
 
 <a id="keeping-x264-or-your-own-formats"></a>
@@ -120,8 +120,8 @@ internet (it is built for your LAN; webhooks refuse public addresses).
 *Unraid:* **Apps** tab → search **Optimizearr** → **Install**. (Not listed yet? The Apps listing can take a while to
 show a new app: install it from its Template URL instead, as [install.md](docs/install.md#unraid) shows.) It mounts
 appdata and the cache pool read-only and reads each app's key from its `config.xml`. One choice before the upgrade
-search can run: on **Settings → General → Connection → Safety checks**, pick **This server has none** for the mover
-check, or fill in the template's empty **Host /var/run** path and pick **Read it from** there ([why it's
+search can run: on **Settings → General → Safety checks**, pick **This server has none** for the mover
+check, or fill in the template's empty **Host /var/run** path and pick **Check it, reading:** there ([why it's
 empty](docs/install.md#the-varrun-mount-mover-check)); with neither, the upgrade search waits on the mover check.
 Setup's **Safety checks working** step links to that field.
 
@@ -345,7 +345,7 @@ Optimizearr is free and MIT licensed. If it saves you disk space or a bad upgrad
   <a href="https://thanks.dev/u/gh/brahhhndon"><img alt="thanks.dev" src="https://img.shields.io/badge/thanks.dev-000000?style=for-the-badge"></a>
 </p>
 
-- **Bugs and ideas.** [Issues](https://github.com/brahhhndon/optimizearr/issues); **System → Tasks and logs → About →
+- **Bugs and ideas.** [Issues](https://github.com/brahhhndon/optimizearr/issues); **System → Tasks and logs → About and support →
   Support bundle** builds a redacted .zip (read it before you share it).
 - **A fix.** See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A security problem.** Report it privately, as [SECURITY.md](SECURITY.md) explains.

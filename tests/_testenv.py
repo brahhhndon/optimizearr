@@ -93,10 +93,18 @@ if not getattr(unittest.TestCase, "_testenv_wrapped", False):
     def _run(self, result=None):
         snap = _snapshot()
         faulthandler.dump_traceback_later(WATCHDOG_SECS, exit=True)
+        # apply's quality-size read-back waits a few seconds between tries on a real arr; never in a test (a test
+        # of the waits patches _settle_sleep itself)
+        at = sys.modules.get("arrtool")
+        sleep = getattr(at, "_settle_sleep", None)
+        if sleep is not None:
+            at._settle_sleep = lambda sec: None
         try:
             return _orig_run(self, result)
         finally:
             faulthandler.cancel_dump_traceback_later()
+            if sleep is not None:
+                at._settle_sleep = sleep
             _restore(snap)
 
     unittest.TestCase.run = _run

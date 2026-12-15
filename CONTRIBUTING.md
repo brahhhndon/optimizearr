@@ -41,7 +41,9 @@ Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpu
 3. Fix the regex in `data/tiers.json`.
 4. Regenerate the built files with `python3 tools/generate.py`, the tables in `docs/tiers.md` with
    `python3 tools/gen_docs.py` (group lists come from `data/tiers.json`), and the config schemas with
-   `python3 tools/gen_schemas.py` if you changed a config key. Commit what they write.
+   `python3 tools/gen_schemas.py` if you changed a config key. A new or changed fixture also needs
+   `python3 tools/gen_samples.py`: it writes `data/tier-samples.json`, the sample releases the Rank ladder's Explain
+   links use (the image ships `data/`, not `tests/`). Commit what they write.
 5. Run the tests.
 
 If a *file* scores differently from its release, its name probably lacks the codec or group. That is the naming fix,
@@ -75,6 +77,34 @@ python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with 
 
 It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. Never put real titles from your own
 library, host names or IP addresses in a screenshot.
+
+For reviews, two flags make the demo look like a real-sized install (not for the README):
+
+```bash
+python3 docs/screenshots/make.py --unraid --big                  # just applied, nothing staged
+python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
+python3 docs/screenshots/make.py --unraid --big --jellyfin       # with a connected Jellyfin beside Plex
+```
+
+- `--unraid`: the local connection (the apps found in a made-up appdata folder), the cache, mover and parity checks
+  answered from memory with the mover's pid file left unset, and the clock on UTC, as a container with no `TZ` runs.
+- `--big`: twelve libraries (four read-only, two 4K pairs sharing hundreds of titles), a Lidarr, an archived copy,
+  about 3,000 movie and 9,000 episode files with made-up titles, current Radarr and Sonarr versions with their
+  Allowed Hosts warning, Leaving Soon and quarantine off, no notification target, Plex with no library picked, and a
+  job result stored the way 1.0.1 stored it. `--state applied` (its default) is just after an Apply; `--state staged`
+  is the README's mid-review Changes.
+
+`--jellyfin` (only with `--big`) connects a Jellyfin too: last night's date snapshot, a dry run of the date fix and
+the weekly check with two movies it lacks (`big_demo(jellyfin=True)` in tests). Both work with `--shoot` and
+`--broken`. Tests use the same build through `tests/_bigdemo.py` (`big_demo()`, `get()`,
+`text()`); each area of the page has its own `big_<area>()` function in `make.py` for the states it needs.
+Their data is made up but written in the exact shapes arrtool writes, mostly by arrtool's own functions, and the
+jobs' summaries are worked out from those reports, so Tasks and the report pages agree: an Apps check with 21
+warnings and one app health error, a Prowlarr of 13 indexers (five off, two with no definition, one the page turned
+off), hundreds of To fix rows of every kind, files labelled `LEGACY264`/`LEGACY265`/`LEGACY264HQ` (two of them
+re-encode suspects), a plan with note lines and six undecided formats, long Wanted lists
+and collection gaps, title pages with hard states, 30 days of upgrades, a 19-hour-old scorecard, five days of Trends
+and a weekly report for this week only. `tests/test_big_demo.py` checks each of these states on its page.
 
 ## Pull requests
 

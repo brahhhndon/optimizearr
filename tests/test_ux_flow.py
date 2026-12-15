@@ -58,7 +58,7 @@ class StatusLinks(unittest.TestCase):
         h = S.render_recent_searches(rows, "2026-12-04T12:00:00", LIBS)
         self.assertIn("href='/title?lib=sonarr&amp;id=9'>Andor S02</a>", h)
         self.assertIn("Heat &lt;x&gt;", h)
-        self.assertIn("grabbed <span class=mut>Heat.1995.x265-QxR</span>", h)
+        self.assertIn("grabbed a better copy <span class=mut>Heat.1995.x265-QxR</span>", h)
         self.assertEqual(S.recent_searches(os.path.join(d, "missing")), [])
 
 
@@ -106,7 +106,7 @@ class UpgradeTitles(unittest.TestCase):
         self.assertEqual(S.upgrade_title_rows(rep, {"within": "<x>", "show": "x", "sort": "x"}, self.NOW)[1:],
                          ("", "", "date", "desc"))
         body, ctype = S.export_body(rows, S.UPGRADE_EXPORT_COLS, "csv")
-        self.assertTrue(body.startswith("library,title,date,change,release"))
+        self.assertTrue(body.startswith("library,title,imported_local,change,release"))
         self.assertIn("text/csv", ctype)
 
     def test_render_has_links_pills_and_download(self):
@@ -220,7 +220,7 @@ class Storage(unittest.TestCase):
              "replaced": {"radarr|1": "2026-12-03T10:00:00"}}
         h = S._storage_hogs(d, {"per": "all"})
         self.assertIn("replaced since the audit", h)
-        self.assertIn("already replaced", h)
+        self.assertIn("had its files replaced since the storage report", h)          # a full sentence
         self.assertIn("Stage: Efficient (prefer smaller)", h)                               # sonarr takes the list
         self.assertIn("1 file in read-only libraries hidden", h)
         self.assertIn("ro=1", h)
@@ -381,7 +381,7 @@ class QueueAndExplain(C.ServiceBase):
         def boom(*a, **k):
             raise RuntimeError("radarr: connection refused")
         svc.explain = boom
-        svc.explain_batch = lambda titles, inst, off: {"results": [{"title": titles[0], "instances": [
+        svc.explain_batch = lambda titles, inst, off, app=None: {"results": [{"title": titles[0], "instances": [
             {"instance": "radarr", "expected": {"tier": "x265 QxR", "score": 2800}}]}]} if off else None
         srv = Server(svc)
         try:

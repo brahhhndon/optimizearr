@@ -66,7 +66,7 @@ class ConfigRefusalWords(unittest.TestCase):
 class Forms(unittest.TestCase):
     def test_schedule_refusals_name_the_job_by_label(self):
         name = S.job_label("verify")[0]
-        for f, word in (({"kind_verify": "at", "at_verify": "9pm"}, "a time as HH:MM"),
+        for f, word in (({"kind_verify": "at", "at_verify": "9pm"}, "a time like 03:30"),
                         ({"kind_verify": "every", "every_verify": "x"}, "must be a number"),
                         ({"kind_verify": "every", "every_verify": "900"}, "0.25 to 168")):
             with self.assertRaises(ValueError) as cm:

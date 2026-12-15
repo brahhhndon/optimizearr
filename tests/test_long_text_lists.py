@@ -24,7 +24,7 @@ class AppsSummary(unittest.TestCase):
         rows = re.findall(r"<tr><td><a href='([^']+)'>([^<]+)</a></td><td class=(\w+)>([^<]*)</td></tr>", h)
         self.assertEqual([r[1] for r in rows[:2]], [GONE, "bad"])
         self.assertEqual(rows[0], ("#unreachable", GONE, "bad", "appdata folder gone"))
-        self.assertIn(("#i-lib0", "lib0", "warn", "1 warnings"), rows)
+        self.assertIn(("/apps?open=lib0#i-lib0", "lib0", "warn", "1 warnings"), rows)
         self.assertIn(("/indexers#health", "Indexers", "warn", "2 indexers to look at"), rows)
         self.assertNotIn(" · ", h)
 
@@ -32,7 +32,7 @@ class AppsSummary(unittest.TestCase):
         h = S.fleet_summary_table(probs(12), {"unreachable": [GONE]})
         head, _, rest = h.partition("<details")
         self.assertEqual(head.count("<tr><td>"), S.FLEET_SUMMARY_SHOWN)
-        self.assertIn(f"<summary>{12 + 3 - S.FLEET_SUMMARY_SHOWN} more</summary>", rest)
+        self.assertIn(f"<summary>{12 + 3 - S.FLEET_SUMMARY_SHOWN} more <span class=warn>(warnings)</span></summary>", rest)
 
     def test_nothing_to_look_at_is_no_table(self):
         self.assertEqual(S.fleet_summary_table([], {}), "")
@@ -55,7 +55,7 @@ class FindingLists(unittest.TestCase):
 class OtherPages(unittest.TestCase):
     def test_the_status_apps_tile_counts_libraries_not_reachable(self):
         fl = {"unreachable": [GONE, "other"], "rows": []}
-        self.assertEqual(S.apps_tile_words(("unreachable", "x"), "", fl), "2 libraries not reachable")
+        self.assertEqual(S.apps_tile_words(("unreachable", "x"), "", fl), "2 libraries couldn't be read")
         w = S.apps_tile_words(("i-a", "binhex-radarr-classics: 2 problems, 3 warnings and more"), "", fl)
         self.assertTrue(w.endswith("…") and len(w) <= 41 and " " not in w[-2:], w)
 

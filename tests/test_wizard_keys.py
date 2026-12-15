@@ -87,7 +87,9 @@ class WizardKeys(KeysBase):
         args = self.tests[-1]
         self.assertIn("test-key", args)
         self.assertEqual(args[args.index("--url") + 1], f"radarr={TYPED}")     # tested there
-        self.assertEqual(self.svc.wizard_load()["keytest"]["radarr"], {"ok": True, "url": TYPED})
+        kt = self.svc.wizard_load()["keytest"]["radarr"]
+        self.assertEqual({k: kt[k] for k in ("ok", "url")}, {"ok": True, "url": TYPED})
+        self.assertIsNotNone(S.parse_iso(kt.get("at")))       # its time: a pass after the Apps check clears its note
         page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
         self.assertIn("saved, works", page)
         self.assertNotIn("k" * 32, page + json.dumps(self.svc.wizard_load()))
@@ -294,10 +296,10 @@ class Words(unittest.TestCase):
 
     def test_theme_save_names_the_theme(self):
         _m, what = S.config_mutation({"section": "general", "ui_theme": "light"}, {"instances": {}})
-        self.assertEqual(what, "the theme")
+        self.assertEqual(what, "the theme (dark (default) → light)")      # 6.9: what changed, said
         _m, what = S.config_mutation({"section": "general", "ui_theme": "auto", "update_check_shown": "1"},
                                      {"instances": {}})
-        self.assertEqual(what, "the theme")                                # the unchanged update check isn't named
+        self.assertEqual(what, "the theme (dark (default) → auto (follows the browser))")   # the unchanged update check isn't named
 
     def test_step3_has_no_lone_radio(self):
         h = S._wiz_taste({"libs": {}}, {"cfg": {"instances": {}}})
@@ -321,7 +323,7 @@ class Words(unittest.TestCase):
 class Css(unittest.TestCase):
     def test_no_mid_word_breaks(self):
         self.assertIn("table.ndiff td.mut{white-space:nowrap", S.CSS)
-        self.assertIn("table.keyst td:nth-child(2) code{white-space:nowrap", S.CSS)
+        self.assertIn("table.keyst .kmore code,table.keyst td.kaddr code{white-space:nowrap", S.CSS)
         self.assertIn("table.wapps{table-layout:fixed", S.CSS)
         self.assertIn("form.wform table:not(.cards) td{display:block}", S.CSS)   # step 2 is cards on a phone
         self.assertIn("table.wlibs input{max-width:100%", S.CSS)

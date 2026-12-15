@@ -22,7 +22,12 @@ library that isn't read only: its media server (the only one you have is the def
 the last Plex or Jellyfin/Emby check read are suggested) and the two rules that put a title in (watched more than, and
 never played and added more than, in days). **Save libraries…** shows the change on a confirm page; it also adds the
 library to that server's **Libraries it may change** when it isn't there. A blank library takes it out of Leaving
-Soon (only when the config file gives it no other rule). Turning Leaving Soon on stays with its own button. The steps
+Soon (only when the config file gives it no other rule). Leaving Soon itself has no on button yet: while it is off,
+the **Leaving Soon** page says so once and lists the three real steps (fill in the rules; set `"enabled": true` in
+the `leaving_soon` block of the config file, the one step with no button; turn on the Leaving Soon sync on
+Settings → Schedule, behind its red confirm). While it is off, the page shows no Turn delete on…, no empty Undo or
+Last run section and no command to paste, and the sync's state is said once ("never run"). The Rules card's pill
+reads both switches: **Off** (or **Off: no library set**), **On, deleting off**, **On, deleting on**. The steps
 below are the same settings in the config file.
 
 1. A media server block: `plex`, `jellyfin` or `emby`, with the library in its `sections` (the only libraries this
@@ -125,7 +130,9 @@ the plan file) is left out. The write is `PUT /movie/editor` (or `/series/editor
 ## Delete after the grace period
 
 Off until `leaving_soon.delete.enabled` is true (the config, or the **Turn delete on…** button, which saves it after a
-confirm page). The page's **Past the grace period** section lists the titles whose grace period is over, with size and
+confirm page). That confirm puts the risk on its own **What can't be undone** line (a deleted file comes back only
+from its arr's Recycle Bin) and lists each Leaving Soon library's Recycle Bin as the Apps check last read it: set, none
+(gone for good), or not known yet (press Check again on Apps). The page's **Past the grace period** section lists the titles whose grace period is over, with size and
 path, and why any can't be deleted. Tick some, press **Delete ticked…**; the confirm page has a red banner, each title
 with its size and path, the total, each arr's Recycle Bin (`GET /config/mediamanagement`), and a required tick box
 "I understand the files are deleted". When an arr has no recycle bin a second one is required: "no recycle bin: this

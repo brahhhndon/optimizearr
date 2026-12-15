@@ -26,7 +26,8 @@ class FixRows(C.ServiceBase):
         it = [i for i in svc.fix_items() if i["area"] == "problem"][0]
         self.assertEqual(it["what"], "Config check failed")
         self.assertEqual(it["link"], "/system/logs?job=verify&level=error")
-        self.assertIn("Open its log (the button on the row)", it["fix"])                  # no "Open Read"
+        # no "Open Read"; with Run again first on the row, the log button is under More, and the words say so
+        self.assertIn("Open More → Its log on the row", it["fix"])
         self.assertEqual(it.get("run"), "verify")                                          # its own Run again
         html = S.render_fix([dict(it, ignored=False)])
         self.assertIn(">Its log</a>", html)
@@ -44,8 +45,9 @@ class FixRows(C.ServiceBase):
         self.assertIn("problem:-:disk running out", probs)
         self.assertNotIn("problem:-:upgrade loops", probs)
         loop = [i for i in items if i["area"] == "loops"][0]
-        self.assertIn("Interactive Search", loop["fix"])
-        self.assertIn("Keep this copy", loop["fix"])
+        steps = " ".join(s[0] + (s[2] if len(s) > 2 else "") for s in loop["steps"])   # 1.0.4: steps on the row
+        self.assertIn("Interactive Search", steps)
+        self.assertIn("Keep this copy", steps)
 
     def test_mis_scored_rows_say_the_cause_short_and_open_it(self):
         # TF4, TF44, PH-06: a short title, the long cause as its meaning, Mismatches on that library and cause
@@ -112,7 +114,9 @@ class FixRows(C.ServiceBase):
         # more actions keeps them, and Hide, under More. Each Hide button names its row for a screen reader
         hide = S.fix_hide_row("newgroups:-:x", "/fix?area=newgroups", "Fakers")
         html = S.fix_actions(row("newgroups", lib=None), hide=hide)
-        self.assertNotIn("class=rmenu", html)
+        # (a phone shows Hide in a More menu instead of beside the button: that copy is phone-only, 2.14)
+        self.assertEqual(html.count("class=rmenu"), 1)
+        self.assertIn("<span class=ponly><span class=rmenu>", html)
         self.assertIn("<div class='mrow inl'", html)
         self.assertIn("aria-label='Hide Fakers for 30 days'", hide)
         self.assertIn("aria-label='Hide Fakers for good'", hide)
@@ -286,7 +290,7 @@ class Queue(unittest.TestCase):
         self.assertIn("href='/title?lib=radarr&amp;id=7'", h)
         self.assertIn("Interactive Search", h)
         self.assertIn("href='/explain?title=Harbor.Lights.2001.1080p-GRP", h)
-        self.assertIn("Upgrades → Looping titles", h)
+        self.assertIn("Upgrades → Replaced with worse, or back and forth", h)
         self.assertIn("After 4 failed grabs (Queue cleaning rules)", h)
         self.assertNotIn("queue_clean.grab_loop_max", h)
 

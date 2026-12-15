@@ -91,7 +91,8 @@ class Health(unittest.TestCase):
         self.assertEqual(r["Off"]["flags"], [])                     # turned off by the owner: not flagged
         self.assertEqual(r["Nothing"]["hosts"], ["nothing.example"])
         self.assertEqual(ih["rows"][-1]["name"], "Off")             # disabled ones sort last
-        self.assertTrue(all(c.split("?")[0] in ("/indexer", "/indexerstats", "/indexerstatus") for c in p.calls))
+        self.assertTrue(all(c.split("?")[0] in ("/indexer", "/indexerstats", "/indexerstatus", "/health")
+                            for c in p.calls))
         since = [c for c in p.calls if c.startswith("/indexerstats")][0].split("=", 1)[1]
         self.assertAlmostEqual(T.parse_utc(since), NOW - 30 * 86400, delta=2)
 

@@ -53,7 +53,7 @@ class Advice(unittest.TestCase):
         files = [hog("radarr", 1), hog("radarr-uhd", 2), hog("sonarr-lg", 3), hog("sonarr", 4)]
         h = S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": files}, "libs": LIBS, "ov": OV},
                             {"per": "all"})
-        self.assertIn("No Stage: Efficient button in radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
+        self.assertIn("<li><b>radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
         self.assertIn("radarr-uhd is a 4K library", h)
         self.assertIn("sonarr-lg is Language guards only", h)
         # Keep only: the row has its Keep button, and the note says Efficient isn't on
@@ -75,7 +75,8 @@ class WatchRows(C.ServiceBase):
                 {"kind": "keep", "instance": "sonarr", "id": 9, "title": "Fav", "plays": 5}]}, fh)
         svc.overlay_choices = lambda: OV
         svc.cfg = {"instances": LIBS}
-        return {i["library"] + ":" + i["id"].rsplit(":", 2)[-2]: i for i in svc.fix_items() if i["area"] == "watch"}
+        return {i["library"] + ":" + i["id"].rsplit(":", 2)[-2]: i for i in svc.fix_items()
+                if i["area"] in ("watch", "keep")}
 
     def test_watch_rows_and_buttons(self):
         svc = self.service(jobs={})
@@ -106,7 +107,7 @@ class WatchRows(C.ServiceBase):
         for i in by.values():
             said.setdefault(i["library"], []).append(i["fix"] + S.fix_actions(i, OV, {}, "/fix"))
         for n in LIBS:
-            said.setdefault(n, []).append("".join(re.findall(rf"<p class=\w+><b>No Stage: Efficient button in {n}</b>.*?</p>", hogs)))
+            said.setdefault(n, []).append("".join(re.findall(rf"<li><b>{re.escape(n)}</b>: .*?</li>", hogs)))
         # the Libraries form for exactly these libraries: a "Tick X" sentence only where that box is on the row
         svc.cfg = dict(svc.cfg, instances=LIBS)
         form = libraries_form_html(svc)

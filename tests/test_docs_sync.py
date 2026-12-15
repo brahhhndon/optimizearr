@@ -23,6 +23,12 @@ class TiersDoc(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_tier_samples_are_current(self):
+        # data/tier-samples.json (the Rank ladder's Explain samples, shipped in the image) follows tests/fixtures.json
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_samples.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_every_score_row_matches_the_data(self):
         rows = re.findall(r"^\| `([a-z0-9_]+)` \| ([−+-]?\d+) \|", TIERS_MD, re.M)
         self.assertTrue(rows)

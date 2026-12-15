@@ -309,7 +309,7 @@ class Setup(Base):
         self.search_off()
         page = self.req("GET", "/settings?tab=schedule", self.ck)[1].decode()
         self.assertIn("name='en_sweep' disabled", page)
-        self.assertIn("Turns on after Check config passes", page)
+        self.assertIn("Setup&#x27;s last step turns it on, once the plan is applied", page)
         code, _, h = self.save(dict(self.schedule_form(en_sweep="on"), understood="1"))
         self.assertIn("error=", h.get("Location", ""))
         self.verified()
@@ -420,6 +420,21 @@ class Mutations(unittest.TestCase):
     def test_unknown_form(self):
         with self.assertRaises(ValueError):
             S.config_mutation({"section": "x"}, {})
+
+
+class ScheduleSave(Base):
+    """1.0.4 4.F3: the Schedule danger confirm gets the save's real changes from the handler"""
+    def test_a_writer_and_a_read_only_job_in_one_save_are_both_listed(self):
+        ro = "hygiene-audit"
+        form = self.schedule_form(**{"en_repair-imports": "on", f"en_{ro}": "on"})
+        page = self.save(form, confirmed=False)[1].decode()
+        self.assertIn("Turn on jobs that change things?", page)
+        self.assertIn("Everything this save changes:", page)
+        flat = S.html.unescape(page)
+        self.assertIn(f"{S.job_label('repair-imports')[0]}: on: off → on", flat)
+        self.assertIn(f"{S.job_label(ro)[0]}: on: off → on", flat)            # the read-only job beside the writer
+        self.assertIn(f"<code>service.jobs.{ro}.enabled", page)                # the raw keys in Details
+        self.assertIn("Everything not listed stays as it is.", page)
 
 
 if __name__ == "__main__":

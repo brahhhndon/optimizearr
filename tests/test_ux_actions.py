@@ -240,7 +240,8 @@ class BulkService(D.HttpBase):
         self.assertEqual(self.ran, [])
         self.login()
         self.svc.cfg.pop("queue_clean")
-        self.assertIn("queue_clean rules", self.svc.queue_bulk_off())
+        # in words since 1.0.4 (1.F65): one saved rule turns it on
+        self.assertIn("Queue cleaning rules turns it on", self.svc.queue_bulk_off())
 
     def test_confirm_lists_each_download_then_sends_the_exact_ids(self):
         self.start()
@@ -351,8 +352,8 @@ class Trackers(C.ServiceBase):
 class VariableFields(unittest.TestCase):
     def test_placeholder_hint_and_refusal(self):
         html = S.render_integration_forms({"blocks": {}})
-        self.assertIn("placeholder='QBIT_PASSWORD'", html)
-        self.assertIn("placeholder='PLEX_TOKEN'", html)
+        self.assertIn("e.g. QBIT_PASSWORD. Blank: not used.", html)        # the example under the field (6.2)
+        self.assertIn("Blank: PLEX_TOKEN (the default).", html)
         self.assertIn("never the password, token or key itself", html)
         for bad in ("hunter2", "abc-def", "Qbit_PASS", "QBIT PASS", "PATH"):
             with self.assertRaises(ValueError) as e:

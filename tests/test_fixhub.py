@@ -152,7 +152,7 @@ class Hub(C.ServiceBase):
                           dict(hdr, Origin=f"http://{host}"))
             self.assertEqual(code, 400)
             code, body = req("GET", "/")
-            self.assertRegex(body, rb"<li class=(bad|dec)><span class=tdw>(<b>|<span class=dhd>)?<a href='/fix\?area=")   # Status' list names the area
+            self.assertRegex(body, rb"<li class='?(bad|dec|dec prob)'?><span class=tdw>(<b>|<span class=dhd>)?<a href='/fix\?area=")   # Status' list names the area
         finally:
             srv.shutdown()
             srv.server_close()
@@ -195,7 +195,7 @@ class SideAudits(Hub):
         page = S.render_fix(items, tab="suggestions")
         self.assertIn("no subtitle in your language", page)
         self.assertNotIn("<b>Show</b>", page)
-        self.assertIn("&lt;b&gt;Show&lt;/b&gt; (2020) S1,2", page)
+        self.assertIn("&lt;b&gt;Show&lt;/b&gt; (2020) (S1, S2)", page)   # each season named (1.0.4, 4.F24)
 
     def test_odd_report_shapes_do_not_break_the_page(self):
         svc = self.service(jobs={})
@@ -239,7 +239,7 @@ class StorageWatch(Hub):
             {"kind": "odd", "title": "x"}]})
         items = svc.fix_items()
         st = [i for i in items if i["area"] == "storage"]
-        wa = [i for i in items if i["area"] == "watch"]
+        wa = [i for i in items if i["area"] in ("watch", "keep")]       # Keep ideas have their own area (1.0.4)
         self.assertEqual(len(st), 3)
         self.assertIn("radarr-disney (8.7 GB)", next(i for i in st if "Matrix" in i["what"])["detail"])
         self.assertEqual(len(wa), 3)
@@ -261,13 +261,14 @@ class StorageWatch(Hub):
              "last_watched": "2026-11-01"}]})
         svc.overlay_choices = lambda: {}                       # no library takes Keep yet
         svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "tiered"}}}
-        row = next(i for i in svc.fix_items() if i["area"] == "watch")
+        # 1.0.4 (4.11): a library with no Keep gets one line for all its Keep ideas, shown and not counted
+        row = next(i for i in svc.fix_items() if i["area"] == "keep")
         self.assertIn("Keep isn't turned on for sonarr. Tick Keep for it on Settings → Libraries", row["fix"])
-        self.assertEqual(row["setup_variant"]["variant"], "Keep")
+        self.assertTrue(row["info"])
         acts = S.fix_actions(row, {}, None, "/fix")
-        self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings →</a>", acts)
+        self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings</a>", acts)
         svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "protect"}}}
-        row = next(i for i in svc.fix_items() if i["area"] == "watch")
+        row = next(i for i in svc.fix_items() if i["area"] == "keep")
         self.assertIn("is Read only", row["fix"])
         self.assertNotIn("setup_variant", row)
 

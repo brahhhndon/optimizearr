@@ -574,14 +574,20 @@ class Step3Help(unittest.TestCase):
         self.assertIsNone(sg("radarr-kids"))
 
     def test_rendering_suggestions_and_pick_this_if(self):
+        # a re-run of a config the owner already has: every library keeps its saved type, nothing is suggested
         html = self.html()
-        self.assertIn("Not sure? Take the Suggested picks: Managed for your main Radarr and Sonarr", html)
+        self.assertIn("Nothing is marked Suggested", html)
+        self.assertNotIn("<span class='pill p-ok'>Suggested</span>", html)
+        self.assertNotIn("value=suggest", html)
+        # a first-start config: the suggestions are offered
+        html = self.html(W.local(_seeded_by="x"))
+        self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", html)
         for h, _why in S.WIZ_PICK_IF:
             self.assertIn(f"<th>{S._e(h)}</th>", html)                # the header names the type only
             self.assertIn(f"<li><b>{S._e(h)}</b>: pick this for ", html)  # when to pick it, said once above
         self.assertIn("value=tiered checked> Managed</label> <span class='pill p-ok'>Suggested</span>", html)
         self.assertIn("radarr-4k: the 1080p ladder would block HDR", html)
-        self.assertIn("<button name=go value=suggest>Use the suggestions</button>", html)
+        self.assertIn("<button name=go value=suggest>Use the suggestions (", html)
         # a seeded config: Read only stays picked, the pill only points
         seeded = W.local(_seeded_by="x")
         for i in seeded["instances"].values():
@@ -595,8 +601,7 @@ class Step3Help(unittest.TestCase):
         self.assertIn("<b>Smallest good files.</b>", html)
         self.assertIn("<b>Keep lossless audio where you have it</b>", html)
         self.assertIn("Unticked, they&#x27;re upgraded like everything else", html)
-        self.assertIn("press <b>Keep this copy</b> on that title", html)
-        self.assertNotIn("Stage: Keep this copy", html)
+        self.assertIn("press <b>Stage: Keep this copy</b> on that title", html)   # the button's own label
 
 
 class Step4NothingToPick(unittest.TestCase):
@@ -710,9 +715,10 @@ class TrackerTicks(unittest.TestCase):
         html = S._wiz_apps(d, c)
         self.assertIn("name='trk~1' checked> Beta (Prowlarr) <span class='pill p-warn'>private</span>", html)
         self.assertIn("name='trk~0'> Alpha (Prowlarr)", html)
-        self.assertIn("placeholder='e.g. MyTracker (Prowlarr)'", html)
+        self.assertNotIn("placeholder='e.g. MyTracker", html)             # the example is in the line under it
         self.assertNotIn("ExampleTracker", html)
-        self.assertIn("The indexer's name as Radarr or Sonarr show it (Settings → Indexers), one per line.", html)
+        self.assertIn("The indexer's name as Radarr or Sonarr show it (Settings → Indexers), one per line, e.g. "
+                      "MyTracker (Prowlarr).", html)
         d = S.wizard_update(5, {"trk~0": "on", "tracker_list": "Gamma"}, d, c)        # no radio picked
         self.assertEqual(d["trackers"], "list")
         self.assertEqual(d["tracker_list"], ["Alpha (Prowlarr)", "Gamma"])
@@ -784,9 +790,11 @@ class Step5KeySlots(W.Page):
     def test_update_shows_the_field_of_a_new_pick_and_enter_means_next(self):
         self.fresh(det={"available": True, "apps": []})
         body = self.page5()
-        self.assertIn("<button class=wquiet name=go value=update>Update</button> Changed a pick or typed a new "
-                      "address? Press Update to show its key field.", body)
-        self.assertNotIn("appkey~TAUTULLI_API_KEY", body)
+        self.assertIn("<button class=wquiet name=go value=update>Update</button> Keeps this step's picks and keys "
+                      "and stays here", body)
+        # 5.6: the key field is in the row from the start, before any pick
+        self.assertIn("name='appkey~TAUTULLI_API_KEY'", self.row(body, "tautulli"))
+        self.assertIn(S.WIZ_KEY_UNPICKED, self.row(body, "tautulli"))
         # Enter presses the form's first button: the hidden copy of Next, before Update
         form = body[body.index("id=wf5>"):]
         self.assertLess(form.index("name=go value=next"), form.index("name=go value=update"))

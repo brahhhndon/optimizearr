@@ -338,9 +338,13 @@ class IntegrationCards(unittest.TestCase):
 
     def test_found_count_against_the_config_now(self):
         v = {"method": "local", "blocks": {"qbit": {"url": "http://q:8080"}},
-             "detected": {"at": "2026-12-12T00:00:00", "apps": [{"block": "qbit"}, {"block": "plex"}]}}
+             "detected": {"at": "2026-12-12T00:00:00", "apps": [{"block": "qbit"},
+                                                                  {"block": "plex", "address": "http://plex:32400"}]}}
         html = S.render_detect_bar(v)
         self.assertIn("1 app found, not set up yet", html)
+        # a folder that didn't answer (no address) is listed apart, not counted (1.0.4)
+        v["detected"]["apps"][1].pop("address")
+        self.assertIn("No new app answered", S.render_detect_bar(v))
 
 
 class HostRefused(unittest.TestCase):

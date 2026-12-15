@@ -15,15 +15,15 @@ and none of these delete anything.
 | **"… refused its key"** (HTTP 401) | The app answered, but didn't accept the API key | Copy the key again from the app (Settings → General → Security → API Key) and paste it on **Settings → Keys**; it is tested at once |
 | **"… isn't answering"** (connection refused or timed out; `doctor`: `configured but not reachable`) | Nothing answered at that address from inside the container | Check the app is running, then its address on **Settings → Libraries**: the server's LAN IP and port (`http://192.168.1.10:7878`), not `localhost` |
 | **"Config check failed"** (`VERIFY FAILED`) | A test release no longer scores the way your config expects, most often because a format or score was edited in Radarr or Sonarr. Nothing is deleted; the upgrade search waits | Press **Check for edits** on Status, then **Run plan** and **Apply…** on Changes to apply. Why it waits: [upgrade-search.md](upgrade-search.md#when-it-waits) |
-| **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Connection → Safety checks** |
-| **"Plan is out of date"** (`this plan was made with a different tool/data/config/overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
+| **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Safety checks** |
+| **"Plan is out of date"** (`this plan was made with a different tool (1.0.3 -> 1.0.4)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
 | **"Its own state can't be saved"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
 | The page asks for a password you lost | Only you can set a new one | Five steps in [status-page.md](status-page.md#lost-the-password) |
 | **Safe mode** (a banner; nothing runs) | The config was refused at start | [Safe mode](#safe-mode-the-config-was-refused-at-start) below |
 
 ## The same checks from a terminal: `doctor`
 
-On the page the same checks show as **Status → Problems**, **Setup**'s open steps and **Apps**. `doctor` itself has no
+On the page the same checks show as **Status → Broken now**, **Setup**'s open steps and **Apps**. `doctor` itself has no
 page button. To run it in the container (`-u` is your PUID:PGID):
 
 ```bash
@@ -38,7 +38,7 @@ Each `DOCTOR FAILED` line, and what fixes it:
 |---|---|---|
 | `NAME: configured but not reachable at URL` | Nothing answered at that address from where the tool runs | Check the library's address on **Settings → Libraries** (`url` in `instances.json`: `http://`, the right port, the LAN IP or a shared Docker network) and that the app is running |
 | `NAME: score_profiles names profile(s) that don't exist` | A profile name in `score_profiles` isn't in that arr | On **Settings → Libraries**, tick the quality profiles to score, or copy a name from the list it prints, exactly |
-| `cache guard cannot be evaluated` (or `mover`, `parity`) | The upgrade search's Unraid safety check can't read its source, so the upgrade search would wait forever | On **Settings → General → Connection → Safety checks** pick **Read it from** the path (`/host/cache`, `/host/run/mover.pid`, `/proc/mdstat`; the Unraid template mounts them), or **This server has none** if the server doesn't have one (a pools-only server: parity). In the config that is `sweep.skip_guards` (`"parity"`) |
+| `cache guard cannot be evaluated` (or `mover`, `parity`) | The upgrade search's Unraid safety check can't read its source, so the upgrade search would wait forever | On **Settings → General → Safety checks** pick **Check it, reading:** the path (`/host/cache`, `/host/run/mover.pid`, `/proc/mdstat`; the Unraid template mounts them), or **This server has none** if the server doesn't have one (a pools-only server: parity). In the config that is `sweep.skip_guards` (`"parity"`) |
 | `disk guard cannot be evaluated` | A `sweep.disk_guards` path isn't visible here | Mount the path, or remove it from `disk_guards` |
 | `cloudflare guard cannot be evaluated` | The cookie cache doesn't answer | Check `cloudflare.url`, or set `cloudflare.fail_closed: false` |
 | `state_dir … is not writable` | The service can't write its state folder | Set `PUID`/`PGID` to the folder's owner, or `chown` the config folder to the uid it prints |
@@ -137,7 +137,13 @@ So with a bare naming format like `{Movie Title} ({Release Year})`, a Prof x265 
    (`state/rename-pilot.json`); change the format and you rename a pilot again.
 
 The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
-title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page.
+title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page. Step 1
+lists the libraries the fix covers and the ones it leaves out (read only, or not marked `"primary"` / `"rename": true`).
+
+On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
+no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed
+afterwards needs its group in a rank. The cause only checks the group: a name in it that lacks the codec is
+counted apart on the page, and Rename… adds the codec to it. *No stored release name* files are fixed by `repair-names` (command line only).
 
 Don't use the `{Custom Formats}` token: it changes names whenever scores change. Use `repair-names` as a fallback only, for files whose names still can't be parsed.
 

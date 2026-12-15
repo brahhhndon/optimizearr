@@ -259,7 +259,7 @@ class Steps(unittest.TestCase):
         self.assertIn("name='pk~binhex-radarr4k~1' value='HD &lt;1080p&gt;'>", html)
         self.assertNotIn("<1080p>", html)
         self.assertIn("40 titles", html)
-        self.assertIn("Couldn't read it", html)
+        self.assertIn("Couldn't read the profiles; type their names below.", html)
         self.assertIn("Tick the quality profiles", html)
         before = S._wiz_profiles(d, ctx(cfg))                   # not read yet: no tick boxes, so no "Tick"
         self.assertNotIn("Tick the quality profiles", before)
@@ -289,7 +289,7 @@ class Steps(unittest.TestCase):
         self.assertNotIn("name='job~torrent-audit'", html)           # no qBittorrent in this config
         self.assertNotIn("job~leaving-soon", html)
         self.assertNotIn("job~sweep", html)
-        self.assertIn("once Check config passes", html)
+        self.assertIn("once the plan is applied and the safety checks work", html)
         html = S._wiz_jobs(walk(cfg, FULL[3:4]), ctx(cfg))
         self.assertIn("name='job~torrent-audit'", html)
 
@@ -316,7 +316,9 @@ class Steps(unittest.TestCase):
         self.assertNotIn("10.0.0.2", html.split("line by line", 1)[1])       # the raw diff is scrubbed
         html = S.render_wizard(7, S.wizard_draft_from_config(cfg), ctx(cfg, staged=False))
         self.assertIn("Nothing to change", html)
-        self.assertIn("value=save disabled>", html)
+        # 3.F40: nothing to save, so the way on is Done: back to Setup (no greyed Save beside it)
+        self.assertNotIn("value=save", html)
+        self.assertIn("<input type=hidden name='to' value='setup'><button class='nav'>Done: back to Setup</button>", html)
 
 
 class Draft(unittest.TestCase):
@@ -405,7 +407,7 @@ class Page(ST.D.HttpBase):
             self.assertIn("Run the setup wizard", body, path)
             self.assertIn("name='go' value='start'", body, path)
         c, _, h = self.post({"step": "1", "go": "start"})
-        self.assertEqual(h["Location"], "/wizard?step=2")
+        self.assertEqual(h["Location"], "/wizard?step=1")
 
     def test_cross_origin_and_bearer_refused(self):
         self.start()

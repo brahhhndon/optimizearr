@@ -80,13 +80,13 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(S.hub_paths("Status"), frozenset())
 
     def test_wanted_and_gear_links(self):
-        body = S.nav_fill(S.page("Status", ""), "/", 0, {"wanted": "radarr-4k", "gear": "libraries"})
+        body = S.nav_fill(S.page("Status", ""), "/", 0, {"wanted": "radarr-4k"})
         self.assertIn("<a href='/wanted?lib=radarr-4k'", body)
-        self.assertIn("<a href='/settings?tab=libraries' title='Settings → Libraries' aria-label='Settings → Libraries'",
-                      body)                                     # it names the tab it opens
-        evil = S.nav_fill(S.page("Status", ""), "/", 0, {"wanted": "x'><b", "gear": "nope"})
+        self.assertIn("<a href='/settings?tab=libraries' title='Settings' aria-label='Settings'",
+                      body)                                     # the gear is named Settings; the href picks the tab
+        evil = S.nav_fill(S.page("Status", ""), "/", 0, {"wanted": "x'><b"})
         self.assertIn("<a href='/wanted'", evil)
-        self.assertIn("<a href='/settings' title='Settings'", evil)
+        self.assertIn("<a href='/settings?tab=libraries' title='Settings'", evil)
 
 
 class SettingsTabs(unittest.TestCase):
@@ -143,9 +143,12 @@ class TitleBack(unittest.TestCase):
     def test_rendered(self):
         res = {"instance": "radarr", "id": 7, "app": "radarr", "title": "Heat", "year": 1995}
         html = S.render_title(res, came=("/fix?area=queue", "To fix"))
-        self.assertIn("<p class=crumb><a href='/fix?area=queue'>‹ To fix</a> · <span class=mut>Library › <a "
-                      "href='/storage?lib=radarr' title='radarr on Storage'>radarr</a> › Heat (1995)</span></p>", html)
-        self.assertIn("<p class=crumb><span class=mut>Library › <a href='/storage?lib=", S.render_title(res))
+        # the library by name, its disk use on Storage said as such (no dead "Library" word)
+        self.assertIn("<p class=crumb><a href='/fix?area=queue'>‹ To fix</a> · <span class=mut>radarr (<a "
+                      "href='/storage?lib=radarr' title='radarr on Storage'>disk use →</a>) › Heat (1995)</span></p>",
+                      html)
+        self.assertIn("<p class=crumb><span class=mut>radarr (<a href='/storage?lib=", S.render_title(res))
+        self.assertNotIn("Library ›", html)
 
 
 class Weekly(unittest.TestCase):

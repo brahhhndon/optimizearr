@@ -54,10 +54,10 @@ class ProfilesPicker(C.ServiceBase):
         self.assertEqual(v["live_profiles"]["radarr"][0], {"name": "HD-1080p", "scored": 3})
         html = S.render_config_tab("libraries", v, "password")
         self.assertIn("name='spk~radarr~0' value='HD-1080p'", html)
-        self.assertIn("(3 scored)", html)
+        self.assertIn("(3 formats scored)", html)
         self.assertIn("name='spshown~radarr'", html)
         # a library the check didn't read keeps the text field
-        self.assertIn("name='sp_sonarr' size=20", html)
+        self.assertIn("name='sp_sonarr' size=34", html)                     # wider: the names fit (6.F9)
 
     def test_save_takes_ticked_and_typed_names(self):
         c = cfg()
@@ -183,9 +183,13 @@ class PlanSummary(RV.Base):
         self.assertIn("<b>radarr</b>: 1 format added, 1 format renamed, 1 format updated, 1 format deleted, "
                       "1 profile changed, 2 titles moved", html)
         self.assertNotIn("other change", html)
-        self.assertIn("&lt;x&gt;", html)
-        self.assertIn("HD +1500", html)
-        self.assertIn("counted twice", html)
+        # the confirm page doesn't repeat the formats this tool didn't build: one muted line (Changes has the table)
+        self.assertNotIn("&lt;x&gt;", html)
+        self.assertIn("1 format this tool didn't build is left as it is (decided on Changes).", html)
+        h2 = S.render_plan_summary({"libraries": [], "foreign": [{"instance": "radarr", "name": "<x>",
+                                                                  "profiles": [["HD", 1500]]}]})
+        self.assertIn("&lt;x&gt;", h2)
+        self.assertIn("HD +1500", h2)
 
 
 class BackupNow(C.ServiceBase):
@@ -209,7 +213,10 @@ class BackupNow(C.ServiceBase):
         note = "<span class=mut>To turn this job on here (Turn on and run now…), first apply or discard the staged changes.</span>"
         with mock.patch.object(S, "turn_on_form", lambda n, back: note):
             out = S.backup_now_html({"enabled": False})
-        self.assertEqual(out, f"<p>{note}</p>")                        # no dangling "turns the … on" after it
+        # one note that names the weekly job and why there is no button (7.15), no dangling "turns the … on"
+        self.assertIn("Format and profile backup", out)
+        self.assertIn("staged edits", out)
+        self.assertNotIn("turns the weekly format", out)
 
 
 class NotifyTargets(unittest.TestCase):

@@ -386,7 +386,7 @@ class Tables(unittest.TestCase):
         html = S.render_releases(res, {"instance": "radarr", "item": "5", "title": "Movie"}, "/fix?area=dubbed")
         heads = re.findall(r"<th[^>]*>([^<]*)</th>", html)
         self.assertEqual(heads, ["source", "age", "title", "indexer", "size", "peers", "language", "quality",
-                                 "CF score"])
+                                 "score"])
         self.assertIn("<th class=act><span class=sr>Actions</span></th>", html)     # the action column has a name
         self.assertIn("<span class='pill p-torrent'>Torrent</span>", html)
         self.assertIn("<span class='pill p-usenet'>Usenet</span>", html)
@@ -437,7 +437,7 @@ class DiskSpace(C.ServiceBase):
                   {"guard": "mover", "state": "ok", "detail": "idle"},
                   {"guard": "cache", "state": "wait", "detail": "cannot read cache pool x: 5% full"}]
         rows = S.disk_rows(guards, {"radarr": 4e12, "sonarr": 4e12, "kids": 1e12, "lidarr": None})
-        self.assertEqual([r["location"] for r in rows], ["/mnt/cache", "/mnt/user", "cache pool",
+        self.assertEqual([r["location"] for r in rows], ["cache pool /mnt/cache", "/mnt/user", "cache pool",
                                                          "kids root folder", "radarr, sonarr root folders"])
         self.assertAlmostEqual(rows[0]["total"], 370e9 / 0.37)
         self.assertIsNone(rows[1]["free"])
@@ -462,7 +462,7 @@ class DiskSpace(C.ServiceBase):
         svc._guards_cache = (0, ([{"guard": "cache", "detail": "cache is 50% full, 9 GB free", "free_bytes": 9e9}],
                                  None))
         rows = svc.disk_space()
-        self.assertEqual(rows[0]["location"], "cache pool")
+        self.assertTrue(rows[0]["location"].startswith("cache pool"))      # named when the config names it
         self.assertIn("Disk space", S.render_fleet({"at": "x", "instances": {}}, rows))
         self.assertIn("Disk space", S.render_fleet(None, rows))
 

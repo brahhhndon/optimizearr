@@ -77,7 +77,7 @@ class PlanConfirmWords(unittest.TestCase):
     def test_the_schedule_names_what_stays(self):
         h = S.schedule_danger_text(JOBS)
         self.assertIn("Read only libraries are not searched", h)
-        self.assertIn("Jobs you didn't tick stay off", h)
+        self.assertIn("Everything not listed stays as it is", h)
 
 
 if __name__ == "__main__":
