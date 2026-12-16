@@ -8418,7 +8418,8 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
                                           if k in QUALITY_REVISION_KEYS}}
         body = {key: [f["id"]], "quality": new}
         try:
-            journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"])
+            journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"],
+                            title=str(r.get("title") or "").strip("?")[:200])
         except RuntimeError as e:
             log(f"  {n}: {r['name'][:70]}: the arr refused the quality change ({str(e)[:100]}); stopped here")
             break
