@@ -132,7 +132,8 @@ writes to an arr, applies a plan or turns on a writer. After Save it runs the Ap
 and makes a plan (all read-only), then shows how many files would score wrong and why (Read only libraries aren't
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
-Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page.
+Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. One step is
+optional (1.0.7): **Get alerts on your phone**, done once Settings → Notifications has a target, or with **No thanks**.
 
 ## Your first week
 

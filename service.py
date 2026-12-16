@@ -11070,6 +11070,8 @@ class Service:
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],
+            ["phone alerts", bool(st.get("notify_on")) or PHONE_ALERTS_ID in (self.ignored or {}),
+             "add a target on Settings → Notifications (an ntfy topic is the quickest), or press No thanks."],
             ["sweep enabled", bool((st.get("sweep") or {}).get("enabled")),
              "once the plan is applied and the safety checks work: turn it on here or on Settings → Schedule"],
         ]
@@ -26177,6 +26179,9 @@ SETUP_STEPS = {
     "guards working": ("Safety checks working", "The upgrade search waits on these: the download queue everywhere, "
                        "and the cache, mover and parity on Unraid."),
     "private trackers": ("Private trackers?", PRIVATE_TRACKERS_ASK),
+    "phone alerts": ("Get alerts on your phone (optional)", "A push when something breaks, a library goes missing "
+                     "or the safety stop trips: ntfy, Discord, Apprise or a webhook. Without it, problems wait on "
+                     "Status."),
     "sweep enabled": ("Turn on the upgrade search", "A slow, steady search for better copies, paced for your "
                       "indexers."),
     "fleet job ran": ("First Apps check", "Health and risky settings for every arr."),
@@ -26188,9 +26193,11 @@ SETUP_STEP_PAGE = {"page password": "/settings?tab=login", "config edited": "/se
                    "every library reachable": "/apps", "first audit done": "/mismatches", "VERIFY PASSED": "/changes",
                    "naming fixed": "/naming", "x264 text required": "/changes?decision=require_x264_text#decision",
                    "guards working": "/search#safety", "sweep enabled": "/settings?tab=schedule", "fleet job ran": "/apps",
-                   "private trackers": "/settings?tab=rules&open=queue_clean#int-queue_clean"}
+                   "private trackers": "/settings?tab=rules&open=queue_clean#int-queue_clean",
+                   "phone alerts": "/settings?tab=notifications#notify-targets"}
 PRIVATE_TRACKERS_ID = "setup:private-trackers"      # "No private trackers" on Setup: kept with the hidden To fix rows
 PRIVATE_TRACKERS_HREF = "/settings?tab=rules&amp;open=queue_clean#int-queue_clean"
+PHONE_ALERTS_ID = "setup:phone-alerts"              # 1.0.7: "No thanks" on Setup's optional alerts step
 
 
 def setup_sweep_warning(cl, turning_on=False, na=None):
@@ -26232,7 +26239,7 @@ SETUP_NOT_MANAGED = "no library is Managed"
 
 
 # setup steps whose button shows while an earlier step is still open: the answer depends on no other step
-SETUP_ANY_TIME = ("private trackers", "naming fixed")
+SETUP_ANY_TIME = ("private trackers", "naming fixed", "phone alerts")
 
 
 def config_check_cell(jobs, back):
@@ -26298,6 +26305,9 @@ def setup_action(key, st):
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list them →</a> " +
                 post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
+    if key == "phone alerts":
+        return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "
+                + post_form("/fix/ignore", {"id": PHONE_ALERTS_ID, "days": "forever"}, "No thanks"))
     if key == "sweep enabled":
         if not st.get("verify_passed"):
             return "<span class=mut>after the plan is applied and checked</span>"
@@ -43622,11 +43632,15 @@ def _render_config_tab(tab, v, auth):
                    _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form></section>")
     elif tab == "notifications":
         nt = v.get("notify") or {}
+        # 1.0.7: blank, it is filled in with the address this page was opened at (saved only by Save…)
+        origin = v.get("page_origin") if not nt.get("base_url") else None
         when_sec = ("<section><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=notify>"
                    f"<label>Status page address, for links in notifications <input name=base_url size=36 "
-                   f"value='{_e(nt.get('base_url') or '')}'>"
+                   f"value='{_e(nt.get('base_url') or origin or '')}'>"
                    + ("<span class=fhelp>e.g. http://192.168.1.10:8484</span>" if nt.get("base_url") else
+                      "<span class=fhelp>Filled in with the address you opened this page at: press Save… to keep "
+                      "it, so notifications link back here.</span>" if origin else
                       "<span class=fhelp>e.g. http://192.168.1.10:8484. Blank: notifications then carry no links "
                       "back to this page.</span>") + "</label>"
                    # K24: a 24-hour HH:MM text field, as the Schedule's and quiet hours' times (a time field shows
@@ -45244,7 +45258,7 @@ def downloads_pool(svc, pools):
     return {}
 
 
-def pool_candidates_html(v):
+def pool_candidates_html(v, read_ok=False):
     """1.0.7: under the cache row, the pools this container can see (arrtool.pool_candidates: its mount table) and,
     when the torrent client's download folder is known here, which of them downloads land on. Words only: the owner
     types the path"""
@@ -45255,7 +45269,7 @@ def pool_candidates_html(v):
         bits.append("Pools this container can see: " + ", ".join(
             f"<code>{_e(p['path'])}</code> <span class=mut>({_e(p.get('fs') or '')}"
             + ("" if p.get("whole") else ", a folder in a pool") + ")</span>" for p in pools[:8]) + ".")
-    else:
+    elif not read_ok:            # a check that reads fine needs no mount advice
         bits.append("This container sees no pool mounted yet: on Unraid, Docker → optimizearr → Edit → Download "
                     "cache pool → your pool's path (Main → Pool Devices names it, e.g. /mnt/cache_dl), "
                     "Apply.")
@@ -45266,7 +45280,7 @@ def pool_candidates_html(v):
         bits.append(f"The torrent client saves to <code>{_e(dl.get('here') or '')}</code>, in a user share: Unraid "
                     "writes new files to that share's pool first (Shares → the share → Primary storage), so read "
                     "that pool.")
-    return "<p class='help gsees'>" + " ".join(bits) + "</p>"
+    return "<p class='help gsees'>" + " ".join(bits) + "</p>" if bits else ""
 
 
 def render_host_guards_form(v):
@@ -45308,7 +45322,7 @@ def render_host_guards_form(v):
         seen = guard_sees_words(g, dflt) if method == "local" and not (read_ok and not sees) else ""
         # "Now:" first, so the problem shows before the choices; the id is what Setup's and Upgrade search's
         # Fix links point at (highlighted by :target)
-        pools = pool_candidates_html(v) if g == "cache" and method == "local" else ""
+        pools = pool_candidates_html(v, read_ok) if g == "cache" and method == "local" else ""
         rows.append(f"<fieldset class=hguard id=guard-{g}><legend>{_e(name)}</legend>"
                     f"<p class={ncls}>Now: {_e(now)}.{_e(where)}</p>"
                     + (f"<p class='help gsees'>{_e(seen)}.</p>" if seen else "") + pools +
@@ -45481,6 +45495,20 @@ def render_cloudflare_card(v):
             f"<p class=help>Saving turns it on in the config; it starts when the container restarts. {_e(CF_PROWLARR_WORDS)}</p>"
             + _pw_field() + f"<div class=saverow><button>Turn on the Cloudflare cache with {_e(name)}…</button></div>"
             "</form></section>")
+
+
+_ORIGIN_HOST_RX = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])"
+                             r"(?::\d{1,5})?\Z")
+
+
+def page_origin(host, proto=None):
+    """the address this page was opened at, from the request's Host header (already checked against the allowed
+    names) -> "http://host:port", or None for anything that isn't a plain host[:port]"""
+    h = str(host or "").strip()
+    if not _ORIGIN_HOST_RX.match(h):
+        return None
+    scheme = "https" if str(proto or "").strip().lower() == "https" else "http"
+    return f"{scheme}://{h}"
 
 
 def render_detect_bar(v):
@@ -49086,7 +49114,7 @@ SAVE_CONFIRM_WORDS = {
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
     "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
-    "cloudflare": ("Change the Cloudflare cache?", "Save"),
+    "cloudflare": ("Change the Cloudflare cache?", "Save the Cloudflare cache"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
     "host_guards": ("Save the safety checks?", "Save the safety checks"),
@@ -56875,6 +56903,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     for e in svc.pending_edits() or [])
             if qtab == "notifications":
                 view["notify_log"], view["mutes"] = svc.notify_log(100), svc.mutes()
+                # 1.0.7: a blank Status page address is filled in from this page's own address (never saved by it)
+                view["page_origin"] = page_origin(self.headers.get("Host"), self.headers.get("X-Forwarded-Proto"))
                 view["always_push"] = sorted(ALWAYS_PUSH)
             setup = None
             if not svc.auth_on():
@@ -57673,6 +57703,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
             words = ignore_words(f["days"])
+            if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
+                return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
+                    "Noted: no phone alerts. Add one any time on Settings → Notifications."))})
             if f["id"] == PRIVATE_TRACKERS_ID:          # Setup's "No private trackers"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no private trackers. Change it any time on Settings → Rules → Queue cleaning."))})
