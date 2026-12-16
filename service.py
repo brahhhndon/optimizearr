@@ -14279,7 +14279,7 @@ section:has(details.hide[open]){overflow:visible}
 button.del,a.btn.del{color:var(--bad);border-color:var(--bad)}button.del:hover,a.btn.del:hover{border-color:var(--bad)}
 details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary{list-style:none}
 details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary::-webkit-details-marker{display:none}
-details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary::before{content:'';display:inline-block;
+details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn):not(.fq)>summary::before{content:'';display:inline-block;
 width:6px;height:6px;margin:0 9px 2px 1px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);
 opacity:.7;vertical-align:middle;transition:transform .15s}
 details[open]:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary::before{transform:rotate(45deg)}
@@ -14417,6 +14417,7 @@ align-items:center;gap:8px}
 @media (max-width:760px){.content:has(>.hub[aria-label='Settings pages']) form .saverow{position:static;
 justify-content:flex-start}}
 form#page-width{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+form#page-width>label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
 form#page-width>.fhelp{flex-basis:100%}
 p.qcnotitle{margin:6px 0 10px}
 table.strikes td.mono,table.strikes .mono{font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);
