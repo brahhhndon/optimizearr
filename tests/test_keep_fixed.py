@@ -572,3 +572,15 @@ class JobTurnedOn(unittest.TestCase):
         # the switch turns on too: listed once for the switch, once for the job
         self.assertEqual([k for k, *_ in S.writers_turned_on(self.OFF, new)],
                          ["keep_fixed.prefer_torrent", "keep-fixed"])
+
+
+class ConfirmTiming(unittest.TestCase):
+    def test_the_jobs_real_timing(self):
+        on = S.writer_switch_confirm_text("keep_fixed.prefer_torrent", "on", {})
+        self.assertIn("From its next run (daily at 04:20)", on)
+        self.assertNotIn("6 hours", on)
+        c = {"service": {"jobs": {"keep-fixed": {"at": "02:10", "weekday": "sun"}}}}
+        self.assertIn("every Sun at 02:10", S.writer_switch_confirm_text("keep_fixed.prefer_torrent", "on", c))
+        self.assertIn("once a day", S.writer_switch_confirm_text("keep_fixed.fake_4k_labels", "on", {}))
+        off = {"service": {"jobs": {"keep-fixed": {"enabled": False}}}}
+        self.assertIn("its job is off", S.writer_switch_confirm_text("keep_fixed.prefer_torrent", "on", off))

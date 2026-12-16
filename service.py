@@ -42661,7 +42661,7 @@ def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None):
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
     if sw.startswith("keep_fixed."):
-        return keep_fixed_confirm_text(sw.split(".", 1)[1], want)
+        return keep_fixed_confirm_text(sw.split(".", 1)[1], want, cfg)
     if sw in RULE_SWITCH_WORDS:
         return rule_switch_confirm_text(sw, want, cfg)
     if sw in TORRENT_JOB_SWITCH_WORDS:
@@ -50733,8 +50733,26 @@ def keep_fixed_apply_hold(cfg, config_error=None):
     return None
 
 
-def keep_fixed_confirm_text(sw, want):
-    """Turn on… (red, with the tick box) and Turn it off… for one Keep it fixed switch"""
+# the switches that act less often than each run, in the confirm's words
+KEEP_FIXED_PACE_WORDS = {"fake_4k_labels": "; it reads every file at most once a day",
+                         "audio_language": "; it reads every file at most once a day",
+                         "indexer_priorities": "; it moves priorities at most once a week"}
+
+
+def keep_fixed_when_words(cfg):
+    """when the keep-fixed job runs, as the Schedule says it ("daily at 04:20"), or that it is off there"""
+    try:
+        spec = service_config(cfg if isinstance(cfg, dict) else {})["jobs"].get("keep-fixed") or {}
+    except ValueError:
+        spec = service_config({})["jobs"]["keep-fixed"]
+    if spec.get("enabled") is False:
+        return "its job is off on Settings → Schedule, so nothing runs until you turn it on there"
+    return _sched_when_words(spec)
+
+
+def keep_fixed_confirm_text(sw, want, cfg=None):
+    """Turn on… (red, with the tick box) and Turn it off… for one Keep it fixed switch. cfg: the live config, for the
+    job's timing in words"""
     label, does, single, undo = KEEP_FIXED_INFO[sw]
     cap = arrtool.KEEP_FIXED_CAPS[sw]
     if want != "on":
@@ -50743,7 +50761,8 @@ def keep_fixed_confirm_text(sw, want):
             keeps="What it already changed stays as it is (the Activity log lists each change, with its undo).",
             undo="turn it on again here at any time (it then starts fresh: only problems that appear after that).",
             detail=f"<code>keep_fixed.{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
-    return (f"<h2>Keep it fixed: {_e(label)}?</h2><p>From its next run (every 6 hours; the file checks once a day), "
+    return (f"<h2>Keep it fixed: {_e(label)}?</h2><p>From its next run ({_e(keep_fixed_when_words(cfg))}"
+            f"{KEEP_FIXED_PACE_WORDS.get(sw, '')}), "
             f"Optimizearr {_e(does)}. It is the same change as {_e(single)}, made without asking each time. Nothing "
             "changes by turning this on.</p>" + confirm_lines(
                 does=f"At most {cap} changes a run, each written to the Activity log first and read back after. "
