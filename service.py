@@ -17323,7 +17323,7 @@ def cardify(body):
 
 # the tables cardify takes: plain ones, Storage's Space hogs, To fix's lists, Settings → Libraries, and the per-library
 # tables that share one column layout (Profiles, Leaving Soon, Templates) (their own class kept)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab))?>(.*?)</table>", re.S)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes))?>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -33246,9 +33246,9 @@ def render_strike_recent(rep, hold):
                   f"<td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span></td>"
                   f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td></tr>"
                   for ts, r, _ in ents[:STRIKES_RECENT])
-    return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><table class='list strikes'><thead><tr>"
-            "<th>last strike</th><th>reason</th><th>download</th><th class=num>strikes</th></tr></thead><tbody>"
-            f"{trs}</tbody></table><p><a href='/queue/strikes'>View all {plural(len(ents), 'download')} with strikes →"
+    return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><table class=strikes><tr>"
+            "<th>last strike</th><th>reason</th><th>download</th><th class=num>strikes</th></tr>"
+            f"{trs}</table><p><a href='/queue/strikes'>View all {plural(len(ents), 'download')} with strikes →"
             "</a></p></section>")
 
 
@@ -33277,8 +33277,8 @@ def render_queue_strikes(rep, hold):
                    f"</td><td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>"
                    f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
-                "<table class='list strikes'><thead><tr><th>last strike</th><th>reason</th><th>download</th>"
-                "<th class=num>strikes</th><th>removed</th></tr></thead><tbody>" + "".join(trs) + "</tbody></table>")
+                "<table class=strikes><tr><th>last strike</th><th>reason</th><th>download</th>"
+                "<th class=num>strikes</th><th>removed</th></tr>" + "".join(trs) + "</table>")
 
 
 QUEUE_BACK_RX = re.compile(r"^/queue\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
