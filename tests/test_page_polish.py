@@ -188,10 +188,9 @@ class OldDecisionAndAreaLinks(C.ServiceBase):
         self.assertIn("require_x264_text", ch["decisions"])
 
     def test_area_links_never_break_inside_a_name(self):
-        # one area per line (a grid of 2-3 columns on a wide screen, one on a phone); never broken inside a name
-        self.assertIn('f"<ul class=arealinks style=', SRC)
-        self.assertIn("grid-template-columns:repeat(auto-fill,minmax(320px,1fr))", SRC)
-        self.assertIn("ul.arealinks>li{white-space:nowrap", SRC)
+        # 1.0.8 (B2): the area links are one row of pills (section_index), each name on one line
+        self.assertIn("out.append(section_index(links, ", SRC)
+        self.assertIn("border-radius:999px;color:var(--text);font-size:13px;line-height:1.3;white-space:nowrap", SRC)
         self.assertIn("<p class='mut arealinks2'>", SRC)
 
 

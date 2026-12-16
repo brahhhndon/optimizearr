@@ -53,12 +53,12 @@ class Verdict(unittest.TestCase):
         self.assertNotIn("All good", one)
         self.assertNotIn("class=gauge", one)                          # no x265 share known: no gauge
 
-    def test_the_hero_gauge_is_the_x265_share(self):
+    def test_the_x265_share_is_a_tile(self):
+        # 1.0.8 (F4): the share is a tile like the others, not the hero's gauge; said once
         h = S.needs_you_html(status(pending_changes=1, strip={"x265_pct": 75.0}))
-        self.assertRegex(h, r"</div><svg class='gauge share' viewBox='0 0 120 120' width=150 height=150 role=img "
-                            r"aria-label='75% x265 share'>")
-        self.assertIn("stroke-dasharray='75 100'", h)
-        self.assertNotIn("x265 share", S.status_tiles(status(strip={"x265_pct": 75.0})))   # said once
+        self.assertNotIn("x265 share", h)
+        self.assertNotIn("class='gauge", h)
+        self.assertEqual(S.status_tiles(status(strip={"x265_pct": 75.0})).count("<span>x265 share</span><b>75%</b>"), 1)
 
     def test_said_once(self):
         st = status(to_fix={"queue": 2}, pending_changes=2, strip={"queue_needs_you": 2})

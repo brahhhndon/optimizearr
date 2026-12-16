@@ -14495,7 +14495,31 @@ class Service:
         split = self.problem_split_now()
         if split is not None and any(split):
             badges["fix_split"] = split
+        badges["foot"] = self.nav_foot_state()
         return {"badges": badges, "running": running}
+
+    def nav_foot_state(self):
+        """the sidebar foot's numbers (nav_foot): read from what the service holds; the free space from the audit
+        history, read at most every NAV_FOOT_DISK_S seconds"""
+        foot = {}
+        with self.lock:
+            sw = dict(self.sweep)
+        foot["sweep"] = ("off" if not sw.get("enabled") else "stopping" if os.path.exists(self.stop_file)
+                         else str(sw.get("state") or ""))
+        try:
+            foot["report_only"] = bool(self.report_only_on())
+        except Exception:
+            pass
+        c = getattr(self, "_nav_disk", None)
+        if c is None or time.monotonic() - c[0] > NAV_FOOT_DISK_S:
+            try:
+                d = disk_left(trends(self.state_dir, 30)[0])
+            except Exception:
+                d = None
+            c = self._nav_disk = (time.monotonic(), d)
+        if c[1]:
+            foot["disk"] = c[1]
+        return foot
 
     def disk_space(self, guards=None):
         """the Disk Space panel's rows, from what is already gathered: the guards' readings (the cache pool and
@@ -14672,6 +14696,7 @@ class Service:
             "disk": self.disk_space(guards),
             "audit": self.audit_numbers(),
             "codec": {n: v.get("codec") for n, v in trends(self.state_dir, 30)[0].items()},
+            "disk_left": disk_left(trends(self.state_dir, 30)[0]),
             "strip": self._safe_summary(),
             "groups": self.groups(),
             "whatif_tiers": self.whatif_tiers(),
@@ -15023,8 +15048,8 @@ CSS = """:root{color-scheme:dark;
 --sideline:#1c2530;--sideline2:#2a3644;--sidefocus:#93b4ff;--sok:#34d399;--swarn:#fbbf24;--sbad:#f87171;--ssky:#38bdf8;
 --glow:rgba(56,189,248,.06);
 /* the ladder ramp: tier marks only (LADDER_TOKEN in Python maps a rank to one of these) */
---t1:#2ec478;--t2:#2bc59a;--t3:#2fc2bb;--t4:#38bdf8;--t5:#5aa9f5;--t6:#7a97f0;--x1:#f59e0b;--x2:#e8a33a;--x3:#c9a26a;
---tbad:var(--bad);--tunk:var(--other);
+--t1:#2ec478;--t2:#2bc59a;--t3:#2fc2bb;--t4:#38bdf8;--t5:#4fa3c7;--t6:#7f9cb3;--x1:#d6b98a;--x2:#c2a578;--x3:#a8916f;--tlq:#c0705c;
+--tbad:var(--tlq);--tunk:var(--other);
 /* type: seven steps */
 --fs-label:11.5px;--fs-meta:12.5px;--fs-body:14px;--fs-card:16px;--fs-h1:20px;--fs-tile:28px;--fs-hero:40px;
 --font:'Optimizearr Sans',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
@@ -15624,7 +15649,7 @@ input.cron{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 --btn:#fff;--btnb:#7b8794;--btnh:#f1f4f8;--btnhb:#5b6878;--input:#fff;--inb:#7b8794;--prih:#0a6039;--code:#f3f5f8;
 --wash:rgba(13,22,32,.035);--rowh:rgba(13,22,32,.025);--sh1:rgba(13,22,32,.08);--sh2:rgba(13,22,32,.12);
 --sh3:rgba(13,22,32,.2);--head:#10171f;--side:#10171f;--sideact:#1b2430;--sideline:#1b2430;--glow:rgba(5,114,168,.05);
---t1:#0c7446;--t2:#0b7a62;--t3:#0f766e;--t4:#0572a8;--t5:#2563eb;--t6:#4f46e5;--x1:#b45309;--x2:#a15c00;--x3:#8a6a3a}}"""
+--t1:#0c7446;--t2:#0b7a62;--t3:#0f766e;--t4:#0572a8;--t5:#1d6f8f;--t6:#4a6378;--x1:#7d6233;--x2:#6f5a3c;--x3:#6b5a45;--tlq:#9a4a3a}}"""
 
 
 # bidi controls (embeddings, overrides, isolates, marks): a release name from an indexer could carry U+202E and show
@@ -18363,7 +18388,31 @@ def nav_html(current=None, fix_count=None, badges=None):
     return ("<nav aria-label=Main><a class=brand href='/'><img class=brand src='/favicon.svg' alt='' width=28 "
             "height=28><span class=bname>Optimize<em>arr</em></span></a><input type=checkbox id=navt class=mtog aria-label='Show the menu'>"
             "<label for=navt class=mbtn>Menu</label><div class=links>" + "".join(a(u, t) for u, t in NAV_MAIN) +
-            groups + settings_group() + "</div></nav>")
+            groups + settings_group() + "</div>" + nav_foot(badges.get("foot")) + "</nav>")
+
+
+def nav_foot(foot):
+    """1.0.8 (F24): the sidebar's foot, the three things worth seeing from every page, each a link with a dot and a
+    word (never the colour alone): the upgrade search's state, Report only (amber while it is on: nothing is sent)
+    and the free space with Trends' forecast. foot: nav_state's {"sweep": word, "report_only": bool, "disk": {...}}"""
+    if not isinstance(foot, dict):
+        return ""
+    rows = []
+    sw = foot.get("sweep")
+    if isinstance(sw, str) and sw:
+        dot = "ok" if sw == "running" else "bad" if sw == "error" else "warn" if sw == "stopping" else ""
+        rows.append(f"<a href='/search#sweep'><i class='dot {dot}' aria-hidden=true></i>Upgrade search: {_e(sw)}</a>")
+    if "report_only" in foot:
+        on = bool(foot["report_only"])
+        rows.append(f"<a href='/settings?tab=general#report-only'{' class=ron' if on else ''}><i class='dot "
+                    f"{'warn' if on else ''}' aria-hidden=true></i>Report only: {'on' if on else 'off'}</a>")
+    dl = foot.get("disk")
+    if isinstance(dl, dict) and isinstance(dl.get("free"), (int, float)):
+        days = dl.get("days")
+        soon = days is not None and days < DISK_SOON_DAYS
+        rows.append(f"<a href='/trends'><i class='dot {'warn' if soon else ''}' aria-hidden=true></i>Disk: "
+                    f"{_e(size_text(dl['free']))} free" + (f", {_e(weeks_text(days))} left" if soon else "") + "</a>")
+    return f"<div class=nfoot aria-label='At a glance' role=group>{''.join(rows)}</div>" if rows else ""
 
 
 MEDIA_SERVERS = ("plex",) + tuple(arrtool.MS_KINDS)
@@ -19578,6 +19627,10 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     doc_title = doc_title or PAGE_H1.get(title) or (title if hub else None)
     h1 = h1 or (hub[0] if hub else PAGE_H1.get(title))
     body = _TH_CODEC_RX.sub(r"\1<span class=nc>\2</span>", cardify(auto_fold(body)))
+    sidx = "" if bare else auto_section_index(title, body)
+    if sidx:                            # 1.0.8 (B2): the pill row goes right above the page's first card
+        at_ = body.find("<section")
+        body = body[:at_] + sidx + body[at_:] if at_ >= 0 else sidx + body
     if not refresh and REFRESH_MARK in body:
         refresh = 15                    # an empty state or note whose job is running or queued (job_busy_line)
     if not refresh:
@@ -20177,6 +20230,50 @@ def fold_section(sid, title_html, body_html, count=None, open_=True, cls=""):
     klass = "fold" + (f" {_e(cls)}" if cls else "")
     return (f"<section class='{klass}'{ida}><details{' open' if open_ else ''}><summary><h2>{title_html}{c}</h2>"
             f"</summary>{body_html}</details></section>")
+
+
+def section_index(items, label="On this page"):
+    """1.0.8 (B2, item 7): one row of pills that jumps to a page's sections, sticky under the toolbar on a wide screen
+    (CSS only). items: (href, text, count, current, hot): count an int (a quiet pill at 0), a string (said as it is,
+    e.g. "2 notes") or None (no count); current marks the section shown; hot colours the count (something to act on).
+    The row ends in "Top ↑" (the "top" fragment is the document's top in every browser)"""
+    pills = []
+    for href, text, count, current, hot in items:
+        zero = isinstance(count, int) and not count
+        c = (f" <b class=c>{count:,}</b>" if isinstance(count, int) else
+             f" <span class=c>{_e(count)}</span>" if count else "")
+        cls = "sp" + (" cur" if current else "") + (" z" if zero else "") + (" hot" if hot and not zero else "")
+        pills.append(f"<a class='{cls}' href='{_e(href)}'{' aria-current=true' if current else ''}>{_e(text)}{c}</a>")
+    if not pills:
+        return ""
+    # a <div role=navigation>, not a <nav>: the sidebar's <nav> rules would pin it to the left edge
+    return (f"<div class=sidx role=navigation aria-label='{_e(label)}'>" + "".join(pills)
+            + "<a class='sp top' href='#top'>Top ↑</a></div>")
+
+
+# pages whose sections get the pill row on their own (page() reads their <section id=…><h2>): long pages with three
+# or more sections (Help two: its glossary is the long one)
+INDEX_PAGES = {"Help": 2, "Rank ladder": 3, "Apps": 3, "Settings": 4}
+_SIDX_SEC_RX = re.compile(r"<section\b[^>]*?\bid=['\"]?([\w-]+)['\"]?[^>]*>(?:<details[^>]*><summary>)?\s*<h2[^>]*>(.*?)"
+                          r"</h2>", re.S)
+_SIDX_COUNT_RX = re.compile(r"\s*\(([\d,]+)\)\s*\Z")
+
+
+def auto_section_index(title, body):
+    """the pill row page() puts above a long page's sections (INDEX_PAGES): each <section id=…> with an <h2>, its
+    count when the heading ends in one ("Suggested ranks (4)"); "" for a shorter page or one with its own row"""
+    least = INDEX_PAGES.get(title)
+    if not least or "class=sidx" in body:
+        return ""
+    items = []
+    for sid, h in _SIDX_SEC_RX.findall(body):
+        text = html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
+        m = _SIDX_COUNT_RX.search(text)
+        n = _int(m.group(1).replace(",", "")) if m else None
+        text = _SIDX_COUNT_RX.sub("", text).strip()
+        if text and all(sid != x[0][1:] for x in items):
+            items.append((f"#{sid}", text[:40], n, False, False))
+    return section_index(items) if len(items) >= least else ""
 
 
 def fold_rows(key, head, rows, n=FOLD_ROWS, slack=5, what=""):
@@ -22274,13 +22371,14 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
            f"<a href='{_e(base + sep + 'select_all=' + (area or '1') + frag)}'"
            f"{sec('Select all in this section')}>Select all in this section</a>")
     return (f"<form id={_e(fid)} class='bulk inline stick' method=post action='{BULK_HIDE_POST}'><input type=hidden "
-            f"name=back value='{_e(back)}'><span class=mut>Selected in this section:</span> "
+            f"name=back value='{_e(back)}'><span class=tkn aria-hidden=true></span><span class='mut tksel'>Selected in "
+            "this section:</span> "
             + ("<button name=days value=30>Hide selected for 30 days</button> <button name=days value=forever "
                "title='Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)'>"
                "Hide selected for good</button> " if hide else "") + stage + extra
             # what the tick boxes are for, before any button shows (round 26, D10); while none is ticked the faded
             # buttons say why (H4: they work once a row is ticked)
-            + f"<span class=mut><span class=tkoff>Tick rows to use these (up to {BULK_HIDE_MAX} at once</span>"
+            + f"<span class=mut><span class=tkoff>Tick rows first (up to {BULK_HIDE_MAX} at once</span>"
             + f"<span class=tkon>Up to {BULK_HIDE_MAX} at once</span>"
             + (f"; staging takes {BULK_MAX} at a time, and nothing changes in the arrs until you Apply on Changes"
                if vs else "")
@@ -24616,6 +24714,25 @@ def fix_has_howto(area, shared, means=None, cmd=None):
     return bool(j and (old_result_kind(job, j) or (j.get("last") and stale_report_html(job, j.get("last")))))
 
 
+READ_MORE_SENTENCES = 2        # a "What to do" shows this many sentences (about three lines) before Read more
+READ_MORE_CHARS = 220
+_READ_MORE_IDS = itertools.count(1)
+_SENTENCE_END_RX = re.compile(r"[.!?](?:\s|\Z)")
+
+
+def read_more(text):
+    """1.0.8 (F5): the Read more switch that goes right after a long "What to do" block (a <p> or div.fxone): the
+    block shows about its first two sentences until it is pressed (CSS only: the block is clamped while the tick box
+    after it is off; a browser without :has() shows it whole). The words stay in the page either way, for a screen
+    reader and for Find. "" for advice short enough to read at once"""
+    t = str(text or "")
+    if len(t) <= READ_MORE_CHARS or len(_SENTENCE_END_RX.findall(t)) <= READ_MORE_SENTENCES:
+        return ""
+    rid = f"rmo-{next(_READ_MORE_IDS)}"
+    return (f"<input type=checkbox class=rmt id={rid} aria-label='Read the whole advice'>"
+            f"<label class=rml for={rid} aria-hidden=true>Read more</label>")
+
+
 def fix_howto(area, shared, back, means=None, cmd=None):
     """the box above an area's rows: what to do (when every row shares it), what it means and the command (when every
     row has the same), and Check again. Nothing when it would hold only the check: fix_check_line says that"""
@@ -24624,7 +24741,7 @@ def fix_howto(area, shared, back, means=None, cmd=None):
     when, btn, j = fix_check_parts(area, back)
     job = fix_check_job(area, JOB_INFO_FN)
     # one paragraph each, joined: never a tag closed inside a string (an empty <p></p> when only the meaning is shared)
-    paras = ([f"<p><b>What to do:</b> {fix_advice_html(shared)}</p>"] if shared else []) + \
+    paras = ([f"<p><b>What to do:</b> {fix_advice_html(shared)}</p>{read_more(shared)}"] if shared else []) + \
         ([f"<p class=mut><b>What it means:</b> {_e(means)}</p>"] if means else [])
     cmd = (fix_area_cmd(area, shared) if shared else "") + fix_cmd_html(area, cmd)
     old = stale_report_html(job, j.get("last")) if j and j.get("last") else ""
@@ -24965,13 +25082,14 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='New since the "
         f"last scan, in every tab'>New<span class=sr> </span><span class=c>{new_n}</span></a>" if new_n or tab == FIX_NEW_TAB else "") + \
         "</div>"
-    # the area shown is marked; the grid reads down its columns, in the tab's order
-    links = [f"<li><a href='{_e(page_url('/fix', area=a))}'{' aria-current=true' if a == area else ''}>{_e(FIX_AREAS[a])}</a> "
-             + (f"<b>{counts[a]}</b>" if counts[a] else f"<span class=mut>{plural(notes_n[a], 'note')}</span>"
-                if notes_n[a] else "<b>0</b>")
-             + (" <span class=mut>from before the update</span>" if a in old_areas else "")
-             # the area shown is listed (bold) even with nothing in it: one name in the list and the heading (D15)
-             + "</li>" for a in areas if (counts[a] or notes_n[a] or a == area) and (tab != FIX_NEW_TAB)]
+    # 1.0.8 (B2, item 7): one row of pills, in the tab's order, each with the count its heading says. On a tab a pill
+    # jumps to its section on this page (at= opens a folded one); on one area's page it opens that area. The area
+    # shown is marked, and listed even with nothing in it: one name in the row and the heading (D15)
+    links = [(page_url('/fix', area=a) if area else page_url('/fix', tab=tab, at=a) + "#" + a, FIX_AREAS[a],
+              (f"{counts[a]:,} · from before the update" if a in old_areas else
+               counts[a] if counts[a] or not notes_n[a] else plural(notes_n[a], 'note')), a == area,
+              tab == "problems" and a not in old_areas)
+             for a in areas if (counts[a] or notes_n[a] or a == area) and (tab != FIX_NEW_TAB)]
     more = []
     if hidden:
         here_ = {"area": area} if area else {"tab": tab}
@@ -25008,11 +25126,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     # tabs, filter and links right under it, never scrolled out of sight (round 26, D16)
     top_flash = flash_html(note, err) if (note and not flash_at) or err else ""
     if links:
-        # one area per line (its name, then its count), down two or three columns on a wide screen; a row of chips
-        # that scrolls sideways on a phone
-        # (every tab the same three-column grid: Suggestions' four links were one long column, round 26, D14)
-        rows_n = -(-len(links) // 3)
-        out.append(f"<ul class=arealinks style='--rows:{rows_n}'>" + "".join(links) + "</ul>")
+        out.append(section_index(links, f"{FIX_TABS.get(tab, ('To fix',))[0]}: sections"))
     if more:
         out.append("<p class='mut arealinks2'>" + " · ".join(more) + "</p>")
     if tab == "storage":
@@ -25315,7 +25429,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             advice = f"<div class=mut><b>What to do:</b> {fix_advice_html(i['fix'])}</div>" if per_row else ""
             if alone and i["fix"]:
                 advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}"
-                          f"{fix_area_cmd(a, i['fix'])}</div>")
+                          f"{fix_area_cmd(a, i['fix'])}</div>{read_more(i['fix'])}")
                 last = None
             if i.get("members") and i["id"] in members_of:
                 ms_ = members_of[i["id"]]
@@ -25323,7 +25437,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 out.append(row_html(i, advice, group=ms_))
                 for m in ms_[:FIX_GROUP_SHOWN]:
                     # a member whose advice differs from its group's says its own
-                    madv = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(m['fix'])}</div>"
+                    madv = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(m['fix'])}</div>{read_more(m['fix'])}"
                             if m.get("fix") and m["fix"] != i["fix"] else "")
                     out.append(row_html(m, madv, member=True))
                 if len(ms_) > FIX_GROUP_SHOWN:
@@ -26264,6 +26378,8 @@ def run_now_cell(n, j, back=None, label="Run now", cls=""):
     wait = _int(j.get("run_now_wait"))
     if wait > 0:
         return run_now_wait_html(wait, label)
+    # 1.0.8 (F1): Run now and Check again are quiet buttons (text, no fill): never the loudest thing in their row
+    cls = " ".join(dict.fromkeys((cls or "").split() + ["q"]))
     return post_form("/jobs/run", dict({"job": n}, **({"back": back} if back else {})), label, cls,
                      aria=f"{label}: {job_label(n)[0]}")     # named after its job
 
@@ -27321,7 +27437,7 @@ def needs_you_html(st, hide=False):
     n_more = problem_split(broken, counts)[1]
     waiting = _int(st.get("plan_waiting"))
     strip = st.get("strip") or {}
-    gauge = arc_gauge(strip.get("x265_pct"), "x265 share", cls="share")
+    gauge = ""                 # 1.0.8 (F4): the x265 share is a tile like the others now (status_tiles)
     jobs = st.get("jobs") or {}
     ran = library_checked(jobs)
     parts = ([f"{len(broken)} broken now"] if broken else []) + (
@@ -27412,6 +27528,13 @@ def needs_you_html(st, hide=False):
             "No notifications are set up: <a href='/settings?tab=notifications'>Settings → Notifications</a> sends these "
             "to your phone.") + "</li>")
     more = f"<ol class=todo>{''.join(items)}</ol>" if items else ""
+    # 1.0.8 (F4): the one way into the list, the hero's primary button; the suggestions a quiet link beside it
+    n_fix = n_more or (0 if broken else n_prob)
+    if n_fix or n_dec:
+        more = ("<p class=hgo>" + (f"<a class='btn go' href='/fix?tab=problems'>Review {plural(n_fix, 'problem')} →</a>"
+                                    if n_fix else "")
+                 + (f" <a href='/fix?tab=suggestions'>See the {n_dec} to decide →</a>" if n_dec else "")
+                 + "</p>") + more
     # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
     lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
     if lead and hide:
@@ -27484,6 +27607,9 @@ def apps_tile_words(worst, one, fl):
     return t if len(t) <= 40 else t[:40].rsplit(" ", 1)[0].rstrip(":,·") + "…"
 
 
+TILE_SUB_MAX = 56         # characters under a Status tile's value (two lines at the narrowest tile)
+
+
 def status_tiles(st):
     """the Status page's dashboard: one tile per thing worth a glance, each a link to its page"""
     s = st.get("strip") or {}
@@ -27493,6 +27619,11 @@ def status_tiles(st):
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
     def tile(href, label, value, sub="", cls="", hint=""):
+        # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi")
+        sub = str(sub or "")
+        if len(sub) > TILE_SUB_MAX:
+            hint = hint or sub
+            sub = sub[:TILE_SUB_MAX].rsplit(" ", 1)[0].rstrip(":,;·") + "…"
         tt = f" title='{_e(hint)}'" if hint else ""
         tiles.append(f"<a class='tile {cls}' href='{href}'{tt}><span>{_e(label)}</span><b>{_e(value)}</b>"
                      f"<span>{_e(sub)}</span></a>")
@@ -27501,7 +27632,7 @@ def status_tiles(st):
     if vj.get("rc") not in (None, 0):
         # the reason in a few words (the row in Broken now says what to do)
         why = verify_reason([], plain_error(vj.get("summary") or ""))
-        tile("/system/logs?job=verify&amp;level=error", "Config check", "failed", why[:60], "bad", why)
+        tile("/system/logs?job=verify&amp;level=error", "Config check", "failed", why, "bad", why)
     elif va is None:
         tile("/system/tasks#job-verify", "Config check", "not run yet", "runs nightly and after Apply", "warn")
     elif st.get("verify_stale"):
@@ -27531,7 +27662,7 @@ def status_tiles(st):
              plain)
     elif state in ("error", "stopped"):
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))
-        tile("/search#sweep", "Upgrade search", word, plain[:60], "bad" if state == "error" and word != "held" else "warn",
+        tile("/search#sweep", "Upgrade search", word, plain, "bad" if state == "error" and word != "held" else "warn",
              plain)
     elif state in ("waiting", "paused"):
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))
@@ -27546,7 +27677,7 @@ def status_tiles(st):
             word = "waiting"
             if not unset and not sw.get("waiting_on"):
                 sub = "on a safety check"
-        tile("/search#sweep", "Upgrade search", word, sub[:60],
+        tile("/search#sweep", "Upgrade search", word, sub,
              "" if word in SWEEP_NORMAL_WAITS else "warn", plain if unset else why)
     else:
         tile("/search#sweep", "Upgrade search", sweep_reason_words(state, "")[0],
@@ -27601,7 +27732,19 @@ def status_tiles(st):
          ", ".join(job_label(n)[0] for n in (failing or setup)[:3]) if failing or setup else
          plural(n_on, word) + " scheduled" if n_on or not jobs else "all jobs off",
          "bad" if failing else "warn" if setup else "ok" if ran else "warn")
-    # the x265 share is the hero's gauge (one copy of each number)
+    # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
+    p = _pct(s.get("x265_pct"))
+    if p is not None:
+        tile("/trends", "x265 share", f"{p:.0f}%" if p == int(p) or p >= 10 else f"{p:.1f}%", "of your files")
+    # B3: free space, with the forecast Trends shows (the library whose disk fills first)
+    dl = st.get("disk_left")
+    if isinstance(dl, dict):
+        days = dl.get("days")
+        tile("/trends", "Disk", f"{size_text(dl['free'])} free",
+             f"{weeks_text(days)} left at this rate" if days is not None else "not filling up",
+             "warn" if days is not None and days < DISK_SOON_DAYS else "",
+             f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate" if days is not None
+             else "")
     if s.get("saved_gb_30d"):
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), "in the last 30 days")
     return "<div class=tiles>" + "".join(tiles) + "</div>"
@@ -39890,6 +40033,25 @@ def weeks_text(days):
     return f"about {w} week{'' if w == 1 else 's'}"
 
 
+NAV_FOOT_DISK_S = 300      # the sidebar foot's free space is read again after this long
+DISK_SOON_DAYS = 180       # Trends' forecast turns amber under about six months; Status' Disk tile says the same
+
+
+def disk_left(libs):
+    """Status' Disk tile from Trends' own numbers (trends()): the library whose disk fills first at the last 30 days'
+    rate -> {"lib", "free", "days"}; with no forecast (nothing shrinking), the one with the least free space and days
+    None; None when no library has a free-space reading"""
+    rows = [(n, v) for n, v in (libs or {}).items() if isinstance(v.get("free_now"), (int, float))]
+    if not rows:
+        return None
+    soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
+    if soon:
+        d, n, v = min(soon, key=lambda x: x[:2])
+        return {"lib": n, "free": v["free_now"], "days": d}
+    n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
+    return {"lib": n, "free": v["free_now"], "days": None}
+
+
 VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: big files kept",
                       "Lossless": "Lossless: audio kept"}
 
@@ -49650,7 +49812,7 @@ def render_cloudflare_card(v):
         lines.append(f"<p class=help>{_e(CF_PROWLARR_WORDS)}</p>")
         return (head + "".join(lines) + "<form method=post action='/settings/config'>" + stamp
                 + "<input type=hidden name=section value=cloudflare><input type=hidden name=cf_action value=off>"
-                + _pw_field() + "<div class=saverow><button class=small>Turn the Cloudflare cache off…</button></div>"
+                + _pw_field() + "<div class=saverow><button class='small sec'>Turn the Cloudflare cache off…</button></div>"
                 "</form></section>")
     name, url = sol
     return (head + f"<p>{_e(name)} found. <a href='/indexers'>Indexers</a> shows which indexers need it.</p>"
@@ -65751,6 +65913,119 @@ CSS += (
     "\ntable.pft details.pfal>summary{cursor:pointer}table.pft details.pfal[open]>summary{margin-bottom:4px}"
 )
 
+
+
+# 1.0.8 package B2: the design system. Last of the stylesheet on purpose, so these rules win by order over the layers
+# above without editing them (other packages keep their own rules). docs/status-page.md, "Buttons", has the roles.
+CSS += (
+    # (1) button roles. Primary: filled green, one per card or section (one_primary keeps it to one). Secondary: the
+    # plain <button>, outline. Quiet (.q, More, Run now, Check again): words in the text colour, no box until hover.
+    # Danger: red outline in rows; filled red only on a confirm page's own button. A link that opens another page
+    # (a.btn) reads in the link colour with no fill, so it never looks like a button that runs something.
+    "\nbutton.pri.rowpri,table:not(.fixt) td :is(button.pri,a.btn.pri){background:var(--btn);color:var(--hi);"
+    "border-color:var(--btnb);font-weight:600}"
+    "button.pri.rowpri:hover,table:not(.fixt) td :is(button.pri,a.btn.pri):hover{background:var(--btnh);"
+    "border-color:var(--btnhb)}"
+    ":is(button,a.btn).sec,form:not(.inline):not(.find):not(.filters):not(.frow)>button:is(.sec,.del,.q),"
+    "div.saverow:not(.wnav)>button.sec:not([disabled]):not(.del){background:var(--btn);border-color:var(--btnb);"
+    "color:var(--hi);font-weight:500}"
+    "form:not(.inline):not(.find):not(.filters):not(.frow)>button.del{background:transparent;color:var(--bad);"
+    "border-color:var(--bad)}"
+    ":is(button,a.btn).q:not([disabled]),label.rmb{background:transparent;border-color:transparent;color:var(--text);"
+    "box-shadow:none;font-weight:500}"
+    ":is(button,a.btn).q:not([disabled]):hover,label.rmb:hover,input.rmr:checked+label.rmb{background:var(--btnh);"
+    "border-color:var(--btnb);color:var(--hi)}"
+    "a.btn:not(.pri):not(.del):not(.amber):not(.danger):not(.ib):not(.q){background:transparent;color:var(--link);"
+    "border-color:color-mix(in srgb,var(--link) 35%,transparent);font-weight:500}"
+    "a.btn:not(.pri):not(.del):not(.amber):not(.danger):not(.ib):not(.q):hover{background:"
+    "color-mix(in srgb,var(--link) 10%,transparent);border-color:var(--link);color:var(--hi)}"
+    "button.danger{background:transparent;color:var(--bad);border-color:var(--bad)}"
+    "button.danger:hover{background:color-mix(in srgb,var(--bad) 14%,transparent);filter:none}"
+    ":is(.dlg-f,.dlg) button.danger,:is(.dlg-f,.dlg) button.danger:hover{background:var(--bad);color:var(--onfill);"
+    "border-color:var(--bad)}"
+    # a button that is off: a dashed outline in the muted colour, never only faded (the line beside it, or the page's
+    # own line at the top, says why)
+    "\nbutton[disabled]:not(.zz):not(.zz),button[disabled]:not(.zz):not(.zz):hover{opacity:1;background:transparent;"
+    "border-style:dashed;border-color:var(--line2);color:var(--mut);box-shadow:none;cursor:not-allowed;filter:none}"
+    # the toolbar: what runs is a button (outline), what opens another page a link (the link colour)
+    "\n.toolbar .tb a{color:var(--link)}.toolbar .tb form.tba>button{color:var(--hi);border:1px solid var(--btnb);"
+    "border-radius:8px;background:var(--btn)}"
+    ".toolbar .tb form.tba>button:hover{border:1px solid var(--btnhb);background:var(--btnh);color:var(--hi)}"
+    ".toolbar details.intro>summary::before{background:var(--line2);color:var(--hi)}"
+    # (2) colour has one meaning each: amber = needs your attention, red = broken or deletes, green = fine and the one
+    # primary, the link colour = a link. Status' Problems amber (they need you), To decide neutral (when you have time)
+    "\nol.todo>li.prob{border-left-color:var(--amber)}ol.todo>li.th.prob{color:var(--warn)}"
+    "ol.todo>li.dec{border-left-color:var(--line2)}"
+    # a warning paragraph: normal text with an amber bar and its first bold words amber, never a whole amber paragraph
+    ":is(section,.content,details,.dlg-b,form)>:is(p,div).warn{color:var(--text);border-left:3px solid var(--amber);"
+    "padding-left:10px}"
+    ":is(section,.content,details,.dlg-b,form)>:is(p,div).warn>b:first-child{color:var(--warn)}"
+    ":is(section,.content,details,.dlg-b,form)>:is(p,div).warn a{color:var(--link)}"
+    ".pill.p-note{--c:var(--mut)}"
+    # folds: a summary is text, not a link (blue is for links); an inline fold's summary dotted underlined
+    "\ndetails summary{color:var(--text)}details:not([class])>summary:not(:has(h2,h3)){text-decoration:underline dotted;"
+    "text-underline-offset:3px}"
+    # (3) the section index: one row of pills, sticky under the toolbar on a wide screen; a phone scrolls it sideways
+    "\ndiv.sidx{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 14px;padding:6px 0}"
+    "div.sidx a.sp{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--line2);"
+    "border-radius:999px;color:var(--text);font-size:13px;line-height:1.3;white-space:nowrap;text-decoration:none}"
+    "div.sidx a.sp:hover{border-color:var(--link);color:var(--hi)}"
+    "div.sidx a.sp .c{font-variant-numeric:tabular-nums;color:var(--hi);font-weight:650}"
+    "div.sidx a.sp.z{color:var(--mut);border-style:dashed}div.sidx a.sp.z .c{color:var(--mut);font-weight:400}"
+    "div.sidx a.sp.hot .c{color:var(--warn)}"
+    "div.sidx a.sp.cur{border-color:var(--accent);color:var(--hi);background:color-mix(in srgb,var(--accent) 10%,"
+    "transparent)}"
+    "div.sidx a.sp.top{margin-left:auto;color:var(--mut);border-color:transparent}"
+    "@media (min-width:1024px) and (min-height:501px){div.sidx{position:sticky;top:calc(var(--headh) + 61px);z-index:3;"
+    "background:var(--bg);box-shadow:0 1px 0 var(--line)}html:has(div.sidx){scroll-padding-top:180px}}"
+    "@media (max-width:760px){div.sidx{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}"
+    "div.sidx::-webkit-scrollbar{display:none}}"
+    # the bulk bar: "N ticked" counted by CSS (a counter over the section's ticked boxes); the words "Selected in this
+    # section" stay where :has() isn't known. The bar stays in view at the window's foot while rows are ticked, so
+    # its section lets it out of the sideways scroller that would hold it
+    "\nsection:has(form.bulk){counter-reset:tk}section:has(form.bulk) input.bsel:checked{counter-increment:tk}"
+    "form.bulk span.tkn{display:none}"
+    "section:has(input.bsel:checked) form.bulk span.tkn{display:inline;font-weight:650;color:var(--hi)}"
+    "section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked:'}"
+    "section:has(input.bsel:checked) form.bulk span.tksel,"
+    "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.tksel{display:none}"
+    "@media (min-width:761px){section.fold:has(input.bsel:checked){overflow:visible}}"
+    # sticky table headers on the long Storage table (its card lets the header out of its sideways scroller)
+    "\n@media (min-width:1024px) and (min-height:501px){section:has(table.hogs){overflow:visible}"
+    "table.hogs tr:first-child>th{position:sticky;top:calc(var(--headh) + 61px);z-index:2;background:var(--surf)}}"
+    # (4) one guidance callout: a lifted box with a neutral bar, at most 90 characters a line (round 18 keeps running
+    # text off a 75ch column on a wide page; a callout is narrower than the 120ch help text); a long one shows its first
+    # two sentences and a Read more (the tick box after it, CSS only)
+    "\n.howto{border-left:3px solid var(--line2)}.howto p{max-width:90ch}"
+    "table.fixt tr.grp>td{background:var(--surf2);border-left:3px solid var(--line2)}"
+    "table.fixt div.fxone{max-width:90ch}"
+    "input.rmt{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}"
+    "label.rml{display:none}"
+    ":is(p,div.fxone):has(+input.rmt:not(:checked)){display:-webkit-box;-webkit-line-clamp:3;"
+    "-webkit-box-orient:vertical;overflow:hidden}"
+    ":is(p,div.fxone):has(+input.rmt:not(:checked))+input.rmt+label.rml{display:inline-block;margin:2px 0 6px;"
+    "font-size:13px;color:var(--text);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}"
+    "input.rmt:focus-visible+label.rml{outline:2px solid var(--focus);outline-offset:2px}"
+    # a To fix table's header row says nothing the rows don't (Item / Actions): kept for a screen reader only
+    "\n@media (min-width:761px){table.fixt>tbody:first-child>tr:first-child:has(>th.act)>th:not(:has(input)){position:absolute;"
+    "width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;padding:0;border:0}}"
+    # (5) Status: the hero's one way in, tiles coloured only when something isn't fine, a tile reads as a link
+    # (R1: a link is never a green button, so the way into To fix is the hero's biggest link, in the link colour)
+    "\nsection.needs.hero p.hgo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:12px 0 0}"
+    "a.btn.go{font-size:15px;font-weight:650;padding:8px 16px;border-color:var(--link)}"
+    "a.tile.ok b{color:var(--hi)}a.tile>span:first-child::after{content:'→';margin-left:auto;color:var(--mut);"
+    "letter-spacing:0}a.tile:hover>span:first-child::after{color:var(--link)}"
+    # (6) the sidebar's foot: the upgrade search, Report only and the free space, at the bottom of a wide screen
+    "\nnav .nfoot{display:none}"
+    "@media (min-width:1024px){nav{display:flex;flex-direction:column}nav>.links{flex:none}"
+    "nav .nfoot{display:block;margin-top:auto;padding:10px 0 0;border-top:1px solid var(--sideline)}"
+    "nav .nfoot a{display:flex;align-items:center;gap:8px;padding:5px 16px 5px 24px;font-size:12.5px;"
+    "color:var(--sidemut);text-decoration:none}nav .nfoot a:hover{color:var(--sidehi)}"
+    "nav .nfoot a.ron{color:var(--swarn)}"
+    "nav .nfoot i.dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--sidemut)}"
+    "nav .nfoot i.dot.ok{background:var(--sok)}nav .nfoot i.dot.warn{background:var(--swarn)}"
+    "nav .nfoot i.dot.bad{background:var(--sbad)}}"
+)
 
 SETTINGS_TAB_LEAD = {
     "keys": "The keys Optimizearr uses to read your apps. Save and test stores the key here and tries it once; if "

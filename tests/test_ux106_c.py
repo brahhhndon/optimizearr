@@ -1,6 +1,6 @@
 """1.0.6 UX, package C: Status, To fix and Review one by one.
 
-- H4: a section's bulk bar says "Tick rows to use these" while none is ticked (CSS swaps it once one is).
+- H4: a section's bulk bar says "Tick rows first" while none is ticked (CSS swaps it once one is).
 - H5: To fix advice names only buttons the row has, and never "the rows above".
 - M10: Status' toolbar says "Check for edits" on a phone; the full words stay on a wide screen and in its name.
 - M12: every To fix tab has one "Review all N one by one" at its top; its sections have none of their own.
@@ -53,7 +53,7 @@ def fix_service(case, reports):
 class BulkHint(unittest.TestCase):
     def test_hint_while_none_is_ticked(self):
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows to use these (up to 200 at once</span>", html)
+        self.assertIn("<span class=tkoff>Tick rows first (up to 200 at once</span>", html)
         self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
         self.assertIn("section:has(input.bsel:checked) form.bulk span.tkoff{display:none}", S.CSS)
         # the faded buttons stay as they were (decision 7): only the hint is new

@@ -161,9 +161,8 @@ class FixPage(unittest.TestCase):
         items = [row(a, f"T{a}") for a in ("queue", "misscored", "import", "language", "loops")]
         html = S.render_fix(items, area="import")
         self.assertIn("href='/fix?area=import' aria-current=true", html)
-        self.assertIn("<ul class=arealinks style='--rows:2'>", html)
+        self.assertEqual(html.count("<a class='sp"), 6)                 # five areas and Top
         self.assertIn("← all problems", html)
-        self.assertIn("grid-auto-flow:column", S.CSS)
 
     def test_review_link_from_three_rows_and_honest_words(self):
         # TF25

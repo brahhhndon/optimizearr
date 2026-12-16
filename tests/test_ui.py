@@ -276,7 +276,7 @@ class StatusPage(C.ServiceBase):
         self.clock.advance(minutes=2)
         st = svc.status()
         self.assertEqual(st["jobs"]["verify"]["run_now_wait"], 0)
-        self.assertIn("value='verify'><button aria-label='Run now: Config check'>Run now</button>", S.render_tasks(st))
+        self.assertIn("value='verify'><button class='q' aria-label='Run now: Config check'>Run now</button>", S.render_tasks(st))
 
     def test_cooldown_post_from_a_browser_gets_a_page(self):
         svc = self.service(jobs={"verify": {"at": "03:00"}})

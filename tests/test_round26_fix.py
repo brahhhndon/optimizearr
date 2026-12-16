@@ -58,8 +58,8 @@ class CheckLine(unittest.TestCase):
         with JobInfo():
             self.assertIn("<div class='btnrow fxchkl'><span>Nothing here now.</span><span class=fxchk>",
                           S.render_fix([row("hdr", info=True)], area="watch"))
-        self.assertIn("<a href='/fix?area=watch' aria-current=true>Storage ideas from watch history</a> <b>0</b>",
-                      html)
+        self.assertIn("<a class='sp cur z' href='/fix?area=watch' aria-current=true>Storage ideas from watch history "
+                      "<b class=c>0</b></a>", html)
 
     def test_css_block(self):
         self.assertIn("div.fxchkl>.fxchk{margin-left:auto;", S.CSS)
@@ -209,7 +209,7 @@ class BulkBar(unittest.TestCase):
     def test_tick_words_and_sort_label(self):
         # D10: the bar says what the tick boxes are for; one sort label on both widths
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows to use these (up to 200 at once</span>", html)
+        self.assertIn("<span class=tkoff>Tick rows first (up to 200 at once</span>", html)
         self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
         self.assertIn("<th><span class=srts>Sort:</span> <a class='srt' href='/fix?area=hdr&amp;sort=what' "
                       "title='Sort by Title'>Title</a>", html)
@@ -261,11 +261,12 @@ class Tags(unittest.TestCase):
 
 
 class Suggestions(unittest.TestCase):
-    def test_jump_links_in_three_columns(self):
-        # D14: four links are two rows of a three-column grid, not one long column
+    def test_jump_links_in_one_row_of_pills(self):
+        # D14, then 1.0.8 (B2): the four links are one row of pills, in the tab's order
         html = S.render_fix([row(a, f"T{a}", None) for a in ("hdr", "newgroups", "search", "lqcand")],
                             tab="suggestions")
-        self.assertIn("<ul class=arealinks style='--rows:2'>", html)
+        self.assertEqual(html.count("<a class='sp' href='/fix?tab=suggestions&amp;at="), 4)
+        self.assertLess(html.index("at=hdr#hdr"), html.index("at=lqcand#lqcand"))
 
 
 class NothingTicked(unittest.TestCase):
