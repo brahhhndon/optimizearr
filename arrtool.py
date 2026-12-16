@@ -32118,6 +32118,15 @@ def cache_answers(model):
     return True, ""
 
 
+def prowlarr_proxy_words(name):
+    """the proxy as a finding names it: "Prowlarr's FlareSolverr proxy Solver", or "Prowlarr's proxy FlareSolverr"
+    when its own name already says FlareSolverr (Prowlarr's default name), never the word twice"""
+    name = str(name or "").strip()
+    if not name:
+        return "Prowlarr's FlareSolverr proxy"
+    return f"Prowlarr's proxy {name}" if "flaresolverr" in name.lower() else f"Prowlarr's FlareSolverr proxy {name}"
+
+
 def prowlarr_proxy_findings(pcli, model):
     """Prowlarr's FlareSolverr indexer proxies whose Host is not this container's Cloudflare cache (cache_hosts), each
     a finding with the proxy's id (the page's Point Prowlarr's proxy here…). Only the Host is kept, and only when it is
@@ -32131,7 +32140,7 @@ def prowlarr_proxy_findings(pcli, model):
         if not ok or not isinstance(host, str) or _host_key(host) in keys:
             continue
         shown = host.strip() if PROXY_HOST_RX.match(host.strip()) else "another address"
-        F.append(finding("info", "prowlarr-proxy", f"Prowlarr's FlareSolverr proxy {_fix_name(p, p['id'])} sends to "
+        F.append(finding("info", "prowlarr-proxy", f"{prowlarr_proxy_words(_fix_name(p, p['id']))} sends to "
                          f"{shown}, not to this container's Cloudflare cache",
                          "Point its Host at the cache: Prowlarr → Settings → Indexers → the proxy",
                          ref={"proxy": p["id"]}))

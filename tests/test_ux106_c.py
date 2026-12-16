@@ -57,7 +57,7 @@ class BulkHint(unittest.TestCase):
         self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
         self.assertIn("section:has(input.bsel:checked) form.bulk span.tkoff{display:none}", S.CSS)
         # the faded buttons stay as they were (decision 7): only the hint is new
-        self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button{opacity:.5;", S.CSS)
+        self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;", S.CSS)
 
 
 class AdviceNamesRealButtons(unittest.TestCase):
