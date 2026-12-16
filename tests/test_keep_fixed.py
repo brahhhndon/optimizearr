@@ -3,7 +3,7 @@ confirm (a tick box the service checks; arrtool acts only on a switch the config
 same fix as the single button through that button's own gate, capped a run, journaled first with the single fix's
 Undo, never fights a value someone else set (two in a row stand it down for that library), and shows a dry run.
 Offline fakes only. Run: python3 -m unittest discover -s tests -v"""
-import copy, io, json, os, shutil, sys, tempfile, unittest
+import copy, datetime, io, json, os, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -297,15 +297,101 @@ class Files(KFBase):
             {"library": "rad", "file": 22, "title": "Foreign (2011)", "name": "f.mkv", "from": "LEGACY264",
              "to": "LEGACYREPLACE", "original": "French"}]
 
-    def test_files_there_when_turned_on_are_the_baseline(self):
+    def fixed_drop_out(self):
+        """the fake arr: a file the switch set no longer shows in the single fix's dry run"""
+        done = {(c[0], spec) for c in self.file_calls if c[2] for spec in c[1]}
+        for kind in self.files:
+            self.files[kind] = [r for r in self.files[kind] if (kind, (
+                f"{r['library']}:{r['file']}:{r['from_id']}:{r['video']}" if kind == "fake_4k_labels" else
+                f"{r['library']}:{r['file']}:{r['from']}:no-language")) not in done]
+
+    def again(self):
+        """the next day's run (the file switches read every file at most about once a day)"""
+        st = T.kf_load(self.model)
+        for s_ in ("fake_4k_labels", "audio_language"):
+            st["switches"][s_]["files_at"] = ""
+        T.kf_save(self.model, st)
+        self.file_calls.clear()
+        self.day = getattr(self, "day", 0) + 1
+        later = T.now() + datetime.timedelta(days=self.day)
+        with mock.patch.object(T, "now", lambda: later):
+            return self.run_kf()
+
+    def test_files_there_when_turned_on_are_fixed_too(self):
         self.cfg["keep_fixed"] = {"fake_4k_labels": True, "audio_language": True}
         rep = self.run_kf()
-        self.assertEqual([c for c in self.file_calls if c[2]], [])                # nothing applied
-        self.assertEqual([r["state"] for r in rep["switches"]["fake_4k_labels"]["rows"]], ["old"])
+        applied = [c for c in self.file_calls if c[2]]
+        self.assertEqual(applied, [("fake_4k_labels", ["rad:11:18:1920x800"], True, True, 25),
+                                   ("audio_language", ["rad:21:LEGACY264:no-language"], True, True, 50)])
+        self.assertEqual([r["state"] for r in rep["switches"]["fake_4k_labels"]["rows"]], ["set"])
+        foreign = [r for r in rep["switches"]["audio_language"]["rows"] if r["id"] == 22][0]
+        self.assertEqual(foreign["state"], "left")                  # the original-language rule still holds
+        self.assertIn("French", foreign["why"])
+        self.assertIn("KEEP FIXED DONE:", self.out)
+
+    def test_read_only_library_is_never_listed(self):
+        self.cfg["keep_fixed"] = {"fake_4k_labels": True}
+        self.run_kf()
+        self.assertTrue(self.connected and all("ro" not in c for c in self.connected))
+
+    def test_off_dry_run_counts_every_file_and_writes_nothing(self):
+        self.files["fake_4k_labels"] = [
+            {"library": "rad", "file": 100 + i, "title": f"T{i}", "name": f"{i}.mkv", "from": "WEBDL-2160p",
+             "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x800"} for i in range(30)]
+        rep = self.run_kf()
+        self.assertEqual([c for c in self.file_calls if c[2]], [])
+        c = rep["switches"]["fake_4k_labels"]["counts"]
+        self.assertEqual((c["would"], c["over"], c["old"]), (25, 5, 0))
+        self.assertEqual(S.keep_fixed_backlog(rep["switches"]["fake_4k_labels"]), 30)
+
+    def test_cap_works_through_them_oldest_found_first_across_runs(self):
+        self.cfg["keep_fixed"] = {"fake_4k_labels": True}
+        self.files["fake_4k_labels"] = [
+            {"library": "rad", "file": 200 - i, "title": f"T{i}", "name": f"{i}.mkv", "from": "WEBDL-2160p",
+             "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x800"} for i in range(60)]
+        rep = self.run_kf()
+        first = [c for c in self.file_calls if c[2]][0][1]
+        self.assertEqual(len(first), T.KEEP_FIXED_CAPS["fake_4k_labels"])
+        self.assertEqual(first[0], "rad:141:18:1920x800")              # lowest file id first on a first run
+        c = rep["switches"]["fake_4k_labels"]["counts"]
+        self.assertEqual((c["set"], c["over"]), (25, 35))
+        self.fixed_drop_out()
+        # a file found later waits for the ones found before it, whatever its id
+        self.files["fake_4k_labels"].append(
+            {"library": "rad", "file": 5, "title": "New", "name": "new.mkv", "from": "WEBDL-2160p", "from_id": 18,
+             "to": "WEBDL-1080p", "to_id": 3, "video": "1920x1080"})
+        rep = self.again()
+        second = [c for c in self.file_calls if c[2]][0][1]
+        self.assertEqual(len(second), 25)
+        self.assertNotIn("rad:5:18:1920x1080", second)
+        self.assertFalse(set(first) & set(second))
+        self.fixed_drop_out()
+        rep = self.again()
+        third = [c for c in self.file_calls if c[2]][0][1]
+        self.assertEqual(len(third), 11)                                 # the last 10 old ones, then the new one
+        self.assertEqual(third[-1], "rad:5:18:1920x1080")
+        self.fixed_drop_out()
+        rep = self.again()
+        self.assertEqual([c for c in self.file_calls if c[2]], [])        # done: nothing left
+        self.assertEqual(T.kf_load(self.model)["switches"]["fake_4k_labels"]["found"], {})
+
+    def test_a_leftover_baseline_is_ignored(self):
+        # a 1.0.7 build before this listed the files there when the switch went on: they are fixed now too
+        os.makedirs(self.tmp, exist_ok=True)
+        with open(os.path.join(self.tmp, T.KEEP_FIXED_STATE), "w") as fh:
+            json.dump({"switches": {"fake_4k_labels": {"baseline": ["rad:11"], "items": {}},
+                                    "audio_language": {"baseline": ["rad:21", "rad:22"]}}}, fh)
+        self.cfg["keep_fixed"] = {"fake_4k_labels": True, "audio_language": True}
+        self.run_kf()
+        applied = sorted(spec for c in self.file_calls if c[2] for spec in c[1])
+        self.assertEqual(applied, ["rad:11:18:1920x800", "rad:21:LEGACY264:no-language"])
+        with open(os.path.join(self.tmp, T.KEEP_FIXED_STATE)) as fh:
+            self.assertNotIn("baseline", fh.read())                     # dropped at the save
 
     def new_files(self):
         self.cfg["keep_fixed"] = {"fake_4k_labels": True, "audio_language": True}
         self.run_kf()
+        self.fixed_drop_out()
         self.files["fake_4k_labels"].append(
             {"library": "rad", "file": 12, "title": "New (2024)", "name": "b.mkv", "from": "WEBDL-2160p",
              "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x1080"})
@@ -314,11 +400,7 @@ class Files(KFBase):
              "to": "LEGACYREPLACE", "original": "English"},
             {"library": "rad", "file": 24, "title": "New foreign", "name": "y.mkv", "from": "LEGACY264",
              "to": "LEGACYREPLACE", "original": "Japanese"}]
-        st = T.kf_load(self.model)
-        for s in ("fake_4k_labels", "audio_language"):
-            st["switches"][s]["files_at"] = ""
-        T.kf_save(self.model, st)
-        return self.run_kf()
+        return self.again()
 
     def test_new_ones_get_the_single_fix_with_its_cap(self):
         rep = self.new_files()
@@ -332,14 +414,34 @@ class Files(KFBase):
 
     def test_a_label_put_back_is_left_alone(self):
         self.new_files()
-        st = T.kf_load(self.model)
-        st["switches"]["fake_4k_labels"]["files_at"] = ""
-        T.kf_save(self.model, st)
-        self.file_calls.clear()
-        rep = self.run_kf()            # file 12 still listed at its 2160p label: someone put it back
+        self.files["fake_4k_labels"].append(            # file 12, set by the switch, listed at 2160p again
+            {"library": "rad", "file": 12, "title": "New (2024)", "name": "b.mkv", "from": "WEBDL-2160p",
+             "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x1080"})
+        rep = self.again()
         r12 = [r for r in rep["switches"]["fake_4k_labels"]["rows"] if r["id"] == 12][0]
         self.assertEqual(r12["state"], "left")
         self.assertEqual([c for c in self.file_calls if c[2] and c[0] == "fake_4k_labels"], [])
+
+    def test_card_and_confirm_say_the_count(self):
+        self.files["fake_4k_labels"] = [
+            {"library": "rad", "file": 100 + i, "title": f"T{i}", "name": f"{i}.mkv", "from": "WEBDL-2160p",
+             "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x800"} for i in range(6)]
+        self.run_kf()
+        n = S.keep_fixed_backlog_of(self.tmp, "fake_4k_labels")
+        self.assertEqual(n, 6)
+        self.assertIsNone(S.keep_fixed_backlog_of(self.tmp, "prefer_torrent"))
+        on = S.writer_switch_confirm_text("keep_fixed.fake_4k_labels", "on", {}, backlog=n)
+        self.assertIn("6 files now, then new ones as they arrive; at most 25 a run", on)
+        self.assertNotIn("take", on.split("Files it would change")[1].split("</p>")[0])
+        big = S.writer_switch_confirm_text("keep_fixed.audio_language", "on", {}, backlog=120)
+        self.assertIn("120 files now, then new ones as they arrive; at most 50 a run, so the 120 there now take 3 runs",
+                      big)
+        self.assertIn("the files there now as well as new ones",
+                      S.writer_switch_confirm_text("keep_fixed.fake_4k_labels", "on", {}))
+        self.assertNotIn("Files it would change", S.writer_switch_confirm_text("keep_fixed.prefer_torrent", "on", {}))
+        rep = S.keep_fixed_view(type("Svc", (), {"state_dir": self.tmp})(), {})
+        h = S.render_keep_fixed({"keep_fixed": rep, "switches": {}})
+        self.assertIn("Turned on, it changes 6 files now, then new ones as they arrive; at most 25 a run.", h)
 
 
 class ServiceSide(unittest.TestCase):

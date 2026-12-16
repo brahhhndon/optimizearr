@@ -877,8 +877,13 @@ Every switch reuses the single fix's own gate, never a wider one, and:
   now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
   (`kf_undone_from_page`). `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
-  raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the baseline
-  too), and what it set stays recorded.
+  raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
+  baseline too), and what it set stays recorded.
+- **The two file switches fix what is there already too** (`fake_4k_labels`, `audio_language`): turned on, they work
+  through the files the single fix's dry run lists now, oldest found first (`found` in `state/keep-fixed.json`, then
+  the arr's file id), at most their cap a run, across runs until done, then new ones as they arrive. The switch's
+  dry run and its red confirm say how many files that is ("6 files now, then new ones as they arrive; at most 25 a
+  run"). A `baseline` left in `state/keep-fixed.json` by an earlier 1.0.7 build is ignored and dropped.
 - **One notice a run** that lists its changes (`keep fixed`, low, sent every run: `EVERY_RUN_ALERTS`).
 
 | Switch | What it does | Gate it reuses | Cap a run | Undo |
@@ -887,8 +892,8 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 | `keep_fixed.prefer_torrent` | Delay profiles preferring Usenet → torrent, only in a library with no Usenet download client at all and a torrent one on (read again before each write) | `delay-protocol`'s field shape (`PUT /api/v3/delayprofile/{id}`, `preferredProtocol`) | 20 | Apps → Changed from this page |
 | `keep_fixed.date_fix_libraries` | A Plex/Jellyfin/Emby library a Radarr/Sonarr library newly feeds (`media_known_libraries`) is added to that server's `sections` list. Only a list the owner already saved; the ones not ticked when the switch was turned on stay the owner's | the service's own config save (`save_config`: model check, the old file in `state/config-backups/`), journaled in `journals/keep-fixed-*.jsonl` | 10 | untick it on the server card's library list (it then stays off), or Config backups → Roll back |
 | `keep_fixed.indexer_priorities` | Weekly, each Prowlarr indexer's priority moves toward the scorecard's suggestion, at most 5 a week (`KEEP_FIXED_STEP`); one changed in Prowlarr since the scorecard, or since this switch set it, stays | `indexer-priority`'s field shape (`PUT /api/v1/indexer/{id}`, `priority`), journaled as that fix with `via: keep-fixed` | 20 | Apps → Changed from this page |
-| `keep_fixed.fake_4k_labels` | New imports labelled 2160p whose video is smaller than 4K (3000×1700) get their real size; the files there when it was turned on are the baseline (To fix's own button) | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
-| `keep_fixed.audio_language` | Newly found files with no track in a wanted language get the low score, only when the title's original language (as the arr reports it) is a wanted one; a title first made in another language never | `relabel-replace --file LIB:FILE:LABEL:no-language … --apply --understood --max=50` | 50 | Activity log → Undo this run… (`replace-label-*` journal) |
+| `keep_fixed.fake_4k_labels` | Files labelled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
+| `keep_fixed.audio_language` | Files with no track in a wanted language get the low score (the ones there now, oldest found first, then new ones), only when the title's original language (as the arr reports it) is a wanted one; a title first made in another language never | `relabel-replace --file LIB:FILE:LABEL:no-language … --apply --understood --max=50` | 50 | Activity log → Undo this run… (`replace-label-*` journal) |
 
 The page links each single fix to its switch: **Keep this fixed** beside Apps' Turn it on… and Prefer torrent…,
 Indexers' Set the suggested priorities…, and To fix's 4K HDR and Audio language bulk buttons.

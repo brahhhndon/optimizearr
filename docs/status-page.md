@@ -1319,7 +1319,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   `prefer_torrent`, `date_fix_libraries`, `indexer_priorities`, `fake_4k_labels`, `audio_language`). **Turn on…** is
   a red confirm; the `keep-fixed` job (Settings → Schedule, daily at 04:20) then makes that fix again by itself where
   the same problem comes back, capped a run, and each switch shows its dry run under it (what it would change now,
-  what it leaves alone and why). Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and
+  what it leaves alone and why). The two file switches (fake 4K labels, no audio in your language) fix the files
+  there now too, oldest found first, at most 25 or 50 a run until done; their dry run and red confirm say how many
+  ("6 files now, then new ones as they arrive; at most 25 a run"). Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and
   To fix's 4K HDR and Audio language bulk buttons have a **Keep this fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid

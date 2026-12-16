@@ -32563,7 +32563,9 @@ def keep_fixed_on(c, key):
 
 def kf_load(model):
     """this job's record: per switch, what it set (items), the items it left alone, the reverts counted per library,
-    the libraries it stood down for, the file switches' baseline and the last times it ran"""
+    the libraries it stood down for, when the file switches first found each file and the last times it ran. A
+    "baseline" left by a 1.0.7 build before the file switches fixed what was already there is ignored (and dropped at
+    the next save): those files are fixed too"""
     try:
         with open(state_path(model, KEEP_FIXED_STATE)) as fh:
             st = json.load(fh)
@@ -32579,7 +32581,8 @@ def kf_load(model):
                   if isinstance(s.get("reverts"), dict) else {},
                   "stood_down": {str(i): str(v) for i, v in (s.get("stood_down") or {}).items()}
                   if isinstance(s.get("stood_down"), dict) else {},
-                  "baseline": [str(x) for x in s["baseline"]] if isinstance(s.get("baseline"), list) else None,
+                  "found": {str(i): str(v) for i, v in (s.get("found") or {}).items()
+                            if isinstance(v, str) and len(v) <= 40} if isinstance(s.get("found"), dict) else {},
                   "last_write": str(s.get("last_write") or ""), "files_at": str(s.get("files_at") or "")}
     return {"switches": out}
 
@@ -32838,10 +32841,11 @@ def _kf_call(fn, model, **kw):
     return got if isinstance(got, dict) else {}
 
 
-def kf_files(model, sw, libs, sst, t, on):
-    """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, less the ones that were there
-    when the switch was turned on (the baseline: the bulk button is for those), the ones it set that came back (left
-    alone), and for audio_language every title whose original language isn't a wanted one"""
+def kf_files(model, sw, libs, sst, t):
+    """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, the files there now as well as
+    new ones, oldest found first (sst["found"]: when a run first listed each, then the arr's file id), less the ones
+    it set that came back (left alone) and, for audio_language, every title whose original language isn't a wanted
+    one. The cap per run (KEEP_FIXED_CAPS) works through them over the runs"""
     if sw == "fake_4k_labels":
         res = _kf_call(cmd_fix_resolution_label, model, only=libs, max=RESLABEL_MAX)
     else:
@@ -32849,12 +32853,13 @@ def kf_files(model, sw, libs, sst, t, on):
     wanted = {str(x).strip().lower() for x in (model.c.get("import_check") or {}).get("languages") or ["English"]}
     cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))]
     keys = [f"{r.get('library')}:{r.get('file')}" for r in cands]
-    if sst["baseline"] is None and on:
-        sst["baseline"] = sorted(set(keys))
-        sst["_baseline_new"] = True
-    base = set(sst["baseline"] or [])
+    at = t.isoformat(timespec="seconds")
+    # first found: kept for the files still listed, so the oldest are fixed first across runs; gone ones drop out
+    sst["found"] = {k: sst["found"].get(k) or at for k in keys}
+    order = sorted(range(len(cands)), key=lambda i: (sst["found"][keys[i]], str(cands[i].get("library")),
+                                                     int(cands[i]["file"])))
     rows = []
-    for r, k in zip(cands, keys):
+    for r, k in ((cands[i], keys[i]) for i in order):
         n = str(r.get("library"))
         now_v = r.get("from_id") if sw == "fake_4k_labels" else r.get("from")
         row = _kf_row(sw, n, r["file"], f"{r.get('title') or '?'}: {r.get('name') or ''}", r.get("from"), r.get("to"))
@@ -32867,11 +32872,6 @@ def kf_files(model, sw, libs, sst, t, on):
         elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
             row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
                                           if r.get("original") else "the arr doesn't say its original language"))
-        elif sst["baseline"] is None:
-            row.update(state="old", why="there now: this switch leaves these to To fix's own button and fixes the "
-                                        "new ones")
-        elif k in base:
-            row.update(state="old", why="there before this switch was turned on: To fix's own button sets these")
         rows.append(row)
     return rows
 
@@ -32922,7 +32922,8 @@ def kf_summary_words(sw, rows):
 
 def cmd_keep_fixed(model, args):
     """Keep it fixed: for each switch that is on (keep_fixed.<switch> true in the config), apply the same fix the
-    single button applies to what is newly wrong, through that button's gate, at most KEEP_FIXED_CAPS a run.
+    single button applies to what is wrong (for the two file switches the files there already too, oldest found
+    first), through that button's gate, at most KEEP_FIXED_CAPS a run.
     Without --apply, or for a switch that is off: a dry run that only reads (the report shows what it would do).
     Writes KEEP_FIXED_REPORT; prints KEEP FIXED DONE: (the run's changes, one notice) and KEEP FIXED STOOD DOWN:
     lines for the service"""
@@ -32951,9 +32952,9 @@ def cmd_keep_fixed(model, args):
         on = keep_fixed_on(model.c, sw)
         sst.pop("_new_reverts", None)
         if not on:
-            # off: stand-downs, revert counts and the baseline start again when it is turned on; what it set stays
-            # recorded, so a value changed by hand meanwhile is still left alone
-            sst["stood_down"], sst["reverts"], sst["baseline"] = {}, {}, None
+            # off: stand-downs and revert counts start again when it is turned on; what it set stays recorded, so a
+            # value changed by hand meanwhile is still left alone
+            sst["stood_down"], sst["reverts"] = {}, {}
         entry = {"on": on, "rows": [], "note": "", "stood_down": []}
         try:
             if sw in ("fake_4k_labels", "audio_language"):
@@ -32964,7 +32965,7 @@ def cmd_keep_fixed(model, args):
                         old_sw[sw].get("on") == on:
                     rep["switches"][sw] = dict(old_sw[sw], skipped=True)
                     continue
-                rows = kf_files(model, sw, libs, sst, t, on and args.apply)
+                rows = kf_files(model, sw, libs, sst, t)
                 sst["files_at"] = t.isoformat(timespec="seconds")
             elif sw == "indexer_priorities":
                 pcli = prowlarr_act_client(model)
@@ -33022,7 +33023,6 @@ def cmd_keep_fixed(model, args):
         for lib in {r["library"] for r in rows if r["state"] == "set"} - set(sst.get("_new_reverts") or ()):
             sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again
         sst.pop("_new_reverts", None)
-        sst.pop("_baseline_new", None)
         if not on:
             sst["reverts"], sst["stood_down"] = {}, {}      # counted only while it is on
         entry["rows"] = rows[:KEEP_FIXED_ROWS]

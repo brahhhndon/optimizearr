@@ -750,11 +750,14 @@ def write_keep_fixed(sd):
         "indexer_priorities": [row("indexer_priorities", "Prowlarr", 3, "TorrentHub", 25, 20),
                                row("indexer_priorities", "Prowlarr", 4, "Orbit NZB", 20, 25)],
         "fake_4k_labels": [row("fake_4k_labels", "radarr-4k", 41, "Inception (2010): Inception.2010.2160p.WEB-DL.mkv",
-                               "WEBDL-2160p", "WEBDL-1080p", "old", "there now: this switch leaves these to To fix's own "
-                               "button and fixes the new ones")],
+                               "WEBDL-2160p", "WEBDL-1080p"),
+                           row("fake_4k_labels", "radarr-4k", 57, "Arrival (2016): Arrival.2016.2160p.WEB-DL.mkv",
+                               "WEBDL-2160p", "WEBDL-1080p")],
         "audio_language": []}
+    states = ("would", "set", "left", "old", "over", "wait", "error")
     wj(os.path.join(sd, "keep-fixed-report.json"), {"at": at(0, 4)[:19], "apply": False, "switches": {
-        k: {"on": False, "rows": v, "note": "", "stood_down": []} for k, v in sw.items()}})
+        k: {"on": False, "rows": v, "note": "", "stood_down": [],
+            "counts": {s_: sum(1 for r in v if r["state"] == s_) for s_ in states}} for k, v in sw.items()}})
 
 
 def write_scorecard(sd):

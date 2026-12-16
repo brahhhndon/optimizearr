@@ -34,7 +34,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   the same switch on their card, `writes` in their block, off by default).
 - **Keep it fixed is off** (1.0.7, Settings → Rules → Keep it fixed): one switch per kind of fix (Reject Blocklisted
   Torrent Hashes on new indexers, Prefer torrent while there's no Usenet client, newly fed date fix libraries, indexer
-  priorities from the scorecard, fake 4K labels and missing audio language on new imports). Each is turned on by a
+  priorities from the scorecard, fake 4K labels and missing audio language, the files there now first). Each is turned on by a
   red confirm; then the `keep-fixed` job makes that same fix by itself, a few a run, never on a Read only library and
   never over a value someone set by hand (it leaves it alone and says so, and stops for a library where its fixes
   are changed back twice). Every change has the single fix's own undo, and each run that changes something sends one

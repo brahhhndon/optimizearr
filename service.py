@@ -30409,7 +30409,7 @@ def wizard_verify_section(st, state):
     search does then (its own rules: on, Report only, its safety checks). -> (html, still running)"""
     v = (st.get("jobs") or {}).get("verify") or {}
     sw = st.get("sweep") or {}
-    sched = f"<a href='{schedule_href('sweep')}'>Settings → Schedule</a>"
+    sched = f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>"
     if sweep_report_only_now(sw):
         then = "the upgrade search waits while Report only is on (Settings → General)."
     elif sw.get("enabled"):
@@ -42758,13 +42758,16 @@ KEEP_FIXED_INFO = {
         f"{arrtool.KEEP_FIXED_STEP} a week, skipping indexers whose priority was set by hand",
         "Indexers → Set the suggested priorities…", "Apps → Changed from this page"),
     "fake_4k_labels": (
-        "Fake 4K labels on new imports",
-        "sets new imports labelled 2160p whose video is smaller than 4K to their real size",
+        "Fake 4K labels",
+        "sets files labelled 2160p whose video is smaller than 4K to their real size: the ones there now, oldest "
+        f"found first, then new imports as they arrive, at most {arrtool.KEEP_FIXED_CAPS['fake_4k_labels']} a run",
         "To fix → 4K HDR → Set to 1080p…", "Activity log → Undo → Undo this run…"),
     "audio_language": (
-        "No audio in your language, on new titles first made in it",
-        "gives newly found files with no track in your language the low score, so the upgrade search replaces "
-        "them, only for titles whose original language is yours (never a title first made in another language)",
+        "No audio in your language, on titles first made in it",
+        "gives files with no track in your language the low score, so the upgrade search replaces them: the ones "
+        "there now, oldest found first, then new ones as they arrive, at most "
+        f"{arrtool.KEEP_FIXED_CAPS['audio_language']} a run, only for titles whose original language is yours (never "
+        "a title first made in another language)",
         "To fix → Audio language → Let the upgrade search replace it…", "Activity log → Undo → Undo this run…"),
 }
 for _k in arrtool.KEEP_FIXED_SWITCHES:
@@ -42969,13 +42972,13 @@ def client_switch_confirm_text(kind, want, cfg):
                "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
 
 
-def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None):
+def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog=None):
     """the switch's confirm: on is what becomes possible, what is never touched and the undo; off is plain. server:
     one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview)"""
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
     if sw.startswith("keep_fixed."):
-        return keep_fixed_confirm_text(sw.split(".", 1)[1], want, cfg)
+        return keep_fixed_confirm_text(sw.split(".", 1)[1], want, cfg, backlog=backlog)
     if sw in RULE_SWITCH_WORDS:
         return rule_switch_confirm_text(sw, want, cfg)
     if sw in TORRENT_JOB_SWITCH_WORDS:
@@ -51104,21 +51107,59 @@ def keep_fixed_when_words(cfg):
     return _sched_when_words(spec)
 
 
-def keep_fixed_confirm_text(sw, want, cfg=None):
+def keep_fixed_backlog(entry):
+    """a file switch's report entry -> how many files there now it would change (this run's and the next runs'),
+    or None when no dry run has counted them yet"""
+    if not isinstance(entry, dict) or not (isinstance(entry.get("counts"), dict) or entry.get("rows")):
+        return None
+    c = entry.get("counts")
+    if isinstance(c, dict):
+        return _int(c.get("would")) + _int(c.get("over"))
+    return sum(1 for r in entry.get("rows") or [] if isinstance(r, dict) and r.get("state") in ("would", "over"))
+
+
+def keep_fixed_backlog_of(state_dir, sw):
+    """the last keep-fixed report's count for a file switch (keep_fixed_backlog); None for another switch, or
+    without a report"""
+    if sw not in KEEP_FIXED_FILE_SWITCHES or not isinstance(state_dir, str):
+        return None
+    rep_ = read_json_or_none(os.path.join(state_dir, arrtool.KEEP_FIXED_REPORT))
+    sws = rep_.get("switches") if isinstance(rep_, dict) and isinstance(rep_.get("switches"), dict) else {}
+    return keep_fixed_backlog(sws.get(sw))
+
+
+def keep_fixed_files_words(sw, n):
+    """a file switch's work in words: "6 files now, then new ones as they arrive; at most 25 a run" (n: the files
+    there now, None when not counted yet)"""
+    cap = arrtool.KEEP_FIXED_CAPS[sw]
+    if n is None:
+        return (f"the files there now as well as new ones, at most {cap} a run, oldest found first, until they are "
+                "done (the dry run under the switch counts them after the job's next run)")
+    if not n:
+        return f"no file now, then new ones as they arrive; at most {cap} a run"
+    runs = -(-n // cap)
+    return (f"{plural(n, 'file')} now, then new ones as they arrive; at most {cap} a run"
+            + (f", so the {n} there now take {runs} runs" if runs > 1 else ""))
+
+
+def keep_fixed_confirm_text(sw, want, cfg=None, backlog=None):
     """Turn on… (red, with the tick box) and Turn it off… for one Keep it fixed switch. cfg: the live config, for the
-    job's timing in words"""
+    job's timing in words; backlog: a file switch's files there now (keep_fixed_backlog_of), None when not counted"""
     label, does, single, undo = KEEP_FIXED_INFO[sw]
     cap = arrtool.KEEP_FIXED_CAPS[sw]
     if want != "on":
         return (f"<h2>Turn Keep it fixed off for {_e(label)}?</h2>" + confirm_lines(
             does="It stops making this change by itself. The single fix stays a button you press.",
             keeps="What it already changed stays as it is (the Activity log lists each change, with its undo).",
-            undo="turn it on again here at any time (it then starts fresh: only problems that appear after that).",
+            undo="turn it on again here at any time" + (" (it then starts fresh: only libraries fed after that)."
+                                                         if sw == "date_fix_libraries" else "."),
             detail=f"<code>keep_fixed.{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
     return (f"<h2>Keep it fixed: {_e(label)}?</h2><p>From its next run ({_e(keep_fixed_when_words(cfg))}"
             f"{KEEP_FIXED_PACE_WORDS.get(sw, '')}), "
             f"Optimizearr {_e(does)}. It is the same change as {_e(single)}, made without asking each time. Nothing "
-            "changes by turning this on.</p>" + confirm_lines(
+            "changes by turning this on.</p>"
+            + (f"<p><b>Files it would change:</b> {_e(keep_fixed_files_words(sw, backlog))}.</p>"
+               if sw in KEEP_FIXED_FILE_SWITCHES else "") + confirm_lines(
                 does=f"At most {cap} changes a run, each written to the Activity log first and read back after. "
                      "Each run that changes something sends one notice listing the changes.",
                 keeps="Read only libraries, and any value someone set by hand: when a value it set is changed back "
@@ -51128,6 +51169,7 @@ def keep_fixed_confirm_text(sw, want, cfg=None):
                 detail=f"<code>keep_fixed.{_e(sw)}</code>. Its dry run is under the switch. " + CONFIG_SAVED_DETAIL))
 
 
+KEEP_FIXED_FILE_SWITCHES = ("fake_4k_labels", "audio_language")     # the ones that fix the files there now too
 KEEP_FIXED_STATE_WORDS = {"would": "would change", "set": "changed", "left": "left alone", "old": "already there",
                           "over": "next run (over the cap)", "wait": "next week", "error": "not changed"}
 
@@ -51287,6 +51329,11 @@ def render_keep_fixed(v):
                        + "</details>")
         elif e:
             dry.append("<p class=mut>Dry run: nothing to change now.</p>")
+        if k in KEEP_FIXED_FILE_SWITCHES and e:
+            n = keep_fixed_backlog(e)
+            if n is not None:
+                dry.insert(0, f"<p>{'It changes' if on else 'Turned on, it changes'} "
+                              f"{_e(keep_fixed_files_words(k, n))}.</p>")
         parts.append("<div class=kfrow>" + render_writer_switch(sw, on, auth=True) + "".join(dry) + "</div>")
     return (f"<details class=icard id='int-{KEEP_FIXED_CARD}'{open_}><summary><span class=iname>Keep it fixed</span>"
             f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Make a fix you accepted "
@@ -62373,7 +62420,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         return self._send(200, render_confirm(
                             "Confirm", writer_switch_confirm_text(sw, "on" if sw_on else "off", svc.cfg or {},
                                                                   server=srv if sw == QBIT_SERVER_SWITCH else None,
-                                                                  preview=prev),
+                                                                  preview=prev,
+                                                                  backlog=keep_fixed_backlog_of(
+                                                                      svc.state_dir, sw[len("keep_fixed."):])
+                                                                  if sw.startswith("keep_fixed.") and sw_on
+                                                                  else None),
                             CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
                             spec[2].rstrip("…") if sw_on else writer_switch_off_label(sw, srv), sback, danger=sw_on,
                             check=spec[3] if sw_on else None), "text/html; charset=utf-8")

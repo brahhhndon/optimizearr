@@ -46,7 +46,9 @@ re-checks turn themselves on; every new writer is off until you turn it on throu
   back.
 - **Keep it fixed** (Settings → Rules): six switches, each off until a red confirm, that repeat a fix you accepted
   once: Reject Blocklisted Torrent Hashes, Prefer torrent, date fix libraries, indexer priorities (weekly), fake 4K
-  labels, and the low score for no audio in your language. Each has the single button's change, checks and undo, a
+  labels, and the low score for no audio in your language. The two file switches fix the files there now too,
+  oldest found first, at most 25 (fake 4K) or 50 (audio) a run until done, then new ones as they arrive; the dry run
+  and the red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run"). Each has the single button's change, checks and undo, a
   cap per run, a dry run, one notice a run, and never touches a Read only library. A value someone changes back is
   left alone and reported; twice in a row stops the switch there. New job on Schedule (04:20 daily; reads only until
   a switch is on).
