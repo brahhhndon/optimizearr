@@ -191,7 +191,9 @@ class Pages(unittest.TestCase):
         h = S.help_index()
         self.assertIn("role=navigation", h)
         first = S.glossary_az()[0][0]                                   # listed A–Z
-        self.assertIn(f"href='#{S.gloss_id(first)}'", h)
+        # C27 (1.0.8): a chip per letter goes to that letter's heading
+        self.assertIn(f"href='#g-{first[0].lower()}'", h)
+        self.assertIn(f"<h3 class=glet id='g-{first[0].lower()}'>", S.render_help())
         self.assertIn(h, S.render_help())
 
 

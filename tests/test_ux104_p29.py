@@ -65,19 +65,36 @@ class Rows(unittest.TestCase):
 
     def test_5_12_read_only_row_says_its_pick_waits_for_managed(self):
         ro = row(self.html, "films-4k")
-        self.assertIn("Used only if you make this library Managed.", ro)
-        self.assertIn("<div class=rodim>", ro)
-        # the whole pick is greyed, the boxes and the names field with it, not only the labels' words
-        self.assertIn("table.libs .rodim{opacity:.6}", S.CSS)
-        self.assertIn("name='sp_films-4k'", ro.split("<div class=rodim>", 1)[1])
-        self.assertNotIn("Used only if you make this library Managed", row(self.html, "films"))
+        # C24 (1.0.8): the pick as plain words (no greyed tick boxes), why it waits said once over the table
+        self.assertIn("<div class=roprof>UHD", ro)
+        self.assertNotIn("Used only if you make this library Managed", ro)
+        self.assertEqual(self.html.count("rows: the profiles listed are scored only once the library is Managed"), 1)
+        self.assertNotIn("type=checkbox name='spk~films-4k", ro)
         # the field still goes with the form (a greyed field that didn't would empty the saved names)
-        self.assertIn("name='sp_films-4k'", ro)
-        self.assertNotIn("disabled", ro.split("Used only", 1)[1].split("</td>", 1)[0])
-        # a Read only row staged to Managed: the pick counts now
+        self.assertIn("<input type=hidden name='sp_films-4k' value='UHD'>", ro)
+        self.assertNotIn("disabled", ro.split("<td>", 3)[3].split("</td>", 1)[0])
+        # a Read only row staged to Managed: the pick counts now, with its boxes or field
         v = view()
         v["modes"]["films-4k"]["staged"] = ("addon", None, "uhd")
-        self.assertNotIn("Used only if", row(S.render_config_tab("libraries", v, True), "films-4k"))
+        h = S.render_config_tab("libraries", v, True)
+        self.assertNotIn("class=roprof", row(h, "films-4k"))
+        self.assertNotIn("scored only once the library is Managed", h)
+
+    def test_c24_read_only_ticked_profiles_go_as_hidden_fields(self):
+        # with the Apps check read, a Read only row sends the same names the tick boxes would have
+        v = view()
+        v["live_profiles"]["films-4k"] = [{"name": "UHD", "scored": 3}, {"name": "Any", "scored": 0}]
+        ro = row(S.render_config_tab("libraries", v, True), "films-4k")
+        self.assertIn("<input type=hidden name='spshown~films-4k' value=1>", ro)
+        self.assertIn("<input type=hidden name='spk~films-4k~0' value='UHD'>", ro)
+        self.assertNotIn("value='Any'", ro)
+        self.assertIn("UHD <span class=mut>· 2 profiles found</span>", ro)
+
+    def test_c24_4k_rows_grey_lines_said_once(self):
+        h = self.html
+        self.assertNotIn(S.WIZ_4K_NO_MANAGED, row(h, "films-4k"))
+        self.assertIn("<b>films-4k</b>: " + S._e(S.WIZ_4K_NO_MANAGED), h)
+        self.assertEqual(h.count(S._e(S.WIZ_4K_NO_MANAGED)), 1)
 
     def test_5_13_found_address_as_text_override_folded(self):
         r = row(self.html, "films")
@@ -155,7 +172,7 @@ class Rows(unittest.TestCase):
         r = row(self.html, "films")
         # 1.0.6 M33: on hover here, and said once in the legend over the table
         self.assertIn("<label class=nw title='" + S._e(S.LG_HINT) + "'><input type=checkbox class=sw name='lg~films'", r)
-        self.assertEqual(self.html.count("<b>Language guards</b>: " + S._e(S.LG_HINT)), 1)
+        self.assertEqual(self.html.count("Language guards</a></b>: " + S._e(S.LG_HINT)), 1)
 
     def test_6_21_formats_scored(self):
         r = row(self.html, "films")
@@ -294,7 +311,7 @@ class BigDemo(unittest.TestCase):
         # 2.F10: the 4K libraries saved Read only carry no Suggested pill
         for n in ("radarr-4k", "sonarr-4k"):
             self.assertNotIn("Suggested", row(page, n))
-            self.assertIn("Used only if you make this library Managed", row(page, n))
+            self.assertIn("class=roprof", row(page, n))                   # C24 (1.0.8): plain words
         self.assertNotIn("(greyed: 4K)", page)
         self.assertNotIn("p-ok'>Suggested", page)
 

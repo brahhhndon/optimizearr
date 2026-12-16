@@ -238,9 +238,12 @@ class LeavingSoonOff(unittest.TestCase):
         self.assertEqual(w.count("Leaving Soon is off"), 1)
         self.assertIn("id=ls-steps", h)
         self.assertEqual(h.split("id=ls-steps", 1)[1].split("</ol>", 1)[0].count("<li>"), 3)
-        self.assertIn("This step has no button yet", w)
-        self.assertIn("<summary>Config file</summary>", h)
-        self.assertIn("&quot;enabled&quot;: true", h)
+        # B31 (1.0.8): step 2 is a button with the usual red confirm, never a config file edit
+        self.assertNotIn("This step has no button yet", w)
+        self.assertNotIn("<summary>Config file</summary>", h)
+        self.assertIn("<input type=hidden name='switch' value='leaving_soon.enabled'><input type=hidden "
+                      "name='enabled' value='on'><input type=hidden name='from' value='leaving-soon'><button "
+                      "class='small amber'>Turn Leaving Soon on…</button>", h)
         self.assertIn(S.schedule_href("leaving-soon"), h)
         self.assertIn("open=leaving_soon#int-leaving_soon", h)
         self.assertNotIn("no file to edit", w)
@@ -289,7 +292,9 @@ class LeavingSoonOff(unittest.TestCase):
         self.assertEqual(st, 200)
         w = text(h)
         self.assertNotIn("Turning a writer on (queue removals, Leaving Soon) stays with its own button", w)
-        self.assertIn("Leaving Soon itself has no button yet", w)
+        # B31 (1.0.8): Leaving Soon has its own switch at the foot of its card, a red confirm
+        self.assertIn("Leaving Soon itself is turned on with Turn Leaving Soon on…", w)
+        self.assertIn("name='switch' value='leaving_soon.enabled'", h)
         self.assertIn("href='/leaving-soon#ls-steps'", h)
         self.assertIn("Leaving Soon rules</span><span class='pill p-mut'>Off<", h)
         st, h = get(DEMO.port, "/settings?tab=schedule")

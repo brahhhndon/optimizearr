@@ -107,7 +107,7 @@ class Links(unittest.TestCase):
         html = S.render_webhooks(hooks, "password")
         self.assertNotIn("#int-radarr", html)
         self.assertNotIn("#int-sonarr", html)
-        self.assertIn("href='/settings?tab=libraries'>Radarr</a>", html)
+        self.assertIn("href='/settings?tab=libraries'>Set up Radarr →</a>", html)   # C22 (1.0.8)
         for s in ("tautulli", "seerr", "jellyfin", "emby"):
             self.assertIn(f"href='/settings?tab=integrations&amp;open={s}#int-{s}'", html, s)
 
