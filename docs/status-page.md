@@ -179,7 +179,7 @@ Pages that belong together are one hub with tabs across the top:
 | Ranks | Ranks (headed Rank ladder) · What if · Explain a release · TRaSH compare · Dictionarry |
 | Profiles | Profiles · Templates · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
-| Setup | Steps · Setup wizard |
+| Setup | Steps · Setup wizard · Recommended setup |
 | Tasks and logs | Tasks · Logs · About and support |
 
 A few things work the same on every page:
@@ -913,6 +913,18 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
 
 - **Setup** (`/setup`): the first-run steps, each title a link to its page and a button for the next one, and **Run
   the setup wizard**.
+- **Recommended setup** (`/setup/recommended`, a tab of Setup): every change Optimizearr would make, worked out from
+  what its jobs last read, grouped: arr settings (the Apps fixes, each for every library that has it), indexer
+  priorities (the scorecard's suggestions), fix searches (a number a day for each kind with titles waiting, only while
+  the upgrade search is on and the kind is off), date fix libraries (a Plex, Jellyfin or Emby library an arr feeds that
+  isn't ticked), folder mappings and notifications (links). Each row is pre-ticked with a one-line reason; a preference
+  (Episode Title Required) is not. **Apply the ticked…** asks first on one confirm page that lists every change (red,
+  with a tick box, when it turns a fix search on), then runs each through its own button's check or a Settings save;
+  the result lists each row's outcome. What you leave unticked (or mark **Don't suggest this again**) is recorded as
+  declined in `state/decisions.json` and isn't offered again unless what it depends on changes; a value you set
+  yourself is never "corrected". An applied row shows as applied for a day, until the check behind it runs again.
+  **Check my setup again** reads it all again and shows only what's new since. Status links here while anything is
+  open, and the Activity log lists the latest decisions.
 - **Apps** reads top-down: a summary strip whose warnings link to their sections, Radarr and Sonarr (the health table,
   then each library's findings), the settings matrix and 4K coverage, the read-only arrs (Lidarr, Readarr and
   Whisparr: version, health, naming and media-management settings; never written), settings that differ between
@@ -1357,6 +1369,15 @@ client compares every other field with what the app has), reads it back, and is 
 and app records carry keys and cookies). The confirm's table names each row's place in the app (**where in the
 app**), and its button repeats the action (**Set Do not Prefer**, **Disable it**). **Changed from this page** lists
 the last 7 days of them with **Undo…**, which writes the old value back the same way.
+
+**Same fix in several libraries** (at the top of Apps): a fix whose button shows in two or more libraries gets one
+row, the libraries each a tick box (all ticked; Read only ones say so), and **Apply to N libraries…**. Its confirm
+page shows every library's setting now → after (and, for an indexer setting, the indexers in each), with a tick box to
+leave any library out; it is the same colour as the single button's. Each library is then sent the single button's own
+command, one at a time, read again right before it is sent (a library already set is skipped and said), and journaled
+on its own; one library's error doesn't stop the others, and the result lists each library's outcome. Undo: each
+library's **Undo…** under Changed from this page, or **Undo all from this press…** on the result page and in the box
+(for 7 days). One fix a press, at most 20 libraries.
 
 | Button | What it changes |
 |---|---|
