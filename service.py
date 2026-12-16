@@ -43516,8 +43516,8 @@ def _render_config_tab(tab, v, auth):
                         f"<select name='wd_{n}' aria-label='{lbl}: day of the week'><option value=''>every day</option>" +
                         days.replace(f"value={_e(wd_t)}>", f"value={_e(wd_t)} selected>") + "</select></label>"
                         f"<label><input type=radio name='kind_{n}' value=every{' checked' if kind_every else ''}> "
-                        f"every <input type=number name='every_{n}' min=0.25 step=any class=w5 "
-                        f"value='{_e(every_t)}' aria-label='{lbl}: every how many hours or minutes'> "
+                        f"time between runs <input type=number name='every_{n}' min=0.25 step=any class=w5 "
+                        f"value='{_e(every_t)}' aria-label='{lbl}: how long between runs'> "
                         f"<select name='unit_{n}' aria-label='{lbl}: hours or minutes'>"
                         + "".join(f"<option value={u_}{' selected' if u_ == unit_t else ''}>{u_}</option>"
                                   for u_ in ("hours", "minutes")) + "</select></label>"
