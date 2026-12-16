@@ -69,7 +69,9 @@ class Palette(unittest.TestCase):
                      "mut": "#8d9bab", "link": "#93b4ff", "focus": "#93b4ff", "accent": "#2ec478", "sky": "#38bdf8",
                      "amber": "#f59e0b", "x264": "#a9b4c3", "ok": "#34d399", "warn": "#fbbf24", "bad": "#f87171",
                      "other": "#64748b", "ink": "#04130b", "t1": "#2ec478", "t2": "#2bc59a", "t3": "#2fc2bb",
-                     "t4": "#38bdf8", "t5": "#5aa9f5", "t6": "#7a97f0"}.items():
+                     "t4": "#38bdf8", "t5": "#4fa3c7", "t6": "#7f9cb3",
+                     # 1.0.8 (F12, F13): the x264 rungs sand, LQ muted brick: never the warning amber or red
+                     "x1": "#d6b98a", "x2": "#c2a578", "x3": "#a8916f", "tlq": "#c0705c"}.items():
             self.assertEqual(d[k], v, k)
         lt = tokens("light")
         for k, v in {"text": "#2b3643", "hi": "#0d1620", "mut": "#5b6878", "link": "#2456c8", "accent": "#0c7446",
@@ -89,7 +91,7 @@ class Palette(unittest.TestCase):
             t = tokens(theme)
             for fg in ("inb", "btnb", "accent", "focus", "other"):
                 self.assertGreaterEqual(ratio(t[fg], t["surf"]), 3, (theme, fg))
-            for rung in ("t1", "t2", "t3", "t4", "t5", "t6", "x1", "x2", "x3"):
+            for rung in ("t1", "t2", "t3", "t4", "t5", "t6", "x1", "x2", "x3", "tlq"):
                 self.assertGreaterEqual(ratio(t[rung], t["surf"]), 3, (theme, rung))
 
     def test_text_on_fills(self):

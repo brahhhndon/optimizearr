@@ -65,7 +65,7 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertEqual(tally["todo"], n)
         _, fx = get(DEMO.port, "/fix")
         # the link in the jump list and the section heading
-        self.assertRegex(fx, r"area=loops'>[^<]+</a> <b>%d</b>" % n)
+        self.assertRegex(fx, r"at=loops#loops'>[^<]+ <b class=c>%d</b></a>" % n)
         head = re.search(r"<section[^>]* id='loops'><details[^>]*><summary><h2>[^<]+<span class=mut>\(([^)]*)\)", fx)
         self.assertTrue(head)
         self.assertTrue(head.group(1) == str(n) or head.group(1).startswith(f"{n} to do"), head.group(1))
@@ -268,7 +268,7 @@ class LoopsOneNumber(unittest.TestCase):
         rows = [row("loops", i) for i in range(3)] + [row("loops", 9, resolved="2026-12-16T01:00:00")]
         self.assertEqual(S.head_n(rows), "3 to do, 1 resolved since the scan")
         h = S.render_fix(rows, tab="problems")
-        self.assertIn("<b>3</b>", h)
+        self.assertIn("<b class=c>3</b>", h)
         self.assertIn("(3 to do, 1 resolved since the scan)", h)
 
     def test_upgrades_lists_what_to_fix_lists(self):

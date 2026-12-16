@@ -200,7 +200,9 @@ class Badges(C.ServiceBase):
     def test_service_counts(self):
         svc = self.service(jobs={})
         svc._setup_progress, svc._setup_progress_at = (9, 9), time.monotonic()   # Setup done: its own test below
-        self.assertEqual(svc.nav_state(), {"badges": {}, "running": None})
+        # (the sidebar's foot is always there, B2: the upgrade search's state and Report only)
+        self.assertEqual(svc.nav_state(), {"badges": {"foot": {"sweep": "off", "report_only": False}},
+                                           "running": None})
         wj(os.path.join(svc.state_dir, "queue-clean.json"), {"rows": [
             {"instance": "radarr", "downloadId": "a", "title": "Q", "category": "needs_you"},
             {"instance": "radarr", "downloadId": "b", "title": "R", "category": "needs_you"},
@@ -213,8 +215,8 @@ class Badges(C.ServiceBase):
         ns = svc.nav_state()
         # the queue's waiting downloads are To fix problems: counted there, not again on Queue
         # staged: amber, like To fix's warn count (1.0.7), with its own words
-        self.assertEqual(ns["badges"], {"/changes": (1, "warn", "1 change staged, not applied yet"),
-                                        "/apps": (2, "bad")})
+        self.assertEqual({k: v for k, v in ns["badges"].items() if k != "foot"},
+                         {"/changes": (1, "warn", "1 change staged, not applied yet"), "/apps": (2, "bad")})
         self.assertEqual(ns["running"], "drift")
         svc.running = None
         svc.sweep["state"] = "running"
