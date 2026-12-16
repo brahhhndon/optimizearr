@@ -37362,9 +37362,54 @@ def lane_suggest(n):
 
 
 def detected_folder_mappings(svc):
-    """the hook for a folder-mapping detection (a later version fills it; it reads only): [{"server", "map",
-    "title", "reason"}]. Until then the Folder mappings group shows the links below"""
-    return []
+    """the Folders the jobs worked out (folder_suggestions: the torrent check's folder-detect.json, the media server
+    checks) for a card whose Folders are blank: [{"server" (the suggestion's key), "block", "name", "map", "title",
+    "reason"}]. Reads only; a Folders line already set is never offered"""
+    cfg = getattr(svc, "cfg", None) or {}
+    try:
+        sug = folder_suggestions(getattr(svc, "state_dir", None), cfg)
+    except Exception:                    # noqa: BLE001  a report that doesn't parse: nothing offered
+        return []
+    out = []
+    for key, x in sorted(sug.items()):
+        b, _, sn = str(key).partition("~")
+        if b not in FOLDER_CARDS or not isinstance(x, dict) or not isinstance(x.get("map"), dict) or not x["map"]:
+            continue
+        sv = next((v for v in arrtool.block_confs(cfg, b) if str(v.get("name")) == (sn or b)), None) \
+            if b == "qbit" else (cfg.get(b) if isinstance(cfg.get(b), dict) else None)
+        if not isinstance(sv, dict) or sv.get("path_map"):
+            continue
+        who = PATH_MAP_CLIENTS.get(b) or _ms_title(b)
+        if sn:
+            who += f" {sn}"
+        out.append({"server": key, "block": b, "name": sn or b, "map": dict(x["map"]),
+                    "title": f"Fill in Folders on {who}'s card",
+                    "reason": f"Worked out from {x.get('from') or 'what the checks read'}; blank now."})
+    return out
+
+
+def folder_rec_id(m):
+    """a detected Folders row's Recommended setup id (DECISION_ID_RX: a named qBittorrent by a hash of its name)"""
+    if m["name"] == m["block"]:
+        return f"folders:{m['block']}"
+    return f"folders:{m['block']}.{hashlib.sha1(str(m['name']).encode('utf-8', 'replace')).hexdigest()[:10]}"
+
+
+def folders_mutation(block, name, pm):
+    """Recommended setup's Folders save: <block>.path_map (that one server's) set to pm, only while it is blank; the
+    card's other fields stay. Refused (ValueError) when the server is gone or its Folders were set since"""
+    def mutate(c):
+        v = c.get(block)
+        items = v if isinstance(v, list) else [v]
+        for i, x in enumerate(items):
+            nm = (x.get("name") or (f"{block}{i + 1}" if i else block)) if isinstance(x, dict) else None
+            if nm == name:
+                if x.get("path_map"):
+                    raise ValueError("set since the page was drawn: left as it is")
+                x["path_map"] = dict(pm)
+                return
+        raise ValueError(f"no {block} server named {name} in the config now")
+    return mutate
 
 
 def _ms_title(srv):
@@ -37462,10 +37507,11 @@ def recommendations(svc):
     # (e) folder mappings: the detection hook, else a link where no library meets an arr's folder
     for m in detected_folder_mappings(svc) or []:
         if isinstance(m, dict) and m.get("server"):
-            out.append({"id": f"folders:{m['server']}", "group": "folders", "kind": "link",
-                        "fp": decision_fp([m.get("server"), m.get("map")]), "title": str(m.get("title") or ""),
-                        "reason": str(m.get("reason") or ""),
-                        "href": f"/settings?tab=integrations&open={m['server']}#int-{m['server']}"})
+            out.append({"id": folder_rec_id(m), "group": "folders", "kind": "folders", "block": m["block"],
+                        "name": m["name"], "map": m["map"], "ticked": True, "writer": False,
+                        "fp": decision_fp([m.get("server"), sorted(m["map"].items())]),
+                        "title": str(m.get("title") or ""), "reason": str(m.get("reason") or ""),
+                        "changes": [f"Folders: {a} = {b}" for a, b in list(m["map"].items())[:8]]})
     for srv, k in sorted(known.items()):
         libs_ = k.get("libs") or []
         if k.get("feeds_known") and libs_ and not any(x.get("feeds") for x in libs_) and \
@@ -37673,6 +37719,18 @@ def recommend_apply(svc, tick, dec, understood=False):
                         raise ValueError("set per library in the config file: change it there")
                 svc.save_config(mutate, f"Recommended setup: {_ms_title(srv)} date fix + {sec}")
                 done(r, "ok", "added")
+                try:            # as the server's card save: its check reads the libraries again
+                    svc.recheck_after("section", "integration", scope=srv, block=srv)
+                except Exception:                          # noqa: BLE001  never the save's result
+                    pass
+            elif r["kind"] == "folders":
+                svc.save_config(folders_mutation(r["block"], r["name"], r["map"]),
+                                f"Recommended setup: {r['title']}"[:200])
+                done(r, "ok", "filled in")
+                try:            # as the card's save: the check that reads that app runs again
+                    svc.recheck_after("section", "integration", scope=r["block"], block=r["block"])
+                except Exception:                          # noqa: BLE001  never the save's result
+                    pass
                 try:            # as the server's card save: its check reads the libraries again
                     svc.recheck_after("section", "integration", scope=srv, block=srv)
                 except Exception:                          # noqa: BLE001  never the save's result

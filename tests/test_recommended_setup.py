@@ -271,6 +271,48 @@ class ApplyRecs(unittest.TestCase):
         self.assertEqual((tick, dec, left), ([], [], ["apps:gone"]))
 
 
+class DetectedFolders(unittest.TestCase):
+    """W1: the Folders the torrent check worked out (folder-detect.json) are offered pre-ticked; a set one never"""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.svc = Svc(self.tmp)
+        self.svc.cfg["qbit"] = {"url": "http://qbit:8080"}
+        with open(os.path.join(self.tmp, S.arrtool.FOLDER_DETECT_REPORT), "w") as fh:
+            json.dump({"clients": {"qbit": {"save_paths": ["/downloads/movies"],
+                                            "proposal": {"/downloads": "/data/torrents"}}}}, fh)
+
+    def test_offered_applied_and_never_over_a_set_one(self):
+        rows = S.detected_folder_mappings(self.svc)
+        self.assertEqual([(m["block"], m["name"], m["map"]) for m in rows],
+                         [("qbit", "qbit", {"/downloads": "/data/torrents"})])
+        rec = {r["id"]: r for r in S.recommendations(self.svc)}["folders:qbit"]
+        self.assertEqual((rec["kind"], rec["ticked"], rec["writer"]), ("folders", True, False))
+        self.assertIn("Folders: /downloads = /data/torrents", rec["changes"])
+        tick, dec, _ = S.recommend_pick(self.svc, ["folders:qbit"], [])
+        res = S.recommend_apply(self.svc, tick, dec)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.svc.cfg["qbit"], {"url": "http://qbit:8080", "path_map": {"/downloads": "/data/torrents"}})
+        self.assertIn(("section", "integration", "qbit"), self.svc.rechecks)
+        # set now: not offered again, and a save over a value set since is refused
+        self.assertEqual(S.detected_folder_mappings(self.svc), [])
+        with self.assertRaises(ValueError):
+            S.folders_mutation("qbit", "qbit", {"/x": "/y"})(copy.deepcopy(self.svc.cfg))
+
+    def test_a_named_server_in_a_list(self):
+        self.svc.cfg["qbit"] = [{"url": "http://a"}, {"url": "http://b"}]
+        with open(os.path.join(self.tmp, S.arrtool.FOLDER_DETECT_REPORT), "w") as fh:
+            json.dump({"clients": {"qbit2": {"proposal": {"/dl": "/data/sb"}}}}, fh)
+        rows = S.detected_folder_mappings(self.svc)
+        self.assertEqual([(m["block"], m["name"]) for m in rows], [("qbit", "qbit2")])
+        rid = S.folder_rec_id(rows[0])
+        self.assertTrue(S.DECISION_ID_RX.match(rid), rid)
+        c = copy.deepcopy(self.svc.cfg)
+        S.folders_mutation("qbit", "qbit2", rows[0]["map"])(c)
+        self.assertEqual(c["qbit"][1]["path_map"], {"/dl": "/data/sb"})
+        self.assertNotIn("path_map", c["qbit"][0])
+
+
 class Page(SC.Page):
     def prep(self):
         self.svc.cfg["instances"] = {"rad": dict(AA.LIBS["rad"]), "tv": dict(AA.LIBS["tv"])}
