@@ -25246,8 +25246,9 @@ def job_pill(name, j, counts=None):
     kind, pill = _job_pill(name, j, rc, counts)
     old = old_result_kind(name, j)
     if kind == "findings" and old:
-        return "old", (f"<span class='pill p-mut' title='Not current: it runs again on its own, or Check again "
-                       f"now'>{_e(OLD_RESULT_WORDS[old])}</span>")
+        # short and amber (V15): the full words are on hover and in the line under it (old_result_html)
+        return "old", (f"<span class='pill p-warn nw' title='Not current: {_e(OLD_RESULT_WORDS[old])}. It runs again "
+                       "on its own, or Check again now'>out of date</span>")
     return kind, pill
 
 
@@ -25622,7 +25623,7 @@ def waiting_app_words(n):
     return "waiting for " + INTEGRATION_EDITORS.get(need[0], (need[0],))[0]
 
 
-def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None):
+def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None):
     """the Status page's Jobs panel: a pill per job, failing and running first, its log in its row, off jobs folded.
     A job whose app isn't set up (configured: the config blocks present) is folded with the off ones and offers its
     Integrations card instead of Run now (a grey "waiting for <app>" pill, never a green OK). fix_counts: To fix's
@@ -25678,13 +25679,16 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                                                            ("queued", "queued"), ("setup", "need setup"),
                                                            ("fixed", "probably fixed"),
                                                            ("findings", "with findings"),
-                                                           ("old", "from before the update or the last Apply"),
                                                            ("ok", "OK"), ("unchecked", "with nothing compared"),
                                                            ("waiting", "waiting for an app"),
                                                            ("held", "held"), ("never", "not run yet"))
                       if counts[k])
     # every job that is on is counted, as the Status page's Tasks tile counts them ("N jobs on")
     tally = f"{plural(len(on), 'job')} on" + (f": {tally}" if tally else "")
+    # out of date: the same count as Run all out of date and Status (Service.out_of_date_jobs), when it is known
+    n_old = counts["old"] if old_n is None else _int(old_n)
+    if n_old:
+        tally += f"; {n_old} out of date (from before the update, the last Apply or a settings change)"
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
     out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}. Findings = the report "
@@ -30346,7 +30350,9 @@ def render_tasks(st, anchors=None):
     return page("Tasks", render_sweep_task(st) + run_all_row(st.get("run_all")) +
                 render_jobs(st["jobs"], st.get("now"), log_links=True,
                                                          configured=st.get("configured"),
-                                                         fix_counts=st.get("to_fix"), anchors=anchors) + host
+                                                         fix_counts=st.get("to_fix"), anchors=anchors,
+                                                         old_n=(st.get("run_all") or {}).get("old")
+                                                         if isinstance(st.get("run_all"), dict) else None) + host
                 + zone_note("Run times and next runs"),
                 refresh=30 if any(j.get("running") or j.get("queued") for j in st["jobs"].values()) else False)
 
@@ -43043,11 +43049,28 @@ def mover_preview_html(preview):
     if preview.get("error"):
         return (f"<p class=warn>The dry run couldn't run: {_e(friendly_error(preview['error']))}. Turning it on still "
                 "works; Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
-    lines = [str(x)[:300] for x in preview.get("lines") or []][:40]
+    # mover-pause's own lines: its state line, "would stop N …", and each torrent indented under it. Anything else a
+    # run prints (a JSON line, a log marker) is left out: the page says it in words
+    lines = [str(x)[:300] for x in preview.get("lines") or [] if str(x).strip()
+             and not str(x).lstrip().startswith(("{", "[", "demo:"))][:40]
     if not lines:
         return ""
-    return ("<p><b>What it would do now</b> (a dry run, just read: nothing was stopped):</p><pre class=cmd>"
-            + _e("\n".join(lines)) + "</pre>")
+    out, items = [], []
+
+    def flush():
+        if items:
+            out.append("<ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in items) + "</ul>")
+            items.clear()
+    for ln in lines:
+        if ln[:1].isspace():
+            items.append(ln.strip())
+            continue
+        flush()
+        t = re.sub(r"^(?:mover-pause|MOVER PAUSE):\s*", "", ln.strip())
+        out.append(f"<p class=mut>{_e(t[:1].upper() + t[1:])}</p>")
+    flush()
+    return ("<p><b>What it would do now</b> (a dry run, just read: nothing was stopped):</p>"
+            "<div class=mpprev>" + "".join(out) + "</div>")
 
 
 def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
@@ -43075,14 +43098,15 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                 "them again once the mover is done.</p>"
                 + ("" if cmap else "<p class=bad>Its cache map is empty, so nothing will be stopped until you "
                    "fill it in (Settings → Rules → Torrent jobs → Mover pause).</p>")
-                + mover_preview_html(preview) + confirm_lines(
+                + mover_preview_html(preview)
+                # a mover script that runs the mover on its own schedule: a warning to read first, not an undo matter
+                + f"<p class=warn>{_e(MOVER_SCRIPT_WORDS)}</p>" + confirm_lines(
                     does=f"At most {mp['max_per_run']} torrents a run, from {mp['lead_minutes']} minutes before the "
                          f"mover starts; each is started again once the mover is idle, or after "
-                         f"{mp['max_pause_hours']} hours whatever the mover says. Each one is journaled.",
+                         f"{mp['max_pause_hours']} hours, whatever the mover says. Each one is journaled.",
                     keeps="Usenet downloads, torrents still downloading, and torrents whose files aren't on the cache "
                           "pool (by the cache map). A torrent past its seed goal stays seeding unless every arr has "
                           "Remove Completed off: an arr removes a stopped torrent past its goal, files and all.",
-                    risk=_e(MOVER_SCRIPT_WORDS),
                     undo="turn it off here. Torrents it holds: To fix → Storage ideas → Start the torrents paused for "
                          "the mover… starts them now.",
                     detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))

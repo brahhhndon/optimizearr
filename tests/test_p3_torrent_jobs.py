@@ -84,7 +84,7 @@ class Switches(unittest.TestCase):
                                           preview={"lines": ["would stop 2 torrents <b>"]})
         self.assertIn("Its cache map is empty, so nothing will be stopped", on)
         self.assertIn("a dry run, just read", on)
-        self.assertIn("would stop 2 torrents &lt;b&gt;", on)
+        self.assertIn("Would stop 2 torrents &lt;b&gt;", on)
         self.assertIn("mover.py", on)                         # a mover user script may be running the mover
         self.assertIn("No torrent client has its buttons on yet", on)
         self.assertIn("Its job is off on Settings → Schedule", on)
@@ -119,7 +119,7 @@ class Page(VR.Base):
             page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()
         self.assertIn("class='dlg dlg-bad'", page)
         self.assertIn("name=understood value=1 required", page)
-        self.assertIn("mover-pause: off; x", page)
+        self.assertIn("<p class=mut>Off; x</p>", page)      # V9: in words, not a raw <pre>
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("error=", h["Location"])                                 # no tick: refused
         self.assertIsNot(((self.live().get("qbit_writes") or {}).get("mover_pause") or {}).get("enabled"), True)

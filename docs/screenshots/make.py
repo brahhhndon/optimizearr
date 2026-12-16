@@ -1541,6 +1541,14 @@ def demo_act(args, timeout=None, stdin=None):
         return _done(args, "imported 1 file (demo: nothing was sent)" if "--apply" in rest else
                      f"would import 1 file: {DOWNLOAD_TITLES.get(_opt(rest, 'download'), 'Prisoners (2013)')} "
                      "[Bluray-1080p] (demo)")
+    if cmd == "mover-pause":
+        # its dry run (the turn-on confirm's "What it would do now"), as arrtool prints it
+        return _done(args, "mover-pause: off; mover idle; schedule daily at 03:40, next "
+                           f"{(NOW + datetime.timedelta(days=1)):%a} 03:40; 0 torrents held\n"
+                           "would stop 3 seeding torrents on the cache before the mover at 03:40\n"
+                           "  Dune.Part.Two.2024.2160p.UHD.BluRay.x265-DEMO\n"
+                           "  Severance.S02E04.1080p.ATVP.WEB-DL.DDP5.1.H.264-DEMO\n"
+                           "  The.Bear.S03.1080p.DSNP.WEB-DL.DDP5.1.H.264-DEMO")
     if cmd == "fix-resolution-label":
         return demo_res_label(args, rest)
     if cmd == "relabel-replace":

@@ -161,7 +161,8 @@ class OldResultsShown(unittest.TestCase):
         kind, pill = S.job_pill("hygiene-audit", j)
         self.assertEqual(kind, "old")
         self.assertIn("from before the update", pill)
-        self.assertIn("p-mut", pill)
+        self.assertIn("p-warn", pill)                                # V15: short and amber
+        self.assertIn(">out of date<", pill)
         h = S.render_jobs({"hygiene-audit": j}, "2026-12-04T12:00:00", log_links=True)
         self.assertIn("An older version of Optimizearr made it", h)
         self.assertIn(">Check again<", h)
@@ -251,7 +252,7 @@ class FindingsLinks(unittest.TestCase):
 
     def test_big_demo_tasks(self):
         t = text(get(DEMO.port, "/system/tasks")[1])
-        self.assertIn("from before the last Apply", t)            # 1.3: Edits in the arrs
+        self.assertIn("It ran before the last Apply", t)          # 1.3: Edits in the arrs
         self.assertIn("from before the update", t)                # 1.2: hygiene-audit, made by 1.0.1
         self.assertNotIn("exit code 1", t)
         self.assertNotIn('needs a sab block: {', t)               # 1.F57: no config example under a green OK

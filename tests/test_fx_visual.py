@@ -48,3 +48,38 @@ class ReportOnlyFirst(unittest.TestCase):
         self.assertEqual(word, "paused")
         self.assertIn("Report only is on", said)
         self.assertEqual(S.sweep_reason_words("off", "")[0], "off")
+
+
+class OutOfDate(unittest.TestCase):
+    """V8 and V15: one count for out-of-date results (Run all's), and a short amber pill"""
+    def test_pill(self):
+        j = {"rc": 1, "summary": "DRIFT: radarr: 2 difference(s) from desired state", "stale": True}
+        kind, pill = S.job_pill("drift", j)
+        self.assertEqual(kind, "old")
+        self.assertIn("p-warn nw", pill)
+        self.assertIn(">out of date</span>", pill)
+
+    def test_tally_uses_the_run_all_count(self):
+        jobs = {"drift": {"enabled": True, "rc": 1, "summary": "DRIFT: radarr: 2 difference(s) from desired state",
+                          "stale": True, "last": "2026-12-15T04:00:00"},
+                "audit": {"enabled": True, "rc": 0, "summary": "AUDIT: fine", "last": "2026-12-15T04:00:00"}}
+        h = S.render_jobs(jobs, "2026-12-15T10:00:00", old_n=3)
+        self.assertIn("; 3 out of date (", h)
+        self.assertNotIn("from before the update or the last Apply,", h)
+
+
+class MoverPauseConfirm(unittest.TestCase):
+    """V9: the dry run in words and a list, the mover script warning not under "can't be undone", a comma"""
+    def test_confirm(self):
+        prev = {"lines": ["mover-pause: off; mover idle; schedule daily at 03:40, next Thu 03:40; 0 torrents held",
+                          "would stop 2 seeding torrents on the cache before the mover at 03:40",
+                          "  Some.Movie.2014.1080p.BluRay.x265-GRP", "  Other.Show.S01E01.1080p.WEB-DL.H.264-GRP",
+                          '{"ok": true}']}
+        h = S.torrent_job_switch_confirm_text("qbit_writes.mover_pause.enabled", "on", {}, preview=prev)
+        self.assertNotIn("<pre", h)
+        self.assertNotIn("{&quot;ok", h)
+        self.assertIn("<li>Some.Movie.2014.1080p.BluRay.x265-GRP</li>", h)
+        self.assertIn("<p class=mut>Would stop 2 seeding torrents", h)
+        self.assertIn("hours, whatever the mover says", h)
+        self.assertNotIn("dlg-risk", h)
+        self.assertIn(S._e(S.MOVER_SCRIPT_WORDS), h)
