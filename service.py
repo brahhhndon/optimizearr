@@ -56545,6 +56545,8 @@ _ASKS_THE_ARR = "it asks the arr to search, grab or refresh; what arrives shows 
 _QUEUE_MARKS = "the Queue page marks the row at once; queue cleaning, which lists the queue, is a writer and never re-run"
 # a page button (an /act "do", or a slow button's kind run by act_start): the checks to run again after it worked
 RECHECK_ACTS = {
+    "apps-bulk": (("fleet",), ""), "apps-undo-all": (("fleet",), ""), "recommend-apply": (("fleet", "verify"), ""),
+    "apps-bulk-preview": ((), "a preview only reads"),
     "search": ((), _ASKS_THE_ARR), "episode-search": ((), _ASKS_THE_ARR), "refresh": ((), _ASKS_THE_ARR),
     "releases": ((), "it only lists releases"), "episode-releases": ((), "it only lists releases"),
     "grab": ((), _ASKS_THE_ARR), "queue-grab": ((), _QUEUE_MARKS), "queue-remove": ((), _QUEUE_MARKS),
@@ -56616,6 +56618,7 @@ _HIDES = "it hides a row; nothing changed in an app"
 # every page POST: "act" (its button's row in RECHECK_ACTS), "section" (its form's row in RECHECK_SECTIONS, and the
 # config check), the jobs, or () with the reason
 RECHECK_POSTS = {
+    "/apps/apply-all": ("act", ""), "/apps/undo-all": ("act", ""), "/setup/recommended": ("act", ""),
     "/act": ("act", ""), "/settings/config": ("section", ""),
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
