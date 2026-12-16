@@ -61,6 +61,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames | To fix → Fix the label… (asks first), or the command line |
 | `fix-resolution-label` | Files labelled 2160p whose video is smaller | Writes quality labels | To fix → 4K HDR: Set to 1080p… |
 | `relabel-replace` | Legacy-labelled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Encodes far smaller: Let the upgrade search replace… |
+| `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
 | `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels | Command line only |
 | `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Command line only |
@@ -344,6 +345,16 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   never changed. `--undo JOURNAL` (a dry run first, then `--apply`) puts back each label still at `LEGACYREPLACE`. On the
   page it is To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**, its undo **Undo this run…** on Activity
   log → Undo.
+- `relabel-real --file LIB:FILE:REASON:GROUP ... [--apply --understood] [--undo JOURNAL]` (1.0.8) does the same for
+  files with a real release group, for two reasons: `dubbed` (the title was first made in one of the subtitle check's
+  languages, `sub_audit.languages`, and no audio track is one) and `no-subtitle` (a title first made in another
+  language, no audio or subtitle in yours, and no external one Bazarr knows). It takes only the files named (never a
+  whole library), lists the release the arr's history says each came from, and leaves out what relabel-replace leaves
+  out, plus a file that already scores at or under the low score. `--apply` needs `--understood` and
+  `sub_audit.low_score_real_groups: true` (off by default; Settings → Rules → Subtitle check turns it on), at most 50
+  files a run, journaled in `journals/replace-real-….jsonl`; `--undo JOURNAL` puts each file's old release group
+  back exactly. Read only and add-on libraries are refused. On the page it is To fix → Dubbed and Subtitles: **Let
+  the upgrade search replace the dub…** / **try another copy…**.
 - `fix-resolution-label [--file LIB:FILE:QUALITY:WxH ...] [--only NAME] [--apply --understood] [--undo JOURNAL]`
   finds files the arr labels 2160p whose measured video is smaller (under 3000 wide and under 1700 high, such as
   1920x800) and lists each with the label it becomes: the same source at the measured size (1800 wide or 1000 high

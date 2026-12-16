@@ -45,7 +45,7 @@ def old_replace_reason_problem(reason, f, item, wanted, default_lang, small):
 class Registry(unittest.TestCase):
     def test_the_table_keeps_todays_gate(self):
         self.assertEqual(T.REPLABEL_REASONS, ("first-track", "no-language", "small"))
-        self.assertEqual(T.REPLABEL_REASON_WORDS, {
+        self.assertEqual({k: v for k, v in T.REPLABEL_REASON_WORDS.items() if k in T.REPLABEL_REASONS}, {
             "first-track": "a wanted language is in it, but not first",
             "no-language": "no audio track in a wanted language",
             "small": "far smaller than the library's other LEGACY265 files"})
@@ -64,9 +64,14 @@ class Registry(unittest.TestCase):
     def test_every_entry_says_everything(self):
         for k, v in T.REPLABEL_REASON_TABLE.items():
             self.assertEqual(set(v), {"words", "lead", "check", "gone", "labels", "keep_fixed", "area", "gate"}, k)
-            self.assertTrue(set(v["labels"]) <= set(T.REPLABEL_FROM), k)      # legacy labels only, this gate
-            self.assertEqual(v["gate"], T.REPLABEL_GATE, k)
-            self.assertIn(v["area"], ("language", "size"), k)
+            self.assertIn(v["gate"], (T.REPLABEL_GATE, T.REALLOW_GATE), k)
+            if v["gate"] == T.REPLABEL_GATE:
+                self.assertTrue(set(v["labels"]) <= set(T.REPLABEL_FROM), k)      # legacy labels only, this gate
+                self.assertIn(v["area"], ("language", "size"), k)
+            else:                       # 1.0.8 package C2: real release groups, a gate of their own
+                self.assertEqual(v["labels"], (), k)
+                self.assertIn(v["area"], ("dubbed", "subs"), k)
+                self.assertFalse(v["keep_fixed"], k)
         # Keep it fixed: no-language alone, by the table
         self.assertEqual(T.REPLABEL_KEEP_FIXED, ("no-language",))
         self.assertEqual([k for k, v in T.REPLABEL_REASON_TABLE.items() if v["keep_fixed"]], ["no-language"])

@@ -407,7 +407,12 @@ find anything.
   found), the file's score, and that Interactive Search is the gentler way. **Requests** not released yet fold into one
   line per library (a note, not counted). **Dubbed** rows lead with Interactive Search (the first season of a series;
   the other seasons and Search now are under More); **Subtitles** rows get one Interactive Search per season (up to
-  four). Both say *Specials* for season 0. **Mis-scored files** rows name their titles (up to three, else the first
+  four). Both say *Specials* for season 0. Each says which check listed it (the subtitle check), and a row whose file
+  has a real release group gets **Let the upgrade search replace the dub…** (Dubbed) or **Let the upgrade search try
+  another copy…** (Subtitles, after Search subtitles): a red confirm that gives the file the low score so the upgrade
+  search replaces it, says whether the arr's history shows the same release could come back, and (for Subtitles) that
+  the new copy may have no subtitles either. It is off until **Subtitle check → Turn the low score for these files
+  on…** on Settings → Rules; a Read only or add-on library's row says why it has none. **Mis-scored files** rows name their titles (up to three, else the first
   two and *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
   **Encodes the arr holds as Remux** says in plain words that they are safe to
   leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Looping titles: replaced with
@@ -1348,7 +1353,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   decoded at the start and end, when a run stops, Lidarr's tracks; and **Turn Replace corrupt file… on…**, a red
   confirm, `integrity_scan.replace_corrupt`), **Deleted file check** (`detect_deletions.max_per_run`, 1 to 200),
   **Apps check** (`fleet.file_loss_alarm`, `fleet.failing_hours`), **Watch audit** (`watch_audit.unwatched_days`,
-  `rewatch_plays`) and **Subtitle check** (`sub_audit.languages`, one a line). Turning a switch off is a plain save.
+  `rewatch_plays`) and **Subtitle check** (`sub_audit.languages`, one a line; and **Turn the low score for these files
+  on…**, a red confirm, `sub_audit.low_score_real_groups`, off by default). Turning a switch off is a plain save.
   Last, **Keep it fixed** (1.0.7): one switch per fix you accepted once (`keep_fixed.reject_blocklisted`,
   `prefer_torrent`, `date_fix_libraries`, `indexer_priorities`, `fake_4k_labels`, `audio_language`). **Turn on…** is
   a red confirm; the `keep-fixed` job (Settings → Schedule, daily at 04:20) then makes that fix again by itself where
