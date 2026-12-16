@@ -11728,7 +11728,7 @@ class Service:
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],
-            ["phone alerts", bool(st.get("notify_on")) or PHONE_ALERTS_ID in (self.ignored or {}),
+            ["phone alerts", bool(st.get("notify_on")) or notify_declined(self),
              "add a target on Settings → Notifications (an ntfy topic is the quickest), or press No thanks."],
             ["sweep enabled", bool((st.get("sweep") or {}).get("enabled")),
              "once the plan is applied and the safety checks work: turn it on here or on Settings → Schedule"],
@@ -36982,6 +36982,22 @@ def decisions_mark_seen(state_dir, recs, now):
         _decisions_write(state_dir, led)
 
 
+def notify_declined(svc):
+    """no notifications, said once for both places that ask: Setup's alerts step (No thanks) or Recommended setup's
+    "Set up notifications" row (declined)"""
+    if PHONE_ALERTS_ID in (getattr(svc, "ignored", None) or {}):
+        return True
+    sd = getattr(svc, "state_dir", None)
+    if not isinstance(sd, str) or not sd:
+        return False
+    try:
+        led, _ = decisions_read(sd)
+    except Exception:                    # noqa: BLE001  an unreadable ledger: the step stays open
+        return False
+    it = ((led or {}).get("items") or {}).get("notify:targets")
+    return isinstance(it, dict) and it.get("state") == "declined"
+
+
 def decision_open(led, rid, fp):
     """is a recommendation offered? Not when the owner declined it, or set their own value, for the same inputs"""
     it = ((led or {}).get("items") or {}).get(rid)
@@ -37552,7 +37568,8 @@ def recommendations(svc):
                         "href": f"/settings?tab=integrations&open={srv}#int-{srv}"})
     # (f) notifications
     nt = cfg.get("notify") if isinstance(cfg.get("notify"), dict) else {}
-    if not nt.get("targets"):
+    # Setup's "No thanks" on its alerts step is the same answer as declining this row (notify_declined)
+    if not nt.get("targets") and PHONE_ALERTS_ID not in (getattr(svc, "ignored", None) or {}):
         out.append({"id": "notify:targets", "group": "notify", "kind": "link", "fp": decision_fp(["none"]),
                     "title": "Set up notifications",
                     "reason": "Nothing tells you when a job fails or a library stops answering.",

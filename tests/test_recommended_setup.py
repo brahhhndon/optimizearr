@@ -313,6 +313,27 @@ class DetectedFolders(unittest.TestCase):
         self.assertNotIn("path_map", c["qbit"][0])
 
 
+class OneNotifyAnswer(unittest.TestCase):
+    """W3: Setup's No thanks and Recommended setup's declined notifications row are the same answer"""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.svc = Svc(self.tmp)
+        self.svc.ignored = {}
+
+    def test_either_sets_both(self):
+        self.assertFalse(S.notify_declined(self.svc))
+        self.assertIn("notify:targets", [r["id"] for r in S.recommendations(self.svc)])
+        self.svc.ignored = {S.PHONE_ALERTS_ID: {"until": None}}            # Setup's No thanks
+        self.assertTrue(S.notify_declined(self.svc))
+        self.assertNotIn("notify:targets", [r["id"] for r in S.recommendations(self.svc)])
+        self.svc.ignored = {}
+        tick, dec, _ = S.recommend_pick(self.svc, [], ["notify:targets"])     # declined on Recommended setup
+        S.recommend_apply(self.svc, tick, dec)
+        self.assertTrue(S.notify_declined(self.svc))                        # Setup's step reads as answered
+        self.assertFalse(S.notify_declined(type("X", (), {"state_dir": None})()))
+
+
 class Page(SC.Page):
     def prep(self):
         self.svc.cfg["instances"] = {"rad": dict(AA.LIBS["rad"]), "tv": dict(AA.LIBS["tv"])}
