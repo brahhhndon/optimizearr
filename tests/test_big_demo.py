@@ -589,7 +589,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         def area(a):
             return text(get(APPLIED.port, f"/fix?area={a}")[1])
         t = area("import")
-        self.assertIn("all 9 run about 25 min; Sonarr lists the series at 120 min per episode", t)      # the short season, one row (1.2)
+        self.assertIn("All 9 episodes of this season run about 25 min", t)   # the short season, one row (1.2; V13: once)
         self.assertIn("Mbit/s overall: small for 1080p", t)                  # low bitrates
         self.assertIn("no runtime: the file may be unreadable", t)           # the unreadable file
         t = area("language")

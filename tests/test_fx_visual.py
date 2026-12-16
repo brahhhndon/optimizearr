@@ -93,3 +93,18 @@ class TorrentJobsCard(unittest.TestCase):
         self.assertLess(h.index("Save mover pause…"), h.index("<h3 id=torrent-job-switches>"))
         self.assertLess(h.index("<h3 id=torrent-job-switches>"), h.index("Turn space pause on…"))
         self.assertNotIn("class=igrp", h)
+
+
+class FiledAsFine(unittest.TestCase):
+    """V13: a compact table, each reason once, the seasons of one series on one line"""
+    def test_table(self):
+        rows = [{"what": f"Made Up Show S0{k} · 7 episodes", "library": "sonarr", "detail": "all 7 run 20 min",
+                 "filed": "All 7 episodes of this season run 20 min.", "ref": ["sonarr", 5]} for k in (1, 2, 3)]
+        rows.append({"what": "Made Up Film (2001)", "library": "radarr", "filed": "Original audio."})
+        h = S.filed_fold(rows)
+        self.assertIn("Filed as fine (4)", h)
+        self.assertIn("<table class=filedt>", h)
+        self.assertEqual(h.count("All 7 episodes of this season run 20 min."), 1)
+        self.assertIn("S01, S02, S03 · 21 episodes", h)
+        self.assertNotIn("all 7 run 20 min", h)
+        self.assertEqual(h.count("<tr>"), 3)

@@ -23977,22 +23977,51 @@ def fix_kinds_line(area, ordered, cap, pg, srt, href=None):
 FILED_SHOWN = 200
 
 
+_FILED_SEASON_RX = re.compile(r"^(.+?) (S\d{1,4})(?: · (\d+) episodes?)?\Z")
+
+
 def filed_fold(rows, libs=None, a=""):
-    """a To fix section's "Filed as fine (N)" fold: the rows its checks filed on their own (1.0.7), each title with
-    its library and the reason. Nothing was changed for them; Hide and the other buttons stay on the title page"""
+    """a To fix section's "Filed as fine (N)" fold: the rows its checks filed on their own (1.0.7), as a compact table
+    (title, library, why, muted), the seasons of one series on one line (V13). Nothing was changed for them; Hide and
+    the other buttons stay on the title page"""
     if not rows:
         return ""
-    lis = []
+    groups, order = {}, []
     for i in rows[:FILED_SHOWN]:
         ref = fix_ref(i)
-        what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}") if ref else _e(i["what"])
-        lib = f" <span class=mut>· {_e(i['library'])}</span>" if i.get("library") else ""
-        det = f"<div class=mut>{_e(plural_fix(i['detail'])[:400])}</div>" if i.get("detail") else ""
-        lis.append(f"<li>{what}{lib}{det}<div>{_e(str(i.get('filed') or ''))}</div></li>")
-    more = (f"<li class=mut>… and {len(rows) - FILED_SHOWN} more</li>" if len(rows) > FILED_SHOWN else "")
+        m = _FILED_SEASON_RX.match(str(i.get("what") or ""))
+        # the seasons of one series in one library group together (by its arr id, else its name)
+        key = (str(i.get("library") or ""), ref or (m.group(1) if m else None) or id(i))
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append((i, ref, m))
+    trs = []
+    for key in order:
+        g = groups[key]
+        i, ref, m = g[0]
+        if len(g) > 1 and all(x[2] for x in g):
+            name = m.group(1)
+            eps = sum(_int(x[2].group(3)) for x in g)
+            tail = ", ".join(x[2].group(2) for x in g) + (f" · {plural(eps, 'episode')}" if eps else "")
+        else:
+            name, tail = str(i.get("what") or ""), ""
+            if len(g) > 1:
+                tail = plural(len(g), "row")
+        what = title_link(name, ref[0], ref[1], libs, frm=f"fix-{a}") if ref else _e(name)
+        whys = []
+        for x in g:
+            w = str(x[0].get("filed") or "")
+            if w and w not in whys:
+                whys.append(w)
+        why = "<br>".join(_e(w[:400]) for w in whys[:3])
+        trs.append(f"<tr><td>{what}" + (f" <span class=mut>{_e(tail)}</span>" if tail else "")
+                   + f"</td><td class=mut>{_e(i.get('library') or '')}</td><td class=mut>{why}</td></tr>")
+    more = (f"<p class=mut>… and {len(rows) - FILED_SHOWN} more</p>" if len(rows) > FILED_SHOWN else "")
     return (f"<details class=filed><summary>Filed as fine ({len(rows)})</summary><p class=mut>The checks filed these "
-            "on their own, each with why. They aren't counted, and nothing was changed for them.</p><ul>"
-            + "".join(lis) + more + "</ul></details>")
+            "on their own, each with why. They aren't counted, and nothing was changed for them.</p>"
+            "<table class=filedt><tr><th>title</th><th>library</th><th>why it's fine</th></tr>" + "".join(trs)
+            + "</table>" + more + "</details>")
 
 
 def head_n(rows):
