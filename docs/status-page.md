@@ -300,6 +300,15 @@ find anything.
   from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
   language), and looping titles the upgrade search is resting.
+- **Arr settings changed** (Suggestions): each change arr-settings found, in plain words: what changed in the arr's
+  own labels (*Indexer Tracker (Prowlarr): switched off for all searching*, *RSS on → off*), why it matters, who
+  likely did it (Prowlarr for an indexer named "(Prowlarr)": it turns an indexer off after repeated failures) and
+  how to set it back, with **Open in Radarr ↗** (or Sonarr, or Prowlarr) at the right page. The exact text the check
+  wrote is in *The exact change* fold. A change Optimizearr made itself (an Apps fix button, Set the suggested
+  priorities…, a Keep it fixed switch, matched against its own journal) is under Filed as fine: *Made by Optimizearr
+  at …*. A change that touches a safety rule (Remove Completed or Remove Failed on a Usenet download client, a root
+  folder, a remote path mapping, who can log in) is a Problems row instead, under **Arr settings that touch the
+  safety rules**, with why it matters for the Usenet, quarantine and login rules.
 - **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
   every file.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check

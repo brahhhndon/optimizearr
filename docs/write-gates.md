@@ -1105,7 +1105,9 @@ an undo (`…-undo-…` journal).
   history. None of the three changes or unblocks anything; unblocking stays **Unblock…** on Queue or the arr. `arr-settings` reads `/downloadclient`, `/indexer`, `/importlist`,
   `/notification`, `/rootfolder`, `/remotepathmapping` and `/config/host` and keeps no secret: private or
   secret-named fields become `(set)` / `(empty)`, URLs keep scheme, host and port only, the host block is a fixed
-  key list (tests check every secret in a fake arr stays out of the snapshot).
+  key list (tests check every secret in a fake arr stays out of the snapshot). It also reads the tool's own
+  `journals/actions-*.jsonl` (ids, names, field, after) to mark the changes an Apps fix or Keep it fixed made; it
+  writes nothing.
 
 ### Relabel files from To fix (the page's "Relabel…")
 

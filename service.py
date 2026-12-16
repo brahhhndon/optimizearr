@@ -1811,6 +1811,7 @@ FIX_AREAS = collections.OrderedDict([
     ("decode", "Files that won't play (integrity scan)"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
     ("seasons", "New seasons that won't be grabbed"), ("settings", "Arr settings changed"),
+    ("safety", "Arr settings that touch the safety rules"),
     ("setup", "Library setup: anime series type, 4K and 1080p pairs"),
 ])
 # the To fix tabs: Problems is what's wrong now (it alone counts on the sidebar badge), Suggestions are things worth a
@@ -1818,7 +1819,7 @@ FIX_AREAS = collections.OrderedDict([
 FIX_TABS = collections.OrderedDict([
     ("problems", ("Problems", ("problem", "queue", "drift", "health", "misscored", "mislabeled-remux", "import",
                                "language", "loops",
-                               "usenet", "decode"))),
+                               "usenet", "decode", "safety"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "newgroups", "trash", "dict", "search", "lqcand", "plex",
                                      "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup"))),
     ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
@@ -1839,7 +1840,7 @@ FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dic
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored",), "queue-clean": ("queue",), "search-report": ("search",),
                "scorecard": ("lqcand",), "plex-check": ("plex",), "sub-audit": ("subs", "dubbed", "subscore"),
-               "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings",),
+               "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),
                "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex",),
                "torrent-audit": ("torrents",), "integrity-scan": ("decode",)}
@@ -1848,6 +1849,245 @@ FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": 
                      "Import list": "/settings/importlists", "Connection": "/settings/connect",
                      "Root folder": "/settings/mediamanagement", "Remote path mapping": "/settings/downloadclients",
                      "General": "/settings/general", "version": "/system/status"}
+
+
+# ---- 1.0.8: an arr settings change in plain words (To fix → Arr settings changed, Apps → Settings changed). Built
+# from the structured change arr-settings keeps (section, what, name, fields, and since 1.0.8 the record's protocol
+# and kind); the row's id still hashes arrtool._settings_change_words, the exact text, which stays in a fold under
+# the plain words (round 18: plain first, the exact kept), so a row hidden before keeps its id.
+SETTINGS_FIELD_WORDS = {
+    "enable": "Enabled", "enabled": "Enabled", "enableRss": "RSS", "enableAutomaticSearch": "Automatic Search",
+    "enableInteractiveSearch": "Interactive Search", "enableAuto": "Automatic Add",
+    "enableAutomaticAdd": "Automatic Add", "searchForMissingEpisodes": "Search for Missing Episodes",
+    "searchOnAdd": "Search on Add", "shouldMonitor": "Monitor", "monitor": "Monitor", "implementation": "Type",
+    "protocol": "Protocol", "priority": "Priority", "tags": "Tags", "removeCompletedDownloads": "Remove Completed",
+    "removeFailedDownloads": "Remove Failed", "downloadClientId": "Download Client",
+    "qualityProfileId": "Quality Profile", "rootFolderPath": "Root Folder", "minimumAvailability":
+    "Minimum Availability", "seasonFolder": "Season Folder", "seriesType": "Series Type", "listType": "List Type",
+    "path": "Path", "accessible": "Reachable", "host": "Host", "remotePath": "Remote Path", "localPath": "Local Path",
+    "includeHealthWarnings": "Include Health Warnings", "name": "Name",
+    "seedCriteria.seedRatio": "Seed Ratio", "seedCriteria.seedTime": "Seed Time",
+    "seedCriteria.seasonPackSeedTime": "Season Pack Seed Time", "onGrab": "On Grab", "onDownload": "On Import",
+    "onUpgrade": "On Upgrade", "onRename": "On Rename", "onHealthIssue": "On Health Issue",
+    "onHealthRestored": "On Health Restored", "onApplicationUpdate": "On Application Update",
+    "onManualInteractionRequired": "On Manual Interaction Required",
+    # a provider's own fields (fields.<name>)
+    "baseUrl": "URL", "apiPath": "API Path", "apiKey": "API Key", "categories": "Categories",
+    "animeCategories": "Anime Categories", "minimumSeeders": "Minimum Seeders", "useSsl": "Use SSL",
+    "urlBase": "URL Base", "username": "Username", "password": "Password", "port": "Port",
+    "movieCategory": "Category", "tvCategory": "Category", "movieImportedCategory": "Post-Import Category",
+    "tvImportedCategory": "Post-Import Category", "recentMoviePriority": "Recent Priority",
+    "olderMoviePriority": "Older Priority", "recentTvPriority": "Recent Priority", "olderTvPriority": "Older Priority",
+    "initialState": "Initial State", "sequentialOrder": "Sequential Order", "firstAndLast": "First and Last First",
+    "contentLayout": "Content Layout", "requiredFlags": "Required Flags", "multiLanguages": "Multi Languages",
+    "rejectBlocklistedTorrentHashesWhileGrabbing": "Reject Blocklisted Torrent Hashes While Grabbing",
+    "earlyReleaseLimit": "Early Download Limit", "downloadClientPriority": "Download Client Priority",
+    # the host settings (Settings → General)
+    "bindAddress": "Bind Address", "sslPort": "SSL Port", "enableSsl": "Enable SSL",
+    "launchBrowser": "Open Browser on Start", "authenticationMethod": "Authentication",
+    "authenticationRequired": "Authentication Required", "analyticsEnabled": "Send Anonymous Usage Data",
+    "logLevel": "Log Level", "consoleLogLevel": "Console Log Level", "branch": "Branch",
+    "updateAutomatically": "Automatic Updates", "updateMechanism": "Update Mechanism",
+    "instanceName": "Instance Name", "applicationUrl": "Application URL", "backupFolder": "Backup Folder",
+    "backupInterval": "Backup Interval", "backupRetention": "Backup Retention", "proxyEnabled": "Use Proxy",
+    "proxyType": "Proxy Type", "certificateValidation": "Certificate Validation",
+    "trustCgnatIpAddresses": "Trust CGNAT IP Addresses"}
+SETTINGS_VALUE_WORDS = {"none": "None", "basic": "Basic (browser pop-up)", "forms": "Forms (login page)",
+                        "external": "External", "enabled": "Enabled",
+                        "disabledForLocalAddresses": "Disabled for Local Addresses", "torrent": "Torrent",
+                        "usenet": "Usenet"}
+SETTINGS_SECTION_WORDS = {"Download client": "download client", "Indexer": "indexer", "Import list": "import list",
+                          "Connection": "connection", "Root folder": "root folder",
+                          "Remote path mapping": "remote path mapping", "General": "host settings"}
+# the host settings that decide who can open the arr: a change is a Problems row (N7)
+SETTINGS_AUTH_FIELDS = ("authenticationMethod", "authenticationRequired", "trustCgnatIpAddresses", "bindAddress")
+USENET_CLIENTS = ("sabnzbd", "nzbget", "nzbvortex", "pneumatic", "usenetblackhole", "downloadstation")
+
+
+def settings_field_words(f):
+    """a snapshot field name as the arr's own page labels it: enableRss -> RSS, fields.baseUrl -> URL; an unknown one
+    split from camelCase (movieCategory -> Movie category), never blank"""
+    f = str(f or "")
+    if f in SETTINGS_FIELD_WORDS:
+        return SETTINGS_FIELD_WORDS[f]
+    last = f[len("fields."):] if f.startswith("fields.") else f
+    if last in SETTINGS_FIELD_WORDS:
+        return SETTINGS_FIELD_WORDS[last]
+    last = last.split(".")[-1] or f or "?"
+    w = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", last).replace("_", " ").strip()
+    return sentence(w.lower() if not re.search(r"[A-Z]{2}", w) else w) or "?"
+
+
+def settings_value_words(v):
+    """one snapshot value in words: True/False -> on/off, a list joined, an enum as the arr says it"""
+    if v is True:
+        return "on"
+    if v is False:
+        return "off"
+    if v is None:
+        return "(none)"
+    if isinstance(v, list):
+        return ", ".join(str(x) for x in v[:12]) + (" …" if len(v) > 12 else "") if v else "(none)"
+    s = str(v)
+    return SETTINGS_VALUE_WORDS.get(s, s) if s else "(empty)"
+
+
+def settings_safety(c):
+    """the safety rule a change touches (N7) -> "usenet", "root", "path", "auth" or None"""
+    sec, fields = str(c.get("section") or ""), [x for x in c.get("fields") or [] if isinstance(x, (list, tuple))]
+    names = {str(x[0]) for x in fields if x}
+    if sec == "Download client" and names & {"removeCompletedDownloads", "removeFailedDownloads"}:
+        usenet = str(c.get("protocol") or "").lower() == "usenet" or \
+            str(c.get("implementation") or "").lower() in USENET_CLIENTS
+        return "usenet" if usenet else None
+    if sec == "Root folder":
+        return "root"
+    if sec == "Remote path mapping":
+        return "path"
+    if sec == "General" and names & set(SETTINGS_AUTH_FIELDS):
+        return "auth"
+    return None
+
+
+SettingsWords = collections.namedtuple("SettingsWords", "what detail why who fix safety exact prowlarr")
+
+
+def settings_change_plain(c, app="radarr"):
+    """one arr-settings change in plain words: WHAT changed (headline and "RSS on → off"), WHY it matters, WHO likely
+    did it, HOW to fix it, the safety rule it touches (or None) and the exact text (kept in a fold). Every part has a
+    words-of-last-resort, so no row is ever blank"""
+    c = c if isinstance(c, dict) else {}
+    sec, what = str(c.get("section") or "?"), str(c.get("what") or "?")
+    name = str(c.get("name") or "?")
+    fields = [x for x in c.get("fields") or [] if isinstance(x, (list, tuple)) and len(x) == 3] \
+        if isinstance(c.get("fields"), list) else []
+    try:
+        exact = arrtool._settings_change_words(dict(c, section=sec, what=what, name=name))
+    except (IndexError, TypeError, KeyError):      # a hand-edited report: its readable fields only, never an error
+        exact = arrtool._settings_change_words(dict(c, section=sec, what=what, name=name, fields=fields))
+    appn = APP_NAMES.get(str(app or ""), "the arr")
+    noun = SETTINGS_SECTION_WORDS.get(sec, sec.lower() if sec != "?" else "setting")
+    chg = {str(f): (o, n) for f, o, n in fields}
+    detail = "; ".join(f"{settings_field_words(f)} {settings_value_words(o)} → {settings_value_words(n)}"
+                       for f, o, n in fields[:12]) + (f"; and {len(fields) - 12} more" if len(fields) > 12 else "")
+    prowlarr = sec == "Indexer" and name.endswith(" (Prowlarr)")
+    safety = settings_safety(c)
+    secret = any("(set)" in (str(o), str(n)) for _, o, n in fields)
+    why, who, fix = "", "", ""
+    if sec == "version":
+        head = f"{appn} updated: {name}"
+        why = (f"An update can change {appn}'s settings and defaults. Optimizearr checks the version before every "
+               "write and waits on one it hasn't been tested with.")
+        who = f"{appn}'s own updater, or a new container image."
+        fix = ("Nothing to do if you meant to update. If a write is refused after it, Config check on Status says "
+               "whether this version is tested yet.")
+    else:
+        searches = [chg.get(k) for k in arrtool.SETTINGS_SEARCH_FIELDS]
+        if what == "added":
+            head = f"{sentence(noun)} added: {name}"
+        elif what == "removed":
+            head = f"{sentence(noun)} removed: {name}"
+        elif sec == "Indexer" and all(s and s[1] is False for s in searches):
+            head = f"Indexer {name}: switched off for all searching"
+            detail = "RSS, Automatic Search and Interactive Search all on → off" + (
+                "; " + "; ".join(f"{settings_field_words(f)} {settings_value_words(o)} → {settings_value_words(n)}"
+                                 for f, o, n in fields if f not in arrtool.SETTINGS_SEARCH_FIELDS)
+                if len(fields) > 3 else "")
+        elif sec == "Indexer" and all(s and s[1] is True for s in searches):
+            head = f"Indexer {name}: switched back on for searching"
+        elif "enable" in chg and isinstance(chg["enable"][1], bool) and len(chg) == 1:
+            head = f"{sentence(noun)} {name}: switched {'on' if chg['enable'][1] else 'off'}"
+        elif what == "changed" and fields:
+            head = ("Host settings: " if sec == "General" else f"{sentence(noun)} {name}: ") + (
+                f"{settings_field_words(fields[0][0])} changed" if len(fields) == 1 else
+                f"{plural(len(fields), 'setting')} changed")
+        else:
+            head = f"{sentence(noun)} {what}: {name}"
+        why = {
+            "Indexer": f"Indexers are where {appn} looks for releases: one turned off or changed finds fewer "
+                       "releases, for new titles and for the upgrade search alike.",
+            "Download client": f"{appn} sends every grab to a download client: one turned off or changed can stop "
+                               "downloads or their import.",
+            "Import list": "Import lists add titles on their own: a change here changes what gets added, and "
+                           "whether it is monitored and searched.",
+            "Connection": f"Connections tell other apps (a media server, a chat) what {appn} grabbed and imported: "
+                          "one off or changed means a server may not be told to scan.",
+            "General": f"Host settings decide how {appn} is reached, logged, backed up and updated.",
+        }.get(sec, f"A change in {appn}'s settings changes how it finds, grabs or imports.")
+        if sec == "Indexer" and searches and all(s and s[1] is False for s in searches):
+            why = (f"{appn} no longer searches this indexer at all, for new titles or upgrades.")
+        if prowlarr:
+            who = ("Probably Prowlarr: it keeps the indexers named “(Prowlarr)” in step with its own list. "
+                   + ("Prowlarr turns an indexer off in the apps after it fails again and again, so this may have "
+                      "happened on its own." if all(s and s[1] is False for s in searches) or
+                      ("enable" in chg and chg["enable"][1] is False) or what == "removed" else
+                      "A change to the indexer or its sync profile in Prowlarr shows up here after its next sync."))
+            fix = ("Change Prowlarr's indexers in Prowlarr, not in the arr: Prowlarr writes its own values back over "
+                   "a change made in the arr. If it is failing, test it in Prowlarr; to turn it back on, enable it "
+                   "there, then Sync now on Indexers → Prowlarr sync.")
+        else:
+            who = (f"Someone in {appn}'s settings, an update, or another tool that changes them (Recyclarr, "
+                   "Profilarr, a script).")
+            where = {"Indexer": "Settings → Indexers", "Download client": "Settings → Download Clients",
+                     "Import list": "Settings → Import Lists", "Connection": "Settings → Connect",
+                     "General": "Settings → General"}.get(sec)
+            fix = ("Nothing to do if you made this change. If you didn't, set it back in the arr"
+                   + (f" ({where})." if where else "."))
+        if safety == "usenet":
+            rf, rc = chg.get("removeFailedDownloads"), chg.get("removeCompletedDownloads")
+            sw = [(lbl, v[1]) for lbl, v in (("Remove Completed", rc), ("Remove Failed", rf)) if v]
+            if sw and all(isinstance(x, bool) for _, x in sw) and len({x for _, x in sw}) == 1:
+                head = (f"Usenet client {name}: {' and '.join(lbl for lbl, _ in sw)} turned "
+                        f"{'on' if sw[0][1] else 'off'}")
+            parts = []
+            if rf:
+                parts.append("With Remove Failed on, the arr deletes a failed Usenet download's files from the client, "
+                             "and a blocklisted download counts as failed." if rf[1] is True else
+                             "With Remove Failed off, failed Usenet downloads stay in the client until you remove "
+                             "them.")
+            if rc:
+                parts.append("With Remove Completed on, the arr removes a Usenet download from the client once it is "
+                             "imported, its files with it." if rc[1] is True else
+                             "With Remove Completed off, imported Usenet downloads stay in the client's complete folder "
+                             "until you or the client clean them up.")
+            parts.append("That is the arr's doing: Optimizearr never blocklists or deletes a Usenet download and "
+                         "leaves the Usenet complete and incomplete folders alone, so check this is what you want.")
+            why = " ".join(parts)
+            fix = ("If you didn't mean it, set it back in the arr (Settings → Download Clients, the client's Remove "
+                   "Completed and Remove Failed).")
+        elif safety == "root":
+            why = (f"A root folder is where {appn}'s files live. Quarantine, Leaving Soon, the folder mappings and "
+                   "the disk checks all work from these paths: a folder added, removed or moved changes what they "
+                   "see, and titles in a removed one are left with no home.")
+            fix = ("Check the folder in the arr (Settings → Media Management → Root Folders) and that the library "
+                   "still finds its files, then press Check apps again on Apps.")
+        elif safety == "path":
+            why = (f"A remote path mapping tells {appn} where the download client's files are on its own disk. A wrong "
+                   "one stops imports, and Optimizearr's download checks (the Usenet and cross-seed guards, "
+                   "quarantine) match files by these paths too.")
+            fix = ("Check the mapping in the arr (Settings → Download Clients → Remote Path Mappings): Host is the "
+                   "client's host as the arr calls it, Remote Path the client's own folder, Local Path the same "
+                   "folder as the arr sees it.")
+        elif safety == "auth":
+            why = (f"These settings decide who can open {appn} without a password. Loosened (None, or Disabled for "
+                   "Local Addresses on a server others can reach), anyone who can reach its address can change "
+                   "everything, the settings Optimizearr writes included.")
+            fix = ("If you didn't do it, set it back in the arr (Settings → General → Security) and change the "
+                   "password and the API key there (then save the new key on Settings).")
+    if secret:
+        why += " Passwords and keys are never kept, so a changed one shows only as (set)."
+    return SettingsWords(head[:300], detail[:400], why.strip(), who, fix, safety, exact, prowlarr)
+
+
+def settings_ours_words(ours):
+    """a change the tool made itself, in words for Filed as fine: "Made by Optimizearr at 2026-12-14 09:12 (Keep it
+    fixed)" """
+    if not isinstance(ours, dict):
+        return ""
+    via = str(ours.get("via") or "")
+    how = ("Keep it fixed" if via == "keep-fixed" else "Set the suggested priorities…" if via == "indexer-suggested"
+           else "a fix button on Apps or Indexers")
+    return f"Made by Optimizearr at {when_plain(ours.get('at'))} ({how}). Nothing to do."
 
 
 # a request the arr counts as not out yet (requests-audit's blocker): folded into one line per library
@@ -3981,7 +4221,7 @@ class Service:
         elif name == "keep-fixed" and rc == 0:
             self.keep_fixed_after(lines, end)
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
-            self.alert("arr settings changed", summ)        # low: once a day per key; the list is on To fix
+            self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day per key
         elif name == "fleet" and rc == 1 and summ.startswith("FLEET:"):
             self.alert("fleet problems", fleet_alert_words(summ))
         elif name == "fleet" and rc == 0:
@@ -12971,23 +13211,50 @@ class Service:
                                    acts=acts, igroup=kind)))
         return [kw for _, kw in sorted(out, key=lambda x: x[0])]
 
+    def settings_safety_words(self):
+        """the arr-settings alert's tail: how many of the last run's changes touch a safety rule (Problems on To fix)"""
+        try:
+            rep = self.report("arr-settings") or {}
+            n = sum(1 for v in (rep.get("instances") or {}).values() if isinstance(v, dict)
+                    for c in v.get("changes") or [] if isinstance(c, dict) and settings_safety(c)
+                    and not (isinstance(c.get("ours"), dict) and c["ours"].get("all") is True))
+        except (AttributeError, TypeError):
+            return ""
+        return (f" {plural(n, 'change')} {'touches' if n == 1 else 'touch'} a safety rule: see Problems on To fix."
+                if n else "")
+
     def _settings_fix_items(self, add):
-        """arr-settings' changes of the last recent_days (Suggestions): read-only findings"""
+        """arr-settings' changes of the last recent_days, read-only findings in plain words (1.0.8): a Suggestion
+        each (Arr settings changed); one that touches a safety rule (a Usenet client's Remove Completed/Failed, a
+        root folder, a remote path mapping, who can log in) a Problems row of its own (Arr settings that touch the
+        safety rules); one the tool made itself (an Apps fix, Keep it fixed) filed as fine. The row's id hashes the
+        exact text, as before 1.0.8, in every area: a row hidden before stays hidden"""
         rep = self.report("arr-settings") or {}
+        fl = self.report("fleet") or {}
+        pr = fl.get("prowlarr") if isinstance(fl, dict) and isinstance(fl.get("prowlarr"), dict) else {}
+        pui = str(pr.get("ui") or "")
+        pui = pui.rstrip("/") + "/" if pui.startswith(("http://", "https://")) else ""
         for n, v in sorted((rep.get("instances") or {}).items() if isinstance(rep.get("instances"), dict) else []):
             if not isinstance(v, dict):
                 continue
             for c in v.get("recent") or [] if isinstance(v.get("recent"), list) else []:
                 if not isinstance(c, dict):
                     continue
-                words = arrtool._settings_change_words(dict(c, section=str(c.get("section") or "?"),
-                                                            what=str(c.get("what") or "?"),
-                                                            name=str(c.get("name") or "?")))
-                add("settings", n, hashlib.sha1(f"{c.get('at')}|{words}".encode()).hexdigest()[:16],
-                    f"{n}: {c.get('section')} {c.get('what')}: {c.get('name')}", words[:400],
-                    "Changed in the arr since the snapshot before (an update, a click in the arr, or another tool). "
-                    "If you didn't mean it, set it back in the arr. Secrets are never kept, so a changed password or "
-                    "key shows only as (set).", arr_path=FIX_SETTINGS_PATH.get(str(c.get("section"))))
+                pw = settings_change_plain(c, v.get("app"))
+                ours = c.get("ours") if isinstance(c.get("ours"), dict) else None
+                filed = settings_ours_words(ours) if ours and ours.get("all") is True else None
+                why = [x for x in (f"Why it matters: {pw.why}" if pw.why else "",
+                                   f"Who likely did it: {pw.who}" if pw.who and not filed else "") if x]
+                if ours and not filed and isinstance(ours.get("fields"), list) and ours["fields"]:
+                    why.append(f"{', '.join(settings_field_words(f) for f in ours['fields'][:6])} set by Optimizearr "
+                               f"at {when_plain(ours.get('at'))}; the rest wasn't.")
+                ident = hashlib.sha1(f"{c.get('at')}|{pw.exact}".encode()).hexdigest()[:16]
+                area = "safety" if pw.safety and not filed else "settings"
+                it = add(area, n, ident, pw.what, pw.detail, pw.fix,
+                         arr_path=FIX_SETTINGS_PATH.get(str(c.get("section"))), why=why, filed=filed,
+                         ext=[("Open in Prowlarr", pui)] if pw.prowlarr and pui else None)
+                it["id"] = f"settings:{n or '-'}:{ident}"       # the id as before 1.0.8 (N8), whatever the area
+                it["exact"] = pw.exact[:400]
 
     def _hygiene_fix_items(self, add):
         """hygiene-audit's rows: tags nothing uses (Suggestions) and import lists whose titles mostly go
@@ -24517,6 +24784,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             ttl = fix_titles_html(i, libs, f"fix-{a}")
             if i.get("arr_says"):
                 means += f"<div class='mut arrsays'>{_e(arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
+            if i.get("exact"):
+                # 1.0.8: the plain words first, the exact text the check wrote kept in a fold (round 18)
+                means += (f"<details class=errd><summary>The exact change</summary><code>{_e(str(i['exact'])[:400])}"
+                          "</code></details>")
             out.append(f"<tr id='{rid}'{' class=ign' if i['ignored'] else ''}><td class=pk>{pick}{cb}</td><td>"
                        f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                        f"{' · ' if i['library'] and i['detail'] else ''}{_e(plural_fix(i['detail'])[:400])}"
@@ -26364,8 +26635,8 @@ CSS += "\n@media (min-width:761px){#recent td.num+td.nw,#recent th.num+th{paddin
 
 
 # Status' Problems, most important first: downloads stuck, files that won't play, loops, then the rest
-PROBLEM_ORDER = ("problem", "health", "queue", "decode", "loops", "misscored", "drift", "usenet", "import", "language",
-                 "mislabeled-remux")
+PROBLEM_ORDER = ("problem", "health", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
+                 "language", "mislabeled-remux")
 PROBLEM_ONE_CHECK_MIN = 10
 
 
@@ -57452,13 +57723,23 @@ def render_settings_changes(rep):
         for c in v.get("recent") or [] if isinstance(v.get("recent"), list) else []:
             if not isinstance(c, dict):
                 continue
-            words = arrtool._settings_change_words(dict(c, section=str(c.get("section") or "?"),
-                                                        what=str(c.get("what") or "?"), name=str(c.get("name") or "?")))
+            # 1.0.8: the plain words (what changed, in the arr's own labels), the exact text in a fold
+            pw = settings_change_plain(c, v.get("app"))
+            ours = c.get("ours") if isinstance(c.get("ours"), dict) and c["ours"].get("all") is True else None
             # the owner's own edits in the arr: news, not a warning (a neutral pill; 2.10)
             tag = (" <span class='pill p-mut' title='changed since the last settings check'>new</span>"
                    if c.get("at") in last else "")
-            rows.append(f"<tr><td>{_e(n)}</td><td>{_e(words)}{tag}</td><td class=mut>{when_text(c.get('at'))}"
-                        "</td></tr>")
+            if ours:
+                tag += (f" <span class='pill p-mut' title='{_e(settings_ours_words(ours))}'>made by Optimizearr"
+                        "</span>")
+            elif pw.safety:
+                tag += (" <a class='pill p-warn' href='/fix?area=safety' title='it touches a safety rule: see To "
+                        "fix'>safety rule</a>")
+            rows.append(f"<tr><td>{_e(n)}</td><td>{_e(pw.what)}{tag}"
+                        + (f"<div class=mut>{_e(pw.detail)}</div>" if pw.detail else "")
+                        + (f"<div class=mut>{_e(settings_ours_words(ours))}</div>" if ours else "")
+                        + f"<details class=errd><summary>The exact change</summary><code>{_e(pw.exact[:400])}</code>"
+                        f"</details></td><td class=mut>{when_text(c.get('at'))}</td></tr>")
     head = (f"<section id=arr-settings><h2>Settings changed</h2><p class=mut>Snapshot {when_text(rep.get('at'))}. "
             "Changes in each arr's download clients, indexers, lists, connections, folders and host settings over the "
             f"last {_e(plural(_int(rep.get('recent_days')) or 7, 'day'))}; passwords and keys show only as (set).</p>")
