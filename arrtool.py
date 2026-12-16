@@ -3302,6 +3302,65 @@ def allowed_layout(items):
                      for n, a, m in quality_layout(items) if a) or "(none)"
 
 
+QUALITY_RES_RX = re.compile(r"(\d{3,4})p(?![a-z])", re.I)     # "WEBDL-1080p", "Remux-2160p", "Bluray-480p"
+QUALITY_SD_NAMES = frozenset({"sdtv", "dvd", "dvd-r", "dvdscr", "regional", "tvrip"})
+
+
+def quality_res(name):
+    """a quality's resolution from its name (1080 for "WEBDL-1080p", 480 for SDTV or DVD), or 0 when the name has
+    none ("Unknown", "Raw-HD", a CAM)"""
+    s = str(name or "").strip()
+    m = QUALITY_RES_RX.search(s)
+    if m and int(m.group(1)) in (360, 480, 540, 576, 720, 1080, 1440, 2160, 4320):
+        return 576 if int(m.group(1)) == 576 else 480 if int(m.group(1)) < 576 else int(m.group(1))
+    return 480 if s.lower() in QUALITY_SD_NAMES else 0
+
+
+def mixed_resolution_groups(allowed):
+    """the allowed groups of a profile that hold qualities of more than one resolution -> [(group name, [resolutions,
+    highest first])]. allowed: [(name, members or None)] (quality_layout's allowed entries, or the Profiles view's
+    "allowed" list). The arr ranks every quality in one group the same, so inside it the format score alone decides
+    and a 720p release can beat a 1080p one (docs/tiers.md, How resolution is ranked)"""
+    out = []
+    for a in allowed or []:
+        if not isinstance(a, (list, tuple)) or len(a) < 2 or not isinstance(a[1], (list, tuple)):
+            continue
+        res = sorted({quality_res(q) for q in a[1]} - {0}, reverse=True)
+        if len(res) > 1:
+            out.append((str(a[0] or ""), res))
+    return out
+
+
+def mixed_resolution_words(app, profile, group, res, stage=True):
+    """one plain warning for a profile group of several resolutions: what it does and what the owner can do in the
+    arr (this tool never regroups a profile on its own). stage: say the Profiles page can stage the order too (not
+    for a Read only library)"""
+    rs = " and ".join(f"{r}p" for r in res)
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, str(app).capitalize())
+    return (f"quality profile '{profile}' groups {rs} together in '{group}', so {arr} ranks them the same and the "
+            f"format score alone decides: a {res[-1]}p release with a higher score is taken over a {res[0]}p one. To "
+            f"prefer {res[0]}p, open {arr} → Settings → Profiles → {profile}, take the qualities out of '{group}' "
+            f"and put the {res[0]}p ones above" + (" (or stage the allowed qualities, highest first, on Profiles)"
+                                                    if stage else "") + ". Optimizearr never regroups a profile on its own")
+
+
+def profile_resolution_warnings(app, profiles, names=None):
+    """the mixed-resolution warnings for a library's quality profiles (the live /qualityprofile list): with names (its
+    score_profiles), only the profiles the plan scores (named, a copy of a named one, or already carrying a format
+    score); else every one. Read-only"""
+    out = []
+    for p in profiles or []:
+        if not isinstance(p, dict):
+            continue
+        if names and p.get("name") not in names and base_of(str(p.get("name") or "")) not in names and not any(
+                isinstance(fi, dict) and fi.get("score") for fi in p.get("formatItems") or []):
+            continue
+        allowed = [(n, m) for n, a, m in quality_layout([x for x in p.get("items") or [] if isinstance(x, dict)])
+                   if a]
+        out += [mixed_resolution_words(app, p.get("name"), g, r) for g, r in mixed_resolution_groups(allowed)]
+    return out
+
+
 def cutoff_name(profile):
     """the profile's cutoff (Upgrade Until) by name: a group's id or a quality's id -> its name"""
     c = profile.get("cutoff")
@@ -5977,6 +6036,12 @@ def cmd_doctor(model, args):
                           "(rename-plan shows the effect), or accept it for bonus formats.")
                 else:
                     print(f"  naming  {n:30} ok: {checked} recent file(s) score the same under their renamed name")
+        if app in ("radarr", "sonarr"):
+            # 1.0.8: a profile group of several resolutions (720p and 1080p as one): a warning, never a write
+            sp = (model.inst(n) or {}).get("score_profiles")
+            for w in profile_resolution_warnings(app, _safe_get(cli, "/qualityprofile", []) or [],
+                                                 [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None):
+                print(f"  profile {n:30} WARNING: {w}")
     bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
     for n in ro_down:
@@ -6591,7 +6656,7 @@ def large264_file_checks(model, name, cli, app, lib):
 def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
-    fails, inconclusive, checks, untested = [], [], 0, []
+    fails, inconclusive, checks, untested, warns = [], [], 0, [], []
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -6603,6 +6668,9 @@ def cmd_verify(model, args):
         if count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
+        sp = model.inst(n).get("score_profiles")
+        warns += [f"{n}: {w}" for w in profile_resolution_warnings(
+            app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
         lib = live["items"]
         it = next((x for x in lib if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", x.get("title") or "")
                    and not ({w.lower() for w in x["title"].split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"})),
@@ -6689,6 +6757,9 @@ def cmd_verify(model, args):
         print("  ??    " + f)
     for f in untested:
         print("  note  " + f)
+    for f in warns:
+        # 1.0.8: the profile's own order, not a format, ranks resolution: a warning that never fails verify
+        print("  warn  " + f)
     # a config whose every library is protected, with sweep.protected_libraries set (the upgrade search only, no
     # formats of this tool anywhere): there is nothing to check, and that is a pass for exactly that config
     search_only = (not checks and not fails and not inconclusive and not args.only and sweep_protected(model) and

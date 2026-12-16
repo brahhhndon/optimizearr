@@ -709,7 +709,9 @@ def profiles(n):
               [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
               "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100, "language": "Original"}]
         if not uhd:
-            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800))
+            # 1.0.8: one group of 720p and 1080p, so Profiles shows its "One rank for several resolutions" warning
+            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800,
+                          allowed=[["Bluray-1080p", None], ["WEB", ["WEBDL-1080p", "WEBRip-1080p", "WEBDL-720p"]]]))
         return {"quality": q, "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet",
                                          "usenet_delay": 0, "torrent_delay": 60, "enable_usenet": True,
                                          "enable_torrent": True, "bypass_if_highest_quality": True}],
