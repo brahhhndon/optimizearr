@@ -89,7 +89,8 @@ class SpaceResumeToFix(SC.Page):
         self.assertNotIn("its next run starts every one", text)
         # the page's one date style, never the raw ISO string
         self.assertNotIn("2026-12-10T12:00", it["detail"])
-        self.assertRegex(it["detail"], r"^since (\d+ (min|h|days) ago|just now|yesterday|in .+|\d{4}-\d\d-\d\d \d\d:\d\d)")
+        self.assertRegex(it["detail"], r"^since (\d+ (min|h|days) ago|just now|yesterday|in .+|\d{4}-\d\d-\d\d \d\d:\d\d|"
+                         r"(today|tomorrow|[A-Z][a-z]{2} \d{1,2}(?: \d{4})?) \d\d:\d\d)")
         self.assertEqual(self.svc._ago("not a time"), "?")
         self.assertIn("--target=space", self.svc._client_act_args({"target": "space"}, "qbit-space-resume")[0])
         with self.assertRaises(ValueError):

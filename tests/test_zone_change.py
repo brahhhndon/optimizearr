@@ -23,9 +23,10 @@ def have_zone(name):
         return False
 
 
-@unittest.skipUnless(hasattr(time, "tzset") and have_zone(NY), "needs tzset and the zone files")
 class ZoneChange(unittest.TestCase):
     def setUp(self):
+        # the image and CI have tzset and the zone files: a missing one fails here, never a quiet skip
+        self.assertTrue(hasattr(time, "tzset") and have_zone(NY), "needs time.tzset and the America/New_York zone")
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
         self.change = datetime.datetime.now(UTC).replace(microsecond=0) - datetime.timedelta(hours=2)
