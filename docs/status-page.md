@@ -994,8 +994,13 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   couldn't be read is red, and flagged indexers are a separate amber link to Indexers. A library that couldn't be read keeps its row in the Radarr and Sonarr table, in red,
   and the **Couldn't read** box above says why, split into **Not answering** (check its address) and **Answered with
   an error** (it runs: a refused key, or its own log). Each library has one count of problems and warnings, the same
-  in the summary, its row (whose **state** never says OK beside a count, with the two sources apart: **app's own
-  health** and **Optimizearr's checks**) and its fold; the summary's "N more" fold says the worst it holds. The
+  in the summary, its row (whose **state** never says OK beside a count) and its fold. The summary names the
+  libraries once, as one line linking to the table; the table's **to look at** column names each library's worst
+  check and how many more ("Blocklisted torrents come back +1 more"), linked to its fold, and **app's own health**
+  shows only when an app's own health isn't clear. The table sorts by library, version or state (problems first)
+  and filters by state and by app; Prowlarr's findings list warnings before notes and filter by severity. Every
+  finding's severity is a pill, its fix buttons come first in the Fix cell, and a **Delete…** on a note is the
+  outline button (red only on its confirm page); the summary's "N more" fold says the worst it holds. The
   arrs' **Allowed Hosts** health message (recent versions raise it on every default install) is an optional note,
   said once under the summary for every app it names: never a warning, never counted, never amber on Status. Lidarr,
   Readarr and Whisparr are only in their own section (with their state); archived copies (an `_archive…` or `_old-…`
@@ -1020,7 +1025,9 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   note's list links each app's own Settings → General (Lidarr's too). Archived copies say "answers · nothing to
   do", with one line on how a library becomes an archived copy. Prowlarr's section is labelled Prowlarr, never with
   its container's name. **Changed from this page** is always there ("Nothing changed from this page yet" until a
-  fix button is used), and a setting changed since the last settings check gets a grey **new** pill. Every link
+  fix button is used); one press that changed several indexers is one row ("7 indexers"), each indexer and its
+  **Undo…** in its fold, the newest ten presses shown and the rest under **Older**. A setting changed since the last
+  settings check gets a grey **new** pill. Every link
   to another site (an app, the repo, Apprise) opens in a new tab and ends in ↗.
 - **Indexers** (`/indexers`): the indexer scorecard (each indexer's and group's share imported, hours to import,
   removals by cause, suggested Prowlarr priorities), Prowlarr's own counts, the indexers that need a look first, and
@@ -1030,7 +1037,9 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   **Set the suggested priorities (N)…** sets every suggested number in Prowlarr at once (it asks first; an indexer that is off in Prowlarr or has lost its definition is left out of the count and the
   batch; an indexer Prowlarr no longer has is skipped and named; each one has its Undo on Apps → Changed from this page); a row has
   **Set it to 50 (lowest)…** only when there is no such button. **Sync now…** above the Prowlarr sync table runs
-  Prowlarr's Sync App Indexers when a library differs (it asks first).
+  Prowlarr's Sync App Indexers when a library differs (it asks first). A column that says the same for every row
+  (no flags, none backed off, nothing removed) is left out and said once above its table; indexers turned off in
+  Prowlarr come after a **Turned off in Prowlarr (N)** line; the sort headings are underlined links with an arrow.
   The lead counts what was checked: how many enabled indexers work normally, how many are turned off in Prowlarr
   (and how many of those can't work because their definition is gone, linking Apps), indexers with at least 5
   finished grabs that import less than 40% of the time (called enabled only when the Apps check says so), and
@@ -1091,7 +1100,11 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   **Details** fold, under a plain line ("Changed the Leaving Soon collection in Plex"). On **Overnight** the upgrade
   search's rows read **searched** (grey) and **grabbed** (blue). The Library filter finds Applies and backups by the libraries they hold; it isn't offered on
   Config saves and Undo, whose entries name none. Each filter has its own empty message (Webhooks says how to set
-  them up). Below it, on This tool's changes and Writes, **Runs and how to undo them** folds each journal with its
+  them up). A write is one row, its attempt and outcome together ("attempt only" in amber when nothing closed it),
+  named by its title (the one the writer journaled, else the last audit's for its id) with what changed under it
+  ("quality: Remux-1080p → Bluray-1080p"); a run's writes next to each other are one line with their count and
+  result ("96 changes in radarr · OK"), the rows in its fold, and **Its undo ↑** to its run. At the top, on This
+  tool's changes and Writes, **Runs and how to undo them** (the newest five, the rest under **Older runs**) folds each journal with its
   undo: **Undo this run…** for a plex-addedat, media-addedat, leaving-soon or Set to 1080p… run (a Leaving Soon run that wrote only
   the collection says there is nothing left to undo), the command folded under **Command for the server (advanced)**
   for the rest, and for the others what undo means
@@ -1376,7 +1389,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   check →" and Upgrade search's **Fix it →** land),
   **Quarantine** (what it is, **Turn quarantine on…**, a red confirm, and "Fill in Folders first" while no media
   folder is known; see [storage.md](storage.md#quarantine)) and
-  **Config backups**: each backup's time and size and what replaced it (the save's areas and count, "Before a save:
+  **Config backups** (the newest five, the rest under **Older**): each backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas and count, "Before a save:
   Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts a staged config live,
   kept in `state/config-backup-notes.json` and written once the new file is in place; older copies say not recorded), a redacted
   **Diff** against the live config in the page's names (the config path on hover, "not set" for a missing value; the

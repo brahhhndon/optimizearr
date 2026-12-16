@@ -348,7 +348,10 @@ class ConfigBackupsPage(unittest.TestCase):
         self.assertIn("<td>not set</td>", h)
         self.assertIn("<td>(empty)</td>", h)
         self.assertNotIn("<td>-</td>", h)
-        self.assertIn("<tr class=cur aria-current=true><td><code>instances-20261214-101010.json</code>", h)
+        # 1.0.8 C30: what replaced it leads the row, the file name small under it
+        self.assertRegex(h, r"<tr class=cur aria-current=true><td[^>]*>(<div class=v>)?[^<]*(<span class=mut>not recorded</span>)?"
+                            r" <span class='pill p-mut'>open below</span><div class='mut small'><code>"
+                            r"instances-20261214-101010.json</code>")
         sec = h[h.index("<section id=diff>"):]
         self.assertIn(">Close</a>", sec)
         self.assertIn("Roll back…", sec)

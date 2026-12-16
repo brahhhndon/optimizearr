@@ -475,7 +475,9 @@ class Render(unittest.TestCase):
         for do in ("prowlarr-retest", "indexer-delete", "indexer-priority", "indexer-disable", "prowlarr-sync"):
             self.assertIn(f"name='do' value='{do}'", pr)
         self.assertIn("http://pr:9696/settings/applications", pr)
-        self.assertIn("class='danger'", pr)                               # Delete… looks dangerous
+        # 1.0.8 C14: Delete… on a note row is the outline button (red words and border); red fill is its confirm's
+        self.assertNotIn("class='danger'", pr)
+        self.assertIn("class='small del'", pr)
         # a report read without the config has no archived fold: no Stop checking… (its press would be refused);
         # the fold and its buttons: test_apps_archived_folds
         self.assertNotIn("value='stop_checking'", h)
