@@ -21,8 +21,10 @@ Read-only commands
   rename-plan                  naming-format diff + the titles whose files score wrongly (rename order)
   groups-report [--days N]     grabbed release groups no tier/alias/LQ list knows; exit 1 if one is new since last run
   explain --title T [--json]   what each library's own parser scores a release name, next to what Optimizearr expects
-  what-if --move GROUP=TIER    how files and recent grabs would score if a group moved tier (offline: reads the
-                               snapshot the last audit / groups-report saved; changes nothing)
+  what-if --move GROUP=TIER [--library NAME]
+                               how files and recent grabs would score if a group moved tier (offline: reads the
+                               snapshot the last audit / groups-report saved; changes nothing). --library: a move
+                               for that library only
 Write commands (all dry-run unless --apply; every write is journaled; protected instances can never be written)
   apply PLANFILE               backup, apply the plan, read back, re-check invariants, require an empty re-plan
   rename-apply --set-format [--all-instances] | --pilot TITLE | --affected [--limit N --understood]
@@ -385,6 +387,13 @@ class Model:
             self.o = load_overlay(self.overlay_path)
         self.state_dir = os.path.expanduser(self.c.get("state_dir") or "~/arrtool-state")
         self.live_versions = {}          # {instance: version} from connect(): Builder.season_pack_types
+        # the owner's moves for one library only (rank-moves.json schema 2): laid on that library's tier data by
+        # d_for. A move that can't be laid on is said here; verify fails for a Managed library that has one
+        self._lib_d = {}
+        self.library_skipped = self._library_moves_skipped()
+        for lib, rows in self.library_skipped.items():
+            for g, t, why in rows:
+                print(f"note: rank move {g} -> {t} for {lib} in {self.moves_path} is not used: {why}", file=sys.stderr)
 
     def _validate(self):
         d, c = self.d, self.c
@@ -665,6 +674,56 @@ class Model:
             for e in score_override_errors(d, inst, cfg):
                 die(f"config: {e}")
 
+    def library_moves(self, name):
+        """{group: move} the owner made for library `name` only (empty when none)"""
+        return ((self.rank_moves or {}).get("libraries") or {}).get(name) or {}
+
+    def _library_moves_skipped(self):
+        """{library: [(group, target, why)]}: the library moves that are not laid on. A library the config doesn't
+        list, or one that isn't Managed (its ranks are never planned), uses none of its moves"""
+        out = {}
+        for lib, mm in ((self.rank_moves or {}).get("libraries") or {}).items():
+            cfg = (self.c.get("instances") or {}).get(lib)
+            if not isinstance(cfg, dict):
+                out[lib] = [(g, m["to"], f"there is no library named {lib} in the config") for g, m in mm.items()]
+            elif cfg.get("mode") != "tiered":
+                out[lib] = [(g, m["to"], f"{lib} is not a Managed library, so its ranks are never planned")
+                            for g, m in mm.items()]
+            elif isinstance(self.d, dict) and "x265_tiers" in self.d:
+                sk = lay_rank_moves(self.d, mm)[1]
+                if sk:
+                    out[lib] = sk
+        return out
+
+    def d_for(self, name):
+        """the tier data library `name` uses: self.d with the owner's moves for that library laid on (self.d itself
+        when it has none, or isn't a Managed library). Built once per tier data (a what-if copy has its own d). On a
+        library's view (for_library) its own data, never laid on twice; another library's from the whole model"""
+        base = getattr(self, "_lib_base", None)
+        if base is not None:
+            return self.d if name == self._lib_view else base.d_for(name)
+        mm = self.library_moves(name)
+        if not mm or (self.inst(name) or {}).get("mode") != "tiered" or not isinstance(self.d, dict) or \
+                "x265_tiers" not in self.d:
+            return self.d
+        c = self._lib_d.get(name)
+        if c is None or c[0] is not self.d:
+            c = (self.d, lay_rank_moves(self.d, mm)[0])
+            self._lib_d[name] = c
+        return c[1]
+
+    def for_library(self, name):
+        """this model as library `name` sees it: a shallow copy whose d is d_for(name) (self when the same)"""
+        base = getattr(self, "_lib_base", None)
+        if base is not None:
+            return self if name == self._lib_view else base.for_library(name)
+        d = self.d_for(name)
+        if d is self.d:
+            return self
+        m = copy.copy(self)
+        m.d, m._lib_base, m._lib_view = d, self, name
+        return m
+
     # -- convenience
     def rx(self, k):
         return self.d["regex"][k]
@@ -722,7 +781,7 @@ class Model:
             dsha = hashlib.sha256((dsha + sha256_file(moves)).encode()).hexdigest()
         return {"tool": TOOL_PATH, "version": VERSION, "sha": sha256_file(TOOL_PATH)[:16],
                 "data": self.data_path, "data_version": self.d.get("version"), "data_sha": dsha[:16],
-                "rank_moves": moves, "rank_moves_count": len((self.rank_moves or {}).get("moves") or {}),
+                "rank_moves": moves, "rank_moves_count": len(rank_moves_flat(self.rank_moves)),
                 "config": self.config_path, "config_sha": sha256_file(self.config_path)[:16],
                 "overlay": self.overlay_path if os.path.exists(self.overlay_path) else None}
 
@@ -1044,7 +1103,9 @@ class Builder:
         if self.cfg is None:
             die(f"instance {name} is not in the config")
         self.app = self.cfg["app"]
-        self.d = model.d
+        # the library's own tier data: the owner's moves for this library only laid on (rank-moves.json schema 2)
+        d_for = getattr(model, "d_for", None)
+        self.d = d_for(name) if d_for and cfg is None else model.d
 
     def season_pack_types(self):
         """decisions.season_pack_release_types for this library. Sonarr 4 has no release type 4 (multi-season pack,
@@ -4667,6 +4728,7 @@ def score_profiles_hint(name, profiles):
 def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=None, ops=None, profiles_before=None):
     """-> list of failure strings. cfs/profiles = the state to check (desired-after-plan or live). profiles_before:
     the profiles before the plan/apply, for the never-lower-a-size-floor check on Sonarr 5's per-profile sizes."""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     fails = []
     if model.protected(name):
         if ops and count_ops(ops):
@@ -4812,6 +4874,7 @@ def cf_score_headroom(model, name, R=None, fmt=None):
     under the x265 tier gap, and a block stays a block under the best tier plus every bonus. None where no such
     limit applies (not a tiered library). A library whose rank scores are overridden on purpose keeps only the block
     limit. Can be 0 or less: then no positive score fits."""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     cfg = model.inst(name) or {}
     if cfg.get("mode") != "tiered":
         return None
@@ -4838,6 +4901,7 @@ def tiered_score_invariants(model, name, R):
     """the ladder's promises on the scores a tiered library carries, its score_overrides included (packs have their
     own, pack_invariants): a block stays a block under the best tier plus every bonus, a tie-breaker stays under the
     upgrade step, and no x264 format reaches Tier 6"""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     S, th, d, cfg = R["scores"], R.get("thresholds") or {}, model.d, model.inst(name)
     b = Builder(model, name)
     eff = b.scores()
@@ -5577,13 +5641,21 @@ def lock_sweep(model):
         pass
 
 
+def _desired_data(model):
+    """the tier data the desired state is built from: model.d, plus the owner's moves for one library only when there
+    are any (they change that library's formats, so they change the desired state)"""
+    lib = (getattr(model, "rank_moves", None) or {}).get("libraries")
+    return {"tiers": model.d, "library_moves": lib} if lib else model.d
+
+
 def desired_parts(model):
     """desired_hash's parts, each hashed alone: apply then names which one differs"""
-    return {"data": stable_hash(model.d), "config": stable_hash(model.c), "overlay": stable_hash(model.o)}
+    return {"data": stable_hash(_desired_data(model)), "config": stable_hash(model.c), "overlay": stable_hash(model.o)}
 
 
 def desired_hash(model):
-    return stable_hash({"data": model.d, "config": model.c, "overlay": model.o, "tool": sha256_file(TOOL_PATH)})
+    return stable_hash({"data": _desired_data(model), "config": model.c, "overlay": model.o,
+                        "tool": sha256_file(TOOL_PATH)})
 
 
 def banner(model, cmd):
@@ -6653,6 +6725,37 @@ def large264_file_checks(model, name, cli, app, lib):
                  "size guard on (label-imports labels files with no release group; run it, then verify again)")
 
 
+def moved_group_cases(model, name, app, base, cases):
+    """verify's parser cases with the owner's rank moves in mind: the hand-written cases name groups at their shipped
+    rank, so a case naming a group the owner moved (for every library, or for this one) is left out, and each moved
+    group gets one case of its own instead: an x265 release by it scores the rank it was moved to and no other x265
+    rank (moved out of every x265 rank: none of them). A move to an x264 rank gets none (its x265 releases can score
+    the HEVC-by-trusted-groups rank). -> (cases, [groups whose cases were replaced])"""
+    used = [(g, m["to"]) for g, m in ((getattr(model, "rank_moves", None) or {}).get("moves") or {}).items()
+            if g not in {x for x, _, _ in getattr(model, "moves_skipped", None) or []}]
+    lib_skip = {x for x, _, _ in (getattr(model, "library_skipped", None) or {}).get(name) or []}
+    lib = model.library_moves(name) if hasattr(model, "library_moves") else {}
+    used = [(g, t) for g, t in used if g.lower() not in {x.lower() for x in lib}] + \
+        [(g, m["to"]) for g, m in lib.items() if g not in lib_skip]
+    if not used:
+        return cases, []
+    d = library_model(model, name).d
+    pats = [d["group_aliases"].get(g, re.escape(g)) for g, _ in used]
+    hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
+    out = [c for c in cases if not hit.search(c[0])]
+    R = Builder(model, name).build()
+    T = R["tier_cf"]
+    allx = set(T.values())
+    for g, t in used:
+        if t not in T and t not in ("none", "lq"):
+            continue
+        src = {"web": "WEBRip", "bluray": "BluRay"}.get((d["x265_tiers"].get(t) or {}).get("source"), "BluRay")
+        title = f"{base}.1080p.{src}.x265-{g}" if app == "radarr" else f"{base}.S01E01.1080p.{src}.x265-{g}"
+        keep = {T[t]} if t in T else set()
+        out.append((title, keep, allx - keep))
+    return out, [g for g, _ in used]
+
+
 def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
@@ -6661,6 +6764,11 @@ def cmd_verify(model, args):
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
         addon = model.inst(n)["mode"] == "addon"
+        # fail closed: a move the owner made for this library alone that can't be laid on leaves its formats at the
+        # ranks every library uses, which is not what the owner asked for
+        for g, t, why in (getattr(model, "library_skipped", None) or {}).get(n) or []:
+            fails.append(f"{n}: your rank move of {g} to {t} for this library can't be used: {why}. Take it out on "
+                         "Ranks (or move the group elsewhere for this library), then plan and Apply")
         live = read_live(cli, app)
         R = Builder(model, n).build()
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
@@ -6698,7 +6806,11 @@ def cmd_verify(model, args):
                           (f"{base}{ep}.{res}.AMZN.WEB-DL.ENG.ITA.DDP5.1.H.265-GRP", {"Dual audio (extra language)"}, set()),
                           (f"{base}{ep}.{res}.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-GRP", set(), mine)]
         else:
-            base_cases = verify_cases(model, n, app, base) + regression_cases(model, n, app, base)
+            base_cases, moved = moved_group_cases(model, n, app, base, verify_cases(model, n, app, base) +
+                                                  regression_cases(model, n, app, base))
+            if moved:
+                print(f"  your rank moves: the cases for {', '.join(moved[:8])}{' …' if len(moved) > 8 else ''} check "
+                      "the rank you moved them to")
         if R.get("pack"):
             base_cases += [(r[0].format(base=base), set(r[1]), set(r[2]))
                            for r in model.d["packs"][R["pack"]].get("verify", {}).get(app, [])]
@@ -6980,6 +7092,7 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
     remux: a list that gets the files held as Remux that are encodes (remux_row), judged from the same reads: each
     /episodefile as it is read, and each Radarr movie the list says is a Remux from its /moviefile record (the
     scored re-read below when it is one of those, else one more batch for the rest), so the audit reads each once."""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     R = Builder(model, name).build()
     tier_names = set(R["tier_cf"].values())
     out, pending = [], []
@@ -9285,6 +9398,7 @@ def release_rank(model, title):
 
 def queue_review(model, n, cli, app, episode_files=None):
     """episode_files: {seriesId: [files]} already read (the audit's misscored_files pass); others are read here"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     profs = {p["id"]: p["name"] for p in cli.get("/qualityprofile")}
     q = queue_read(cli, app, "&includeEpisode=true&includeSeries=true&includeMovie=true")
     if queue_truncated(q):
@@ -9805,11 +9919,18 @@ def _apply_moves_in_place(d, moves):
 
 # ---- the owner's rank moves (config/rank-moves.json): only the moves are saved, never a copy of the tier data, so a
 # later release's tier, regex and score fixes keep arriving for every group the owner didn't move. Shape:
-#   {"schema": 1, "moves": {"GROUP": {"to": TARGET, "shipped": [where the shipped data had it when it was moved]}}}
+#   {"schema": 1, "written_by": VERSION, "moves": {"GROUP": {"to": TARGET, "shipped": [where the shipped data had it
+#    when it was moved]}}}
 # TARGET is a what-if target (an x265 tier key, t1-t3, lq, or none: out of every list). The owner's move wins over a
 # later shipped rank; "shipped" lets the page say when the shipped rank changed since.
+# Schema 2 (1.0.8) adds moves for one library only, laid on that library's tier data after the moves above:
+#   "libraries": {"LIBRARY": {"GROUP": {"to": TARGET, "shipped": [...]}}}
+# A file is written as schema 1 while it has no library moves, so an older version still reads it; "written_by" lets
+# a version that can't read a newer schema name the version that wrote it.
 RANK_MOVES_FILE = "rank-moves.json"
 _RANK_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
+_RANK_VERSION_RX = re.compile(r"^[0-9][0-9A-Za-z.+-]{0,30}\Z")
+RANK_MOVES_SCHEMAS = (1, 2)
 RANK_MOVES_MAX = 2000
 RANK_SHIPPED = "shipped"          # a staged move that only takes the owner's move out: the shipped rank applies again
 
@@ -9818,31 +9939,93 @@ def new_rank_moves():
     return collections.OrderedDict([("schema", 1), ("moves", collections.OrderedDict())])
 
 
-def check_rank_moves(doc, where="rank moves"):
-    """the rank-moves document, or STOP: an object with schema 1 and "moves" an object of group -> {"to": target,
-    "shipped": [positions]}. Targets are checked against the tier data when the moves are laid on it."""
-    if not isinstance(doc, dict) or doc.get("schema") != 1 or not isinstance(doc.get("moves", {}), dict):
-        die(f"STOP: {where}: not a rank-moves file (expected {{\"schema\": 1, \"moves\": {{...}}}}); fix it or "
-            "remove the file")
-    moves = doc.get("moves") or {}
-    if len(moves) > RANK_MOVES_MAX:
-        die(f"STOP: {where}: more than {RANK_MOVES_MAX} moves")
-    seen = set()
+def _check_move_map(moves, where, lib=None):
+    """one map of group -> {"to": target, "shipped": [positions]} (the global moves, or one library's), or STOP"""
+    seen, out = set(), collections.OrderedDict()
+    what = f" for {lib}" if lib else ""
     for g, m in moves.items():
         if str(g).startswith("_"):
             continue
         if not _RANK_GROUP_RX.match(str(g)) or not isinstance(m, dict) or not isinstance(m.get("to"), str) or \
                 not isinstance(m.get("shipped", []), list) or not all(isinstance(x, str) for x in m.get("shipped", [])):
-            die(f"STOP: {where}: the move for {g!r} must be {{\"to\": \"<rank>\", \"shipped\": [...]}} and the group "
-                "letters, digits and . _ + - (up to 40)")
+            die(f"STOP: {where}: the move{what} for {g!r} must be {{\"to\": \"<rank>\", \"shipped\": [...]}} and the "
+                "group letters, digits and . _ + - (up to 40)")
         if g.lower() in seen:
-            die(f"STOP: {where}: {g!r} is listed twice")
+            die(f"STOP: {where}: {g!r} is listed twice{what}")
         seen.add(g.lower())
+        out[g] = m
+    return out
+
+
+def check_rank_moves(doc, where="rank moves"):
+    """the rank-moves document, or STOP: an object with schema 1 or 2, "moves" an object of group -> {"to": target,
+    "shipped": [positions]}, and (schema 2) "libraries" an object of library -> such an object. Targets are checked
+    against the tier data when the moves are laid on it. A schema this version doesn't know stops in one sentence
+    that names the version that wrote the file (never a traceback): the file is left as it is."""
+    sch = doc.get("schema") if isinstance(doc, dict) else None
+    if isinstance(sch, int) and not isinstance(sch, bool) and sch > max(RANK_MOVES_SCHEMAS):
+        by = doc.get("written_by")
+        who = f"Optimizearr {by}" if isinstance(by, str) and _RANK_VERSION_RX.match(by) else "a newer Optimizearr"
+        die(f"STOP: {where} was written by {who} (rank-moves schema {sch}); this version ({VERSION}) reads schemas "
+            f"{' and '.join(str(x) for x in RANK_MOVES_SCHEMAS)} only. Update Optimizearr to that version or later, or "
+            "put an older copy back with Roll back… on Settings → General → Config backups. The file was not changed.")
+    if not isinstance(doc, dict) or sch not in RANK_MOVES_SCHEMAS or isinstance(sch, bool) or \
+            not isinstance(doc.get("moves", {}), dict):
+        die(f"STOP: {where}: not a rank-moves file (expected {{\"schema\": 1, \"moves\": {{...}}}}); fix it or "
+            "remove the file")
+    libs = doc.get("libraries", {})
+    if sch == 1 and libs:
+        die(f"STOP: {where}: a schema 1 file has no library moves (\"libraries\" needs schema 2)")
+    if not isinstance(libs, dict) or not all(isinstance(v, dict) for k, v in libs.items() if not str(k).startswith("_")):
+        die(f"STOP: {where}: \"libraries\" must be an object of library name -> {{group: move}}")
+    moves = _check_move_map(doc.get("moves") or {}, where)
+    lib_out = collections.OrderedDict()
+    for lib, mm in libs.items():
+        if str(lib).startswith("_"):
+            continue
+        if not INSTANCE_NAME_RX.match(str(lib)) or ".." in str(lib):
+            die(f"STOP: {where}: {lib!r} is not a library name (letters, digits, '-', '_' or '.')")
+        mm = _check_move_map(mm, where, lib)
+        if mm:
+            lib_out[lib] = mm
+    if len(moves) + sum(len(v) for v in lib_out.values()) > RANK_MOVES_MAX:
+        die(f"STOP: {where}: more than {RANK_MOVES_MAX} moves")
     out = new_rank_moves()
-    out["moves"].update((g, m) for g, m in moves.items() if not str(g).startswith("_"))
+    out["moves"].update(moves)
+    if lib_out:
+        out["schema"] = 2
+        out["libraries"] = lib_out
     for k, v in doc.items():
-        if k not in out:
+        if k not in out and k not in ("schema", "libraries"):
             out[k] = v
+    return out
+
+
+def rank_moves_to_save(doc):
+    """the document as it is written to disk: schema 2 only when it holds a library move (schema 1 otherwise, so an
+    older version still reads it), stamped with the version that wrote it"""
+    doc = doc or new_rank_moves()
+    libs = collections.OrderedDict((k, v) for k, v in (doc.get("libraries") or {}).items() if v)
+    out = collections.OrderedDict([("schema", 2 if libs else 1), ("written_by", VERSION),
+                                   ("moves", doc.get("moves") or collections.OrderedDict())])
+    if libs:
+        out["libraries"] = libs
+    for k, v in doc.items():
+        if k not in out and k not in ("libraries",):
+            out[k] = v
+    return out
+
+
+def rank_moves_flat(doc):
+    """{(group, library or None): target}: every move in the document, the global ones with no library"""
+    out = {}
+    for g, m in ((doc or {}).get("moves") or {}).items():
+        if isinstance(m, dict):
+            out[(str(g), None)] = str(m.get("to"))
+    for lib, mm in ((doc or {}).get("libraries") or {}).items():
+        for g, m in (mm if isinstance(mm, dict) else {}).items():
+            if isinstance(m, dict):
+                out[(str(g), str(lib))] = str(m.get("to"))
     return out
 
 
@@ -9853,13 +10036,13 @@ def load_rank_moves(path):
     return check_rank_moves(load_json(path, "rank moves"), path)
 
 
-def apply_rank_moves(d, doc):
-    """the shipped tier data with the owner's moves laid on it -> (data, [(group, target, why) not used]). A move to a
-    rank this data no longer has is left out (and said), never a stop: an update must not lock the tool."""
-    moves, skipped = [], []
+def lay_rank_moves(d, moves):
+    """tier data d with one map of moves (group -> {"to": ...}) laid on it -> (data, [(group, target, why) not used]).
+    A move to a rank this data no longer has is left out (and said), never a stop: an update must not lock the tool."""
+    skipped = []
     targets = whatif_targets(d)
     src = d
-    for g, m in ((doc or {}).get("moves") or {}).items():
+    for g, m in (moves or {}).items():
         if m["to"] not in targets:
             skipped.append((g, m["to"], f"this version has no rank '{m['to']}'"))
             continue
@@ -9872,8 +10055,26 @@ def apply_rank_moves(d, doc):
         if d is src:                      # one copy for all the moves (up to RANK_MOVES_MAX of them)
             d = copy.deepcopy(src)
         _apply_moves_in_place(d, [(g, m["to"])])
-        moves.append((g, m["to"]))
     return d, skipped
+
+
+def apply_rank_moves(d, doc):
+    """the shipped tier data with the owner's moves for every library laid on it -> (data, [(group, target, why) not
+    used]). The library moves are not in it: library_tier_data lays them on this"""
+    return lay_rank_moves(d, (doc or {}).get("moves") or {})
+
+
+def library_tier_data(d, doc, lib):
+    """the tier data library `lib` uses: d (the shipped data with the moves for every library) with the library's own
+    moves laid on -> (data, [(group, target, why) not used])"""
+    return lay_rank_moves(d, ((doc or {}).get("libraries") or {}).get(lib) or {})
+
+
+def library_model(model, name):
+    """the model as library `name` sees it (Model.for_library): its tier data has that library's own rank moves. The
+    model itself when the library has none, or for a stand-in model without the method"""
+    f = getattr(model, "for_library", None)
+    return f(name) if f and name else model
 
 
 def load_tier_data(data_path, moves_path=None):
@@ -9909,33 +10110,58 @@ def rank_target(d, g):
     return "lq" if p == "lq_groups" else None
 
 
-def set_rank_move(doc, shipped, g, t):
+def set_rank_move(doc, shipped, g, t, library=None):
     """record one move in the rank-moves document (in place): a move back to the group's shipped rank, or to
-    RANK_SHIPPED, takes the entry out, so the shipped rank (and its later fixes) applies again"""
+    RANK_SHIPPED, takes the entry out, so the shipped rank (and its later fixes) applies again. With a library, the
+    move is that library's own: it is laid on after the moves for every library (it wins there), and a move to the
+    rank the other libraries give the group, or RANK_SHIPPED, takes that library's entry out. A move for every
+    library never takes a library's own move out, nor the other way round."""
     if not _RANK_GROUP_RX.match(g or ""):
         die(f"rank move: '{g}' is not a release group name")
     if t != RANK_SHIPPED and t not in whatif_targets(shipped):
         die(f"rank move: unknown rank '{t}' (one of: {', '.join(whatif_targets(shipped))})")
-    for k in [k for k in doc["moves"] if k.lower() == g.lower()]:
-        del doc["moves"][k]
-    if t != RANK_SHIPPED and rank_target(shipped, g) != t:
-        doc["moves"][g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+    if library is None:
+        for k in [k for k in doc["moves"] if k.lower() == g.lower()]:
+            del doc["moves"][k]
+        if t != RANK_SHIPPED and rank_target(shipped, g) != t:
+            doc["moves"][g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+        return doc
+    if not INSTANCE_NAME_RX.match(library or "") or ".." in library:
+        die(f"rank move: '{library}' is not a library name")
+    base = apply_rank_moves(shipped, doc)[0]
+    libs = doc.setdefault("libraries", collections.OrderedDict())
+    mm = libs.setdefault(library, collections.OrderedDict())
+    for k in [k for k in mm if k.lower() == g.lower()]:
+        del mm[k]
+    if t != RANK_SHIPPED and rank_target(base, g) != t:
+        mm[g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+    if not mm:
+        del libs[library]
+    if not libs:
+        del doc["libraries"]
+    doc["schema"] = 2 if doc.get("libraries") else 1       # a file with no library move stays readable by 1.0.7
     return doc
 
 
 def rank_moves_rows(shipped, doc):
-    """the Ranks panel: each move with the shipped rank then and now -> [{group, to, shipped_then, shipped_now,
-    changed, unused, why}]. unused: the move is left out when the moves are laid on this data (apply_rank_moves:
+    """the Ranks panel: each move with the shipped rank then and now -> [{group, library, to, shipped_then,
+    shipped_now, changed, unused, why}]. library: None for a move in every library, else the library it is for (its
+    rows follow the global ones). unused: the move is left out when the moves are laid on this data (lay_rank_moves:
     a rank this version lacks, or a move that would empty an x265 rank), why: the reason in words"""
     out = []
-    skipped = {g: why for g, _, why in apply_rank_moves(shipped, doc)[1]}
-    for g, m in ((doc or {}).get("moves") or {}).items():
+    base, sk = apply_rank_moves(shipped, doc)
+    skipped = {(g, None): why for g, _, why in sk}
+    for lib in ((doc or {}).get("libraries") or {}):
+        skipped.update({(g, lib): why for g, _, why in library_tier_data(base, doc, lib)[1]})
+    items = [(g, None, m) for g, m in ((doc or {}).get("moves") or {}).items()] + \
+        [(g, lib, m) for lib, mm in ((doc or {}).get("libraries") or {}).items() for g, m in mm.items()]
+    for g, lib, m in items:
         now = rank_positions(shipped, g)
         then = list(m.get("shipped") or [])
-        out.append({"group": g, "to": m["to"], "shipped_then": then, "shipped_now": now,
-                    "changed": "shipped" in m and sorted(then) != sorted(now), "unused": g in skipped,
-                    "why": skipped.get(g)})
-    return sorted(out, key=lambda r: r["group"].lower())
+        out.append({"group": g, "library": lib, "to": m["to"], "shipped_then": then, "shipped_now": now,
+                    "changed": "shipped" in m and sorted(then) != sorted(now), "unused": (g, lib) in skipped,
+                    "why": skipped.get((g, lib))})
+    return sorted(out, key=lambda r: (r["library"] is not None, str(r["library"] or "").lower(), r["group"].lower()))
 
 
 def tier_groups(d):
@@ -10000,32 +10226,49 @@ def _whatif_score(builder, R, names, profile):
     return sum(sc.get(c, 0) for c in names)
 
 
-def what_if(model, moves, state_dir=None, limit=200):
+def what_if(model, moves, state_dir=None, limit=200, library=None):
     """how files on disk (last audit) and recent grabs (last groups-report) would score with the moves applied.
     Offline: reads the snapshots, never the arrs. Only rows that could involve a moved group are scored (its name,
-    or its alias regex, in the file name / title, or as the stored group); only changed rows are returned."""
+    or its alias regex, in the file name / title, or as the stored group); only changed rows are returned.
+    library: the moves are that library's own (as a library move in rank-moves.json): only it is scored. Without
+    one the moves are for every library, and a library's own move of the group still wins there."""
     state_dir = state_dir or model.state_dir
     files, grabs = read_snapshot(state_dir, "snapshot-files.json.gz"), read_snapshot(state_dir, "snapshot-grabs.json.gz")
-    # one move at a time on the data the moves before it made (as apply_rank_moves lays them on): several moves
+    if library is not None and (model.inst(library) or {}).get("mode") != "tiered":
+        die(f"what-if: {library} is not a Managed library (only a Managed library's ranks are planned)")
+    # one move at a time on the data the moves before it made (as lay_rank_moves lays them on): several moves
     # that each leave a group in a rank could empty it together
-    so_far = copy.deepcopy(model.d)
+    so_far = copy.deepcopy(model.d if library is None else model.d_for(library))
     for g, t in moves:
         why = move_refusal(so_far, g, t)
         if why:
             die(f"what-if: {why}")
         _apply_moves_in_place(so_far, [(g, t)])
     new = copy.copy(model)
-    new.d = so_far
+    new._lib_d = {}
+    if library is None:
+        new.d = so_far
+    else:
+        # the library's moves with these recorded: Builder lays them on that library's data (d_for)
+        doc = copy.deepcopy(model.rank_moves or new_rank_moves())
+        mm = doc.setdefault("libraries", collections.OrderedDict()).setdefault(library, collections.OrderedDict())
+        for g, t in moves:
+            for k in [k for k in mm if k.lower() == g.lower()]:
+                del mm[k]
+            mm[g] = {"to": t}
+        new.rank_moves = doc
+    now_d = model.d if library is None else model.d_for(library)
     pats = [model.d["group_aliases"].get(g, re.escape(g)) for g, _ in moves]
     hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
-    out = {"moves": [{"group": g, "to": t, "now": group_position(model.d, g)} for g, t in moves],
-           "files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {}, "notes": []}
+    out = {"moves": [{"group": g, "to": t, "now": group_position(now_d, g)} for g, t in moves],
+           "files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {}, "notes": [],
+           "library": library}
     if not files and not grabs:
         out["notes"].append("no snapshot yet: it is written by audit (files) and groups-report (grabs); run one first")
     names = sorted(set((files or {}).get("instances", {})) | set((grabs or {}).get("instances", {})))
     for n in names:
         cfg = model.inst(n)
-        if not cfg or cfg["mode"] != "tiered":
+        if not cfg or cfg["mode"] != "tiered" or (library is not None and n != library):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
@@ -10092,7 +10335,12 @@ def parse_moves(items):
 def cmd_what_if(model, args):
     banner(model, "what-if")
     moves = parse_moves(args.move)
-    r = what_if(model, moves)
+    lib = getattr(args, "library", None)
+    if lib is not None and not model.inst(lib):
+        die(f"what-if: there is no library named {lib} in the config")
+    r = what_if(model, moves, library=lib)
+    if lib:
+        print(f"  for {lib} only (its own rank move: every other library keeps its ranks)")
     for m in r["moves"]:
         print(f"  move {m['group']} -> {m['to']}  (now: {', '.join(m['now']) or 'in no tier or list'})")
     print(f"  files as of {r['files_at'] or 'never'}; grabs as of {r['grabs_at'] or 'never'}")
@@ -11228,6 +11476,7 @@ def item_targets(model, n, cli, app, it, ctx, notes=None):
 def _item_targets(model, n, cli, app, it, ctx, notes=None):
     """x264 and cf_score lane rows for one movie or series -> (rows, unsafe seasons). notes: a list that gets, in
     words, each reason a part of this title is not a target (why-not)"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
     rows, unsafe = [], 0
@@ -11713,6 +11962,7 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
 def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets, meta, mem, want, lang_f, bad_f, hdr_f,
               now_ts, note):
     """one title's fix-lane rows and listed files"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     rows, listed = [], []
     prof = pfull.get(it.get("qualityProfileId")) or {}
     pname = prof.get("name") or ""
@@ -12422,6 +12672,7 @@ def search_min_tier(model, cli, app, r, min_tier, near=None):
 def probe_target(model, cli, app, r, near):
     """GET /release (an interactive search: indexer load, no grab): the best approved release and whether it beats
     the current file"""
+    model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     q = f"/release?movieId={r['id']}" if app == "radarr" else f"/release?seriesId={r['id']}&seasonNumber={r['season']}"
     allr = cli.get(q) or []
     note_near_misses(near, target_key(r), allr, model, 0)
@@ -12826,6 +13077,7 @@ def write_sweep_targets(model, plan):
 
 def search_target(model, cli, app, r, near):
     """-> (note, grabbed or None, pending). Upgrade lanes with sweep_min_tier grab only a release at that tier."""
+    model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
         g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
         return (f"grabbed {g}" if g else "nothing at the minimum rank"), g, False
@@ -16021,6 +16273,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
     loops, Prowlarr privacy; it also collects every download seen."""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     ctx = ctx if ctx is not None else {}
     if app == "lidarr":
         q = queue_read(cli, app, "&includeArtist=true&includeAlbum=true")
@@ -31239,6 +31492,7 @@ HISTORY_KEEP_MONTHS = 14
 
 def history_rollup(model, n, app, cli, files, mis, items):
     """one line per instance per audit in state/history/YYYY-MM.jsonl"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     by_codec = collections.Counter(f.get("codec") or "?" for f in files)
     by_tier = collections.Counter()
     for f in files:
@@ -43578,6 +43832,7 @@ def main(argv=None):
                                      "are several)")
     sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
+    sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, read-only)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     p("backup")
