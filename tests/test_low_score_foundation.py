@@ -357,20 +357,20 @@ class PageRows(G.Page):
 
     def test_n16_on_the_row(self):
         it = self.lang_items()
-        self.assertNotIn("gate", it["language:radarr-archive:2011"])
+        self.assertNotIn("gate", it["language:radarr-archive:t:21:first"])
         self.assertIn("No Let the upgrade search replace… button here: this library is Read only",
-                      it["language:radarr-archive:2011"]["fix"])
-        self.assertNotIn("No Let the upgrade search replace", it["language:radarr:1011"]["fix"])
-        self.assertNotIn("No Let the upgrade search replace", it["language:radarr:1012"]["fix"])   # FLUX: not legacy
+                      it["language:radarr-archive:t:21:first"]["fix"])
+        self.assertNotIn("No Let the upgrade search replace", it["language:radarr:t:11:first"]["fix"])
+        self.assertNotIn("No Let the upgrade search replace", it["language:radarr:t:12:first"]["fix"])   # FLUX: not legacy
 
     def test_left_why(self):
-        self.assertEqual(self.svc.replabel_left_why(["language:radarr:1011", "language:radarr-archive:2011",
-                                                     "language:radarr:1012"]),
+        self.assertEqual(self.svc.replabel_left_why(["language:radarr:t:11:first", "language:radarr-archive:t:21:first",
+                                                     "language:radarr:t:12:first"]),
                          [("radarr-archive", "this library is Read only, so this page doesn't change its files"),
                           ("radarr", "no legacy-labelled file in it, as the last check saw it (Check again to "
                                      "refresh)")])
         self.login()
-        p = self.svc.replabel_preview(["language:radarr:1011", "language:radarr-archive:2011"])
+        p = self.svc.replabel_preview(["language:radarr:t:11:first", "language:radarr-archive:t:21:first"])
         self.assertEqual(p["left"], 1)
         self.assertEqual(p["left_why"][0][0], "radarr-archive")
 
