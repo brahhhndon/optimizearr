@@ -17994,7 +17994,8 @@ def cardify(body):
                     attrs += " class=lib"                       # radarr-4k never breaks at its hyphen
                 # 1.0.6 (R6, design 9.5): a long value (a sentence, an error) or a field reads label over value on
                 # a phone, so it gets the card's whole width instead of the column beside a 30% label
-                stk = " data-stk" if i[0] > 1 and "data-stk" not in attrs and _card_stacks(mc.group(2)) else ""
+                stk = " data-stk" if (i[0] > 1 and "data-stk" not in attrs and extra != "tasks"
+                                      and _card_stacks(mc.group(2))) else ""      # Tasks: one label/value layout
                 return (f"<td data-label='{html.escape(html.unescape(lab), quote=True)}'{stk}{attrs}>"
                         f"<div class=v>{mc.group(2)}</div></td>")       # one grid item per cell on a phone
             return f"<tr{mr.group(1)}>" + re.sub(r"<td(\s[^>]*)?>(.*?)</td>", cell, mr.group(2), flags=re.S) + "</tr>"
@@ -25685,7 +25686,94 @@ def waiting_app_words(n):
     return "waiting for " + INTEGRATION_EDITORS.get(need[0], (need[0],))[0]
 
 
-def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None):
+TASKS_SORTS = ("job", "result", "last", "took", "next")
+TASKS_SHOWS = ("findings", "failed", "writers", "off")
+TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
+TASKS_SHOW_RX = re.compile(r"(?:findings|failed|writers|off)\Z")
+TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
+TASKS_SHOW_WORDS = (("", "All"), ("findings", "Findings"), ("failed", "Failed or needs a setting"),
+                    ("writers", "Writers"), ("off", "Off"))
+
+
+def tasks_view(q):
+    """Tasks' query -> (sort, dir, show), each checked against its fixed list; anything else is left out (the default
+    order and every job). dir is only kept with a sort"""
+    q = q if isinstance(q, dict) else {}
+
+    def one(k, rx):
+        v = q.get(k)
+        return v if isinstance(v, str) and rx.match(v) else ""
+    sort = one("sort", TASKS_SORT_RX)
+    return sort, (one("dir", TASKS_DIR_RX) or "asc") if sort else "", one("show", TASKS_SHOW_RX)
+
+
+def tasks_sort_rows(rows, sort, d):
+    """rows (rank, index, name, job, kind, pill) in the order a heading asks for. No sort: failing first, then the
+    config's order. A job with nothing for a time column goes last whichever way it is sorted"""
+    rows = sorted(rows, key=lambda x: (x[0], x[1]))
+    if not sort or sort == "result":
+        return rows[::-1] if d == "desc" and sort else rows
+    if sort == "job":
+        return sorted(rows, key=lambda x: job_label(x[2])[0].lower(), reverse=d == "desc")
+
+    def val(x):
+        j = x[3]
+        if sort == "took":
+            v = j.get("duration")
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        dt = local_dt(j.get(sort))
+        try:
+            return dt.timestamp() if dt else None
+        except (OverflowError, OSError, ValueError):
+            return None
+    vals = [(val(x), x) for x in rows]
+    have = sorted([t for t in vals if t[0] is not None], key=lambda t: t[0], reverse=d == "desc")
+    return [x for _, x in have] + [x for v, x in vals if v is None]
+
+
+def tasks_filter_ok(show, x, is_on):
+    """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show?"""
+    if not show:
+        return True
+    if show == "findings":
+        return x[4] == "findings"
+    if show == "failed":
+        return x[4] in ("failed", "setup")
+    if show == "writers":
+        return schedule_group(x[2]) == SCHEDULE_WRITERS_GROUP
+    return not is_on
+
+
+def tasks_first_line(line):
+    """a job's sentence as one short line on Tasks: the lead-in "Reads only." dropped (its badge says it), the first
+    sentence, held to about 90 characters -> (the line, whether words were left out of it)"""
+    t = re.sub(r"^Reads only\.\s+", "", str(line or "").strip())
+    first = job_line_split(t)[0] or t
+    if len(first) > 90:
+        return first[:90].rsplit(" ", 1)[0].rstrip(",;:- ") + "…", True
+    return first, first != t
+
+
+def task_name_html(n, jlog=""):
+    """a job's cell on Tasks: its name and a small Reads only / Changes things badge, one short line under it (the
+    whole sentence behind "More" when words were left out), then its log, dots and Schedule link on a line of their
+    own. The line is hidden on a phone, where the card keeps the name, result and times"""
+    name, line = job_label(n)
+    badge = (" <span class='pill p-warn jbadge'>Changes things</span>" if schedule_group(n) == SCHEDULE_WRITERS_GROUP
+             else " <span class='pill p-mut jbadge'>Reads only</span>")
+    short, cut = tasks_first_line(line)
+    full = re.sub(r"^Reads only\.\s+", "", str(line or "").strip())
+    desc = ""
+    if short:
+        desc = f"<div class='mut jdesc'>{settings_links_html(short)}"
+        if cut and full:
+            desc += (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}"
+                     "</div></details>")
+        desc += "</div>"
+    return f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}{desc}{jlog}"
+
+
+def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None):
     """the Status page's Jobs panel: a pill per job, failing and running first, its log in its row, off jobs folded.
     A job whose app isn't set up (configured: the config blocks present) is folded with the off ones and offers its
     Integrations card instead of Run now (a grey "waiting for <app>" pill, never a green OK). fix_counts: To fix's
@@ -25703,11 +25791,25 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     on.sort(key=lambda x: (x[0], x[1]))
     counts = collections.Counter(x[4] for x in on)
     head = ("<tr><th>job</th><th>result</th><th>last run</th><th class=num>took</th><th>next</th><th><span class=sr>Actions</span></th></tr>")
+    v_sort, v_dir, v_show = view or ("", "", "")
+    if view is not None:
+        def _href(k, dr):
+            return page_url("/system/tasks", show=v_show, sort=k, dir=dr)
+        head = ("<tr>" + sort_th("job", "job", v_sort, v_dir, _href) + sort_th("result", "result", v_sort, v_dir, _href)
+                + sort_th("last run", "last", v_sort, v_dir, _href) + sort_th("took", "took", v_sort, v_dir, _href, "num")
+                + sort_th("next", "next", v_sort, v_dir, _href) + "<th><span class=sr>Actions</span></th></tr>")
 
     def row(x, is_on=True, short=False):
         _, _, n, j, kind, pill = x
         tail = ""
-        if log_links:
+        if log_links and view is not None:
+            log = ""
+            tail = (f"<div class=jlog><a href='/system/logs?job={_e(n)}' aria-label='{_e(job_label(n)[0])} log'>log</a> "
+                    f"{run_dots(n, j, (anchors or {}).get(n) if anchors is not None else None)}"
+                    + (f" <span class=nw>· <a href='{schedule_href(n)}' aria-label='{_e(job_label(n)[0])}: "
+                       "Settings → Schedule'>schedule</a></span>" if is_on or job_missing_app(n, configured) else "")
+                    + "</div>")
+        elif log_links:
             # the log link inline after the job's sentence, a link colour like every other link
             # A12: "· log ●●●" one unit, never "·" ending a line and "log" starting the next
             log, tail = "", (f"&nbsp;<span class=nw>· <a href='/system/logs?job={_e(n)}' aria-label='{_e(job_label(n)[0])} "
@@ -25730,7 +25832,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "can be started from this page'>schedule only</span>")
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
-        return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{job_name_html(n, tail=tail, short=log_links)}{log}</td>"
+        return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}"
                 f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ''}"
                 + verify_changed_html(n, j)
@@ -25758,7 +25860,10 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
            + (" The dots after a job are its last runs, oldest first: green worked, blue found something, amber "
               "needs a setting, red failed; each links to that run in the log (a faded dot's run is no longer in the "
               "lines the log page shows)." if dots else "")
-           + "</p><table class=tasks>" + head + "".join(row(x) for x in on) + "</table>"]
+           + "</p>"]
+    if view is not None:
+        return _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now)
+    out.append("<table class=tasks>" + head + "".join(row(x) for x in on) + "</table>")
     if off:
         short = not any(x[3].get("last") or x[3].get("duration") for x in off)
         waiting = sum(1 for x in off if x[3].get("enabled") and job_missing_app(x[2], configured))
@@ -25772,6 +25877,54 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    + ("<table class='tasks toff'><tr><th>job</th><th>result</th><th>next</th><th><span class=sr>"
                       "Actions</span></th></tr>" if short else "<table class=tasks>" + head)
                    + "".join(row(x, False, short) for x in off) + "</table></details>")
+    out.append("</section>")
+    return "".join(out)
+
+
+def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now):
+    """Tasks' body (view = (sort, dir, show) from tasks_view): filter chips with counts, then the jobs under the
+    Schedule tab's groups (Core checks, Writers, ...), each group with its count, the sort applied inside a group;
+    jobs that are off in their own fold. Links only: no write"""
+    sort, d, show = view
+    both = [(x, True) for x in on] + [(x, False) for x in off]
+    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k, x, o))}",
+                               page_url("/system/tasks", show=k, sort=sort, dir=d), k)
+                              for k, lbl in TASKS_SHOW_WORDS], show))
+
+    def body(rows, is_on, cols, short=False):
+        keep = tasks_sort_rows([x for x in rows if tasks_filter_ok(show, x, is_on)], sort, d)
+        html_ = ""
+        for g in SCHEDULE_GROUPS:
+            items = [x for x in keep if schedule_group(x[2], job_missing_app(x[2], configured)) == g]
+            if items:
+                html_ += (f"<tbody><tr class=grp><td colspan={cols}><b>{_e(g)}</b> <span class=mut>· "
+                          f"{_e(plural(len(items), 'job'))}</span></td></tr>"
+                          + "".join(row(x, is_on, short) for x in items) + "</tbody>")
+        return html_, len(keep)
+    if show != "off":
+        html_, n = body(on, True, 6)
+        out.append("<table class=tasks>" + head + html_ + "</table>" if n else
+                   "<p class=mut>No job here matches that filter. <a href='" + _e(page_url("/system/tasks")) +
+                   "'>Show all jobs</a></p>")
+    if off:
+        short = not any(x[3].get("last") or x[3].get("duration") for x in off)
+
+        def _href(k, dr):
+            return page_url("/system/tasks", show=show, sort=k, dir=dr)
+        hd = ("<tr>" + sort_th("job", "job", sort, d, _href) + sort_th("result", "result", sort, d, _href)
+              + sort_th("next", "next", sort, d, _href) + "<th><span class=sr>Actions</span></th></tr>") if short else head
+        html_, n = body(off, False, 4 if short else 6, short)
+        if n:
+            shown = [x for x in off if tasks_filter_ok(show, x, False)]
+            waiting = sum(1 for x in shown if x[3].get("enabled") and job_missing_app(x[2], configured))
+            label = f"{plural(len(shown) - waiting, 'job')} off" if not waiting else \
+                f"{plural(len(shown) - waiting, 'job')} off, {waiting} waiting for an app"
+            out.append(f"<details{' open' if show in ('off', 'writers') else ''}><summary>{label}</summary><p class=mut>"
+                       "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that write stay "
+                       "off until you turn them on. A job that reads an app you haven't set up waits here until you add "
+                       "it on <a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>"
+                       "<table class='tasks toff'>" if short else "<table class=tasks>")
+            out.append(hd + html_ + "</table></details>")
     out.append("</section>")
     return "".join(out)
 
@@ -30463,7 +30616,7 @@ def log_names():
     return tuple(JOB_ORDER) + LOG_EXTRA
 
 
-def render_tasks(st, anchors=None):
+def render_tasks(st, anchors=None, q=None):
     """/system/tasks: every job with its result, last and next run, run time and Run now (as Sonarr's System → Tasks)"""
     # a job's summary names its files as the container sees them (/config/...): on Unraid's local connection, one
     # line says which host folder that is (the template's, as About says next to each path)
@@ -30475,7 +30628,8 @@ def render_tasks(st, anchors=None):
                                                          configured=st.get("configured"),
                                                          fix_counts=st.get("to_fix"), anchors=anchors,
                                                          old_n=(st.get("run_all") or {}).get("old")
-                                                         if isinstance(st.get("run_all"), dict) else None) + host
+                                                         if isinstance(st.get("run_all"), dict) else None,
+                                                         view=tasks_view(q)) + host
                 + zone_note("Run times and next runs"),
                 refresh=30 if any(j.get("running") or j.get("queued") for j in st["jobs"].values()) else False)
 
@@ -50571,6 +50725,23 @@ CSS += ("\ndetails.jmore{margin:2px 0 0}details.jmore>summary{font-size:12.5px;c
         # L9 (1.0.6): a phone card's Run now starts at the card's edge (its cell has no label to line up with)
         "@media (max-width:760px){table.cards.tasks tr>td:last-child{display:block}"
         "table.cards.tasks tr>td:last-child::before{display:none}}")
+# 1.0.8 (A1): Tasks: Took right-aligned under its heading with room before Next; the arrow of a sorted number column
+# sits before the word so the digits and the heading share one right edge; filter chips, group rows, a quiet line
+# under each job, and a short phone card (the description line is hidden there, the name keeps its badge)
+CSS += ("\n@media (min-width:761px){table.tasks th.num,table.tasks td.took{text-align:right;padding-right:20px}"
+        "table.tasks th:nth-child(4){width:96px}"
+        "table.tasks th.num a.srt.asc::after,table.tasks th.num a.srt.desc::after{content:none}"
+        "table.tasks th.num a.srt.asc::before{content:'\\25B2 ';font-size:9px;vertical-align:1px}"
+        "table.tasks th.num a.srt.desc::before{content:'\\25BC ';font-size:9px;vertical-align:1px}}"
+        "\ntable.tasks th a.srt{color:var(--link)}table.tasks th a.srt:hover{text-decoration:underline}"
+        "table.tasks .jbadge{font-size:11px;margin-left:4px;vertical-align:1px}"
+        "table.tasks .jdesc{font-size:13px;margin-top:2px}table.tasks .jlog{font-size:13px;margin-top:2px}"
+        "table.tasks tr.grp td{padding:8px 8px 6px}table.tasks tbody+tbody tr.grp td{border-top:1px solid var(--line2)}"
+        "\n@media (max-width:760px){table.cards.tasks .jdesc{display:none}"
+        "table.cards.tasks tr:not(.grp)>td{grid-template-columns:5.5rem 1fr;column-gap:8px}"
+        "table.cards.tasks tr>td:first-child .jlog{margin-top:4px}"
+        "table.cards.tasks tr>td:last-child .btn,table.cards.tasks tr>td:last-child button{padding:4px 12px;"
+        "min-height:34px;font-size:13px}}")
 # M24 (1.0.6): Indexers: the health table's buttons in a last cell of their own; Sync now… and Set the suggested
 # priorities… 12 px clear of the table they belong to
 CSS += ("\ntd.ixact{white-space:nowrap;width:1%}td.ixact div.acts{margin:0;flex-wrap:nowrap}td.ixact div.ok{white-space:normal}"
@@ -60143,7 +60314,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 st["run_all"] = self.service.run_all_counts()
             except Exception:                # noqa: BLE001  Tasks never fails over its Run all row
                 st["run_all"] = None
-            return self._send(200, render_tasks(st, log_shown_anchors(self.service.state_dir, list(st["jobs"]))),
+            return self._send(200, render_tasks(st, log_shown_anchors(self.service.state_dir, list(st["jobs"])), q),
                               "text/html; charset=utf-8")
         if path == "/system/logs":
             job = q.get("job")
