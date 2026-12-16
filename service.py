@@ -34228,9 +34228,13 @@ def strike_when(r, hold, at=None):
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
-def _strike_time(ts):
-    d = local_dt(ts)
-    return f"<td class=mono>{_e(f'{d:%Y-%m-%d %H:%M}') if d else '-'}</td>"
+def _strike_time(ts, now=None):
+    """V12: the app's own time words (today 05:00, 12 min ago; the full date on hover), never a mono ISO stamp"""
+    d = local_dt(ts) if ts else None
+    if not d:
+        return "<td class=mut>-</td>"
+    nd = local_dt(now if now is not None else time.time())
+    return f"<td>{when_rel_html(d.isoformat(timespec='seconds'), nd)}</td>"
 
 
 def render_strike_recent(rep, hold):
@@ -34238,12 +34242,13 @@ def render_strike_recent(rep, hold):
     ents = strike_entries(clean_report("queue", rep) if isinstance(rep, dict) else None)
     if not ents:
         return ""
-    trs = "".join(f"<tr>{_strike_time(ts) if ts else '<td class=mono>-</td>'}<td>{strike_pill(r.get('category'))}</td>"
-                  f"<td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span></td>"
-                  f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td></tr>"
+    # the download first: on a phone each row is a card headed by its title, not by a time
+    trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span></td>"
+                  f"<td>{strike_pill(r.get('category'))}</td>"
+                  f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}</tr>"
                   for ts, r, _ in ents[:STRIKES_RECENT])
     return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><table class=strikes><tr>"
-            "<th>last strike</th><th>reason</th><th>download</th><th class=num>strikes</th></tr>"
+            "<th>download</th><th>reason</th><th class=num>strikes</th><th>last strike</th></tr>"
             f"{trs}</table><p><a href='/queue/strikes'>View all {plural(len(ents), 'download')} with strikes →"
             "</a></p></section>")
 
@@ -34261,20 +34266,21 @@ def render_queue_strikes(rep, hold):
         return page("Strikes", intro + all_clear("No strikes.", f"No download has a strike at the last check "
                                                                 f"({when_text(rep.get('at'))})."))
     trs = []
+    nd = local_dt(time.time())
     for ts, r, log in ents:
-        times = "".join(f"<li><span class=mono>{_e(f'{d:%Y-%m-%d %H:%M}')}</span> {strike_pill(c)} "
-                        f"<span class=mut>strike {n}</span></li>"
+        times = "".join(f"<li><span class=nw title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span> "
+                        f"{strike_pill(c)} <span class=mut>strike {n}</span></li>"
                         for t, c, n in log for d in [local_dt(t)] if d)
-        trs.append(f"<tr>{_strike_time(ts) if ts else '<td class=mono>-</td>'}<td>{strike_pill(r.get('category'))}</td>"
-                   f"<td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))} · "
+        trs.append(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))} · "
                    f"{_e(str(r.get('release') or '')[:200])}</span>"
                    + (f"<details class=slog><summary>{plural(len(log), 'strike')}</summary><ul>{times}</ul></details>"
                       if times else "") +
-                   f"</td><td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>"
+                   f"</td><td>{strike_pill(r.get('category'))}</td>"
+                   f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}"
                    f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
-                "<table class=strikes><tr><th>last strike</th><th>reason</th><th>download</th>"
-                "<th class=num>strikes</th><th>removed</th></tr>" + "".join(trs) + "</table>")
+                "<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
+                "<th>last strike</th><th>removed when</th></tr>" + "".join(trs) + "</table>")
 
 
 QUEUE_BACK_RX = re.compile(r"^/queue\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"

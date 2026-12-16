@@ -219,7 +219,10 @@ class Strikes(unittest.TestCase):
         page = S.render_queue_strikes(self.REP, None)
         self.assertIn("Demo &lt;Film&gt;", page)
         self.assertNotIn("Demo <Film>", page)
-        self.assertIn("class=mono", page)
+        self.assertNotIn("class=mono", page)                       # V12: the app's time words, not ISO
+        self.assertIn("<time title=", page)
+        self.assertIn("<th>removed when</th>", page)
+        self.assertLess(page.index("<th>download</th>"), page.index("<th>last strike</th>"))
         self.assertIn("after 1 more strike", page)
         self.assertIn("on the next run", page)
         self.assertIn("aria-label='Queue pages'", page)
