@@ -67621,8 +67621,9 @@ CSS += (
     "nav a.mfix:hover{background:var(--sideact);border-color:var(--sidehi);text-decoration:none}"
     "nav a.mfix:focus-visible{outline:2px solid var(--sidefocus);outline-offset:2px}}"
     # (A27, F22) To fix's top tools: always shown above the phone line; one line that opens them on a phone
-    "\ninput.fxtt{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}label.fxttl{display:none}"
-    "@media (max-width:760px){label.fxttl{display:flex;align-items:center;gap:10px;min-height:44px;margin:0 0 10px;"
+    "\ninput.fxtt{display:none;position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}"
+    "label.fxttl{display:none}"
+    "@media (max-width:760px){input.fxtt{display:block}label.fxttl{display:flex;align-items:center;gap:10px;min-height:44px;margin:0 0 10px;"
     "padding:8px 12px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--surf);color:var(--hi);"
     "font-weight:600;cursor:pointer}"
     "label.fxttl>span.fxttw{margin-left:auto;font-weight:500;color:var(--text);font-size:13px}"
@@ -67635,11 +67636,15 @@ CSS += (
     # (A26, F9, F22) a row's actions on a phone: a long label wraps inside its button, so More keeps its place on the
     # same line as the button before it, never a line of its own
     "\n@media (max-width:760px){td.act .acts{flex-wrap:wrap;align-items:center}"
-    "td.act .acts>:not(span.rmenu){max-width:calc(100% - 92px);min-width:0}"
-    "td.act .acts>:not(span.rmenu):is(a.btn,form)>button,td.act .acts>a.btn,td.act .acts>form>button{white-space:normal;"
-    "text-align:center;height:auto;min-height:40px;line-height:1.25;padding-block:6px;overflow-wrap:break-word;"
+    "td.act .acts:has(>span.rmenu)>:not(span.rmenu){max-width:calc(100% - 92px);min-width:0}"
+    "td.act .acts:has(>span.rmenu)>a.btn,td.act .acts:has(>span.rmenu)>form>button{white-space:normal;"
+    "text-align:center;height:auto;min-height:40px;line-height:1.25;padding:6px 10px;overflow-wrap:break-word;"
     "max-width:100%}"
-    "td.act .acts>span.rmenu{flex:none}}"
+    "td.act .acts>span.rmenu{flex:none}"
+    # two buttons and More: one line, the buttons sharing what More leaves (their words wrap inside them)
+    "td.act .acts:has(>span.rmenu):not(:has(>:nth-child(4))):not(:has(>form.stagepick)){flex-wrap:nowrap}"
+    "td.act .acts:has(>span.rmenu):not(:has(>:nth-child(4))):not(:has(>form.stagepick))>:not(span.rmenu){"
+    "flex:0 1 auto}}"
     # (A28, C11) a sort pill or a segmented control wraps on a phone, never cut off at the edge
     "\n@media (max-width:760px){div.qf,div.qf.sortp{flex-wrap:wrap;overflow-x:visible;background:var(--surf2);"
     "row-gap:2px}div.qf>a{white-space:nowrap}}"
@@ -67711,7 +67716,9 @@ CSS += (
     # every card scrolls a too-wide table sideways (section{overflow-x:auto}), which would also hold a sticky header
     # inside it: a card with a long table lets it out instead. The layout check proves none of those tables is wider
     # than its card at 1400 and 1280 px (any that were would scroll the page sideways, a finding)
-    "section:has(tbody>tr:nth-child(16)){overflow:visible}section#words{overflow:visible}"
+    # (a table with an actions column, Storage's when its rows have buttons, can be wider than the card: it keeps the
+    # card's own sideways scroll, and so no sticky header)
+    "section:has(tbody>tr:nth-child(16)):not(:has(th.act)){overflow:visible}section#words{overflow:visible}"
     "main table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{position:sticky;"
     "top:calc(var(--headh) + 61px);z-index:2;background:var(--surf);box-shadow:0 1px 0 var(--line2)}"
     "main:has(div.sidx) table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{"
@@ -67745,6 +67752,9 @@ CSS += (
     "nav a.brand:hover{background:var(--sideact);text-decoration:none}"
     "div.sidx a.sp.top:hover{color:var(--hi)}label.rml:hover{color:var(--hi);text-decoration-style:solid}"
     "a.chip:hover,a.fopen:hover,a.fclose:hover,a.kfl:hover{text-decoration:underline}"
+    "details>summary:not(:has(h2,h3)):hover{text-decoration-line:underline;text-underline-offset:3px}"
+    "input[type=checkbox].sw:not([disabled]):hover{box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 28%,transparent)}"
+    ":is(p,div.fxone):has(+input.rmt:not(:checked))+input.rmt+label.rml:hover{color:var(--hi)}"
 )
 
 SETTINGS_TAB_LEAD = {

@@ -89,13 +89,16 @@ class FixFirstScreen(unittest.TestCase):
     def test_label_only_on_a_phone(self):
         c = css()
         self.assertIn("label.fxttl{display:none}", c)
+        # no tab stop on a wide screen, where its label is hidden
+        self.assertIn("input.fxtt{display:none;", c)
+        self.assertIn("@media (max-width:760px){input.fxtt{display:block}", c)
         self.assertIn("input.fxtt:not(:checked)~div.fxtools{display:none}", c)
         self.assertIn("input.fxtt:focus-visible+label.fxttl{outline", c)
 
 
 class PhoneRules(unittest.TestCase):
     def test_more_keeps_its_line(self):
-        self.assertIn("td.act .acts>:not(span.rmenu){max-width:calc(100% - 92px);min-width:0}", css())
+        self.assertIn("td.act .acts:has(>span.rmenu)>:not(span.rmenu){max-width:calc(100% - 92px);min-width:0}", css())
 
     def test_pills_wrap_not_clip(self):
         self.assertIn("@media (max-width:760px){div.qf,div.qf.sortp{flex-wrap:wrap;overflow-x:visible;", css())
@@ -147,7 +150,7 @@ class EmptyStates(unittest.TestCase):
 class StickyAndIndex(unittest.TestCase):
     def test_long_tables_sticky_on_wide_screens(self):
         c = css()
-        self.assertIn("section:has(tbody>tr:nth-child(16)){overflow:visible}", c)
+        self.assertIn("section:has(tbody>tr:nth-child(16)):not(:has(th.act)){overflow:visible}", c)
         self.assertIn("main table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{position:sticky;", c)
 
     def test_help_letters_stay_in_view(self):
