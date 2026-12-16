@@ -14120,7 +14120,7 @@ class Service:
         st["checklist"] = self.checklist(st)
         st["setup_na"] = self.setup_not_needed()
         # the sidebar's Setup badge reads this (nav_state runs on every page and can't build the checklist itself)
-        counted = [x for x in st["checklist"] if x[0] not in st["setup_na"]]     # as Setup counts them
+        counted = setup_counted(st["checklist"], st["setup_na"])                # as Setup counts them
         self._setup_progress = (sum(1 for x in counted if x[1]), len(counted))
         self._setup_progress_at = time.monotonic()
         st["setup_hidden"] = self.setup_banner_hidden() == list(self._setup_progress)
@@ -26057,12 +26057,22 @@ def restore_config_note(kept=None, after_apply=True):
             "moves back on Changes. Until the two match, the nightly config check fails and the upgrade search waits.")
 
 
+# setup steps Setup lists but never counts: an optional step never keeps setup open, nor the banner, the sidebar's
+# count, Status' verdict or its tiles (1.0.7: a finished install stays "All good" when a new optional step appears)
+SETUP_OPTIONAL = ("phone alerts",)
+
+
+def setup_counted(cl, na=None):
+    """the checklist rows Setup counts: not the ones not needed here, not the optional ones"""
+    na = na or {}
+    return [x for x in cl or [] if isinstance(x, (list, tuple)) and len(x) >= 2 and x[0] not in na
+            and x[0] not in SETUP_OPTIONAL]
+
+
 def setup_left(st):
     """the setup steps still open that apply here (Setup's count), in Setup's order; [] once setup is done or when no
-    checklist was built"""
-    na = st.get("setup_na") or {}
-    return [x[0] for x in st.get("checklist") or [] if isinstance(x, (list, tuple)) and len(x) >= 2 and not x[1]
-            and x[0] not in na]
+    checklist was built. An optional step (SETUP_OPTIONAL) is never among them"""
+    return [x[0] for x in setup_counted(st.get("checklist"), st.get("setup_na")) if not x[1]]
 
 
 def _nw_join(parts):
@@ -26077,7 +26087,7 @@ def setup_next_line(st):
     left = setup_left(st)
     if not left:
         return ""
-    cl = [x for x in st.get("checklist") or [] if x[0] not in (st.get("setup_na") or {})]
+    cl = setup_counted(st.get("checklist"), st.get("setup_na"))
     done = sum(1 for x in cl if x[1])
     nxt = left[0]
     why = ("this one turns the upgrade search on" if nxt == "sweep enabled" else
@@ -27095,8 +27105,9 @@ def render(st, libs=None):
     busy = any(j.get("running") or j.get("queued") for j in (st.get("jobs") or {}).values())
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
-    # a step that isn't needed here (Setup lists it as such) neither keeps the banner up nor is its "next"
-    counted = [x for x in cl if x[0] not in na]
+    # a step that isn't needed here (Setup lists it as such) neither keeps the banner up nor is its "next"; nor is an
+    # optional one
+    counted = setup_counted(cl, na)
     gaps = status_guard_gaps(st)
     open_ = counted and not all(x[1] for x in counted) and not st.get("setup_hidden")
     banner = open_ and setup_banner_needed(st, cl, na, counted)
@@ -27393,13 +27404,20 @@ def setup_hint_html(hint):
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
-    counted = [x for x in cl if x[0] not in na]
+    counted = setup_counted(cl, na)
     done = sum(1 for x in counted if x[1])
-    open_rows, done_rows = [], []
+    open_rows, done_rows, opt_rows = [], [], []
     cur_n = None
     n = 0
     for key, ok, hint in cl:
         title, why = SETUP_STEPS.get(key, (key, ""))
+        if key in SETUP_OPTIONAL and key not in na:
+            # an optional step has no number and is never counted: it is listed after the counted ones
+            name = f"<span class=stn aria-hidden=true>–</span> <b>{setup_title(key, title)}</b>"
+            pill = "<span class='pill p-ok'>done</span>" if ok else "<span class='pill p-mut'>optional</span>"
+            (done_rows if ok else opt_rows).append(f"<tr{' class=st-done' if ok else ''}><td>{pill}</td><td class=stc>{name}<div class=mut>"
+                            f"{_e(why)}</div></td><td class=act>{'' if ok else setup_action(key, st)}</td></tr>")
+            continue
         if key in na:
             # a step not needed here has no number: the numbers run 1 … the count Setup says
             name = (f"<span class=stn aria-hidden=true>–</span> <b>{setup_title(key, title)}</b>")
@@ -27430,17 +27448,18 @@ def render_setup(st):
                          f"{'next' if cur else 'to do'}</span></td><td class=stc>{name}{more}</td><td class=act>{act}</td></tr>")
     th = "<tr><th>State</th><th>Step</th><th class=act><span class=sr>Action</span></th></tr>"
     all_done = bool(cl) and not open_rows
-    n_na = len(done_rows) - done            # the folded rows are the done steps and the ones not needed
+    n_na = sum(1 for x in cl if x[0] in na)  # the folded rows are the done steps and the ones not needed
+    open_rows += opt_rows                   # after the counted steps, never keeping setup open
     # the steps that wait for a Managed library: the count grows when one is, so say so before it does
     later = [SETUP_STEPS.get(k, (k,))[0] for k in na if str(na[k]).startswith(SETUP_NOT_MANAGED)]
     head = (all_clear(f"Set up: all {len(counted)} steps done", "Everything runs on its own now. "
                       "<a href='/'>Status</a> shows how it is going.") if all_done else
             f"<div class=setg>{arc_gauge(done / len(counted) * 100 if counted else None, 'steps done', f'{done}/{len(counted)}', 110, 'sm')}"
             # 1.0.6 L5: the steps not needed here are a sentence of their own, never read as part of the sum
-            f"<p class=mut>{done} of {len(counted)} {'needed ' if len(cl) > len(counted) else ''}steps done, "
+            f"<p class=mut>{done} of {len(counted)} {'needed ' if n_na else ''}steps done, "
             f"{len(counted) - done} to go."
-            + (f" {plural(len(cl) - len(counted), 'more step')} {'isn' if len(cl) - len(counted) == 1 else 'aren'}'t "
-               "needed here." if len(cl) > len(counted) else "")
+            + (f" {plural(n_na, 'more step')} {'isn' if n_na == 1 else 'aren'}'t "
+               "needed here." if n_na else "")
             + " Work down the list; start with the step marked next."
             + (f" More steps appear once a library is Managed ({_e(' and '.join(later))})." if later else "")
             + "</p></div>")
@@ -30218,7 +30237,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
     na = st.get("setup_na") or {}
     left, n = [], 0
     for k, ok, h in st.get("checklist") or []:
-        if k in na:
+        if k in na or k in SETUP_OPTIONAL:
             continue
         n += 1
         if not ok:
@@ -30681,7 +30700,8 @@ def setup_next_step(st):
     """the first open Setup step in Setup's order as (title, page); () when every needed step is done"""
     na = (st or {}).get("setup_na") or {}
     for x in (st or {}).get("checklist") or []:
-        if isinstance(x, (list, tuple)) and len(x) >= 2 and x[0] not in na and not x[1]:
+        if isinstance(x, (list, tuple)) and len(x) >= 2 and x[0] not in na and x[0] not in SETUP_OPTIONAL and \
+                not x[1]:
             return SETUP_STEPS.get(x[0], (str(x[0]),))[0], SETUP_STEP_PAGE.get(x[0], "/setup")
     return ()
 

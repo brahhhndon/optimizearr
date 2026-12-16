@@ -26,6 +26,37 @@ class Origin(unittest.TestCase):
         self.assertIn("No thanks", act)
 
 
+class OptionalNeverCounts(unittest.TestCase):
+    """a 1.0.6 install with every step done still reads All good after 1.0.7 adds the optional alerts step"""
+    def st(self, alerts=False):
+        cl = [[k, True, ""] for k in ("password set", "config edited", "fleet job ran", "every library reachable",
+                                      "first audit done", "VERIFY PASSED", "naming fixed", "x264 text required",
+                                      "guards working", "private trackers")]
+        cl.append(["phone alerts", alerts, "add a target"])
+        cl.append(["sweep enabled", True, ""])
+        return {"jobs": {}, "sweep": {"enabled": True, "state": "running", "reason": "", "searches": [],
+                                      "stop_requested": False, "waiting_on": None, "waiting_since": None},
+                "guards": [], "audit": None, "groups": None, "versions": {"tool": "1.0.7", "data_version": "x"},
+                "to_fix": {}, "pending_changes": 0, "checklist": cl, "setup_na": {}}
+
+    def test_status_setup_and_counts(self):
+        st = self.st()
+        self.assertEqual(S.setup_left(st), [])
+        self.assertEqual(S.setup_next_line(st), "")
+        self.assertEqual(S.setup_next_step(st), ())
+        self.assertEqual(len(S.setup_counted(st["checklist"])), 11)
+        self.assertIn("All good.", S.needs_you_html(st))
+        self.assertNotIn("Setting up", S.render(st))
+        page = S.render_setup(st)
+        self.assertIn("Set up: all 11 steps done", page)
+        self.assertIn("p-mut'>optional</span>", page)
+        self.assertIn(S.PHONE_ALERTS_ID, page)                         # No thanks is still offered
+        self.assertNotIn("isn't needed here", page)
+        done = S.render_setup(self.st(alerts=True))
+        self.assertNotIn("p-mut'>optional</span>", done)
+        self.assertIn("Get alerts on your phone (optional)", done)
+
+
 class Page(VR.Base):
     def test_no_thanks_marks_it_done_and_the_address_is_filled_in(self):
         self.go()
