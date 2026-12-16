@@ -751,7 +751,7 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   number) and that isn't at 50 yet, only when there is no **Set the suggested priorities…** button (the scorecard has
   no report time or no Prowlarr ids): one number per indexer. The Prowlarr id comes from the same scorecard report's
   `indexer_health` rows.
-- `indexer-suggested` (Indexers page, **Set the suggested priorities (N)…** under the Indexers table): `PUT
+- `indexer-suggested` (Indexers page, **Set the suggested priorities (N)…** under the Grab results by indexer table): `PUT
   /api/v1/indexer/{id}`, `priority` to the scorecard's suggestion (1..50), one indexer at a time, at most 20. The request
   carries only the scorecard report's time (`--target`, 14 digits); arrtool reads the ids and numbers from its own
   `scorecard.json` and refuses when that report has changed since the page was drawn. An indexer is written only when

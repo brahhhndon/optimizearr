@@ -134,7 +134,7 @@ class FailedApply(unittest.TestCase):
 
     def test_f3_step_3_reads_plain_and_ends_without_four_dots(self):
         h = S.render_apply_state(FAILED)
-        self.assertIn("<b class=bad>failed</b> in radarr. Radarr returned an error (HTTP 500) while saving a format.", h)
+        self.assertIn("<span class='pill p-bad'>failed</span> in radarr. Radarr returned an error (HTTP 500) while saving a format.", h)
         self.assertNotIn("Apply failed: radarr", h)
         self.assertNotIn("Restore….", h)
         self.assertIn("APPLY FAILED: radarr: PUT /customformat/12", h)        # the exact line, in the fold

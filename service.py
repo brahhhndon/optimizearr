@@ -11989,7 +11989,10 @@ class Service:
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],
             ["phone alerts", bool(st.get("notify_on")) or notify_declined(self),
              "add a target on Settings → Notifications (an ntfy topic is the quickest), or press No thanks."],
-            ["sweep enabled", bool((st.get("sweep") or {}).get("enabled")),
+            # on in the config, and not stopped by the owner (or on an error): the step follows the search's real state,
+            # as Status' Upgrade search tile says it (B2: "done" here, "stopped by you" there)
+            ["sweep enabled", bool((st.get("sweep") or {}).get("enabled")) and not sweep_stopped_word(st.get("sweep")),
+             sweep_stopped_hint(st.get("sweep")) or
              "once the plan is applied and the safety checks work: turn it on here or on Settings → Schedule"],
         ]
 
@@ -12765,9 +12768,7 @@ class Service:
         for n, v in sorted((up.get("instances") or {}).items()):
             # Keep this copy is advised only where the library has a Keep profile
             has_keep = "Keep" in (ovc.get(n) or ())
-            for r in v.get("flagged") or []:
-                if _strs(r.get("flags")) and not upgrade_flags(r):
-                    continue                      # a steady climb an older report still flagged: no loop
+            for r in upgrade_flagged(v):          # a steady climb an older report still flagged: no loop
                 r = dict(r, flags=upgrade_flags(r))
                 sn = upgrade_snooze(n, v.get("app"), r, self.libs(), skipped)
                 skipping = bool(sn and sn.get("snoozed"))
@@ -13992,6 +13993,36 @@ class Service:
         c = collections.Counter(i["area"] for i in items if not i["ignored"] and not i.get("resolved")
                                 and not i.get("staged") and not i.get("info"))
         return {a: c[a] for a in FIX_AREAS if c[a]}
+
+    def fix_area_tally(self, areas, lib=None):
+        """{area: {"todo", "rows", "hidden", "filed", "resolved", "staged"}} of To fix's rows in areas (one library's
+        and the rows tied to none, under a library filter, as To fix filters): "todo" is the number To fix's link and
+        Status show (fix_row_live), the rest say where the other rows went. Mis-scored files and Upgrades name To fix's
+        number from here, so a page that links to To fix says the count it will find (B1, A8)"""
+        out = {a: collections.Counter() for a in areas}
+        try:
+            items = self.fix_items()
+        except Exception:                    # an odd report only loses the counts beside the link
+            return {}
+        for i in items:
+            a = i.get("area")
+            if a not in out or (lib and not fix_lib_match(i, lib)):
+                continue
+            c = out[a]
+            c["rows"] += 1
+            if fix_row_live(i):
+                c["todo"] += 1
+            elif i.get("ignored"):
+                c["hidden"] += 1
+            elif i.get("resolved"):
+                c["resolved"] += 1
+            elif i.get("staged"):
+                c["staged"] += 1
+            elif i.get("filed"):
+                c["filed"] += 1
+            else:
+                c["notes"] += 1
+        return {a: dict(c) for a, c in out.items()}
 
     def _safe_mismatch_counts(self):
         """mismatch_counts of the last audit (Status says "N files in M groups" beside To fix's row count)"""
@@ -17286,8 +17317,9 @@ section.st-stale .stn{border-color:var(--amber);color:var(--amber)}
 section.st-stale{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
 div.stepline{width:2px;height:18px;margin:-18px 0 0 31px;background:var(--line2)}
 div.stepline.done{background:var(--accent)}
-td .stn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;
-border:2px solid var(--line2);color:var(--mut);font-size:12.5px;font-weight:650}
+td .stn{display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;min-width:24px;height:24px;border-radius:12px;
+box-sizing:border-box;padding:0 5px;border:2px solid var(--line2);color:var(--mut);font-size:12.5px;font-weight:650;
+font-variant-numeric:tabular-nums;line-height:1}
 tr.st-done td .stn{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
 tr.cur td .stn{border-color:var(--link);color:var(--hi)}
 td.stc{position:relative}table.setupt td:first-child{width:1%;white-space:nowrap}main .content p.zone,p.zone{max-width:none}ul.stways{margin:2px 0 0;color:var(--mut);font-size:13.5px}ul.stways>li{margin:2px 0}
@@ -22322,7 +22354,34 @@ FIX_ARR_PATH = {"queue": "/activity/queue", "health": "/system/status", "loops":
 FIX_CHECK = dict({a: j for j, areas in FIX_SOURCES.items() for a in areas}, health="fleet",
                  drift="drift", group="group-audit", newgroups="groups-report", trash="trash-watch", dict="dict-watch",
                  loops="upgrade-report")
-APP_NAMES = {"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readarr": "Readarr", "prowlarr": "Prowlarr"}
+# an area more than one check fills (Media server out of step: plex-check for Plex, media-check for Jellyfin and Emby):
+# every one of them, so the area's "checked …", Check again and "from before the update" follow the check that runs
+FIX_CHECK_ALL = {a: tuple(j for j, areas in FIX_SOURCES.items() if a in areas) for a in FIX_CHECK}
+FIX_CHECK_ALL = {a: js for a, js in FIX_CHECK_ALL.items() if len(js) > 1}
+
+
+def fix_check_job(area, job_of=None):
+    """the check behind an area: FIX_CHECK's, or for an area two checks fill (FIX_CHECK_ALL) the one that is on, then
+    the one that ran last (job_of(name) -> its job view). The dict alone named the last one listed (media-check for
+    the Plex rows too), so an area whose rows plex-check made showed its old result with no Check again (P0, A7)"""
+    cands = FIX_CHECK_ALL.get(area)
+    if not cands or job_of is None:
+        return FIX_CHECK.get(area)
+    best, key = FIX_CHECK.get(area), None
+    for n in cands:
+        try:
+            j = job_of(n)
+        except Exception:                    # an odd job view only loses the pick
+            j = None
+        if not isinstance(j, dict):
+            continue
+        k = (bool(j.get("enabled")), j.get("rc") is not None, str(j.get("last") or ""))
+        if key is None or k > key:
+            best, key = n, k
+    return best
+
+
+APP_NAMES ={"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readarr": "Readarr", "prowlarr": "Prowlarr"}
 
 
 ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "release", "queue", "blocklist", "file",
@@ -24189,10 +24248,14 @@ def storage_ideas_head(live, items):
 
 
 def fix_check_parts(area, back, cls=""):
-    """an area's "checked 10 h ago" and its Check again (or "checking now") -> (when, btn, job info)"""
-    job = FIX_CHECK.get(area)
+    """an area's "checked 10 h ago" and its Check again (or "checking now") -> (when, btn, job info). A list from before
+    the update whose check can't run now (it is off) says where it is turned on instead of offering nothing (A7)"""
+    job = fix_check_job(area, JOB_INFO_FN)
     j = JOB_INFO_FN(job) if job else None
     btn = run_now_cell(job, j, back, "Check again", cls) if j else ""
+    if j and not btn and old_result_kind(job, j) and not j.get("enabled") and not (j.get("running") or j.get("queued")):
+        btn = (f"<span class=mut>its check, {_e(job_label(job)[0])}, is off: <a href='/system/tasks#job-{_e(job)}'>"
+               "turn it on on Tasks</a></span>")
     if j and (j.get("running") or j.get("queued")):
         btn = (f"<span class='pill p-run'>{'checking now' if j.get('running') else 'check queued'}</span> "
                f"<span class=mut>reload in a minute</span>")
@@ -24215,7 +24278,7 @@ def fix_has_howto(area, shared, means=None, cmd=None):
     """does the box above an area's rows have words in it (advice, a meaning, a command, an old-list note)?"""
     if shared or means or cmd:
         return True
-    job = FIX_CHECK.get(area)
+    job = fix_check_job(area, JOB_INFO_FN)
     j = JOB_INFO_FN(job) if job else None
     return bool(j and (old_result_kind(job, j) or (j.get("last") and stale_report_html(job, j.get("last")))))
 
@@ -24226,7 +24289,7 @@ def fix_howto(area, shared, back, means=None, cmd=None):
     if not fix_has_howto(area, shared, means, cmd):
         return ""
     when, btn, j = fix_check_parts(area, back)
-    job = FIX_CHECK.get(area)
+    job = fix_check_job(area, JOB_INFO_FN)
     # one paragraph each, joined: never a tag closed inside a string (an empty <p></p> when only the meaning is shared)
     paras = ([f"<p><b>What to do:</b> {fix_advice_html(shared)}</p>"] if shared else []) + \
         ([f"<p class=mut><b>What it means:</b> {_e(means)}</p>"] if means else [])
@@ -24388,10 +24451,13 @@ def head_n(rows):
     Changes), and the staged ones said apart"""
     st = sum(1 for r in rows if r.get("staged"))
     inf = sum(1 for r in rows if r.get("info") and not r.get("staged"))
-    n = len(rows) - st - inf
-    if inf:
-        return f"{n} to do{f', {st} staged' if st else ''}, {plural(inf, 'note')}"
-    return f"{n} to do, {st} staged" if st else str(n)       # never "(1, 1 staged)" (round 26, R14)
+    # a row a newer import made stale is shown, not counted (fix_row_live): said apart, so the heading's number is
+    # the tab's and Status' (A8: 18 here, 17 on the link above, for one resolved row)
+    res = sum(1 for r in rows if r.get("resolved") and not r.get("staged") and not r.get("info"))
+    n = len(rows) - st - inf - res
+    extra = ", ".join(x for x in ((f"{st} staged" if st else ""), (plural(inf, "note") if inf else ""),
+                                  (f"{res} resolved since the scan" if res else "")) if x)
+    return f"{n} to do, {extra}" if extra else str(n)       # never "(1, 1 staged)" (round 26, R14)
 
 
 def one_primary(body):
@@ -24447,12 +24513,16 @@ def render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=Non
     # the mis-scored files in all, before a filter, Hide or Stage leaves rows out: To fix says "shown (T in all)"
     mis = [i for i in items if i.get("area") == "misscored" and i.get("nfiles") and not i.get("resolved")]
     mis_all = {"files": sum(_int(i.get("nfiles")) for i in mis), "groups": len(mis)}
+    # a library or text filter: each tab says "80 of 137", the number in every library beside it (the sidebar badge
+    # and Status count every library), so a filter remembered from last time can't pass for a different count
+    all_n = fix_tab_numbers(items)[4] if lib or filter_q(q) else None
     if lib:
         items = [i for i in items if fix_lib_match(i, lib)]   # rows for every library (no library) stay
     items = row_filter(items, q, FIX_Q_FIELDS)
     with url_keep(("/fix", "/fix/export"), lib=lib or "", q=q):
         return _render_fix(items, area, show_ignored, ov, tab, sort, pg, arrs, note, err, d, libs, sent, lib or None,
-                           select_all, at, bad_area, checked, q, mis_all=mis_all, split=None if lib or q else split)
+                           select_all, at, bad_area, checked, q, mis_all=mis_all, split=None if lib or q else split,
+                           all_n=all_n)
 
 
 FIX_LIB_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
@@ -24460,6 +24530,18 @@ FIX_LIB_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 LIB_MEMORY = {"/storage": "oa_lib_storage", "/fix": "oa_lib_fix", "/queue": "oa_lib_queue",
               "/upgrades": "oa_lib_upgrades", "/mismatches": "oa_lib_mismatches"}
 LIB_MEMORY_AGE = 90 * 86400
+
+
+def fix_tab_numbers(items):
+    """To fix's tab numbers from its rows, the one rule for the tab bar (filtered or not) and the sidebar badge's
+    Problems: (counts {area: n} of the rows that count (fix_row_live), {tab: n} of them, the areas from before the
+    update (old_fix_areas), {tab: n} of those, {tab: n} shown: the tab's rows less its lists from before the update).
+    Each tab counts what Status and the badge count: a list from before the update is said apart in every tab (A7)"""
+    counts = collections.Counter(i["area"] for i in items if fix_row_live(i))
+    tabs = tab_counts(counts)
+    old_areas = old_fix_areas(counts, JOB_INFO_FN)
+    old_by_tab = tab_counts({a: counts[a] for a in old_areas})
+    return counts, tabs, old_areas, old_by_tab, {t: tabs[t] - old_by_tab[t] for t in tabs}
 
 
 def fix_lib_picker(libs, lib, area, tab, q=""):
@@ -24471,16 +24553,11 @@ def fix_lib_picker(libs, lib, area, tab, q=""):
 
 def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=None, pg=1, arrs=None, note="", err="",
                 d="asc", libs=None, sent=None, lib=None, select_all=False, at=None, bad_area=None, checked=True, q="",
-                mis_all=None, split=None):
+                mis_all=None, split=None, all_n=None):
     # a row a later import has made stale ("resolved since the scan") is shown but no longer counted
     # a row marked info (a summary with nothing to do yet, a file listed in another area too) is shown, not counted
     live = [i for i in items if fix_row_live(i)]
-    counts = collections.Counter(i["area"] for i in live)
-    tabs = tab_counts(counts)
-    # the Problems tab counts what Status and the sidebar badge count: lists from before the update are said apart
-    old_areas = old_problem_areas(counts, JOB_INFO_FN)
-    n_old = sum(counts[a] for a in old_areas)
-    shown_n = dict(tabs, problems=tabs["problems"] - n_old)
+    counts, tabs, old_areas, old_by_tab, shown_n = fix_tab_numbers(items)
     new_n = sum(1 for i in live if i.get("new"))
     hidden_by_tab = collections.Counter(FIX_TAB_OF.get(i["area"], "suggestions") for i in items if i["ignored"])
     if area:
@@ -24497,7 +24574,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     tab_notes = tab_counts(notes_n)
     bar = "<div class=tabs>" + "".join(
         f"<a href='{_e(page_url('/fix', tab=t))}'{' aria-current=page' if t == tab else ''}>{_e(lbl)}<span class=sr> </span><span class=c>{shown_n[t]}</span>"
-        + (f"<span class=mut> · {n_old} from before the update</span>" if t == "problems" and n_old else "")
+        + (f"<span class=mut> of {all_n[t]}</span>" if all_n and all_n.get(t, 0) != shown_n[t] else "")
+        + (f"<span class=mut> · {old_by_tab[t]} from before the update</span>" if old_by_tab.get(t) else "")
         + (f"<span class=mut> · {plural(tab_notes[t], 'note')}</span>" if not tabs[t] and tab_notes[t] else "") + "</a>"
         for t, (lbl, _) in FIX_TABS.items() if tabs[t] or tab_notes[t] or q or t in ("problems", tab)) + (
         f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='New since the "
@@ -24529,6 +24607,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         out.append(f"<p class=warn>No area called “{_e(str(bad_area)[:40])}”: here is everything instead.</p>")
     if area:
         out.append(f"<p class=arealinks2><a href='{_e(page_url('/fix', tab=tab))}'>← all {_e(FIX_TABS[tab][0].lower())}</a></p>")
+    if all_n and any(all_n.get(t, 0) != shown_n[t] for t in FIX_TABS):
+        by = " and ".join(x for x in ((f"to {_e(lib)}" if lib else ""), (f"by “{_e(q)}”" if q else "")) if x)
+        out.append(f"<p class='mut fxfilt'>Filtered {by}: each tab says how many of all the rows it shows. The sidebar "
+                   "badge and Status count every library. <a href='"
+                   f"{_e(clear_url('/fix', {'area': area} if area else {'tab': tab}))}'>"
+                   "Show every library</a></p>")
     if lib:
         loose = sum(1 for i in live if i["area"] in areas and not str(i.get("library") or "").strip())
         if loose:
@@ -26414,10 +26498,16 @@ def old_problem_areas(counts, job_of):
     """the Problems areas of counts ({area: n}) whose check's last result an older version made (the job view's
     "old"): Status, the sidebar badge and To fix's Problems tab leave them out of the total, one number everywhere.
     job_of(name) -> the job's view (or None). The areas Broken now says (OLD_NEVER) are never left out"""
+    return old_fix_areas(counts, job_of, ("problems",))
+
+
+def old_fix_areas(counts, job_of, tabs=tuple(FIX_TABS)):
+    """old_problem_areas for the To fix tabs named (every tab by default): a Suggestions or Storage list an older
+    version made is left out of its tab's number and Status' To decide the same way, said apart with Check again (A7)"""
     out = set()
     for a in counts or {}:
-        job = FIX_CHECK.get(a)
-        if FIX_TAB_OF.get(a) != "problems" or a in OLD_NEVER or not job or not _int(counts.get(a)):
+        job = fix_check_job(a, job_of)
+        if FIX_TAB_OF.get(a, "suggestions") not in tabs or a in OLD_NEVER or not job or not _int(counts.get(a)):
             continue
         try:
             j = job_of(job)
@@ -26581,6 +26671,8 @@ def status_lists(st):
     # a check whose last result an older version made is left out of the total (its rows are said apart, grey,
     # with Check again): the update may judge them differently (1.2)
     old = old_problem_areas(tf, jobs.get)
+    # a Suggestions or Storage list from before the update is left out of To decide the same way (To fix's tabs: A7)
+    old_dec = old_fix_areas(tf, jobs.get, ("suggestions", "storage"))
     shown = sorted(((a, _int(n)) for a, n in tf.items()
                     if FIX_TAB_OF.get(a) == "problems" and a not in OLD_NEVER and _int(n) and a not in old),
                    key=lambda x: problem_rank(x[0]))
@@ -26589,18 +26681,25 @@ def status_lists(st):
                     if a == "misscored" and _int(mc.get("files")) else ""))
              for a, n in shown]
     olds = []
-    for a, n in sorted(((a, _int(n)) for a, n in tf.items() if a in old and _int(n)), key=lambda x: problem_rank(x[0])):
-        job = FIX_CHECK[a]
+    for a, n in sorted(((a, _int(n)) for a, n in tf.items() if (a in old or a in old_dec) and _int(n)),
+                       key=lambda x: (x[0] in old_dec, problem_rank(x[0]))):
+        job = fix_check_job(a, jobs.get)
         j = jobs.get(job) or {}
         btn = run_now_cell(job, j, "/", "Check again", "small") or (
-            f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>" if j.get("next") else "")
+            f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>" if j.get("next") else
+            # its check is off: where it is turned on, never a row with no way to make it current (A7)
+            f"<a class='btn small' href='/system/tasks#job-{_e(job)}'>Turn its check on →</a>"
+            if j and j.get("enabled") is False else "")
         olds.append(row("old", f"<span class=dhd><a href='/fix?area={_e(a)}'>{_e(FIX_AREAS.get(a, a))}</a> "
                                f"<b class='tn mut'>{n}</b></span> <span class='mut dsub'>from before the update, made "
                                "with the older version's rules: not counted until it runs again</span>", btn))
     decide = []
+    tc_dec = {t: tc[t] - sum(_int(tf.get(a)) for a in old_dec if FIX_TAB_OF.get(a, "suggestions") == t)
+              for t in ("suggestions", "storage")}
     for t in ("suggestions", "storage"):
-        if tc[t]:
-            areas = [(a, _int(n)) for a, n in tf.items() if FIX_TAB_OF.get(a, "suggestions") == t and _int(n)]
+        if tc_dec[t]:
+            areas = [(a, _int(n)) for a, n in tf.items() if FIX_TAB_OF.get(a, "suggestions") == t and _int(n)
+                     and a not in old_dec]
             areas.sort(key=lambda x: -x[1])
             # each area and its count on its own line under the tile's title, not one run-on sentence
             # (a hidden comma between them, so a screen reader doesn't run them together)
@@ -26610,11 +26709,11 @@ def status_lists(st):
                      f"<span class=dn>{n}</span>" for a, n in areas[:4]] + (
                 [f"<span class=dl><a href='/fix?tab={t}'>{len(areas) - 4} more</a></span>"] if len(areas) > 4 else [])
             inside = "<span class=sr>, </span>".join(f"<span class=nw>{x}</span>" for x in parts)
-            decide.append(row("dec tdc", head(f"/fix?tab={t}", FIX_TABS[t][0], tc[t])
+            decide.append(row("dec tdc", head(f"/fix?tab={t}", FIX_TABS[t][0], tc_dec[t])
                                          + (f" <span class='mut dsub'>{inside}</span>" if inside else "")))
     if len(decide) == 1:
         decide[0] = decide[0].replace("<li class='dec tdc'>", "<li class='dec tdc tdc1'>", 1)
-    counts = {"problems": tc["problems"] - sum(_int(tf.get(a)) for a in old), "decide": tc["suggestions"] + tc["storage"],
+    counts = {"problems": tc["problems"] - sum(_int(tf.get(a)) for a in old), "decide": tc_dec["suggestions"] + tc_dec["storage"],
               "said_above": _int(tf.get("problem")) + _int(tf.get("health")), "old": olds,
               # one check that holds more than half of the problems is said in the heading (it can swamp the rest)
               "one_check": next(((a, n) for a, n in shown if len(shown) > 1 and n * 2 > sum(x for _, x in shown)
@@ -26692,11 +26791,13 @@ def setup_next_line(st):
     cl = setup_counted(st.get("checklist"), st.get("setup_na"))
     done = sum(1 for x in cl if x[1])
     nxt = left[0]
-    why = ("this one turns the upgrade search on" if nxt == "sweep enabled" else
+    stopped = sweep_stopped_word(st.get("sweep"))
+    why = (f"the upgrade search is on but {'stopped on an error' if stopped == 'error' else stopped}: Upgrade search says why" if nxt == "sweep enabled" and stopped else
+           "this one turns the upgrade search on" if nxt == "sweep enabled" else
            f"{plural(len(left), 'step')} left before the upgrade search turns on" if "sweep enabled" in left else
            f"{plural(len(left), 'step')} left")
     why = f"<span class=nw>{_e(why)}</span>" if len(why) < 16 else _e(why)    # "3 steps left" never splits (R7)
-    return (f"<p class=nextstep><b>Next step:</b> <a href='{_e(SETUP_STEP_PAGE.get(nxt, '/setup'))}'>"
+    return (f"<p class=nextstep><b>Next step:</b> <a href='{_e('/search' if nxt == 'sweep enabled' and stopped else SETUP_STEP_PAGE.get(nxt, '/setup'))}'>"
             f"{_e(SETUP_STEPS.get(nxt, (nxt,))[0])} →</a> <span class=mut>{why} <span class=nw>(Setup: {done} of {len(cl)} "
             "done)</span> <span class=nw>· <a href='/setup'>all steps</a></span></span></p>")
 
@@ -28003,6 +28104,9 @@ def setup_action(key, st):
         return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "
                 + post_form("/fix/ignore", {"id": PHONE_ALERTS_ID, "days": "forever"}, "No thanks"))
     if key == "sweep enabled":
+        if sweep_stopped_word(st.get("sweep")):
+            # on, but stopped: where it is watched (and why), never Turn on… again
+            return "<a class=btn href='/search'>Upgrade search →</a>"
         if not st.get("verify_passed"):
             return "<span class=mut>after the plan is applied and checked</span>"
         na = st.get("setup_na") or {}
@@ -28012,6 +28116,32 @@ def setup_action(key, st):
         return ("<form class=inline method=post action='/settings/config'><input type=hidden name=section "
                 "value=sweep_on><button>Turn on…</button></form>")
     return ""
+
+
+# the upgrade search's states that keep Setup's "Turn on the upgrade search" step from reading as done: stopped from
+# the page, or stopped on an error. Its normal waits (between runs, quiet hours, a safety check, the nightly config
+# check, held for a config check) are the search working as set up
+SWEEP_STOPPED_WORDS = ("stopped by you", "error")
+
+
+def sweep_stopped_word(sw):
+    """Status' word for the upgrade search (sweep_reason_words) when it is on in the config but stopped by the owner
+    or on an error, else "" """
+    sw = sw if isinstance(sw, dict) else {}
+    if not sw.get("enabled"):
+        return ""
+    try:
+        word = sweep_reason_words(sw.get("state"), sw.get("reason"))[0]
+    except Exception:                        # an odd state only keeps the step as the config says
+        return ""
+    return word if word in SWEEP_STOPPED_WORDS else ""
+
+
+def sweep_stopped_hint(sw):
+    """Setup's line for a search that is on but stopped: Status' own sentence for that state"""
+    if not sweep_stopped_word(sw):
+        return ""
+    return sweep_reason_words(sw.get("state"), sw.get("reason"))[1]
 
 
 def setup_title(key, title):
@@ -28048,8 +28178,11 @@ def render_setup(st):
         if key in SETUP_OPTIONAL and key not in na:
             # an optional step has no number and is never counted: it is listed after the counted ones
             name = f"<span class=stn aria-hidden=true>–</span> <b>{setup_title(key, title)}</b>"
-            pill = "<span class='pill p-ok'>done</span>" if ok else "<span class='pill p-mut'>optional</span>"
-            (done_rows if ok else opt_rows).append(f"<tr{' class=st-done' if ok else ''}><td>{pill}</td><td class=stc>{name}<div class=mut>"
+            # answered "No thanks" is skipped (grey), never "done": only a step that was set up reads as done (B30)
+            got = ok and (key != "phone alerts" or bool(st.get("notify_on")))
+            pill = ("<span class='pill p-ok'>done</span>" if got else "<span class='pill p-mut'>skipped</span>" if ok
+                    else "<span class='pill p-mut'>optional</span>")
+            (done_rows if ok else opt_rows).append(f"<tr{' class=st-done' if got else ''}><td>{pill}</td><td class=stc>{name}<div class=mut>"
                             f"{_e(why)}</div></td><td class=act>{'' if ok else setup_action(key, st)}</td></tr>")
             continue
         if key in na:
@@ -28068,6 +28201,13 @@ def render_setup(st):
                              f"<div class=mut>{_e(why)}</div></td><td class=act></td></tr>")
             continue
         cur = cur_n is None
+        stopped = key == "sweep enabled" and sweep_stopped_word(st.get("sweep"))
+        if stopped:
+            # on in the config, stopped now: amber, with Status' own sentence for it, never "done" (B2)
+            open_rows.append(f"<tr><td><span class='pill p-warn'>{_e(stopped)}</span></td><td class=stc>{name}"
+                             f"<div class=mut>{_e(why)}</div>{setup_hint_html(hint) if hint else ''}</td>"
+                             f"<td class=act>{setup_action(key, st)}</td></tr>")
+            continue
         if cur:
             cur_n = n
             act = setup_action(key, st)
@@ -28107,7 +28247,8 @@ def render_setup(st):
         offer += wiz_staged_note(st.get("pending_changes"), back="/setup")   # said before the wizard's seven steps, not only on its last
     body = (head + warn + zone_note("Job times and dates") + offer +
             (f"<section><table class=setupt>{th}" + "".join(open_rows) + "</table></section>" if open_rows else "") +
-            (f"<section class=fold><details{' open' if all_done else ''}><summary><h2>{done} done"
+            # a finished checklist folds away under the all-clear above it (B30)
+            (f"<section class=fold><details><summary><h2>{done} done"
              + (f", {n_na} not needed" if n_na else "") + f" ✓</h2></summary><table class=setupt>{th}" + "".join(done_rows) + "</table></details></section>"
              if done_rows else ""))
     return page("Setup", body,
@@ -31572,18 +31713,24 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     # failed: the plain words after the red word (not "failed Apply failed: …"); the exact line is in the fold below
     fw = None if ok or landed else apply_failed_words(ap)
     said = fw[2] + "." if fw else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I)
+    # B18: each state a pill (its word, never colour alone), then whole sentences: never "change.; the config
+    # check" run on after a sentence that has already ended
+    def stop(t):
+        t = str(t or "").strip()
+        return t if not t or t[-1] in ".!?:" else t + "."
     out = [f"<p>Last Apply {_when(ap['at'])}: "
-           + (f"<b class=warn>applied, check found something</b> " if landed else
-              f"<b class={'ok' if ok else 'bad'}>{'applied' if ok else 'failed'}</b> ")
-           + _e(said)]
+           + (f"<span class='pill p-warn'>applied, check found something</span> " if landed else
+              f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
+           + _e(stop(said))]
     if ap.get("verify_rc") is not None:
         why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
-        out.append(f"; the config check <b class={'ok' if ap['verify_rc'] == 0 else 'bad'}>"
-                   f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</b>" + (f": {_e(why)}" if why else ""))
+        out.append(f" The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
+                   f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
+                   + (f": {_e(stop(why))}" if why else "."))
     if ap.get("promoted"):
-        out.append(f"; {_e(promoted_words(ap['promoted'], cap=False))}")
+        out.append(f" {_e(promoted_words(ap['promoted']))}")
     if ap.get("promote_error"):
-        out.append(f"; <b class=bad>{_e(ap['promote_error'])}</b>")
+        out.append(f" <b class=bad>{_e(stop(ap['promote_error']))}</b>")
     out.append("</p>")
     rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
     if ok and rb:
@@ -33706,10 +33853,21 @@ def render_sandbox(res, titles, regex, instance, libs, arr=False, err="", batch=
     return page("Explain: sandbox", "".join(out))
 
 
-def render_import_check(ic, lib=None):
+def import_tally_words(t):
+    """where the rest of an area's rows went, from Service.fix_area_tally's counts: "3 hidden, 1 filed as fine" """
+    t = t or {}
+    return ", ".join(f"{_int(t.get(k))} {w}" for k, w in (("hidden", "hidden"), ("filed", "filed as fine"),
+                                                         ("resolved", "resolved since the scan"),
+                                                         ("staged", "staged"), ("notes", "notes"))
+                     if _int(t.get(k)))
+
+
+def render_import_check(ic, lib=None, tally=None):
     """Mismatches: how many files look broken per library, and where to fix them (To fix has each file with Delete
     file and search…, Rescan and Hide). A file whose only note is its audio language isn't broken: To fix → Audio
-    language"""
+    language. tally: To fix's own counts of those two areas (Service.fix_area_tally): the link then says the number
+    To fix and Status show, and the report's file count beside it says what it counts (B1: "85 files" here and 10
+    on To fix, with nothing saying why, read as two wrong numbers)"""
     ic = clean_report("import-check", ic) if ic else None
     if not ic:
         return "<section class=mut>Broken file check: no report yet. It runs on a schedule (Tasks has Run now).</section>"
@@ -33733,6 +33891,22 @@ def render_import_check(ic, lib=None):
     del per                              # each library's count is on To fix, with the files
     if not total and not lang_n:
         return ""
+    if isinstance(tally, dict) and tally:
+        # one line per list: the number To fix shows (its link), then what the report's file count counts
+        def line(area, label, files, noun):
+            t = tally.get(area) or {}
+            if not files and not _int(t.get("rows")):
+                return ""
+            rest = import_tally_words(t)
+            return (f"<li><a href='{_e(page_url('/fix', area=area, lib=lib))}'>{_e(label)}</a> on To fix: "
+                    f"<b>{_int(t.get('todo')):,}</b> to look at. <span class=mut>The import check's last report "
+                    f"lists {plural(files, 'file')} {noun}; To fix has them as {plural(t.get('rows'), 'row')}"
+                    + (" (a season whose episodes are all short is one row)" if area == "import" else "")
+                    + (f": {_e(rest)}" if rest else "") + ".</span></li>")
+        body = (line("import", FIX_AREAS["import"], total, f"that {'looks' if total == 1 else 'look'} broken (runtime, "
+                     "audio, bitrate or resolution)")
+                + line("language", FIX_AREAS["language"], lang_n, "with only an audio-language note"))
+        return f"<section id=broken><ul class=alist>{body}</ul></section>" if body else ""
     # not a naming problem: one line, and To fix has every file with its buttons
     return ("<section id=broken class=mut><p>"
             + (f"{plural(total, 'file')} {'looks' if total == 1 else 'look'} broken (runtime, audio, bitrate or resolution): <a "
@@ -33963,7 +34137,8 @@ def no_release_name_words(app_, rows, can_rename=True):
             "line below.</p>")
 
 
-def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None):
+def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
+                      tally=None):
     """q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
     clicked in, the only one it opens). applied_at: the last Apply from the page that went through (an audit
     from before it scored the files against the old formats, so its all-clear says so). full: the report before the
@@ -33974,7 +34149,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
     if not mm:
         return page("Mismatches", empty_state("No mis-scored files report yet", "Files whose score in Radarr/Sonarr "
                                               "doesn't match what this tool expects, and likely re-encodes.", "audit",
-                                              "/mismatches") + render_import_check(ic, q.get("lib")))
+                                              "/mismatches") + render_import_check(ic, q.get("lib"), tally))
     ma, aa = local_dt(mm.get("at")), local_dt(applied_at)
     before = ma is not None and aa is not None and ma < aa
     if before:
@@ -34156,7 +34331,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         out.append(f"<p class=mut>No mis-scored files before the last Apply in {_e(', '.join(clean))}.</p>")
     elif clean:
         out.append(f"<p class=ok>No mis-scored files in {_e(', '.join(clean))} ✓</p>")
-    out.append(render_import_check(ic, q.get("lib")))
+    out.append(render_import_check(ic, q.get("lib"), tally))
     body = "".join(out)
     # Rename… and Rename selected… come back to this list as filtered
     mback = page_url("/mismatches", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"))
@@ -36100,13 +36275,20 @@ def upgrade_flag_kind(it):
     return "x264" if "x265 replaced by x264" in fl else "other"
 
 
+def upgrade_flagged(r):
+    """a library's flagged titles as Upgrades and To fix's Looping titles both list them: a steady climb an older
+    report still flagged (flags, none of them a loop now) is left out by both, so one title is counted once on each
+    page (A8: Upgrades listed it, To fix didn't)"""
+    return [it for it in ((r.get("flagged") or []) if isinstance(r, dict) and isinstance(r.get("flagged"), list) else [])
+            if isinstance(it, dict) and not (_strs(it.get("flags")) and not upgrade_flags(it))]
+
+
 def upgrade_flag_counts(insts):
     """{kind: count} over every library's flagged titles (only what the page lists: ROW_CAP a library)"""
     out = collections.Counter()
     for r in (insts or {}).values():
-        for it in ((r.get("flagged") or []) if isinstance(r, dict) else [])[:ROW_CAP]:
-            if isinstance(it, dict):
-                out[upgrade_flag_kind(it)] += 1
+        for it in upgrade_flagged(r)[:ROW_CAP]:
+            out[upgrade_flag_kind(it)] += 1
     return out
 
 
@@ -36256,7 +36438,8 @@ def upgrade_space_html(r, n):
             + (f"<p class=mut>{'. '.join(sp_ for sp_ in splits)}.</p>" if splits else ""))
 
 
-def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None):
+def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None, loops=None):
+    """loops: To fix's Looping titles counts (Service.fix_area_tally's "loops"), said beside this list's"""
     rep = clean_report("upgrades", rep) if rep else None
     if not rep:
         return page("Upgrades", empty_state("No upgrade report yet", "What Radarr and Sonarr upgraded in the last "
@@ -36272,7 +36455,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # buttons, gates and confirm pages as To fix's row); Stage and Hide stay on To fix
     frows, nflag = [], 0
     for n, r in insts.items():
-        for it in (r.get("flagged") or [])[:ROW_CAP]:
+        for it in upgrade_flagged(r)[:ROW_CAP]:
             nflag += 1
             rid = row_id("u", n, it.get("item"), it.get("title"))
             b = row_back("/upgrades", rid)
@@ -36295,8 +36478,17 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 "new name. A single lower-scoring copy is often a release the arr grabbed on its own (an RSS grab) or "
                 "one you picked. Each release links to Explain; <b>Explain both</b> puts a downgrade's two releases "
                 "side by side.</p></details>")
+        # To fix's number for the same titles beside the list's (one source: Service.fix_area_tally), and where the
+        # others went (a newer import since, hidden, resting), so 18 here and 17 there never stand unexplained (A8)
+        lt = loops if isinstance(loops, dict) else None
+        tf_ = ""
+        if lt is not None and not searching:
+            rest = import_tally_words(lt)
+            tf_ = (f"<p class=mut>On To fix: <b>{_int(lt.get('todo')):,}</b> to do"
+                   + (f" ({_e(rest)})" if rest else "") + ".</p>"
+                   if _int(lt.get("todo")) != nflag or rest else "")
         needs = (f"<section id=needs class=warn><h2 class=warn>{_e(UPGRADE_LOOP_HEAD)} "
-                 f"<span class=mut>({nflag:,})</span></h2>{body}</section>")
+                 f"<span class=mut>({nflag:,})</span></h2>{tf_}{body}</section>")
     else:
         needs = ""
     lib_secs, yields, lane_tip, has_moves = [], set(), False, False
@@ -55433,7 +55625,14 @@ def indexer_health_parts(fleet, q=""):
     if q and had.get("sync") and not fleet["prowlarr"]["sync"]:
         sync = ("<section id=sync><h2>Prowlarr sync</h2>"
                 + nothing_matches(q, page_url("/indexers", q="") + "#sync", " in the sync table") + "</section>")
-    return (f"<section id=health><h2>Prowlarr indexer health</h2>{body}</section>" if body else ""), sync
+    # C16: each indexer table is named for what it counts, with how many indexers it lists (two "Indexers" tables
+    # with different numbers read as one table disagreeing with itself)
+    ih_ = ((fleet or {}).get("prowlarr") or {}).get("indexer_health") if isinstance(fleet, dict) and isinstance(
+        (fleet or {}).get("prowlarr"), dict) else None
+    n_ih = len([r for r in ih_.get("rows") if isinstance(r, dict)]) if isinstance(ih_, dict) and isinstance(
+        ih_.get("rows"), list) else 0
+    sub = (f" <span class=mut>({plural(n_ih, 'indexer')}, Prowlarr's own counts)</span>" if n_ih else "")
+    return (f"<section id=health><h2>Prowlarr indexer health{sub}</h2>{body}</section>" if body else ""), sync
 
 
 PROWLARR_SYNC_WORDS = {"ok": ("ok", "in step with Prowlarr"), "drift": ("warn", "differs from what Prowlarr syncs"),
@@ -55531,6 +55730,10 @@ def render_prowlarr_sync(fleet):
     return "".join(out) + "</section>"
 
 
+# the scorecard's indexer table (the arrs' grab history), named apart from Prowlarr indexer health (C16)
+IX_RESULTS_HEAD = "Grab results by indexer"
+
+
 def render_scorecard(rep, sort=None, d="asc", fleet=None, q="", extra=""):
     """indexers and release groups by what became of their grabs. Read-only; priorities are printed as Prowlarr
     steps, LQ candidates can be staged like any other change. sort/d: the Indexers table's column (?sort=&dir=), or
@@ -55558,7 +55761,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                f"{plural(rep.get('grabs'), 'grab')} the arrs recorded in the last "
                f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported; failed "
                "and removed ones count against it, and ones still downloading don't count yet. Prowlarr's own grab "
-               "count, in the health table, also holds grabs the arrs didn't record, so the two differ.</p>")
+               "count, in its indexer health table, also holds grabs the arrs didn't record, so the two differ.</p>")
     out = []
     ix = [r for r in rep["indexers"] if isinstance(r, dict)]
     gsort = sort if sort in GROUP_SORTS else None
@@ -55574,7 +55777,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     # a search that matches nothing says so, with no header-only table under it
     none_shown = bool(q) and not ix_shown
     # the search box sits above every section it filters (health, sync, the scorecard, all indexers, groups)
-    out.append("<section><h2>Indexers</h2>" + grabs_p
+    out.append(f"<section id=results><h2>{IX_RESULTS_HEAD} <span class=mut>({plural(len(ix), 'indexer')}, from your "
+               "arrs' grab history)</span></h2>" + grabs_p
                + (nothing_matches(q, page_url("/indexers", q=""), " in the scorecard table") if none_shown else "")
                + (f"<p class=mut>{len(ix_shown)} of {plural(len(ix), 'indexer')} shown.</p>"
                   if q and not none_shown and len(ix_shown) < len(ix) else "")
@@ -61161,7 +61365,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = render_upgrades(rep, bar, self.service.safe_overlay_choices(), self.service.libs(),
                                        self.service.flash.get(q.get("msg", ""), ""),
                                        self.service.flash.get(q.get("error", ""), ""), q, self.service.clock(),
-                                       skipped=self.service.sweep_skipped_keys())
+                                       skipped=self.service.sweep_skipped_keys(),
+                                       loops=self.service.fix_area_tally(
+                                           ("loops",), q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or ""))
+                                           else None).get("loops"))
             else:
                 body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
                                     self.service.flash.get(q.get("msg", ""), ""),
@@ -61255,12 +61462,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             libs_ = self.service.libs()
             mm, bar = filter_mismatches(mm, q, libs_) if isinstance(mm, dict) else (mm, "")
             ap = self.service.apply_result if isinstance(self.service.apply_result, dict) else {}
+            lib_ = q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or "")) else None
             return self._send(200, render_mismatches(mm, self.service.mismatch_commands,
                                                      self.service.report("import-check"), bar, q, libs_,
                                                      self.service.flash.get(q.get("msg", ""), ""),
                                                      self.service.flash.get(q.get("error", ""), ""),
                                                      applied_at=ap.get("at") if ap.get("rc") == 0 else None,
-                                                     full=full),
+                                                     full=full,
+                                                     tally=self.service.fix_area_tally(("import", "language"), lib_)),
                               "text/html; charset=utf-8")
         if path == "/title":
             return self._title_page(q)
