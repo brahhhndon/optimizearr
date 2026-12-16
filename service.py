@@ -960,7 +960,9 @@ def parse_iso(s):
         if t[-1:] in ("Z", "z"):
             t = t[:-1] + "+00:00"
         dt = datetime.datetime.fromisoformat(t)
-        return dt.astimezone().replace(tzinfo=None) if dt.tzinfo is not None else dt
+        # a zone-less one: read in the zone it was written in (the container's TZ may have changed since)
+        return dt.astimezone().replace(tzinfo=None) if dt.tzinfo is not None else \
+            arrtool.zone_local(dt) if ":" in t else dt
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 
@@ -2608,6 +2610,8 @@ class Service:
         self.cfg = cfg_view(self.cfg)                # checked as read above; the pages read the view
         self.state_dir = os.path.expanduser(self.cfg.get("state_dir") or "~/arrtool-state")
         os.makedirs(os.path.join(self.state_dir, "logs"), exist_ok=True)
+        # the zones this service has run in: a stored time without a zone reads in the one it was written in
+        arrtool.zone_history_init(self.state_dir, record=True)
         self.clock = clock
         # job time limits count on this clock only: a wall clock that steps forward must not kill a job as timed out
         self.mono = getattr(clock, "mono", None) or time.monotonic
@@ -18944,13 +18948,13 @@ def find_name_key(title):
     return re.sub(r"\s*\(\d{4}\)\s*\Z", "", str(title or "")).strip().lower()
 
 
-def when_text(when, now=None, short=False, zone=False):
+def when_text(when, now=None, short=False, zone=False, future=False):
     """a time as people read it: '3 h ago', with the exact local time on hover (short: '41 d ago'; zone: the hover
     names the time zone too, "2026-12-14 00:51 UTC", where the date matters: backups, picking one to restore)"""
     d = local_dt(when)
     if not d:
         return _e(when or "")
-    r = rel_time(d, now or datetime.datetime.now())
+    r = rel_time(d, now or datetime.datetime.now(), future)
     if short:
         r = re.sub(r"(\d+) days\b", r"\1 d", r)
     z = f" {zone_name()}" if zone and zone_name() else ""
@@ -20596,7 +20600,7 @@ def empty_state(title, what, job=None, back="/", extra=""):
                            ("" if info.get("summary") else
                             f" <a href='/system/logs?job={_e(job)}'>Its log</a>") + "</div>")
             out.append(f"<p class=mut>The {_e(job_label(job)[0])} fills this page" +
-                       (f"; its next run is {when_text(nx, local_dt(info.get('now')))}" if nx else "") + ".</p>")
+                       (f"; its next run is {when_text(nx, local_dt(info.get('now')), future=True)}" if nx else "") + ".</p>")
             if info.get("run_now"):
                 wait = _int(info.get("run_now_wait"))
                 out.append(f"<p>{run_now_wait_html(wait)}</p>" if wait > 0
@@ -24012,19 +24016,30 @@ def local_dt(s):
         d = datetime.datetime.fromisoformat(s)
     except ValueError:
         return None
-    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+    if d.tzinfo:
+        return d.astimezone().replace(tzinfo=None)
+    # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
+    return arrtool.zone_local(d) if ":" in s else d
 
 
-def rel_time(when, now):
-    """'3 h ago', 'in 42 min', 'just now'; '' when either is unknown"""
+# a past time (a run, a check) up to this far ahead of the clock is "just now" (another process's clock, a slow page)
+PAST_SKEW_S = 300
+
+
+def rel_time(when, now, future=False):
+    """'3 h ago', 'in 42 min', 'just now'; '' when either is unknown. future: the time may be ahead (a next run, a
+    snooze); without it a time ahead of the clock is never "in …" (a run or a check is never in the future): "just
+    now" up to PAST_SKEW_S ahead, else the time itself ("today 22:04")"""
     w, n = local_dt(when) if not isinstance(when, datetime.datetime) else when, \
         local_dt(now) if not isinstance(now, datetime.datetime) else now
     if not w or not n:
         return ""
     d = (w - n).total_seconds()
     a = abs(d)
-    if a < 60:
+    if a < 60 or (not future and 0 < d <= PAST_SKEW_S):
         return "just now"
+    if d > 0 and not future:
+        return short_when(w, n)
     if a < 3600:
         t = f"{int(a // 60)} min"
     elif a < 48 * 3600:
@@ -24066,27 +24081,34 @@ def short_when(d, now=None):
     return f"{day_text(d, now)} {d:%H:%M}"
 
 
-def when_rel_html(when, now):
+def _rel_beside(d, nd, future):
+    """the relative words shown beside a time already shown in full: none for a past time ahead of the clock"""
+    r = rel_time(d, nd, future)
+    return "" if nd and r == short_when(d, nd) else r
+
+
+def when_rel_html(when, now, future=False):
     """A15: a time in the jobs table's style on one line: "yesterday 21:21 · 4 h ago" (the full date on hover)"""
     d = local_dt(when)
     if not d:
         return _e(str(when or "")[:16].replace("T", " "))
     nd = local_dt(now) if not isinstance(now, datetime.datetime) else now
-    r = rel_time(when, now)
+    r = _rel_beside(d, nd, future)
     return (f"<time title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</time>"
             + (f" · {_e(r)}" if r else ""))
 
 
-def when_cell(when, now):
-    """a short local time with its relative time under it"""
+def when_cell(when, now, future=False):
+    """a short local time with its relative time under it. future: a next run (may be ahead of the clock)"""
     if not when:
         return "<span class=mut>-</span>"
-    r = rel_time(when, now)
     d = local_dt(when)
     if not d:
-        return f"<span class=when>{_when(when)}</span>" + (f"<div class=mut>{_e(r)}</div>" if r else "")
+        r = rel_time(when, now, future)
+        return f"<span class=when>{_when(when, future)}</span>" + (f"<div class=mut>{_e(r)}</div>" if r else "")
     # short in the table (the full date on hover), never broken across two lines
     nd = local_dt(now) if not isinstance(now, datetime.datetime) else now
+    r = _rel_beside(d, nd, future)
     return (f"<span class=when title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span>" +
             (f"<div class=mut>{_e(r)}</div>" if r else ""))
 
@@ -24489,7 +24511,7 @@ def old_result_html(n, j, back="/system/tasks"):
     label = "Check for edits again" if n == "drift" else "Check again"
     btn = run_now_cell(n, j, back, label, "small")
     if not btn and j.get("next") and j.get("enabled"):
-        btn = f"<span class=mut>runs again {when_text(j.get('next'))}</span>"
+        btn = f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>"
     why = OLD_RESULT_WHY[old]
     return f"<div class='mut oldres'>{_e(why)} {btn}</div>"      # the pill above says "from before …" already
 
@@ -24539,7 +24561,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    if j.get("log") else "")
         miss = job_missing_app(n, configured)
         # an off job's "off" opens its own row on Settings → Schedule
-        nxt = (when_cell(j.get("next"), now) if is_on else
+        nxt = (when_cell(j.get("next"), now, future=True) if is_on else
                "<span class=mut>on, waiting for its app</span>" if miss and j.get("enabled") else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
@@ -24559,7 +24581,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                 + ("<div class=mut><b>Probably fixed:</b> "
                    + ("the libraries were picked since" if _NEEDS_SECTIONS_RX.match(str(j.get("summary") or ""))
                       else "the folders were saved since") + "; it runs again "
-                   f"{when_text(j.get('next')) if j.get('next') else 'on its next turn'}.</div>"
+                   f"{when_text(j.get('next'), future=True) if j.get('next') else 'on its next turn'}.</div>"
                    if kind == "fixed" else "")
                 + "</td>" + ("" if short else f"<td>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")
@@ -24930,7 +24952,7 @@ def status_lists(st):
         job = FIX_CHECK[a]
         j = jobs.get(job) or {}
         btn = run_now_cell(job, j, "/", "Check again", "small") or (
-            f"<span class=mut>runs again {when_text(j.get('next'))}</span>" if j.get("next") else "")
+            f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>" if j.get("next") else "")
         olds.append(row("old", f"<span class=dhd><a href='/fix?area={_e(a)}'>{_e(FIX_AREAS.get(a, a))}</a> "
                                f"<b class='tn mut'>{n}</b></span> <span class='mut dsub'>from before the update, made "
                                "with the older version's rules: not counted until it runs again</span>", btn))
@@ -35531,10 +35553,10 @@ WEBHOOK_EVENT_WORDS = {"Download": "import", "Grab": "grab", "Rename": "rename",
                        "EpisodeFileDelete": "file deleted", "ManualInteractionRequired": "needs you"}
 
 
-def _when(x):
+def _when(x, future=False):
     """a report or arr time for the page, the one way every page shows a time: '5 h ago', the exact local time on
-    hover (when_text); text that isn't a time stays as it is, escaped"""
-    return when_text(x) if local_dt(x) else _e(when_plain(x))
+    hover (when_text); text that isn't a time stays as it is, escaped. future: it may be ahead (a "till" time)"""
+    return when_text(x, future=future) if local_dt(x) else _e(when_plain(x))
 
 
 def why_not_acts(t, libs):
@@ -40944,7 +40966,7 @@ def render_media(d, note="", err=""):
         out.append(f"<tr><td>{job_name_html(n, what)}</td>"
                    f"<td>{'<span class=ok>on</span>' if j.get('enabled') else '<span class=mut>off</span>'}</td>"
                    f"<td>{pill}<div class=mut>{_e(said)}</div></td><td>{when_cell(j.get('last'), now)}</td>"
-                   f"<td>{when_cell(j.get('next'), now) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
+                   f"<td>{when_cell(j.get('next'), now, future=True) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
     stt = d.get("state") or {}
     last_ok = (stt.get("last_ok") or "never")[:16].replace("T", " ")
     out.append(f"</table><p>Dates last put back on {_e(sv)}: <b>{_e(last_ok)}</b>"
@@ -40983,7 +41005,7 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<tr><td>{job_name_html(n, what)}</td>"
                    f"<td>{'<span class=ok>on</span>' if j.get('enabled') else '<span class=mut>off</span>'}</td>"
                    f"<td>{pill}<div class=mut>{_e(said)}</div></td><td>{when_cell(j.get('last'), now)}</td>"
-                   f"<td>{when_cell(j.get('next'), now) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
+                   f"<td>{when_cell(j.get('next'), now, future=True) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
     stt = d.get("state") or {}
     out.append(f"</table><p>Dates last put back: <b>{_e((stt.get('last_ok') or 'never')[:16].replace('T', ' '))}</b>"
                + (f" <span class=mut>({_e(rel_time(stt['last_ok'], now))})</span>" if stt.get("last_ok") else "")
@@ -51150,7 +51172,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                 flags = [str(f) for f in r.get("flags") or []]
                 fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
                 if r.get("disabled_till"):
-                    fl += f" <span class=mut>till {_when(r['disabled_till'])}, as of the scorecard</span>"
+                    fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
                                for c in r.get("cloudflare") or [] if isinstance(c, dict)) or "-"
                 avg = r.get("avg_ms")
@@ -52359,7 +52381,7 @@ def render_fleet_indexers(rep, total=None):
                 f"<td>{'<span class=ok>yes</span>' if r.get('enable') else '<span class=mut>no</span>'}</td>"
                 # a backoff on an indexer that is turned off is history, not a problem: grey
                 f"<td{(' class=bad' if r.get('enable') else ' class=mut') if r.get('disabled_till') else ''}>"
-                f"{_when(r.get('disabled_till')) or '-'}{since}</td>"
+                f"{_when(r.get('disabled_till'), True) or '-'}{since}</td>"
                 f"<td class='num{' warn' if warn else ''}'>"
                 f"{'<span aria-hidden=true>⚠ </span><span class=sr>failing: </span>' if warn else ''}"
                 f"{ix_fail_cell(fails, _int(r.get('queries')) + _int(r.get('rss_queries')))}</td>"

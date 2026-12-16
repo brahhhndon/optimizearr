@@ -167,7 +167,10 @@ class Layout(unittest.TestCase):
         self.assertEqual(S.fmt_secs("junk"), "")
         now = "2026-12-06T12:00:00"
         self.assertEqual(S.rel_time("2026-12-06T09:00:00", now), "3 h ago")
-        self.assertEqual(S.rel_time("2026-12-06T12:42:00", now), "in 42 min")
+        self.assertEqual(S.rel_time("2026-12-06T12:42:00", now, future=True), "in 42 min")
+        # a past time (a run, a check) is never "in …": just now a little ahead, else the time itself
+        self.assertEqual(S.rel_time("2026-12-06T12:42:00", now), "today 12:42")
+        self.assertEqual(S.rel_time("2026-12-06T12:03:00", now), "just now")
         self.assertEqual(S.rel_time("2026-12-06T11:59:30", now), "just now")
         self.assertEqual(S.rel_time("2026-12-01T12:00:00", now), "5 days ago")
         self.assertEqual(S.rel_time(None, now), "")
