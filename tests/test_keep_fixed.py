@@ -468,6 +468,9 @@ class DateFix(unittest.TestCase):
             cfg = self.cfg
             saved = []
 
+            def report_only_on(self):
+                return S.arrtool.report_only_conf_on(test.cfg)
+
             def save_config(self, mutate, what):
                 mutate(test.cfg)
                 self.saved.append(what)
@@ -501,6 +504,19 @@ class DateFix(unittest.TestCase):
         sv.saved.clear()
         words, stood = S.Service.keep_fixed_date_fix(sv, t)
         self.assertEqual((words, sv.saved, self.cfg["plex"]["sections"]), ("", [], ["Movies"]))
+
+    def test_report_only_never_saves_the_config(self):
+        self.cfg["keep_fixed"]["date_fix_libraries"] = True
+        sv = self.svc()
+        t = S.datetime.datetime(2026, 12, 15, 10)
+        S.Service.keep_fixed_date_fix(sv, t)                                   # baseline
+        self.write_check(["Movies", "TV", "Kids"])
+        self.cfg["report_only"] = {"enabled": True}
+        words, _ = S.Service.keep_fixed_date_fix(sv, t)
+        self.assertEqual((words, sv.saved, self.cfg["plex"]["sections"]), ("", [], ["Movies"]))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "journals", "keep-fixed-20261215.jsonl")))
+        rows = S.keep_fixed_view(sv, self.cfg)["switches"]["date_fix_libraries"]["rows"]
+        self.assertIn(("Kids", "would"), [(r["id"], r["state"]) for r in rows])
 
     def test_a_server_with_none_chosen_is_left_to_the_owner(self):
         self.cfg["plex"]["sections"] = []

@@ -2961,6 +2961,8 @@ class Service:
                  for k in sorted(set(st["stood_down"]) - before)] if on else []
         todo = [r for r in rows if r["state"] == "would"][:arrtool.KEEP_FIXED_CAPS["date_fix_libraries"]]
         words = ""
+        if on and todo and self.report_only_on():
+            todo = []                         # Report only: the dry run's rows stand, the config is never saved
         if on and todo:
             jr = arrtool.Journal(os.path.join(self.state_dir, "journals", f"keep-fixed-{now:%Y%m%d}.jsonl"))
             add = {}
