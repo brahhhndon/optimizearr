@@ -58822,6 +58822,9 @@ _SAVE_ONLY = "the config check runs after every save; nothing else reads this"
 _BLOCK = "block"                  # the card's own row in RECHECK_BLOCKS
 # a Settings save (its form's section): the checks it runs again, besides the config check every save runs
 RECHECK_SECTIONS = {
+    "cloudflare": (("fleet",), ""), "mover_pause": (("torrent-audit",), ""),
+    "ignored_downloads": ((), "it only makes the jobs do less, from their next run"),
+    "report_only": ((), _SAVE_ONLY),
     "schedule": ((), "it changes when jobs run; a job turned on runs at its time (or Turn on and run now)"),
     "job_on": ((), "Turn on and run now queues the job itself"), "sweep_on": ((), _SAVE_ONLY),
     "start_jobs": ((), "Start the jobs queues the first runs itself"),
@@ -58841,6 +58844,7 @@ _HIDES = "it hides a row; nothing changed in an app"
 # every page POST: "act" (its button's row in RECHECK_ACTS), "section" (its form's row in RECHECK_SECTIONS, and the
 # config check), the jobs, or () with the reason
 RECHECK_POSTS = {
+    "/ui/width": ((), "a page preference cookie"),
     "/fix/remux-label": ("act", ""),
     "/apps/apply-all": ("act", ""), "/apps/undo-all": ("act", ""), "/setup/recommended": ("act", ""),
     "/act": ("act", ""), "/settings/config": ("section", ""),
