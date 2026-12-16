@@ -56,8 +56,9 @@ class Layout(unittest.TestCase):
         main, menu = links.split("<details", 1)
         self.assertEqual(re.findall(r"href='([^']+)'", main), ["/", "/fix", "/queue", "/changes"])
         self.assertNotIn(" open>", menu)                                     # on Status every section starts closed
-        # Settings: one link at the end (its tabs are on the page)
-        self.assertTrue(menu.endswith("<a href='/settings?tab=libraries'>Settings</a></div></nav>"))
+        # Settings: a folding group at the end, one link a tab (1.0.7; the tabs stay on the page too)
+        self.assertTrue(menu.endswith("<a href='/settings?tab=import'>Import settings</a></div></details></div></nav>"))
+        self.assertIn("<summary class='gp gi-settings'>Settings</summary>", menu)
         self.assertLessEqual(len(S.NAV), 20)                                # the site map: about 20 links
         for g in ("Library", "Ranks and profiles", "Media server", "System"):
             self.assertIn(f"'>{g}</summary>", menu)
@@ -129,14 +130,17 @@ class Layout(unittest.TestCase):
         self.assertIn("System <span class='n bad' title='3 in System to look at'>", warn_bad)   # worst colour, sum
 
     def test_settings_is_a_sidebar_group(self):
-        """Settings is one sidebar link; its sections are the tabs on the page"""
-        for cur in ("/settings", "/settings?tab=notifications", "/settings?tab=nope", "/settings?tab=rules"):
+        """1.0.7: Settings folds like System, one link a tab, open on a Settings page with its tab marked"""
+        for cur, tab in (("/settings", "libraries"), ("/settings?tab=notifications", "notifications"),
+                         ("/settings?tab=nope", "libraries"), ("/settings?tab=rules", "rules")):
             nav = S.nav_html(cur)
-            self.assertIn("<a href='/settings?tab=libraries' aria-current=page>Settings</a>", nav, cur)
+            self.assertIn(f"<a href='/settings?tab={tab}' aria-current=page>", nav, cur)
             self.assertEqual(nav.count("aria-current"), 1)
-            self.assertNotIn(" open>", nav)
-        # the one Settings link opens the landing tab, the same as the header's gear (3.27); no other tab is linked
-        self.assertEqual(sorted(set(re.findall(r"/settings\?tab=\w+", S.nav_html()))), ["/settings?tab=libraries"])
+            self.assertEqual(nav.count(" open>"), 1)
+            self.assertIn("<details class='grp g4 cur' open><summary class='gp gi-settings'>Settings</summary>", nav)
+        self.assertNotIn(" open>", S.nav_html("/queue"))
+        self.assertEqual(sorted(set(re.findall(r"/settings\?tab=\w+", S.nav_html()))),
+                         sorted(f"/settings?tab={k}" for k, _ in S.SETTINGS_TABS))
         self.assertEqual([k for k, _ in S.SETTINGS_TABS],
                          ["libraries", "integrations", "keys", "rules", "schedule", "notifications", "login",
                           "general", "import"])

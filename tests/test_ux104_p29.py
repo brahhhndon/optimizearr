@@ -154,7 +154,7 @@ class Rows(unittest.TestCase):
     def test_5_16_language_guards_hint_under_the_box(self):
         r = row(self.html, "films")
         # 1.0.6 M33: on hover here, and said once in the legend over the table
-        self.assertIn("<label class=nw title='" + S._e(S.LG_HINT) + "'><input type=checkbox name='lg~films'", r)
+        self.assertIn("<label class=nw title='" + S._e(S.LG_HINT) + "'><input type=checkbox class=sw name='lg~films'", r)
         self.assertEqual(self.html.count("<b>Language guards</b>: " + S._e(S.LG_HINT)), 1)
 
     def test_6_21_formats_scored(self):

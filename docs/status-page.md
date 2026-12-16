@@ -389,7 +389,9 @@ What queue cleaning found and what it did or would do. It is report only until y
 `service.jobs.queue-clean.apply` to `true`; how to set it up is in [queue-cleaning.md](queue-cleaning.md). Once it
 removes downloads, a removed torrent leaves the client with its files while **Removing torrents from the client** is
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
-trackers' torrents and Usenet data are never deleted.
+trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
+with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
+Queue shows the latest few under **Recent strikes**.
 
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
@@ -1057,7 +1059,8 @@ The jobs in detail:
 
 ## Settings
 
-Settings is one sidebar link; its sections are a tab row on the page, each at its own `/settings?tab=` address (the
+Settings is a folding group in the sidebar (open on a Settings page, its tab marked), one link a section; the same
+sections are a tab row on the page, each at its own `/settings?tab=` address (the
 heading and the browser tab name the section, e.g. *Settings · Notifications*; `/settings` alone opens Libraries (the gear's tab), or
 Login while the page has no password). Every save shows a confirm page first, passes the model check and keeps the old
 file in `state/config-backups/`. A form drawn before another tab's save, a hand edit of the file or a change staged
@@ -1072,6 +1075,17 @@ the message links **Config backups**, and a confirm page's Cancel goes back to t
 locks a form, "Off: …" is written beside its button (a locked **Remove…** opens its fold) and the banner names each
 locked form (the Libraries tab's types form as "Library types", and the Add and Remove forms by name).
 
+- **Report only** (General): one switch that holds every writer at once, for troubleshooting. While it is on, a
+  banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
+  something is refused ("Report only is on"); each job keeps its own setting. Turning it on is a plain save; turning
+  writers back on is a red confirm with a tick box.
+- **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only.
+- **Ignored downloads** (Rules): one list, a line each (`hash: …`, `tag: …`, `category: …`, `tracker: …`,
+  `client: …`). Queue cleaning never removes a match, and the torrent buttons and torrent jobs leave it out. Each
+  feature's own exceptions still apply.
+- **Schedule:** a job runs at a time, every so many hours or minutes (15 minutes at least; stored as hours), or on
+  an advanced cron line (five fields: minute hour day-of-month month day-of-week, in the container's time zone;
+  `service.jobs.<job>.cron`). A long field help sits behind a **?** beside the field; short help stays under it.
 - **Keys:** a row for each key your config uses (Plex, Jellyfin, Emby, Tautulli, Seerr, each Bazarr, SABnzbd, NZBGet,
   qBittorrent, Transmission, Deluge, rTorrent, cross-seed, Unpackerr and each notification target's variable; with a
   static connection also Prowlarr and the arrs, named like *Radarr API key (library: radarr-4k)*). With the local

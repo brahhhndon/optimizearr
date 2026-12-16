@@ -511,6 +511,36 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Status → Hide** on the Setup line (`POST /status/hide-setup`, no fields) writes only the page's own
   `state/setup-banner.json` (the setup progress it was hidden at). It comes back when a step is done or undone.
 
+### Report only (Settings → General)
+
+- `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,
+  arrtool refuses every send at its one gate per sink (`report_only_gate`, "BLOCKED: …: Report only is on (Settings →
+  General): nothing was sent"): `Client._req` for any non-GET to an arr or Prowlarr, `QbitWriter.write`, the
+  Transmission/Deluge/rTorrent writers (`_DlWriterMixin.write`), Plex's `put`/`write`, `MediaServerClient.write`,
+  `seerr_write`, `side_action` (Bazarr, SABnzbd, NZBGet), `CrossSeedClient._send`, and on disk quarantine moves, its
+  Undo and Empty expired (before their journal rows, so nothing is journaled as tried). The flag is set when a Model
+  loads the config (`REPORT_ONLY`), so a CLI run reads it too.
+- The service: the page's write POSTs (`REPORT_ONLY_POSTS`) and every `/act` that isn't a read are refused (409,
+  "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list (a report); the
+  upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's holds say
+  "writes held: Report only is on". A banner on every page says it is on.
+- Turning it **on** is a plain config save (backup, model check). Turning it **off** is a red danger confirm with
+  its own tick box (`REPORT_ONLY_UNDERSTOOD`), checked by the service; Roll back to a config that has it off when the
+  live one has it on lists it among the writers it turns on. Undo: turn it on again.
+
+### Ignored downloads (Settings → Rules)
+
+- `ignored_downloads: {"hashes": [], "tags": [], "categories": [], "trackers": [], "clients": []}` (each at most
+  `IGNORED_MAX` values, no commas) is a read-side filter only (`download_ignored`): queue cleaning holds a match (never
+  removed, shown with why), queue-review skips it, `qbit_check` refuses a torrent button on one, and the tag,
+  signal, category, mover-pause and space-pause jobs leave matches out. It can only make the tool do less, so it is
+  a plain config save. Each feature's own exceptions still apply.
+
+### Page width (Settings → General)
+
+- **Full width** sets one cookie (`oa_wide`, SameSite=Strict, a year) through a same-origin POST to `/ui/width` and
+  redirects back to Settings → General. It changes only this browser's page layout; nothing is written to the config.
+
 ## Jobs, Run now and webhooks
 
 - Scheduled writers: the sweep (and its quality repair, only with `sweep.repair_quality`), `repair-imports`,

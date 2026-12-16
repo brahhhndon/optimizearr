@@ -140,6 +140,9 @@
   "fleet": {
    "type": "object"
   },
+  "ignored_downloads": {
+   "type": "object"
+  },
   "import_check": {
    "type": "object"
   },
@@ -304,6 +307,9 @@
    "type": "object"
   },
   "queue_clean": {
+   "type": "object"
+  },
+  "report_only": {
    "type": "object"
   },
   "rtorrent": {

@@ -115,7 +115,7 @@ class ScheduleRows(unittest.TestCase):
             self.assertEqual(S.SCHEDULE_RESULTS_PAGE[n], href)
             self.assertEqual(r.count(f"href='{S._e(href)}'"), 1, n)
             self.assertNotIn("[[", r)
-            self.assertNotIn(" checked", re.search(r"<input type=checkbox name='en_[^']+'[^>]*>", r).group(0))
+            self.assertNotIn(" checked", re.search(r"<input type=checkbox (?:class=sw )?name='en_[^']+'[^>]*>", r).group(0))
         self.assertIn("turn RSS off in the arr", S.job_label("load-report")[1])
         self.assertIn("unblocking is yours to do", S.job_label("blocklist-report")[1])
         self.assertIn("loosen a rule", S.job_label("removal-regret")[1])
