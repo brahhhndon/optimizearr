@@ -113,6 +113,12 @@ says where to turn it on; the first lines appear after its first batch.
    readable: its **Download cache pool** is `/host/cache` inside the container, its empty **Host /var/run** gives the
    mover check `/host/run/mover.pid`, and the parity check reads `/proc/mdstat`. Setup's **Safety checks working** step
    says which one is open.
+   - *The cache row says "this path isn't a pool":* the path is an empty folder or a folder of the container's own
+     file system, not a pool mounted there (the template's default `/mnt/cache` is an empty folder on a server whose
+     pools have other names, e.g. `cache_dl`). The check waits on it like any check it can't read, and the
+     save refuses such a path. The cache row lists the pools the container can see and, once the torrent check has
+     read your torrent client's save paths, which pool downloads land on: put that pool's path in the template's
+     **Download cache pool**.
    - *No parity (a pools-only server):* pick **This server has none** on the parity row.
    - *SSH connection:* set `sweep.cache_pool` to the download pool's path on the server (e.g. `"/mnt/downloads"`;
      `doctor` lists the pools).

@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -67,8 +68,9 @@ class Shape(unittest.TestCase):
         open(os.path.join(run_dir, "something.pid"), "w").close()
         pool = os.path.join(self.d, "cache")
         os.makedirs(pool)
-        c, what = run({"g_mover": "read", "p_mover": os.path.join(run_dir, "mover.pid"),
-                       "g_cache": "read", "p_cache": pool}, LOCAL)
+        with mock.patch.object(S.arrtool, "pool_problem", return_value=None):      # the temp folder stands in
+            c, what = run({"g_mover": "read", "p_mover": os.path.join(run_dir, "mover.pid"),
+                           "g_cache": "read", "p_cache": pool}, LOCAL)
         self.assertEqual(c["connection"]["mover_pid"], os.path.join(run_dir, "mover.pid"))
         self.assertEqual(c["connection"]["cache_pool"], pool)
         self.assertEqual((c["connection"]["method"], c["connection"]["host"]), ("local", "192.0.2.1"))
@@ -94,6 +96,14 @@ class Shape(unittest.TestCase):
         cfg = dict(LOCAL, connection=dict(LOCAL["connection"], mover_pid="/nowhere-cleantree/mover.pid"))
         c, _ = run({"g_mover": "read", "p_mover": "/nowhere-cleantree/mover.pid", "g_parity": "none"}, cfg)
         self.assertEqual(c["sweep"]["skip_guards"], ["parity"])
+
+    def test_a_cache_path_that_isnt_a_pool_is_refused(self):
+        """1.0.7: an empty folder, or one on the container's own file system, would only make the guard wait"""
+        pool = os.path.join(self.d, "cache")
+        os.makedirs(pool)
+        with mock.patch.object(S.arrtool, "pool_problem", return_value="the folder is empty (…)"):
+            with self.assertRaisesRegex(ValueError, "this path isn't a pool: the folder is empty"):
+                S.host_guards_mutation({"g_cache": "read", "p_cache": pool}, LOCAL)
 
     def test_the_lock_rule_knows_its_keys(self):
         form = "<form method=post action='/settings/config'><input type=hidden name=section value=host_guards></form>"

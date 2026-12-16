@@ -8481,7 +8481,9 @@ class Service:
                 if self.auth_on() else [],
                 "lib_keys": self.wizard_lib_keys() if self.auth_on() else {},
                 "key_errs": dict(getattr(self, "wizard_key_errs", None) or {}),
-                "public_indexers": self.public_indexer_names(), **self.wizard_reach()}
+                "public_indexers": self.public_indexer_names(),
+                # 1.0.7: the Folders a blank card could have (shown on step 5 with a link to the card)
+                "folder_sug": folder_suggestions(getattr(self, "state_dir", None), cfg), **self.wizard_reach()}
 
     def wizard_reach(self):
         """{"reach": {library: why the last Apps check couldn't read it}, "reach_at": that check's time, "prowlarr_read":
@@ -28387,6 +28389,24 @@ def queue_trackers_words(removals_on):
             + " List those trackers and their torrents always stay.")
 
 
+def wiz_folder_note(b, cur, sug):
+    """1.0.7: step 5's row for a connected app whose Folders are blank and could be filled in: the suggestion, and the
+    card where it waits pre-filled (saved there, by its own Save…)"""
+    if b not in FOLDER_CARDS or not isinstance(sug, dict):
+        return ""
+    hits = []
+    for sv in arrtool.block_confs({b: cur}, b) if isinstance(cur, (dict, list)) else []:
+        sn = str(sv.get("name") or b)
+        x = sug.get(sn if b != "qbit" or sn == "qbit" else f"qbit~{sn}")
+        if isinstance(x, dict) and x.get("map") and not sv.get("path_map"):
+            hits.append("; ".join(f"{a} = {c}" for a, c in x["map"].items()))
+    if not hits:
+        return ""
+    return (f"<p class=help>Folders: these look like the same folder: use <code>{_e(' | '.join(hits))}</code>? "
+            f"<a href='/settings?tab=integrations&amp;open={_e(b)}#int-{_e(b)}'>It waits filled in on its card →</a>"
+            "</p>")
+
+
 def _wiz_apps(draft, ctx):
     cfg = ctx.get("cfg") or {}
     det = ctx.get("detected") if isinstance(ctx.get("detected"), dict) else None
@@ -28438,6 +28458,7 @@ def _wiz_apps(draft, ctx):
                 cell = wiz_app_cell(b, found.get(b), chosen.get(b), cfg, dict(ctx, draft=draft), nohost, det)
             cell += wiz_row_keys(b, ctx, bool(connected), b in chosen,
                                  moved=bool(connected) and b in wizard_readdr(draft, cfg))
+            cell += wiz_folder_note(b, cur, ctx.get("folder_sug"))
             body.append(f"<tr id='app-{_e(b)}'><td><b>{_e(name)}</b><div class=mut>"
                         f"{_e(INTEGRATION_WHAT.get(b, ''))}</div></td><td>{cell}</td></tr>")
         body.append("</table>")
@@ -42178,6 +42199,9 @@ def settings_view(svc):
             "ms_sections": media_known_sections(getattr(svc, "state_dir", None)),
             # the media server cards' date fix: every library the server has, what feeds it, and its checklist
             "ms_libraries": media_known_libraries(getattr(svc, "state_dir", None)),
+            # 1.0.7: the Folders a blank card could have (folder_suggestions), and the arrs' root folders
+            "folder_sug": folder_suggestions(getattr(svc, "state_dir", None), cfg),
+            "arr_roots": fleet_arr_roots(svc),
             "ms_datefix": ms_datefix_state(svc),
             "ls_libs": ls_library_rows(cfg),
             # 1.0.5 (D105): the protect-mode exceptions per read-only library, and names the lists hold besides
@@ -42312,6 +42336,80 @@ def media_known_libraries(state_dir):
             got = one(v)
             if got is not None:
                 out[k] = got
+    return out
+
+
+# 1.0.7: the Folders a card could have, worked out from what the last checks read (layer 1 of the automatic setup):
+# a torrent client's save paths against the folders this container sees (arrtool's folder-detect.json, written by the
+# torrent check), a media server's library folders against the arrs' root folders (its last check). Shown pre-filled
+# in a blank Folders field, saved only by the card's own Save… (a config save); a set one is never replaced
+FOLDER_CARDS = ("qbit", "transmission", "deluge", "rtorrent", "plex", "jellyfin", "emby")
+
+
+def folder_suggestions(state_dir, cfg):
+    """{card or "qbit~server": {"map": {left: right}, "from": words}} for the cards whose Folders could be filled in"""
+    out = {}
+    if not isinstance(state_dir, str):
+        return out
+    det = read_json_or_none(os.path.join(state_dir, arrtool.FOLDER_DETECT_REPORT))
+    for cid, x in ((det or {}).get("clients") or {}).items() if isinstance(det, dict) and \
+            isinstance(det.get("clients"), dict) else ():
+        prop = x.get("proposal") if isinstance(x, dict) else None
+        if not isinstance(prop, dict) or not prop:
+            continue
+        clean = {str(a)[:250]: str(b)[:250] for a, b in list(prop.items())[:8]
+                 if isinstance(a, str) and isinstance(b, str) and a.startswith("/") and b.startswith("/")}
+        if clean:
+            kind = arrtool.id_kind(cid) if hasattr(arrtool, "id_kind") else cid
+            out[cid if kind != "qbit" or cid == "qbit" else f"qbit~{cid}"] = {
+                "map": clean, "from": "its torrents' folders, and the folders this container sees"}
+    reps = {"plex": read_json_or_none(os.path.join(state_dir, "plex-check.json"))}
+    mc = read_json_or_none(os.path.join(state_dir, arrtool.MS_CHECK_REPORT))
+    for k in arrtool.MS_KINDS:
+        v = ((mc or {}).get("servers") or {}).get(k) if isinstance(mc, dict) and \
+            isinstance(mc.get("servers"), dict) else None
+        reps[k] = v if isinstance(v, dict) and not v.get("error") else None
+    for k, rep in reps.items():
+        if not isinstance(rep, dict) or not isinstance(rep.get("sections"), list):
+            continue
+        locs = [str(r) for x in rep["sections"][:40] if isinstance(x, dict) and isinstance(x.get("roots"), list)
+                for r in x["roots"][:20] if isinstance(r, str) and r.startswith("/")]
+        ins = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
+        roots = [str(r) for v in ins.values() if isinstance(v, dict) and isinstance(v.get("roots"), list)
+                 for r in v["roots"][:20] if isinstance(r, str) and r.startswith("/")]
+        if not locs or not roots or _roots_meet(locs, roots):
+            continue                     # they meet already: nothing to map
+        prop = arrtool.propose_path_map(locs, targets=roots)
+        if prop:
+            out[k] = {"map": dict(prop), "from": "its libraries' folders and the arrs' root folders"}
+    return out
+
+
+def folder_problems(card, pm, arr_roots=()):
+    """a set Folders' lines that look wrong: [(left, right, why)]. A torrent client's right side must be a folder this
+    container sees; a media server's (the arrs' path) must meet an arr root folder, when they are known"""
+    out = []
+    for a, b in list((pm or {}).items())[:50] if isinstance(pm, dict) else ():
+        if str(a).startswith("_") or not isinstance(b, str):
+            continue
+        if card in ("plex", "jellyfin", "emby"):
+            if arr_roots and not _roots_meet([b], list(arr_roots)):
+                out.append((a, b, "no Radarr or Sonarr root folder is in it or holds it"))
+        elif not container_readable(b):
+            out.append((a, b, "this container can't see it"))
+    return out
+
+
+def folder_hint_html(card, sug, blank, problems, title):
+    """the words over a card's Folders field: the suggestion (pre-filled below while the field is blank) or what looks
+    wrong in the one set"""
+    out = ""
+    if blank and sug and sug.get("map"):
+        lines = "; ".join(f"{a} = {b}" for a, b in sug["map"].items())
+        out += (f"<p class=help>These look like the same folder: use <code>{_e(lines)}</code>? <span class=mut>(from "
+                f"{_e(sug.get('from') or 'the last check')}; filled in below: press Save… to keep it)</span></p>")
+    for a, b, why in problems[:6]:
+        out += f"<p class=warn>Folders: <code>{_e(a)} = {_e(b)}</code> looks wrong: {_e(why)}.</p>"
     return out
 
 
@@ -44608,6 +44706,11 @@ def host_guard_path_error(g, path):
     try:
         if g == "cache" and not os.path.isdir(path):
             return f"{path} isn't there in this container" + fix
+        if g == "cache":
+            why = arrtool.pool_problem(path)
+            if why:
+                # 1.0.7: the guard would only wait on it (an empty folder read as "OK, 5% full" before)
+                return f"this path isn't a pool: {why}" + fix
         if g == "mover":
             run = os.path.dirname(path)
             if not os.path.isdir(run):
@@ -44776,6 +44879,58 @@ def guard_sees_words(g, dflt):
             f"{field} → {host}, Apply; then come back and Save with {dflt}")
 
 
+def downloads_pool(svc, pools):
+    """{"here": the torrent client's download folder as this container sees it, "pool": the pool it is on (one of
+    pools), or "share": True when it is there but on no pool seen (a user share)}; {} when it can't be told. From the
+    torrent check's folder-detect.json (its save paths) and the client's Folders, else their suggestion"""
+    sd = getattr(svc, "state_dir", None)
+    det = read_json_or_none(os.path.join(sd, arrtool.FOLDER_DETECT_REPORT)) if isinstance(sd, str) else None
+    cl = (det or {}).get("clients") if isinstance(det, dict) else None
+    for _cid, x in (cl or {}).items() if isinstance(cl, dict) else ():
+        if not isinstance(x, dict):
+            continue
+        pm = x.get("set") if isinstance(x.get("set"), dict) and x.get("set") else x.get("proposal")
+        for sp in (x.get("save_paths") or [])[:12] if isinstance(x.get("save_paths"), list) else []:
+            here = arrtool._map_path(str(sp), pm) if isinstance(pm, dict) and pm else None
+            if not here or not container_readable(here):
+                continue
+            for p in pools or []:
+                try:
+                    st = os.stat(here).st_dev
+                    same = f"{os.major(st)}:{os.minor(st)}" == p.get("dev")
+                except (OSError, ValueError, TypeError):
+                    same = False
+                if arrtool._under(here, [p["path"]]) or same:
+                    return {"here": here, "pool": p["path"]}
+            return {"here": here, "share": True}
+    return {}
+
+
+def pool_candidates_html(v):
+    """1.0.7: under the cache row, the pools this container can see (arrtool.pool_candidates: its mount table) and,
+    when the torrent client's download folder is known here, which of them downloads land on. Words only: the owner
+    types the path"""
+    pools = [p for p in v.get("pools") or [] if isinstance(p, dict) and p.get("path")]
+    dl = v.get("dl_pool") if isinstance(v.get("dl_pool"), dict) else {}
+    bits = []
+    if pools:
+        bits.append("Pools this container can see: " + ", ".join(
+            f"<code>{_e(p['path'])}</code> <span class=mut>({_e(p.get('fs') or '')}"
+            + ("" if p.get("whole") else ", a folder in a pool") + ")</span>" for p in pools[:8]) + ".")
+    else:
+        bits.append("This container sees no pool mounted yet: on Unraid, Docker → optimizearr → Edit → Download "
+                    "cache pool → your pool's path (Main → Pool Devices names it, e.g. /mnt/cache_dl), "
+                    "Apply.")
+    if dl.get("pool"):
+        bits.append(f"Downloads land on <code>{_e(dl['pool'])}</code> (the torrent client saves to "
+                    f"<code>{_e(dl.get('here') or '')}</code>, on the same pool): that is the path to read.")
+    elif dl.get("share"):
+        bits.append(f"The torrent client saves to <code>{_e(dl.get('here') or '')}</code>, in a user share: Unraid "
+                    "writes new files to that share's pool first (Shares → the share → Primary storage), so read "
+                    "that pool.")
+    return "<p class='help gsees'>" + " ".join(bits) + "</p>"
+
+
 def render_host_guards_form(v):
     """the cache, mover and parity rows under Connection: read it from a path, or this server has none"""
     method = v.get("method") or "static"
@@ -44815,9 +44970,10 @@ def render_host_guards_form(v):
         seen = guard_sees_words(g, dflt) if method == "local" and not (read_ok and not sees) else ""
         # "Now:" first, so the problem shows before the choices; the id is what Setup's and Upgrade search's
         # Fix links point at (highlighted by :target)
+        pools = pool_candidates_html(v) if g == "cache" and method == "local" else ""
         rows.append(f"<fieldset class=hguard id=guard-{g}><legend>{_e(name)}</legend>"
                     f"<p class={ncls}>Now: {_e(now)}.{_e(where)}</p>"
-                    + (f"<p class='help gsees'>{_e(seen)}.</p>" if seen else "") +
+                    + (f"<p class='help gsees'>{_e(seen)}.</p>" if seen else "") + pools +
                     f"<div class=hgread><label class=tick><input type=radio "
                     f"name=g_{g} value=read{'' if skipped else ' checked'}> <span>Check it, reading:</span></label>"
                     f"{path_in}</div>"
@@ -45036,7 +45192,8 @@ def render_integration_forms(v, rules=False):
                                          check=(v.get("client_checks") or {}).get(name),
                                          arr_libs=v.get("arr_libs"), checks=v.get("client_checks"),
                                          libs=v.get("ms_libraries"), datefix=v.get("ms_datefix"),
-                                         ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None))
+                                         ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None,
+                                         folders=v.get("folder_sug"), arr_roots=v.get("arr_roots")))
         out.append("</div>")
     out.append("</section>")
     return "".join(out)
@@ -45265,7 +45422,7 @@ def _many_add_form(name, confs, arr_libs):
             + _pw_field() + f" <button>Add another {_e(title)}…</button></form></details>")
 
 
-def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None):
+def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None, folders=None):
     """a block that is several servers (Bazarr, SABnzbd, NZBGet, qBittorrent): each server's own row (its fields, key
     fields, Test for NZBGet and qBittorrent, a qBittorrent's buttons switch, Remove this server…), then Add another…
     and Remove X… for the whole list. switches: the page's switch states (qbit_writes.enabled, the first server's)"""
@@ -45286,6 +45443,12 @@ def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None):
             val = _edit_get(sv, key)
             dv = _edit_get(INTEGRATION_DEFAULTS.get(name) or {}, key)
             if kind == "path_map":
+                sug = (folders or {}).get(sn if name != "qbit" or sn == "qbit" else f"qbit~{sn}")
+                if not val and sug and sug.get("map"):
+                    fields.append(folder_hint_html(name, sug, True, [], title))
+                    val = dict(sug["map"])       # pre-filled, saved only by this row's Save…
+                elif isinstance(val, dict):
+                    fields.append(folder_hint_html(name, None, False, folder_problems(name, val), title))
                 fields.append(f"<label>{_e(label)}<br><textarea name='{_e(key)}' rows=2 cols=50 spellcheck=false>"
                               f"{_e(path_map_text(val))}</textarea>"
                               + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} "
@@ -45638,7 +45801,7 @@ CSS += ("\ndiv.mslead{border-top:1px solid var(--line);padding:8px 0 0}div.mslea
 
 def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None, rule_on=None, typed=None,
                       local=False, known=None, after="", check=None, public=None, arr_libs=None, checks=None,
-                      libs=None, datefix=None, ls_used=None):
+                      libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None):
     """typed: {field: text} a refused Save… sent back, shown in the fields again (never a key: only what
     typed_card_values kept). local: the connection reads apps from appdata (Prowlarr's address and key come from
     there). known: media_known_sections (the Libraries field's suggestions). after: more of the card under its form
@@ -45652,7 +45815,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
     if cur is not None and not isinstance(cur, dict):
         # several servers (Add another…, or the setup wizard's Bazarrs): a row each with its own fields, key fields,
         # test and Remove this server…, then Add another… and Remove X… for the whole list
-        return _integration_list_card(name, cur, keys, arr_libs, checks, switches)
+        return _integration_list_card(name, cur, keys, arr_libs, checks, switches, folders)
     cur = cur or {}
     rows = []
     # 1.0.5: a media server card is laid out in parts: what it is for, its connection, how it logs in, the date fix
@@ -45709,6 +45872,12 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                 + help_line(integration_field_help(name, key, kind, dv) or (lim if isinstance(lim, str) else ""))
                 + "</label>")
         elif kind == "path_map":
+            sug = (folders or {}).get(name)
+            blank = not val and key not in typed
+            if blank and sug and sug.get("map"):
+                val = dict(sug["map"])           # pre-filled, saved only by this card's Save… (a config save)
+            out_rows.append(folder_hint_html(name, sug, blank, [] if blank else folder_problems(
+                name, val if isinstance(val, dict) else {}, arr_roots or ()), title))
             out_rows.append(f"<label>{_e(label)}<br><textarea name='{_e(key)}' rows=3 cols=60 spellcheck=false>"
                         f"{_e(val if isinstance(val, str) else path_map_text(val))}</textarea>"
                         + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} sees "
@@ -56055,6 +56224,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             if q.get("typed") else {})
                 view["arr_roots"] = fleet_arr_roots(svc)
                 view["folders_suggest"] = q.get("folders_suggest") == "1"
+                if view.get("method") == "local":
+                    view["pools"] = arrtool.pool_candidates()
+                    view["dl_pool"] = downloads_pool(svc, view["pools"])
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
                 if q.get("diff"):
@@ -59114,7 +59286,7 @@ def seed_guard_paths(run="/host/run", cache="/host/cache", mdstat="/proc/mdstat"
     except OSError:
         pass
     try:
-        if os.path.isdir(cache) and os.stat(cache).st_dev != os.stat("/").st_dev:
+        if os.path.isdir(cache) and arrtool.pool_problem(cache) is None:
             out["cache_pool"] = cache
     except OSError:
         pass

@@ -144,6 +144,11 @@ class LocalGuards(unittest.TestCase):
         self.con = {"method": "local", "host": "h", "appdata": self.tmp, "mdstat": self.md,
                     "mover_pid": os.path.join(self.run, "mover.pid"), "cache_pool": self.tmp}
         self.sw = {"max_cache_pct": 75, "max_queue": 25}
+        # the temp folder stands in for a pool here (on Linux it shares the root's file system); PoolMount tests
+        # pool_problem itself
+        p = mock.patch.object(T, "pool_problem", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -203,6 +208,75 @@ class LocalGuards(unittest.TestCase):
         model.c = {"connection": {"method": "static"}}
         self.assertEqual({g["state"] for g in T.host_guards(model, self.sw)}, {"n/a"})
         self.assertIsNone(T.sweep_guards(model, {}, self.sw))
+
+
+class PoolMount(unittest.TestCase):
+    """1.0.7: the cache guard read an empty /mnt/cache (a folder of Unraid's RAM root file system on a server whose
+    pools have other names) and said "OK, 5% full". A path that isn't a pool of its own now waits, saying why"""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def other_dev(self, *paths):
+        real = os.stat
+        dev = real("/").st_dev + 1
+        return mock.patch.object(T.os, "stat", lambda p, *a, **k: os.stat_result(
+            (0o40755, 0, dev) + (0,) * 7) if p in paths else real(p, *a, **k))
+
+    def test_same_file_system_as_root_is_no_pool(self):
+        write(os.path.join(self.tmp, "media", "x"), "1")
+        why = T.pool_problem(self.tmp, root=os.path.dirname(os.path.join(self.tmp, "media", "x")))
+        self.assertIn("this container's own file system", why)
+
+    def test_empty_folder_is_no_pool_and_a_full_one_is(self):
+        empty = os.path.join(self.tmp, "cache")
+        os.makedirs(empty)
+        with self.other_dev(empty):
+            self.assertIn("empty", T.pool_problem(empty))
+        write(os.path.join(empty, "library", "a"), "1")
+        with self.other_dev(empty):
+            self.assertIsNone(T.pool_problem(empty))
+        self.assertIn("can't be read", T.pool_problem(os.path.join(self.tmp, "nope")))
+
+    def test_guard_waits_and_says_why(self):
+        empty = os.path.join(self.tmp, "cache")
+        os.makedirs(empty)
+        with self.other_dev(empty), mock.patch("os.statvfs", return_value=mock.Mock(
+                f_blocks=1000, f_bfree=950, f_bavail=950, f_frsize=10 ** 9)):
+            g = next(x for x in T.local_guards({"cache_pool": empty}, {}) if x["guard"] == "cache")
+        self.assertEqual(g["state"], "wait")
+        self.assertTrue(g["detail"].startswith("cannot read cache pool"), g)
+        self.assertIn("this path isn't a pool", g["detail"])
+
+    def test_ssh_df_on_the_root_file_system_waits(self):
+        model = mock.Mock()
+        model.c = {}
+        out = ("rootfs 16000000 800000 15200000 5% /\nMOVER=0\nmdResyncPos=0\nGUARDS-END\n")
+        with mock.patch.object(T, "ssh_run", return_value=out):
+            g = T.ssh_guards(model, {"cache_pool": "/mnt/cache"})[0]
+        self.assertEqual(g["state"], "wait")
+        self.assertIn("isn't a pool", g["detail"])
+        with mock.patch.object(T, "ssh_run", return_value=out.replace(" /\n", " /mnt/cache\n", 1)):
+            self.assertEqual(T.ssh_guards(model, {"cache_pool": "/mnt/cache"})[0]["state"], "ok")
+
+    def test_candidates_from_the_mount_table(self):
+        for d in ("host/cache", "host/downloads", "host/media", "config"):
+            os.makedirs(os.path.join(self.tmp, d))
+        t = self.tmp
+        mi = os.path.join(self.tmp, "mountinfo")
+        write(mi, "\n".join([
+            "1 0 0:31 / / rw - overlay overlay rw",
+            f"2 1 0:44 / {t}/host/cache ro - btrfs /dev/nvme0n1p1 rw",
+            f"3 1 0:45 /library {t}/host/downloads ro - xfs /dev/sdb1 rw",
+            f"4 1 0:46 /library {t}/host/media ro - fuse.shfs shfs rw",
+            "5 1 0:44 /appdata/optimizearr /config rw - btrfs /dev/nvme0n1p1 rw",
+            "6 1 0:44 /x /etc/hosts rw - btrfs /dev/nvme0n1p1 rw",
+            "7 1 0:5 / /proc rw - proc proc rw"]) + "\n")
+        with mock.patch.object(T, "_POOL_SKIP_RX", T.re.compile(r"^/(proc|etc|config)(/|\Z)")):
+            got = T.pool_candidates(mi)
+        self.assertEqual([(x["path"], x["whole"], x["fs"]) for x in got],
+                         [(f"{t}/host/cache", True, "btrfs"), (f"{t}/host/downloads", False, "xfs")])
+        self.assertEqual(T.pool_candidates(os.path.join(self.tmp, "none")), [])
 
 
 class GroupsReport(RV.Base):
