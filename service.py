@@ -19052,8 +19052,9 @@ def zone_is_utc():
         return False
 
 
-ZONE_HOW = ("To see your own time, set TZ in the container: on Unraid, Docker → Optimizearr → Edit → TZ (for example "
-            "America/New_York), then Apply. On other hosts, the TZ variable of the container.")
+ZONE_HOW = ("To see your own time on Unraid, check Settings → Date and Time (Unraid passes that zone to the container), "
+            "and if Docker → Optimizearr → Edit shows an empty TZ field, remove it or fill in your zone (for example "
+            "America/New_York), then Apply. On other hosts, set the container's TZ variable.")
 
 
 def zone_note(where=""):
@@ -19073,7 +19074,9 @@ def zone_card():
         return ""
     return ("<section class=warn id=tz><h2>Times are in UTC</h2><p>The container has no time zone, so every date, "
             "\"today\" and schedule time on these pages can be hours off yours. To fix it on Unraid:</p><ol>"
-            "<li>Docker → Optimizearr → Edit → TZ: set it to your zone, for example America/New_York.</li>"
+            "<li>Settings → Date and Time: check Unraid's own time zone. Unraid passes it to the container.</li>"
+            "<li>Docker → Optimizearr → Edit: if it shows an empty TZ field (an older template), remove it or fill in "
+            "your zone, for example America/New_York.</li>"
             "<li>Press Apply in Unraid: the container restarts on your time.</li></ol>"
             "<p class=mut>On another host, set the container's TZ variable.</p></section>")
 

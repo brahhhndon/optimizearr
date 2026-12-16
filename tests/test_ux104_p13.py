@@ -73,7 +73,7 @@ class Zone(unittest.TestCase):
                 self.assertTrue(S.zone_is_utc(), z)
                 n = S.zone_note()
                 self.assertIn("are in UTC", n)
-                self.assertIn("Docker → Optimizearr → Edit → TZ", n)
+                self.assertIn("Settings → Date and Time", n)
                 self.assertIn("Quiet hours are in UTC", S.zone_note("Quiet hours"))
         with tz("America/New_York"):
             self.assertFalse(S.zone_is_utc())
@@ -131,9 +131,13 @@ class Zone(unittest.TestCase):
         with open(os.path.join(root, "unraid", "optimizearr.xml")) as fh:
             xml = fh.read()
         self.assertNotIn("Blank: Unraid passes its own", xml)
-        self.assertIn("If Status says times are in UTC, set it here", xml)
+        # 1.0.7: no TZ entry (an empty one gave TZ=, so UTC); Unraid passes its own zone to a template without one
+        self.assertNotIn('Target="TZ"', xml)
+        self.assertIn("Settings → Date and Time", xml)
         with open(os.path.join(root, "docs", "install.md")) as fh:
-            self.assertIn("### Time zone", fh.read())
+            doc = fh.read()
+        self.assertIn("### Time zone", doc)
+        self.assertIn("Settings → Date and Time", doc)
         with open(os.path.join(root, "Dockerfile")) as fh:
             self.assertIn("TZ=UTC", fh.read())              # the image default stays
 
@@ -148,7 +152,7 @@ class DemoPagesSayTheZone(unittest.TestCase):
             self.assertEqual(st, 200, path)
             # Status and Notifications carry it as the amber "Times are in UTC" card with its steps (round 26, A11)
             self.assertEqual(h.count("class='mut zone'") + h.count("<section class=warn id=tz>"), 1, path)
-            self.assertIn("Docker → Optimizearr → Edit → TZ", text(h), path)
+            self.assertIn("Settings → Date and Time", text(h), path)
 
     def test_status_note_is_not_a_problem(self):
         _, h = get(DEMO.port, "/")
