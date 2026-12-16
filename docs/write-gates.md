@@ -531,6 +531,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off.
+- **Re-checks and Run all** (`RECHECK_*`, `run_all` in service.py) queue only jobs `recheck_ok_job` allows:
+  `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
+  Settings save worked, the service queues the checks that write names a minute later (once each, not when already
+  queued or running); every page POST, button and Settings section has a row in those tables, or `()` with the reason
+  (a test checks none is missing). A save's config check (verify) waits until nothing is staged and is the real check:
+  nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page.
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
   page button), hide a To fix row (Ignore, or **Hide selected for 30 days** on
   up to 200 ticked rows at `/fix/ignore-bulk`, from each To fix section's own bar: only the service's own state) and queue a `plan`.

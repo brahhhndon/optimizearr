@@ -259,6 +259,10 @@ A few things work the same on every page:
   *The upgrade search is waiting for the mover check*, its two ways out as two short steps, and one button to
   Settings → General → Safety checks. While it shows, the Setup banner stays hidden (the card is its next step),
   unless the banner has a warning of its own.
+- **After an update:** an amber notice under the headline, *Updated to 1.0.7. Run plan and Apply so the new formats
+  reach your arrs*, with a link to Changes to apply, until the next Apply passes (only while a library is Managed).
+  When reports on Tasks are from before the update or the last Apply it counts them, with **Run all out of date
+  (N)** beside it; they also run again by themselves, a minute apart, after the update.
 - **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
   has rows).
 - **Recent upgrades** (**Recent downloads and upgrades** when a first download is among them, marked *(new)*): the
@@ -289,6 +293,9 @@ arr holds as Remux (`repair-quality` fixes them from a terminal; see [commands.m
 stored wrong, undersized encodes, looping titles, new groups, TRaSH and Dictionarry differences, and titles that never
 find anything.
 
+- **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
+  again, together; read-only, no confirm page). A row whose button you just pressed says **Fixed just now: checking
+  again…** until its check has run again by itself.
 - **legacy import:** a row or a file whose group is a label Optimizearr gave it (`LEGACY264`, `LEGACY265`,
   `LEGACY264HQ`, `LEGACY264LO`) has a small **legacy import** tag (on To fix rows and cards, Mis-scored files and its
   re-encode suspects, and the title page's files); it links to Help, which says what the label means.
@@ -1038,6 +1045,21 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
 
 The jobs in detail:
 
+- **Run all out of date (N)** and **Run all read-only checks (N)** sit above the jobs: the first queues every
+  read-only check whose result is from before the update or the last Apply, or stopped on a setting saved since; the
+  second every read-only check that is on, with a rough time from their last runs. No confirm page (nothing changes),
+  and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
+  minutes, are left out and named. Writers are never in a Run all, and neither are detect-deletions (Run now only),
+  backups, posters or the template lists.
+- **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
+  the read-only check behind it a minute later (several presses in a row queue one run; a check already queued
+  isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
+  fix button the check behind its list, a torrent button the torrent check, a media server card or button its media
+  server check, an integration card the check that reads that app. Every Settings save runs the config check too,
+  once nothing is staged; that is the real check, and the upgrade search's wait clears only when it passes. An Apply
+  that passed runs Edits in the arrs and the audit again. Reports cover every library, so the whole report is
+  re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
+  back) until then; if the check finds it again it says **Still found after the fix**.
 - **Run now** is offered for every read-only job (the config check, edits in the arrs, the Apps check, the audit and
   every report job, 35 in all: `RUN_NOW` in service.py), once per job per 2 minutes; while it cools down the button
   says when it is ready ("Run now (ready in 2 min)") with the reason beside it. detect-deletions gets it only once it is on (it sends only Refresh). Jobs that
@@ -1158,7 +1180,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   Managed since that a list still names gets a row with only its ticked boxes, to take it out. On a config the first
   start wrote, a banner at the top has **Start the jobs**, which ends the first-start quiet; libraries stay Read only and
   every writer keeps its own switch, off.
-- **Schedule:** turn jobs and the upgrade search on or off and set their times. A job's **Change** fold also has its
+- **Schedule:** each fold with read-only checks that are on has **Run these now (N)**, which queues them (no
+  confirm page; the jobs that change things never). Turn jobs and the upgrade search on or off and set their times. A job's **Change** fold also has its
   **time limit** in minutes (`service.jobs.<job>.timeout_min`, 1 to 1440; blank is the built-in limit, shown grey in
   the field): a run that takes longer is stopped and alerts. A job that ran out of time on Tasks links straight to
   this field. Each fold says how many of its jobs
