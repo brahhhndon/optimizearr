@@ -534,6 +534,7 @@ REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
 REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
 REMUX_LABEL_TIMEOUT = 900
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
+RESLABEL_ALL = (1080, 720, 480)    # the sizes Set all N to 1080p… offers (name=all), as reslabel_rows works them out
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
 # To fix → Audio language and Encodes far smaller → Let the upgrade search replace… (docs/write-gates.md, "Give files a
 # low score from To fix"): owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To
@@ -9596,6 +9597,11 @@ class Service:
             out[f"hdr:{n}:{hid}"] = {"library": n, "res": res, "files": files, "ok": ok, "why": why}
         return out
 
+    def reslabel_all_ids(self, res):
+        """Set all N to 1080p…: the row ids of every 4K HDR row reslabel_rows can set to this size, in the report's
+        order (at most BULK_HIDE_MAX rows; reslabel_argv caps the files at RESLABEL_MAX)"""
+        return [k for k, r in self.reslabel_rows().items() if r["ok"] and r["res"] == res][:BULK_HIDE_MAX]
+
     def reslabel_argv(self, ids):
         """the To fix row ids pressed (one row, or the ticked ones) -> (fix-resolution-label's fixed argv, rows left
         out, files over the cap). Only rows reslabel_rows offers; at most RESLABEL_MAX files (the rest counted, for
@@ -11863,6 +11869,8 @@ class Service:
                 go="Open the title" if "not a 4K file" in pr else None,
                 gate={"action": RESLABEL_POST, "fields": {"id": f"hdr:{n}:{hid}"}, "label": f"Set to {rl['res']}p…",
                       "cls": "pri"} if rl and rl["ok"] else None)
+            if rl and rl["ok"]:
+                items[-1]["reslabel"] = [rl["res"], len(rl["files"])]   # the section's Set all N to 1080p…
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):
@@ -22744,10 +22752,25 @@ def reslabel_bulk_button(items):
     off until a page password is set"""
     if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == RESLABEL_POST for i in items or ()):
         return ""
+    by = collections.Counter()
+    rows_by = collections.Counter()
+    for i in items or ():
+        rl = i.get("reslabel")
+        if isinstance(rl, list) and len(rl) == 2 and rl[0] in RESLABEL_ALL and not i.get("ignored"):
+            by[rl[0]] += _int(rl[1])
+            rows_by[rl[0]] += 1
+    # Set all N to 1080p… (one per size, 1.0.7): every row of the section the button can set to that size, named by
+    # the size alone (name=all): the service picks the rows from its own report, never from the request
+    alls = [(r, by[r]) for r in RESLABEL_ALL if rows_by[r] >= 2]
     if not PAGE_AUTH_FN():
-        return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
+        return (f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
+                + "".join(f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set all {n} to {r}p…</button> "
+                          for r, n in alls))
     return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labelled 2160p "
-            "whose video is smaller; lists them and asks first'>Set the ticked to their real size…</button> ")
+            "whose video is smaller; lists them and asks first'>Set the ticked to their real size…</button> "
+            + "".join(f"<button formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
+                      f"video is {r}p; lists them and asks first (at most {RESLABEL_MAX} a press)'>Set all {n} to "
+                      f"{r}p…</button> " for r, n in alls))
 
 
 def replabel_bulk_button(items):
@@ -57522,6 +57545,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
         back = "/fix?area=hdr"
         try:
+            if "all" in f:
+                # Set all N to 1080p…: every row the service's own report can set to that size (the ticked boxes
+                # of the same form are not used); the confirm page then carries these row ids
+                if f["all"] not in [str(r) for r in RESLABEL_ALL]:
+                    raise ValueError("all: one of " + ", ".join(f"{r}" for r in RESLABEL_ALL))
+                ids = svc.reslabel_all_ids(int(f["all"]))
             svc.reslabel_argv(ids)
             if f.get("confirmed") != "1":
                 job_f, fn = {"do": "reslabel-preview"}, (lambda: svc.reslabel_preview(ids))
