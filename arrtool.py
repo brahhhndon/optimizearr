@@ -7990,10 +7990,110 @@ def repair_quality_recent(model, clients, since, apply, journal, log=print):
     return found, fixed
 
 
+# The page's Fix the label… (To fix → Encodes the arr holds as Remux, 1.0.7): repair-quality's own write
+# (repair_quality_write: the file editor's quality-only shape, each file read again right before, then RenameFiles for
+# the files set) for the files of the To fix rows, --file=LIB:FILE:QUALITY (as the audit saw them), behind a confirm
+# with a tick box (--understood), at most REMUX_LABEL_MAX files a press. Library rule unchanged
+# (quality_repair_writable). Journal quality-….jsonl; undo: repair-quality --undo JOURNAL (the page's Undo this run…).
+REMUX_LABEL_MAX = 200
+REMUX_LABEL_UNDERSTOOD = "I read the list: set the quality label of these files and rename them"
+REMUX_LABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):((?:Bluray|WEBDL|WEBRip)-"
+                                 r"(?:1080|2160)p)\Z")
+
+
+def repair_quality_page(model, args):
+    """repair-quality for the page: only the --file files, each still held as a Remux that is an encode with the same
+    quality to set (remux_mislabel, read now); a file that changed since the audit is left alone and said why. Without
+    --apply a dry run; --apply needs --understood. The last line is JSON: rows, refused, more, summary, journal"""
+    if args.apply and not getattr(args, "understood", False):
+        die(f"repair-quality --page --apply needs --understood (the confirm page's tick box: "
+            f"\"{REMUX_LABEL_UNDERSTOOD}\"); nothing changed")
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = REMUX_LABEL_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1):
+            die("repair-quality: --file is LIBRARY:FILE_ID:QUALITY (Bluray-1080p, WEBDL-2160p, …)")
+        p = (m.group(1), int(m.group(2)), m.group(3))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if not picks:
+        die("repair-quality --page needs --file")
+    if len(picks) > REMUX_LABEL_MAX:
+        die(f"repair-quality: at most {REMUX_LABEL_MAX} files at once ({len(picks)} asked); nothing changed")
+    cap = max(1, min(int(getattr(args, "max", None) or REMUX_LABEL_MAX), REMUX_LABEL_MAX))
+    libs = sorted({p[0] for p in picks})
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"repair-quality: {n} is not a Radarr or Sonarr library in the config")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        banner(model, "repair-quality")
+        clients = connect(model, libs)
+    journal = Journal(state_path(model, "journals", f"quality-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
+    rows, refused, more, done, stopped, log = [], [], 0, 0, None, []
+    groups = x264_encode_groups(model)
+    for n, (cli, app, ver) in sorted(clients.items()):
+        ok, why = quality_repair_writable(model, n)
+        titles = {}
+        todo = []
+        for ln, fid, to in picks:
+            if ln != n:
+                continue
+            f = _reslabel_read(cli, app, fid)
+            if f is None:
+                refused.append({"library": n, "file": fid, "title": "?", "name": "",
+                                "why": "no longer in the arr (deleted or replaced since the audit)"})
+                continue
+            title, item = _reslabel_title(cli, app, f, titles)
+            row = remux_row(model, n, app, title, item, f, groups)
+            if row is None or row["to"] != to:
+                refused.append({"library": n, "file": fid, "title": title,
+                                "name": os.path.basename(str(f.get("relativePath") or ""))[:200],
+                                "why": "changed since the audit (its label, or what its names say): left as it is"})
+                continue
+            if not ok:
+                refused.append(dict(row, library=n, why=why))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            row = dict(row, library=n, why="; ".join(row["why"]))
+            rows.append(row)
+            todo.append(row)
+        if args.apply and todo and not stopped:
+            # repair-quality's own write: each file read again right before (left alone when it changed), then the
+            # files set are renamed; an edit the arr refuses stops the run
+            got = repair_quality_write(model, n, cli, app, todo, journal, log=log.append)
+            done += got or 0
+            if any("refused the quality change" in str(x) for x in log):
+                stopped = next(redact(str(x))[:160] for x in log if "refused the quality change" in str(x))
+    summary = [f"{len(rows) + more} file(s) held as Remux that are encodes can be fixed"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} set to their quality and renamed"
+                       + (f"; {len(rows) - done} left alone (changed since the list)" if len(rows) > done else ""))
+        if stopped:
+            summary.append(f"stopped: {stopped}")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    keep = ("library", "file", "item", "title", "name", "quality", "to", "why")
+    print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep} for r in rows],
+                      "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REMUX_LABEL_MAX]],
+                      "more": more, "summary": summary, "journal": jname}))
+    return 1 if stopped else 0
+
+
 def cmd_repair_quality(model, args):
-    banner(model, "repair-quality")
     if getattr(args, "undo", None):
-        return repair_quality_undo(model, args)
+        # the page's Undo this run… (--page: a JSON line last, --apply needs --understood); the plain CLI unchanged
+        if not getattr(args, "page", False):
+            banner(model, "repair-quality")
+        return undo_page(args, lambda: repair_quality_undo(model, args))
+    if getattr(args, "page", False) or getattr(args, "file", None):
+        return repair_quality_page(model, args)
+    banner(model, "repair-quality")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"quality-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     total, fixed, report_only = 0, 0, 0
@@ -8034,7 +8134,7 @@ def repair_quality_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"quality-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
-    k, changed, gone, ronly = 0, 0, 0, 0
+    k, changed, gone, ronly, over = 0, 0, 0, 0, 0
     todo = collections.defaultdict(lambda: collections.defaultdict(set))
     seen = set()                # a file the journal holds twice (a daily sweep journal) is looked at once: its last row
     for r in reversed(rows):
@@ -8064,8 +8164,13 @@ def repair_quality_undo(model, args):
             changed += 1                     # changed since (an upgrade, or by hand): it stays
             continue
         ok, why = quality_repair_writable(model, n)
+        if ok and getattr(args, "page", False) and k >= REMUX_LABEL_MAX:
+            over += 1                        # the page's undo: at most REMUX_LABEL_MAX a run, the rest counted
+            continue
         if ok:
             k += 1
+            undo_row(os.path.basename(str(f.get("relativePath") or ""))[-120:] or f"file {fid}", f"quality ({n})",
+                     (new.get("quality") or {}).get("name"), (old.get("quality") or {}).get("name"))
         else:
             ronly += 1
         print(f"  {n}: {os.path.basename(str(f.get('relativePath') or ''))[-70:]}  "
@@ -8088,6 +8193,7 @@ def repair_quality_undo(model, args):
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
     print(f"{k} file(s) {'put back and renamed' if args.apply else 'would be put back (dry run; add --apply)'}"
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {REMUX_LABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (changed since)" if changed else "")
           + (f"; {gone} no longer exist" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
@@ -41899,6 +42005,11 @@ def main(argv=None):
     sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY",
+                    help="one file as the audit saw it (the page's Fix the label… passes these)")
+    sp.add_argument("--max", type=int, default=REMUX_LABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help="with --page --apply: the confirm page's tick box")
     sp = p("fix-resolution-label", help="files labelled 2160p whose video is smaller: set the label to the same "
                                          "source at the measured resolution (dry run unless --apply --understood)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY:WxH",

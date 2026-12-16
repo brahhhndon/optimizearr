@@ -170,6 +170,9 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (the arr's Int
                   "relabel-preview": ("Reading which files a relabel would change (a dry run)", "up to a few minutes"),
                   "relabel": ("Relabeling the files you confirmed, each read again first", "up to a few minutes"),
                   "reslabel-preview": ("Reading which quality labels would change (a dry run)", "up to a few minutes"),
+                  "remuxlabel-preview": ("Reading which Remux labels would change (a dry run)", "up to a few minutes"),
+                  "remuxlabel": ("Setting the labels you confirmed and renaming those files, each read again first",
+                                 "up to a few minutes"),
                   "reslabel": ("Setting the quality labels you confirmed, each file read again first",
                                "up to a few minutes"),
                   "replabel-preview": ("Reading which files would get the low score (a dry run)",
@@ -238,7 +241,7 @@ def short_key_words(slot):
 
 # the row buttons that only read (a timeout there changed nothing); every other one sent something
 ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -449,6 +452,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "undo-preview": "Undo this run", "undo": "Undo this run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
+                  "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
                   "replabel": "Let the upgrade search replace"}
 
 
@@ -520,6 +524,15 @@ def reslabel_check_words(n):
     return one_file_words(RESLABEL_UNDERSTOOD, n)
 
 
+# To fix → Encodes the arr holds as Remux → Fix the label… (docs/write-gates.md, "Fix a Remux label from To fix"):
+# owner-pressed only; the rows are named by their To fix ids, mapped back to (library, file, quality to set) from the
+# audit's mismatches report the service read; repair-quality's library rule; a dry run (`repair-quality --page`)
+# builds the confirm, whose tick box is checked here and by arrtool (`--understood`); at most REMUX_LABEL_MAX files a
+# press; journaled first (quality-*.jsonl), undone with Undo this run… (repair-quality --undo JOURNAL --page)
+REMUX_POST = "/fix/remux-label"
+REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
+REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
+REMUX_LABEL_TIMEOUT = 900
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
 # To fix → Audio language and Encodes far smaller → Let the upgrade search replace… (docs/write-gates.md, "Give files a
@@ -9441,6 +9454,108 @@ class Service:
             msg += f". Undo: undo-labels journals/{j} --apply (the command line; Activity log lists the journal)"
         return {"ok": bool(res.get("ok")), "message": f"Relabel in {t[0]}: {msg}"[:600]}
 
+    def remuxlabel_rows(self):
+        """To fix → Encodes the arr holds as Remux rows -> {row id: {"library", "files": [(file id, quality to set)],
+        "ok", "why"}}, from the audit's mismatches report this service read. ok: repair-quality's library rule
+        (arrtool.quality_repair_writable) for a Radarr/Sonarr library in the config; why says how to allow it where
+        it isn't. The request names a row, never a library, a file or a quality."""
+        out = {}
+        cfg = self.cfg or {}
+        insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+        shim = _CfgModel(cfg)
+        mm = self.mismatches() or {}
+        for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
+            if not isinstance(v, dict) or not isinstance(v.get("remux"), list):
+                continue
+            ic = insts.get(n)
+            if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
+                ok, why = False, "this library is not a Radarr or Sonarr in the config (read only)"
+            else:
+                ok, why = arrtool.quality_repair_writable(shim, n)
+                if not ok:
+                    why = (f"this library takes only renames. To allow Fix the label… here, tick Quality label fix "
+                           f"for it on {RO_EXCEPTIONS_PLACE}" if shim.rename_ok(n) else
+                           "this library is Read only, so this page doesn't change its files. To allow Fix the "
+                           f"label… here, let it take renames, then tick Quality label fix for it on "
+                           f"{RO_EXCEPTIONS_PLACE} (or make it Managed)")
+            for r in v["remux"][:200]:
+                if not isinstance(r, dict):
+                    continue
+                fid, to = r.get("file"), str(r.get("to") or "")
+                files = [(fid, to)] if isinstance(fid, int) and not isinstance(fid, bool) and fid > 0 and \
+                    arrtool.REMUX_LABEL_FILE_RX.match(f"{n}:{fid}:{to}") else []
+                out[f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}"] = {
+                    "library": n, "files": files, "ok": ok and bool(files),
+                    "why": why if not ok else "" if files else "the audit that found it gave no file id: press Check "
+                                                               "again first"}
+        return out
+
+    def remuxlabel_argv(self, ids):
+        """the To fix row ids pressed (one row, or the ticked ones) -> (repair-quality's fixed argv, rows left out,
+        files over the cap). Only rows remuxlabel_rows offers; at most REMUX_LABEL_MAX files (the rest counted, for
+        another press); ValueError when none is left"""
+        if not self.auth_on():
+            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+        rows = self.remuxlabel_rows()
+        picks, seen, left, over = [], set(), 0, 0
+        for i in ids:
+            r = rows.get(str(i or "")[:600])
+            if not r or not r["ok"]:
+                left += 1
+                continue
+            for fid, to in r["files"]:
+                if (r["library"], fid) in seen:
+                    continue
+                seen.add((r["library"], fid))
+                if len(picks) >= REMUX_LABEL_MAX:
+                    over += 1
+                    continue
+                picks.append(f"--file={r['library']}:{fid}:{to}")
+        if not picks:
+            raise ValueError("No rows ticked that this can fix. Tick a row with Fix the label…, then press it again.")
+        return ["repair-quality", "--page", f"--max={REMUX_LABEL_MAX}"] + picks, left, over
+
+    def remuxlabel_preview(self, ids):
+        """the confirm page's list: repair-quality --page without --apply (reads only, writes nothing)"""
+        argv, left, over = self.remuxlabel_argv(ids)
+        res = self._undo_exec(argv, REMUX_LABEL_TIMEOUT)
+        rows = [x for x in res.get("rows") or [] if isinstance(x, dict)]
+        refused = [x for x in res.get("refused") or [] if isinstance(x, dict)]
+        if not rows and not refused:
+            raise ValueError("nothing to fix: a fresh read finds none of these files as the audit saw them; press "
+                             "Check again")
+        return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
+                "left": left, "more": over + _int(res.get("more")),
+                "summary": [str(x) for x in res.get("summary") or []][:4]}
+
+    def remuxlabel_apply(self, ids, f):
+        """the confirmed button: repair-quality --page --apply --understood (each file read again before its write;
+        one changed since is left alone)"""
+        if f.get("understood") != "1":
+            raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
+        argv, left, over = self.remuxlabel_argv(ids)
+        now = self.clock()
+        with self.lock:
+            last = self.act_at.get(("remuxlabel",))
+            if last is not None and (now - last).total_seconds() < ACT_EVERY:
+                raise BlockingIOError(too_soon_words("Fix the label", last))
+            self.act_at[("remuxlabel",)] = now
+        what = f"repair-quality {len(argv) - 3} file(s) --apply"
+        try:
+            res = self._undo_exec(argv + ["--apply", "--understood"], REMUX_LABEL_TIMEOUT)
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {arrtool.redact(e)}\n")
+            raise
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {'ok' if res.get('ok') else 'failed'}\n")
+        j = str(res.get("journal") or "")
+        summ = [str(x) for x in res.get("summary") or []]
+        msg = "Fix the label: " + "; ".join(summ[1:] or summ or ["done"]) + "."
+        msg += " These rows leave the list at the next audit: press Check again to see it now."
+        if QUALITY_JOURNAL_RX.match(j):
+            msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts these labels back, after "
+                    "its own confirm.")
+        return {"ok": bool(res.get("ok")), "message": msg[:900]}
+
     def reslabel_rows(self):
         """To fix → 4K HDR rows of the kind "labelled 2160p but the video is WxH: not a 4K file" -> {row id: {"library",
         "res" (the resolution it becomes), "files": [(file id, quality id, "WxH")], "ok", "why"}}, from the 4K HDR
@@ -11661,6 +11776,7 @@ class Service:
                         str(f.get("fix") or ""), link="/apps", means=CHECK_MEANS.get(ck),
                         arr_path=open_path("arr", ck))
         mm = self.mismatches() or {}
+        remuxl = self.remuxlabel_rows()
         for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
             if not isinstance(v, dict) or not isinstance(v.get("counts") or {}, dict):
                 continue                  # a library's block from another version or a hand edit: skipped, not a 500
@@ -11704,9 +11820,12 @@ class Service:
                 grabbed = next((m.group(1) for m in (_REMUX_REL_RX.match(x) for x in _strs(r.get("why"))) if m), "")
                 why = "; ".join(_REMUX_REL_RX.sub("the name it was grabbed as doesn't say Remux", x)
                                 for x in _strs(r.get("why")))
+                rl = remuxl.get(f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}")
                 add("mislabeled-remux", n, r.get("file") or r.get("name"), _title(r),
                     f"labelled {r.get('quality') or '?'}; it is an encode, so it should be {r.get('to') or '?'}",
-                    REMUX_FIX,
+                    REMUX_FIX if rl and rl["ok"] else REMUX_FIX_NO + (rl["why"] if rl else "press Check again") + ".",
+                    gate={"action": REMUX_POST, "fields": {"id": f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}"},
+                          "label": "Fix the label…", "cls": "pri"} if rl and rl["ok"] else None,
                     why=([f"Why: {why[:1].upper() + why[1:]}."] if why else [])
                     + ([f"File now: {r.get('name')}"] if r.get("name") else [])
                     + ([f"Grabbed as: {grabbed}"] if grabbed else []),
@@ -19801,7 +19920,10 @@ REMUX_MEANS = ("The arr reads the title tag inside the MKV when it imports, and 
 REMUX_MEANS = REMUX_MEANS + (" The Remux tag is the arr's label for the file, not what the file is; a file renamed "
                              "since may carry the word in its name too.")
 REMUX_FIX = ("These files are labelled Remux by mistake. Safe to leave as they are: they play fine and only score as "
-             "a Remux. Fixing the label needs the command line (Command line, below); there is no button for it.")
+             "a Remux. Fix the label… sets each file's quality to what it is and renames it; it lists the files and "
+             "asks first.")
+REMUX_FIX_NO = ("These files are labelled Remux by mistake. Safe to leave as they are: they play fine and only score "
+                "as a Remux. No Fix the label… here: ")
 # the Command line fold under an area's advice: what the command does, its flags and config keys (never in the advice)
 FIX_CMD_FOLD = {
     "mislabeled-remux": "It lists each file first and changes nothing. With --apply it sets each file's quality alone "
@@ -21553,10 +21675,53 @@ def render_undo_confirm(p):
               "none by button. The undo writes its own entry in the Activity log; Let the upgrade search replace… "
               "on <a href='/fix?area=language'>To fix → Audio language</a> gives the files the low score again."
               if REPLABEL_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo writes its own entry in the Activity log and renames the files back; Fix the "
+              "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes the arr holds as Remux</a> sets them "
+              "again after the next audit."
+              if QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo writes its own entry in the Activity log, and the items it puts back are kept "
               "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
               "for Leaving Soon)."),
         detail=f"Journal <code>{_e(p.get('journal'))}</code>")
+
+
+def render_remuxlabel_confirm(p):
+    """Fix the label…: every file the dry run would set (title, file, library, label now → after, why), the files it
+    leaves as they are and why, the cap, the undo, and the tick box. Only the To fix row ids go back; arrtool reads
+    each file again."""
+    rows = p.get("rows") or []
+    trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>"
+                  f"<div class=mut>{_e(x.get('why'))}</div></td><td>{_e(x.get('library'))}</td>"
+                  f"<td class=q><span class=nw>{_e(x.get('quality'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
+                  for x in rows)
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}</li>"
+                  for x in (p.get("refused") or [])[:50])
+    n = len(rows)
+    head = (f"<h2>Fix the Remux label of {plural(n, 'file')}?</h2>" if n else "<h2>Nothing here can be fixed</h2>")
+    body = (head + "<p>The arr holds these files as Remux, but each is an encode. This sets each file's quality to "
+            "what it is (BluRay or WEB at its resolution), then has the arr rename those files. Right before each "
+            f"change the file is read again: one that changed since is left alone. At most {REMUX_LABEL_MAX} files "
+            "a press.</p>"
+            + ("<table><tr><th>title and file</th><th>library</th><th>label now → after</th></tr>" + trs + "</table>"
+               if rows else "")
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
+               if p.get("more") else "")
+            + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
+            + (f"<p class=mut>{plural(_int(p['left']), 'ticked row')} can't be fixed here (a library that doesn't "
+               "take it, or an older audit).</p>" if _int(p.get("left")) else ""))
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    return render_confirm(
+        "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
+        "/fix?area=mislabeled-remux", tone="warn",
+        check=one_file_words(REMUX_LABEL_UNDERSTOOD, n) if n else None, inputs=inputs,
+        does="Each file's quality in the arr changes to what the file is, and the arr renames those files (a name "
+             "that carries the label gets the new one).",
+        keeps="The files' contents: nothing is moved, deleted or searched.",
+        undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
+              "lists each file still as this left it, asks, and puts the old quality back (and renames them again). "
+              "Each change is written to the Activity log first."),
+        detail="<code>python3 arrtool.py repair-quality --undo JOURNAL --apply</code> (in the container: the "
+               "journal is under the state folder's journals)")
 
 
 def render_reslabel_confirm(p):
@@ -22558,7 +22723,19 @@ SEASON_BUTTONS = 4      # a series row's buttons: one per season it names, up to
 
 
 # a To fix row's own gate (a POST with its own dry run and danger confirm), never /act
-FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST)
+FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST)
+
+
+def remuxlabel_bulk_button(items):
+    """the Encodes the arr holds as Remux section bar's Fix the ticked labels… (REMUX_POST with the ticked row ids;
+    its confirm lists each file and leaves out any ticked row it can't fix), only when a row of the section offers
+    Fix the label…; off until a page password is set"""
+    if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == REMUX_POST for i in items or ()):
+        return ""
+    if not PAGE_AUTH_FN():
+        return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Fix the ticked labels…</button> "
+    return (f"<button formaction='{REMUX_POST}' title='Sets the quality of the ticked files the arr holds as Remux "
+            "and renames them; lists them and asks first'>Fix the ticked labels…</button> ")
 
 
 def reslabel_bulk_button(items):
@@ -23371,6 +23548,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
                                  extra=reslabel_bulk_button(rows) if a == "hdr" else
+                                 remuxlabel_bulk_button(rows) if a == "mislabeled-remux" else
                                  replabel_bulk_button(rows) if a in ("language", "size") else ""))
         out.append("</details></section>")
     if flash_at:                         # its area is empty now (the last row was hidden): the result above the list
@@ -34972,7 +35150,7 @@ OPEN_PATHS = {
         "indexer-zero-yield": "/", "indexer-health": "/",
         "prowlarr-sync": "/settings/applications", "prowlarr-tags": "/settings/applications",
         "prowlarr-app": "/settings/applications", "prowlarr-missing": "/settings/applications",
-        "prowlarr-extra": "/settings/applications",
+        "prowlarr-extra": "/settings/applications", "prowlarr-proxy": "/settings/indexers",
     },
 }
 OPEN_WORDS = {"/": "Indexers", "/settings/general": "Settings → General", "/settings/indexers": "Settings → Indexers",
@@ -35056,6 +35234,8 @@ CHECK_MEANS = {
     "unreachable": "This app could not be read at all.",
     "prowlarr-definition": "Prowlarr no longer has this indexer's definition, so it can't work and can't be fixed or "
                            "re-added as it is.",
+    "prowlarr-proxy": "Cloudflare-protected indexers go to the solver without this container's cookie cache, so each "
+                      "search may start a new browser.",
     "prowlarr-failing": "This indexer has failed for hours and Prowlarr is backing off it, so searches miss it.",
     "indexer-failing": "Many of this indexer's searches fail (often its login or the Cloudflare solver).",
     "indexer-slow": "This indexer answers slowly; every search waits for it.",
@@ -36776,7 +36956,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                      + (gate_form(i["gate"]["action"], i["gate"]["fields"], i["gate"].get("label") or "Go on…",
                                   "" if i["gate"].get("cls") == "" else "pri")
                         + " " if isinstance(i.get("gate"), dict) and i["gate"].get("action") in (RESLABEL_POST,
-                                                                                                 REPLABEL_POST)
+                                                                                                 REPLABEL_POST,
+                                                                                                 REMUX_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>" for i in fx[:TITLE_FIX_SHOWN])
                  + "</table>")
@@ -38955,6 +39136,11 @@ def undo_spec(name):
         # Set to 1080p… (1.0.5): each label still as that run left it goes back; at most RESLABEL_MAX a press
         return {"label": "the quality labels", "argv": ["fix-resolution-label", "--undo"],
                 "job": "fix-resolution-label", "back": "/activity?kind=undo"}
+    if QUALITY_JOURNAL_RX.match(name):
+        # Fix the label… (1.0.7) and repair-quality --apply: each file still at the quality the run set gets its old
+        # quality back and is renamed; at most REMUX_LABEL_MAX a press
+        return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"],
+                "job": "repair-quality", "back": "/activity?kind=undo"}
     if REPLABEL_JOURNAL_RX.match(name):
         # Let the upgrade search replace… (1.0.6): each file still at LEGACYREPLACE gets its old label back
         return {"label": "the release group labels", "argv": ["relabel-replace", "--undo"],
@@ -38964,6 +39150,7 @@ def undo_spec(name):
 
 RESLABEL_JOURNAL_RX = re.compile(r"^res-label-\d{8}-\d{6}\.jsonl\Z")       # never res-label-undo-…
 REPLABEL_JOURNAL_RX = re.compile(r"^replace-label-\d{8}-\d{6}\.jsonl\Z")   # never replace-label-undo-…
+QUALITY_JOURNAL_RX = re.compile(r"^quality-\d{8}-\d{6}\.jsonl\Z")          # never quality-undo-…
 
 
 def undo_cmd(cmd, note="", summary="Show the command"):
@@ -53144,6 +53331,7 @@ CHECK_WORDS = {
     "availability": "Grabs before release", "unused-tag": "Unused tag", "stuck-task": "Scheduled task stuck",
     "backup-age": "Old or missing backups", "file-loss": "Files deleted as missing", "health": "Health not read",
     "unreachable": "Not reachable", "prowlarr-definition": "Indexer definition missing",
+    "prowlarr-proxy": "Solver proxy skips the cache",
     "prowlarr-failing": "Indexer failing in Prowlarr", "indexer-failing": "Indexer searches failing",
     "indexer-slow": "Slow indexer", "indexer-zero-yield": "Indexer that never yields a grab",
     "indexer-health": "Indexer health", "prowlarr-sync": "Prowlarr sync off", "prowlarr-tags": "Indexer tags",
@@ -56794,7 +56982,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST) + CHANGE_POSTS + \
+                        REPLABEL_POST, REMUX_POST) + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
@@ -56803,7 +56991,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, WEBHOOK_POST, BUNDLE_POST, WIZARD_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
-                                                          RESLABEL_POST, REPLABEL_POST)
+                                                          RESLABEL_POST, REPLABEL_POST, REMUX_POST)
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -56892,6 +57080,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._relabel_post()
         if path == RESLABEL_POST:
             return self._reslabel_post()
+        if path == REMUX_POST:
+            return self._remuxlabel_post()
         if path == REPLABEL_POST:
             return self._replabel_post()
         if path == RESTORE_POST:
@@ -57168,10 +57358,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "reslabel-preview":
             self._readable = True
             return self._send(200, render_reslabel_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") == "remuxlabel-preview":
+            self._readable = True
+            return self._send(200, render_remuxlabel_confirm(res), "text/html; charset=utf-8")
         if job["f"].get("do") == "replabel-preview":
             self._readable = True
             return self._send(200, render_replabel_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel"):
+        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
         if job["f"].get("do") in ("releases", "episode-releases"):
@@ -57268,6 +57461,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 job_f, fn = {"do": "relabel"}, (lambda: svc.relabel_apply(row, f))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "relabel-preview"
+                                                  else fn()), "application/json")
+            tok, done = svc.act_start(job_f, back, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long; look at the Activity log for what it did" if isinstance(
+                e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _remuxlabel_post(self):
+        """To fix → Encodes the arr holds as Remux → Fix the label… (one row, or the section's ticked rows): logged in,
+        same origin, a page password set. Without confirmed=1: the confirm page from repair-quality's dry run; with it:
+        repair-quality --page --apply --understood. Both run behind the Working… page."""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(RESLABEL_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k != "id"}
+        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        back = "/fix?area=mislabeled-remux"
+        try:
+            svc.remuxlabel_argv(ids)
+            if f.get("confirmed") != "1":
+                job_f, fn = {"do": "remuxlabel-preview"}, (lambda: svc.remuxlabel_preview(ids))
+            else:
+                if f.get("understood") != "1":
+                    raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
+                job_f, fn = {"do": "remuxlabel"}, (lambda: svc.remuxlabel_apply(ids, f))
+            if not html_:
+                return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "remuxlabel-preview"
                                                   else fn()), "application/json")
             tok, done = svc.act_start(job_f, back, fn)
             if not done:
