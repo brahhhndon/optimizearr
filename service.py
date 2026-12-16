@@ -36515,6 +36515,7 @@ def sweep_lane_words(lane):
 # Upgrades' section of titles the arr replaced with a lower-scoring copy or swapped back and forth: the same name as
 # To fix's list of them
 UPGRADE_LOOP_HEAD = "Replaced with worse, or back and forth"
+UPGRADE_FLAG_FILTERS = ("real", "legacy")       # ?kind= on Upgrades' list (A22)
 # Find's result line for that section: named as the page names it
 UPGRADE_FIND_LABEL = f"Upgrades ({UPGRADE_LOOP_HEAD.lower()})"
 # a flagged title's kind, as its count says it: (kind, words for one, words for many)
@@ -36768,23 +36769,47 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # each one's imports. 1.0.6 R7: each card has its own Interactive Search and Skip in upgrade search (the same
     # buttons, gates and confirm pages as To fix's row); Stage and Hide stay on To fix
     frows, nflag = [], 0
+    # A22: a "worse" copy that only beat a legacy import label's score is marked, and the list can show the real
+    # downgrades or those apart (?kind=real|legacy); the real ones come first, the biggest drop first
+    fkind = qq.get("kind") if qq.get("kind") in UPGRADE_FLAG_FILTERS else ""
+    n_leg = 0
     for n, r in insts.items():
         for it in upgrade_flagged(r)[:ROW_CAP]:
             nflag += 1
+            pick = loop_chain_pick(it) or {}
+            leg = bool(pick.get("legacy")) and pick.get("change") == "down"
+            n_leg += leg
+            if (fkind == "real" and leg) or (fkind == "legacy" and not leg):
+                continue
             rid = row_id("u", n, it.get("item"), it.get("title"))
             b = row_back("/upgrades", rid)
             acts = "".join(act_form(a, b, "small") for a in upgrade_acts(n, r.get("app"), it, libs))
             if skipped is not None:
                 acts += snooze_menu(upgrade_snooze(n, r.get("app"), it, libs, skipped), b)
-            frows.append(f"<tr id='{rid}'><td>{title_link(it.get('title') or '?', n, it.get('item'), libs)} "
-                         f"<span class='pill lab'>{_e(n)}</span><div class=warn>{_e('; '.join(upgrade_flags(it)))}"
-                         f"</div>" + (f"<div class='acts uacts'>{acts}</div>" if acts else "")
-                         + f"</td><td>{upgrade_chain_html(it, n)}</td></tr>")
-    if frows:
+            drop = (pick["score"] - pick["old_score"]) if pick.get("change") == "down" and \
+                isinstance(pick.get("score"), int) and isinstance(pick.get("old_score"), int) else 0
+            frows.append(((leg, drop, len(frows)),
+                          f"<tr id='{rid}'><td>{title_link(it.get('title') or '?', n, it.get('item'), libs)} "
+                          f"<span class='pill lab'>{_e(n)}</span>" + (f" {LEGACY_CHIP}" if leg else "")
+                          + f"<div class=warn>{_e('; '.join(upgrade_flags(it)))}"
+                          f"</div>" + (f"<div class='acts uacts'>{acts}</div>" if acts else "")
+                          + f"</td><td>{upgrade_chain_html(it, n)}</td></tr>"))
+    frows = [h for _, h in sorted(frows, key=lambda x: x[0])]
+    if frows or (nflag and fkind):
         kinds = upgrade_flag_words(upgrade_flag_counts(insts))
+        pills = ""
+        if n_leg:
+            def pill(k, words):
+                href = page_url("/upgrades", lib=qq.get("lib") or "", q=qq.get("q") or "", kind=k) + "#needs"
+                return (f"<a href='{_e(href)}'{' aria-current=true' if k == fkind else ''}>{_e(words)}</a>")
+            pills = ("<p class='mut ufk'>Show: " + " · ".join((
+                pill("real", f"Real downgrades ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
+                                                                                    f"({n_leg:,})"), pill("", "All")))
+                     + "</p>")
         # one line and the button; the why behind a fold (said once)
         body = ((f"<p>{_e(kinds)}.</p>" if kinds else "")
                 + "<p><a class='btn small' href='/fix?area=loops'>More ways to fix them on To fix →</a></p>"
+                + pills
                 + fold_rows(("upgrades", "needs"), "<tr><th>title</th><th>imports, newest last</th></tr>", frows)
                 + UPGRADE_CHAIN_KEY
                 + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
@@ -41310,6 +41335,25 @@ CSS += ("\n@media (min-width:1400px){table.pft tr:first-child>th.num{white-space
         "table.pft:has(th.pfa) tr:first-child>th:nth-child(7){width:10.5em}}")
 
 
+ALLOWED_SHOWN = 3     # a profile's Allowed list longer than this is one line ("Remux-1080p → Unknown (11 qualities)")
+
+
+def allowed_cell(allowed):
+    """Profiles' Allowed cell (B14): one allowed quality per line, never broken at its hyphen (a group's members under
+    it wrap only between members); a list of more than ALLOWED_SHOWN entries is one line, highest → lowest and how
+    many qualities, with the whole list in a fold"""
+    ents = [a for a in (allowed if isinstance(allowed, list) else []) if isinstance(a, list) and a]
+    lines = [f"<span class=nw>{_e(a[0])}</span>" + (
+        " <span class=mut>(" + " + ".join(f"<span class=nw>{_e(x)}</span>" for x in _strs(a[1])) + ")</span>"
+        if len(a) > 1 and a[1] else "") for a in ents]
+    if len(ents) <= ALLOWED_SHOWN:
+        return "<br>".join(lines)
+    n = sum(len(_strs(a[1])) if len(a) > 1 and _strs(a[1]) else 1 for a in ents)
+    return (f"<details class=pfal><summary><span class=nw>{_e(ents[0][0])}</span> → <span class=nw>"
+            f"{_e(ents[-1][0])}</span> <span class=mut>({_e(count_words(n, 'quality', 'qualities'))})</span>"
+            "</summary>" + "<br>".join(lines) + "</details>")
+
+
 def profile_resolution_html(lb, qps):
     """1.0.8: a warning under the quality profiles table for each allowed group that holds several resolutions (720p
     and 1080p as one): the arr ranks them the same, so the format score alone decides. Only the profiles Apply scores,
@@ -41399,14 +41443,7 @@ def render_profiles(d, note="", err=""):
                            f"<th class=num>{gloss_link('Min upgrade step', 'min-score', 'Minimum Custom Format Score Increment')}</th>"
                            "<th>Set by Optimizearr</th></tr>")
                 for p in qps:
-                    # one allowed quality per line, never broken at its hyphen; a group's members
-                    # under it wrap only between members
-                    allowed = "<br>".join(
-                        f"<span class=nw>{_e(a[0])}</span>" + (
-                            " <span class=mut>(" + " + ".join(f"<span class=nw>{_e(x)}</span>" for x in _strs(a[1]))
-                            + ")</span>" if len(a) > 1 and a[1] else "")
-                        for a in (p.get("allowed") if isinstance(p.get("allowed"), list) else [])
-                        if isinstance(a, list) and a)
+                    allowed = allowed_cell(p.get("allowed"))
                     w = qp_want_text(want, p.get("name") or "")
                     out.append(f"<tr><td><span class=t>{_e(p.get('name'))}</span>"
                                f"{'<div class=mut>language ' + _e(profile_lang_words(lb, p)) + '</div>' if p.get('language') else ''}"
@@ -42482,7 +42519,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     for n, v in libs.items():
         # V14: on a phone every chart cell reads label over value (a short one beside its label, a long one under
         # it, read as two layouts), so each bar and sparkline gets the card's width
-        out.append(f"<tr id='lib-{_e(n)}'><td>{_e(n)}<div class=mut>{_e(v['files'])} files</div></td>"
+        out.append(f"<tr id='lib-{_e(n)}'><td>{_e(n)}<div class=mut>{_e(count_words(v.get('files'), 'file'))}</div></td>"
                    f"<td data-stk>{_e(v['x265_now'])}%{codec_bar(v.get('codec'))}</td>"
                    # 1.0.6 L8: a library the last audit didn't cover has no mis-scored count, not a flat 0
                    + ("<td data-stk><span class=mut>– not in the last audit</span></td>" if n in set(not_audited or ())

@@ -324,6 +324,25 @@ class LoopsAndFiled(Base):
         legacy = [dict(c, old="Made.Up.Film.1080p.x264-LEGACY264.mkv") if c["change"] == "down" else c for c in chain]
         self.assertTrue(S.loop_chain_pick({"chain": legacy})["legacy"])
 
+    def test_upgrades_marks_and_filters_legacy_label_downgrades(self):
+        down = {"date": "2026-11-21T10:00:00Z", "tier": "no rank", "score": 0, "change": "down",
+                "old_tier": "x264 Tier 3", "old_score": 1950, "old": "Made.Up.Old.1080p.x264-LEGACY264.mkv"}
+        real = dict(down, tier="LQ", score=-9930, old="Made.Up.Real.1080p.x265-GRP.mkv", old_score=0, old_tier="")
+        rep = {"at": "2026-12-15T10:00:00", "days": 30, "instances": {"radarr": {"app": "radarr", "flagged": [
+            {"title": "Made Up Old", "item": 1, "key": "radarr:1", "flags": ["score went down"], "chain": [down]},
+            {"title": "Made Up Real", "item": 2, "key": "radarr:2", "flags": ["score went down"], "chain": [real]}]}}}
+        h = S.render_upgrades(rep, q={})
+        self.assertIn("replaced a legacy label</span>", h)
+        self.assertLess(h.index("Made Up Real"), h.index("Made Up Old"))   # real downgrades first
+        self.assertIn("Real downgrades (1)", h)
+        self.assertIn("Replaced a legacy label (1)", h)
+        only = S.render_upgrades(rep, q={"kind": "real"})
+        self.assertIn("Made Up Real", only)
+        self.assertNotIn("Made Up Old <span", only)
+        leg = S.render_upgrades(rep, q={"kind": "legacy"})
+        self.assertIn("Made Up Old <span", leg)
+        self.assertNotIn("Made Up Real <span", leg)
+
     def test_filed_as_fine_says_a_shared_reason_once_and_opens_by_its_link(self):
         rows = [{"id": f"language:radarr:t:{k}:audio", "area": "language", "library": "radarr",
                  "what": f"Made Up Sword {k}", "filed": S.FILED_ORIG_AUDIO.format(orig="Japanese"), "info": True,
@@ -338,6 +357,26 @@ class LoopsAndFiled(Base):
         self.assertIn("href='#filed-language'", h)
         self.assertIn("href='#filed-language-x'", h)
         self.assertIn("div.filed:not(:target)>.fbody", S.CSS)
+
+
+class SmallPages(unittest.TestCase):
+    def test_trends_files_have_thousands_separators(self):
+        v = {"files": 37365, "x265_now": 60.0, "x265": [50, 60], "codec": {"x265": 6, "x264": 4},
+             "misscored_now": 2, "misscored": [3, 2], "cutoff_now": 0, "cutoff_unmet": [4, 0],
+             "burn": {"from": 4, "to": 0, "days": 13}, "free_now": 7.9e12, "free": [8e12, 7.9e12], "days_left": 400}
+        h = S.render_trends({"radarr": v}, [])
+        self.assertIn("37,365 files", h)
+
+    def test_profiles_allowed_list_folds_past_three(self):
+        short = [["Bluray-1080p"], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]]
+        self.assertNotIn("<details", S.allowed_cell(short))
+        long_ = [["Remux-1080p"], ["1080p", ["WEBDL-1080p", "WEBRip-1080p", "Bluray-1080p"]], ["DVD"], ["SDTV"],
+                 ["Unknown"]]
+        h = S.allowed_cell(long_)
+        self.assertTrue(h.startswith("<details class=pfal><summary><span class=nw>Remux-1080p</span> → "
+                                     "<span class=nw>Unknown</span> <span class=mut>(7 qualities)</span></summary>"))
+        self.assertIn("<span class=nw>WEBRip-1080p</span>", h)
+        self.assertEqual(S.allowed_cell(None), "")
 
 
 if __name__ == "__main__":
