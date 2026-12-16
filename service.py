@@ -7224,8 +7224,9 @@ class Service:
 
     def want_verify(self):
         """a config save: the config check runs by itself once nothing is staged (a minute later; never marked passed
-        without running)"""
-        if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
+        without running). Only once a config check has passed before: during the first setup there is nothing it
+        would unblock, and Setup's own steps run it"""
+        if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due") or not self.read_verified().get("at"):
             return
         with self.lock:
             self.verify_wanted = self.clock()
@@ -55810,7 +55811,7 @@ def fix_check_all_html():
             j = {}
         n += bool(recheck_ok_job(job) and j.get("run_now") and not j.get("queued") and not j.get("running"))
     btn = run_all_form(RUN_ALL_FIX, "Check all again", "/fix", n)
-    return f"<p class='fxall btnrow'>{btn} <span class=mut>re-runs the checks behind these lists</span></p>" \
+    return f"<div class='fxall btnrow'>{btn} <span class=mut>re-runs the checks behind these lists</span></div>" \
         if btn else ""
 
 

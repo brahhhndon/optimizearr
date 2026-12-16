@@ -200,6 +200,18 @@ class AfterAFix(Base):
 
 
 class AfterASave(Base):
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.cfg["state_dir"], "verified.json"), "w") as fh:
+            json.dump({"at": "2026-12-01T03:30:00"}, fh)           # a config check passed before
+
+    def test_first_setup_runs_no_check(self):
+        os.remove(os.path.join(self.cfg["state_dir"], "verified.json"))
+        self.assertTrue(self.save())
+        self.quiet()
+        self.tick_until(120)
+        self.assertEqual(self.runner.calls, [])
+
     def save(self):
         def mutate(c):
             c.setdefault("notify", {})["digest_at"] = "07:15"
