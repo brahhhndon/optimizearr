@@ -121,16 +121,20 @@ def _zone_eras(path):
     except (OSError, ValueError):
         return []
     eras = []
-    for e in (d.get("zones") if isinstance(d, dict) else None) or []:
-        if not isinstance(e, dict):
+    zs = d.get("zones") if isinstance(d, dict) else None
+    for e in zs if isinstance(zs, list) else []:          # a hand edit of another shape reads as no list
+        if not isinstance(e, dict) or not isinstance(e.get("since"), str):
             continue
         try:
-            since = datetime.datetime.fromisoformat(str(e.get("since")).replace("Z", "+00:00"))
+            since = datetime.datetime.fromisoformat(e["since"].replace("Z", "+00:00"))
         except ValueError:
             continue
         if since.tzinfo is None:
             continue
-        eras.append(dict(e, since=since))
+        tz = e.get("tz") if isinstance(e.get("tz"), str) else None
+        names = [str(x) for x in e["names"]] if isinstance(e.get("names"), list) else []
+        off = e.get("offset") if isinstance(e.get("offset"), int) and not isinstance(e.get("offset"), bool) else 0
+        eras.append({"since": since, "tz": tz, "names": names, "offset": off})
     return sorted(eras, key=lambda e: e["since"])
 
 

@@ -154,6 +154,19 @@ class Rules(unittest.TestCase):
             {"sel": "div.bit", "sw": 210, "cw": 200, "ellipsis": False, "text": "x"}]})
         self.assertEqual([x["sel"] for x in f], ["div.cut"])
 
+    def test_spill_into_the_next_column(self):
+        """1.0.6's Tasks: "tomorrow 03:10" ran 20 px past its Next cell, under the Run now button"""
+        f = L.rule_spill({"spill": [
+            {"sel": "tr#job-audit > td:nth-of-type(5)", "sw": 115, "cw": 95, "text": "tomorrow 03:10 in 24 h"},
+            {"sel": "tr#job-audit > td:nth-of-type(4)", "sw": 61, "cw": 58, "text": "1m 11s"}]})   # rounding
+        self.assertEqual([x["sel"] for x in f], ["tr#job-audit > td:nth-of-type(5)"])
+        self.assertIn("20px into the next column", f[0]["detail"])
+        self.assertIn(L.rule_spill, L.RULES)
+
+    def test_widths_include_a_window_with_the_side_menu_open(self):
+        self.assertIn(1280, L.WIDTHS)
+        self.assertIn(390, L.WIDTHS)
+
     def test_http(self):
         self.assertEqual(L.rule_http(200, None), [])
         self.assertEqual(L.rule_http(404, None), [])

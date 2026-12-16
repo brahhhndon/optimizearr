@@ -261,7 +261,7 @@ class Round26Check(unittest.TestCase):
     def test_qc2_why_has_room_and_the_size_is_said_once(self):
         css = S.css_bytes()[0].decode()
         self.assertIn("col.qc-dl{width:21%}col.qc-lib{width:10%}", css)
-        self.assertIn("col.qc-act{width:300px}col.qc-st{width:165px}", css)
+        self.assertIn("col.qc-act{width:300px}col.qc-st{width:180px}", css)   # 1.0.7: "held by the delay profile" fits
         row = dict(SAMPLE, detail="Sample (the file is 5.4 GB)")
         h = S.render_queue(qrep([row]), "report only", "cmd", libs=LIBS)
         self.assertIn("it is probably the whole movie", h)

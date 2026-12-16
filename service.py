@@ -13940,7 +13940,7 @@ section.empty>h2:first-child{margin:0 0 8px;padding:0;border:0}
 section.empty p{max-width:640px;margin:8px auto}section.empty form{margin-top:12px}
 details.cmd>summary{font-size:13px}details.cmd>summary code{color:var(--hi)}
 abbr[title]{text-decoration:underline dotted;cursor:help}
-.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:14%}.ftab col.c-mean{width:24%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:760px){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:761px){table.tasks th:nth-child(3){width:11%}table.tasks th:nth-child(4){width:6%}table.tasks th:nth-child(5){width:10%}table.tasks th:nth-child(6){width:150px}}
+.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:14%}.ftab col.c-mean{width:24%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:760px){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:761px){table.tasks th:nth-child(3){width:12%}table.tasks th:nth-child(4){width:76px}table.tasks th:nth-child(5){width:12%}table.tasks th:nth-child(6){width:150px}table.tasks .when,table.tasks .pill{white-space:normal}}@media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) :is(th,td):nth-child(4){display:none}table.tasks:not(.toff) th:nth-child(1){width:26%}}
 .banner{padding:10px 12px;border-radius:6px;margin:8px 0}.banner.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);border:1px solid var(--bad);color:var(--hi)}label.tick{display:inline-flex;gap:6px;align-items:center;margin-right:10px}
 .ftab td{overflow-wrap:anywhere}table.tfiles td:first-child{overflow-wrap:anywhere;min-width:10em}dl.gloss dt{font-weight:600;margin-top:12px;color:var(--hi)}
 dl.gloss dd{margin:2px 0 0 0;color:var(--text)}dl.gloss dd .mut{display:block}
@@ -15722,6 +15722,8 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "ul.arealinks>li{flex:0 0 auto;border:1px solid var(--line2);border-radius:14px;padding:4px 10px}"
         "div.tabs>a{font-size:14px;padding:8px 10px}}"
         "table.fixt th.pk,table.fixt td.pk{width:28px;padding-right:0;vertical-align:top}"
+        # a row with many buttons (a search per season) never starves its item text at a mid width
+        "@media (min-width:761px){table.fixt td:not(.pk):not(.act){min-width:16em}}"
         "table.fixt td.pk label.pick{margin:0}table.fixt td.pk input{margin:4px 0 0}"
         "table.fixt td .kind{margin-left:6px;font-size:12px}"
         "tr.ign td{opacity:.6}tr.ign td .acts{opacity:1}"
@@ -16345,7 +16347,7 @@ section.errp p{font-size:16px}
 # layout and accessibility: no new colours
 CSS += """
 /* a Queue row's buttons on one line; its state pill one line, in a column wide enough for it */
-@media (min-width:1280px){col.qc-act{width:300px}col.qc-st{width:165px}
+@media (min-width:1280px){col.qc-act{width:300px}col.qc-st{width:180px}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:nowrap}
 :is(table:has(>colgroup.qcols),table:has(>colgroup.qcols3)) div.rel wbr{display:none}}
 @media (min-width:761px){table:has(>colgroup.qcols) td .pill{white-space:nowrap}}
@@ -16529,7 +16531,7 @@ col.ls-g{width:10.5em}col.ls-a{width:12.5em}table.lsin td:is(:nth-child(3),:nth-
 col.tf-s{width:8em}col.tf-u{width:24%}col.tf-st{width:25em}table.tfmt td{overflow-wrap:break-word}}
 /* Profiles: a library's quality, delay and release profile tables start and end their first and Set by Optimizearr
    columns at the same x; a long header wraps in its own column */
-@media (min-width:1200px){table.pft{table-layout:fixed;width:100%}table.pft tr:first-child>th:first-child{width:16%}
+@media (min-width:1400px){table.pft{table-layout:fixed;width:100%}table.pft tr:first-child>th:first-child{width:16%}
 table.pft tr:first-child>th:last-child{width:10em}table.pft th.pfa{width:22%}table.pft td{overflow-wrap:break-word}
 table.pft th{white-space:normal}}
 /* To fix → review: Next moves on, apart from the card's own buttons */
@@ -21268,7 +21270,10 @@ def import_undo_words(instance):
 def hours_ago_words(h):
     """an age in hours as rel_time says it: "just now", "12 min ago", "3 h ago", "2 days ago" (never "0 h ago")"""
     now = datetime.datetime(2000, 1, 3)
-    return rel_time(now - datetime.timedelta(hours=float(h)), now) if isinstance(h, (int, float)) else ""
+    if not isinstance(h, (int, float)) or isinstance(h, bool):
+        return ""
+    # an age is never ahead of now (a clock or zone change): "just now", never "in 3 h"
+    return rel_time(now - datetime.timedelta(hours=max(0.0, float(h))), now)
 
 
 def saved_words(gb):
@@ -24453,9 +24458,33 @@ def job_result_html(summary):
             "</span></summary><ul class='mut jlines'>" + "".join(f"<li>{_e(x)}</li>" for x in parts) + "</ul></details>")
 
 
+def fixed_since_words(j):
+    """what changed since a failed or needs-setup run that probably fixes it (the setting it asked for was saved, a
+    key tested OK), as the lead of its row, else "" """
+    j = j if isinstance(j, dict) else {}
+    if j.get("setup_fixed"):
+        return ("Libraries picked since that run" if _NEEDS_SECTIONS_RX.match(str(j.get("summary") or ""))
+                else "Folders saved since that run")
+    if j.get("key_fixed"):
+        return "A key was saved and tested since that run"
+    return ""
+
+
 def job_failed_html(name, j):
     """a failed job's Result cell on Tasks: its error in plain words with the fix links (error_words, as Status says
-    it), then the exact error with the exit code, which a phone can't read from the pill's hover text"""
+    it), then the exact error with the exit code, which a phone can't read from the pill's hover text. When the
+    config fixed it since (fixed_since_words), that comes first in plain words and the old error is folded"""
+    body = _job_failed_html(name, j)
+    fixed = fixed_since_words(j)
+    if not fixed:
+        return body
+    nxt = j.get("next")
+    when = f"it runs again {when_text(nxt, future=True)}" if nxt else "it runs again on its next turn"
+    return (f"<div class=mut><b>{_e(fixed)}:</b> {when}.</div>"
+            f"<details class=hfold><summary class=mut>What that run said</summary>{body}</details>")
+
+
+def _job_failed_html(name, j):
     # the config check's "VERIFY FAILED - the sweep is locked." in words, as Status says it (verify_reason)
     ew = problem_words("verify failed", j.get("summary")) if name == "verify" and (j or {}).get("summary") else \
         last_run_words(name, j)
@@ -24642,13 +24671,6 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                 f"<td>{pill}{result}"
                 f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ''}"
                 + verify_changed_html(n, j)
-                + ("<div class=mut><b>Probably fixed:</b> a key was saved and tested since; it runs again on its "
-                   "next turn.</div>" if j.get("key_fixed") else "")
-                + ("<div class=mut><b>Probably fixed:</b> "
-                   + ("the libraries were picked since" if _NEEDS_SECTIONS_RX.match(str(j.get("summary") or ""))
-                      else "the folders were saved since") + "; it runs again "
-                   f"{when_text(j.get('next'), future=True) if j.get('next') else 'on its next turn'}.</div>"
-                   if kind == "fixed" else "")
                 + "</td>" + ("" if short else f"<td>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")
                 + f"<td>{nxt}</td><td>{act}</td></tr>")
@@ -37314,7 +37336,8 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
 
 
 # the Legacy labels block: its score lines and picker wrap; the preset set apart from the table
-CSS += ("\nsection.legacy .lgsc{line-height:1.6}section.legacy form.lgpick{display:flex;flex-wrap:wrap;gap:6px;"
+CSS += ("\n@media (min-width:761px){section.legacy table td:first-child{min-width:14em}}"   # the label keeps its room
+        "section.legacy .lgsc{line-height:1.6}section.legacy form.lgpick{display:flex;flex-wrap:wrap;gap:6px;"
         "align-items:center;margin:0}section.legacy form.lgpick select{max-width:100%}"
         "section.legacy .lgpre{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}"
         "section.legacy .lgpre h3{margin:8px 0 4px}section.legacy .lgpre ul{margin:4px 0 8px}")
@@ -37898,7 +37921,7 @@ CSS += ("\ntable.cmp{table-layout:fixed;width:100%}table.cmp th:first-child{widt
 
 # H7: Profiles' column headers never leave one word alone on a line: the score headers stay on one line, Set by
 # Optimizearr gets the room for its two words, and Allowed is capped so the rest have that room
-CSS += ("\n@media (min-width:1200px){table.pft tr:first-child>th.num{white-space:nowrap}"
+CSS += ("\n@media (min-width:1400px){table.pft tr:first-child>th.num{white-space:nowrap}"
         "table.pft tr:first-child>th:last-child{width:11.5em;white-space:nowrap}"
         # the quality profiles' table (the one with Allowed): Allowed about 240 px, each score column its header's width
         "table.pft:has(th.pfa) tr:first-child>th:nth-child(3){width:6em}table.pft th.pfa{width:240px}"
@@ -47337,7 +47360,7 @@ CSS += ("\nlabel.wchoice:has(>input:first-child:is([type=radio],[type=checkbox])
 # their column widths when a fold opens; on a phone a log line and a confirm's preview wrap instead of scrolling
 CSS += ("\ntd pre,td code.cmd{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}td code.cmd .arg{white-space:normal}"
         "@media (min-width:761px){table.tasks,table.jtab{table-layout:fixed;width:100%}"
-        "table.tasks th:nth-child(1){width:34%}table.tasks th:nth-child(2){width:26%}"
+        "table.tasks th:nth-child(1){width:30%}"
         "table.tasks.toff th:nth-child(2){width:36%}table.tasks.toff th:nth-child(3){width:auto}"
         "table.tasks.toff th:nth-child(4){width:150px}"
         "table.jtab th:nth-child(1){width:40%}table.jtab th:nth-child(2){width:8%}}"

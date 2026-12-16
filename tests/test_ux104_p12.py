@@ -306,7 +306,20 @@ class SetupAndWaiting(unittest.TestCase):
         kind, pill = S.job_pill("integrity-scan", j)
         self.assertEqual(kind, "fixed")
         h = S.render_jobs({"integrity-scan": j}, "2026-12-04T12:00:00", log_links=True)
-        self.assertIn("Probably fixed:</b> the folders were saved since", h)
+        # 1.0.7: the plain words come first, the old error folded under them
+        self.assertIn("Folders saved since that run:</b> it runs again", h)
+        self.assertIn("<summary class=mut>What that run said</summary>", h)
+        self.assertLess(h.index("Folders saved since"), h.index("What that run said"))
+
+    def test_libraries_picked_since_the_plex_date_fix_ran(self):
+        """1.0.7: "No Plex library is picked" stayed on Tasks after libraries were picked; now the row says so"""
+        j = {"rc": 0, "summary": "plex.sections lists no library: pick them on the Plex card", "setup_fixed": True,
+             "enabled": True, "next": "2026-12-05T04:00:00"}
+        self.assertTrue(S.needs_setup(j))
+        h = S.render_jobs({"plex-addedat": j}, "2026-12-04T12:00:00", log_links=True)
+        lead = h.split("What that run said")[0]
+        self.assertIn("Libraries picked since that run:</b> it runs again", lead)
+        self.assertNotIn("No Plex library", lead)
         self.assertEqual(S.job_pill("integrity-scan", dict(j, setup_fixed=False))[0], "setup")
 
     def test_waiting_for_an_app_is_grey(self):

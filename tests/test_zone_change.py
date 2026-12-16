@@ -90,6 +90,20 @@ class ZoneChange(unittest.TestCase):
         self.assertEqual(S.local_dt(s), datetime.datetime(2026, 12, 6, 12, 0))
 
 
+class ZoneListShapes(unittest.TestCase):
+    def test_a_list_of_another_shape_reads_as_none(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        for bad in (5, "x", [], {"zones": 5}, {"zones": "ab"}, {"zones": [1, {"since": 3}, {"since": "nope"}]},
+                    {"zones": [{"since": "2026-01-01T00:00:00+00:00", "tz": 7, "names": 3, "offset": 10 ** 9},
+                               {"since": "2026-06-01T00:00:00+00:00", "tz": None, "names": "x", "offset": True}]}):
+            with open(os.path.join(d, T.ZONE_HISTORY), "w") as fh:
+                json.dump(bad, fh)
+            T.zone_history_init(d)
+            self.assertIsInstance(S.local_dt("2026-12-06T12:00:00"), datetime.datetime)
+            T.zone_history_init(d, record=True)          # a broken list is replaced, never a crash
+
+
 class PastTimes(unittest.TestCase):
     """a run or a check is never "in …", whatever the stored time says"""
     now = datetime.datetime(2026, 12, 6, 12, 0)
@@ -100,6 +114,10 @@ class PastTimes(unittest.TestCase):
         self.assertNotIn("in ", S.when_text(ahead, self.now))
         self.assertNotIn("in 4", S.when_cell(ahead, self.now))
         self.assertNotIn("in 4", S.when_rel_html(ahead, self.now))
+
+    def test_an_age_ahead_of_now_is_just_now(self):
+        self.assertEqual(S.hours_ago_words(-4.5), "just now")
+        self.assertEqual(S.hours_ago_words(3), "3 h ago")
 
     def test_next_runs_still_say_in(self):
         ahead = "2026-12-06T16:00:00"
