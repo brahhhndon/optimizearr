@@ -29,6 +29,14 @@ key field on its card (or on Settings → Keys) with **Save and test**. The setu
 same. With no server address set yet (Settings → General → Connection), Look for apps reads only the appdata folders
 and says so.
 
+**Other apps on this server** (1.0.7). Look for apps also finds apps that share Optimizearr's work, the same way (a
+folder named like it, or an identifying GET on its usual port with no key): Byparr or FlareSolverr (port 8191; the
+Cloudflare cache can sit in front of it), another Cloudflare cookie cache, Recyclarr, Configarr, Profilarr and Notifiarr
+(they sync formats and profiles: keep a library they sync Read only here, or the two undo each other), Cleanuparr,
+Huntarr and Decluttarr (run one upgrade search and one queue cleaner), Unpackerr and cross-seed. They get no card:
+one line each says what Optimizearr does next to it. Recyclarr, Configarr, Decluttarr and Unpackerr have no web port,
+so only their folder finds them.
+
 **Suggested from Radarr's download client.** Radarr and Sonarr already know where your download clients are (Settings
 → Download Clients there). Look for apps reads only each one's host, port, SSL tick and URL base (never its user name
 or password) from `GET /api/v3/downloadclient` and `/notification`, and marks what it found that way **Suggested from
@@ -89,10 +97,16 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   check) is typed in the fold under the list. Before the first check, the card says so and links to **check Plex
   now** on Media servers → Plex. This list doesn't need Leaving Soon: Leaving Soon picks its own libraries (Settings
   → Rules → Leaving Soon), and a library it uses stays ticked here (Save libraries… refuses to untick it, since its
-  collection lives there). As an object, `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`, the list also names the
+  collection lives there). Once a list is saved, a library a Radarr or Sonarr feeds that isn't ticked is offered on
+  the card and as a To fix row ("Shows is fed by sonarr but not ticked: add it?"); it is never ticked for you. As an
+  object, `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`, the list also names the
   libraries that feed each one; that form is changed in the config file.
 - **`path_map`** (**Folders**): the folder Plex calls `/media`, as the arrs call it, when the two containers mount the
-  media at different places. The check and the "fed by" labels use it.
+  media at different places. The check and the "fed by" labels use it. While it is blank, the card works it out from
+  the last check (Plex's library folders against the arrs' root folders, matched by their common end, e.g.
+  `/media/movies` and `/library/media/movies`): "These look like the same folder: use `/media = /library/media`?",
+  filled in for the card's **Save…** to keep (nothing is saved until you press it). A set one is never replaced; one
+  whose right side meets no Radarr or Sonarr root folder is said to look wrong. Jellyfin and Emby work the same way.
 - With no library chosen, the card's pill says **Connected · libraries not picked** (amber); the snapshot and the date
   fix then read nothing and save nothing, and their run shows **needs setup** on Tasks and Media servers (never a
   green OK). Choosing libraries turns it into **probably fixed** until the next run. After a failed Apps check the

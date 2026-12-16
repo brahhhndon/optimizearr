@@ -10825,8 +10825,9 @@ def ssh_guards(model, sw):
     if out is None or "GUARDS-END" not in out:
         why = "cannot reach the server over SSH for the cache/mover/parity guard"
         return [{"guard": g, "state": "wait", "detail": why} for g in ("cache", "mover", "parity")]
-    m = re.search(r"\s(\d+)\s+(\d+)%\s", out)           # df -P: ... Available Capacity Mounted-on
+    m = re.search(r"\s(\d+)\s+(\d+)%\s+(\S+)", out)   # df -P: ... Available Capacity Mounted-on
     pct = int(m.group(2)) if m and pool else None
+    on_root = bool(m and pool and m.group(3) == "/")         # 1.0.7: a folder of the root file system, not a pool
     free = int(m.group(1)) * 1024 if m and pool else None
     mx = sw.get("max_cache_pct") or 75
     if not pool:
@@ -10836,6 +10837,9 @@ def ssh_guards(model, sw):
                                             "your pools)"}
     elif pct is None:
         cache = {"state": "wait", "detail": f"cannot read how full {pool} is"}
+    elif on_root:
+        cache = {"state": "wait", "detail": f"cannot read cache pool {pool}: this path isn't a pool: it is a folder "
+                                            "of the server's root file system (no pool is mounted there)"}
     elif pct > mx:
         cache = {"state": "wait", "detail": f"{pool} is {pct}% full"}
     else:
@@ -10852,6 +10856,60 @@ def ssh_guards(model, sw):
     return [dict(guard="cache", **cache), dict(guard="mover", **mover), dict(guard="parity", **parity)]
 
 
+# file systems a cache pool can be (Unraid's btrfs, xfs and zfs pools; ext4 and the rest on other servers). Never a
+# pool: Unraid's user shares (fuse.shfs, which spread over the array), the RAM root file system and the container's
+# own layers
+POOL_FSTYPES = ("btrfs", "xfs", "zfs", "ext4", "ext3", "ext2", "f2fs", "bcachefs", "reiserfs")
+_POOL_SKIP_RX = re.compile(r"^/(proc|sys|dev|etc|run|tmp|usr|bin|sbin|lib|lib64|var|app|opt|root|boot|config|state)"
+                           r"(/|\Z)")
+
+
+def pool_problem(path, root="/"):
+    """why a cache path isn't a pool of its own, else None: on the same file system as the container's root (a folder
+    of the image, or of the host's RAM root file system, where /mnt/cache is an empty folder on a server whose pools
+    have other names), or an empty folder (a pool always holds its shares' folders). Never raises: a path that can't
+    be read says so"""
+    try:
+        st = os.stat(path)
+        if st.st_dev == os.stat(root).st_dev:
+            return "it is on this container's own file system, not a pool mounted there"
+        if not os.listdir(path):
+            return "the folder is empty (a pool holds its shares' folders: this looks like an empty folder, not a pool)"
+    except OSError as e:
+        return f"it can't be read: {e.strerror or e}"
+    return None
+
+
+def pool_candidates(mountinfo="/proc/self/mountinfo", limit=12):
+    """the pools this container can see, from its mount table: [{"path", "whole": the pool's own top folder (else a
+    folder inside one), "fs", "dev"}] for each directory mount of a disk file system (POOL_FSTYPES) outside the
+    container's own folders. Read only; [] when the table can't be read (not Linux)"""
+    out, seen = [], set()
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        pre, sep, post = ln.partition(" - ")
+        a, b = pre.split(), post.split()
+        if not sep or len(a) < 5 or not b:
+            continue
+        mnt = a[4].replace("\\040", " ")
+        if b[0] not in POOL_FSTYPES or mnt == "/" or _POOL_SKIP_RX.match(mnt) or mnt in seen:
+            continue
+        try:
+            if not os.path.isdir(mnt):
+                continue
+        except OSError:
+            continue
+        seen.add(mnt)
+        out.append({"path": mnt, "whole": a[3] == "/", "fs": b[0], "dev": a[2]})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def local_guards(con, sw):
     """the same three checks from paths mounted into the container (checked on Unraid: a container sees
     the host's /proc/mdstat with the mdResync keys `mdcmd status` prints, and Unraid's mover writes
@@ -10861,6 +10919,10 @@ def local_guards(con, sw):
     try:
         if not pool:
             raise OSError("connection.cache_pool is not set")
+        why = pool_problem(pool)
+        if why:
+            # 1.0.7: an empty /mnt/cache read as "OK, 5% full", so the search never waited for a filling pool
+            raise OSError(f"this path isn't a pool: {why}")
         st = os.statvfs(pool)
         if not st.f_blocks:
             raise OSError("reports zero size")
@@ -14618,6 +14680,87 @@ def detect_apps(model, folders=None, get=None, candidates=None):
     return out
 
 
+# 1.0.7: other apps that touch the same libraries, downloads or indexers, looked for by Look for apps the same way
+# (a folder named like it in the appdata share, and an unauthenticated identifying GET on its usual port): they get no
+# card, only a line on what Optimizearr does next to them. key: (title, folder-name pattern, usual ports). A tool with
+# no web port (Recyclarr, Configarr, Decluttarr, Unpackerr) is found by its folder only.
+def _id_solver(st, h, b):
+    """FlareSolverr and Byparr answer a plain GET with {"msg": "FlareSolverr is ready!", "version": ...}; Byparr's
+    FastAPI page names it. Optimizearr's own Cloudflare cache ("cf-cache is working") is not a solver"""
+    d = _detect_json(b) or {}
+    msg = str(d.get("msg") or "").lower()
+    name = ("FlareSolverr" if "flaresolverr" in msg else "Byparr" if "byparr" in msg or
+            "byparr" in _detect_title(b).lower() else None)
+    return st == 200 and name is not None, _detect_ver(d.get("version")), name
+
+
+def _id_cfcache(st, h, b):
+    d = _detect_json(b) or {}
+    return st == 200 and str(d.get("msg") or "") == "cf-cache is working", _detect_ver(d.get("version")), None
+
+
+def _id_title3(word):
+    return lambda st, h, b: (word in _detect_title(b).lower(), None, None)
+
+
+def _id_crossseed(st, h, b):
+    """cross-seed's /api/ping answers "OK" without its API key"""
+    return st == 200 and str(b or "").strip().strip('"').lower() in ("ok", "{\"status\":\"ok\"}"), None, None
+
+
+DETECT_HELPERS = collections.OrderedDict([
+    ("solver", ("Byparr or FlareSolverr", r"byparr|flaresolverr", (8191,),
+                [("/", _id_solver), ("/docs", _id_solver)])),
+    ("cfcache", ("A Cloudflare cookie cache", r"cf-?cache|byparr-cache", (8191, 8192), [("/health", _id_cfcache)])),
+    ("recyclarr", ("Recyclarr", r"recyclarr", (), [])),
+    ("configarr", ("Configarr", r"configarr", (), [])),
+    ("profilarr", ("Profilarr", r"profilarr", (6868,), [("/", _id_title3("profilarr"))])),
+    ("notifiarr", ("Notifiarr", r"notifiarr", (5454,), [("/", _id_title3("notifiarr"))])),
+    ("cleanuparr", ("Cleanuparr", r"cleanuparr", (11011,), [("/", _id_title3("cleanuparr"))])),
+    ("huntarr", ("Huntarr", r"huntarr", (9705,), [("/", _id_title3("huntarr"))])),
+    ("decluttarr", ("Decluttarr", r"decluttarr", (), [])),
+    ("unpackerr", ("Unpackerr", r"unpackerr", (), [])),
+    ("cross-seed", ("cross-seed", r"cross-?seed", (2468,), [("/api/ping", _id_crossseed)])),
+])
+
+
+def detect_helpers(model, folders, get=None):
+    """the other apps of DETECT_HELPERS on the connection's host: [{key, title, name, folders, found: [{address,
+    version}]}], one per app with a folder named like it or a usual port that identified it. Read-only: the same
+    unauthenticated GETs as detect_apps, no key, no login, nothing inside a folder"""
+    con = model.c.get("connection") or {}
+    host = url_host(con.get("host") or "") if con.get("host") else ""
+    get = get or detect_get
+    jobs = [(k, f"http://{host}:{port}") for k, (_t, _rx, ports, probes) in DETECT_HELPERS.items() if probes
+            for port in (ports if host else ())]
+
+    def probe(job):
+        k, base = job
+        for path, ident in DETECT_HELPERS[k][3]:
+            try:
+                st, hd, body = get(base + path)
+                ok, ver, name = ident(st, hd, body)
+            except Exception:                 # noqa: BLE001  nothing there, or not this app
+                continue
+            if ok:
+                return k, base, ver, name
+        return k, None, None, None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        hits = list(ex.map(probe, jobs))
+    out = []
+    for k, (title, rx, _ports, _probes) in DETECT_HELPERS.items():
+        fs = [f for f in folders or [] if re.search(rx, str(f), re.I)][:5]
+        found = [{"address": a, "version": v} for kk, a, v, _n in hits if kk == k and a]
+        if not fs and not found:
+            continue
+        names = [n for kk, a, _v, n in hits if kk == k and a and n]
+        name = names[0] if names else (
+            "Byparr" if k == "solver" and any("byparr" in f.lower() for f in fs) else
+            "FlareSolverr" if k == "solver" and any("flaresolverr" in f.lower() for f in fs) else title)
+        out.append({"key": k, "title": title, "name": name, "folders": fs, "found": found[:3]})
+    return out
+
+
 # an app whose login, if any, is known from one more unauthenticated GET: qBittorrent answers its version without a
 # login only when its web UI asks for none (LAN bypass), and 401/403 when it asks for one
 DETECT_LOGIN_PROBES = {"qbit": "/api/v2/app/version"}
@@ -14672,7 +14815,9 @@ def cmd_detect_apps(model, args):
            "at": now().isoformat(timespec="seconds"), "apps": [], "error": None}
     if out["available"]:
         try:
-            out["apps"] = detect_apps(model)
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders)
+            out["helpers"] = detect_helpers(model, folders)
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             out["error"] = redact(str(e))[:200]
     elif method == "static" and any(isinstance(i, dict) and i.get("app") in ("radarr", "sonarr")
@@ -14688,7 +14833,9 @@ def cmd_detect_apps(model, args):
         # no server address yet: the folder half still runs (no port is asked), so the cards can say "a folder
         # named ... is here: enter its address" rather than "Nothing new found"
         try:
-            out["apps"] = detect_apps(model, candidates=[])
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders, candidates=[])
+            out["helpers"] = detect_helpers(model, folders)       # no host: folders only, no port is asked
         except (Abort, Exception) as e:         # noqa: BLE001
             out["error"] = redact(str(e))[:200]
     print(json.dumps(out), flush=True)
@@ -22832,6 +22979,172 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
     return rep
 
 
+# 1.0.7: folder mappings worked out from what can be read, proposed on the page (never saved for the owner). A torrent
+# client's save paths are matched to the folders this container sees (FOLDER_ROOTS: the template's media share), a
+# media server's library folders to the arrs' root folders, both by their common end ("/data/movies" and
+# "/host/media/torrents/movies" -> "/data = /host/media/torrents")
+FOLDER_DETECT_REPORT = "folder-detect.json"
+FOLDER_ROOTS = ("/host/media",)
+FOLDER_SAMPLES = 60
+
+
+def _pparts(p):
+    return [x for x in str(p or "").split("/") if x and x != "."]
+
+
+def _pjoin(parts):
+    return "/" + "/".join(parts)
+
+
+def _common_tail(a, b):
+    k = 0
+    while k < len(a) and k < len(b) and a[-1 - k] == b[-1 - k]:
+        k += 1
+    return k
+
+
+def _folder_candidates(roots, isdir, listdir, cap=200):
+    """the folders a client's folder may be: each root, its folders and theirs (two levels, at most cap)"""
+    out, todo = [], [(r.rstrip("/") or "/", 0) for r in roots]
+    while todo and len(out) < cap:
+        d, depth = todo.pop(0)
+        try:
+            if not isdir(d):
+                continue
+        except OSError:
+            continue
+        out.append(d)
+        if depth >= 2:
+            continue
+        try:
+            names = sorted(listdir(d))[:120]
+        except OSError:
+            continue
+        todo += [(d.rstrip("/") + "/" + n, depth + 1) for n in names if not n.startswith(".")]
+    return out
+
+
+def propose_path_map(samples, targets=None, roots=FOLDER_ROOTS, isdir=os.path.isdir, listdir=os.listdir,
+                     strong=(), exists=None):
+    """the folder lines that make a client's paths (samples) the other side's: -> OrderedDict(left -> right), the
+    lines most samples agree on. With targets (the other side's folders, e.g. the arrs' root folders) a sample matches
+    a target of the same last folder; else (a torrent client's save paths) a folder under roots where the sample's
+    tail exists (exists: the check, default isdir; a torrent's own file or folder name makes the match sure). The
+    longest common tail wins, always keeping the sample's first folder on the left. strong: (sample,
+    other side) pairs already known (an arr's Remote Path Mapping), counted three times. A left side two rights tie
+    for is left out: nothing is guessed"""
+    votes = collections.defaultdict(collections.Counter)
+
+    def vote(sp, op, w=1):
+        a, b = _pparts(sp), _pparts(op)
+        k = min(_common_tail(a, b), len(a) - 1, len(b) - 1) if len(a) > 1 else 0
+        if len(a) > 1 and k < 1:
+            return
+        if len(a) == 1 and (not b or b[-1] != a[0]):
+            return
+        left, right = _pjoin(a[:len(a) - k]), _pjoin(b[:len(b) - k])
+        if right != "/":
+            votes[left][right] += w
+    for sp, op in strong:
+        vote(sp, op, 3)
+    cands = None if targets is not None else _folder_candidates(roots, isdir, listdir)
+    for sp in list(dict.fromkeys(str(x) for x in samples or [] if x))[:FOLDER_SAMPLES]:
+        a = _pparts(sp)
+        if not a:
+            continue
+        if targets is None and sum(sum(c.values()) for c in votes.values()) >= 12:
+            break                        # enough agree: no more stat calls on a share that may spin disks
+        if targets is not None:
+            hits = [t for t in targets if _pparts(t) and _pparts(t)[-1] == a[-1]]
+            best = max((_common_tail(a, _pparts(t)) for t in hits), default=0)
+            hits = [t for t in hits if _common_tail(a, _pparts(t)) == best]
+            if len(hits) == 1:
+                vote(sp, hits[0])
+            continue
+        for k in range(max(1, len(a) - 1), 0, -1):
+            tail = "/".join(a[-k:])
+            found = []
+            for d in cands:
+                try:
+                    if (exists or isdir)(d.rstrip("/") + "/" + tail):
+                        found.append(d)
+                except OSError:
+                    pass
+            if len(found) == 1:
+                vote(sp, found[0].rstrip("/") + "/" + tail)
+                break
+            if found:
+                break                    # two folders hold it: not guessed
+    out = collections.OrderedDict()
+    for left in sorted(votes, key=len):
+        top = votes[left].most_common(2)
+        if len(top) > 1 and top[0][1] == top[1][1]:
+            continue
+        if any(left == x or left.startswith(x.rstrip("/") + "/") for x in out):
+            continue                     # a shorter line already covers it
+        out[left] = top[0][0]
+    return out
+
+
+def rpm_pairs(clients, samples, storage_map, isdir=os.path.isdir):
+    """(sample, this container's path) for the samples an arr's Remote Path Mapping and the Folders (storage.path_map)
+    turn into a folder this container sees: the arrs' own word for where the client's files are"""
+    rpms = []
+    for _n, (cli, app, _v) in (clients or {}).items():
+        if app not in ("radarr", "sonarr"):
+            continue
+        for m in _safe_get(cli, "/remotepathmapping", []) or []:
+            if isinstance(m, dict) and m.get("remotePath") and m.get("localPath"):
+                rpms.append({str(m["remotePath"]): str(m["localPath"])})
+    out = []
+    for sp in list(dict.fromkeys(samples or []))[:FOLDER_SAMPLES]:
+        arr = next((x for x in (_map_path(sp, r) for r in rpms) if x), sp)
+        here = _map_path(arr, storage_map or {}) if storage_map else arr
+        try:
+            if here and isdir(here):
+                out.append((sp, here))
+        except OSError:
+            pass
+    return out
+
+
+def folder_detect(model, clients, snap):
+    """what folder-detect.json holds for the torrent clients: {id: {"save_paths", "proposal" {left: right},
+    "set": the client's own path_map}}. Reads only: the snapshot already read, the arrs' Remote Path Mappings, and
+    stat/listdir here"""
+    st = model.c.get("storage") if isinstance(model.c.get("storage"), dict) else {}
+    smap = {k: v for k, v in (st.get("path_map") or {}).items() if not str(k).startswith("_")}
+    by, content = collections.defaultdict(list), collections.defaultdict(list)
+    for t in (snap.get("torrents") or {}).values():
+        if isinstance(t, dict) and t.get("save_path") and "/usenet" not in (str(t["save_path"]).lower() + "/"):
+            sp = str(t["save_path"]).rstrip("/") or "/"
+            by[tid(t)].append(sp)
+            if t.get("name") and "/" not in str(t["name"]) and (t.get("progress") or 0) >= 1:
+                content[tid(t)].append(sp.rstrip("/") + "/" + str(t["name"]))
+    out = {}
+    for cid, conf in torrent_block_confs(model):
+        cnt = collections.Counter(by.get(cid) or [])
+        paths = sorted(cnt, key=lambda x: -cnt[x])[:FOLDER_SAMPLES]
+        # a finished torrent's own name is in one folder only, where a category folder ("movies") is in several
+        samples = (content.get(cid) or [])[:FOLDER_SAMPLES] + paths
+        prop = propose_path_map(samples, roots=FOLDER_ROOTS, strong=rpm_pairs(clients, paths, smap),
+                                exists=os.path.exists) \
+            if paths else {}
+        out[cid] = {"save_paths": paths[:12], "proposal": dict(prop),
+                    "set": {k: v for k, v in (conf.get("path_map") or {}).items() if not str(k).startswith("_")}}
+    return out
+
+
+def write_folder_detect(model, clients, snap):
+    try:
+        rep = {"at": now().isoformat(timespec="seconds"), "clients": folder_detect(model, clients, snap)}
+        write_json_atomic(state_path(model, FOLDER_DETECT_REPORT), rep)
+        return rep
+    except Exception as e:                      # noqa: BLE001  a suggestion only: never stops the run
+        print(f"  note: folder suggestions not worked out ({redact(str(e))[:120]})")
+        return None
+
+
 def cmd_torrent_audit(model, args):
     banner(model, "torrent-audit")
     pm, roots, clash = {}, [], []
@@ -22846,6 +23159,22 @@ def cmd_torrent_audit(model, args):
         print("torrent-audit needs qbit.path_map: {\"<path qBittorrent uses>\": \"<the same folder here>\"}, e.g. "
               "{\"/data\": \"/mnt/user/data/torrents\"} (or transmission/deluge/rtorrent.path_map). In the "
               "container, mount that folder read-only.")
+        # 1.0.7: read the clients' save paths anyway (reads only) and work out the folders the page then suggests
+        if torrent_block_confs(model):
+            try:
+                clients = connect(model, args.only)
+            except (Exception, SystemExit):         # noqa: BLE001  the arrs' mappings only sharpen the suggestion
+                clients = {}
+            try:
+                snap = qbit_snapshot(model, clients)
+            except Exception as e:                  # noqa: BLE001
+                snap = {"ok": False, "why": str(e)}
+            if snap.get("torrents"):
+                rep = write_folder_detect(model, clients, snap)
+                for cid, x in ((rep or {}).get("clients") or {}).items():
+                    for a, b in (x.get("proposal") or {}).items():
+                        print(f"  suggested: {cid}.path_map {a} = {b} (from its torrents' save paths; the page's "
+                              "card offers it)")
         return 2
     if clash:
         print(f"STOP: two torrent clients map {sorted(set(clash))} to different folders: give each its own path")
@@ -22866,6 +23195,7 @@ def cmd_torrent_audit(model, args):
                   ": hardlinks not checked this time (it would spin up every disk)")
     except Exception:
         pass
+    write_folder_detect(model, clients, snap)
     rep = torrent_audit(snap, pm, roots or None, check_links=links)
     rep.update(torrent_audit_clients(snap, clients, links))
     if links and "qbit" in (snap.get("clients") or {}):

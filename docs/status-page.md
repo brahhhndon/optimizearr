@@ -132,7 +132,8 @@ writes to an arr, applies a plan or turns on a writer. After Save it runs the Ap
 and makes a plan (all read-only), then shows how many files would score wrong and why (Read only libraries aren't
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
-Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page.
+Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. One step is
+optional (1.0.7): **Get alerts on your phone**, done once Settings → Notifications has a target, or with **No thanks**.
 
 ## Your first week
 
@@ -431,7 +432,7 @@ trackers' torrents and Usenet data are never deleted.
 - **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search** on its confirm page (from
   `blocklist-report`).
 - **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
-  jobs, off until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
+  jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message), entries from an indexer the library no longer has, and good releases
   blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
@@ -998,8 +999,8 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   "1 of 13 shown"; the suggested priorities button still sets all of them and says so. Libraries in step with
   Prowlarr are one folded line of names, and libraries Prowlarr has no app for one line together. A row's buttons
   are named under the table only when a row has them; the toolbar's **Fakes on To fix** shows only while the
-  scorecard found groups that keep sending fakes. **RSS load per library** (the weekly `load-report` job, off until
-  you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day and
+  scorecard found groups that keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new
+  config, off in an older one until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day and
   grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
 - **Tasks and logs → Tasks** (`/system/tasks`): every job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to

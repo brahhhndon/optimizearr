@@ -663,7 +663,9 @@ CONFIG_HELD_WRITERS += ("keep-fixed",)
 JOB_TIMEOUT_MIN["keep-fixed"] = 60
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS
 # load and whether it is idle (Indexers), the arrs' blocklists by reason and removals queue cleaning may regret
-# (Queue). Weekly, off until the owner turns them on; Run now works. Nothing is changed or unblocked by them.
+# (Queue). Weekly. Off by default for a config that doesn't name them (an existing one keeps what it has); 1.0.7: a new
+# config (the example the first start writes) turns them on, as they only read. Run now works. Nothing is changed or
+# unblocked by them.
 for _n, _at in (("load-report", "07:55"), ("blocklist-report", "08:00"), ("removal-regret", "08:05")):
     DEFAULTS["jobs"][_n] = {"enabled": False, "at": _at, "weekday": "sun"}
     JOB_ARGS[_n] = [_n]
@@ -8872,7 +8874,9 @@ class Service:
                 if self.auth_on() else [],
                 "lib_keys": self.wizard_lib_keys() if self.auth_on() else {},
                 "key_errs": dict(getattr(self, "wizard_key_errs", None) or {}),
-                "public_indexers": self.public_indexer_names(), **self.wizard_reach()}
+                "public_indexers": self.public_indexer_names(),
+                # 1.0.7: the Folders a blank card could have (shown on step 5 with a link to the card)
+                "folder_sug": folder_suggestions(getattr(self, "state_dir", None), cfg), **self.wizard_reach()}
 
     def wizard_reach(self):
         """{"reach": {library: why the last Apps check couldn't read it}, "reach_at": that check's time, "prowlarr_read":
@@ -10238,6 +10242,24 @@ class Service:
             raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote=True))
         return res
 
+    def mover_pause_preview(self):
+        """1.0.7: mover pause's dry run for its turn-on confirm: `mover-pause` without --apply (reads only: the
+        schedule, the mover and the torrents) -> {"lines"} or {"error"}"""
+        if not self.act_slots.acquire(blocking=False):
+            return {"error": busy_words(None, ACT_AT_ONCE)}
+        try:
+            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["mover-pause"], MOVER_PREVIEW_TIMEOUT)
+        except Exception as e:                       # noqa: BLE001  the confirm still shows, saying why
+            return {"error": arrtool.redact(str(e))[:300]}
+        finally:
+            self.act_slots.release()
+        out = arrtool.redact(str(getattr(r, "stdout", "") or ""))
+        lines = [ln.rstrip() for ln in out.splitlines() if ln.strip() and not ln.startswith("=")][:40]
+        if getattr(r, "returncode", 1) not in (0, 1) or not lines:
+            return {"error": stop_words(out + str(getattr(r, "stderr", "") or ""), rc=getattr(r, "returncode", 1),
+                                        cmd="mover-pause")}
+        return {"lines": lines}
+
     def queue_bulk_preview(self):
         """the confirm page's list: queue-clean --preview (reads only, saves nothing) -> {"rows", "more", ...}"""
         off = self.queue_bulk_off()
@@ -11556,6 +11578,8 @@ class Service:
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],
+            ["phone alerts", bool(st.get("notify_on")) or PHONE_ALERTS_ID in (self.ignored or {}),
+             "add a target on Settings → Notifications (an ntfy topic is the quickest), or press No thanks."],
             ["sweep enabled", bool((st.get("sweep") or {}).get("enabled")),
              "once the plan is applied and the safety checks work: turn it on here or on Settings → Schedule"],
         ]
@@ -12474,6 +12498,15 @@ class Service:
                         it["id"] = f"plex:{old_lib or '-'}:{hashlib.sha1(ident.encode()).hexdigest()[:16]}"
                         if item_:
                             it["ref"] = (lib, item_)
+        # 1.0.7: a library an arr feeds that the date fix's saved list leaves out: offered, never ticked for the owner
+        for srv, title, feeds in datefix_unticked(self.cfg, media_known_libraries(getattr(self, "state_dir", None))):
+            sv_ = INTEGRATION_EDITORS[srv][0]
+            add("plex", None, f"datefix-unticked:{srv}:{hashlib.sha1(title.lower().encode()).hexdigest()[:12]}",
+                f"{title} is fed by {', '.join(feeds)} but not ticked for {sv_}'s date fix",
+                f"The date fix puts back the original added dates only in the {sv_} libraries ticked on its card, "
+                "and this one isn't.", "Add it? Tick it on the card and press Save libraries…; or leave it out on "
+                "purpose and hide this row.",
+                link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
         tr = self.report("trash") or {}
         for r in tr.get("rows") or []:
             # a change TRaSH made to a condition reaches you with this tool's next release: the TRaSH page says
@@ -26985,6 +27018,9 @@ SETUP_STEPS = {
     "guards working": ("Safety checks working", "The upgrade search waits on these: the download queue everywhere, "
                        "and the cache, mover and parity on Unraid."),
     "private trackers": ("Private trackers?", PRIVATE_TRACKERS_ASK),
+    "phone alerts": ("Get alerts on your phone (optional)", "A push when something breaks, a library goes missing "
+                     "or the safety stop trips: ntfy, Discord, Apprise or a webhook. Without it, problems wait on "
+                     "Status."),
     "sweep enabled": ("Turn on the upgrade search", "A slow, steady search for better copies, paced for your "
                       "indexers."),
     "fleet job ran": ("First Apps check", "Health and risky settings for every arr."),
@@ -26996,9 +27032,11 @@ SETUP_STEP_PAGE = {"page password": "/settings?tab=login", "config edited": "/se
                    "every library reachable": "/apps", "first audit done": "/mismatches", "VERIFY PASSED": "/changes",
                    "naming fixed": "/naming", "x264 text required": "/changes?decision=require_x264_text#decision",
                    "guards working": "/search#safety", "sweep enabled": "/settings?tab=schedule", "fleet job ran": "/apps",
-                   "private trackers": "/settings?tab=rules&open=queue_clean#int-queue_clean"}
+                   "private trackers": "/settings?tab=rules&open=queue_clean#int-queue_clean",
+                   "phone alerts": "/settings?tab=notifications#notify-targets"}
 PRIVATE_TRACKERS_ID = "setup:private-trackers"      # "No private trackers" on Setup: kept with the hidden To fix rows
 PRIVATE_TRACKERS_HREF = "/settings?tab=rules&amp;open=queue_clean#int-queue_clean"
+PHONE_ALERTS_ID = "setup:phone-alerts"              # 1.0.7: "No thanks" on Setup's optional alerts step
 
 
 def setup_sweep_warning(cl, turning_on=False, na=None):
@@ -27040,7 +27078,7 @@ SETUP_NOT_MANAGED = "no library is Managed"
 
 
 # setup steps whose button shows while an earlier step is still open: the answer depends on no other step
-SETUP_ANY_TIME = ("private trackers", "naming fixed")
+SETUP_ANY_TIME = ("private trackers", "naming fixed", "phone alerts")
 
 
 def config_check_cell(jobs, back):
@@ -27106,6 +27144,9 @@ def setup_action(key, st):
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list them →</a> " +
                 post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
+    if key == "phone alerts":
+        return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "
+                + post_form("/fix/ignore", {"id": PHONE_ALERTS_ID, "days": "forever"}, "No thanks"))
     if key == "sweep enabled":
         if not st.get("verify_passed"):
             return "<span class=mut>after the plan is applied and checked</span>"
@@ -29226,6 +29267,24 @@ def queue_trackers_words(removals_on):
             + " List those trackers and their torrents always stay.")
 
 
+def wiz_folder_note(b, cur, sug):
+    """1.0.7: step 5's row for a connected app whose Folders are blank and could be filled in: the suggestion, and the
+    card where it waits pre-filled (saved there, by its own Save…)"""
+    if b not in FOLDER_CARDS or not isinstance(sug, dict):
+        return ""
+    hits = []
+    for sv in arrtool.block_confs({b: cur}, b) if isinstance(cur, (dict, list)) else []:
+        sn = str(sv.get("name") or b)
+        x = sug.get(sn if b != "qbit" or sn == "qbit" else f"qbit~{sn}")
+        if isinstance(x, dict) and x.get("map") and not sv.get("path_map"):
+            hits.append("; ".join(f"{a} = {c}" for a, c in x["map"].items()))
+    if not hits:
+        return ""
+    return (f"<p class=help>Folders: these look like the same folder: use <code>{_e(' | '.join(hits))}</code>? "
+            f"<a href='/settings?tab=integrations&amp;open={_e(b)}#int-{_e(b)}'>It waits filled in on its card →</a>"
+            "</p>")
+
+
 def _wiz_apps(draft, ctx):
     cfg = ctx.get("cfg") or {}
     det = ctx.get("detected") if isinstance(ctx.get("detected"), dict) else None
@@ -29255,8 +29314,10 @@ def _wiz_apps(draft, ctx):
                        "<a href='/wizard?step=2#host'>Step 2: Libraries</a></p></section>")
         out.append("<div class=findpanel><h3>Look for apps</h3><p class=help>Finds qBittorrent, Transmission, Deluge, "
                    "rTorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr on this server by "
-                   "asking each usual address who it is. "
+                   "asking each usual address who it is, and other apps that share their work (Byparr, "
+                   "Recyclarr, Cleanuparr, Huntarr, Unpackerr, cross-seed and more). "
                    "It never reads their files and never sends a password.</p>"
+                   + helpers_html(det, cfg)
                    + _wiz_action(5, "detect", "Look for apps" if not det else "Look again") + "</div>")
     body = ["<span id=apps></span>"]
     arr_kinds = set(ctx.get("arr_dl_kinds") or [])
@@ -29277,6 +29338,7 @@ def _wiz_apps(draft, ctx):
                 cell = wiz_app_cell(b, found.get(b), chosen.get(b), cfg, dict(ctx, draft=draft), nohost, det)
             cell += wiz_row_keys(b, ctx, bool(connected), b in chosen,
                                  moved=bool(connected) and b in wizard_readdr(draft, cfg))
+            cell += wiz_folder_note(b, cur, ctx.get("folder_sug"))
             body.append(f"<tr id='app-{_e(b)}'><td><b>{_e(name)}</b><div class=mut>"
                         f"{_e(INTEGRATION_WHAT.get(b, ''))}</div></td><td>{cell}</td></tr>")
         body.append("</table>")
@@ -41845,6 +41907,29 @@ def render_quarantine_switch(v, auth):
             + (f"<div>{btn}</div>" if btn else "") + "</section>")
 
 
+MOVER_PREVIEW_TIMEOUT = 90
+# 1.0.7: Settings → Rules → Torrent jobs: mover pause's settings (section mover_pause) and the three torrent jobs'
+# switches (PAGE_SWITCHES)
+TORRENT_JOBS_CARD = "torrent_jobs"
+TORRENT_JOB_SWITCHES = ("qbit_writes.mover_pause.enabled", "qbit_writes.space_pause.enabled",
+                        "qbit_writes.category_moves.enabled")
+# switch -> (its Schedule job, on words, off words)
+TORRENT_JOB_SWITCH_WORDS = {
+    "qbit_writes.mover_pause.enabled": (
+        "mover-pause", "on: before each mover run it stops the seeding torrents whose files are on the cache, and "
+        "starts them again once the mover is done (its job runs on Settings → Schedule).",
+        "off: it stops no torrent (a dry run shows what it would)."),
+    "qbit_writes.space_pause.enabled": (
+        "space-pause", "on: while free space is below its floor it stops downloading torrents, and starts them again "
+        "once there is room (its job runs on Settings → Schedule).",
+        "off: it stops no torrent."),
+    "qbit_writes.category_moves.enabled": (
+        "qbit-category", "on: finished torrents move to the category its rules name (its job runs on Settings → "
+        "Schedule, and writes only with its own write tick).",
+        "off: no torrent's category is changed."),
+}
+
+
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one
 # key: on is a red danger confirm with a tick box the service checks, off is one plain save. switch -> (card, label,
 # button word, the tick box's words)
@@ -41872,6 +41957,16 @@ PAGE_SWITCHES = {
     "integrity_scan.replace_corrupt": ("integrity_scan", "Replace corrupt file…", "Turn Replace corrupt file… on…",
                                        "I understand Replace file… then deletes a file that fails to decode and "
                                        "searches for it, each time after its own confirm"),
+    # 1.0.7: the torrent jobs' own switches, on Settings → Rules → Torrent jobs (they had only a config file key)
+    "qbit_writes.mover_pause.enabled": (TORRENT_JOBS_CARD, "Mover pause", "Turn mover pause on…",
+                                        "I understand mover pause stops seeding torrents on its own before the mover "
+                                        "runs and starts them again after"),
+    "qbit_writes.space_pause.enabled": (TORRENT_JOBS_CARD, "Space pause", "Turn space pause on…",
+                                        "I understand space pause stops downloading torrents on its own while free "
+                                        "space is low and starts them again after"),
+    "qbit_writes.category_moves.enabled": (TORRENT_JOBS_CARD, "Category moves", "Turn category moves on…",
+                                           "I understand category moves change finished torrents' categories on "
+                                           "their own"),
 }
 # 1.0.7: Keep it fixed (Settings → Rules → Keep it fixed), one switch per kind of fix: on, the keep-fixed job applies
 # the same fix to what is newly wrong, by itself, capped a run. switch -> (label, what it does when on, the single fix
@@ -41976,10 +42071,20 @@ def writer_switch_mutation(f, cfg):
     blk, key = sw.split(".", 1)
     if (cfg or {}).get(blk) is not None and not isinstance(cfg.get(blk), dict):
         raise ValueError(f"{blk} is not a block in the config: edit it in instances.json")
+    sub = key.split(".")[0] if "." in key else None
+    if sub and isinstance((cfg or {}).get(blk), dict) and cfg[blk].get(sub) is not None and \
+            not isinstance(cfg[blk].get(sub), dict):
+        raise ValueError(f"{blk}.{sub} is not a block in the config: edit it in instances.json")
 
     def mutate(c):
         b = c.get(blk) if isinstance(c.get(blk), dict) else {}
-        b[key] = want == "on"
+        if sub:
+            # a torrent job's switch (qbit_writes.mover_pause.enabled): only that one key of its own block
+            inner = b.get(sub) if isinstance(b.get(sub), dict) else {}
+            inner[key.split(".", 1)[1]] = want == "on"
+            b[sub] = inner
+        else:
+            b[key] = want == "on"
         c[blk] = b
     lbl = PAGE_SWITCHES[sw][1]
     return mutate, f"{lbl} " + ("ON (only by its button and danger confirm)" if want == "on" else "OFF")
@@ -42101,15 +42206,17 @@ def client_switch_confirm_text(kind, want, cfg):
                "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
 
 
-def writer_switch_confirm_text(sw, want, cfg, server=None):
+def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None):
     """the switch's confirm: on is what becomes possible, what is never touched and the undo; off is plain. server:
-    one qBittorrent server's switch (QBIT_SERVER_SWITCH)"""
+    one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview)"""
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
     if sw.startswith("keep_fixed."):
         return keep_fixed_confirm_text(sw.split(".", 1)[1], want)
     if sw in RULE_SWITCH_WORDS:
         return rule_switch_confirm_text(sw, want, cfg)
+    if sw in TORRENT_JOB_SWITCH_WORDS:
+        return torrent_job_switch_confirm_text(sw, want, cfg, preview)
     if sw.endswith(".writes") and sw.split(".")[0] in arrtool.TORRENT_WRITE_KINDS:
         return client_switch_confirm_text(sw.split(".")[0], want, cfg)
     if sw == "qbit_writes.enabled":
@@ -42157,6 +42264,249 @@ def writer_switch_confirm_text(sw, want, cfg, server=None):
                "files deleted.</p>" if on_now else
                "<p>Queue cleaning's removals are off (Settings → Schedule → Queue cleaning), so nothing is deleted "
                "until you turn them on there.</p>"))
+
+
+MOVER_SCRIPT_WORDS = ("A mover user script (for example qbit_manage's mover.py in User Scripts) may run the mover "
+                      "itself, on its own schedule: Unraid's mover schedule (Settings → Scheduler → Mover) may then "
+                      "be weekly or off, and mover pause would stop torrents at the wrong time. Mover pause follows "
+                      "Unraid's schedule, or the Mover's schedule field here: set it to when the mover really runs "
+                      "(and stop the script's own torrent pausing, so they don't fight).")
+
+
+# the mover pause form's fields (section mover_pause): (form field, key in qbit_writes.mover_pause, label, help).
+# Never "enabled": that is its own switch (PAGE_SWITCHES) behind a red confirm
+MOVER_PAUSE_FIELDS = (("mp_lead_minutes", "lead_minutes", "Stop torrents this long before the mover (minutes)"),
+                      ("mp_max_per_run", "max_per_run", "Most torrents stopped a run"),
+                      ("mp_max_pause_hours", "max_pause_hours", "Start them again after at most (hours)"))
+MOVER_PAUSE_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "mp_cache_map", "mp_schedule"} |
+                                  {k for k, _c, _l in MOVER_PAUSE_FIELDS})
+_CRON_RX = re.compile(r"^[0-9*/,-]{1,40}( [0-9*/,-]{1,40}){4}\Z")
+
+
+def mover_pause_mutation(f, cfg):
+    """Settings → Rules → Torrent jobs → Mover pause -> (mutate, what): only qbit_writes.mover_pause's cache_map,
+    lead_minutes, max_per_run, max_pause_hours and schedule; never enabled (its own switch), never another key. Blank
+    takes a key out (its default)"""
+    extra = sorted(str(k) for k in f if k not in MOVER_PAUSE_FORM_KEYS)
+    if extra:
+        raise ValueError("the mover pause form sets only its own fields: " + ", ".join(extra[:5])
+                         + " refused; nothing was changed")
+    qw = (cfg or {}).get("qbit_writes")
+    if qw is not None and not isinstance(qw, dict) or isinstance(qw, dict) and qw.get("mover_pause") is not None \
+            and not isinstance(qw.get("mover_pause"), dict):
+        raise ValueError("qbit_writes.mover_pause isn't the usual shape: edit it in the config file")
+    want = {}
+    if "mp_cache_map" in f:
+        want["cache_map"] = parse_path_map(f.get("mp_cache_map"), "Cache map") or None
+    for fk, key, label in MOVER_PAUSE_FIELDS:
+        if fk not in f:
+            continue
+        raw = str(f.get(fk) or "").strip().replace(",", "")
+        if not raw:
+            want[key] = None
+            continue
+        lo, hi = arrtool.MOVER_PAUSE_LIMITS[key]
+        if not re.match(r"^\d{1,6}\Z", raw) or not lo <= int(raw) <= hi:
+            raise ValueError(f"{label}: a whole number from {lo} to {hi}")
+        want[key] = int(raw)
+    if "mp_schedule" in f:
+        sc = " ".join(str(f.get("mp_schedule") or "").split())
+        if sc and (not _CRON_RX.match(sc) or arrtool.cron_fields(sc) is None):
+            raise ValueError("The mover's schedule: five cron fields, e.g. 40 3 * * * (blank: read Unraid's own)")
+        want["schedule"] = sc or None
+    if not want:
+        raise ValueError("nothing to save: fill in a field; nothing was changed")
+    cur = ((qw or {}).get("mover_pause") or {}) if isinstance(qw, dict) else {}
+    changed = [k for k, v in want.items() if cur.get(k) != v and not (v is None and k not in cur)]
+    if not changed:
+        raise NothingToSave()
+
+    def mutate(c):
+        q = c.get("qbit_writes") if isinstance(c.get("qbit_writes"), dict) else collections.OrderedDict()
+        mp = q.get("mover_pause") if isinstance(q.get("mover_pause"), dict) else collections.OrderedDict()
+        for k, v in want.items():
+            if v is None:
+                mp.pop(k, None)
+            else:
+                mp[k] = v
+        if mp:
+            q["mover_pause"] = mp
+        else:
+            q.pop("mover_pause", None)
+        if q:
+            c["qbit_writes"] = q
+        else:
+            c.pop("qbit_writes", None)
+    words = {"cache_map": "cache map", "lead_minutes": "lead time", "max_per_run": "most a run",
+             "max_pause_hours": "longest hold", "schedule": "the mover's schedule"}
+    return mutate, "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
+        "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)"
+
+
+def cache_map_suggestion(state_dir, cfg, pools):
+    """{client path: the same folder on the cache pool as this container sees it} for a blank cache map: each torrent
+    client folder line (its Folders, else their suggestion) whose folder under the media share is also on a pool
+    (<pool>/<rest> or <pool>/<share>/<rest>, exactly one found). {} when it can't be told"""
+    det = read_json_or_none(os.path.join(state_dir, arrtool.FOLDER_DETECT_REPORT)) if isinstance(state_dir, str) \
+        else None
+    cl = (det or {}).get("clients") if isinstance(det, dict) else None
+    out = collections.OrderedDict()
+    for _cid, x in (cl or {}).items() if isinstance(cl, dict) else ():
+        if not isinstance(x, dict):
+            continue
+        pm = x.get("set") if isinstance(x.get("set"), dict) and x.get("set") else x.get("proposal")
+        for left, right in (pm or {}).items() if isinstance(pm, dict) else ():
+            if not isinstance(right, str) or left in out:
+                continue
+            rest = next((right[len(r.rstrip("/")):].strip("/") for r in arrtool.FOLDER_ROOTS
+                         if arrtool._under(right, [r])), None)
+            if rest is None:
+                continue
+            found = []
+            for p in pools or []:
+                base = str(p.get("path") or "")
+                if not base:
+                    continue
+                cands = [base.rstrip("/") + ("/" + rest if rest else "")]
+                try:
+                    cands += [base.rstrip("/") + "/" + n + ("/" + rest if rest else "")
+                              for n in sorted(os.listdir(base))[:60] if not n.startswith(".")]
+                except OSError:
+                    pass
+                found += [c for c in cands if container_readable(c)]
+            if len(found) == 1:
+                out[str(left)] = found[0]
+    return out
+
+
+def render_torrent_jobs(v):
+    """1.0.7: Settings → Rules → Torrent jobs: mover pause's settings (its cache map pre-filled from what was found,
+    each folder checked here), then the three torrent jobs' switches, each on behind its own red confirm"""
+    qw = v.get("qbit_writes") if isinstance(v.get("qbit_writes"), dict) else {}
+    mp = qw.get("mover_pause") if isinstance(qw.get("mover_pause"), dict) else {}
+    sw = v.get("switches") or {}
+    cmap = mp.get("cache_map") if isinstance(mp.get("cache_map"), dict) else {}
+    sug = v.get("cache_map_sug") if isinstance(v.get("cache_map_sug"), dict) else {}
+    shown = cmap or sug
+    checks = ""
+    if cmap:
+        checks = "<ul class=fcheck>" + "".join(
+            f"<li><code>{_e(k)} = {_e(r)}</code>: " + ("<span class=ok>exists ✓</span>" if container_readable(str(r))
+                                                     else f"<span class=warn>this container can't see {_e(r)}: "
+                                                          "nothing under it will be stopped</span>") + "</li>"
+            for k, r in list(cmap.items())[:50] if not str(k).startswith("_")) + "</ul>"
+    lead = ("" if cmap else
+            f"<p class=help>From the torrent client's folders and the pools this container sees: <code>"
+            f"{_e(path_map_text(sug))}</code> <span class=mut>(filled in below: press Save mover pause… to keep "
+            "it)</span></p>" if sug else
+            "<p class=warn>No cache map yet: with it empty, mover pause stops nothing. Each line is a folder as the "
+            "torrent client names it = the same folder on the cache pool, as this container sees it.</p>")
+    d = arrtool.MOVER_PAUSE_DEFAULTS
+    nums = "".join(
+        f"<label>{_e(label)} <input name={fk} type=number min={arrtool.MOVER_PAUSE_LIMITS[key][0]} "
+        f"max={arrtool.MOVER_PAUSE_LIMITS[key][1]} class=w5 value='{_e('' if mp.get(key) is None else mp.get(key))}'"
+        f"{default_placeholder(d[key])}></label>" for fk, key, label in MOVER_PAUSE_FIELDS)
+    form = ("<form method=post action='/settings/config'><input type=hidden name=section value=mover_pause>"
+            "<label>Cache map: the torrent client's path = the same folder on the cache pool<br><textarea "
+            f"name=mp_cache_map rows=3 cols=60 spellcheck=false>{_e(path_map_text(shown))}</textarea>"
+            + help_line("One folder a line, e.g. /data = /host/cache/library/torrents. Only torrents whose files "
+                        "are under a right-hand folder are stopped.") + "</label>" + checks + nums +
+            f"<label>The mover's schedule <input name=mp_schedule size=16 maxlength=60 "
+            f"value='{_e(mp.get('schedule') or '')}' placeholder='Unraid&#39;s own (default)'>"
+            + help_line("Five cron fields, e.g. 40 3 * * *. Blank reads Unraid's own mover schedule (share.cfg).")
+            + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
+    switches = "".join(render_writer_switch(s_, bool(sw.get(s_))) for s_ in TORRENT_JOB_SWITCHES)
+    return ("<h3 class=igrp id=int-torrent_jobs>Torrent jobs</h3><p class='mut igwhat'>Jobs that stop, start or "
+            "recategorize torrents on their own. Each needs a torrent client with its buttons on, its job on Settings "
+            "→ Schedule, and its own switch below (a red confirm).</p>"
+            "<section id=mover-pause class=tjobs><h3>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
+            "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
+            "</p><p class=help>" + _e(MOVER_SCRIPT_WORDS) + "</p>" + lead + form
+            + switches + "</section>")
+
+
+def mover_preview_html(preview):
+    """mover pause's dry run on its confirm page: the lines `mover-pause` prints without --apply (reads only), or why
+    it couldn't run"""
+    if not isinstance(preview, dict):
+        return ""
+    if preview.get("error"):
+        return (f"<p class=warn>The dry run couldn't run: {_e(friendly_error(preview['error']))}. Turning it on still "
+                "works; Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
+    lines = [str(x)[:300] for x in preview.get("lines") or []][:40]
+    if not lines:
+        return ""
+    return ("<p><b>What it would do now</b> (a dry run, just read: nothing was stopped):</p><pre class=cmd>"
+            + _e("\n".join(lines)) + "</pre>")
+
+
+def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
+    """1.0.7: Turn mover pause / space pause / category moves on… (red, with the tick box) and their plain Turn off…"""
+    job, _on, _off = TORRENT_JOB_SWITCH_WORDS[sw]
+    name = PAGE_SWITCHES[sw][1]
+    cfg = cfg if isinstance(cfg, dict) else {}
+    try:
+        job_on = service_config(cfg)["jobs"].get(job, {}).get("enabled") is True
+    except ValueError:
+        job_on = False
+    clients = bool(arrtool.qbit_writes_conf(cfg).get("kinds"))
+    if want != "on":
+        held = (" Torrents it stopped and still holds are started again at its next run, as long as its job is on."
+                if job in ("mover-pause", "space-pause") else "")
+        return (f"<h2>Turn {_e(name.lower())} off?</h2>" + confirm_lines(
+            does=f"{_e(name)} stops changing torrents." + held,
+            keeps="What it already changed stays changed; every other setting stays as it is.",
+            undo="turn it on again here at any time.", detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
+    if sw == "qbit_writes.mover_pause.enabled":
+        mp = arrtool.mover_pause_conf(cfg)
+        cmap = mp.get("cache_map") or {}
+        body = ("<h2>Turn mover pause on?</h2><p>Before each scheduled run of Unraid's mover, mover pause stops the "
+                "torrents seeding from the cache pool, so the mover can move their files to the array, and starts "
+                "them again once the mover is done.</p>"
+                + ("" if cmap else "<p class=bad>Its cache map is empty, so nothing will be stopped until you "
+                   "fill it in (Settings → Rules → Torrent jobs → Mover pause).</p>")
+                + mover_preview_html(preview) + confirm_lines(
+                    does=f"At most {mp['max_per_run']} torrents a run, from {mp['lead_minutes']} minutes before the "
+                         f"mover starts; each is started again once the mover is idle, or after "
+                         f"{mp['max_pause_hours']} hours whatever the mover says. Each one is journaled.",
+                    keeps="Usenet downloads, torrents still downloading, and torrents whose files aren't on the cache "
+                          "pool (by the cache map). A torrent past its seed goal stays seeding unless every arr has "
+                          "Remove Completed off: an arr removes a stopped torrent past its goal, files and all.",
+                    risk=_e(MOVER_SCRIPT_WORDS),
+                    undo="turn it off here. Torrents it holds: To fix → Storage ideas → Start the torrents paused for "
+                         "the mover… starts them now.",
+                    detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
+    elif sw == "qbit_writes.space_pause.enabled":
+        sp = arrtool.space_pause_conf(cfg)
+        body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
+                "downloading now, and starts them again once there is room.</p>" + confirm_lines(
+                    does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
+                         f"torrents a run; above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
+                         "journaled.",
+                    keeps="Seeding and finished torrents, forced ones, Usenet downloads, and SABnzbd and NZBGet.",
+                    undo="turn it off here (it then starts the ones it holds at its next run). To fix → Storage ideas "
+                         "→ Start the torrents paused for low space… starts them now.",
+                    detail="<code>qbit_writes.space_pause</code> (its floor and path are in the config file). "
+                           + CONFIG_SAVED_DETAIL))
+    else:
+        rules = arrtool.category_moves_conf(cfg).get("rules") or []
+        body = ("<h2>Turn category moves on?</h2><p>A finished torrent in a rule's category moves to the rule's new "
+                "category (for example, to the one your seeding limits use).</p>"
+                + ("" if rules else "<p class=bad>No rules yet, so nothing moves until they are in the config file "
+                   "(<code>qbit_writes.category_moves.rules</code>).</p>") + confirm_lines(
+                    does="Its job moves finished torrents' categories, one torrent a write, each journaled; it writes "
+                         "only with its own write tick on Settings → Schedule.",
+                    keeps="A torrent an arr still has in its queue, a cross-seed, and anything that would move its "
+                          "files.",
+                    undo="turn it off here. To fix offers Undo for each move (the old category back).",
+                    detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
+    if not clients:
+        body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "
+                 "(Settings → Integrations, on the client's card).</p>")
+    if not job_on:
+        body += (f"<p class=warn>Its job is off on Settings → Schedule ({_e(job_label(job)[0])}): it runs only once "
+                 "that is on too.</p>")
+    return body
 
 
 def rule_switch_confirm_text(sw, want, cfg):
@@ -42235,8 +42585,8 @@ def writer_switch_off_label(sw, server=None):
         return "Turn it off"
     if sw == "qbit_writes.enabled":
         return "Turn qBittorrent's buttons off"
-    if sw in RULE_SWITCH_WORDS:
-        return f"Turn {PAGE_SWITCHES[sw][1]} off"
+    if sw in RULE_SWITCH_WORDS or sw in TORRENT_JOB_SWITCH_WORDS:
+        return f"Turn {PAGE_SWITCHES[sw][1].lower() if sw in TORRENT_JOB_SWITCH_WORDS else PAGE_SWITCHES[sw][1]} off"
     if sw.endswith(".writes") and sw.split(".")[0] in arrtool.TORRENT_WRITE_KINDS:
         return f"Turn {arrtool.DL_CLIENT_LABELS[sw.split('.')[0]]}'s buttons off"
     return "Turn off"
@@ -42268,6 +42618,8 @@ def render_writer_switch(sw, on, auth=True, removals_on=None):
     elif sw.startswith("keep_fixed."):
         what = ("on: it " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + "." if on else
                 "off. Turned on, it " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + ".")
+    elif sw in TORRENT_JOB_SWITCH_WORDS:
+        what = TORRENT_JOB_SWITCH_WORDS[sw][1 if on else 2]
     else:
         # said as a setting for when queue cleaning removes something (its removals have their own switch), not
         # as a state that sounds live
@@ -43546,6 +43898,8 @@ SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection:
 SETTINGS_SECTION_TAB["writer_switch"] = "integrations"  # the cards' "Turn qBittorrent buttons on…" and the like
 SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only libraries: what may still reach them
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
+SETTINGS_SECTION_TAB["cloudflare"] = "integrations"     # 1.0.7: the Cloudflare cache card
+SETTINGS_SECTION_TAB["mover_pause"] = "rules"           # 1.0.7: Torrent jobs → Mover pause's settings
 SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="libraries", instance_remove="libraries",
                             integration="integrations", integration_remove="integrations", rules="rules",
                             integration_add="integrations", integration_server="integrations",
@@ -43594,6 +43948,12 @@ def settings_form_back(f, tab):
     tab = tab if tab in dict(SETTINGS_TABS) else SETTINGS_FIRST
     base = f"/settings?tab={tab}"          # always named: the card links below add &open=..., which needs a ?
     sec, blk = f.get("section"), f.get("block")
+    if sec == "mover_pause":
+        return f"{base}#mover-pause"
+    if sec == "cloudflare":
+        return f"{base}#cloudflare"
+    if sec == "writer_switch" and f.get("switch") in TORRENT_JOB_SWITCHES:
+        return f"{base}#int-torrent_jobs"
     if sec == "writer_switch" and f.get("switch") == QBIT_SERVER_SWITCH and switch_spec(f) is not None:
         return f"{base}&open=qbit#int-qbit-{f['server']}"
     if sec == "writer_switch" and str(f.get("switch") or "").startswith("keep_fixed.") and \
@@ -43608,6 +43968,7 @@ def settings_form_back(f, tab):
         return f"{base}&open={blk}#int-{blk}"
     if sec == "ls_libraries":
         return f"{base}&open=leaving_soon#ls-libraries"
+
     if sec == "ro_exceptions":
         return f"{base}#ro-exceptions"
     if sec == "instance_remove" and library_name_ok(f.get("instance") or ""):
@@ -44041,6 +44402,7 @@ def settings_view(svc):
             "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
+            "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
@@ -44070,11 +44432,15 @@ def settings_view(svc):
             # 3.5: mover pausing, space pausing and category moves: is their config block finished?
             "writer_setup": writer_setup_state(cfg),
             "writer_parts": writer_setup_parts(cfg),
+            "qbit_writes": cfg.get("qbit_writes") if isinstance(cfg.get("qbit_writes"), dict) else {},
             "indexer_names": svc.indexer_names(),
             "public_indexers": sorted(svc.public_indexer_names()) if hasattr(svc, "public_indexer_names") else [],
             "ms_sections": media_known_sections(getattr(svc, "state_dir", None)),
             # the media server cards' date fix: every library the server has, what feeds it, and its checklist
             "ms_libraries": media_known_libraries(getattr(svc, "state_dir", None)),
+            # 1.0.7: the Folders a blank card could have (folder_suggestions), and the arrs' root folders
+            "folder_sug": folder_suggestions(getattr(svc, "state_dir", None), cfg),
+            "arr_roots": fleet_arr_roots(svc),
             "ms_datefix": ms_datefix_state(svc),
             "ls_libs": ls_library_rows(cfg),
             # 1.0.5 (D105): the protect-mode exceptions per read-only library, and names the lists hold besides
@@ -44209,6 +44575,80 @@ def media_known_libraries(state_dir):
             got = one(v)
             if got is not None:
                 out[k] = got
+    return out
+
+
+# 1.0.7: the Folders a card could have, worked out from what the last checks read (layer 1 of the automatic setup):
+# a torrent client's save paths against the folders this container sees (arrtool's folder-detect.json, written by the
+# torrent check), a media server's library folders against the arrs' root folders (its last check). Shown pre-filled
+# in a blank Folders field, saved only by the card's own Save… (a config save); a set one is never replaced
+FOLDER_CARDS = ("qbit", "transmission", "deluge", "rtorrent", "plex", "jellyfin", "emby")
+
+
+def folder_suggestions(state_dir, cfg):
+    """{card or "qbit~server": {"map": {left: right}, "from": words}} for the cards whose Folders could be filled in"""
+    out = {}
+    if not isinstance(state_dir, str):
+        return out
+    det = read_json_or_none(os.path.join(state_dir, arrtool.FOLDER_DETECT_REPORT))
+    for cid, x in ((det or {}).get("clients") or {}).items() if isinstance(det, dict) and \
+            isinstance(det.get("clients"), dict) else ():
+        prop = x.get("proposal") if isinstance(x, dict) else None
+        if not isinstance(prop, dict) or not prop:
+            continue
+        clean = {str(a)[:250]: str(b)[:250] for a, b in list(prop.items())[:8]
+                 if isinstance(a, str) and isinstance(b, str) and a.startswith("/") and b.startswith("/")}
+        if clean:
+            kind = arrtool.id_kind(cid) if hasattr(arrtool, "id_kind") else cid
+            out[cid if kind != "qbit" or cid == "qbit" else f"qbit~{cid}"] = {
+                "map": clean, "from": "its torrents' folders, and the folders this container sees"}
+    reps = {"plex": read_json_or_none(os.path.join(state_dir, "plex-check.json"))}
+    mc = read_json_or_none(os.path.join(state_dir, arrtool.MS_CHECK_REPORT))
+    for k in arrtool.MS_KINDS:
+        v = ((mc or {}).get("servers") or {}).get(k) if isinstance(mc, dict) and \
+            isinstance(mc.get("servers"), dict) else None
+        reps[k] = v if isinstance(v, dict) and not v.get("error") else None
+    for k, rep in reps.items():
+        if not isinstance(rep, dict) or not isinstance(rep.get("sections"), list):
+            continue
+        locs = [str(r) for x in rep["sections"][:40] if isinstance(x, dict) and isinstance(x.get("roots"), list)
+                for r in x["roots"][:20] if isinstance(r, str) and r.startswith("/")]
+        ins = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
+        roots = [str(r) for v in ins.values() if isinstance(v, dict) and isinstance(v.get("roots"), list)
+                 for r in v["roots"][:20] if isinstance(r, str) and r.startswith("/")]
+        if not locs or not roots or _roots_meet(locs, roots):
+            continue                     # they meet already: nothing to map
+        prop = arrtool.propose_path_map(locs, targets=roots)
+        if prop:
+            out[k] = {"map": dict(prop), "from": "its libraries' folders and the arrs' root folders"}
+    return out
+
+
+def folder_problems(card, pm, arr_roots=()):
+    """a set Folders' lines that look wrong: [(left, right, why)]. A torrent client's right side must be a folder this
+    container sees; a media server's (the arrs' path) must meet an arr root folder, when they are known"""
+    out = []
+    for a, b in list((pm or {}).items())[:50] if isinstance(pm, dict) else ():
+        if str(a).startswith("_") or not isinstance(b, str):
+            continue
+        if card in ("plex", "jellyfin", "emby"):
+            if arr_roots and not _roots_meet([b], list(arr_roots)):
+                out.append((a, b, "no Radarr or Sonarr root folder is in it or holds it"))
+        elif not container_readable(b):
+            out.append((a, b, "this container can't see it"))
+    return out
+
+
+def folder_hint_html(card, sug, blank, problems, title):
+    """the words over a card's Folders field: the suggestion (pre-filled below while the field is blank) or what looks
+    wrong in the one set"""
+    out = ""
+    if blank and sug and sug.get("map"):
+        lines = "; ".join(f"{a} = {b}" for a, b in sug["map"].items())
+        out += (f"<p class=help>These look like the same folder: use <code>{_e(lines)}</code>? <span class=mut>(from "
+                f"{_e(sug.get('from') or 'the last check')}; filled in below: press Save… to keep it)</span></p>")
+    for a, b, why in problems[:6]:
+        out += f"<p class=warn>Folders: <code>{_e(a)} = {_e(b)}</code> looks wrong: {_e(why)}.</p>"
     return out
 
 
@@ -44768,6 +45208,10 @@ def form_config_paths(form):
         return ["connection"]
     if sec == "storage_folders":
         return ["storage"]
+    if sec == "mover_pause":
+        return ["qbit_writes.mover_pause"]
+    if sec == "cloudflare":
+        return ["cloudflare"]
     if sec == "host_guards":
         return [f"connection.{r[0]}" for r in HOST_GUARD_ROWS.values()] + ["sweep.skip_guards"]
     if sec == "instance_remove":
@@ -44852,7 +45296,7 @@ def locked_form_name(got, tab=""):
     if sec == "writer_switch" and switch_spec(got) is not None:
         return switch_spec(got)[1]
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
-            "storage_folders": "Folders", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
+            "storage_folders": "Folders", "mover_pause": "Mover pause", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions",
             "sweep_on": "the upgrade search", "job_on": "Turn on and run now", "notify_add": "Add a target",
@@ -44886,9 +45330,11 @@ def _render_config_tab(tab, v, auth):
     note = ""
     if tab == "integrations":
         out.append(render_integration_forms(v))
+        out.append(render_cloudflare_card(v))   # 1.0.7: shown with a solver found, or the cache on
         return "".join(out)
     if tab == "rules":
         out.append(render_integration_forms(v, rules=True))
+        out.append(render_torrent_jobs(v))      # 1.0.7: mover pause and the torrent jobs' switches
         return "".join(out)
     if tab == "schedule":
         note = ("<p class=mut>Turning on a job under Writers, or a tick marked <span class='pill p-warn'>changes "
@@ -44919,7 +45365,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed)}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
@@ -45098,11 +45544,15 @@ def _render_config_tab(tab, v, auth):
                    + "".join(ra_forms) + "</section>")
     elif tab == "notifications":
         nt = v.get("notify") or {}
+        # 1.0.7: blank, it is filled in with the address this page was opened at (saved only by Save…)
+        origin = v.get("page_origin") if not nt.get("base_url") else None
         when_sec = ("<section><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=notify>"
                    f"<label>Status page address, for links in notifications <input name=base_url size=36 "
-                   f"value='{_e(nt.get('base_url') or '')}'>"
+                   f"value='{_e(nt.get('base_url') or origin or '')}'>"
                    + ("<span class=fhelp>e.g. http://192.168.1.10:8484</span>" if nt.get("base_url") else
+                      "<span class=fhelp>Filled in with the address you opened this page at: press Save… to keep "
+                      "it, so notifications link back here.</span>" if origin else
                       "<span class=fhelp>e.g. http://192.168.1.10:8484. Blank: notifications then carry no links "
                       "back to this page.</span>") + "</label>"
                    # K24: a 24-hour HH:MM text field, as the Schedule's and quiet hours' times (a time field shows
@@ -46520,6 +46970,11 @@ def host_guard_path_error(g, path):
     try:
         if g == "cache" and not os.path.isdir(path):
             return f"{path} isn't there in this container" + fix
+        if g == "cache":
+            why = arrtool.pool_problem(path)
+            if why:
+                # 1.0.7: the guard would only wait on it (an empty folder read as "OK, 5% full" before)
+                return f"this path isn't a pool: {why}" + fix
         if g == "mover":
             run = os.path.dirname(path)
             if not os.path.isdir(run):
@@ -46688,6 +47143,58 @@ def guard_sees_words(g, dflt):
             f"{field} → {host}, Apply; then come back and Save with {dflt}")
 
 
+def downloads_pool(svc, pools):
+    """{"here": the torrent client's download folder as this container sees it, "pool": the pool it is on (one of
+    pools), or "share": True when it is there but on no pool seen (a user share)}; {} when it can't be told. From the
+    torrent check's folder-detect.json (its save paths) and the client's Folders, else their suggestion"""
+    sd = getattr(svc, "state_dir", None)
+    det = read_json_or_none(os.path.join(sd, arrtool.FOLDER_DETECT_REPORT)) if isinstance(sd, str) else None
+    cl = (det or {}).get("clients") if isinstance(det, dict) else None
+    for _cid, x in (cl or {}).items() if isinstance(cl, dict) else ():
+        if not isinstance(x, dict):
+            continue
+        pm = x.get("set") if isinstance(x.get("set"), dict) and x.get("set") else x.get("proposal")
+        for sp in (x.get("save_paths") or [])[:12] if isinstance(x.get("save_paths"), list) else []:
+            here = arrtool._map_path(str(sp), pm) if isinstance(pm, dict) and pm else None
+            if not here or not container_readable(here):
+                continue
+            for p in pools or []:
+                try:
+                    st = os.stat(here).st_dev
+                    same = f"{os.major(st)}:{os.minor(st)}" == p.get("dev")
+                except (OSError, ValueError, TypeError):
+                    same = False
+                if arrtool._under(here, [p["path"]]) or same:
+                    return {"here": here, "pool": p["path"]}
+            return {"here": here, "share": True}
+    return {}
+
+
+def pool_candidates_html(v, read_ok=False):
+    """1.0.7: under the cache row, the pools this container can see (arrtool.pool_candidates: its mount table) and,
+    when the torrent client's download folder is known here, which of them downloads land on. Words only: the owner
+    types the path"""
+    pools = [p for p in v.get("pools") or [] if isinstance(p, dict) and p.get("path")]
+    dl = v.get("dl_pool") if isinstance(v.get("dl_pool"), dict) else {}
+    bits = []
+    if pools:
+        bits.append("Pools this container can see: " + ", ".join(
+            f"<code>{_e(p['path'])}</code> <span class=mut>({_e(p.get('fs') or '')}"
+            + ("" if p.get("whole") else ", a folder in a pool") + ")</span>" for p in pools[:8]) + ".")
+    elif not read_ok:            # a check that reads fine needs no mount advice
+        bits.append("This container sees no pool mounted yet: on Unraid, Docker → optimizearr → Edit → Download "
+                    "cache pool → your pool's path (Main → Pool Devices names it, e.g. /mnt/cache_dl), "
+                    "Apply.")
+    if dl.get("pool"):
+        bits.append(f"Downloads land on <code>{_e(dl['pool'])}</code> (the torrent client saves to "
+                    f"<code>{_e(dl.get('here') or '')}</code>, on the same pool): that is the path to read.")
+    elif dl.get("share"):
+        bits.append(f"The torrent client saves to <code>{_e(dl.get('here') or '')}</code>, in a user share: Unraid "
+                    "writes new files to that share's pool first (Shares → the share → Primary storage), so read "
+                    "that pool.")
+    return "<p class='help gsees'>" + " ".join(bits) + "</p>" if bits else ""
+
+
 def render_host_guards_form(v):
     """the cache, mover and parity rows under Connection: read it from a path, or this server has none"""
     method = v.get("method") or "static"
@@ -46727,9 +47234,10 @@ def render_host_guards_form(v):
         seen = guard_sees_words(g, dflt) if method == "local" and not (read_ok and not sees) else ""
         # "Now:" first, so the problem shows before the choices; the id is what Setup's and Upgrade search's
         # Fix links point at (highlighted by :target)
+        pools = pool_candidates_html(v, read_ok) if g == "cache" and method == "local" else ""
         rows.append(f"<fieldset class=hguard id=guard-{g}><legend>{_e(name)}</legend>"
                     f"<p class={ncls}>Now: {_e(now)}.{_e(where)}</p>"
-                    + (f"<p class='help gsees'>{_e(seen)}.</p>" if seen else "") +
+                    + (f"<p class='help gsees'>{_e(seen)}.</p>" if seen else "") + pools +
                     f"<div class=hgread><label class=tick><input type=radio "
                     f"name=g_{g} value=read{'' if skipped else ' checked'}> <span>Check it, reading:</span></label>"
                     f"{path_in}</div>"
@@ -46740,6 +47248,179 @@ def render_host_guards_form(v):
             "for each row. The download queue, disk, indexer and arr health checks are always on.</p>"
             "<form method=post action='/settings/config'><input type=hidden name=section value=host_guards>"
             + "".join(rows) + _pw_field() + "<div class=saverow><button>Save safety checks…</button></div></form></section>")
+
+
+# 1.0.7: Look for apps' other apps (arrtool.DETECT_HELPERS): no card, one line each on what Optimizearr does next to
+# them; "warn" ones would fight a Managed library or double a job
+SYNC_FIGHT = ("It syncs custom formats and quality profiles too. On a Managed library the two would rewrite the same "
+              "formats and scores, each undoing the other: keep that library Read only here, or stop its sync there.")
+DOUBLE_JOB = ("It searches for upgrades or cleans the queue too. Run one upgrade search and one queue cleaner: turn "
+              "the same part off there, or here on Settings → Schedule.")
+HELPER_WORDS = {
+    "solver": ("Optimizearr can run its Cloudflare cache in front of it, so Prowlarr reuses solved cookies instead of "
+               "starting a browser for every search (Settings → Integrations → Cloudflare cache).", False),
+    "cfcache": ("A Cloudflare cookie cache already runs here. Run only one: Optimizearr's own (the Cloudflare cache "
+                "card) or this one, which the Apps check reads when the config's cloudflare.url points at it.", False),
+    "recyclarr": (SYNC_FIGHT, True), "configarr": (SYNC_FIGHT, True), "profilarr": (SYNC_FIGHT, True),
+    "notifiarr": ("If its TRaSH sync is on, it syncs custom formats and quality profiles too. " + SYNC_FIGHT.split(
+        ". ", 1)[1], True),
+    "cleanuparr": (DOUBLE_JOB, True), "huntarr": (DOUBLE_JOB, True), "decluttarr": (DOUBLE_JOB, True),
+    "unpackerr": ("Queue cleaning waits for it before it calls a download waiting to be unpacked stuck (Settings → "
+                  "Rules → Queue cleaning → Wait to unpack; the config's unpackerr block lets it wait while Unpackerr "
+                  "is still busy).", False),
+    "cross-seed": ("Queue cleaning keeps a torrent another one shares files with. The config's cross_seed block lets "
+                   "Optimizearr check its link folders, and ask it to search after an upgrade (off by default).",
+                   False),
+}
+
+
+def helpers_html(d, cfg=None):
+    """Look for apps' other apps, one line each: its name, where it was found, and what Optimizearr does next to it
+    (amber when the two would fight). "" when none was found"""
+    hs = [h for h in (d or {}).get("helpers") or [] if isinstance(h, dict) and h.get("key") in HELPER_WORDS] \
+        if isinstance(d, dict) else []
+    if not hs:
+        return ""
+    cf = (cfg or {}).get("cloudflare") if isinstance((cfg or {}).get("cloudflare"), dict) else {}
+    rows = []
+    for h in hs[:12]:
+        words, warn = HELPER_WORDS[h["key"]]
+        if h["key"] == "solver" and (cf.get("proxy") or cf.get("url")):
+            words = "The Cloudflare cache is on in front of it (Settings → Integrations → Cloudflare cache)."
+        where = ", ".join([f"answered at {x.get('address')}" + (f" ({x['version']})" if x.get("version") else "")
+                           for x in h.get("found") or [] if isinstance(x, dict)][:2]
+                          + [f"a folder named {f}" for f in h.get("folders") or []][:2])
+        rows.append(f"<li><b>{_e(h.get('name') or h.get('title'))}</b> <span class=mut>({_e(where)})</span>: "
+                    f"<span class='{'warn' if warn else 'mut'}'>{_e(words)}</span></li>")
+    return ("<h4>Other apps on this server</h4><p class=help>No card: what Optimizearr does next to each.</p>"
+            "<ul class=help>" + "".join(rows) + "</ul>")
+
+
+# 1.0.7: Settings → Integrations → Cloudflare cache: shown when Look for apps found a solver (Byparr or FlareSolverr)
+# or the cache is on. Turning it on is a config save (cloudflare.proxy and solver_url, every other key kept) behind the
+# confirm page; the cache reads the block once, at start, so it needs a container restart
+CF_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "cf_action", "cf_solver_url"})
+_CF_URL_RX = re.compile(r"^https?://(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])"
+                        r"(?::\d{1,5})?/?\Z")
+CF_PROWLARR_WORDS = ("Then point Prowlarr at it: Prowlarr → Settings → Indexers → the FlareSolverr proxy → Host "
+                     "http://optimizearr:8191 (the container's name on the same Docker network; otherwise the "
+                     "server's address, with port 8191 mapped). Keep port 8191 on your LAN: it has no login.")
+
+
+def solver_found(detected):
+    """Look for apps' solver -> (its name, the address to use) or None: an address that answered, else the folder's
+    name as a container name (http://byparr:8191)"""
+    for h in (detected or {}).get("helpers") or [] if isinstance(detected, dict) else []:
+        if not isinstance(h, dict) or h.get("key") != "solver":
+            continue
+        addrs = [x.get("address") for x in h.get("found") or [] if isinstance(x, dict)
+                 and _CF_URL_RX.match(str(x.get("address") or ""))]
+        if addrs:
+            return str(h.get("name") or "the solver"), addrs[0]
+        fs = [f for f in h.get("folders") or [] if re.match(r"^[a-z0-9][a-z0-9_-]{0,60}\Z", str(f))]
+        if fs:
+            return str(h.get("name") or "the solver"), f"http://{fs[0]}:8191"
+    return None
+
+
+def cloudflare_mutation(f, cfg):
+    """Settings → Integrations → Cloudflare cache -> (mutate, what): on sets cloudflare.proxy true and its solver_url;
+    off sets proxy false. Every other key of the block stays; no other field is taken"""
+    extra = sorted(str(k) for k in f if k not in CF_FORM_KEYS)
+    if extra:
+        raise ValueError("the Cloudflare cache form sets only its own fields: " + ", ".join(extra[:5])
+                         + " refused; nothing was changed")
+    cur = (cfg or {}).get("cloudflare")
+    if cur is not None and not isinstance(cur, dict):
+        raise ValueError("the config's cloudflare block isn't the usual shape: edit it in the file")
+    cur = cur or {}
+    act = f.get("cf_action")
+    if act == "on":
+        url = str(f.get("cf_solver_url") or "").strip().rstrip("/")
+        if not _CF_URL_RX.match(url):
+            raise ValueError("The solver's address: http://name:port, e.g. http://byparr:8191 (as this container "
+                             "reaches it)")
+        if cur.get("proxy") is True and cur.get("solver_url") == url:
+            raise NothingToSave()
+        want = {"proxy": True, "solver_url": url}
+        what = (f"the Cloudflare cache on, in front of {url} (it starts when the container restarts; then point "
+                "Prowlarr's FlareSolverr proxy at port 8191)")
+    elif act == "off":
+        if not cur.get("proxy"):
+            raise NothingToSave()
+        want = {"proxy": False}
+        what = ("the Cloudflare cache off (it stops when the container restarts; point Prowlarr's FlareSolverr proxy "
+                "back at the solver first)")
+    else:
+        raise ValueError("the Cloudflare cache form: on or off; nothing was changed")
+
+    def mutate(c):
+        b = c.get("cloudflare")
+        if b is not None and not isinstance(b, dict):
+            raise ValueError("the config's cloudflare block isn't the usual shape: edit it in the file")
+        b = b if isinstance(b, dict) else collections.OrderedDict()
+        b.update(want)
+        c["cloudflare"] = b
+    return mutate, what
+
+
+def render_cloudflare_card(v):
+    """Settings → Integrations → Cloudflare cache: on, its /stats as the last Apps check read them, the restart note
+    and where Prowlarr points; off with a solver found, Turn on the Cloudflare cache with it…; else nothing"""
+    cf = v.get("cloudflare") if isinstance(v.get("cloudflare"), dict) else {}
+    sol = solver_found(v.get("detected"))
+    if not cf.get("proxy") and not sol:
+        return ""
+    head = ("<section id=cloudflare><h3>Cloudflare cache</h3><p class=help>A cookie cache in front of Byparr or "
+            "FlareSolverr, on port 8191 of this container: each Cloudflare site is solved once and its cookies "
+            "reused, not a new browser for every Prowlarr search. "
+            f"<a href='{_e(REPO_URL)}/blob/main/docs/cloudflare.md' target=_blank rel=noopener>Guide ↗</a></p>")
+    stamp = (f"<input type=hidden name=cfg_stamp value='{_e(v['cfg_stamp'])}'>" if v.get("cfg_stamp") else "")
+    if cf.get("proxy"):
+        st = v.get("cf_stats") if isinstance(v.get("cf_stats"), dict) else None
+        running = v.get("cf_running")
+        lines = [f"<p><b>On</b>, in front of <code>{_e(cf.get('solver_url') or '?')}</code>.</p>"]
+        if running is False:
+            lines.append("<p class=warn>Not running yet: it starts when the container restarts (Docker → "
+                         "optimizearr → Restart).</p>")
+        if st and st.get("error"):
+            lines.append(f"<p class=warn>Its /stats couldn't be read at the last Apps check: {_e(st['error'])}</p>")
+        elif st:
+            hr = st.get("hit_rate")
+            lines.append("<p class=help>At the last Apps check: "
+                         + (f"cookies reused for {_e(format(hr * 100 if hr <= 1 else hr, '.0f'))}% of requests"
+                            if isinstance(hr, (int, float)) else "no request yet")
+                         + (f"; backing off: {_e(', '.join(st.get('backoff') or []))}" if st.get("backoff") else "")
+                         + ". <a href='/indexers'>Indexers</a> shows which indexers use it.</p>")
+        lines.append(f"<p class=help>{_e(CF_PROWLARR_WORDS)}</p>")
+        return (head + "".join(lines) + "<form method=post action='/settings/config'>" + stamp
+                + "<input type=hidden name=section value=cloudflare><input type=hidden name=cf_action value=off>"
+                + _pw_field() + "<div class=saverow><button class=small>Turn the Cloudflare cache off…</button></div>"
+                "</form></section>")
+    name, url = sol
+    return (head + f"<p>{_e(name)} found. <a href='/indexers'>Indexers</a> shows which indexers need it.</p>"
+            "<form method=post action='/settings/config'>" + stamp
+            + "<input type=hidden name=section value=cloudflare><input type=hidden name=cf_action value=on>"
+            f"<label>The solver's address, as this container reaches it <input name=cf_solver_url value='{_e(url)}' "
+            "size=40 maxlength=300><span class=fhelp>Filled in from Look for apps. On Unraid's custom network, its "
+            "container name (http://byparr:8191).</span></label>"
+            f"<p class=help>Saving turns it on in the config; it starts when the container restarts. {_e(CF_PROWLARR_WORDS)}</p>"
+            + _pw_field() + f"<div class=saverow><button>Turn on the Cloudflare cache with {_e(name)}…</button></div>"
+            "</form></section>")
+
+
+_ORIGIN_HOST_RX = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])"
+                             r"(?::\d{1,5})?\Z")
+
+
+def page_origin(host, proto=None):
+    """the address this page was opened at, from the request's Host header (already checked against the allowed
+    names) -> "http://host:port", or None for anything that isn't a plain host[:port]"""
+    h = str(host or "").strip()
+    if not _ORIGIN_HOST_RX.match(h):
+        return None
+    scheme = "https" if str(proto or "").strip().lower() == "https" else "http"
+    return f"{scheme}://{h}"
 
 
 def render_detect_bar(v):
@@ -46768,7 +47449,9 @@ def render_detect_bar(v):
         return ("<div class=findpanel><h3>Look for apps on this server</h3><p class=help>Finds qBittorrent, "
                 "Transmission, Deluge, rTorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr "
                 "by their folder in the appdata share and their usual port (or the address an arr's download client "
-                "names). It only reads: no key or login is sent, and no file in their folders is opened."
+                "names), and other apps that share their work (Byparr or FlareSolverr, Recyclarr, Configarr, "
+                "Profilarr, Notifiarr, Cleanuparr, Huntarr, Decluttarr, Unpackerr, cross-seed). It only reads: no "
+                "key or login is sent, and no file in their folders is opened."
                 "</p><a class=btn href='/settings?tab=integrations&amp;detect=1'>Look for apps</a></div>")
     if d.get("error"):
         return (f"<div class=findpanel><h3>Look for apps on this server</h3><p class=warn>Looking for apps failed: "
@@ -46807,7 +47490,8 @@ def render_detect_bar(v):
             _e(plural(len(answered), "app") + " found, not set up yet" if answered else
                "No app folder found" if nohost and not hint and not silent else "No new app answered" if silent
                else "Nothing new found") +
-            f"</b> <span class=mut>· looked {when_text(d.get('at'))}</span></p>" + silent_html + "<a class=btn "
+            f"</b> <span class=mut>· looked {when_text(d.get('at'))}</span></p>" + silent_html
+            + helpers_html(d, {"cloudflare": v.get("cloudflare")}) + "<a class=btn "
             "href='/settings?tab=integrations&amp;detect=fresh'>Look again</a></div>")
 
 
@@ -46951,7 +47635,8 @@ def render_integration_forms(v, rules=False):
                                          check=(v.get("client_checks") or {}).get(name),
                                          arr_libs=v.get("arr_libs"), checks=v.get("client_checks"),
                                          libs=v.get("ms_libraries"), datefix=v.get("ms_datefix"),
-                                         ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None))
+                                         ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None,
+                                         folders=v.get("folder_sug"), arr_roots=v.get("arr_roots")))
         out.append("</div>")
     out.append("</section>")
     return "".join(out)
@@ -47180,7 +47865,7 @@ def _many_add_form(name, confs, arr_libs):
             + _pw_field() + f" <button>Add another {_e(title)}…</button></form></details>")
 
 
-def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None):
+def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None, folders=None):
     """a block that is several servers (Bazarr, SABnzbd, NZBGet, qBittorrent): each server's own row (its fields, key
     fields, Test for NZBGet and qBittorrent, a qBittorrent's buttons switch, Remove this server…), then Add another…
     and Remove X… for the whole list. switches: the page's switch states (qbit_writes.enabled, the first server's)"""
@@ -47201,6 +47886,12 @@ def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None):
             val = _edit_get(sv, key)
             dv = _edit_get(INTEGRATION_DEFAULTS.get(name) or {}, key)
             if kind == "path_map":
+                sug = (folders or {}).get(sn if name != "qbit" or sn == "qbit" else f"qbit~{sn}")
+                if not val and sug and sug.get("map"):
+                    fields.append(folder_hint_html(name, sug, True, [], title))
+                    val = dict(sug["map"])       # pre-filled, saved only by this row's Save…
+                elif isinstance(val, dict):
+                    fields.append(folder_hint_html(name, None, False, folder_problems(name, val), title))
                 fields.append(f"<label>{_e(label)}<br><textarea name='{_e(key)}' rows=2 cols=50 spellcheck=false>"
                               f"{_e(path_map_text(val))}</textarea>"
                               + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} "
@@ -47350,6 +48041,25 @@ def ms_ls_used(cfg, name, spelled=False):
     return out
 
 
+def datefix_unticked(cfg, known_all):
+    """1.0.7: [(server, library, [the Radarr/Sonarr libraries that feed it])] for each library an arr feeds that a
+    media server's saved date fix list leaves out (only once a list is saved: before that the card ticks them)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    out = []
+    for srv in MS_SECTION_CARDS:
+        b = cfg.get(srv)
+        val = b.get("sections") if isinstance(b, dict) else None
+        known = (known_all or {}).get(srv) if isinstance(known_all, dict) else None
+        if not isinstance(val, list) or not val or not isinstance(known, dict) or not known.get("feeds_known"):
+            continue
+        have = {str(x).strip().lower() for x in val}
+        for lib in (known.get("libs") or [])[:40]:
+            if lib.get("feeds") and lib["title"].strip().lower() not in have and \
+                    not (lib.get("key") and lib["key"].lower() in have):
+                out.append((srv, lib["title"], list(lib["feeds"])[:4]))
+    return out
+
+
 def ms_libraries_html(name, cur, known, typed, ls_used):
     """Libraries the date fix may change: every library the server has (from its last check; known:
     media_known_libraries' entry, None when not read yet), each labelled with the Radarr/Sonarr libraries that feed
@@ -47407,6 +48117,11 @@ def ms_libraries_html(name, cur, known, typed, ls_used):
     elif fresh:
         note = ("<p class=warn>No library chosen yet: the ones Radarr or Sonarr feed are ticked for you. Press Save "
                 "libraries… to keep them. Until then the date fix saves nothing.</p>")
+    else:
+        # 1.0.7: a fed library the saved list leaves out is offered, never ticked for the owner
+        note = "".join(f"<p class=warn>{_e(title)} is fed by {_e(', '.join(feeds))} but not ticked: add it? Tick it "
+                       "below and press Save libraries….</p>"
+                       for _s, title, feeds in datefix_unticked({name: cur}, {name: known}))
     fold_open = " open" if other or libs is None or not libs else ""
     fold = (f"<details class='hmore flat mstyped'{fold_open}><summary>"
             + (f"Libraries {_e(t)} can't list: type them" if libs else "Type the libraries' names") + "</summary>"
@@ -47553,7 +48268,7 @@ CSS += ("\ndiv.mslead{border-top:1px solid var(--line);padding:8px 0 0}div.mslea
 
 def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None, rule_on=None, typed=None,
                       local=False, known=None, after="", check=None, public=None, arr_libs=None, checks=None,
-                      libs=None, datefix=None, ls_used=None):
+                      libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None):
     """typed: {field: text} a refused Save… sent back, shown in the fields again (never a key: only what
     typed_card_values kept). local: the connection reads apps from appdata (Prowlarr's address and key come from
     there). known: media_known_sections (the Libraries field's suggestions). after: more of the card under its form
@@ -47567,7 +48282,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
     if cur is not None and not isinstance(cur, dict):
         # several servers (Add another…, or the setup wizard's Bazarrs): a row each with its own fields, key fields,
         # test and Remove this server…, then Add another… and Remove X… for the whole list
-        return _integration_list_card(name, cur, keys, arr_libs, checks, switches)
+        return _integration_list_card(name, cur, keys, arr_libs, checks, switches, folders)
     cur = cur or {}
     rows = []
     # 1.0.5: a media server card is laid out in parts: what it is for, its connection, how it logs in, the date fix
@@ -47624,6 +48339,12 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                 + help_line(integration_field_help(name, key, kind, dv) or (lim if isinstance(lim, str) else ""))
                 + "</label>")
         elif kind == "path_map":
+            sug = (folders or {}).get(name)
+            blank = not val and key not in typed
+            if blank and sug and sug.get("map"):
+                val = dict(sug["map"])           # pre-filled, saved only by this card's Save… (a config save)
+            out_rows.append(folder_hint_html(name, sug, blank, [] if blank else folder_problems(
+                name, val if isinstance(val, dict) else {}, arr_roots or ()), title))
             out_rows.append(f"<label>{_e(label)}<br><textarea name='{_e(key)}' rows=3 cols=60 spellcheck=false>"
                         f"{_e(val if isinstance(val, str) else path_map_text(val))}</textarea>"
                         + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} sees "
@@ -48854,9 +49575,9 @@ APPLY_TICK_NEEDS = {"qbit-category": "It moves torrents only in a torrent client
 # mover-pause and space-pause have no page switch of their own: what else they need, said on their Schedule row
 PAUSE_JOB_NEEDS = {
     "mover-pause": "It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
-                   "(2) mover pausing set up in the config file.",
+                   "(2) mover pause set up and turned on (Settings → Rules → Torrent jobs).",
     "space-pause": "It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
-                   "(2) space pausing set up in the config file.",
+                   "(2) space pause turned on (Settings → Rules → Torrent jobs).",
 }
 # 3.5: said on the row once the block is finished (writer_setup_state)
 PAUSE_JOB_SET_UP = "Set up in the config file: it acts only in the torrent clients whose buttons are on."
@@ -48894,9 +49615,11 @@ def writer_setup_state(cfg):
 
 
 WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it needs to do anything)
-    "mover-pause": ("Mover pausing in the config file", "cache_map", "no list of the folders on the cache"),
-    "space-pause": ("Space pausing in the config file", None, ""),
-    "qbit-category": ("Category moves in the config file", "rules", "no rules"),
+    "mover-pause": ("Mover pause (Settings → Rules → Torrent jobs)", "cache_map",
+                    "no cache map (the folders on the cache) yet"),
+    "space-pause": ("Space pause (Settings → Rules → Torrent jobs)", None, ""),
+    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs; its rules in the config file)", "rules",
+                      "no rules"),
 }
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
 
@@ -48946,6 +49669,9 @@ def writer_not_set_up_html(n, parts=None):
     1.0.5: with the config's parts, each requirement says whether it is met"""
     what, anchor = WRITER_SETUP_GUIDE[n]
     guide = (f"<a href='{_e(DL_CLIENTS_GUIDE_URL)}#{_e(anchor)}' target=_blank rel=noopener>How to set it up ↗</a>")
+    # 1.0.7: its switch (and mover pause's settings) are on the page now
+    guide = (f"<a href='/settings?tab=rules#{'mover-pause' if n == 'mover-pause' else 'int-torrent_jobs'}'>Settings → "
+             f"Rules → Torrent jobs</a> · {guide}")
     if parts:
         return (f"<div class='mut wsetup'><b>Not set up: does nothing yet.</b> It needs both of these: {guide}"
                 f"{writer_parts_html(parts)}</div>")
@@ -48971,6 +49697,9 @@ CSS += ("\ntd.when{width:22em}td.when details.when>summary{white-space:nowrap;te
         "gap:4px 32px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--rs)}"
         "div.pacegrid label{display:block;margin:0 0 6px}div.pacegrid .fhelp{display:block;margin:0 0 8px;max-width:none}"
         "b.pacehd{display:block;margin:0 0 6px;color:var(--hi)}"
+        # 1.0.7: the 4K HDR fix search greyed when no Managed 4K library would ever search; Use recommended's note
+        "div.pacegrid label.off{color:var(--mut)}div.pacegrid label.off input{opacity:.55}"
+        "div.pacegrid .fhelp.note{color:var(--hi)}"
         # S15: Settings → Libraries' Address cell on a wide screen: an address and "Use a different address" on one line
         # each (no break inside a URL); a phone may still wrap them
         "@media (min-width:761px){td.laddr code{white-space:nowrap;overflow-wrap:normal;word-break:normal}"
@@ -50022,21 +50751,75 @@ def sweep_lanes_turning_on(f, cfg):
             for L in SWEEP_FIX_LANES if new.get(L) and sweep_lane_now(sw, L) == 0]
 
 
-def sweep_lanes_cell(sw, typed=None):
+# 1.0.7: "Use recommended" on the upgrade search's row: each fix lane's searches a day from what it would search now
+# (the search report's fix lanes), capped; staged into the form only (the owner saves; turning one on asks first)
+LANE_RECOMMENDED_CAP = {"language": 10, "hdr": 5, "badfile": 5}
+LANES_RECOMMENDED_Q = "recommended"
+NO_4K_WORDS = "no Managed 4K library: it would never search"
+
+
+def managed_4k(cfg):
+    """whether a Managed library (tiered or add-on, not read only or archived) is a 4K one ("uhd": true or the 4K
+    pack): the only place the 4K HDR fix search can search"""
+    for n, c in ((cfg or {}).get("instances") or {}).items() if isinstance((cfg or {}).get("instances"), dict) else ():
+        if str(n).startswith("_") or not isinstance(c, dict) or c.get("archived"):
+            continue
+        if c.get("mode") in ("tiered", "addon") and (c.get("uhd") is True or c.get("pack") == "uhd"):
+            return True
+    return False
+
+
+def lanes_recommended(search_rep, cfg):
+    """{lane: searches a day} from the search report's fix lanes (what each would search now), each capped by
+    LANE_RECOMMENDED_CAP; 0 when it would search nothing, and for 4K HDR without a Managed 4K library. {} when the
+    report has no fix lanes yet"""
+    fx = (search_rep or {}).get("fix_lanes") if isinstance(search_rep, dict) else None
+    if not isinstance(fx, dict) or fx.get("error") or not any(isinstance(fx.get(L), dict) for L in SWEEP_FIX_LANES):
+        return {}
+    out = {}
+    for L in SWEEP_FIX_LANES:
+        n = _int((fx.get(L) or {}).get("targets")) if isinstance(fx.get(L), dict) else 0
+        out[L] = 0 if L == "hdr" and not managed_4k(cfg) else min(max(n, 0), LANE_RECOMMENDED_CAP[L])
+    return out
+
+
+def sweep_lanes_cell(sw, typed=None, lanes=None):
     """1.0.5: the upgrade search's row: a field per fix lane, searches a day (blank or 0: off), each with what it
-    searches; the link goes to the kinds on Upgrade search"""
+    searches; the link goes to the kinds on Upgrade search. lanes (1.0.7): {"rec": lanes_recommended, "use": whether
+    to fill them in, "no4k": no Managed 4K library} for Use recommended and the greyed 4K HDR lane"""
     sw = sw if isinstance(sw, dict) else {}
+    lanes = lanes if isinstance(lanes, dict) else {}
+    rec = lanes.get("rec") if isinstance(lanes.get("rec"), dict) else {}
+    use = bool(rec) and lanes.get("use") and not typed
     out = ["<input type=hidden name=ln_shown value=1><b class=pacehd>Fix searches</b><div class='mut fhelp lanehd'>"
            f"Searches a day each (blank or 0: off, at most {arrtool.SWEEP_LANE_MAX:,}):</div>"]
+    if use:
+        out.append("<div class='fhelp note' role=status>Filled in with the recommended searches a day: press Save "
+                   "schedule… to keep them (turning a fix search on asks first). "
+                   "<a href='/settings?tab=schedule&amp;lanes=saved#job-sweep-pace'>Put back what is saved</a></div>")
     for L in SWEEP_FIX_LANES:
         now_ = sweep_lane_now(sw, L)
-        val = str(typed.get(f"ln_{L}", "")) if typed else ("" if not now_ else str(now_))
+        val = (str(typed.get(f"ln_{L}", "")) if typed else
+               (str(rec[L]) if rec.get(L) else "") if use and now_ is not None else ("" if not now_ else str(now_)))
         what = SWEEP_LANE_WHAT[L].split("; ")[0]
         nolim = (" Now: no daily limit (<code>null</code> in the config file); blank keeps it."
                  if now_ is None and not typed else "")
-        out.append(f"<label><input type=number name=ln_{L} min=0 max={arrtool.SWEEP_LANE_MAX} class=pace "
-                   f"value='{_e(val)}'{default_placeholder(0)} aria-label='{_e(sweep_lane_words(L))}: searches a day'> "
-                   f"{_e(sweep_lane_words(L))}</label><div class='mut fhelp'>Searches {_e(what)}.{nolim}</div>")
+        # 1.0.7: no Managed 4K library: the 4K HDR lane would never search. Greyed while it is off (a disabled field
+        # sends nothing, which is off: no change); one turned on keeps its field, with the words
+        grey = L == "hdr" and lanes.get("no4k") and now_ == 0 and not (typed and typed.get(f"ln_{L}"))
+        out.append(f"<label{' class=off' if grey else ''}><input type=number name=ln_{L} min=0 "
+                   f"max={arrtool.SWEEP_LANE_MAX} class=pace value='{'' if grey else _e(val)}'"
+                   f"{default_placeholder(0)}{' disabled' if grey else ''} "
+                   f"aria-label='{_e(sweep_lane_words(L))}: searches a day'> {_e(sweep_lane_words(L))}</label>"
+                   f"<div class='mut fhelp'>Searches {_e(what)}.{nolim}"
+                   + (f" <span class=warn>{_e(NO_4K_WORDS)}.</span>" if L == "hdr" and lanes.get("no4k") else "")
+                   + "</div>")
+    if rec and not use:
+        words = ", ".join(f"{sweep_lane_words(L)} {rec[L] or 'off'}" for L in SWEEP_FIX_LANES)
+        out.append(f"<div class='mut fhelp'><a class='btn small' href='/settings?tab=schedule&amp;lanes="
+                   f"{LANES_RECOMMENDED_Q}#job-sweep-pace'>Use recommended</a> Fills in {_e(words)} a day, from "
+                   "what each would search now (Upgrade search → Fix searches); nothing is saved until you press "
+                   "Save schedule….</div>")
     out.append(f"<div class='mut fhelp'>{_e(SCHED_LANES_WORDS)} <a href='/search#lanes'>See the kinds</a></div>")
     return "".join(out)
 
@@ -50051,7 +50834,7 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None):
+def sweep_pace_cell(sw, typed=None, lanes=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
     up on a phone too (6.F12)"""
@@ -50079,7 +50862,7 @@ def sweep_pace_cell(sw, typed=None):
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day; set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div></div><div class=pacecol>"
-            + sweep_lanes_cell(sw, typed) + "</div></div>")
+            + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
 
 def sweep_day_ceiling(sw):
@@ -50440,6 +51223,8 @@ SAVE_CONFIRM_WORDS = {
     "job_on": ("Turn on the {job} job?", "Turn it on and run it"),
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
+    "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
+    "cloudflare": ("Change the Cloudflare cache?", "Save the Cloudflare cache"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
     "host_guards": ("Save the safety checks?", "Save the safety checks"),
@@ -51011,6 +51796,10 @@ def config_mutation(f, cfg):
         return mutate, f"turn on the {job_label(n)[0]} job ({n}) and run it once now"
     if sec == "storage_folders":
         return storage_folders_mutation(f, cfg)
+    if sec == "mover_pause":
+        return mover_pause_mutation(f, cfg)
+    if sec == "cloudflare":
+        return cloudflare_mutation(f, cfg)
     if sec == "connection":
         method = f.get("conn_method") or ""
         host = (f.get("conn_host") or "").strip().lower()
@@ -58473,6 +59262,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             if q.get("typed") else {})
                 view["arr_roots"] = fleet_arr_roots(svc)
                 view["folders_suggest"] = q.get("folders_suggest") == "1"
+                if view.get("method") == "local":
+                    view["pools"] = arrtool.pool_candidates()
+                    view["dl_pool"] = downloads_pool(svc, view["pools"])
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
                 if q.get("diff"):
@@ -58480,6 +59272,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:
                         err = err or arrtool.redact(e)
+            mp_ = (view.get("qbit_writes") or {}).get("mover_pause")
+            if qtab == "rules" and not (isinstance(mp_, dict) and mp_.get("cache_map")):
+                # 1.0.7: a blank cache map pre-filled from the torrent client's folders and the pools seen here
+                view["cache_map_sug"] = cache_map_suggestion(getattr(svc, "state_dir", None), svc.cfg,
+                                                             arrtool.pool_candidates())
             if qtab == "libraries" and q.get("remove") in (view.get("modes") or {}):
                 view["remove"] = q["remove"]          # a library named by the config: its Remove… row opened
             if qtab == "libraries" and not view.get("static"):
@@ -58491,6 +59288,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     view["found_cached"] = svc.discover_cached()
             if qtab == "integrations":
+                # 1.0.7: the Cloudflare cache card: its /stats as the last Apps check read them, and whether it runs
+                view["cf_stats"] = cloudflare_brief((svc.report("fleet") or {}).get("cloudflare"))
+                view["cf_running"] = getattr(svc, "cfcache", None) is not None
                 if q.get("detect") in ("1", "fresh"):
                     try:
                         # no server address yet: the address the wizard would read at (host_suggestion), as there
@@ -58509,6 +59309,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if qtab == "schedule":
                 # 5.F3: each row's last and next run
                 view["job_runs"], view["now"] = svc.job_runs(), iso(svc.clock())
+                # 1.0.7: the fix searches' recommended searches a day (Use recommended fills the form, never saves)
+                view["lanes"] = {"rec": lanes_recommended(svc.report("search"), svc.cfg),
+                                 "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg)}
             if qtab == "import":
                 view["import"], view["import_libs"] = svc.import_last(), svc.import_options()
                 view["import_error"] = bool(err)
@@ -58518,6 +59321,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     for e in svc.pending_edits() or [])
             if qtab == "notifications":
                 view["notify_log"], view["mutes"] = svc.notify_log(100), svc.mutes()
+                # 1.0.7: a blank Status page address is filled in from this page's own address (never saved by it)
+                view["page_origin"] = page_origin(self.headers.get("Host"), self.headers.get("X-Forwarded-Proto"))
                 view["always_push"] = sorted(ALWAYS_PUSH)
             setup = None
             if not svc.auth_on():
@@ -59321,6 +60126,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
             words = ignore_words(f["days"])
+            if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
+                return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
+                    "Noted: no phone alerts. Add one any time on Settings → Notifications."))})
             if f["id"] == PRIVATE_TRACKERS_ID:          # Setup's "No private trackers"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no private trackers. Change it any time on Settings → Rules → Queue cleaning."))})
@@ -60412,7 +61220,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "integration" and f.get("block") in RULE_CARDS:
                     tab = "rules"
                 if f.get("section") == "writer_switch" and \
-                        (switch_spec(f) or ("",))[0] in RULE_CARDS + (KEEP_FIXED_CARD,):
+                        (switch_spec(f) or ("",))[0] in RULE_CARDS + (KEEP_FIXED_CARD, TORRENT_JOBS_CARD):
                     tab = "rules"
                 expect, drawn_now = None, False
                 if "cfg_stamp" in f:
@@ -60555,9 +61363,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         sw, spec, srv = f.get("switch"), switch_spec(f), f.get("server")
                         card = spec[0]
                         sback = f"/settings?tab={tab}#int-{card}" + (f"-{srv}" if sw == QBIT_SERVER_SWITCH else "")
+                        # 1.0.7: mover pause's own dry run (reads only) on its turn-on confirm
+                        prev = (svc.mover_pause_preview() if sw == "qbit_writes.mover_pause.enabled" and sw_on
+                                and hasattr(svc, "mover_pause_preview") else None)
                         return self._send(200, render_confirm(
                             "Confirm", writer_switch_confirm_text(sw, "on" if sw_on else "off", svc.cfg or {},
-                                                                  server=srv if sw == QBIT_SERVER_SWITCH else None),
+                                                                  server=srv if sw == QBIT_SERVER_SWITCH else None,
+                                                                  preview=prev),
                             CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
                             spec[2].rstrip("…") if sw_on else writer_switch_off_label(sw, srv), sback, danger=sw_on,
                             check=spec[3] if sw_on else None), "text/html; charset=utf-8")
@@ -61725,7 +62537,7 @@ def seed_guard_paths(run="/host/run", cache="/host/cache", mdstat="/proc/mdstat"
     except OSError:
         pass
     try:
-        if os.path.isdir(cache) and os.stat(cache).st_dev != os.stat("/").st_dev:
+        if os.path.isdir(cache) and arrtool.pool_problem(cache) is None:
             out["cache_pool"] = cache
     except OSError:
         pass

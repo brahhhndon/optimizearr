@@ -29,6 +29,13 @@ While any site is backing off, the upgrade search waits. More searches would onl
 
 ## Turn it on
 
+**From the page (1.0.7):** when **Look for apps** (Settings → Integrations) finds Byparr or FlareSolverr, a
+**Cloudflare cache** card there offers **Turn on the Cloudflare cache with Byparr…**, with the solver's address filled
+in. Its confirm page saves `proxy` and `solver_url` (every other key stays); restart the container, then do step 3.
+Once it is on, the card shows the hit rate the last Apps check read and **Turn the Cloudflare cache off…**.
+
+**By hand:**
+
 1. In `instances.json`:
 
    ```json

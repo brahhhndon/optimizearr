@@ -397,8 +397,8 @@ class RulesWords(unittest.TestCase):
         for n in S.APPLY_TICK:
             self.assertIn("Settings → Schedule", S.job_label(n)[1], n)
             self.assertNotIn("its apply is on", S.job_label(n)[1], n)
-        for n in S.PAUSE_JOB_NEEDS:                                  # no page switch: where it is set, said plainly
-            self.assertIn("set up in the config file", S.PAUSE_JOB_NEEDS[n])
+        for n in S.PAUSE_JOB_NEEDS:                                  # 1.0.7: its page switch, said plainly
+            self.assertIn("(Settings → Rules → Torrent jobs)", S.PAUSE_JOB_NEEDS[n])
             self.assertIn(f"qbit_writes.{n.replace('-', '_')} with enabled: true", S.PAUSE_JOB_KEYS[n])
         html = S.render_settings([], True, tab="schedule", view={"jobs": {"mover-pause": {}, "qbit-tag": {}},
                                                                  "instances": {}, "modes": {}, "ladders": []})

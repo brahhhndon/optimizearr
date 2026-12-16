@@ -78,6 +78,17 @@ class Jobs(unittest.TestCase):
             spec = S.DEFAULTS["jobs"][n]
             self.assertIs(spec["enabled"], False, n)
             self.assertEqual(spec["weekday"], "sun", n)
+
+    def test_a_new_config_turns_them_on(self):
+        # 1.0.7: the example (what the first start writes) turns them on; a config that doesn't name them keeps off
+        import json
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json")) as fh:
+            ex = json.load(fh)
+        for n in JOBS:
+            spec = S.service_config(ex)["jobs"][n]
+            self.assertIs(spec["enabled"], True, n)
+            self.assertEqual((spec["at"], spec["weekday"]), (S.DEFAULTS["jobs"][n]["at"], "sun"), n)
+            self.assertIs(S.service_config({})["jobs"][n]["enabled"], False, n)
             self.assertRegex(spec["at"], r"^\d\d:\d\d\Z")
             self.assertNotIn("every_hours", spec)
 

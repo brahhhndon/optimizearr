@@ -271,6 +271,31 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   touched, and that emptied files can't be brought back); **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). They only offer the buttons: each Empty expired… and Replace file… press keeps its own danger
   confirm (below). Undo: Turn off.
+- **Settings → Integrations → Cloudflare cache** (1.0.7, `cloudflare`, `cloudflare_mutation`): the same config save
+  (confirm page, staged-clash check on `cloudflare`, model check, backup). **Turn on the Cloudflare cache with …**
+  sets only `cloudflare.proxy: true` and `cloudflare.solver_url` (an `http(s)://host[:port]` address, pre-filled from
+  Look for apps' solver, never read from anything but the form); **Turn the Cloudflare cache off…** sets only
+  `proxy: false`. Any other field refuses the form; every other key of the block stays. Nothing is sent to the solver
+  or Prowlarr: the cache starts or stops at the next container restart, and Prowlarr's proxy is the owner's to point.
+  Undo: the other button (or Roll back… to the kept file).
+- **Settings → Rules → Torrent jobs** (1.0.7). **Mover pause**'s settings (`mover_pause`, `mover_pause_mutation`) are
+  the same config save (confirm page, staged-clash check on `qbit_writes.mover_pause`, model check, backup): they set
+  only `qbit_writes.mover_pause`'s `cache_map` (parsed like a Folders field), `lead_minutes`, `max_per_run`,
+  `max_pause_hours` (each within `MOVER_PAUSE_LIMITS`) and `schedule` (five cron fields); the form is refused whole for
+  any other field (`MOVER_PAUSE_FORM_KEYS`), so `enabled` is never one of them, and every other key of the block and
+  of `qbit_writes` stays. Blank takes a key out (its default). A blank cache map is shown pre-filled from the torrent
+  check's folders and the pools the container sees (`cache_map_suggestion`), saved only by this Save…; each saved line
+  says whether this container sees its right-hand folder. **Turn mover pause on…**, **Turn space pause on…** and
+  **Turn category moves on…** (`qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
+  `qbit_writes.category_moves.enabled`) are three more `writer_switch` saves (`PAGE_SWITCHES`,
+  `writer_switch_mutation`: that one key of its own sub-block, every other key kept). On is the red danger confirm with
+  its tick box (`understood`), checked by the service (`torrent_job_switch_confirm_text`: what it stops or changes,
+  its caps, what it never touches, the seed-goal risk, a mover user script running the mover on its own schedule, and
+  whether a torrent client's buttons and its job are on); mover pause's also shows its dry run (`mover-pause` without
+  `--apply`, reads only, `Service.mover_pause_preview`). **Turn off…** is one plain save. Roll back… counts them
+  (`writers_turned_on`). Each job still needs its own Schedule switch (`service.jobs.<job>.enabled`; category moves
+  also its write tick). Undo: Turn off; the torrents they hold are started by their jobs' next run or To fix's Start
+  the torrents paused… buttons. `qbit_writes.remove_files_to_quarantine` stays file-only.
 - **Settings → Libraries → Read only libraries: what may still reach them** (1.0.5, `ro_exceptions`,
   `ro_exceptions_mutation`) is the same config save and the one page form for the protect-mode exceptions (AGENTS.md
   "Protect mode"): per Read only Radarr/Sonarr library, `instances.<name>.rename`, and its name in
