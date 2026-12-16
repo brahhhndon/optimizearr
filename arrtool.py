@@ -31226,6 +31226,15 @@ def safe_command_body(app, do, item, season=None):
     return None
 
 
+def release_peer_count(r, key):
+    """a release's seeders or leechers as the indexer reported them: a count (0 is a real zero), or None when it is
+    unknown: the indexer left it out, or the release is Usenet, which has no peers to count"""
+    v = r.get(key)
+    if str(r.get("protocol") or "").lower() != "torrent" or isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        return None
+    return v
+
+
 def release_row(r):
     """one Interactive Search result as the page shows it: known fields only, plain values"""
     q = ((r.get("quality") or {}).get("quality") or {}).get("name")
@@ -31237,7 +31246,7 @@ def release_row(r):
             "score": r.get("customFormatScore") if isinstance(r.get("customFormatScore"), int) else None,
             "formats": [str(f.get("name")) for f in r.get("customFormats") or [] if isinstance(f, dict)][:12],
             "languages": [str(x.get("name")) for x in r.get("languages") or [] if isinstance(x, dict)][:6],
-            "seeders": r.get("seeders") if isinstance(r.get("seeders"), int) else None,
+            "seeders": release_peer_count(r, "seeders"), "leechers": release_peer_count(r, "leechers"),
             "rejected": bool(r.get("rejected")), "rejections": [str(x)[:200] for x in r.get("rejections") or []][:6],
             "fullSeason": bool(r.get("fullSeason"))}
 
