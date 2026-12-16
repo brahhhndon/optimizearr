@@ -178,7 +178,11 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (the arr's Int
                   "replabel-preview": ("Reading which files would get the low score (a dry run)",
                                          "up to a few minutes"),
                   "replabel": ("Giving the files you confirmed the low score, each file read again first",
-                                 "up to a few minutes")}
+                                 "up to a few minutes"),
+                  "realow-preview": ("Reading which files would get the low score (a dry run)",
+                                     "up to a few minutes"),
+                  "realow": ("Giving the files you confirmed the low score, each file read again first",
+                             "up to a few minutes")}
 # the Working… page's heading: the action, as its button said it
 def act_error_words(f, e):
     """a row button's error leads with the button and the title, then the plain words, the exact error after them
@@ -241,7 +245,7 @@ def short_key_words(slot):
 
 # the row buttons that only read (a timeout there changed nothing); every other one sent something
 ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview", "remuxlabel-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -453,7 +457,8 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
                   "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
-                  "replabel": "Let the upgrade search replace"}
+                  "replabel": "Let the upgrade search replace", "realow-preview": "Let the upgrade search replace",
+                  "realow": "Let the upgrade search replace"}
 
 
 def too_soon_words(name, last, title=None):
@@ -549,6 +554,22 @@ REPLABEL_MAX = arrtool.REPLABEL_MAX
 REPLABEL_UNDERSTOOD = arrtool.REPLABEL_UNDERSTOOD
 REPLABEL_FORM_MAX = 96 * 1024    # bytes: the ticked row ids of a section (each at most 600 characters)
 REPLABEL_TIMEOUT = 900           # seconds: up to REPLABEL_MAX files, each read again before its write
+# To fix → Dubbed / Foreign-language titles with no subtitle → Let the upgrade search replace… for files with a REAL
+# release group (1.0.8, backlog 3, 4; docs/write-gates.md, "Give a file with a real release group a low score"): its
+# own gate beside REPLABEL_POST (which stays legacy labels only). Owner-pressed only; the rows are named by their To
+# fix ids, mapped back to (library, file, reason, stored group) from the subtitle check's report the service read
+# (never from the request text); a Radarr/Sonarr library in the config, not read only, not add-on; a dry run
+# (`relabel-real --page`) builds the red confirm, whose tick box is checked here and by arrtool (`--understood`); off
+# until the owner's writer switch sub_audit.low_score_real_groups (checked here and by arrtool); at most REALLOW_MAX
+# files a press; journaled first (replace-real-*.jsonl), undone with Undo this run… (relabel-real --undo)
+REALLOW_POST = "/fix/replace-real"
+REALLOW_MAX = arrtool.REALLOW_MAX
+REALLOW_UNDERSTOOD = arrtool.REALLOW_UNDERSTOOD
+REALLOW_FORM_MAX = 32 * 1024     # bytes: a row id and the confirm's file list (at most REALLOW_MAX entries)
+REALLOW_TIMEOUT = 900            # seconds: up to REALLOW_MAX files, each read again before its write
+# the labels the tool sets on purpose (arrtool.tool_set_label: data/tiers.json legacy_labels.legacyreplace; a test
+# keeps the two the same): never a "Release group stored wrong" row, never a Relabel… target
+TOOL_LABELS = ("LEGACYREPLACE",)
 
 
 class _CfgModel:
@@ -10203,6 +10224,8 @@ class Service:
                 if not isinstance(r, dict):
                     continue
                 st, fd = str(r.get("stored") or ""), str(r.get("found") or "")
+                if st.strip().upper() in TOOL_LABELS or fd.strip().upper() in TOOL_LABELS:
+                    continue          # the low score set on purpose (an older report may list it): never undone here
                 if arrtool.RELABEL_STORED_RX.match(st) and arrtool.RELABEL_GROUP_RX.match(fd) and \
                         st.lower() != fd.lower():
                     out[f"group:{n}:{st}>{fd}"] = (n, st, fd)
@@ -10630,6 +10653,158 @@ class Service:
         if REPLABEL_JOURNAL_RX.match(j):
             msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts the old labels back on the "
                     "files not replaced yet, after its own confirm.")
+        return {"ok": bool(res.get("ok")), "message": msg[:900]}
+
+    def realow_rows(self):
+        """the To fix rows Let the upgrade search replace… for a real release group may act on -> {To fix row id:
+        {"library", "files": [(file id, reason, stored group)], "ok", "why", "other": files left out (a legacy label,
+        no group, a group this gate doesn't pass)}}, from the subtitle check's report this service read: Dubbed rows
+        (reason "dubbed") and Foreign-language rows whose original language the check knew (reason "no-subtitle").
+        A row from a report before 1.0.8 names no files: nothing. ok: a Radarr/Sonarr library in the config that
+        isn't read only or add-on (relabel-real checks again). The request names a row, never a library, a file, a
+        group or a reason."""
+        cfg = self.cfg or {}
+        insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+
+        def lib_ok(n):
+            ic = insts.get(n)
+            if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
+                return False, "this library is not a Radarr or Sonarr in the config"
+            if ic.get("mode") == "protect":
+                return False, "this library is Read only, so this page doesn't change its files"
+            if ic.get("mode") == "addon":
+                return False, "an add-on library: the plan doesn't build the low score's format there"
+            return True, ""
+        sa = self.report("subs") or {}
+        out = {}
+        for n, v in sorted((sa.get("instances") or {}).items() if isinstance(sa.get("instances"), dict) else []):
+            if not isinstance(v, dict) or not isinstance(v.get("missing"), list):
+                continue
+            for r in v["missing"]:
+                if not isinstance(r, dict) or "dub" not in r or _int(r.get("id")) <= 0:
+                    continue
+                if r.get("dub"):
+                    area, reason = "dubbed", "dubbed"
+                elif r.get("original"):
+                    area, reason = "subs", "no-subtitle"
+                else:
+                    continue
+                ents = sub_row_files(r)
+                if ents is None:
+                    continue
+                files, other = [], 0
+                for fid, g, _sn in ents:
+                    g = str(g or "").strip()
+                    if realow_group_ok(g):
+                        files.append((fid, reason, g))
+                    else:
+                        other += 1
+                if files or other:
+                    ok, why = lib_ok(n)
+                    out[f"{area}:{n}:{_int(r.get('id'))}"] = {"library": n, "files": files, "ok": ok and bool(files),
+                                                              "why": why, "other": other, "lib_ok": ok}
+        return out
+
+    def realow_argv(self, ids, only=None):
+        """the To fix row ids pressed -> (relabel-real's fixed argv, rows left out, files over the cap). Only rows
+        realow_rows offers; at most REALLOW_MAX files. only: the confirmed press's LIB:FILE:REASON:GROUP list, the
+        files its confirm page showed: a file the report offers now but the page didn't show is left out"""
+        if not self.auth_on():
+            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+        rows = self.realow_rows()
+        picks, seen, left, over = [], set(), 0, 0
+        for i in ids:
+            r = rows.get(str(i or "")[:600])
+            if not r or not r["ok"]:
+                left += 1
+                continue
+            for fid, why, g in r["files"]:
+                if (r["library"], fid) in seen:
+                    continue                      # the same file under two rows (or pressed twice): once
+                seen.add((r["library"], fid))
+                spec = f"{r['library']}:{fid}:{why}:{g}"
+                if not arrtool.REALLOW_FILE_RX.match(spec):
+                    continue
+                if only is not None and spec not in only:
+                    over += 1
+                    continue
+                if len(picks) >= REALLOW_MAX:
+                    over += 1
+                    continue
+                picks.append(f"--file={spec}")
+        if not picks and only is not None:
+            raise ValueError("None of the files the confirm page listed can still be given the low score as listed: "
+                             "nothing was changed. Press the button again for a fresh list.")
+        if not picks:
+            raise ValueError("Nothing here this button can act on (no file with a real release group, or a library "
+                             "this page doesn't change). Check again to refresh the list.")
+        return ["relabel-real", "--page", f"--max={REALLOW_MAX}"] + picks, left, over
+
+    def realow_left_why(self, ids):
+        """[(library, why)] for each pressed row the button leaves out"""
+        rows, out = self.realow_rows(), []
+        for i in ids or []:
+            i = str(i or "")[:600]
+            r = rows.get(i)
+            if r and r["ok"]:
+                continue
+            parts = i.split(":")
+            lib = r["library"] if r else (parts[1] if len(parts) > 2 else "")
+            why = r["why"] if r and r["why"] else (
+                "no file with a real release group in it (a legacy label has its own button on Audio language)"
+                if r else "not on the last subtitle check (Check again to refresh)")
+            out.append((str(lib)[:100], why))
+        return out[:50]
+
+    def realow_preview(self, ids):
+        """the confirm page's list: relabel-real --page without --apply (reads only, writes nothing)"""
+        argv, left, over = self.realow_argv(ids)
+        res = self._undo_exec(argv, REALLOW_TIMEOUT)
+        rows = [x for x in res.get("rows") or [] if isinstance(x, dict)]
+        refused = [x for x in res.get("refused") or [] if isinstance(x, dict)]
+        if not rows and not refused and not res.get("needs_plan"):
+            raise ValueError("nothing to do: a fresh read finds none of these files as the subtitle check saw them; "
+                             "press Check again")
+        return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
+                "left": left, "left_why": self.realow_left_why(ids) if left else [],
+                "more": over + _int(res.get("more")),
+                "needs_plan": [str(x) for x in res.get("needs_plan") or []][:20],
+                "format": str(res.get("format") or ""), "label": str(res.get("label") or ""),
+                "switch_on": arrtool.realow_on(self.cfg or {}),
+                "summary": [str(x) for x in res.get("summary") or []][:4]}
+
+    def realow_apply(self, ids, f, shown=None):
+        """the confirmed button: relabel-real --page --apply --understood (each file read again before its write).
+        Refused while the writer switch is off (arrtool refuses too). shown: the confirm page's file list"""
+        if f.get("understood") != "1":
+            raise ValueError(f"tick \"{REALLOW_UNDERSTOOD}\" first: nothing was changed")
+        if not arrtool.realow_on(self.cfg or {}):
+            raise ValueError(arrtool.REALLOW_OFF)
+        shown = realow_shown(shown)
+        argv, left, over = self.realow_argv(ids, only=shown)
+        now = self.clock()
+        with self.lock:
+            last = self.act_at.get(("realow",))
+            if last is not None and (now - last).total_seconds() < ACT_EVERY:
+                raise BlockingIOError(too_soon_words("Let the upgrade search replace", last))
+            self.act_at[("realow",)] = now
+        what = f"relabel-real {len(argv) - 3} file(s) --apply"
+        try:
+            res = self._undo_exec(argv + ["--apply", "--understood"], REALLOW_TIMEOUT)
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {arrtool.redact(e)}\n")
+            raise
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {'ok' if res.get('ok') else 'failed'}\n")
+        j = str(res.get("journal") or "")
+        done = [x for x in res.get("rows") or [] if isinstance(x, dict) and x.get("result") == "set"]
+        summ = [str(x) for x in res.get("summary") or []]
+        msg = "Let the upgrade search replace: " + "; ".join(summ[1:] or summ or ["done"]) + "."
+        if done:
+            msg += (" The upgrade search looks for new copies of these at its normal pace; each new copy replaces the "
+                    "file when it is imported. Looping titles shows a title that gets the same release again.")
+        if REALLOW_JOURNAL_RX.match(j):
+            msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts the old release groups "
+                    "back on the files not replaced yet, after its own confirm.")
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
 
     def ls_why(self, title, lib):
@@ -13064,10 +13239,12 @@ class Service:
                 continue
             it["also"] = fix_row_href(lr)
             if (libs.get(it.get("library")) or {}).get("app") != "radarr":
-                it["why"] = ["Also under Audio language (Problems): some of its files are listed there."] + \
-                    _strs(it.get("why"))
+                it["why"] = ["Also under Audio language (Problems), from the import check: some of its files are "
+                             "listed there too."] + _strs(it.get("why"))
                 continue
-            it["why"] = ["Also under Audio language (Problems): the same movie, counted there."] + _strs(it.get("why"))
+            # N3: the two checks agree about this movie: it is counted once (there), and this row says so
+            it["why"] = ["Also under Audio language (Problems), from the import check: the two checks agree about "
+                         "the same movie, so it is counted once, there."] + _strs(it.get("why"))
             # both rows' buttons, each once: the Dubbed row's Interactive Search first, as its advice says, and
             # Search now from the language row under More (round 26, D7)
             acts, seen = [], set()
@@ -13444,6 +13621,7 @@ class Service:
         sa = self.report("subs") or {}
         bz_url = {b.get("name"): b.get("url") for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})())
                   if isinstance(b, dict)}
+        realow = self.realow_rows()            # the real-group low score's rows (relabel-real)
         for n, v in sorted((sa.get("instances") or {}).items() if isinstance(sa.get("instances"), dict) else []):
             if not isinstance(v, dict):
                 continue
@@ -13474,6 +13652,7 @@ class Service:
                              arr_path=page_, acts=acts, why=more_s)
                     if isinstance(it, dict) and sub_files is not None:
                         it["sub_files"] = sub_files
+                    realow_on_row(it, realow.get(f"dubbed:{n}:{_int(r.get('id'))}"), sub_files, DUB_RELABEL_FIX)
                     # one Interactive Search on the row (the first season), the other seasons under More: a button
                     # per season squeezed the item column (round 26, D7)
                     continue
@@ -13501,6 +13680,7 @@ class Service:
                     arr_path=page_, ext=ext, acts=acts, why=more_s)
                 if isinstance(it, dict) and sub_files is not None:
                     it["sub_files"] = sub_files
+                realow_on_row(it, realow.get(f"subs:{n}:{_int(r.get('id'))}"), sub_files, SUB_RELABEL_FIX)
                 if isinstance(it, dict) and sum(1 for a in acts if a.get("do") == "releases") > 1:
                     it["acts_shown"] = len(acts)          # Search subtitles and one Interactive Search per season
         self._subscore_fix_items(add, sa, bz_url)
@@ -19770,6 +19950,73 @@ def replabel_shown(vals):
     return set(vals)
 
 
+def realow_group_ok(g):
+    """a stored release group relabel-real takes (arrtool.realow_group_ok's rule, without the tier data: the legacy
+    labels and the low score itself are LEGACY_GROUPS)"""
+    g = str(g or "").strip()
+    return bool(arrtool.REALLOW_GROUP_RX.match(g)) and g.upper() not in LEGACY_GROUPS and g.upper() not in TOOL_LABELS
+
+
+def realow_shown(vals):
+    """the confirm page's hidden LIB:FILE:REASON:GROUP fields (its dry run's rows) -> the set, each checked with
+    relabel-real's own REALLOW_FILE_RX; ValueError when there is none, too many, or one that doesn't match"""
+    vals = [str(v) for v in vals or []]
+    if not vals or len(vals) > REALLOW_MAX or not all(arrtool.REALLOW_FILE_RX.match(v) for v in vals):
+        raise ValueError("this press didn't come from the confirm page's list: nothing was changed. Press the "
+                         "button again for a fresh list.")
+    return set(vals)
+
+
+# the To fix rows' button for a real release group (Dubbed, Foreign-language with no subtitle): never a row's first
+# action (Interactive Search / Bazarr's Search subtitles stay first: "after")
+REALLOW_BUTTON = {"dubbed": ("Let the upgrade search replace the dub…", "Let the upgrade search replace these {k} dubs…"),
+                  "subs": ("Let the upgrade search try another copy…",
+                           "Let the upgrade search try other copies of these {k}…")}
+
+
+def realow_gate(row_id, k):
+    """a Dubbed or Foreign-language To fix row's Let the upgrade search replace… (REALLOW_POST, the row's id; k: its
+    files with a real release group)"""
+    one, many = REALLOW_BUTTON["subs" if str(row_id).startswith("subs:") else "dubbed"]
+    return {"action": REALLOW_POST, "fields": {"id": row_id}, "cls": "", "after": True,
+            "label": one if k == 1 else many.format(k=k)}
+
+
+def realow_on_row(it, rr, sub_files, more_fix):
+    """a Dubbed or Foreign-language To fix row: which check listed it (N3), the real-group low score's button after the
+    row's first action when its files allow it (with a sentence in the advice), else why there is none (N16: a library
+    the page doesn't change; SUB_FILES_OLD: a report from before 1.0.8)"""
+    if not isinstance(it, dict):
+        return
+    it["why"] = [SUB_CHECK_LINE] + _strs(it.get("why"))
+    if sub_files is None:
+        it["why"].append(SUB_FILES_OLD)
+        return
+    if not rr:
+        return
+    if rr.get("ok"):
+        it["gate"] = realow_gate(it["id"], len(rr["files"]))
+        it["fix"] = str(it.get("fix") or "") + more_fix
+    elif rr.get("files") and not rr.get("lib_ok"):
+        it["fix"] = str(it.get("fix") or "") + realow_no_button(rr.get("why"))
+
+
+def realow_no_button(why):
+    """N16: what a Dubbed or Foreign-language row of a library the page doesn't change says in place of the button"""
+    return f" No Let the upgrade search replace… button here: {str(why or 'this library is not changed here')}."
+
+
+# N3: which check a Dubbed / Foreign-language row comes from, in one line
+SUB_CHECK_LINE = ("Found by the subtitle check (sub-audit), with your subtitle languages (Settings → Rules → Subtitle "
+                  "check).")
+DUB_RELABEL_FIX = (" Or Let the upgrade search replace the dub… gives this copy a low score, so the upgrade search "
+                   "finds a new one at its normal pace (it downloads new files; nothing is deleted now). Off until "
+                   "you turn it on (Settings → Rules → Subtitle check).")
+SUB_RELABEL_FIX = (" If Bazarr finds nothing, Let the upgrade search try another copy… gives this copy a low score so "
+                   "the upgrade search replaces it; nothing in the scoring looks for subtitles, so the new copy may "
+                   "have none either. Off until you turn it on (Settings → Rules → Subtitle check).")
+
+
 def size_row_ident(r):
     """an Encodes far smaller row's own part of its To fix id: the file's id in the arr (two files of one name, in two
     folders, are two rows), or its name / title from a report without one"""
@@ -22935,6 +23182,9 @@ def render_undo_confirm(p):
               "none by button. The undo writes its own entry in the Activity log; Let the upgrade search replace… "
               "on <a href='/fix?area=language'>To fix → Audio language</a> gives the files the low score again."
               if REPLABEL_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo writes its own entry in the Activity log; Let the upgrade search replace… "
+              "on <a href='/fix?area=dubbed'>To fix → Dubbed</a> gives the files the low score again."
+              if REALLOW_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo writes its own entry in the Activity log and renames the files back; Fix the "
               "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes the arr holds as Remux</a> sets them "
               "again after the next audit."
@@ -23179,6 +23429,109 @@ def render_replabel_confirm(p):
                "<code>docker exec optimizearr python3 arrtool.py relabel-replace --undo JOURNAL --apply</code>; "
                "without --apply it lists what it would put back). The journal is "
                "<code>journals/replace-label-….jsonl</code>, named in the result.")
+
+
+def render_realow_confirm(p):
+    """Let the upgrade search replace… for files with a real release group (relabel-real): every file the dry run
+    would give the low label (title, file, library, reason and what the check saw, which check listed it, group now →
+    after), the release the arr's history says it came from (N5), the no-subtitle warning (N4), the files left as they
+    are and why, the plan that must be applied first, the writer switch while it is off (proposed, never turned on
+    here), the cap, the undo, and the danger confirm's tick box. Only the To fix row ids and the listed files go
+    back; arrtool reads each file again."""
+    rows = [x for x in p.get("rows") or [] if isinstance(x, dict)]
+    ids = [str(i) for i in p.get("ids") or []]
+    back = replabel_back(ids)
+    have = {str(x.get("reason")) for x in rows}
+    label = _e(p.get("label") or "LEGACYREPLACE")
+    fmt = _e(p.get("format") or "Legacy import (replace)")
+    on = p.get("switch_on") is True
+    words = arrtool.REPLABEL_REASON_WORDS
+
+    def seen(x):
+        return str(x.get("problem") or "")
+
+    def grab(x):
+        g = str(x.get("grab") or "")
+        if not g:
+            return ""
+        if x.get("grab_blocked"):
+            return f"<div class=mut>Came from <span class=nw>{_e(g)}</span>, which the arr has blocklisted.</div>"
+        return (f"<div class=warn>Came from <span class=nw>{_e(g)}</span>, still allowed: the upgrade search can grab "
+                "this same release again.</div>")
+    trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>{grab(x)}</td>"
+                  f"<td>{_e(x.get('library'))}</td>"
+                  f"<td class=rwhy data-stk><b>{_e(words.get(str(x.get('reason')), '?'))}</b>"
+                  f"<div class=mut>{_e(seen(x))}</div><div class=mut>Listed by the subtitle check</div></td>"
+                  f"<td class=q><span class=nw>{_e(x.get('from'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
+                  for x in rows)
+    refused = [x for x in p.get("refused") or [] if isinstance(x, dict)]
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}"
+                  f"{replabel_next_step(x, back)}</li>" for x in refused[:50])
+    n = len(rows)
+    one = n == 1
+    plan = [str(x) for x in p.get("needs_plan") or []]
+    alerts = ""
+    if plan:
+        alerts += (f"<div class='banner warn' role=alert><b>Apply the plan first.</b> The format that gives {label} "
+                   f"its low score (“{fmt}”) isn't in {_e(', '.join(plan))} yet. On <a href='/changes#plan'>Changes"
+                   "</a>, run the plan and press Apply…, then press this button again.</div>")
+    if n and not on:
+        alerts += ("<div class='banner warn' role=alert><b>This button is off.</b> Giving a file with a real release "
+                   "group the low score is off until you turn it on: <a href='/settings?tab=rules&open=sub_audit"
+                   "#int-sub_audit'>Settings → Rules → Subtitle check → Turn on…</a> (its own red confirm). Then "
+                   "press this button again. Nothing was changed.</div>")
+    grabs = [x for x in rows if x.get("grab") and not x.get("grab_blocked")]
+    if grabs:
+        alerts += (f"<div class='banner warn' role=alert><b>The same release can come back.</b> The arr's history "
+                   f"shows {'this file' if one else plural(len(grabs), 'file')} came from a release that is still "
+                   "allowed, and nothing here blocklists it: the upgrade search may grab that same release again. "
+                   "If it does, the title shows under <a href='/fix?area=loop'>Looping titles</a> on To fix.</div>")
+    if "no-subtitle" in have:
+        alerts += ("<div class='banner warn' role=alert><b>The new copy may have no subtitles either.</b> Nothing in "
+                   "the scoring looks for subtitles, and release names rarely say which they have: the upgrade search "
+                   "picks the best-ranked copy, which may be as bare as this one (or a lower rank than this file). "
+                   "Search subtitles (Bazarr) is the fix that downloads nothing; use this only when that found "
+                   "nothing.</div>")
+    head = (f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
+            "<h2>Apply the plan first</h2>" if plan else "<h2>Nothing here can be given the low score</h2>")
+    leads = " or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
+    body = (head + alerts
+            + (f"<p>{'This file has' if one else 'Each of these files has'} a release group, and a problem a new copy "
+               f"would fix: {leads}. This gives {'it' if one else 'them'} the low score, so the upgrade search "
+               f"replaces {'it' if one else 'them'}. Right before each change the file is read again: one whose group "
+               f"changed, or whose problem is gone, is left alone. At most {REALLOW_MAX} files a press.</p>"
+               if n else "")
+            + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>release group now → after</th></tr>"
+               + trs + "</table>" if rows else "")
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
+               if p.get("more") else "")
+            + (f"<p><b>Left as they are:</b></p><ul class=rleft>{rtr}</ul>" if rtr else "")
+            + replabel_left_html(p))
+    shown = [f"{x.get('library')}:{x.get('file')}:{x.get('reason')}:{x.get('from')}" for x in rows]
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in ids) + "".join(
+        f"<input type=hidden name=file value='{_e(v)}'>" for v in shown if arrtool.REALLOW_FILE_RX.match(v))
+    go = n and on and not plan
+    return render_confirm(
+        "Let the upgrade search replace", body, REALLOW_POST, {},
+        f"Give {plural(n, 'file')} the low score" if go else None, back, danger=True,
+        check=REALLOW_UNDERSTOOD if go else None, inputs=inputs,
+        does=(f"{'The' if one else 'Each'} file's release group in the arr becomes the low-scoring label "
+              f"{label} (the table shows it), and nothing else now. Later, the upgrade search downloads a new copy "
+              f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
+              "the arr replaces the file when it imports one; the subtitle check looks at the new copy again."),
+        keeps=(f"{'The file itself' if one else 'The files themselves'}, for now: this press deletes, moves, renames "
+               f"and searches nothing. {'It keeps' if one else 'Each keeps'} its name on disk (a rename leaves it "
+               "out while it has the label) and stays until a better copy is imported."),
+        risk=("A file already replaced: the arr deletes the old file when it imports the new copy (into its "
+              "Recycle Bin, if you set one), and Undo can't bring it back. The new copy is picked by rank, not by "
+              "its language or subtitles alone, so check it when it arrives."),
+        undo=("On <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo), <b>Undo this run…</b> "
+              "lists each file that still has the low-scoring label, asks, and puts its old release group back "
+              "exactly. Each change is written to the Activity log first."),
+        detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
+               "<code>python3 arrtool.py relabel-real --undo JOURNAL --apply</code> (without --apply it lists what it "
+               "would put back). The journal is <code>journals/replace-real-….jsonl</code>, named in the result. "
+               "The switch is <code>sub_audit.low_score_real_groups</code>.")
 
 
 def render_relabel_confirm(p):
@@ -23594,9 +23947,17 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                  "blocklist.")
     if do == "rename":
         files = [x for x in p.get("files") or [] if isinstance(x, dict)]
+        held = [x for x in p.get("held") or [] if isinstance(x, dict)]
+        # building block 8 / N15: a file with the low score set on purpose keeps its name, said with the reason
+        kept = (f"<p class=mut>{plural(len(held), 'file')} {'keeps its name' if len(held) == 1 else 'keep their names'}"
+                f": {_e(arrtool.RENAME_HELD_WHY)}.</p><ul class=mut>"
+                + "".join(f"<li>{_e(os.path.basename(str(x.get('old') or '')))}</li>" for x in held[:20])
+                + "</ul>") if held else ""
         if not files:
-            return (f"<h2>Nothing to rename for {what}</h2><p>In <b>{lib}</b>, the arr's rename preview lists no "
-                    "file: the names already match its naming format.</p>")
+            return (f"<h2>Nothing to rename for {what}</h2><p>In <b>{lib}</b>, "
+                    + ("every file the arr's rename preview lists keeps its name here.</p>" if held else
+                       "the arr's rename preview lists no file: the names already match its naming format.</p>")
+                    + kept)
         # B4-B6: the library is named in What happens (no stray "In radarr." line); the note runs the card's width
         return confirm_text(
             f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p class=rnote>The new names come from the "
@@ -23604,7 +23965,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             + rename_warn_html(files, naming_todo) +
             "<table><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
-            + "</table>", does=f"<b>{lib or 'The arr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,
+            + "</table>" + kept, does=f"<b>{lib or 'The arr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,
             undo=RENAME_UNDO)
     if do in ("plex-fix-date", "ms-fix-date"):
         sv = "Plex" if do == "plex-fix-date" else _e(arrtool.MS_LABEL.get(f.get("server"), "the media server"))
@@ -24075,7 +24436,7 @@ SEASON_BUTTONS = 4      # a series row's buttons: one per season it names, up to
 
 
 # a To fix row's own gate (a POST with its own dry run and danger confirm), never /act
-FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST)
+FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST)
 
 
 def remuxlabel_bulk_button(items):
@@ -24187,9 +24548,11 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
     out = run + out
     g = i.get("gate") if isinstance(i.get("gate"), dict) else None
     if g and g.get("action") in FIX_GATES and isinstance(g.get("fields"), dict):     # its own confirm page asks first
-        # "" (a plain button): Let the upgrade search replace…, a choice beside the row's advice, not its one fix
-        out.insert(0, gate_form(g["action"], g["fields"], g.get("label") or "Go on…",
-                                g["cls"] if g.get("cls") in ("pri", "del", "") else "del"))
+        # "" (a plain button): Let the upgrade search replace…, a choice beside the row's advice, not its one fix.
+        # "after": the row's own first action stays first (Bazarr's Search subtitles, Interactive Search; N4)
+        at = len(run) + 1 if g.get("after") and len(out) > len(run) else 0
+        out.insert(at, gate_form(g["action"], g["fields"], g.get("label") or "Go on…",
+                                 g["cls"] if g.get("cls") in ("pri", "del", "") else "del"))
     if isinstance(i.get("rename"), list) and i["rename"]:
         out.insert(0, fix_rename_form(i["rename"], back, bool(i.get("rename_more"))))
     # a Stage is the row's own fix (nothing reaches the arrs until Apply): before a link to another page, and the
@@ -38828,7 +39191,9 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "sweep-repairs": "Upgrade search repairs", "import-as": "Import", "cross-seed": "Cross-seed",
                       "actions": "Page buttons", "res-label": "Quality label set",
                       "res-label-undo": "Quality label set undo", "replace-label": "Low score for a new copy",
-                      "replace-label-undo": "Low score for a new copy undo", "keep-fixed": "Keep it fixed"}
+                      "replace-label-undo": "Low score for a new copy undo",
+                      "replace-real": "Low score for a new copy (release group)",
+                      "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed"}
 
 
 def journal_words(name):
@@ -40053,7 +40418,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                                   "" if i["gate"].get("cls") == "" else "pri")
                         + " " if isinstance(i.get("gate"), dict) and i["gate"].get("action") in (RESLABEL_POST,
                                                                                                  REPLABEL_POST,
-                                                                                                 REMUX_POST)
+                                                                                                 REMUX_POST,
+                                                                                                 REALLOW_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>" for i in fx[:TITLE_FIX_SHOWN])
                  + "</table>")
@@ -42214,6 +42580,10 @@ def journal_undo(name, path):
         return None
     if name.startswith("res-label-"):                            # Set to 1080p…: its own undo
         return ["fix-resolution-label", "--undo", path]
+    if name.startswith("replace-real-undo-"):
+        return None
+    if name.startswith("replace-real-"):                           # the real-group low score: its own undo
+        return ["relabel-real", "--undo", path]
     if name.startswith("replace-label-undo-"):
         return None
     if name.startswith("replace-label-"):                          # Let the upgrade search replace…: its own undo
@@ -42261,11 +42631,17 @@ def undo_spec(name):
         # Let the upgrade search replace… (1.0.6): each file still at LEGACYREPLACE gets its old label back
         return {"label": "the release group labels", "argv": ["relabel-replace", "--undo"],
                 "job": "relabel-replace", "back": "/activity?kind=undo"}
+    if REALLOW_JOURNAL_RX.match(name):
+        # Let the upgrade search replace… for a real release group (1.0.8): each file still at LEGACYREPLACE gets its
+        # old release group back, exactly as the journal holds it
+        return {"label": "the release groups", "argv": ["relabel-real", "--undo"],
+                "job": "relabel-real", "back": "/activity?kind=undo"}
     return None
 
 
 RESLABEL_JOURNAL_RX = re.compile(r"^res-label-\d{8}-\d{6}\.jsonl\Z")       # never res-label-undo-…
 REPLABEL_JOURNAL_RX = re.compile(r"^replace-label-\d{8}-\d{6}\.jsonl\Z")   # never replace-label-undo-…
+REALLOW_JOURNAL_RX = re.compile(r"^replace-real-\d{8}-\d{6}\.jsonl\Z")     # never replace-real-undo-…
 QUALITY_JOURNAL_RX = re.compile(r"^quality-\d{8}-\d{6}\.jsonl\Z")          # never quality-undo-…
 
 
@@ -43543,6 +43919,13 @@ PAGE_SWITCHES = {
     "integrity_scan.replace_corrupt": ("integrity_scan", "Replace corrupt file…", "Turn Replace corrupt file… on…",
                                        "I understand Replace file… then deletes a file that fails to decode and "
                                        "searches for it, each time after its own confirm"),
+    # 1.0.8: Let the upgrade search replace… for files with a real release group (relabel-real), on Settings → Rules
+    # → Subtitle check; off unless set (the confirm proposes it, never turned on for the owner)
+    "sub_audit.low_score_real_groups": ("sub_audit", "Low score for dubbed and unsubtitled files",
+                                        "Turn the low score for these files on…",
+                                        "I understand the button then gives files with a real release group the low "
+                                        "score, so the upgrade search downloads new copies that replace them, each "
+                                        "time after its own confirm"),
     # 1.0.7: the torrent jobs' own switches, on Settings → Rules → Torrent jobs (they had only a config file key)
     "qbit_writes.mover_pause.enabled": (TORRENT_JOBS_CARD, "Mover pause", "Turn mover pause on…",
                                         "I understand mover pause stops seeding torrents on its own before the mover "
@@ -43600,6 +43983,11 @@ for _k in arrtool.KEEP_FIXED_SWITCHES:
         "each with its undo")
 # the Rules card each of these switches' words come from (a switch of a Files and checks card)
 RULE_SWITCH_WORDS = {
+    "sub_audit.low_score_real_groups": (
+        "on: on To fix → Dubbed and Foreign-language titles with no subtitle, a file with a real release group gets "
+        "Let the upgrade search replace…, each press behind its own red confirm that lists every file.",
+        "off: those rows offer Interactive Search and Search subtitles only; their Let the upgrade search replace… "
+        "button explains how to turn this on and changes nothing."),
     "quarantine.cleanup_enabled": (
         "on: Storage → Quarantine offers Empty expired… for dated folders past the wait, each press behind its own red "
         "confirm.",
@@ -44121,7 +44509,28 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
 
 def rule_switch_confirm_text(sw, want, cfg):
     """1.0.5 (D105): Turn Empty expired… on… / Turn Replace corrupt file… on… (red, with the tick box) and their plain
-    Turn off…"""
+    Turn off…; 1.0.8: the low score for files with a real release group"""
+    if sw == "sub_audit.low_score_real_groups":
+        if want != "on":
+            return ("<h2>Turn the low score for dubbed and unsubtitled files off?</h2>" + confirm_lines(
+                does="To fix's Dubbed and Foreign-language rows stop offering Let the upgrade search replace… for "
+                     "files with a real release group.",
+                keeps="Files already given the low score keep it until a new copy replaces them or you undo that run "
+                      "(Activity log → Undo).",
+                undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+        return ("<h2>Turn the low score for dubbed and unsubtitled files on?</h2><p>On To fix → Dubbed and "
+                "Foreign-language titles with no subtitle in your language, a file with a real release group then "
+                "gets <b>Let the upgrade search replace…</b>: it gives the file the low-scoring label, so the upgrade "
+                "search downloads a new copy that replaces it. Nothing changes by turning this on.</p>" + confirm_lines(
+                    does="Each press lists every file (at most " + str(REALLOW_MAX) + "), with what the arr's history "
+                         "says about the release it came from, and asks on its own red confirm.",
+                    keeps="Read-only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
+                          "webhook or Keep it fixed. Nothing is deleted when you press it: the arr replaces each file "
+                          "only when a better copy is imported.",
+                    risk="The new copy is picked by rank: it can be the same release again (Looping titles shows "
+                         "that) or, for a title with no subtitle, another copy without one.",
+                    undo="turn it off here at any time; each press has Undo this run… on Activity log → Undo.",
+                    detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":
         exp = _int(arrtool.quarantine_conf(cfg or {}).get("expire_days")) or 30
         if want != "on":
@@ -47579,7 +47988,8 @@ WRITER_SWITCH_KEYS = {("qbit_writes", "enabled"), ("qbit_writes", "mover_pause.e
                       ("queue_clean", "change_category"), ("qbit_writes", "remove_files_to_quarantine"),
                       ("cross_seed", "trigger_after_upgrade"), ("integrity_scan", "replace_corrupt"),
                       ("queue_clean", "remove_from_client"), ("transmission", "writes"), ("deluge", "writes"),
-                      ("rtorrent", "writes")} | {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
+                      ("rtorrent", "writes"), arrtool.REALLOW_SWITCH} | \
+    {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
 # the writer switches that are on when the config leaves them out (their default is on): off -> on is false -> unset
 WRITER_SWITCH_DEFAULT_ON = {("queue_clean", "remove_from_client")}
 # each card's defaults, shown as placeholders and "default (on)" (the values the tool uses when a field is blank)
@@ -51894,7 +52304,10 @@ ROLLBACK_SWITCH_WORDS = {
                                             "nothing "
                                             "else uses; Usenet data is never deleted)"),
     ("integrity_scan", "replace_corrupt"): ("Replace file… (integrity scan)", "offers deleting a file that fails to decode and "
-                                            "searching again (each one still behind its own confirm)")}
+                                            "searching again (each one still behind its own confirm)"),
+    ("sub_audit", "low_score_real_groups"): ("Low score for dubbed and unsubtitled files (Subtitle check)",
+                                             "offers giving a file with a real release group the low score, so the "
+                                             "upgrade search replaces it (each press behind its own confirm)")}
 
 
 def _switch_on(cfg, block, key):
@@ -59497,7 +59910,8 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 # Report only (Settings → General): the page POSTs that change an app, a torrent or a file, refused while it is on
 # (/act is checked by its action: its reads still work)
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
-                     RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST)
+                     RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
+                     REALLOW_POST)
 # RECOMMEND_POST is refused too while Report only is on, except its read-only op=recheck (_bulk_setup_post)
 PROFILE_FORM_MAX = 24576           # bytes: two release-profile term lists (3000 chars each, percent-encoded up to
                                    # 3x) and a quality list fit
@@ -60246,6 +60660,7 @@ RECHECK_ACTS = {
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
+    "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
     "queue-bulk": ((), _QUEUE_MARKS),
 }
 # a Restore or naming step run from the page (run_page_write's kinds)
@@ -60293,7 +60708,7 @@ RECHECK_POSTS = {
     "/act": ("act", ""), "/settings/config": ("section", ""),
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
-    "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""),
+    "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),
     "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""),
     "/leaving-soon/delete": ((), "Leaving Soon is a writer; its page re-reads each title before a delete"),
     "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
@@ -61935,7 +62350,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, WIDTH_POST) + BULK_SETUP_POSTS + CHANGE_POSTS + \
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, WIDTH_POST) + BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
@@ -61944,7 +62359,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, WEBHOOK_POST, BUNDLE_POST, WIZARD_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
-                                                          RESLABEL_POST, REPLABEL_POST, REMUX_POST, WIDTH_POST) + BULK_SETUP_POSTS
+                                                          RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
+                                                          WIDTH_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -62045,6 +62461,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._remuxlabel_post()
         if path == REPLABEL_POST:
             return self._replabel_post()
+        if path == REALLOW_POST:
+            return self._realow_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -62353,7 +62771,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "replabel-preview":
             self._readable = True
             return self._send(200, render_replabel_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel"):
+        if job["f"].get("do") == "realow-preview":
+            self._readable = True
+            return self._send(200, render_realow_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
         if job["f"].get("do") in ("releases", "episode-releases"):
@@ -62570,6 +62991,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     (lambda: svc.replabel_apply(ids, f, shown))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "replabel-preview"
+                                                  else fn()), "application/json")
+            tok, done = svc.act_start(job_f, back, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long; look at the Activity log for what it did" if isinstance(
+                e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _realow_post(self):
+        """To fix → Dubbed / Foreign-language → Let the upgrade search replace… for a real release group (one row):
+        logged in, same origin, a page password set. Without confirmed=1: the confirm page from relabel-real's dry
+        run; with it: relabel-real --apply --understood, only while the writer switch is on. Both behind the
+        Working… page."""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(REALLOW_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k not in ("id", "file")}
+        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        shown = [v for k, v in got if k == "file"]
+        back = replabel_back(ids)
+        try:
+            svc.realow_argv(ids)
+            if f.get("confirmed") != "1":
+                job_f, fn = {"do": "realow-preview"}, (lambda: svc.realow_preview(ids))
+            else:
+                if f.get("understood") != "1":
+                    raise ValueError(f"tick \"{REALLOW_UNDERSTOOD}\" first: nothing was changed")
+                if not arrtool.realow_on(svc.cfg or {}):
+                    raise ValueError(arrtool.REALLOW_OFF)
+                realow_shown(shown)                # a list the confirm page didn't make: refused before anything runs
+                job_f, fn = {"do": "realow", "refs": fix_row_refs(ids, svc.realow_rows())}, \
+                    (lambda: svc.realow_apply(ids, f, shown))
+            if not html_:
+                return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "realow-preview"
                                                   else fn()), "application/json")
             tok, done = svc.act_start(job_f, back, fn)
             if not done:

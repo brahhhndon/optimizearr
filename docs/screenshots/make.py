@@ -2851,8 +2851,13 @@ def big_subs(sd):
     shows = _big_titles("sonarr", skip=30)
 
     def srow(r, seasons, audio, orig, dub, files):
+        # 1.0.8: each row names its files (file id, stored group, season; capped), so the real-group low score's
+        # button shows (made-up group names)
+        ents = [{"file_id": int(r["item"]) * 100 + k, "group": "DemoGrp" if dub else "DemoSubGrp",
+                 "season": seasons[k % len(seasons)] if seasons else None} for k in range(min(files, 3))]
         return {"title": r["title"], "year": r["year"], "id": r["item"], "audio": audio, "files": files,
-                "seasons": seasons, "subs": "none", "original": orig, "dub": dub, "slug": dotted(r["title"]).lower()}
+                "seasons": seasons, "subs": "none", "original": orig, "dub": dub, "slug": dotted(r["title"]).lower(),
+                "file_rows": ents, "files_more": max(0, files - len(ents))}
     son = [srow(shows[0], [1, 2, 3], "ita", "English", True, 27), srow(shows[1], [1, 2], "ger", "English", True, 18),
            srow(shows[2], [1, 2, 3], "kor", "Korean", False, 27), srow(shows[3], [0, 1], "jpn", "Japanese", False, 10)]
     rad = [dict(srow(BIG_DUBBED[0], [], "fre", "English", True, 1), seasons=[])] if BIG_DUBBED else []

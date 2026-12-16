@@ -6987,6 +6987,8 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
     remux_ids = []                                   # Radarr: movies the list holds as a Remux (judged from /moviefile)
 
     def judge(it, f):
+        if tool_set_label(model, f.get("releaseGroup")):
+            return                    # the low score set on purpose: it scores low by design, never "mis-scored"
         bad, tr, x264hit = file_misscored(model, tier_names, f)
         if bad:
             out.append({"instance": name, "item_id": it["id"], "title": it["title"], "file_id": f["id"],
@@ -7057,11 +7059,31 @@ RENAME_HELD_WHY = ("given the low score on purpose so the upgrade search replace
                    "label into the file name")
 
 
+def tool_set_label(model, group):
+    """this stored release group was set by the tool on purpose (1.0.8 building block 8): LEGACYREPLACE, the low
+    score that relabel-replace (a legacy label) and relabel-real (a real release group: Dubbed, no subtitle) give a
+    file so the upgrade search replaces it. The one test every reader uses so the label is never undone or flagged:
+    group-audit ("Release group stored wrong"), Relabel…, repair-names, relabel-groups, audit (mis-scored files) and
+    every rename (rename_held_label)"""
+    g = str(group or "").strip().upper()
+    if not g:
+        return False
+    try:
+        lab = replace_label(model)[1]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        lab = "LEGACYREPLACE"         # a model without the tier data (a test fake): the label data/tiers.json names
+    return g == str(lab).upper()
+
+
+TOOL_LABEL_WHY = ("its release group was set to the low-score label on purpose (Let the upgrade search replace…), so "
+                  "the upgrade search replaces it; Undo this run… on Activity log → Undo puts the old group back")
+
+
 def rename_held_label(model, group):
     """the file's stored group is a label the tool sets on purpose for a short time (LEGACYREPLACE), whose name
     must not reach the file name at a rename (N15): the next copy replaces the file, and Undo puts the old label back
     on a file whose name would still say LEGACYREPLACE"""
-    return str(group or "").strip().upper() == replace_label(model)[1].upper()
+    return tool_set_label(model, group)
 
 
 def rename_held_rows(model, seen):
@@ -7463,6 +7485,18 @@ def rename_held_ids(model, cli, app, item_id, ids):
             and rename_held_label(model, f.get("releaseGroup"))}
 
 
+def rename_keep_held(model, cli, app, item_id, files, log=print):
+    """a RenameFiles' file ids less those that keep their names (rename_held_ids: the low score set on purpose, whose
+    label the naming format would write into the file name), each said with the reason. -> the ids left to rename"""
+    files = set(files or ())
+    if not files:
+        return files
+    held = rename_held_ids(model, cli, app, item_id, files)
+    if held:
+        log(f"     {len(held)} file(s) keep their names: {RENAME_HELD_WHY}")
+    return files - held
+
+
 def score_snapshot(cli, app, item_id, tiers=None):
     """{file id: (score, matches an x265 tier format)}; tiers = the tier format names ("x265 Bluray source" is
     not a tier, so a plain "x265 " prefix test over-counted fixed files)"""
@@ -7505,6 +7539,9 @@ def cmd_repair_names(model, args):
         R = Builder(model, n).build()
         items = {i["id"]: i for i in cli.get("/movie" if app == "radarr" else "/series")}
         for m in misscored_files(model, n, cli, app, list(items.values())):
+            if tool_set_label(model, m.get("group")):
+                skipped += 1                   # the low score set on purpose: its scene name stays as it is
+                continue
             if m["group"] in ("QxR", "TAoE") or (m["sceneName"] and not args.overwrite):
                 skipped += 1
                 continue
@@ -7736,6 +7773,10 @@ def cmd_relabel_groups(model, args):
             continue
         cfs = cli.get("/customformat")
         for old, new in mp.items():
+            if tool_set_label(model, old) or tool_set_label(model, new):
+                print(f"  {n}: '{old}' -> '{new}' SKIPPED: {replace_label(model)[1]} is the low score this tool sets "
+                      "on purpose; group_relabel never changes it, nor gives it")
+                continue
             risk = relabel_score_risk(cfs, old, new, app)
             if risk:
                 print(f"  {n}: '{old}' -> '{new}' SKIPPED: these formats would score the files differently: "
@@ -7785,6 +7826,9 @@ def cmd_relabel_files(model, args):
         die(f"relabel-files: {found} is not a group in the tier data")
     if stored.lower() == found.lower():
         die("relabel-files: --stored and --found are the same group")
+    if tool_set_label(model, stored) or tool_set_label(model, found):
+        die(f"relabel-files: {replace_label(model)[1]} is the low score this tool set on purpose ({TOOL_LABEL_WHY}); "
+            "Relabel… never changes it")
     cap = max(1, min(int(args.max or RELABEL_MAX), RELABEL_MAX))
     cfg = model.inst(n)
     if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
@@ -7796,7 +7840,8 @@ def cmd_relabel_files(model, args):
         banner(model, "relabel-files")
     cli, app, ver = connect(model, [n])[n]
     files = [(it, f) for it, f in iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series"))
-             if (f.get("releaseGroup") or "").strip() == stored and relabel_found(f).lower() == found.lower()]
+             if (f.get("releaseGroup") or "").strip() == stored and relabel_found(f).lower() == found.lower()
+             and not tool_set_label(model, f.get("releaseGroup"))]
     risk = relabel_score_risk(cli.get("/customformat") or [], stored, found, app)
     rows, done, gone, missing, stopped = [], 0, 0, 0, None
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
@@ -7945,6 +7990,9 @@ def repair_recent_imports(model, clients, since, apply, journal, log=print):
                 if apply:
                     todo[item].add(fid)
         for item, files in todo.items():
+            files = rename_keep_held(model, cli, app, item, files, log)
+            if not files:
+                continue
             body = {"name": "RenameFiles", "files": sorted(files)}
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
@@ -8221,6 +8269,9 @@ def repair_quality_write(model, n, cli, app, rows, journal, log=print):
         for item, files in todo.items():
             if item is None:
                 continue
+            files = rename_keep_held(model, cli, app, item, files, log)
+            if not files:
+                continue
             body = {"name": "RenameFiles", "files": sorted(files)}
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
@@ -8476,6 +8527,9 @@ def repair_quality_undo(model, args):
     for n, items in todo.items():
         cli, app, ver = clients[n]
         for item, files in items.items():
+            files = rename_keep_held(model, cli, app, item, files)
+            if not files:
+                continue
             body = {"name": "RenameFiles", "files": sorted(files)}
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
@@ -8884,6 +8938,19 @@ REPLABEL_REASON_TABLE = collections.OrderedDict([
                "gone": "it is no longer far smaller than the library's other LEGACY265 files",
                # x265 legacy files only (relabel-lo covers small x264)
                "labels": ("LEGACY265",), "keep_fixed": False, "area": "size", "gate": REPLABEL_GATE}),
+    # 1.0.8 (backlog 3, 4): files with a REAL release group, relabel-real's gate (its own POST, journal kind, cap,
+    # undo and writer switch); "labels" () means any real group (realow_group_ok), never a legacy label. The wanted
+    # languages are the subtitle check's (sub_languages), as on the To fix rows they come from
+    ("dubbed", {"words": "dubbed: the audio isn't the original language",
+                "lead": "the title was first made in a language you want, but this copy's audio is a dub",
+                "check": lambda f, it, w, dl, sm: dub_problem(f, it, w),
+                "gone": "its audio is no longer a dub of a language you want",
+                "labels": (), "keep_fixed": False, "area": "dubbed", "gate": "relabel-real"}),
+    ("no-subtitle", {"words": "foreign-language, no subtitle in your language",
+                     "lead": "the title is in another language and this copy has no subtitle in a language you want",
+                     "check": lambda f, it, w, dl, sm: nosub_problem(f, it, w),
+                     "gone": "it has audio or a subtitle in a language you want now",
+                     "labels": (), "keep_fixed": False, "area": "subs", "gate": "relabel-real"}),
 ])
 REPLABEL_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"] == REPLABEL_GATE)
 REPLABEL_REASON_WORDS = {k: v["words"] for k, v in REPLABEL_REASON_TABLE.items()}
@@ -9248,6 +9315,433 @@ def replabel_undo(model, args):
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
           + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
+          + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
+          + (f"; journal: {journal.path}" if journal else ""))
+    return 0
+
+
+# ================================================================= relabel-real (To fix → Dubbed / Foreign-language
+# titles with no subtitle: "Let the upgrade search replace…" for a file with a REAL release group; backlog 3, 4)
+# docs/write-gates.md, "Give a file with a real release group a low score". Its own gate beside relabel-replace (which
+# stays legacy labels only): the same write shape (write_label's: the arr's record read right before, releaseGroup
+# alone changed to LEGACYREPLACE, scored 100 by data/tiers.json legacy_labels.legacyreplace, so the plan builds no new
+# format), for two reasons only (REPLABEL_REASON_TABLE gate "relabel-real": dubbed, no-subtitle). Off until the owner
+# turns on sub_audit.low_score_real_groups on Settings (a writer switch, AGENTS.md rule 8); --apply needs it and
+# --understood (the danger confirm's tick box), --file only (no library scan: never a schedule, Run now, webhook or
+# Keep it fixed), at most REALLOW_MAX files, each read again right before its write (group, reason, an external
+# subtitle Bazarr found since, monitoring, profile, score), journaled first in its own kind (replace-real-….jsonl,
+# the old group in each row) with its own undo (--undo JOURNAL: the old group exactly). Never a protected (Read only)
+# or add-on library: the label is a format the plan builds only in Managed libraries, and a protected library's files
+# are never relabeled by this tool outside group_relabel.
+REALLOW_GATE = "relabel-real"
+REALLOW_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"] == REALLOW_GATE)
+REALLOW_MAX = 50                      # files one press may relabel (the page passes no more; arrtool refuses more)
+REALLOW_UNDO_MAX = 200                # files one undo puts back (the rest counted)
+REALLOW_KIND = "replace-real"
+REALLOW_UNDERSTOOD = ("I read the list and the warnings: give these files the low score, so the upgrade search "
+                      "replaces them")
+REALLOW_SWITCH = ("sub_audit", "low_score_real_groups")
+REALLOW_GROUP_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}\Z")       # a stored release group this gate takes
+REALLOW_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):("
+                             + "|".join(REALLOW_REASONS) + r"):([A-Za-z0-9][A-Za-z0-9._+-]{0,59})\Z")
+REALLOW_OFF = ("Let the upgrade search replace… for files with a real release group is off: turn it on with Settings "
+               "→ Rules → Subtitle check → Turn on… (sub_audit.low_score_real_groups); nothing was changed")
+_UNKNOWN_ORIG = ("", "Unknown", "Original", "Any")
+
+
+def realow_on(model_or_cfg):
+    """the owner's writer switch sub_audit.low_score_real_groups (off unless set true): a Model or a config dict"""
+    c = model_or_cfg.c if hasattr(model_or_cfg, "c") else model_or_cfg
+    sa = (c or {}).get(REALLOW_SWITCH[0]) if isinstance(c, dict) else None
+    return isinstance(sa, dict) and sa.get(REALLOW_SWITCH[1]) is True
+
+
+def realow_group_ok(model, g):
+    """a real release group this gate may relabel: one name (REALLOW_GROUP_RX), not a legacy-import label, not the
+    low score itself (tool_set_label) and not empty"""
+    g = str(g or "").strip()
+    legacy = {str(v[1]).upper() for v in (model.d.get("legacy_labels") or {}).values()}
+    return bool(REALLOW_GROUP_RX.match(g)) and g.upper() not in legacy and not tool_set_label(model, g)
+
+
+def _orig_lang(item):
+    o = ((item or {}).get("originalLanguage") or {}) if isinstance((item or {}).get("originalLanguage"), dict) else {}
+    o = str(o.get("name") or "").strip()
+    return "" if o in _UNKNOWN_ORIG else o
+
+
+def dub_problem(f, item, wanted):
+    """the "dubbed" reason's check, one rule for both checks (N3): the title's original language is a wanted one
+    and no audio track of the file is (sub-audit's dub; import-check's "no track in a wanted language" on a title
+    first made in it). Subtitles don't change it: a dub with subtitles is still a dub. -> the problem in words, or
+    None"""
+    orig = _orig_lang(item)
+    if not orig or not _lang_hit([orig.lower()], _lang_set(list(wanted))):
+        return None
+    aud = needs_subs(f, item, wanted)
+    return f"original {orig}, but the audio is {aud}" if aud else None
+
+
+def nosub_problem(f, item, wanted):
+    """the "no-subtitle" reason's check: the title was first made in a language that isn't wanted, no audio track is
+    a wanted one, and no subtitle in the file is (an external one, Bazarr's, is checked by relabel-real itself)"""
+    orig = _orig_lang(item)
+    ok = _lang_set(list(wanted))
+    if not orig or _lang_hit([orig.lower()], ok):
+        return None
+    aud = needs_subs(f, item, wanted)
+    if not aud or _lang_hit(subtitle_langs((f or {}).get("mediaInfo")), ok):
+        return None
+    return f"original {orig}; audio {aud}; no subtitle in {'/'.join(wanted)} in the file"
+
+
+REALLOW_BAZARR = None                 # tests set a factory; else SideClient("Bazarr", conf, header="X-API-KEY")
+
+
+def realow_sidecar(model, n, app, item, f, ok, cache):
+    """True when the Bazarr that serves library n knows an external subtitle in a wanted language for this file now,
+    False when it doesn't or no Bazarr serves the library (sub-audit counts the same). Raises RuntimeError when that
+    Bazarr can't be read: then a subtitle it found since can't be ruled out, and the file is left as it is"""
+    conf = next((c for c in bazarr_confs(model) if n in (c.get("instances") or [])), None)
+    if conf is None:
+        return False
+    iid = (item or {}).get("id")
+    key = (n, iid)
+    if key not in cache:
+        mk = REALLOW_BAZARR or (lambda cf: SideClient("Bazarr", cf, header="X-API-KEY"))
+        bc = mk(conf)
+        if app == "radarr":
+            cache[key] = ("radarr", _sidecars(_side_obj(bc, "/api/movies", **{"radarrid[]": iid}).get("data") or [],
+                                              "radarrId").get(iid, set()))
+        else:
+            side = _sidecars(_side_obj(bc, "/api/episodes", **{"seriesid[]": iid}).get("data") or [],
+                             "sonarrEpisodeId")
+            cache[key] = ("sonarr", side)
+    kind, side = cache[key]
+    if kind == "radarr":
+        return _lang_hit(side, ok)
+    return False if not side else None
+
+
+def own_grab_release(cli, app, item_id, f, eps=None):
+    """N5: the release this file came from, as the arr's history says (the import of this file, by path or name,
+    and the grab with the same download id) -> {"release", "blocked" (marked failed: in the arr's Blocklist),
+    "usenet"} or None when history doesn't say. Reads only (the dry run's confirm)"""
+    try:
+        hist = cli.get(f"/history/movie?movieId={item_id}" if app == "radarr" else
+                       f"/history/series?seriesId={item_id}") or []
+    except RuntimeError:
+        return None
+    hist = hist.get("records") if isinstance(hist, dict) else hist
+    hist = [r for r in hist or [] if isinstance(r, dict)]
+    mine = {e.get("id") for e in eps or [] if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")}
+
+    def ours(r):
+        return r.get("movieId") == item_id if app == "radarr" else r.get("episodeId") in mine
+    fp = str(f.get("path") or "")
+    base = os.path.basename(fp or str(f.get("relativePath") or ""))
+    imps = [r for r in hist if _hist_event(r, "downloadFolderImported", 3) and ours(r)]
+    match = [r for r in imps if fp and str((r.get("data") or {}).get("importedPath") or "") == fp] or \
+        [r for r in imps if base and os.path.basename(str((r.get("data") or {}).get("importedPath") or "")) == base]
+    ids = {str(r.get("downloadId") or "").lower() for r in match}
+    if len(ids) != 1 or "" in ids:
+        return None
+    did = ids.pop()
+    grabs = sorted([r for r in hist if _hist_event(r, "grabbed", 1) and str(r.get("downloadId") or "").lower() == did],
+                   key=lambda r: str(r.get("date") or ""), reverse=True)
+    if not grabs or not str(grabs[0].get("sourceTitle") or "").strip():
+        return None
+    proto = str((grabs[0].get("data") or {}).get("protocol") or "").strip().lower()
+    return {"release": str(grabs[0]["sourceTitle"])[:300],
+            "blocked": any(_hist_event(r, "downloadFailed", 4) and str(r.get("downloadId") or "").lower() == did
+                           for r in hist),
+            "usenet": proto in ("1", "usenet") or did.startswith(("sabnzbd_", "nzbget"))}
+
+
+def realow_why_not(model, app, f, it, prof, pscore, fmt_id, eps=None):
+    """("", "") when relabel-real may give this file the low score, else (code, why in plain words): the codes of
+    relabel-replace (REPLABEL_LEFT_CODES, the page's next steps) where they mean the same, plus "not-real" and
+    "already-low" (its score is at or under the low one already: the upgrade search replaces it as it is)"""
+    g = (f.get("releaseGroup") or "").strip()
+    if not realow_group_ok(model, g):
+        return "not-real", (f"its stored release group is {g or '(none)'}, not a release group this button changes "
+                            "(a legacy label has its own button on Audio language)")
+    if "remux" in json.dumps(f.get("quality") or {}).lower():
+        return "remux", "a remux: a new copy would be an encode; replace it by hand if you want another one"
+    if not it.get("monitored"):
+        return "title-unmonitored", "the title isn't monitored, so the upgrade search never looks for it"
+    if app == "sonarr":
+        sm = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
+        if sm.get(f.get("seasonNumber")) is False:
+            return "season-unmonitored", "its season isn't monitored, so the upgrade search never looks for it"
+        mine = [e for e in eps or [] if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")
+                and f.get("id") is not None]
+        if mine and not any(e.get("monitored") for e in mine):
+            return "episode-unmonitored", (("its episode isn't" if len(mine) == 1 else "none of its episodes is")
+                                           + " monitored (its season is), so the upgrade search never looks for it")
+    if not prof:
+        return "no-profile", "its quality profile wasn't found in the arr"
+    if prof.get("upgradeAllowed") is False:
+        return "keep", (f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search "
+                        "replaces it")
+    new = pscore.get(fmt_id)
+    if not isinstance(new, int):
+        return "needs-plan", (f"its profile '{prof.get('name')}' doesn't score the low label yet: apply the plan "
+                              "first (Changes → Apply)")
+    old = f.get("customFormatScore")
+    if isinstance(old, int) and not isinstance(old, bool) and old <= new:
+        return "already-low", (f"it scores {old} already, at or under the low score ({new}): the upgrade search "
+                               "replaces it as it is")
+    return "", ""
+
+
+def cmd_relabel_real(model, args):
+    """To fix → Dubbed / Foreign-language titles with no subtitle → Let the upgrade search replace…: files with a REAL
+    release group get the LEGACYREPLACE label (scored low), so the upgrade search replaces them. --file=
+    LIB:FILE:REASON:GROUP only (the page: the rows' files as the subtitle check saw them; one whose group changed, or
+    whose reason no longer holds, is left alone). Without --apply: a dry run (reads only; it also reads the arr's
+    history for the release each file came from, N5). --apply needs sub_audit.low_score_real_groups on and
+    --understood, stops at REALLOW_MAX files, reads each file again right before its write and journals first
+    (journals/replace-real-….jsonl; undo: --undo JOURNAL). Never a protected or add-on library. With --page the
+    last line is JSON for the page."""
+    if getattr(args, "undo", None):
+        return undo_page(args, lambda: realow_undo(model, args))
+    if args.apply and not args.understood:
+        die(f"relabel-real --apply needs --understood (the confirm page's tick box: \"{REALLOW_UNDERSTOOD}\"); "
+            "nothing changed")
+    if args.apply and not realow_on(model):
+        die("relabel-real: " + REALLOW_OFF)
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = REALLOW_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1) or not realow_group_ok(model, m.group(4)):
+            die("relabel-real: --file is LIBRARY:FILE_ID:REASON:GROUP (REASON one of " + ", ".join(REALLOW_REASONS)
+                + "; GROUP the file's real release group as stored, never a legacy label or "
+                + replace_label(model)[1] + ")")
+        p = (m.group(1), int(m.group(2)), m.group(3), m.group(4))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if not picks:
+        die("relabel-real: name the files with --file (it never looks through a whole library)")
+    if len(picks) > REALLOW_MAX:
+        die(f"relabel-real: at most {REALLOW_MAX} files at once ({len(picks)} asked); nothing changed")
+    cap = max(1, min(int(getattr(args, "max", None) or REALLOW_MAX), REALLOW_MAX))
+    libs = sorted({p[0] for p in picks})
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"relabel-real: {n} is not a Radarr or Sonarr library in the config")
+        if model.protected(n):
+            die(f"relabel-real: {n} is protected (read-only): its files' groups are never changed here")
+        if cfg.get("mode") == "addon":
+            die(f"relabel-real: {n} is an add-on library: the plan doesn't build the low score's format there")
+    fmt_name, label = replace_label(model)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf if args.page else sys.stdout):
+        banner(model, "relabel-real")
+    clients = connect(model, libs)
+    journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
+        else None
+    rows, refused, more, done, changed, gone, stopped, missing_fmt = [], [], 0, 0, 0, 0, None, []
+    side_cache = {}
+    for n, (cli, app, ver) in sorted(clients.items()):
+        wanted = sub_languages(model, n)
+        ok = _lang_set(wanted)
+        cfs = cli.get("/customformat") or []
+        fmt_id = next((c.get("id") for c in cfs if isinstance(c, dict) and c.get("name") == fmt_name), None)
+        if fmt_id is None:
+            missing_fmt.append(n)
+        profs = {p.get("id"): p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+        pscores = {pid: {fi.get("format"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)}
+                   for pid, p in profs.items()}
+        items, eps_of = {}, {}
+
+        def judge(f, it, reason):
+            """(problem, why not, its code) for one file now: the reason's check, an external subtitle Bazarr found
+            since (no-subtitle), then relabel-real's own conditions"""
+            prob = replace_reason_problem(reason, f, it, wanted, None, None)
+            if not prob:
+                return None, replace_reason_gone(reason), "problem-gone"
+            if reason == "no-subtitle":
+                try:
+                    side = realow_sidecar(model, n, app, it, f, ok, side_cache)
+                except (RuntimeError, AttributeError, TypeError, ValueError) as e:
+                    return prob, ("the Bazarr that serves this library couldn't be read, so a subtitle it found "
+                                  f"since can't be ruled out ({redact(str(e))[:80]})"), "bazarr-unread"
+                if side is None and app == "sonarr":
+                    eps = _replabel_eps(cli, app, f, eps_of)
+                    kind, sc = side_cache.get((n, it.get("id")), ("sonarr", {}))
+                    side = any(_lang_hit(sc.get(e.get("id"), set()), ok) for e in eps
+                               if isinstance(e, dict) and e.get("episodeFileId") == f.get("id"))
+                if side:
+                    return None, "Bazarr has an external subtitle in a language you want for it now", "problem-gone"
+            pid = it.get("qualityProfileId")
+            code, why = realow_why_not(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
+                                       _replabel_eps(cli, app, f, eps_of))
+            return prob, why, code
+        for ln, fid, reason, grp in picks:
+            if ln != n:
+                continue
+            f = _reslabel_read(cli, app, fid)
+            if f is None:
+                gone += 1
+                continue
+            it = _replabel_item(cli, app, f, items)
+            row = {"library": n, "file": fid, "item": it.get("id"), "title": _replabel_title(app, it, f),
+                   "name": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200],
+                   "from": (f.get("releaseGroup") or "").strip()[:60], "to": label, "reason": reason,
+                   "original": _orig_lang(it)[:40]}
+            sn = f.get("seasonNumber")
+            if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0:
+                row["season"] = sn
+            if f.get("id") != fid or row["from"] != grp:
+                changed += 1
+                refused.append(dict(row, code="changed", why="its release group changed since the check that "
+                                                              "listed it (an upgrade, or by hand): left as it is"))
+                continue
+            prob, why, code = judge(f, it, reason)
+            if prob:
+                row["problem"] = prob[:200]
+            if why:
+                refused.append(dict(row, why=why, code=code))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            if not args.apply:
+                g = own_grab_release(cli, app, it.get("id"), f, _replabel_eps(cli, app, f, eps_of))
+                if g:
+                    row["grab"], row["grab_blocked"], row["grab_usenet"] = g["release"], g["blocked"], g["usenet"]
+            rows.append(row)
+        if not args.apply or stopped or fmt_id is None:
+            continue
+        ep = "/episodefile" if app == "sonarr" else "/moviefile"
+        side_cache.clear()                   # Bazarr read again for the apply's own re-check
+        for r in [x for x in rows if x["library"] == n]:
+            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
+            if f is None:
+                gone += 1
+                r["result"] = "gone"
+                continue
+            it = _replabel_item(cli, app, f, items)
+            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+            if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
+                changed += 1
+                r["result"] = "changed"
+                continue
+            f["releaseGroup"] = label
+            try:
+                journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
+                                {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REALLOW_KIND,
+                                reason=r["reason"])
+            except RuntimeError as e:
+                stopped = redact(str(e))[:160]
+                r["result"] = "error"
+                break
+            r["result"] = "set"
+            done += 1
+    summary = [f"{len(rows) + more} file(s) with a real release group can get {label}"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if missing_fmt:
+        summary.append(f"the format '{fmt_name}' isn't in {', '.join(missing_fmt)} yet: apply the plan first "
+                       "(Changes → Apply), then press this again")
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
+                       + (f"; {gone} no longer exist" if gone else ""))
+        if stopped:
+            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay relabeled")
+    elif gone:
+        summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    if args.page:
+        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
+                "original", "code", "season", "grab", "grab_blocked", "grab_usenet")
+        print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r} for r in rows],
+                          "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
+                          "more": more, "needs_plan": sorted(missing_fmt), "format": fmt_name, "label": label,
+                          "switch_on": realow_on(model), "cap": cap, "summary": summary, "journal": jname}))
+    else:
+        for r in rows:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
+                  f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+        for r in refused:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
+        for s_ in summary:
+            print("  " + s_)
+        if journal:
+            print(f"journal: {journal.path}\nundo: relabel-real --undo {journal.path} (dry run), then add --apply")
+        else:
+            print("dry run: nothing was sent (add --apply --understood; sub_audit.low_score_real_groups must be on)")
+    if args.apply and missing_fmt and not done:
+        return 1
+    return 1 if stopped else 0
+
+
+def realow_undo(model, args):
+    """put back the release group a relabel-real run replaced, exactly as its journal holds it, for each file still at
+    LEGACYREPLACE (one upgraded or changed since stays): write_label's shape, journaled first
+    (replace-real-undo-….jsonl). Only that run's own rows (kind REALLOW_KIND). At most REALLOW_UNDO_MAX files a run;
+    the rest are counted. A protected library is left as it is"""
+    try:
+        with open(args.undo) as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+    except (OSError, ValueError) as e:
+        die(f"cannot read the journal {args.undo}: {e}")
+    _, label = replace_label(model)
+    rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REALLOW_KIND and r.get("method") == "PUT"
+            and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
+            and isinstance(r.get("body"), dict) and realow_group_ok(model, r["old"].get("releaseGroup"))
+            and r["body"].get("releaseGroup") == label
+            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
+            and (not args.only or r.get("instance") in args.only)]
+    if not rows:
+        print("nothing to undo in this journal (no label this command set)")
+        return 0
+    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) \
+        if args.apply else None
+    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    for r in reversed(rows):
+        n, path = r["instance"], r["path"]
+        if n not in clients or (n, path) in seen:
+            continue
+        seen.add((n, path))
+        cli, app, ver = clients[n]
+        if path.startswith("/episodefile/") != (app == "sonarr"):
+            continue
+        try:
+            f = cli.get(path) or {}
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):
+                raise
+            gone += 1
+            continue
+        if (f.get("releaseGroup") or "").strip() != label:
+            changed += 1
+            continue
+        old = r["old"]["releaseGroup"]
+        if model.protected(n):
+            ronly += 1
+            continue
+        if k >= REALLOW_UNDO_MAX:
+            over += 1
+            continue
+        k += 1
+        title = str(r.get("title") or "")[:200]
+        if not getattr(args, "page", False):
+            print(f"  {n}: {title[:40]:40} {os.path.basename(str(f.get('relativePath') or ''))[-50:]}  {label} -> {old}")
+        undo_row(title, f"release group ({n}; {r.get('reason') or '?'})", label, old)
+        if args.apply:
+            f["releaseGroup"] = old
+            journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": label},
+                            file=r.get("file"), title=title, kind=REALLOW_KIND + "-undo",
+                            undo_of=os.path.basename(args.undo))
+    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {REALLOW_UNDO_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
           + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
@@ -24433,6 +24927,8 @@ def group_audit_rows(model, app, items, files):
     rows, empty = [], 0
     for it, f in files:
         stored = (f.get("releaseGroup") or "").strip()
+        if tool_set_label(model, stored):
+            continue                  # the low score set on purpose: never "stored wrong", never a Relabel… to undo it
         if not stored:
             empty += 1
         name = os.path.basename(f.get("relativePath") or f.get("path") or "")
@@ -31402,7 +31898,7 @@ BAZARR_KEYS = {"name", "url", "api_key_env", "instances", "timeout", "min_score"
 BAZARR_MIN_SCORE = 80          # percent, as Bazarr's History shows a subtitle's score: below it is a finding
 SEERR_KEYS = {"url", "api_key_env", "timeout", "days"}
 SAB_KEYS = {"name", "url", "api_key_env", "timeout", "path_map", "days", "stuck_hours"}
-SUB_AUDIT_KEYS = {"languages", "instances", "skip_instances"}
+SUB_AUDIT_KEYS = {"languages", "instances", "skip_instances", "low_score_real_groups"}
 SAB_MISC_KEEP = ("download_free", "complete_dir", "download_dir", "direct_unpack", "pause_on_post_processing",
                  "fail_hopeless_jobs")      # "Abort jobs that cannot be completed" (Config > Switches)
 USENET_DEAD_MISSING = 0.1      # a queued job missing more than this share of its articles is likely a dead post
@@ -33830,10 +34326,15 @@ def cmd_act_send(model, args):
         if app == "radarr" and args.season is not None:
             die("a movie has no season")
         prev = rename_preview(cli, app, args.item, args.season)
+        # N15 / building block 8: a file with the low score set on purpose keeps its name (the naming format would
+        # write the label into it); the preview names it with the reason, and the rename leaves it out
+        held = rename_held_ids(model, cli, app, args.item, [r["file"] for r in prev]) if prev else set()
+        kept = [dict(r, why=RENAME_HELD_WHY) for r in prev if r["file"] in held]
+        prev = [r for r in prev if r["file"] not in held]
         if getattr(args, "preview", False):
             if len(prev) > SAFE_RENAME_MAX:
                 die(f"{len(prev)} files to rename: more than {SAFE_RENAME_MAX} at once; rename one season at a time")
-            return out(ok=True, preview={"files": prev})
+            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX]})
         want = [int(x) for x in str(getattr(args, "files", None) or "").split(",") if re.match(r"^\d{1,9}\Z", x)]
         if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
                 len(set(want)) != len(want):
@@ -34030,6 +34531,8 @@ def side_conf_errors(c):
                     isinstance(v, list) and all(isinstance(x, str) for x in v) for k, v in si.items()
                     if not k.startswith("_"))):
                 errs.append('sub_audit.instances maps an instance to its languages, e.g. {"sonarr-anime": ["English"]}')
+            if "low_score_real_groups" in sa and not isinstance(sa["low_score_real_groups"], bool):
+                errs.append("sub_audit.low_score_real_groups must be true or false")
     return errs
 
 
@@ -40409,7 +40912,7 @@ IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
 IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "cleanup_enabled",
                 "add_import_exclusion", "repair_quality", "repair_imports", "delete", "plex_promote", "mover_pause",
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
-                "replace_corrupt", "remove_from_client"}
+                "replace_corrupt", "remove_from_client", "low_score_real_groups"}
 # a field whose value is never read into the proposal: keys, passwords, tokens, user names, cookies, addresses
 _IMPORT_SECRET_RX = re.compile(
     r"(^|[_\-. ])(api[_\-]?key|apikey|key|keys|password|passwd|pass|pwd|token|tokens|secret|secrets|cookie|cookies|"
@@ -43796,6 +44299,16 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("relabel-real", help="files with a real release group that are dubbed, or in another language with no "
+                                 "subtitle in yours: the LEGACYREPLACE label, so the upgrade search replaces them "
+                                 "(dry run unless --apply --understood, with sub_audit.low_score_real_groups on)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:REASON:GROUP",
+                    help="one file as the subtitle check saw it (the page passes these); required")
+    sp.add_argument("--max", type=int, default=REALLOW_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's release groups (dry run without --apply)")
     sp = p("keep-fixed", help="Keep it fixed: the switches the owner turned on (keep_fixed in the config) apply the "
                               "same fix as its single button to what is newly wrong, capped a run (dry run unless "
                               "--apply)")
@@ -43834,7 +44347,7 @@ def main(argv=None):
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
               "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
               "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
-              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
