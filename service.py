@@ -11869,7 +11869,7 @@ class Service:
             add(**kw)
             if ref:
                 items[-1]["ref"] = ref        # the title it is about, for a Dubbed row of the same file (1.F40)
-        for kw in self._import_fix_rows(broken):
+        for kw in self._import_fix_rows(broken, self.search_near_keys()):
             grp_ = kw.pop("igroup", None)
             add(**kw)
             items[-1]["igroup"] = grp_
@@ -12337,14 +12337,13 @@ class Service:
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
                     fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref)
 
-    def _import_fix_rows(self, broken):
+    def _import_fix_rows(self, broken, near=()):
         """the import check's broken-file rows (add()'s arguments), worst kind first (unreadable, no sound, smaller
         than its label, low bitrate, then shorter than expected: import_problem_kind), each kind in the report's
         order; "igroup" names its kind for the list at the top. broken: [(library, row, problems, file id)]. One
         function builds them, so a fold (a season's files as one row) has one place to go"""
         out = []
         broken, folded = fold_short_seasons(broken)
-        near = self.search_near_keys()
         for n, key, season, rows in folded:
             r0 = rows[0][1]
             mins = [m for m in (_SHORT_RX.match(str(o[0])) for _, _, o, _ in rows) if m]
