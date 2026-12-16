@@ -37521,8 +37521,8 @@ def recommendations(svc):
                         "fp": decision_fp([L, now_]), "title": sweep_lane_words(L), "lane": L,
                         "what": f"{sweep_lane_words(L)}: {'no daily limit' if now_ is None else f'{now_} a day'}"})
             continue
-        if n <= 0:
-            continue
+        if n <= 0 or (L == "hdr" and not managed_4k(cfg)):
+            continue                     # 4K HDR without a Managed 4K library would never search (as the Schedule)
         val = lane_suggest(n)
         out.append({"id": f"lanes:{L}", "group": "lanes", "kind": "lane", "lane": L, "value": val,
                     "fp": decision_fp([L, val]), "ticked": True, "writer": True,

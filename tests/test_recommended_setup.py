@@ -408,3 +408,16 @@ class Page(SC.Page):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class No4kLane(unittest.TestCase):
+    """V3: no Managed 4K library: the 4K HDR fix search is never recommended (the Schedule greys it)"""
+    def test_hdr_lane(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        svc = Svc(tmp)
+        svc.reports["search"] = {"fix_lanes": {"language": {"targets": 0}, "badfile": {"targets": 0},
+                                               "hdr": {"targets": 9}}}
+        self.assertNotIn("lanes:hdr", [r["id"] for r in S.recommendations(svc)])
+        svc.cfg["instances"]["uhd"] = {"app": "radarr", "mode": "tiered", "uhd": True}
+        self.assertIn("lanes:hdr", [r["id"] for r in S.recommendations(svc)])
