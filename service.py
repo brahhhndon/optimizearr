@@ -2745,8 +2745,11 @@ class Service:
         if os.path.exists(stop):       # left over from a run that ended before reading it: it would stop the next one
             os.remove(stop)            # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
         remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
+        self._recheck_init()
         if updated:
             self.settle_after_update(prev_ver)
+            if not self.safe_mode:
+                self.queue_after_update(now)
 
     def settle_after_update(self, prev_ver):
         """once, on the first start of a new version: a report job whose last run exited 1 with its own headline
@@ -3894,6 +3897,7 @@ class Service:
             if self.shutdown_at is not None:
                 return
             self._webhook_tick(now)
+            self._recheck_tick(now)
             for n in JOB_ORDER:
                 t = self.next.get(n)
                 if t is not None and now >= t:
@@ -5856,6 +5860,7 @@ class Service:
                                   "state/config-backups)\n")
         with self._quiet_lock():            # tick reads cfg, next and the upgrade search under this lock
             self._maybe_reload(now, force=True)
+        self.want_verify()                  # the config check runs by itself once nothing is staged
         return backup or True
 
     def staged_paths(self):
@@ -7153,6 +7158,257 @@ class Service:
             if "plan" not in self.queue and self.running != "plan":
                 self.queue.append("plan")
 
+    # -- re-check by itself after a fix or a save (RECHECK_*): the read-only check behind a change, queued as Run now
+    # would queue it, a minute later; the recent fixes are kept in state/recent-fixes.json for the rows' lines
+    def _recheck_init(self):
+        self.recheck_path = os.path.join(self.state_dir, RECHECK_FILE)
+        self.recheck_due = {}          # job -> when the service queues it (a fix, a save, an Apply or an update)
+        self.recent_fixes = []         # [{"job", "scope", "do", "item", "at"}], oldest first
+        self.verify_wanted = None      # a save's time: the config check runs once nothing is staged
+        try:
+            with open(self.recheck_path, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            d = {}
+        d = d if isinstance(d, dict) else {}
+        for n, at in (d.get("due") or {}).items() if isinstance(d.get("due"), dict) else ():
+            t = parse_iso(at) if isinstance(at, str) else None
+            if t is not None and recheck_ok_job(n):
+                self.recheck_due[n] = t
+        self.recent_fixes = [e for e in d.get("fixes") or [] if isinstance(e, dict) and isinstance(e.get("job"), str)
+                             and isinstance(e.get("at"), str)][-RECHECK_FIXES_MAX:]
+        vw = d.get("verify_wanted")
+        self.verify_wanted = parse_iso(vw) if isinstance(vw, str) else None
+        global RECHECK_STATE_FN
+        RECHECK_STATE_FN = self.fix_state
+
+    def _recheck_save(self):
+        with self.lock:
+            data = {"due": {n: iso(t) for n, t in self.recheck_due.items()}, "fixes": list(self.recent_fixes),
+                    "verify_wanted": iso(self.verify_wanted)}
+        try:
+            self._write_json(self.recheck_path, data)
+        except OSError as e:
+            note_write(self.recheck_path, e)
+
+    def _recheck_on(self, n):
+        """a read-only check that is on, whose app is set up (one that needs an app first would only say so)"""
+        cfg = self.cfg or {}
+        return recheck_ok_job(n) and self.job_spec(n).get("enabled") is not False and \
+            job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None
+
+    def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None):
+        """a page write or a save worked: queue the checks it names (recheck_jobs) in `delay` seconds; a check already
+        due keeps its earlier time, so several presses in a row run it once. scope (a library or app) and item (an
+        arr id) are kept for the row's "Fixed just now" line. -> the jobs it will run"""
+        if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
+            return ()
+        jobs = tuple(n for n in recheck_jobs(kind, key, block=block, back=back) if self._recheck_on(n))
+        if not jobs:
+            return ()
+        now = self.clock()
+        at = now + datetime.timedelta(seconds=RECHECK_DEBOUNCE if delay is None else delay)
+        with self.lock:
+            for n in jobs:
+                if n not in self.recheck_due or self.recheck_due[n] > at:
+                    self.recheck_due[n] = at
+                self.recent_fixes.append({"job": n, "scope": str(scope)[:100] if scope else None,
+                                          "do": f"{kind}:{key}" if kind != "act" else str(key),
+                                          "item": str(item)[:20] if item else None, "at": iso(now)})
+            cut = now - datetime.timedelta(seconds=RECHECK_KEEP)
+            self.recent_fixes = [e for e in self.recent_fixes if (parse_iso(e.get("at")) or cut) > cut or
+                                 e.get("at") == iso(now)][-RECHECK_FIXES_MAX:]
+        self._recheck_save()
+        self.log("service").write(f"{now:%m-%d %H:%M} {kind} {key}: {', '.join(jobs)} checks again at {at:%H:%M}\n")
+        return jobs
+
+    def want_verify(self):
+        """a config save: the config check runs by itself once nothing is staged (a minute later; never marked passed
+        without running)"""
+        if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
+            return
+        with self.lock:
+            self.verify_wanted = self.clock()
+        self._recheck_save()
+
+    def _recheck_tick(self, now):
+        """(under the tick's lock) move due re-checks into the queue, once each, as Run now does: a job running now
+        waits for its next turn (that run started before the fix), one already queued needs nothing more"""
+        changed = False
+        for n, due in list(self.recheck_due.items()):
+            if now < due or self.running == n:
+                continue
+            del self.recheck_due[n]
+            changed = True
+            if n in self.queue or not self._recheck_on(n):
+                continue
+            self.queue.append(n)
+            self.manual.add(n)                   # keeps the job's own schedule, like Run now
+        vw = self.verify_wanted
+        if vw is not None and (now - vw).total_seconds() >= RECHECK_DEBOUNCE and self.running != "verify":
+            if not self.pending_edits():         # staged changes first: the check runs on the config as it will be
+                self.verify_wanted = None
+                changed = True
+                if "verify" not in self.queue and self._recheck_on("verify"):
+                    self.queue.append("verify")
+                    self.manual.add("verify")
+        if changed:
+            self._recheck_save()
+
+    def fix_state(self, job, scope=None, do=None, item=None):
+        """the newest recent fix of job (for scope, do and item when given): {"state": "checking"} until the job ran
+        after it, then {"state": "after", "ran"}; None when there is none (or it is older than RECHECK_KEEP)"""
+        now = self.clock()
+        with self.lock:
+            hit = None
+            for e in reversed(self.recent_fixes):
+                if e.get("job") != job or (scope is not None and e.get("scope") not in (None, scope)) or \
+                        (do is not None and e.get("do") != do) or \
+                        (item is not None and str(e.get("item") or "") != str(item)):
+                    continue
+                hit = e
+                break
+            if not hit:
+                return None
+            at = parse_iso(hit.get("at"))
+            if at is None or (now - at).total_seconds() > RECHECK_KEEP:
+                return None
+            j = self.jobs.get(job) or {}
+            last = parse_iso(j.get("last"))
+            pending = job in self.recheck_due or job in self.queue or self.running == job
+        if last is None or last <= at or (pending and last <= at + datetime.timedelta(seconds=1)):
+            if (now - at).total_seconds() > RECHECK_CHECKING_MAX or not self._recheck_on(job):
+                return None
+            return {"state": "checking", "job": job, "at": iso(at)}
+        return {"state": "after", "job": job, "at": iso(at), "ran": j.get("last"), "rc": j.get("rc")}
+
+    def out_of_date_jobs(self):
+        """the read-only checks that are on and whose result is out of date: from before the update, from before the
+        last Apply (Edits in the arrs, the audit), or stopped on a setting saved since (a key, a path map). Not ones
+        queued or running"""
+        ap = self.apply_result or {}
+        applied = parse_iso(ap.get("at")) if ap.get("rc") == 0 and not ap.get("promote_error") else None
+        out = []
+        with self.lock:
+            for n in RUN_NOW:
+                if not self._recheck_on(n):
+                    continue
+                v = self._job_view(n)
+                if v["queued"] or v["running"] or v.get("rc") is None:
+                    continue
+                last = parse_iso(v.get("last"))
+                before_apply = n in AFTER_APPLY_JOBS and applied is not None and last is not None and last < applied
+                if v.get("old") or (n == "drift" and v.get("stale")) or before_apply or v.get("key_fixed") or \
+                        v.get("setup_fixed"):
+                    out.append(n)
+        return out
+
+    def run_all_jobs(self, kind):
+        """the jobs a Run all button queues (RUN_ALL_*), before skipping queued and running ones"""
+        if kind == RUN_ALL_OLD:
+            return self.out_of_date_jobs()
+        if kind == RUN_ALL_CHECKS:
+            return [n for n in RUN_NOW if self._recheck_on(n)]
+        if kind == RUN_ALL_FIX:
+            return [n for n in FIX_SOURCES if self._recheck_on(n)]
+        if kind.startswith(RUN_ALL_FOLD) and kind[len(RUN_ALL_FOLD):].isdigit():
+            i = int(kind[len(RUN_ALL_FOLD):])
+            if i < len(SCHEDULE_GROUPS):
+                g = SCHEDULE_GROUPS[i]
+                return [n for n in JOB_ORDER if self._recheck_on(n) and schedule_group(n) == g]
+        return []
+
+    def run_all_counts(self):
+        """what each Run all button would queue now (not counting jobs already queued or running), and the rough time
+        of all read-only checks from their last run times: {"old", "checks", "fix", "minutes"}"""
+        with self.lock:
+            busy = set(self.queue) | {self.running}
+            dur = {n: (self.jobs.get(n) or {}).get("duration") for n in RUN_NOW}
+        out = {}
+        for k, kind in (("old", RUN_ALL_OLD), ("checks", RUN_ALL_CHECKS), ("fix", RUN_ALL_FIX)):
+            out[k] = len([n for n in self.run_all_jobs(kind) if n not in busy])
+        secs = sum(float(dur[n]) for n in self.run_all_jobs(RUN_ALL_CHECKS) if n not in busy and
+                   isinstance(dur.get(n), (int, float)) and not isinstance(dur.get(n), bool))
+        out["minutes"] = max(1, int(round(secs / 60))) if secs else 0
+        return out
+
+    def run_all(self, kind):
+        """a Run all button: queue every job of `kind` (read-only checks only), skipping ones queued, running, or
+        started from the page in the last RUN_NOW_EVERY seconds. -> what was queued, in words (nothing changes, so
+        there is no confirm page)"""
+        if not RUN_ALL_RX.match(str(kind or "")):
+            raise ValueError("That isn't a Run all button the page knows.")
+        if getattr(self, "safe_mode", None):
+            raise ValueError(SAFE_MODE_REFUSAL)
+        now = self.clock()
+        queued, skipped = [], []
+        names = self.run_all_jobs(kind)
+        with self.lock:
+            for n in names:
+                if not recheck_ok_job(n):                     # belt and braces: never a writer
+                    continue
+                last = self.run_now_at.get(n)
+                if n in self.queue or self.running == n or (last is not None and
+                                                            (now - last).total_seconds() < RUN_NOW_EVERY):
+                    skipped.append(n)
+                    continue
+                self.run_now_at[n] = now
+                self.queue.append(n)
+                self.manual.add(n)
+                queued.append(n)
+        if queued:
+            self.log("service").write(f"{now:%m-%d %H:%M} Run all ({kind}): {', '.join(queued)} queued\n")
+        return run_all_words(queued, skipped)
+
+    def queue_after_update(self, now=None):
+        """after an update: every read-only report from before it runs again by itself, a minute apart (the first a
+        minute after the start), so a week after an update no page shows the old version's findings"""
+        now = now or self.clock()
+        with self.lock:
+            olds = [n for n in RUN_NOW if self._recheck_on(n) and self.result_is_old(n)]
+            for i, n in enumerate(olds):
+                self.recheck_due.setdefault(n, now + datetime.timedelta(seconds=UPDATE_STAGGER * (i + 1)))
+        if olds:
+            self._recheck_save()
+            self.log("service").write(f"{now:%m-%d %H:%M} updated: {', '.join(olds)} run again, a minute apart\n")
+        return olds
+
+    def after_update(self):
+        """Status' notice after an update: {"version", "plan": True while no Apply passed since the update (and a
+        library is Managed), "old": out-of-date reports} or None"""
+        vc = parse_iso(getattr(self, "ver_changed_at", None))
+        ap = self.apply_result or {}
+        passed = parse_iso(ap.get("at")) if ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and \
+            not ap.get("promote_error") else None
+        managed = any(isinstance(i, dict) and i.get("mode") != "protect"
+                      for i in ((self.cfg or {}).get("instances") or {}).values())
+        plan = bool(vc and managed and (passed is None or passed < vc))
+        old = len(self.out_of_date_jobs())
+        if not plan and not old:
+            return None
+        return {"version": arrtool.VERSION, "plan": plan, "old": old}
+
+    def changes_badge(self):
+        """the sidebar's Changes to apply badge: (n, "warn", words) while changes are staged, the plan is out of date
+        (the tool or rank data changed, or the settings), a plan holds changes not applied yet, or an update waits for
+        its Apply; else None"""
+        staged = len(self.pending_edits())
+        if staged:
+            return staged, "warn", plural(staged, "change") + " staged, not applied yet"
+        pr = self.plan_result or {}
+        if pr.get("rc") == 0 and pr.get("at"):
+            if pr.get("config_moved") or self.plan_tool_moved():
+                return 1, "warn", "the plan is out of date: run plan and Apply"
+            m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
+            ap = self.apply_result or {}
+            applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
+            if m and not applied:
+                return 1, "warn", "a plan holds changes not applied yet"
+        au = self.after_update()
+        if au and au.get("plan"):
+            return 1, "warn", f"updated to {arrtool.VERSION}: run plan and Apply"
+        return None
+
     def run_plan(self):
         """`plan` (read-only on the arrs) against the pending files if any, else the live ones. The pending files are
         copied to state/planned/<time>/ first and the plan, the apply command and its cp all use that copy: staging
@@ -7508,6 +7764,8 @@ class Service:
                        res.get("summary") or "")
         elif res["rc"] == 0:
             self.resolve("apply from the page failed", "the next Apply passed")
+            # Edits in the arrs and the audit are from before this Apply now: they run again by themselves
+            self.recheck_after("post", APPLY_POST, delay=5)
         self.save()
         return res["rc"]
 
@@ -7580,6 +7838,8 @@ class Service:
         if kind != "rename-plan" and res["rc"] not in (0, None):
             self.alert("page restore or rename failed", res.get("summary") or
                        f"the {kind} stopped with an error (exit code {res['rc']})", "low")
+        elif res["rc"] == 0 and kind:
+            self.recheck_after("page-write", kind, scope=meta.get("instance"))
         self.save()
         return res["rc"]
 
@@ -10233,6 +10493,11 @@ class Service:
                     "it stopped on an error inside Optimizearr. Nothing more was sent; the service log has the details.",
                     f"{type(e).__name__} · service log {self.clock():%m-%d %H:%M}"))
                 self.log("service").write(f"button {f.get('do')} failed: {arrtool.redact(repr(e))}\n")
+            if fn and isinstance(res, dict) and res.get("ok"):
+                try:                                       # the slow buttons' own re-check (RECHECK_ACTS)
+                    self.recheck_after("act", f.get("do"))
+                except Exception:                          # noqa: BLE001  never the button's result
+                    pass
             with self.lock:
                 job.update(res=res, err=err, done=True)
 
@@ -10319,6 +10584,7 @@ class Service:
         if do == "import":
             last = next((x for x in reversed(r.stdout.splitlines()) if x.strip()), "import sent")
             self.mark_queue_acted(f, "import sent")
+            self.recheck_after("act", do, scope=f.get("instance"), back=f.get("back"))
             return {"ok": True, "message": arrtool.redact(last.strip())[:300]}
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
@@ -10342,6 +10608,10 @@ class Service:
                             self.ix_acted[int(t)] = (self.clock(), do, m.group(1))
         if do == "ls-keep":
             res = dict(res, message=str(res.get("message") or "") + self.ls_keep_stage(f))
+        # the check behind the button runs again by itself (RECHECK_ACTS); the row says "Fixed just now" until then
+        self.recheck_after("act", do, scope=f.get("instance") or ("prowlarr" if do in arrtool.FIX_PROWLARR_ACTIONS
+                                                                  else None),
+                           item=f.get("item") or f.get("target"), back=f.get("back"))
         return res
 
     def mark_queue_acted(self, f, what):
@@ -13163,10 +13433,14 @@ class Service:
         if running is None and sweep_on and not os.path.exists(self.stop_file):
             running = "upgrade search"
         # downloads waiting for you are To fix problems already (its badge counts them): no second count on Queue
-        staged = len(self.pending_edits())
-        if staged:
-            # grey: staged changes are the owner's work in progress, not something wrong (nor "press Apply")
-            badges["/changes"] = (staged, "mut")
+        # amber, like To fix's warn count (1.0.7): changes staged, a plan out of date or not applied, or an update
+        # whose new formats wait for plan and Apply
+        try:
+            cb = self.changes_badge()
+        except Exception:                    # noqa: BLE001  a sidebar never fails over its badge
+            cb = None
+        if cb:
+            badges["/changes"] = cb
         # the Setup count is built with Status (the checklist needs it): rebuilt here when it is older than
         # SETUP_BADGE_MAX_AGE or a POST may have answered a step since, so every page's sidebar says what Setup says
         sp_at = getattr(self, "_setup_progress_at", None)
@@ -16935,7 +17209,8 @@ def nav_html(current=None, fix_count=None, badges=None):
         b = badge(u)
         if b:
             one, many = BADGE_WORDS.get(u, ("thing to look at", "things to look at"))
-            n = bspan(b[0], b[1], plural(b[0], one, many))
+            own = badges.get(u)[2] if len(badges.get(u)) > 2 and isinstance(badges.get(u)[2], str) else ""
+            n = bspan(b[0], b[1], own or plural(b[0], one, many))
         # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
         sp = badges.get("setup") if u == "/setup" else None
         if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
@@ -23093,7 +23368,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     if not show_ignored else
                     f"Showing hidden rows · <a href='{_e(page_url('/fix', **here_))}'>"
                     "Hide them again</a>")
-    out = [bar, fix_lib_picker(libs, lib, area, tab, q)]
+    out = [bar, fix_lib_picker(libs, lib, area, tab, q), fix_check_all_html()]
     if not area:
         out.append(fix_tab_lead(tab, counts, areas, split=split if tab == "problems" else None))
     # M12: each tab's one way in, at its top (the sections of a tab have none of their own; an area's page has its own)
@@ -23327,6 +23602,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}", row=rid) if ref else _e(i["what"])
             if ref and sent and tuple(ref) in sent:
                 what += f" <span class='pill p-run'>{_e(sent_label(sent[tuple(ref)]))}</span>"
+            if ref and RECHECK_FIX_JOBS.get(a):
+                # a button pressed on this row: "Fixed just now: checking…" until its check ran again (1.0.7)
+                what += recheck_fix_line(recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]))
             o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
             cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa, i["what"]) if not i["ignored"] \
                 else ""
@@ -26024,7 +26302,8 @@ def render(st, libs=None):
     # say (a library whose folder is gone, the upgrade search's warning), never the step a second time
     hero = needs_you_html(st, hide=bool(open_))
     hero_next = "class=nextstep" in hero
-    out = [hero, status_tiles(st)]
+    # after an update: plan and Apply, and the reports from before it (Run all out of date), until an Apply passes
+    out = [hero, after_update_html(st.get("after_update")), status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time
     if banner and not (gaps and not setup_sweep_warning(cl, na=na)):
@@ -29158,7 +29437,8 @@ def render_tasks(st, anchors=None):
     host = (f"<p class=mut id=config-folder>Paths under <code>/config</code> (a backup's folder, a log) are inside "
             f"the container: on Unraid <code>/config</code> is <code>{_e(UNRAID_CONFIG_DIR)}</code> by default.</p>"
             if st.get("connection") == "local" else "")
-    return page("Tasks", render_sweep_task(st) + render_jobs(st["jobs"], st.get("now"), log_links=True,
+    return page("Tasks", render_sweep_task(st) + run_all_row(st.get("run_all")) +
+                render_jobs(st["jobs"], st.get("now"), log_links=True,
                                                          configured=st.get("configured"),
                                                          fix_counts=st.get("to_fix"), anchors=anchors) + host
                 + zone_note("Run times and next runs"),
@@ -32994,6 +33274,8 @@ def run_now_words(job, msg, back=None):
     """the flash after Run now / Refresh / Verify / Drift: what was queued, and where to watch it"""
     if job == RECHECK_APPS:
         return f"Checking again: {msg} queued. They run within a minute; this page updates when they are done."
+    if RUN_ALL_RX.match(str(job or "")):
+        return str(msg or "")
     try:
         name = job_label(job)[0]
     except Exception:
@@ -35172,13 +35454,18 @@ def _findings_table(fs, back=None):
         means = f.get("means")
         if means is None:
             means = CHECK_MEANS.get(str(f.get("key") or f.get("check") or ""), "")
-        btns = "".join(act_form(a, back, "danger" if a.get("do") in arrtool.FIX_DANGER_ACTIONS else "small")
-                       for a in f.get("acts") or [] if isinstance(a, dict) and a.get("label"))
+        fixed = f.get("fixed") if isinstance(f.get("fixed"), dict) else None
+        checking = bool(fixed and fixed.get("state") == "checking")
+        # a row fixed just now shows that, not its buttons again, until its check has run (1.0.7)
+        btns = "" if checking else "".join(
+            act_form(a, back, "danger" if a.get("do") in arrtool.FIX_DANGER_ACTIONS else "small")
+            for a in f.get("acts") or [] if isinstance(a, dict) and a.get("label"))
         extra = btns + _open_a(str(f.get("open") or ""), f.get("open_app"))
         note = f"<div class=mut>{_e(f['note'])}</div>" if f.get("note") else ""
         link = (f"<a href='{_e(f['link'][0])}'>{_e(f['link'][1])}</a>" if isinstance(f.get("link"), tuple) and
                 str(f["link"][0]).startswith("/") else "")
-        out.append(f"<tr id='{rid}'><td class='{SEV_CLS.get(sev, '')}'>{_e(SEV_WORD.get(sev, sev))}</td>"
+        out.append(f"<tr id='{rid}'><td class='{'mut' if checking else SEV_CLS.get(sev, '')}'>"
+                   f"{_e(SEV_WORD.get(sev, sev))}</td>"
                    f"<td>{check_words_html(f.get('check'))}</td>"
                    f"<td>{_e(means)}</td>"
                    f"<td>{finding_msg_html(SECRET_RX.sub('[redacted]', str(f.get('msg') or '')), [SECRET_RX.sub('[redacted]', str(x)) for x in f['names'] if isinstance(x, (str, int))] if isinstance(f.get('names'), list) else None)}"
@@ -35186,7 +35473,7 @@ def _findings_table(fs, back=None):
                       if isinstance(f.get("steps"), list) else "")
                    + (f"<details class=hmore><summary>{_e(f['fold'][0])}</summary><ul class=alist>"
                       + "".join(f"<li>{_e(x)}</li>" for x in f["fold"][1][:100]) + "</ul></details>"
-                      if isinstance(f.get("fold"), tuple) else "") + "</td>"
+                      if isinstance(f.get("fold"), tuple) else "") + recheck_fix_line(fixed) + "</td>"
                    f"<td><div class=mut>{fix}</div>{note}"
                    + (f"<div class=acts>{extra}{link}</div>" if extra or link else "") + "</td></tr>")
     out.append("</table></div>")
@@ -35270,6 +35557,12 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
             if url:
                 f["open"], f["open_app"] = url, app
         f["acts"] = fleet_acts(kind, n, f, libs, read_only)
+        for a_ in f["acts"] or []:
+            # a fix button pressed on this row: "Fixed just now: checking…" until the Apps check ran again (1.0.7)
+            st_ = recheck_state("fleet", n, a_.get("do"), a_.get("target")) if isinstance(a_, dict) else None
+            if st_:
+                f["fixed"] = st_
+                break
         if kind == "arr" and key == "cutoff-score" and not read_only:
             lib = (libs or {}).get(n) or {}
             if lib.get("mode") in ("tiered", "ladder"):
@@ -43134,13 +43427,17 @@ def _render_config_tab(tab, v, auth):
                 "<td class=when>"
                 f"{cell}</td></tr>{pace_row}")
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
+            # Run these now (1.0.7): the fold's read-only checks that are on, not queued or running already
+            rv_ = runs.get(n) or {}
+            rows[grp + "#ra"] = rows.get(grp + "#ra", 0) + bool(
+                on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
             rows[grp + "#wait"] = rows.get(grp + "#wait", 0) + bool(on and missing)
             # 1.35: a writer that is on but only reports (its remove or write tick off) changes nothing; 3.5: nor
             # does one whose config block isn't set up
             rows[grp + "#writes"] = rows.get(grp + "#writes", 0) + bool(
                 on and not missing and not unset and
                 not ((n == "queue-clean" or n in APPLY_TICK) and spec.get("apply") is not True))
-        folds = []
+        folds, ra_forms = [], []
         want = v_open_job()
         if typed and schedule_job_known(ferr_job):
             want = ferr_job                        # 6.F3: the refused field's group opens
@@ -43174,8 +43471,18 @@ def _render_config_tab(tab, v, auth):
             # the one group a link asked for (?open=<job>, checked against the jobs) opens; without such a link, a
             # group with a recommended job off opens (5.F2)
             opened = " open" if (f"<tr id='job-{_e(want)}'>" in "".join(rows[grp]) if want else off) else ""
+            ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
+            # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
+            ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
+                  f"now ({ra_n})</button> <span class=mut>the read-only checks that are on in this group; nothing "
+                  "here changes anything</span></div>") if ra_n else ""
+            if ra:
+                ra_forms.append(f"<form id='ra-{SCHEDULE_GROUPS.index(grp)}' class=inline method=post "
+                                f"action='/jobs/run'><input type=hidden name=job value='{RUN_ALL_FOLD}"
+                                f"{SCHEDULE_GROUPS.index(grp)}'><input type=hidden name=back "
+                                "value='/settings?tab=schedule'></form>")
             folds.append(f"<details class=sched{opened}><summary><b>{_e(grp)}</b> <span class='mut scnt'>"
-                         f"{_e(state)}</span></summary><table><tr><th>Job</th><th>When</th></tr>"
+                         f"{_e(state)}</span></summary>{ra}<table><tr><th>Job</th><th>When</th></tr>"
                          + "".join(rows[grp]) + "</table></details>")
         # M30 (1.0.6): the page run by the clock says a UTC clock as Notifications does, the amber card with its
         # steps above the schedule, not a grey line inside it
@@ -43183,7 +43490,8 @@ def _render_config_tab(tab, v, auth):
         out.append(zone_card() + "<section class=solo><h2>Schedule</h2>" + note
                    + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=schedule>" + "".join(folds) +
-                   _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form></section>")
+                   _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form>"
+                   + "".join(ra_forms) + "</section>")
     elif tab == "notifications":
         nt = v.get("notify") or {}
         when_sec = ("<section><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
@@ -55288,6 +55596,253 @@ def refusal_html(text):
     return f"<p><span class=errp>{_e(plain)}{' ' + fix if fix else ''}</span></p>{error_detail_html(detail)}"
 
 
+# ------------------------------------------------------------ re-check by itself after a fix or a save (1.0.7)
+# After any change the page makes, or any Settings save, the service queues the read-only check that reported the
+# problem, as Run now would (RUN_NOW only, never a writer), a minute later so several presses in a row queue one run.
+# A job already queued or running isn't queued twice. Until it has run, the row that was fixed says "Fixed just now:
+# checking…" instead of the old warning; after it, the row is gone, or says it was still found. Every page write and
+# every Settings save names its re-check below (a test checks no gate is missing): the jobs, or () with the reason.
+# Jobs whose report covers every library are re-run whole: a partial run (--only) would replace the report with one
+# library's rows, so the library a fix touched is kept only for the "Fixed just now" line.
+RECHECK_DEBOUNCE = 60            # seconds between a fix or a save and its re-check (later presses join it)
+RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)
+RECHECK_CHECKING_MAX = 3 * 3600  # a re-check that never ran (its job turned off) stops saying "checking" after this
+RECHECK_FILE = "recent-fixes.json"
+RECHECK_FIXES_MAX = 60
+UPDATE_STAGGER = 60              # seconds between the re-runs of the reports from before an update
+# in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
+# while it is on), and the other three are not checks (a backup, posters, the template lists)
+RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates")
+# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in the arrs, the audit)
+AFTER_APPLY_JOBS = ("drift", "audit")
+_FIX_BUTTONS = ("fleet",)
+_INDEXER_BUTTONS = ("fleet", "scorecard")
+_NO_ARR_CALL = "it changes only Optimizearr's own state, which the page reads when it opens"
+_ASKS_THE_ARR = "it asks the arr to search, grab or refresh; what arrives shows on the Queue and in the next reports"
+_QUEUE_MARKS = "the Queue page marks the row at once; queue cleaning, which lists the queue, is a writer and never re-run"
+# a page button (an /act "do", or a slow button's kind run by act_start): the checks to run again after it worked
+RECHECK_ACTS = {
+    "search": ((), _ASKS_THE_ARR), "episode-search": ((), _ASKS_THE_ARR), "refresh": ((), _ASKS_THE_ARR),
+    "releases": ((), "it only lists releases"), "episode-releases": ((), "it only lists releases"),
+    "grab": ((), _ASKS_THE_ARR), "queue-grab": ((), _QUEUE_MARKS), "queue-remove": ((), _QUEUE_MARKS),
+    "subs": ((), "it asks Bazarr to search; the subtitle check reads what arrives at its next run"),
+    "sab-resume": ((), "the Queue page reads the download client when it opens"),
+    "nzbget-resume": ((), "the Queue page reads the download client when it opens"),
+    "monitor": ((), "the title's own page reads it from the arr when it opens"),
+    "unmonitor": ((), "the title's own page reads it from the arr when it opens"),
+    "delete-file": (("audit",), ""), "unblock": ((), _ASKS_THE_ARR), "rename": (("audit",), ""),
+    "plex-refresh": (("plex-check",), ""), "plex-fix-date": (("plex-check",), ""),
+    "ms-fix-date": (("media-check",), ""), "ms-refresh": (("media-check",), ""),
+    "ls-keep": ((), "Leaving Soon shows the Keep at once; its own job is a writer"),
+    "snooze": ((), _NO_ARR_CALL), "unsnooze": ((), _NO_ARR_CALL), "snooze-series": ((), _NO_ARR_CALL),
+    "unsnooze-series": ((), _NO_ARR_CALL),
+    "add-title": ((), "a new title: there is no finding to clear"),
+    # the Apps fix buttons: the Apps check (and the indexer scorecard for Prowlarr's indexers)
+    "indexer-disable": (_INDEXER_BUTTONS, ""), "indexer-priority": (_INDEXER_BUTTONS, ""),
+    "indexer-reject-blocklisted": (_FIX_BUTTONS, ""), "delay-protocol": (_FIX_BUTTONS, ""),
+    "mm-propers": (_FIX_BUTTONS, ""), "mm-episode-title": (_FIX_BUTTONS, ""),
+    "prowlarr-retest": (_INDEXER_BUTTONS, ""), "arr-retest": (_FIX_BUTTONS, ""), "prowlarr-sync": (_FIX_BUTTONS, ""),
+    "indexer-delete": (_INDEXER_BUTTONS, ""), "indexer-suggested": (_INDEXER_BUTTONS, ""),
+    # torrent client buttons: the torrent check lists those torrents
+    **{d: (("torrent-audit",), "") for d in arrtool.QBIT_ACTIONS},
+    "quarantine": (("storage-audit", "torrent-audit"), ""), "quarantine-undo": (("storage-audit",), ""),
+    "quarantine-expire": ((), "it empties dated quarantine folders; Storage reads the quarantine when it opens"),
+    "replace-corrupt": ((), "the replacement is searched for; the integrity scan reads every file (slow) and checks "
+                            "the new one at its next run"),
+    "force-import": (("import-check",), ""), "import": (("import-check",), ""),
+    # the slow buttons act_start runs: the dry runs change nothing
+    "undo-preview": ((), "a dry run"), "relabel-preview": ((), "a dry run"), "reslabel-preview": ((), "a dry run"),
+    "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
+    "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
+    "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
+    "queue-bulk": ((), _QUEUE_MARKS),
+}
+# a Restore or naming step run from the page (run_page_write's kinds)
+RECHECK_PAGE_WRITES = {"restore": (("drift",), ""), "rename-format": (("fleet",), ""),
+                       "rename-pilot": (("audit",), ""), "rename-batch": (("audit",), ""),
+                       "rename-plan": ((), "it only reads")}
+# an Integrations or Rules card (a Settings save's block): the check that reads that app or uses those rules
+RECHECK_BLOCKS = {"qbit": ("torrent-audit",), "transmission": ("torrent-audit",), "deluge": ("torrent-audit",),
+                  "rtorrent": ("torrent-audit",), "plex": ("plex-check", "plex-snapshot"),
+                  "jellyfin": ("media-check", "media-snapshot"), "emby": ("media-check", "media-snapshot"),
+                  "prowlarr": ("fleet", "scorecard"), "sab": ("usenet-audit",), "nzbget": ("usenet-audit",),
+                  "seerr": ("requests-audit",), "tautulli": ("watch-audit",), "bazarr": ("sub-audit",),
+                  "fleet": ("fleet",), "sub_audit": ("sub-audit",), "watch_audit": ("watch-audit",),
+                  "quarantine": ("storage-audit",), "queue_clean": (), "leaving_soon": (), "integrity_scan": (),
+                  "detect_deletions": ()}
+_SAVE_ONLY = "the config check runs after every save; nothing else reads this"
+_BLOCK = "block"                  # the card's own row in RECHECK_BLOCKS
+# a Settings save (its form's section): the checks it runs again, besides the config check every save runs
+RECHECK_SECTIONS = {
+    "schedule": ((), "it changes when jobs run; a job turned on runs at its time (or Turn on and run now)"),
+    "job_on": ((), "Turn on and run now queues the job itself"), "sweep_on": ((), _SAVE_ONLY),
+    "start_jobs": ((), "Start the jobs queues the first runs itself"),
+    "notify": ((), _SAVE_ONLY), "notify_add": ((), _SAVE_ONLY), "notify_remove": ((), _SAVE_ONLY),
+    "general": (("fleet",), ""), "connection": (("fleet",), ""), "host_guards": ((), _SAVE_ONLY),
+    "storage_folders": (("storage-audit",), ""),
+    "instance_add": (("fleet",), ""), "instance_add_many": (("fleet",), ""), "instance_remove": (("fleet",), ""),
+    "integration": (_BLOCK, ""), "integration_add": (_BLOCK, ""), "integration_remove": (_BLOCK, ""),
+    "integration_server": (_BLOCK, ""), "integration_server_remove": (_BLOCK, ""), "integration_many": (_BLOCK, ""),
+    "rules": (_BLOCK, ""), "ls_libraries": (("plex-check", "media-check"), ""),
+    "ls_delete": ((), "a writer switch: Leaving Soon re-checks each title before it deletes"),
+    "quarantine_on": ((), _SAVE_ONLY), "writer_switch": ((), _SAVE_ONLY), "ro_exceptions": ((), _SAVE_ONLY),
+    "stop_checking": (("fleet",), ""), "stop_checking_undo": (("fleet",), ""),
+}
+_STAGES_ONLY = "it stages, plans or takes out a change on Changes: no arr changes until Apply"
+_HIDES = "it hides a row; nothing changed in an app"
+# every page POST: "act" (its button's row in RECHECK_ACTS), "section" (its form's row in RECHECK_SECTIONS, and the
+# config check), the jobs, or () with the reason
+RECHECK_POSTS = {
+    "/act": ("act", ""), "/settings/config": ("section", ""),
+    "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
+    "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
+    "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""),
+    "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""),
+    "/leaving-soon/delete": ((), "Leaving Soon is a writer; its page re-reads each title before a delete"),
+    "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
+    "/settings/key": ((), "a key that tests OK re-runs every check a missing key stopped (after_key_ok)"),
+    "/settings/remove": ((), "no finding is fixed by taking a key out"), "/settings/test": ((), "a test only reads"),
+    "/settings/password": ((), "the page login"), "/settings/notify-test": ((), "a test message only"),
+    "/settings/bundle": ((), "a download"), "/settings/viewer": ((), "the page login"),
+    "/settings/notify-mute": ((), "it mutes a push; nothing changed in an app"),
+    "/settings/rollback-moves": ((), "rank moves: Changes says to plan again"),
+    "/settings/webhook": ((), "it sets up incoming webhooks"),
+    "/settings/import": ((), "it reads a file into a proposal"), "/settings/import/stage": ((), _STAGES_ONLY),
+    "/status/hide-setup": ((), "it hides a banner"), "/login": ((), "the page login"), "/logout": ((), "the page login"),
+    "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES),
+    "/jobs/run": ((), "it is a run itself"), "/api/stop-sweep": ((), "it stops the upgrade search"),
+}
+for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
+           "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
+           "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
+           "/changes/convert-tiers", "/changes/legacy"):
+    RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
+RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
+_FIX_BACK_AREA_RX = re.compile(r"^/fix(?:/review)?\?(?:.*&)?area=([a-z]{1,20})(?:[&#].*)?\Z")
+
+
+def recheck_ok_job(n):
+    """a job a re-check or a Run all may queue: a read-only check Run now allows (never a writer, never
+    detect-deletions)"""
+    return n in RUN_NOW and n in JOB_ARGS and n not in RECHECK_NOT_CHECKS
+
+
+def recheck_jobs(kind, key, block=None, back=None):
+    """the checks a page write or a save names (RECHECK_*), in order, each once. kind: "act" (a button's do),
+    "section" (a Settings form), "page-write" (run_page_write's kind) or "post" (a path). back: a To fix button's
+    back address adds the check behind its area"""
+    table = {"act": RECHECK_ACTS, "section": RECHECK_SECTIONS, "page-write": RECHECK_PAGE_WRITES,
+             "post": RECHECK_POSTS}.get(kind) or {}
+    jobs = (table.get(key) or ((), ""))[0]
+    if jobs == _BLOCK:
+        jobs = RECHECK_BLOCKS.get(str(block or ""), ())
+    jobs = list(jobs) if isinstance(jobs, tuple) else []
+    m = _FIX_BACK_AREA_RX.match(str(back or "")) if kind == "act" else None
+    if m and RECHECK_FIX_JOBS.get(m.group(1)) and jobs:
+        jobs.append(RECHECK_FIX_JOBS[m.group(1)])
+    return tuple(n for n in dict.fromkeys(jobs) if recheck_ok_job(n))
+
+
+# the page's view of the recent fixes (Service.fix_state): {"state": "checking" | "after", "at", "ran", "job"} or
+# None. A Service sets it; nothing is shown without one
+RECHECK_STATE_FN = lambda job, scope=None, do=None, item=None: None      # noqa: E731
+
+
+def recheck_state(job, scope=None, do=None, item=None):
+    try:
+        st = RECHECK_STATE_FN(job, scope, do, item)
+    except Exception:                          # a page never fails over this line
+        return None
+    return st if isinstance(st, dict) and st.get("state") in ("checking", "after") else None
+
+
+def recheck_fix_line(st):
+    """the line a row that was just fixed shows: checking (amber-free, neutral) or still found after the fix"""
+    if not st:
+        return ""
+    name = _e(job_label(st.get("job"))[0])
+    if st["state"] == "checking":
+        return (f"<div class=fixnow><span class='pill p-run'>Fixed just now</span> <span class=mut>checking again "
+                f"({name}, within a few minutes)…</span></div>")
+    d = local_dt(st.get("ran"))
+    return (f"<div class='fixnow warn'>Still found after the fix: {name} ran again"
+            + (f" at {d:%H:%M}" if d else "") + " and found it again.</div>")
+
+
+# Run all (Tasks, Settings → Schedule's folds, To fix, Status): read-only checks only, no confirm page (nothing here
+# changes anything). The page sends one of these names to /jobs/run; the service works out the jobs itself
+RUN_ALL_OLD = "run-all-old"              # every check whose result is out of date (an update, an Apply, a fix)
+RUN_ALL_CHECKS = "run-all-checks"        # every read-only check that is on
+RUN_ALL_FIX = "run-all-fix"              # To fix's Check all again: the checks behind its sections
+RUN_ALL_FOLD = "run-all-fold-"           # + a Schedule fold's number: its read-only jobs that are on
+RUN_ALL_RX = re.compile(r"^(?:run-all-old|run-all-checks|run-all-fix|run-all-fold-\d)\Z")
+RUN_ALL_BACKS = frozenset({"/settings?tab=schedule", "/system/tasks", "/", "/fix"})
+
+
+def run_all_form(kind, label, back, n, cls="small"):
+    """a Run all button: a POST to /jobs/run with its kind (the service picks the jobs), or nothing when n is 0"""
+    if not n:
+        return ""
+    return post_form("/jobs/run", {"job": kind, "back": back}, f"{label} ({n})", cls)
+
+
+def run_all_row(ra, back="/system/tasks"):
+    """Tasks' Run all buttons: the checks out of date, and every read-only check that is on (with a rough time from
+    their last runs). Nothing here changes anything, so no confirm page"""
+    if not isinstance(ra, dict) or not (ra.get("old") or ra.get("checks")):
+        return ""
+    old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
+    allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
+    mins = _int(ra.get("minutes"))
+    return (f"<section class=runall id=run-all><div class=btnrow>{old} {allc}</div><p class=mut>Read-only checks only, "
+            "one after another" + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins
+                                   else "") + ". The jobs that change things never run from here.</p></section>")
+
+
+def fix_check_all_html():
+    """To fix's Check all again: the checks behind its sections that are on, queued at once (each section's own
+    Check again, together); nothing when none can run now"""
+    n = 0
+    for job in FIX_SOURCES:
+        try:
+            j = JOB_INFO_FN(job) or {}
+        except Exception:
+            j = {}
+        n += bool(recheck_ok_job(job) and j.get("run_now") and not j.get("queued") and not j.get("running"))
+    btn = run_all_form(RUN_ALL_FIX, "Check all again", "/fix", n)
+    return f"<p class='fxall btnrow'>{btn} <span class=mut>re-runs the checks behind these lists</span></p>" \
+        if btn else ""
+
+
+def run_all_words(queued, skipped):
+    """a Run all's result line: each job it queued by name, and the ones it left (already queued, running, or started
+    from the page in the last two minutes)"""
+    names = lambda ns: ", ".join(job_label(n)[0] for n in ns)                  # noqa: E731
+    left = (f" Left out, already queued, running or started in the last {plural(RUN_NOW_EVERY // 60, 'minute')}: "
+            f"{names(skipped)}." if skipped else "")
+    if not queued:
+        return "Nothing new to run." + left if skipped else "Nothing to run: no check here is on and out of date."
+    return (f"Queued {plural(len(queued), 'check')}: {names(queued)}. They run one after another, starting within a "
+            "minute; Tasks shows each one." + left)
+
+
+def after_update_html(au, back="/"):
+    """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
+    Run all out of date button beside it"""
+    if not au:
+        return ""
+    out = []
+    if au.get("plan"):
+        out.append(f"<p>Updated to {_e(au.get('version'))}. Run plan and Apply so the new formats reach your arrs. "
+                   "<a class=nw href='/changes'>Changes to apply →</a></p>")
+    if au.get("old"):
+        btn = run_all_form(RUN_ALL_OLD, "Run all out of date", back, au["old"])
+        out.append(f"<p class=mut>{plural(au['old'], 'report')} on Tasks {'is' if au['old'] == 1 else 'are'} from "
+                   "before the update or the last Apply. They run again by themselves, a minute apart; or now:</p>"
+                   f"<div class=btnrow>{btn}</div>")
+    return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if out else ""
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     server_version = "optimizearr"
@@ -55852,6 +56407,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "setup wizard", extra={"Location": "/wizard"})
             st = self.service.status()
             st["now_playing"] = self.service.now_playing()
+            try:
+                st["after_update"] = self.service.after_update()
+            except Exception:                # noqa: BLE001  Status never fails over this notice
+                st["after_update"] = None
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
             return self._send(200, json.dumps(self.service.status(), indent=1), "application/json")
@@ -55934,6 +56493,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == "/system/tasks":
             st = self.service.status()
+            try:
+                st["run_all"] = self.service.run_all_counts()
+            except Exception:                # noqa: BLE001  Tasks never fails over its Run all row
+                st["run_all"] = None
             return self._send(200, render_tasks(st, log_shown_anchors(self.service.state_dir, list(st["jobs"]))),
                               "text/html; charset=utf-8")
         if path == "/system/logs":
@@ -56831,7 +57394,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 f = self._form()
                 # an empty page's Run now comes back to that page: only a sidebar path may reach Location
-                if f.get("back") in NAV_PAGES | {"/setup"} | FIX_BACKS | STORAGE_BACKS | MEDIA_TAB_BACKS:
+                if f.get("back") in NAV_PAGES | {"/setup"} | FIX_BACKS | STORAGE_BACKS | MEDIA_TAB_BACKS | RUN_ALL_BACKS:
                     back = f["back"]
                 elif f.get("back") in PAGE_ALIASES:          # a page opened at its old address
                     back = PAGE_ALIASES[f["back"]].split("?", 1)[0]
@@ -56839,6 +57402,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 every = TOOLBAR_REFRESH_EVERY if f.get("via") == "toolbar" and f.get("job") in TOOLBAR_JOBS \
                     else RUN_NOW_EVERY
                 msg = self.service.recheck_apps() if f.get("job") == RECHECK_APPS else \
+                    self.service.run_all(f["job"]) if RUN_ALL_RX.match(f.get("job", "")) else \
                     self.service.run_now(f.get("job", ""), every)
             except ValueError as e:
                 code = 429 if re.search(r"once (?:per|every)\b", arrtool.redact(e)) else 400
@@ -57479,6 +58043,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = f"Stopped checking {n}" + (f", and removed {', '.join(gone)} from Settings → Keys" if gone
                                                  else "") + \
                       f". The old config is state/config-backups/{b}; Undo is under Changed from this page."
+            svc.recheck_after("section", f.get("section"), scope=n)
         except (ValueError, OSError) as e:
             if html_:
                 return self._send(303, "refused", extra={"Location": back_with("/apps", "error",
@@ -58034,6 +58599,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cfg_before = copy.deepcopy(svc.cfg or {})
                 try:
                     saved = svc.save_config(mutate, what, expect_stamp=expect)
+                    if saved:            # the checks behind this card run again by themselves (RECHECK_SECTIONS)
+                        svc.recheck_after("section", f.get("section"), scope=f.get("instance") or f.get("block"),
+                                          block=f.get("block"))
                 except (ValueError, OSError):
                     for e in unstaged:
                         try:
