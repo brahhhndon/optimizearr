@@ -43032,13 +43032,15 @@ def render_torrent_jobs(v):
             + help_line("Five cron fields, e.g. 40 3 * * *. Blank reads Unraid's own mover schedule (share.cfg).")
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
     switches = "".join(render_writer_switch(s_, bool(sw.get(s_))) for s_ in TORRENT_JOB_SWITCHES)
-    return ("<h3 class=igrp id=int-torrent_jobs>Torrent jobs</h3><p class='mut igwhat'>Jobs that stop, start or "
+    # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
+    # first, then the three switches under their own heading, apart from its Save
+    return ("<section id=int-torrent_jobs class=tjobs><h2>Torrent jobs</h2><p class=help>Jobs that stop, start or "
             "recategorize torrents on their own. Each needs a torrent client with its buttons on, its job on Settings "
-            "→ Schedule, and its own switch below (a red confirm).</p>"
-            "<section id=mover-pause class=tjobs><h3>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
+            "→ Schedule, and its own switch at the bottom of this card (turning one on asks first).</p>"
+            "<h3 id=mover-pause>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
             "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
             "</p><p class=help>" + _e(MOVER_SCRIPT_WORDS) + "</p>" + lead + form
-            + switches + "</section>")
+            + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
 def mover_preview_html(preview):

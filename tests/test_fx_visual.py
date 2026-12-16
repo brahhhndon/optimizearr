@@ -83,3 +83,13 @@ class MoverPauseConfirm(unittest.TestCase):
         self.assertIn("hours, whatever the mover says", h)
         self.assertNotIn("dlg-risk", h)
         self.assertIn(S._e(S.MOVER_SCRIPT_WORDS), h)
+
+
+class TorrentJobsCard(unittest.TestCase):
+    """V11: Torrent jobs is one card with a header bar; the switches sit apart from mover pause's Save"""
+    def test_card(self):
+        h = S.render_torrent_jobs({"switches": {}})
+        self.assertTrue(h.startswith("<section id=int-torrent_jobs class=tjobs><h2>Torrent jobs</h2>"))
+        self.assertLess(h.index("Save mover pause…"), h.index("<h3 id=torrent-job-switches>"))
+        self.assertLess(h.index("<h3 id=torrent-job-switches>"), h.index("Turn space pause on…"))
+        self.assertNotIn("class=igrp", h)
