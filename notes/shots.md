@@ -1,1 +1,0 @@
-- README screenshots show the 1.0.7 page: the side menu's Settings group, Status's recommended-settings line, the Queue's Strikes tab and To fix's Check all again.
