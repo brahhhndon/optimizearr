@@ -155,7 +155,9 @@ KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions",
                      # qBittorrent writes, quarantine moves, the ffprobe integrity scan
                      "qbit_writes", "quarantine", "integrity_scan",
                      # repair-quality on rename-only (protected) libraries the owner lists
-                     "quality_repair"}
+                     "quality_repair",
+                     # 1.0.7: Keep it fixed, the standing approvals (each off until its red confirm)
+                     "keep_fixed"}
 # sections that may also be a list of objects (one per server): only apps where two servers can't step on each other
 # (each Bazarr serves its own libraries; each Usenet client downloads its own grabs; each qBittorrent holds its own
 # torrents, read by hash, and a torrent in two of them is a cross-seed the guards keep). block_confs reads them.
@@ -396,7 +398,7 @@ class Model:
                 dl_client_conf_errors(c) + ms_conf_errors(c):
             die(f"config: {e}")
         for e in qbit_writes_conf_errors(c) + quarantine_conf_errors(c) + integrity_conf_errors(c) + \
-                arr_settings_conf_errors(c):
+                arr_settings_conf_errors(c) + keep_fixed_conf_errors(c):
             die(f"config: {e}")
         qh = (c.get("sweep") or {}).get("quiet_hours")
         if qh not in (None, "") and not QUIET_HOURS_RX.match(str(qh)):
@@ -8293,7 +8295,7 @@ def cmd_fix_resolution_label(model, args):
         summary.append(f"{gone} no longer exist (deleted or replaced since the 4K HDR check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
-        keep = ("library", "file", "item", "title", "name", "from", "to", "video", "result", "why")
+        keep = ("library", "file", "item", "title", "name", "from", "to", "video", "result", "why", "from_id", "to_id")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:RESLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:RESLABEL_LIST]],
@@ -8624,7 +8626,9 @@ def cmd_relabel_replace(model, args):
         for f, it, reason in cands:
             row = {"library": n, "file": f.get("id"), "item": it.get("id"), "title": _replabel_title(app, it, f),
                    "name": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200],
-                   "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason}
+                   "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason,
+                   "original": str((it.get("originalLanguage") or {}).get("name") or "")[:40]
+                   if isinstance(it.get("originalLanguage"), dict) else ""}
             prob, why = judge(f, it, reason)
             if prob:
                 row["problem"] = prob[:200]
@@ -8681,7 +8685,8 @@ def cmd_relabel_replace(model, args):
         summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
-        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why")
+        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
+                "original")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:REPLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
@@ -31447,6 +31452,533 @@ def act_fix(model, args, jpath, out):
     return out(ok=True, message=f"{where}: {words} is now {_fix_value_words(value)} for {', '.join(done)} (read back)")
 
 
+# ================================================================= Keep it fixed (1.0.7)
+# Standing approvals the owner turns on, one switch per kind of fix (Settings → Rules → Keep it fixed; each is turned
+# on only by its red danger confirm, AGENTS.md rule 8). The keep-fixed job applies the same fix the matching single
+# button applies, through that button's own gate: Client._fix_write's exact one-field shape (indexer, delay profile,
+# Prowlarr priority), or fix-resolution-label / relabel-replace with their --file picks (each file read again before
+# its write). Capped per run (KEEP_FIXED_CAPS), journaled first, each change with the single fix's own undo. It never
+# fights a value set by hand: it keeps a record of what it set (KEEP_FIXED_STATE); an item whose value differs now
+# was changed by someone else and is left alone, and KEEP_FIXED_REVERTS of those in a row stand the switch down for
+# that library until the owner turns it off and on again. Read only libraries are never touched. A switch that is
+# off, or a run without --apply, only reads: the report is the dry run shown beside each switch. date_fix_libraries
+# is a change to this tool's own config, so the service makes it (it owns config saves and their backups); arrtool
+# only checks the key.
+KEEP_FIXED_SWITCHES = ("reject_blocklisted", "prefer_torrent", "date_fix_libraries", "indexer_priorities",
+                       "fake_4k_labels", "audio_language")
+KEEP_FIXED_ARR_SWITCHES = ("reject_blocklisted", "prefer_torrent", "indexer_priorities", "fake_4k_labels",
+                           "audio_language")      # the ones this command acts on (date_fix_libraries: the service)
+KEEP_FIXED_CAPS = {"reject_blocklisted": 50, "prefer_torrent": 20, "date_fix_libraries": 10,
+                   "indexer_priorities": 20, "fake_4k_labels": 25, "audio_language": 50}
+KEEP_FIXED_STEP = 5                       # indexer priorities: at most this far per indexer per week
+KEEP_FIXED_WEEK_S = 7 * 86400 - 6 * 3600  # weekly, with room for a run that starts a few hours early
+KEEP_FIXED_FILES_S = 20 * 3600            # the two file switches read every file: at most about once a day
+KEEP_FIXED_REVERTS = 2
+KEEP_FIXED_STATE = "keep-fixed.json"
+KEEP_FIXED_REPORT = "keep-fixed-report.json"
+KEEP_FIXED_VIA = "keep-fixed"             # the journal's "via" on every change this job makes
+KEEP_FIXED_ROWS = 200                     # rows a switch's report keeps
+KEEP_FIXED_WORDS = {"reject_blocklisted": "Reject Blocklisted Torrent Hashes",
+                    "prefer_torrent": "Prefer torrent in delay profiles",
+                    "date_fix_libraries": "Date fix: newly fed libraries",
+                    "indexer_priorities": "Indexer priorities from the scorecard",
+                    "fake_4k_labels": "Fake 4K labels",
+                    "audio_language": "No audio in your language"}
+
+
+def keep_fixed_conf_errors(c):
+    k = c.get("keep_fixed")
+    if k is None:
+        return []
+    if not isinstance(k, dict):
+        return ['keep_fixed must be {"reject_blocklisted": false, ...}']
+    bad = sorted(x for x in k if not str(x).startswith("_") and x not in KEEP_FIXED_SWITCHES)
+    errs = [f"unknown keep_fixed key(s) {bad}"] if bad else []
+    return errs + [f"keep_fixed.{x} must be true or false" for x in KEEP_FIXED_SWITCHES
+                   if x in k and not isinstance(k[x], bool)]
+
+
+def keep_fixed_on(c, key):
+    """a switch is on only when the config says exactly true (the owner's red confirm wrote it)"""
+    k = (c or {}).get("keep_fixed")
+    return key in KEEP_FIXED_SWITCHES and isinstance(k, dict) and k.get(key) is True
+
+
+def kf_load(model):
+    """this job's record: per switch, what it set (items), the items it left alone, the reverts counted per library,
+    the libraries it stood down for, the file switches' baseline and the last times it ran"""
+    try:
+        with open(state_path(model, KEEP_FIXED_STATE)) as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = {}
+    sw = st.get("switches") if isinstance(st, dict) and isinstance(st.get("switches"), dict) else {}
+    out = {}
+    for k in KEEP_FIXED_SWITCHES:
+        s = sw.get(k) if isinstance(sw.get(k), dict) else {}
+        out[k] = {"items": {str(i): v for i, v in (s.get("items") or {}).items() if isinstance(v, dict)}
+                  if isinstance(s.get("items"), dict) else {},
+                  "reverts": {str(i): v for i, v in (s.get("reverts") or {}).items() if _plain_int(v)}
+                  if isinstance(s.get("reverts"), dict) else {},
+                  "stood_down": {str(i): str(v) for i, v in (s.get("stood_down") or {}).items()}
+                  if isinstance(s.get("stood_down"), dict) else {},
+                  "baseline": [str(x) for x in s["baseline"]] if isinstance(s.get("baseline"), list) else None,
+                  "last_write": str(s.get("last_write") or ""), "files_at": str(s.get("files_at") or "")}
+    return {"switches": out}
+
+
+def kf_save(model, st):
+    write_json_atomic(state_path(model, KEEP_FIXED_STATE), st, indent=1, sort_keys=True)
+
+
+def _kf_age_s(at, t):
+    try:
+        return (t - datetime.datetime.fromisoformat(str(at))).total_seconds()
+    except ValueError:
+        return None
+
+
+def kf_changed(sst, lib, ikey, value_now, t):
+    """True when this switch set the item and it holds another value now: someone else changed it (the owner, a
+    Prowlarr sync, another tool). It is left alone for good; counted once against its library"""
+    rec = sst["items"].get(ikey)
+    if not isinstance(rec, dict) or "value" not in rec:
+        return False
+    if not rec.get("reverted") and _same_typed(rec.get("value"), value_now):
+        return False
+    if not rec.get("reverted"):
+        rec["reverted"] = t.isoformat(timespec="seconds")
+        sst["reverts"][lib] = int(sst["reverts"].get(lib) or 0) + 1
+        sst.setdefault("_new_reverts", set()).add(lib)
+    return True
+
+
+def kf_undone_from_page(jdir, do, inst, target, value):
+    """the latest page change of this action on this record (the actions journals) set another value than the
+    switch's: an Undo or a press by the owner, so the record keeps it"""
+    try:
+        names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
+    except OSError:
+        return False
+    for f in names[:60]:
+        best = None
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+                    if isinstance(fx, dict) and fx.get("do") == do and str(fx.get("instance") or "") == str(inst) \
+                            and str(fx.get("target")) == str(target) and "after" in fx and \
+                            (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
+                        best = r
+        except OSError:
+            continue
+        if best is not None:
+            return not _same_typed(best["fix"]["after"], value)
+    return False
+
+
+def kf_libraries(model):
+    """the Radarr/Sonarr libraries a switch may change: in the config, not Read only (protect)"""
+    return sorted(n for n, i in (model.c.get("instances") or {}).items()
+                  if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and not model.protected(n))
+
+
+def _kf_row(sw, lib, ident, name, before, after, state="would", why=""):
+    return {"switch": sw, "library": str(lib)[:100], "id": ident, "name": redact(str(name or ident))[:200],
+            "before": before, "after": after, "state": state, "why": why}
+
+
+def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
+    """one field of one record through the single fix's own gate (Client._fix_write: this record as the app has it
+    now, read again inside the gate, with only this field changed), journaled first as that fix with via keep-fixed
+    (Apps → Changed from this page lists it with its Undo), then read back"""
+    ok, before = fix_get(rec, field)
+    fix = {"do": do, "via": KEEP_FIXED_VIA, "instance": inst, "target": rec["id"], "name": name, "field": field,
+           "before": before, "after": value}
+    cli.safe_actions, cli.retry_waits = True, []
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"Keep it fixed: {where}: {name}: {words} {_fix_value_words(before)} → "
+                                     f"{_fix_value_words(value)}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    finally:
+        cli.fix_writes = ()
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        raise RuntimeError(f"{name}: {where} still shows {words} {_fix_value_words(back[1])}")
+
+
+def kf_reject_blocklisted(model, clients, sst, t, jdir):
+    rows = []
+    for n, (cli, _app, _v) in sorted(clients.items()):
+        try:
+            ixs = cli.get("/indexer") or []
+        except RuntimeError as e:
+            rows.append(_kf_row("reject_blocklisted", n, None, n, None, None, "error",
+                                f"indexers not readable ({redact(str(e))[:100]})"))
+            continue
+        for x in ixs:
+            if not isinstance(x, dict) or x.get("protocol") != "torrent" or not _plain_int(x.get("id")):
+                continue
+            ok, v = fix_get(x, "fields." + REJECT_BLOCKLISTED_FIELD)
+            ikey = f"{n}:{x['id']}"
+            if not ok or v is True:
+                if ok:
+                    kf_changed(sst, n, ikey, v, t)      # nothing to do; a revert back to on is not counted
+                continue
+            row = _kf_row("reject_blocklisted", n, x["id"], _fix_name(x, x["id"]), v, True)
+            if kf_changed(sst, n, ikey, v, t):
+                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+            elif kf_undone_from_page(jdir, "indexer-reject-blocklisted", n, x["id"], True):
+                row.update(state="left", why="turned off from Apps → Changed from this page: left alone")
+            rows.append(row)
+    return rows
+
+
+def kf_reject_apply(model, clients, rows, sst, t, jpath):
+    for r in rows:
+        cli = clients[r["library"]][0]
+        path = f"/indexer/{r['id']}"
+        rec = cli.get(path)                       # right before the write: still a torrent indexer with it off?
+        ok, v = fix_get(rec, "fields." + REJECT_BLOCKLISTED_FIELD)
+        if not isinstance(rec, dict) or rec.get("id") != r["id"] or rec.get("protocol") != "torrent" or not ok or \
+                v is not False:
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        fix_secrets(rec)
+        kf_put(cli, jpath, "indexer-reject-blocklisted", r["library"], r["library"], path, rec,
+               "fields." + REJECT_BLOCKLISTED_FIELD, True, _fix_name(rec, r["id"]), FIX_FIELD_ACTIONS[
+                   "indexer-reject-blocklisted"][4])
+        r["state"] = "set"
+        sst["items"][f"{r['library']}:{r['id']}"] = {"value": True, "at": t.isoformat(timespec="seconds"),
+                                                     "library": r["library"]}
+
+
+def _kf_protocols(cli):
+    """(protocols of every download client, protocols of the enabled ones) in one arr"""
+    dcs = [c for c in cli.get("/downloadclient") or [] if isinstance(c, dict)]
+    return {c.get("protocol") for c in dcs}, {c.get("protocol") for c in dcs if c.get("enable")}
+
+
+def kf_prefer_torrent(model, clients, sst, t, jdir):
+    rows = []
+    for n, (cli, _app, _v) in sorted(clients.items()):
+        try:
+            every, enabled = _kf_protocols(cli)
+            profs = [p for p in cli.get("/delayprofile") or [] if isinstance(p, dict) and _plain_int(p.get("id"))]
+        except RuntimeError as e:
+            rows.append(_kf_row("prefer_torrent", n, None, n, None, None, "error",
+                                f"download clients or delay profiles not readable ({redact(str(e))[:100]})"))
+            continue
+        for p in profs:
+            ikey = f"{n}:{p['id']}"
+            if p.get("preferredProtocol") != "usenet":
+                kf_changed(sst, n, ikey, p.get("preferredProtocol"), t)
+                continue
+            row = _kf_row("prefer_torrent", n, p["id"], f"delay profile {p['id']}", "usenet", "torrent")
+            if kf_changed(sst, n, ikey, "usenet", t):
+                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+            elif "usenet" in every:
+                row.update(state="left", why="this library has a Usenet download client: preferring Usenet is "
+                                             "a choice, left alone")
+            elif "torrent" not in enabled:
+                row.update(state="left", why="no torrent download client is on in this library: left alone")
+            elif kf_undone_from_page(jdir, "delay-protocol", n, p["id"], "torrent"):
+                row.update(state="left", why="put back from Apps → Changed from this page: left alone")
+            rows.append(row)
+    return rows
+
+
+def kf_prefer_apply(model, clients, rows, sst, t, jpath):
+    for r in rows:
+        cli = clients[r["library"]][0]
+        every, enabled = _kf_protocols(cli)            # read again: still no Usenet client, a torrent one on?
+        path = f"/delayprofile/{r['id']}"
+        rec = cli.get(path)
+        if "usenet" in every or "torrent" not in enabled or not isinstance(rec, dict) or \
+                rec.get("id") != r["id"] or rec.get("preferredProtocol") != "usenet":
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
+               f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+        r["state"] = "set"
+        sst["items"][f"{r['library']}:{r['id']}"] = {"value": "torrent", "at": t.isoformat(timespec="seconds"),
+                                                     "library": r["library"]}
+
+
+def kf_priorities(model, pcli, sst, t):
+    """the scorecard's suggested priorities, a step of at most KEEP_FIXED_STEP from what Prowlarr has now"""
+    stamp, moves = suggested_priority_moves(model)
+    rows = []
+    for m in moves:
+        try:
+            rec = pcli.get(f"/indexer/{m['id']}")
+        except RuntimeError as e:
+            if "HTTP 404" in str(e):
+                continue
+            raise
+        ok, cur = fix_get(rec, "priority")
+        if not isinstance(rec, dict) or rec.get("id") != m["id"] or not ok or not _plain_int(cur):
+            continue
+        ikey = f"prowlarr:{m['id']}"
+        step = max(-KEEP_FIXED_STEP, min(KEEP_FIXED_STEP, m["after"] - cur))
+        row = _kf_row("indexer_priorities", "Prowlarr", m["id"], m["name"], cur, cur + step)
+        mine = (sst["items"].get(ikey) or {}).get("value")
+        if kf_changed(sst, "Prowlarr", ikey, cur, t):
+            row.update(state="left", why="set by hand since this switch last set it: left alone")
+        elif cur != m["before"] and not _same_typed(mine, cur):
+            row.update(state="left", why="changed in Prowlarr since the scorecard read it: left alone")
+        elif step == 0 or str(rec.get("name") or "") != m["name"]:
+            continue
+        rows.append(row)
+    return stamp, rows
+
+
+def kf_priorities_apply(model, pcli, rows, sst, t, jpath):
+    for r in rows:
+        path = f"/indexer/{r['id']}"
+        rec = pcli.get(path)
+        ok, cur = fix_get(rec, "priority")
+        if not isinstance(rec, dict) or not ok or not _same_typed(cur, r["before"]) or not 1 <= r["after"] <= 50:
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        fix_secrets(rec)
+        kf_put(pcli, jpath, "indexer-priority", "", "Prowlarr", path, rec, "priority", r["after"],
+               _fix_name(rec, r["id"]), "Priority")
+        r["state"] = "set"
+        sst["items"][f"prowlarr:{r['id']}"] = {"value": r["after"], "at": t.isoformat(timespec="seconds"),
+                                               "library": "Prowlarr"}
+
+
+def _kf_call(fn, model, **kw):
+    """run one of the single fixes' own commands in this process, as the page runs it (--page): its last line"""
+    ns = argparse.Namespace(undo=None, apply=False, understood=False, file=[], max=None, only=None, page=True,
+                            reason=None)
+    for k, v in kw.items():
+        setattr(ns, k, v)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn(model, ns)
+    lines = [x for x in buf.getvalue().splitlines() if x.strip()]
+    try:
+        got = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def kf_files(model, sw, libs, sst, t, on):
+    """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, less the ones that were there
+    when the switch was turned on (the baseline: the bulk button is for those), the ones it set that came back (left
+    alone), and for audio_language every title whose original language isn't a wanted one"""
+    if sw == "fake_4k_labels":
+        res = _kf_call(cmd_fix_resolution_label, model, only=libs, max=RESLABEL_MAX)
+    else:
+        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=["no-language"])
+    wanted = {str(x).strip().lower() for x in (model.c.get("import_check") or {}).get("languages") or ["English"]}
+    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))]
+    keys = [f"{r.get('library')}:{r.get('file')}" for r in cands]
+    if sst["baseline"] is None and on:
+        sst["baseline"] = sorted(set(keys))
+        sst["_baseline_new"] = True
+    base = set(sst["baseline"] or [])
+    rows = []
+    for r, k in zip(cands, keys):
+        n = str(r.get("library"))
+        now_v = r.get("from_id") if sw == "fake_4k_labels" else r.get("from")
+        row = _kf_row(sw, n, r["file"], f"{r.get('title') or '?'}: {r.get('name') or ''}", r.get("from"), r.get("to"))
+        if sw == "fake_4k_labels":
+            row.update(spec=f"{n}:{r['file']}:{r.get('from_id')}:{r.get('video')}", video=r.get("video"))
+        else:
+            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:no-language", original=r.get("original"))
+        if kf_changed(sst, n, k, now_v, t):
+            row.update(state="left", why="put back by someone else since this switch set it: left alone")
+        elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
+            row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
+                                          if r.get("original") else "the arr doesn't say its original language"))
+        elif sst["baseline"] is None:
+            row.update(state="old", why="there now: this switch leaves these to To fix's own button and fixes the "
+                                        "new ones")
+        elif k in base:
+            row.update(state="old", why="there before this switch was turned on: To fix's own button sets these")
+        rows.append(row)
+    return rows
+
+
+def kf_files_apply(model, sw, rows, sst, t):
+    picks = [r["spec"] for r in rows]
+    if sw == "fake_4k_labels":
+        res = _kf_call(cmd_fix_resolution_label, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True,
+                       understood=True)
+    else:
+        res = _kf_call(cmd_relabel_replace, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True, understood=True)
+    got = {(str(x.get("library")), x.get("file")): x for x in res.get("rows") or [] if isinstance(x, dict)}
+    for r in rows:
+        x = got.get((r["library"], r["id"]))
+        if x and x.get("result") == "set":
+            r["state"] = "set"
+            sst["items"][f"{r['library']}:{r['id']}"] = {
+                "value": x.get("to") if sw == "audio_language" else _kf_to_id(x),
+                "at": t.isoformat(timespec="seconds"), "library": r["library"], "journal": res.get("journal")}
+        else:
+            r.update(state="left", why="changed since this run read it: left alone" if x else "not set (see the "
+                                                                                                "fix's own words)")
+    return res
+
+
+def _kf_to_id(x):
+    return x.get("to_id") if _plain_int(x.get("to_id")) else x.get("to")
+
+
+def kf_summary_words(sw, rows):
+    """one switch's changes this run, in words for the notice"""
+    done = [r for r in rows if r.get("state") == "set"]
+    if not done:
+        return ""
+    libs = sorted({r["library"] for r in done})
+    where = ", ".join(libs)
+    if sw == "reject_blocklisted":
+        return f"turned on Reject Blocklisted Torrent Hashes for {plural_n(len(done), 'indexer')} in {where}"
+    if sw == "prefer_torrent":
+        return f"set {plural_n(len(done), 'delay profile')} in {where} to prefer torrents"
+    if sw == "indexer_priorities":
+        return "moved the priority of " + ", ".join(f"{r['name']} {r['before']} → {r['after']}" for r in done[:6]) \
+            + (" …" if len(done) > 6 else "") + " in Prowlarr"
+    if sw == "fake_4k_labels":
+        return f"set {plural_n(len(done), 'file')} labelled 2160p to their real size in {where}"
+    return f"gave {plural_n(len(done), 'file')} with no audio in your language the low score in {where}"
+
+
+def cmd_keep_fixed(model, args):
+    """Keep it fixed: for each switch that is on (keep_fixed.<switch> true in the config), apply the same fix the
+    single button applies to what is newly wrong, through that button's gate, at most KEEP_FIXED_CAPS a run.
+    Without --apply, or for a switch that is off: a dry run that only reads (the report shows what it would do).
+    Writes KEEP_FIXED_REPORT; prints KEEP FIXED DONE: (the run's changes, one notice) and KEEP FIXED STOOD DOWN:
+    lines for the service"""
+    t = now()
+    st = kf_load(model)
+    jpath = state_path(model, "journals", f"actions-{t:%Y%m%d}.jsonl")
+    jdir = os.path.dirname(jpath)
+    os.makedirs(jdir, exist_ok=True)
+    try:
+        with open(state_path(model, KEEP_FIXED_REPORT)) as fh:
+            old_rep = json.load(fh)
+    except (OSError, ValueError):
+        old_rep = {}
+    old_sw = old_rep.get("switches") if isinstance(old_rep, dict) and isinstance(old_rep.get("switches"), dict) else {}
+    rep = {"at": t.isoformat(timespec="seconds"), "apply": bool(args.apply), "switches": {}}
+    libs = kf_libraries(model)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        banner(model, "keep-fixed")
+    clients = connect(model, only=libs) if libs else {}
+    for cli, _a, _v in clients.values():
+        cli.retry_waits, cli.timeout = [], 180
+    notes, stood = [], []
+    for sw in KEEP_FIXED_ARR_SWITCHES:
+        sst = st["switches"][sw]
+        on = keep_fixed_on(model.c, sw)
+        sst.pop("_new_reverts", None)
+        if not on:
+            # off: stand-downs, revert counts and the baseline start again when it is turned on; what it set stays
+            # recorded, so a value changed by hand meanwhile is still left alone
+            sst["stood_down"], sst["reverts"], sst["baseline"] = {}, {}, None
+        entry = {"on": on, "rows": [], "note": "", "stood_down": []}
+        try:
+            if sw in ("fake_4k_labels", "audio_language"):
+                age = _kf_age_s(sst["files_at"], t)
+                if age is not None and age < KEEP_FIXED_FILES_S and isinstance(old_sw.get(sw), dict) and \
+                        old_sw[sw].get("on") == on:
+                    rep["switches"][sw] = dict(old_sw[sw], skipped=True)
+                    continue
+                rows = kf_files(model, sw, libs, sst, t, on and args.apply)
+                sst["files_at"] = t.isoformat(timespec="seconds")
+            elif sw == "indexer_priorities":
+                pcli = prowlarr_act_client(model)
+                _stamp, rows = kf_priorities(model, pcli, sst, t)
+                age = _kf_age_s(sst["last_write"], t)
+                if age is not None and age < KEEP_FIXED_WEEK_S:
+                    entry["note"] = "weekly: it moves priorities again after " + (
+                        datetime.datetime.fromisoformat(sst["last_write"]) + datetime.timedelta(days=7)).strftime(
+                        "%Y-%m-%d")
+                    for r in rows:
+                        if r["state"] == "would":
+                            r.update(state="wait", why="next week")
+            elif sw == "reject_blocklisted":
+                rows = kf_reject_blocklisted(model, clients, sst, t, jdir)
+            else:
+                rows = kf_prefer_torrent(model, clients, sst, t, jdir)
+        except Abort as e:
+            entry["note"] = redact(str(e))[:200]
+            rep["switches"][sw] = entry
+            continue
+        except RuntimeError as e:
+            entry["note"] = f"not read: {redact(str(e))[:160]}"
+            rep["switches"][sw] = entry
+            continue
+        # two changes by someone else in a row: this switch stops for that library
+        for lib in sorted(sst.get("_new_reverts") or ()):
+            if int(sst["reverts"].get(lib) or 0) >= KEEP_FIXED_REVERTS and lib not in sst["stood_down"]:
+                sst["stood_down"][lib] = t.isoformat(timespec="seconds")
+                if on:
+                    stood.append(f"{KEEP_FIXED_WORDS[sw]} in {lib}")
+        for r in rows:
+            if r["state"] == "would" and r["library"] in sst["stood_down"]:
+                r.update(state="left", why="this switch stopped for this library: something else changed its fixes "
+                                           f"back {KEEP_FIXED_REVERTS} times")
+        todo = [r for r in rows if r["state"] == "would"]
+        cap = KEEP_FIXED_CAPS[sw]
+        for r in todo[cap:]:
+            r.update(state="over", why=f"over this run's cap of {cap}: the next run")
+        todo = todo[:cap]
+        if on and args.apply and todo:
+            try:
+                if sw == "reject_blocklisted":
+                    kf_reject_apply(model, clients, todo, sst, t, jpath)
+                elif sw == "prefer_torrent":
+                    kf_prefer_apply(model, clients, todo, sst, t, jpath)
+                elif sw == "indexer_priorities":
+                    kf_priorities_apply(model, pcli, todo, sst, t, jpath)
+                    sst["last_write"] = t.isoformat(timespec="seconds")
+                else:
+                    kf_files_apply(model, sw, todo, sst, t)
+            except (Abort, RuntimeError) as e:
+                entry["note"] = f"stopped: {redact(str(e))[:160]}"
+                for r in todo:
+                    if r["state"] == "would":
+                        r.update(state="error", why="not sent: the run stopped before it")
+        for lib in {r["library"] for r in rows if r["state"] == "set"} - set(sst.get("_new_reverts") or ()):
+            sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again
+        sst.pop("_new_reverts", None)
+        sst.pop("_baseline_new", None)
+        entry["rows"] = rows[:KEEP_FIXED_ROWS]
+        entry["stood_down"] = sorted(sst["stood_down"])
+        entry["counts"] = {s: sum(1 for r in rows if r["state"] == s)
+                           for s in ("would", "set", "left", "old", "over", "wait", "error")}
+        rep["switches"][sw] = entry
+        w = kf_summary_words(sw, rows)
+        if w:
+            notes.append(w)
+    kf_save(model, st)
+    write_json_atomic(state_path(model, KEEP_FIXED_REPORT), rep, default=str)
+    for s in stood:
+        print(f"KEEP FIXED STOOD DOWN: {s}: something else changed its fixes back {KEEP_FIXED_REVERTS} times, so it "
+              "stopped there. Turn the switch off and on again on Settings → Rules → Keep it fixed to start again.")
+    if notes:
+        print("KEEP FIXED DONE: " + "; ".join(notes))
+    on_n = sum(1 for e in rep["switches"].values() if e.get("on"))
+    would = sum((e.get("counts") or {}).get("would", 0) for e in rep["switches"].values())
+    done = sum((e.get("counts") or {}).get("set", 0) for e in rep["switches"].values())
+    print(f"KEEP IT FIXED: {(f'{on_n} switch' + ('' if on_n == 1 else 'es'))} on; {plural_n(done, 'change')} made"
+          + (f"; {would} would change with its switch on" if would else ""))
+    return 0
+
+
 # ================================================================= Force import
 # A download the arr blocked only because it thinks the main file is a sample, or because it matched the title by id
 # (MatchedToMovieById / MatchedToSeriesById): ask the arr to import it as the arr itself matched it (its own movie, or
@@ -41690,6 +42222,10 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("keep-fixed", help="Keep it fixed: the switches the owner turned on (keep_fixed in the config) apply the "
+                              "same fix as its single button to what is newly wrong, capped a run (dry run unless "
+                              "--apply)")
+    sp.add_argument("--apply", action="store_true", help="act for the switches that are on (the service adds it)")
     sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
     sp.add_argument("dir", help="the backup folder to restore from")
     sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
@@ -41744,7 +42280,8 @@ def main(argv=None):
               "media-check": cmd_media_check, "media-snapshot": cmd_media_snapshot,
               "media-addedat": cmd_media_addedat, "ls-delete": cmd_ls_delete,
               "detect-deletions": cmd_detect_deletions, "profile-templates": cmd_profile_templates, "import": cmd_import,
-              "hygiene-audit": cmd_hygiene_audit, "lidarr-report": cmd_lidarr_report, "arr-settings": cmd_arr_settings, **UI_EXTRA_CMDS}[a.cmd]
+              "hygiene-audit": cmd_hygiene_audit, "lidarr-report": cmd_lidarr_report, "arr-settings": cmd_arr_settings,
+              "keep-fixed": cmd_keep_fixed, **UI_EXTRA_CMDS}[a.cmd]
         return fn(model, a) or 0
     except Abort as e:
         print(f"\nSTOP: {redact(e)}", file=sys.stderr)

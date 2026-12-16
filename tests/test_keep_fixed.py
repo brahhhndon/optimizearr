@@ -1,0 +1,399 @@
+"""Keep it fixed (1.0.7): the standing approvals. Each switch is off by default, turned on only through its red danger
+confirm (a tick box the service checks; arrtool acts only on a switch the config sets to exactly true), applies the
+same fix as the single button through that button's own gate, capped a run, journaled first with the single fix's
+Undo, never fights a value someone else set (two in a row stand it down for that library), and shows a dry run.
+Offline fakes only. Run: python3 -m unittest discover -s tests -v"""
+import copy, io, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_apps_buttons as AB  # noqa: E402
+
+ROOT = os.path.dirname(HERE)
+
+
+def kargs(apply=False):
+    return type("A", (), {"apply": apply, "only": None})()
+
+
+class KFBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = {"instances": {"rad": {"app": "radarr", "mode": "tiered"},
+                                  "ro": {"app": "radarr", "mode": "protect"}}, "keep_fixed": {}}
+        self.model = AB.FakeModel(self.cfg, self.tmp)
+        self.rad = AB.FakeApp("radarr", "rad", False, {
+            "/indexer/3": AB.indexer(3, "A (Prowlarr)"), "/indexer/4": AB.indexer(4, "B (Prowlarr)"),
+            "/indexer/9": AB.indexer(9, "Nzb", protocol="usenet"),
+            "/delayprofile/1": {"id": 1, "preferredProtocol": "usenet", "enableUsenet": True, "enableTorrent": True,
+                                "tags": [], "order": 2147483647},
+            "/downloadclient": [{"id": 1, "protocol": "torrent", "enable": True}]})
+        self.prowlarr = AB.FakeApp(records={"/indexer/5": AB.indexer(5, "Slow", priority=25),
+                                            "/indexer/6": AB.indexer(6, "Fast", priority=25)})
+        self.connected = []
+        self.files = {"fake_4k_labels": [], "audio_language": []}
+        self.file_calls = []
+
+    def _get_list(self, orig):
+        app = self.rad
+
+        def send(method, path, data):
+            if method == "GET" and path == "/delayprofile":
+                return [copy.deepcopy(v) for k, v in sorted(app.records.items()) if k.startswith("/delayprofile/")]
+            return orig(method, path, data)
+        return send
+
+    def fake_files(self, kind):
+        def run(model, ns):
+            self.file_calls.append((kind, list(ns.file or []), ns.apply, ns.understood, ns.max))
+            rows = self.files[kind]
+            if ns.file:
+                specs = set(ns.file)
+                out = []
+                for r in rows:
+                    spec = (f"{r['library']}:{r['file']}:{r['from_id']}:{r['video']}" if kind == "fake_4k_labels" else
+                            f"{r['library']}:{r['file']}:{r['from']}:no-language")
+                    if spec in specs:
+                        out.append(dict(r, result="set") if ns.apply else r)
+                rows = out[:ns.max]
+            print(json.dumps({"ok": True, "rows": rows, "refused": [], "journal": "res-label-1.jsonl"}))
+            return 0
+        return run
+
+    def run_kf(self, apply=True):
+        self.rad._send = self._get_list(AB.FakeApp._send.__get__(self.rad))
+        clients = {"rad": (self.rad, "radarr", "5.0")}
+
+        def conn(model, only=None, **k):
+            self.connected.append(list(only or []))
+            return {n: clients[n] for n in only or [] if n in clients}
+        out = io.StringIO()
+        with mock.patch.object(T, "connect", conn), \
+                mock.patch.object(T, "prowlarr_act_client", lambda model: self.prowlarr), \
+                mock.patch.object(T, "banner", lambda *a, **k: None), \
+                mock.patch.object(T, "cmd_fix_resolution_label", self.fake_files("fake_4k_labels")), \
+                mock.patch.object(T, "cmd_relabel_replace", self.fake_files("audio_language")), \
+                mock.patch.object(sys, "stdout", out):
+            T.cmd_keep_fixed(self.model, kargs(apply))
+        self.out = out.getvalue()
+        self.assertNotIn(AB.APIKEY, self.out)
+        with open(os.path.join(self.tmp, T.KEEP_FIXED_REPORT)) as fh:
+            return json.load(fh)
+
+    def journal(self):
+        d = os.path.join(self.tmp, "journals")
+        text = ""
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            with open(os.path.join(d, f)) as fh:
+                text += fh.read()
+        self.assertNotIn(AB.APIKEY, text)
+        self.assertNotIn(AB.COOKIE, text)
+        return [json.loads(x) for x in text.splitlines()]
+
+    def reject(self, i):
+        return T.fix_get(self.rad.records[f"/indexer/{i}"], "fields." + T.REJECT_BLOCKLISTED_FIELD)[1]
+
+
+class OffByDefault(KFBase):
+    def test_nothing_written_while_off(self):
+        rep = self.run_kf(apply=True)
+        self.assertEqual(self.rad.sent, [])
+        self.assertEqual(self.prowlarr.sent, [])
+        self.assertEqual(self.journal(), [])
+        e = rep["switches"]["reject_blocklisted"]
+        self.assertFalse(e["on"])
+        # the dry run: what it would do, read only
+        self.assertEqual(sorted((r["id"], r["state"]) for r in e["rows"]), [(3, "would"), (4, "would")])
+        self.assertEqual([r["state"] for r in rep["switches"]["prefer_torrent"]["rows"]], ["would"])
+        self.assertIn("KEEP IT FIXED: 0 switches on", self.out)
+        self.assertNotIn("KEEP FIXED DONE", self.out)
+
+    def test_only_exactly_true_turns_one_on(self):
+        for v in ("true", 1, "yes", None):
+            self.assertFalse(T.keep_fixed_on({"keep_fixed": {"reject_blocklisted": v}}, "reject_blocklisted"))
+        self.assertTrue(T.keep_fixed_on({"keep_fixed": {"reject_blocklisted": True}}, "reject_blocklisted"))
+        self.assertFalse(T.keep_fixed_on({"keep_fixed": {"nope": True}}, "nope"))
+        self.assertEqual(T.keep_fixed_conf_errors({"keep_fixed": {"reject_blocklisted": "true"}}),
+                         ["keep_fixed.reject_blocklisted must be true or false"])
+        self.assertTrue(T.keep_fixed_conf_errors({"keep_fixed": {"other": True}}))
+        self.assertEqual(T.keep_fixed_conf_errors({"keep_fixed": {s: False for s in T.KEEP_FIXED_SWITCHES}}), [])
+
+    def test_dry_run_never_writes_even_when_on(self):
+        self.cfg["keep_fixed"] = {s: True for s in T.KEEP_FIXED_SWITCHES}
+        self.run_kf(apply=False)
+        self.assertEqual(self.rad.sent, [])
+        self.assertEqual(self.journal(), [])
+
+    def test_read_only_libraries_are_never_read_for_a_change(self):
+        self.cfg["keep_fixed"] = {"reject_blocklisted": True}
+        self.run_kf()
+        self.assertTrue(all("ro" not in c for c in self.connected))
+        self.assertEqual(T.kf_libraries(self.model), ["rad"])
+
+
+class RejectBlocklisted(KFBase):
+    def setUp(self):
+        super().setUp()
+        self.cfg["keep_fixed"] = {"reject_blocklisted": True}
+
+    def test_sets_through_the_single_fix_gate_journaled_with_undo(self):
+        rep = self.run_kf()
+        self.assertIs(self.reject(3), True)
+        self.assertIs(self.reject(4), True)
+        self.assertEqual(T.fix_get(self.rad.records["/indexer/3"], "fields.apiKey")[1], AB.APIKEY)   # nothing else
+        self.assertEqual([x[0] for x in self.rad.sent], ["PUT", "PUT"])
+        rows = self.journal()
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok", "attempt", "ok"])
+        fx = rows[1]["fix"]
+        self.assertEqual((fx["do"], fx["via"], fx["instance"], fx["target"], fx["before"], fx["after"]),
+                         ("indexer-reject-blocklisted", "keep-fixed", "rad", 3, False, True))
+        self.assertTrue(rows[1]["what"].startswith("Keep it fixed: rad:"))
+        self.assertIn("KEEP FIXED DONE: turned on Reject Blocklisted Torrent Hashes for 2 indexers in rad", self.out)
+        self.assertEqual(rep["switches"]["reject_blocklisted"]["counts"]["set"], 2)
+        # its Undo is the single fix's own: the old value is the latest journaled before
+        self.assertEqual(T.fix_journaled_before(os.path.join(self.tmp, "journals"), "indexer-reject-blocklisted",
+                                                "rad", 3), (True, False))
+        # the next run has nothing to do
+        self.rad.sent.clear()
+        self.run_kf()
+        self.assertEqual(self.rad.sent, [])
+
+    def test_the_gate_refuses_another_field(self):
+        self.rad.safe_actions = True
+        self.rad.fix_writes = [{"kind": "field", "method": "PUT", "path": "/indexer/3", "read": "/indexer/3",
+                                "field": "fields." + T.REJECT_BLOCKLISTED_FIELD, "value": True}]
+        rec = self.rad.get("/indexer/3")
+        with self.assertRaises(T.Abort):
+            self.rad.put("/indexer/3", dict(T.fix_set(rec, "fields." + T.REJECT_BLOCKLISTED_FIELD, True), priority=1))
+
+    def test_cap_per_run(self):
+        for i in range(10, 70):
+            self.rad.records[f"/indexer/{i}"] = AB.indexer(i, f"X{i}")
+        rep = self.run_kf()
+        c = rep["switches"]["reject_blocklisted"]["counts"]
+        self.assertEqual(c["set"], T.KEEP_FIXED_CAPS["reject_blocklisted"])
+        self.assertEqual(c["over"], 62 - T.KEEP_FIXED_CAPS["reject_blocklisted"])
+        self.assertEqual(sum(1 for x in self.rad.sent if x[0] == "PUT"), 50)
+
+    def test_changed_back_is_left_alone_and_two_stand_it_down(self):
+        self.run_kf()
+        # a Prowlarr sync turns both off again
+        for i in (3, 4):
+            self.rad.records[f"/indexer/{i}"] = AB.indexer(i, f"{'AB'[i - 3]} (Prowlarr)")
+        self.rad.sent.clear()
+        rep = self.run_kf()
+        self.assertEqual(self.rad.sent, [])                                   # never fought
+        rows = rep["switches"]["reject_blocklisted"]["rows"]
+        self.assertTrue(all(r["state"] == "left" and "someone else" in r["why"] for r in rows))
+        self.assertEqual(rep["switches"]["reject_blocklisted"]["stood_down"], ["rad"])
+        self.assertIn("KEEP FIXED STOOD DOWN: Reject Blocklisted Torrent Hashes in rad", self.out)
+        # a new indexer in a stood-down library: left alone too
+        self.rad.records["/indexer/12"] = AB.indexer(12, "New")
+        rep = self.run_kf()
+        self.assertEqual(self.rad.sent, [])
+        new = [r for r in rep["switches"]["reject_blocklisted"]["rows"] if r["id"] == 12][0]
+        self.assertEqual(new["state"], "left")
+        self.assertIn("stopped for this library", new["why"])
+        # turned off, then on again: it starts again (the two it set and saw changed stay left alone)
+        self.cfg["keep_fixed"]["reject_blocklisted"] = False
+        self.run_kf()
+        self.cfg["keep_fixed"]["reject_blocklisted"] = True
+        rep = self.run_kf()
+        self.assertIs(self.reject(12), True)
+        self.assertIs(self.reject(3), False)
+
+    def test_one_revert_does_not_stand_down(self):
+        self.run_kf()
+        self.rad.records["/indexer/3"] = AB.indexer(3, "A (Prowlarr)")
+        rep = self.run_kf()
+        self.assertEqual(rep["switches"]["reject_blocklisted"]["stood_down"], [])
+
+    def test_an_undo_from_the_page_is_left_alone(self):
+        jd = os.path.join(self.tmp, "journals")
+        os.makedirs(jd)
+        with open(os.path.join(jd, "actions-20261201.jsonl"), "w") as fh:
+            fh.write(json.dumps({"at": "2026-12-01T10:00:00", "phase": "ok", "fix": {
+                "do": "indexer-reject-blocklisted", "instance": "rad", "target": 3, "before": True,
+                "after": False}}) + "\n")
+        rep = self.run_kf()
+        r3 = [r for r in rep["switches"]["reject_blocklisted"]["rows"] if r["id"] == 3][0]
+        self.assertEqual(r3["state"], "left")
+        self.assertIs(self.reject(3), False)
+        self.assertIs(self.reject(4), True)
+
+
+class PreferTorrent(KFBase):
+    def setUp(self):
+        super().setUp()
+        self.cfg["keep_fixed"] = {"prefer_torrent": True}
+
+    def test_sets_torrent_while_no_usenet_client(self):
+        self.run_kf()
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+        fx = [r for r in self.journal() if r["phase"] == "ok"][0]["fix"]
+        self.assertEqual((fx["do"], fx["via"], fx["before"], fx["after"]), ("delay-protocol", "keep-fixed",
+                                                                            "usenet", "torrent"))
+
+    def test_any_usenet_client_leaves_it(self):
+        self.rad.records["/downloadclient"].append({"id": 2, "protocol": "usenet", "enable": False})
+        rep = self.run_kf()
+        self.assertEqual(self.rad.sent, [])
+        self.assertIn("Usenet download client", rep["switches"]["prefer_torrent"]["rows"][0]["why"])
+
+
+class Priorities(KFBase):
+    def setUp(self):
+        super().setUp()
+        self.cfg["keep_fixed"] = {"indexer_priorities": True}
+        with open(os.path.join(self.tmp, "scorecard.json"), "w") as fh:
+            json.dump({"at": "2026-12-13T06:30:00",
+                       "indexer_health": {"rows": [{"id": 5, "name": "Slow"}, {"id": 6, "name": "Fast"}]},
+                       "indexers": [{"indexer": "Slow", "priority": 25, "suggest": 50},
+                                    {"indexer": "Fast", "priority": 25, "suggest": 22}]}, fh)
+
+    def test_steps_at_most_five_weekly(self):
+        rep = self.run_kf()
+        self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 30)
+        self.assertEqual(self.prowlarr.records["/indexer/6"]["priority"], 22)
+        oks = [r["fix"] for r in self.journal() if r["phase"] == "ok"]
+        self.assertTrue(all(f["do"] == "indexer-priority" and f["via"] == "keep-fixed" and f["instance"] == ""
+                            for f in oks))
+        self.assertEqual(rep["switches"]["indexer_priorities"]["counts"]["set"], 2)
+        # the next run in the same week waits
+        self.prowlarr.sent.clear()
+        rep = self.run_kf()
+        self.assertEqual(self.prowlarr.sent, [])
+        self.assertIn("weekly", rep["switches"]["indexer_priorities"]["note"])
+
+    def test_set_by_hand_since_is_left_alone(self):
+        self.run_kf()
+        st = T.kf_load(self.model)
+        st["switches"]["indexer_priorities"]["last_write"] = "2026-01-01T00:00:00"
+        T.kf_save(self.model, st)
+        self.prowlarr.records["/indexer/5"]["priority"] = 40           # the owner, in Prowlarr
+        self.prowlarr.sent.clear()
+        rep = self.run_kf()
+        r5 = [r for r in rep["switches"]["indexer_priorities"]["rows"] if r["id"] == 5][0]
+        self.assertEqual(r5["state"], "left")
+        self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 40)
+        self.assertNotIn(("PUT", "/indexer/5"), [(m, p) for m, p, _b in self.prowlarr.sent])
+
+
+class Files(KFBase):
+    def setUp(self):
+        super().setUp()
+        self.files["fake_4k_labels"] = [
+            {"library": "rad", "file": 11, "title": "Old (2001)", "name": "a.mkv", "from": "WEBDL-2160p",
+             "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x800"}]
+        self.files["audio_language"] = [
+            {"library": "rad", "file": 21, "title": "Native (2010)", "name": "n.mkv", "from": "LEGACY264",
+             "to": "LEGACYREPLACE", "original": "English"},
+            {"library": "rad", "file": 22, "title": "Foreign (2011)", "name": "f.mkv", "from": "LEGACY264",
+             "to": "LEGACYREPLACE", "original": "French"}]
+
+    def test_files_there_when_turned_on_are_the_baseline(self):
+        self.cfg["keep_fixed"] = {"fake_4k_labels": True, "audio_language": True}
+        rep = self.run_kf()
+        self.assertEqual([c for c in self.file_calls if c[2]], [])                # nothing applied
+        self.assertEqual([r["state"] for r in rep["switches"]["fake_4k_labels"]["rows"]], ["old"])
+
+    def new_files(self):
+        self.cfg["keep_fixed"] = {"fake_4k_labels": True, "audio_language": True}
+        self.run_kf()
+        self.files["fake_4k_labels"].append(
+            {"library": "rad", "file": 12, "title": "New (2024)", "name": "b.mkv", "from": "WEBDL-2160p",
+             "from_id": 18, "to": "WEBDL-1080p", "to_id": 3, "video": "1920x1080"})
+        self.files["audio_language"] += [
+            {"library": "rad", "file": 23, "title": "New native", "name": "x.mkv", "from": "LEGACY264",
+             "to": "LEGACYREPLACE", "original": "English"},
+            {"library": "rad", "file": 24, "title": "New foreign", "name": "y.mkv", "from": "LEGACY264",
+             "to": "LEGACYREPLACE", "original": "Japanese"}]
+        st = T.kf_load(self.model)
+        for s in ("fake_4k_labels", "audio_language"):
+            st["switches"][s]["files_at"] = ""
+        T.kf_save(self.model, st)
+        return self.run_kf()
+
+    def test_new_ones_get_the_single_fix_with_its_cap(self):
+        rep = self.new_files()
+        applied = [c for c in self.file_calls if c[2]]
+        self.assertEqual(applied, [("fake_4k_labels", ["rad:12:18:1920x1080"], True, True, 25),
+                                   ("audio_language", ["rad:23:LEGACY264:no-language"], True, True, 50)])
+        foreign = [r for r in rep["switches"]["audio_language"]["rows"] if r["id"] == 24][0]
+        self.assertEqual(foreign["state"], "left")
+        self.assertIn("Japanese", foreign["why"])
+        self.assertIn("KEEP FIXED DONE:", self.out)
+
+    def test_a_label_put_back_is_left_alone(self):
+        self.new_files()
+        st = T.kf_load(self.model)
+        st["switches"]["fake_4k_labels"]["files_at"] = ""
+        T.kf_save(self.model, st)
+        self.file_calls.clear()
+        rep = self.run_kf()            # file 12 still listed at its 2160p label: someone put it back
+        r12 = [r for r in rep["switches"]["fake_4k_labels"]["rows"] if r["id"] == 12][0]
+        self.assertEqual(r12["state"], "left")
+        self.assertEqual([c for c in self.file_calls if c[2] and c[0] == "fake_4k_labels"], [])
+
+
+class ServiceSide(unittest.TestCase):
+    """the switches on the page: red confirm, writer-switch lists, AGENTS.md, Roll back's words, the job"""
+    def test_every_switch_is_a_page_writer_switch(self):
+        for s in T.KEEP_FIXED_SWITCHES:
+            key = f"keep_fixed.{s}"
+            self.assertIn(key, S.PAGE_SWITCHES)
+            card, _lbl, word, tick = S.PAGE_SWITCHES[key]
+            self.assertEqual(card, "keep_fixed")
+            self.assertTrue(word.endswith("on…") and tick.startswith("I understand"))
+            self.assertIn(("keep_fixed", s), S.WRITER_SWITCH_KEYS)
+            self.assertIn(("keep_fixed", s), S.ROLLBACK_SWITCH_WORDS)
+            self.assertFalse(S.page_switch_on({}, key))
+
+    def test_agents_rule8_names_each_switch(self):
+        with open(os.path.join(ROOT, "AGENTS.md")) as fh:
+            rule8 = fh.read().split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
+        for s in T.KEEP_FIXED_SWITCHES:
+            self.assertIn(f"`keep_fixed.{s}`", rule8)
+
+    def test_write_gates_lists_them(self):
+        with open(os.path.join(ROOT, "docs", "write-gates.md")) as fh:
+            g = fh.read()
+        self.assertIn("## Keep it fixed", g)
+        for s in T.KEEP_FIXED_SWITCHES:
+            self.assertIn(f"keep_fixed.{s}", g)
+
+    def test_turning_on_is_a_red_confirm_and_off_is_plain(self):
+        c = {"instances": {}}
+        for s in T.KEEP_FIXED_SWITCHES:
+            sw = f"keep_fixed.{s}"
+            on = S.writer_switch_confirm_text(sw, "on", c)
+            self.assertIn("Undo", on)
+            self.assertIn(str(T.KEEP_FIXED_CAPS[s]), on)
+            off = S.writer_switch_confirm_text(sw, "off", c)
+            self.assertNotEqual(on, off)
+            m, _w = S.config_mutation({"section": "writer_switch", "switch": sw, "enabled": "on"}, c)
+            m(c)
+            self.assertIs(c["keep_fixed"][s], True)
+            self.assertEqual(S.writers_turned_on({}, c)[-1][0] if False else
+                             [k for k, *_ in S.writers_turned_on({}, c) if k == sw], [sw])
+
+    def test_job_is_never_run_now_and_applies_only_with_a_switch_on(self):
+        self.assertNotIn("keep-fixed", S.RUN_NOW)
+        self.assertNotIn("keep-fixed", S.WEBHOOK_JOBS)
+        self.assertEqual(S.JOB_ARGS["keep-fixed"], ["keep-fixed"])
+        self.assertIsNotNone(S.keep_fixed_apply_hold({}, None))
+        self.assertIsNotNone(S.keep_fixed_apply_hold({"keep_fixed": {"reject_blocklisted": "true"}}, None))
+        self.assertIsNone(S.keep_fixed_apply_hold({"keep_fixed": {"reject_blocklisted": True}}, None))
+        self.assertIsNotNone(S.keep_fixed_apply_hold({"keep_fixed": {"reject_blocklisted": True}}, "broken"))
+        # date_fix_libraries is the service's own config change: on alone, the job needs no --apply
+        self.assertIsNotNone(S.keep_fixed_apply_hold({"keep_fixed": {"date_fix_libraries": True}}, None))
+
+
+if __name__ == "__main__":
+    unittest.main()
