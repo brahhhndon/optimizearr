@@ -121,7 +121,10 @@ The status page runs ten more, which print one JSON line for it; run by hand the
   and port; 3-second timeouts. With a static connection it asks only the addresses the Radarr and Sonarr libraries'
   own download clients and connections name (no usual port, no folder). With a local connection and no
   `connection.host` it runs only the folder half (no port is asked), so a card can say a folder named like the app is
-  there and ask for its address. For Settings → Integrations → **Look for apps**.
+  there and ask for its address. Its `helpers` list (1.0.7) names other apps that share the work (Byparr or
+  FlareSolverr, a Cloudflare cookie cache, Recyclarr, Configarr, Profilarr, Notifiarr, Cleanuparr, Huntarr,
+  Decluttarr, Unpackerr, cross-seed) by folder name and one identifying GET on a usual port. For Settings →
+  Integrations → **Look for apps**.
 - `profile-usage --names A,B [--host H]` (read-only): for each named Radarr or Sonarr (in the config, or found by the local or
   SSH discovery; at most 20), its quality profiles, how many movies or series use each and how many formats each
   scores, as one JSON line. GETs only, with a client that can't write; never a key. For the setup wizard's

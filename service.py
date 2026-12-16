@@ -28465,8 +28465,10 @@ def _wiz_apps(draft, ctx):
                        "<a href='/wizard?step=2#host'>Step 2: Libraries</a></p></section>")
         out.append("<div class=findpanel><h3>Look for apps</h3><p class=help>Finds qBittorrent, Transmission, Deluge, "
                    "rTorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr on this server by "
-                   "asking each usual address who it is. "
+                   "asking each usual address who it is, and other apps that share their work (Byparr, "
+                   "Recyclarr, Cleanuparr, Huntarr, Unpackerr, cross-seed and more). "
                    "It never reads their files and never sends a password.</p>"
+                   + helpers_html(det, cfg)
                    + _wiz_action(5, "detect", "Look for apps" if not det else "Look again") + "</div>")
     body = ["<span id=apps></span>"]
     arr_kinds = set(ctx.get("arr_dl_kinds") or [])
@@ -42492,6 +42494,7 @@ def settings_view(svc):
             "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
+            "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
@@ -45315,6 +45318,52 @@ def render_host_guards_form(v):
             + "".join(rows) + _pw_field() + "<div class=saverow><button>Save safety checks…</button></div></form></section>")
 
 
+# 1.0.7: Look for apps' other apps (arrtool.DETECT_HELPERS): no card, one line each on what Optimizearr does next to
+# them; "warn" ones would fight a Managed library or double a job
+SYNC_FIGHT = ("It syncs custom formats and quality profiles too. On a Managed library the two would rewrite the same "
+              "formats and scores, each undoing the other: keep that library Read only here, or stop its sync there.")
+DOUBLE_JOB = ("It searches for upgrades or cleans the queue too. Run one upgrade search and one queue cleaner: turn "
+              "the same part off there, or here on Settings → Schedule.")
+HELPER_WORDS = {
+    "solver": ("Optimizearr can run its Cloudflare cache in front of it, so Prowlarr reuses solved cookies instead of "
+               "starting a browser for every search (Settings → Integrations → Cloudflare cache).", False),
+    "cfcache": ("A Cloudflare cookie cache already runs here. Run only one: Optimizearr's own (the Cloudflare cache "
+                "card) or this one, which the Apps check reads when the config's cloudflare.url points at it.", False),
+    "recyclarr": (SYNC_FIGHT, True), "configarr": (SYNC_FIGHT, True), "profilarr": (SYNC_FIGHT, True),
+    "notifiarr": ("If its TRaSH sync is on, it syncs custom formats and quality profiles too. " + SYNC_FIGHT.split(
+        ". ", 1)[1], True),
+    "cleanuparr": (DOUBLE_JOB, True), "huntarr": (DOUBLE_JOB, True), "decluttarr": (DOUBLE_JOB, True),
+    "unpackerr": ("Queue cleaning waits for it before it calls a download waiting to be unpacked stuck (Settings → "
+                  "Rules → Queue cleaning → Wait to unpack; the config's unpackerr block lets it wait while Unpackerr "
+                  "is still busy).", False),
+    "cross-seed": ("Queue cleaning keeps a torrent another one shares files with. The config's cross_seed block lets "
+                   "Optimizearr check its link folders, and ask it to search after an upgrade (off by default).",
+                   False),
+}
+
+
+def helpers_html(d, cfg=None):
+    """Look for apps' other apps, one line each: its name, where it was found, and what Optimizearr does next to it
+    (amber when the two would fight). "" when none was found"""
+    hs = [h for h in (d or {}).get("helpers") or [] if isinstance(h, dict) and h.get("key") in HELPER_WORDS] \
+        if isinstance(d, dict) else []
+    if not hs:
+        return ""
+    cf = (cfg or {}).get("cloudflare") if isinstance((cfg or {}).get("cloudflare"), dict) else {}
+    rows = []
+    for h in hs[:12]:
+        words, warn = HELPER_WORDS[h["key"]]
+        if h["key"] == "solver" and (cf.get("proxy") or cf.get("url")):
+            words = "The Cloudflare cache is on in front of it (Settings → Integrations → Cloudflare cache)."
+        where = ", ".join([f"answered at {x.get('address')}" + (f" ({x['version']})" if x.get("version") else "")
+                           for x in h.get("found") or [] if isinstance(x, dict)][:2]
+                          + [f"a folder named {f}" for f in h.get("folders") or []][:2])
+        rows.append(f"<li><b>{_e(h.get('name') or h.get('title'))}</b> <span class=mut>({_e(where)})</span>: "
+                    f"<span class='{'warn' if warn else 'mut'}'>{_e(words)}</span></li>")
+    return ("<h4>Other apps on this server</h4><p class=help>No card: what Optimizearr does next to each.</p>"
+            "<ul class=help>" + "".join(rows) + "</ul>")
+
+
 def render_detect_bar(v):
     """Look for apps on this server: a GET that only reads, its result's time, and Look again"""
     d = v.get("detected")
@@ -45341,7 +45390,9 @@ def render_detect_bar(v):
         return ("<div class=findpanel><h3>Look for apps on this server</h3><p class=help>Finds qBittorrent, "
                 "Transmission, Deluge, rTorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr "
                 "by their folder in the appdata share and their usual port (or the address an arr's download client "
-                "names). It only reads: no key or login is sent, and no file in their folders is opened."
+                "names), and other apps that share their work (Byparr or FlareSolverr, Recyclarr, Configarr, "
+                "Profilarr, Notifiarr, Cleanuparr, Huntarr, Decluttarr, Unpackerr, cross-seed). It only reads: no "
+                "key or login is sent, and no file in their folders is opened."
                 "</p><a class=btn href='/settings?tab=integrations&amp;detect=1'>Look for apps</a></div>")
     if d.get("error"):
         return (f"<div class=findpanel><h3>Look for apps on this server</h3><p class=warn>Looking for apps failed: "
@@ -45380,7 +45431,8 @@ def render_detect_bar(v):
             _e(plural(len(answered), "app") + " found, not set up yet" if answered else
                "No app folder found" if nohost and not hint and not silent else "No new app answered" if silent
                else "Nothing new found") +
-            f"</b> <span class=mut>· looked {when_text(d.get('at'))}</span></p>" + silent_html + "<a class=btn "
+            f"</b> <span class=mut>· looked {when_text(d.get('at'))}</span></p>" + silent_html
+            + helpers_html(d, {"cloudflare": v.get("cloudflare")}) + "<a class=btn "
             "href='/settings?tab=integrations&amp;detect=fresh'>Look again</a></div>")
 
 

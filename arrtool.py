@@ -14355,6 +14355,87 @@ def detect_apps(model, folders=None, get=None, candidates=None):
     return out
 
 
+# 1.0.7: other apps that touch the same libraries, downloads or indexers, looked for by Look for apps the same way
+# (a folder named like it in the appdata share, and an unauthenticated identifying GET on its usual port): they get no
+# card, only a line on what Optimizearr does next to them. key: (title, folder-name pattern, usual ports). A tool with
+# no web port (Recyclarr, Configarr, Decluttarr, Unpackerr) is found by its folder only.
+def _id_solver(st, h, b):
+    """FlareSolverr and Byparr answer a plain GET with {"msg": "FlareSolverr is ready!", "version": ...}; Byparr's
+    FastAPI page names it. Optimizearr's own Cloudflare cache ("cf-cache is working") is not a solver"""
+    d = _detect_json(b) or {}
+    msg = str(d.get("msg") or "").lower()
+    name = ("FlareSolverr" if "flaresolverr" in msg else "Byparr" if "byparr" in msg or
+            "byparr" in _detect_title(b).lower() else None)
+    return st == 200 and name is not None, _detect_ver(d.get("version")), name
+
+
+def _id_cfcache(st, h, b):
+    d = _detect_json(b) or {}
+    return st == 200 and str(d.get("msg") or "") == "cf-cache is working", _detect_ver(d.get("version")), None
+
+
+def _id_title3(word):
+    return lambda st, h, b: (word in _detect_title(b).lower(), None, None)
+
+
+def _id_crossseed(st, h, b):
+    """cross-seed's /api/ping answers "OK" without its API key"""
+    return st == 200 and str(b or "").strip().strip('"').lower() in ("ok", "{\"status\":\"ok\"}"), None, None
+
+
+DETECT_HELPERS = collections.OrderedDict([
+    ("solver", ("Byparr or FlareSolverr", r"byparr|flaresolverr", (8191,),
+                [("/", _id_solver), ("/docs", _id_solver)])),
+    ("cfcache", ("A Cloudflare cookie cache", r"cf-?cache|byparr-cache", (8191, 8192), [("/health", _id_cfcache)])),
+    ("recyclarr", ("Recyclarr", r"recyclarr", (), [])),
+    ("configarr", ("Configarr", r"configarr", (), [])),
+    ("profilarr", ("Profilarr", r"profilarr", (6868,), [("/", _id_title3("profilarr"))])),
+    ("notifiarr", ("Notifiarr", r"notifiarr", (5454,), [("/", _id_title3("notifiarr"))])),
+    ("cleanuparr", ("Cleanuparr", r"cleanuparr", (11011,), [("/", _id_title3("cleanuparr"))])),
+    ("huntarr", ("Huntarr", r"huntarr", (9705,), [("/", _id_title3("huntarr"))])),
+    ("decluttarr", ("Decluttarr", r"decluttarr", (), [])),
+    ("unpackerr", ("Unpackerr", r"unpackerr", (), [])),
+    ("cross-seed", ("cross-seed", r"cross-?seed", (2468,), [("/api/ping", _id_crossseed)])),
+])
+
+
+def detect_helpers(model, folders, get=None):
+    """the other apps of DETECT_HELPERS on the connection's host: [{key, title, name, folders, found: [{address,
+    version}]}], one per app with a folder named like it or a usual port that identified it. Read-only: the same
+    unauthenticated GETs as detect_apps, no key, no login, nothing inside a folder"""
+    con = model.c.get("connection") or {}
+    host = url_host(con.get("host") or "") if con.get("host") else ""
+    get = get or detect_get
+    jobs = [(k, f"http://{host}:{port}") for k, (_t, _rx, ports, probes) in DETECT_HELPERS.items() if probes
+            for port in (ports if host else ())]
+
+    def probe(job):
+        k, base = job
+        for path, ident in DETECT_HELPERS[k][3]:
+            try:
+                st, hd, body = get(base + path)
+                ok, ver, name = ident(st, hd, body)
+            except Exception:                 # noqa: BLE001  nothing there, or not this app
+                continue
+            if ok:
+                return k, base, ver, name
+        return k, None, None, None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        hits = list(ex.map(probe, jobs))
+    out = []
+    for k, (title, rx, _ports, _probes) in DETECT_HELPERS.items():
+        fs = [f for f in folders or [] if re.search(rx, str(f), re.I)][:5]
+        found = [{"address": a, "version": v} for kk, a, v, _n in hits if kk == k and a]
+        if not fs and not found:
+            continue
+        names = [n for kk, a, _v, n in hits if kk == k and a and n]
+        name = names[0] if names else (
+            "Byparr" if k == "solver" and any("byparr" in f.lower() for f in fs) else
+            "FlareSolverr" if k == "solver" and any("flaresolverr" in f.lower() for f in fs) else title)
+        out.append({"key": k, "title": title, "name": name, "folders": fs, "found": found[:3]})
+    return out
+
+
 # an app whose login, if any, is known from one more unauthenticated GET: qBittorrent answers its version without a
 # login only when its web UI asks for none (LAN bypass), and 401/403 when it asks for one
 DETECT_LOGIN_PROBES = {"qbit": "/api/v2/app/version"}
@@ -14409,7 +14490,9 @@ def cmd_detect_apps(model, args):
            "at": now().isoformat(timespec="seconds"), "apps": [], "error": None}
     if out["available"]:
         try:
-            out["apps"] = detect_apps(model)
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders)
+            out["helpers"] = detect_helpers(model, folders)
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             out["error"] = redact(str(e))[:200]
     elif method == "static" and any(isinstance(i, dict) and i.get("app") in ("radarr", "sonarr")
@@ -14425,7 +14508,9 @@ def cmd_detect_apps(model, args):
         # no server address yet: the folder half still runs (no port is asked), so the cards can say "a folder
         # named ... is here: enter its address" rather than "Nothing new found"
         try:
-            out["apps"] = detect_apps(model, candidates=[])
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders, candidates=[])
+            out["helpers"] = detect_helpers(model, folders)       # no host: folders only, no port is asked
         except (Abort, Exception) as e:         # noqa: BLE001
             out["error"] = redact(str(e))[:200]
     print(json.dumps(out), flush=True)

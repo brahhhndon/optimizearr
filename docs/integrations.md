@@ -29,6 +29,14 @@ key field on its card (or on Settings → Keys) with **Save and test**. The setu
 same. With no server address set yet (Settings → General → Connection), Look for apps reads only the appdata folders
 and says so.
 
+**Other apps on this server** (1.0.7). Look for apps also finds apps that share Optimizearr's work, the same way (a
+folder named like it, or an identifying GET on its usual port with no key): Byparr or FlareSolverr (port 8191; the
+Cloudflare cache can sit in front of it), another Cloudflare cookie cache, Recyclarr, Configarr, Profilarr and Notifiarr
+(they sync formats and profiles: keep a library they sync Read only here, or the two undo each other), Cleanuparr,
+Huntarr and Decluttarr (run one upgrade search and one queue cleaner), Unpackerr and cross-seed. They get no card:
+one line each says what Optimizearr does next to it. Recyclarr, Configarr, Decluttarr and Unpackerr have no web port,
+so only their folder finds them.
+
 **Suggested from Radarr's download client.** Radarr and Sonarr already know where your download clients are (Settings
 → Download Clients there). Look for apps reads only each one's host, port, SSL tick and URL base (never its user name
 or password) from `GET /api/v3/downloadclient` and `/notification`, and marks what it found that way **Suggested from
