@@ -16153,7 +16153,12 @@ CSS += ("\n.rdots{display:inline-flex;gap:3px;vertical-align:middle;margin-left:
         "pre .lrun{display:block;color:var(--hi);font-weight:600;margin-top:6px}pre .lrun:target{background:var(--panel2)}"
         "pre .lerr{color:var(--bad)}tr.gone td{opacity:.6}"
         # Interactive Search: a release scoring below the file you have, tinted neutral (not an error)
-        "tr.rlow td{background:var(--wash)}tr.rlow td:first-child{box-shadow:inset 3px 0 var(--other)}\n")
+        "tr.rlow td{background:var(--wash)}tr.rlow td:first-child{box-shadow:inset 3px 0 var(--other)}"
+        # a torrent with no seeders: dimmed text, an amber edge, its badge and note at full strength
+        "tr.rdead td{color:var(--mut)}tr.rdead .t{color:var(--mut)}tr.rdead td:first-child{box-shadow:inset 3px 0 var(--warn)}"
+        "tr.rdead td .pill:not(.nseed){opacity:.7}.nseedw{color:var(--warn);font-size:12.5px;margin-top:2px}"
+        ".pill.nseed{white-space:nowrap}"
+        ".rlv{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 10px}.rlv div.qf{margin:0}\n")
 # ---- actions and confirms: amber for a change that can be undone (red stays for file deletes and blocklists), the
 # amber confirm header, a button's wait time, the plan's freshness line, a Save that is off for a reason
 # ---- finishing pass: the sticky bulk bar and Save row, glossary links, Upgrades' stat tiles, Status' safety pills
@@ -22019,7 +22024,7 @@ APP_NAMES = {"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readar
 
 ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "release", "queue", "blocklist", "file",
               "after", "download", "path", "episode", "blk", "files", "rk", "section", "days", "key", "year", "server",
-              "target", "value", "understood", "profile", "monitored", "client")
+              "target", "value", "understood", "profile", "monitored", "client", "seeds")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
 DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this arr the file is gone for good"
@@ -22756,7 +22761,7 @@ def delete_file_label(f):
     return "Replace file" if f.get("after") == "search" else "Delete this copy"
 
 
-ACT_BUTTON_LABEL = {"unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
+ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
                     "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
                     "replace-corrupt": "Delete the file and search"}
 
@@ -22930,12 +22935,30 @@ def rename_warn_html(files, naming_todo=None):
 QUEUE_BLOCKLIST_LINK = "<a href='/queue#q-blrep'>Queue → Blocklist, by reason</a>"
 
 
+def grab_needs_confirm(f):
+    """Grab anyway… on a torrent the indexer reported with no seeders (the release list's seeds=0): a confirm page
+    that says so first. Only words: the grab itself is the same write, and a Grab without the field goes as before"""
+    return f.get("do") == "grab" and f.get("seeds") == "0"
+
+
 def act_confirm_text(f, preview=None, naming_todo=None):
     """what a higher-risk button will do, in words, for its confirm page. A ConfirmText: the body, and in .slots the
     What happens / What stays / Undo lines and the Details fold that render_confirm shows under the heading"""
     what = _e(f.get("title") or f"#{f.get('item')}") + (f" season {_e(f['season'])}" if f.get("season") else "")
     lib = _e(f.get("instance", ""))
     do = f.get("do")
+    if do == "grab":
+        rel = _e(f.get("release") or "this release")
+        return confirm_text(
+            f"<h2>Grab a release with no seeders for {what}?</h2>"
+            f"<p class=pans>The indexer reported <b>no seeders</b> for <b>{rel}</b> when you searched. A torrent with no "
+            "seeders usually stalls in the download client and never finishes; the count can be out of date, so it "
+            "is yours to try.</p>",
+            does=f"<b>{lib or 'The arr'}</b> sends this release to your download client, as Interactive Search in the "
+                 "arr does.",
+            keeps="Your current file, if there is one: it is replaced only when a download finishes and imports.",
+            undo="remove it from the arr's queue if it stalls or you change your mind (Remove… on Queue, or the "
+                 "arr's Activity → Queue).")
     if do in ("monitor", "unmonitor"):
         mon = do == "monitor"
         # a series with no season named: say the whole series is meant (Why not may have looked up one season)
@@ -54231,11 +54254,105 @@ def score_pill(n):
         "<span class='pill p-mut'>0</span>"
 
 
-def render_releases(res, f, back):
+# Interactive Search's view links (GET /act/wait?t=…&sort=seeders&hide=noseeds): each a fixed allow-list, nothing
+# else from the query is used
+RELEASE_SORTS = ("seeders",)
+RELEASE_HIDES = ("noseeds",)
+RELEASE_FEW_SEEDS = 2          # 1 or 2 seeders: a milder "few seeds" note
+
+
+def release_view(q):
+    """the Interactive Search view a query asks for: {"sort": "seeders" or "", "hide": "noseeds" or ""}; anything
+    off the allow-lists is ignored"""
+    q = q or {}
+
+    def one(k, allowed):
+        v = q.get(k)
+        v = v[0] if isinstance(v, list) and v else v
+        return v if isinstance(v, str) and v in allowed else ""
+    return {"sort": one("sort", RELEASE_SORTS), "hide": one("hide", RELEASE_HIDES)}
+
+
+def _peer_n(v):
+    """a seeders or leechers count as arrtool reads it: an int (0 is a real zero), else None (unknown)"""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def release_seeds(r):
+    """how likely a release is to download, from its peer counts: "usenet" (no peers to count), "unknown" (a torrent
+    whose indexer did not report seeders), "none" (a torrent with 0 seeders), "few" (1 or 2) or "ok". Only "none"
+    and "few" are ever marked"""
+    if str(r.get("protocol") or "").lower() != "torrent":
+        return "usenet"
+    n = _peer_n(r.get("seeders"))
+    if n is None:
+        return "unknown"
+    return "none" if n == 0 else "few" if n <= RELEASE_FEW_SEEDS else "ok"
+
+
+def release_no_seeds_words(r):
+    """the sentence a release with no seeders carries (its badge's title, its row's note), by what is known of its
+    leechers"""
+    lee = _peer_n(r.get("leechers"))
+    if lee is None:
+        return "No seeders reported (leechers unknown): it will likely stall in your download client."
+    if lee == 0:
+        return "No seeders and no leechers reported: it will likely never download."
+    return (f"No seeders reported, {plural(lee, 'leecher')}: it will likely stall in your download client until a "
+            "seeder comes back.")
+
+
+def release_peers_cell(r):
+    """a release's peers cell: "seeders / leechers" with the words in its title; "?" for a torrent whose indexer did
+    not report seeders, a dash for Usenet; a "no seeds" badge (with its sentence) or a "few seeds" note"""
+    kind = release_seeds(r)
+    if kind == "usenet":
+        return "<span class=mut title='Usenet: no seeders or leechers to count'>–</span>"
+    if kind == "unknown":
+        return "<span class=mut title='The indexer did not report seeders'>?</span>"
+    n, lee = r["seeders"], _peer_n(r.get("leechers"))
+    words = plural(n, "seeder") + (f", {plural(lee, 'leecher')}" if lee is not None else "; leechers not reported")
+    cell = f"<span title='{_e(words)}'>{n}" + (f" / {lee}" if lee is not None else "") + "</span>"
+    if kind == "none":
+        cell += f" <span class='pill p-warn nseed' title='{_e(release_no_seeds_words(r))}'>no seeds</span>"
+    elif kind == "few":
+        cell += (f"<div class=mut title='Only {_e(plural(n, 'seeder'))}: it may download slowly or stall'>few seeds"
+                 "</div>")
+    return cell
+
+
+def release_view_links(rows, view, href):
+    """Interactive Search's order and filter links: plain GET links (href(sort, hide) -> the URL), never a reorder or
+    a hidden row unless the owner picks one"""
+    dead = sum(1 for r in rows if release_seeds(r) == "none")
+    order = quick_filters([("Best first", href("", view["hide"]), ""),
+                           ("Most seeders first", href("seeders", view["hide"]), "seeders")], view["sort"])
+    show = quick_filters([(f"All {len(rows)}", href(view["sort"], ""), ""),
+                          (f"Hide no seeds ({dead})", href(view["sort"], "noseeds"), "noseeds")], view["hide"])
+    return (f"<div class=rlv><span class=mut>Order</span>{order}<span class=mut>Show</span>{show}</div>"
+            if rows else "")
+
+
+def release_sort(rows, view):
+    """the rows the view shows, in its order: the arr's own (best first) unless "Most seeders first" is picked
+    (known counts first, most first; Usenet and unreported keep the arr's order after them); "Hide no seeds" drops
+    only torrents with 0 seeders"""
+    if view.get("hide") == "noseeds":
+        rows = [r for r in rows if release_seeds(r) != "none"]
+    if view.get("sort") == "seeders":
+        rows = sorted(rows, key=lambda r: (release_seeds(r) in ("usenet", "unknown"),
+                                           -(_peer_n(r.get("seeders")) or 0)))
+    return rows
+
+
+def render_releases(res, f, back, tok=None, view=None):
     """an Interactive Search's results (POST /act do=releases): the arr's own list, best first, a Grab on each. The
     columns are the arr apps' own: Source, Age, Title, Indexer, Size, Peers, Language, Quality, CF score, actions;
-    rejections fold behind a red "!", and Explain opens the release name on the Explain page."""
+    rejections fold behind a red "!", and Explain opens the release name on the Explain page. A torrent with no
+    seeders is marked (a "no seeds" badge, a dimmed row, a note) and its Grab anyway… goes through a confirm page.
+    tok: the result's /act/wait token, for the order and filter links (none without it); view: release_view's"""
     rows = [r for r in res.get("releases") or [] if isinstance(r, dict)]
+    view = view if isinstance(view, dict) else release_view({})
     title = f.get("title") or f"#{f.get('item')}"
     lib = f.get("instance", "")
     ep = str(res.get("episode") or "") if f.get("do") == "episode-releases" else ""
@@ -54269,33 +54386,46 @@ def render_releases(res, f, back):
                                           "your indexers answer on <a href='/indexers'>Indexers</a>"
                                           + (f", or see <a href='{_e(why)}'>Why no upgrade?</a> for what the upgrade "
                                              "search found and when it tries again" if why else "") + ".</p></section>")
-    out = [f"<section>{head}</section><section><table><tr><th>source</th><th class=num>age</th><th>title</th>"
-           "<th>indexer</th><th class=num>size</th><th class=num>peers</th><th>language</th><th>quality</th>"
+    links = (release_view_links(rows, view, lambda so, hi: page_url(ACT_WAIT_PATH, t=tok, sort=so, hide=hi))
+             if tok and ACT_WAIT_RX.match(str(tok)) else "")
+    shown = release_sort(rows, view)
+    hidden = len(rows) - len(shown)
+    out = [f"<section>{head}</section><section>{links}"
+           + (f"<p class=mut>{plural(hidden, 'torrent')} with no seeders hidden.</p>" if hidden and shown else "")
+           + ("<p>Every release here is a torrent with no seeders. Show all to see them.</p>" if not shown else "")
+           + "<table><tr><th>source</th><th class=num>age</th><th>title</th>"
+           "<th>indexer</th><th class=num>size</th><th class=num title='seeders / leechers'>peers</th>"
+           "<th>language</th><th>quality</th>"
            "<th class=num title='The score your profile gives this release'>score</th>"
            "<th class=act><span class=sr>Actions</span></th></tr>"]
-    for r in rows:
+    for r in shown:
         size = f"{r['size'] / 1e9:.1f}\u00a0GB" if isinstance(r.get("size"), (int, float)) else ""
         age = f"{r['age']}\u00a0d" if isinstance(r.get("age"), int) else ""
         fm = ", ".join(_strs(r.get("formats")))
         why = _strs(r.get("rejections"))
-        peers = ""
-        if isinstance(r.get("seeders"), int):
-            peers = str(r["seeders"]) + (f"\u00a0/\u00a0{r['leechers']}" if isinstance(r.get("leechers"), int) else "")
+        dead = release_seeds(r) == "none"
+        peers = release_peers_cell(r)
         rel = str(r.get("title") or "")
+        # no seeders: still grabbable (the count can be stale), but a plain Grab anyway… with a confirm that says so
         grab = act_form({"do": "grab", "instance": lib, "item": f.get("item"), "season": f.get("season"),
                          "title": title, "guid": r.get("guid"), "indexer": str(r.get("indexerId")),
-                         "release": rel[:300],
-                         "label": "Grab anyway" if r.get("rejected") else "Grab"}, back,
-                        "" if r.get("rejected") else "pri") if r.get("guid") and isinstance(r.get("indexerId"), int) \
-            else ""
+                         "release": rel[:300], "seeds": "0" if dead else "",
+                         "label": "Grab anyway…" if dead else "Grab anyway" if r.get("rejected") else "Grab"}, back,
+                        "" if r.get("rejected") or dead else "pri") \
+            if r.get("guid") and isinstance(r.get("indexerId"), int) else ""
         explain = (f"<a href='{_e(page_url('/explain', title=rel[:300], instance=lib))}' "
                    f"{icon_btn_html('Explain', 'explain', 'how this release name scores')}</a>") if rel else ""
         rej = (f"<details class=pop><summary title='Rejected' aria-label='Rejected: {plural(len(why), 'reason')}'>!</summary>"
                "<div><b>Rejected</b><ul>" + "".join(f"<li>{_e(x)}</li>" for x in why) + "</ul></div></details>"
                if why else "")
         low = mine is not None and _score_int(r.get("score")) is not None and r["score"] < mine
-        out.append(f"<tr{' class=rlow' if low else ''}><td>{proto_pill(r.get('protocol'))}</td><td class=num>{age}</td>"
-                   f"<td><span class=t>{_e(rel)}</span> {rej}{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}</td>"
+        cls = " ".join(c for c, on in (("rlow", low), ("rdead", dead)) if on)
+        tr = "<tr>" if not cls else f"<tr class={cls}>" if " " not in cls else f"<tr class='{cls}'>"
+        note = f"<div class=nseedw>{_e(release_no_seeds_words(r))}</div>" if dead else ""
+        out.append(f"{tr}"
+                   f"<td>{proto_pill(r.get('protocol'))}</td><td class=num>{age}</td>"
+                   f"<td><span class=t>{_e(rel)}</span> {rej}{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}"
+                   f"{note}</td>"
                    f"<td>{_e(r.get('indexer'))}</td><td class=num>{size}</td><td class=num>{peers}</td>"
                    f"<td>{_e(', '.join(_strs(r.get('languages'))))}</td><td>{quality_pill(r.get('quality'))}</td>"
                    f"<td class=num>{score_pill(r.get('score'))}"
@@ -61244,7 +61374,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
             if svc.report_only_on() and f.get("do") not in ACT_READS:
                 return self._refused_page(409, REPORT_ONLY_REFUSAL, back=back or "/")
-            if f.get("do") in CONFIRM_ACTS and f.get("confirmed") != "1":
+            if (f.get("do") in CONFIRM_ACTS or grab_needs_confirm(f)) and f.get("confirmed") != "1":
                 f.pop("files", None)                         # a rename's files come from its preview, never the form
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
@@ -61298,7 +61428,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                         if f.get(k) and k != "understood"},
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
-                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" else None,
+                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or do == "grab"
+                    else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
@@ -61313,6 +61444,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 tok, done = svc.act_start(f, back)
                 if not done:
                     return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+                if f.get("do") in ("releases", "episode-releases"):
+                    # kept (15 minutes, as a slow one's) so its order and filter links can show it again
+                    return self._act_result(svc.act_peek(tok), tok)
                 return self._act_result(svc.act_take(tok))
             res = svc.act(f)
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
@@ -61329,8 +61463,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg",
                                                                  svc.flash_error(str(res.get("message"))))})
 
-    def _act_result(self, job):
-        """a finished slow button, for the browser: Interactive Search's releases page, or back with its result"""
+    def _act_result(self, job, tok=None, q=None):
+        """a finished slow button, for the browser: Interactive Search's releases page (tok, q: its /act/wait token and
+        query, for the order and filter links), or back with its result"""
         svc = self.service
         if not job:
             return self._refused_page(410, "That result is gone (results are kept 15 minutes). Check the Activity "
@@ -61369,7 +61504,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                      svc.flash_error(str(res.get("message"))))})
         if job["f"].get("do") in ("releases", "episode-releases"):
             self._readable = True
-            return self._send(200, render_releases(res, job["f"], back), "text/html; charset=utf-8")
+            return self._send(200, render_releases(res, job["f"], back, tok=tok, view=release_view(q)),
+                              "text/html; charset=utf-8")
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(
             str(res.get("message") or "Done.")))})
 
@@ -61383,7 +61519,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                            "log to see whether it ran before you press the button again.",
                                            "/activity")
         if job.get("done"):
-            return self._act_result(job)
+            return self._act_result(job, tok, q)
         what, wait = ACT_WAIT_WORDS.get(job["f"].get("do"), ("Working on it", "a moment"))
         title = job["f"].get("title")
         body = (f"<section class='dlg dlg-info' id=msg role=status><h2 class=dlg-h>Working…</h2><div class=dlg-b><p>{_e(what)}"
