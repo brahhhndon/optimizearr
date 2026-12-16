@@ -184,9 +184,16 @@ class FixPage(unittest.TestCase):
         # TF28
         areas = ("hdr", "group", "size", "newgroups", "trash", "dict")
         html = S.render_fix([row(a, f"T{a}", None) for a in areas], tab="suggestions")
-        self.assertIn("id='size'><details open>", html)
-        self.assertIn("id='newgroups'><details>", html)
-        self.assertIn("id='dict'><details>", html)
+        # 1.0.8 A9: Suggestions opens the sections that wait on a decision, the information lists fold
+        self.assertIn("id='newgroups'><details open>", html)
+        self.assertIn("id='dict'><details open>", html)
+        self.assertIn("id='size'><details>", html)
+        self.assertIn("id='hdr'><details>", html)
+        # another tab keeps the first three open
+        html = S.render_fix([row(a, f"T{a}", None) for a in ("queue", "drift", "health", "misscored", "import")],
+                            tab="problems")
+        self.assertIn("id='health'><details open>", html)
+        self.assertIn("id='misscored'><details>", html)
 
     def test_tick_box_column_and_quiet_select(self):
         # TF39, TF40: the tick box in its own column; its word only for a screen reader; the kind after the title

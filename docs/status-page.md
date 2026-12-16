@@ -269,10 +269,10 @@ A few things work the same on every page:
 - **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
   has rows).
 - **Recent upgrades** (**Recent downloads and upgrades** when a first download is among them, marked *(new)*): the
-  newest three from the last upgrade report (size, codec and score change), each linked to its title page (a
+  newest five from the last upgrade report (size, codec and score change), each linked to its title page (a
   downgrade also to Explain), and how many more the whole report holds. Its score is the arr's **score at import**; a
-  title page's Files show the score now; hover the small size bar for how much smaller or bigger the new file is
-  (a full half of the bar is 10 GB or more). *(no rank)* links Help's entry on ranks, and a score of 0 says no rank or
+  title page's Files show the score now; the small size bar shows how much smaller (left) or bigger (right) the new
+  file is (a full half of the bar is 10 GB or more), said under the table; an x265 file replaced by x264 is marked. *(no rank)* links Help's entry on ranks, and a score of 0 says no rank or
   other format matched. Space saved is in the formatter Upgrades uses (*7.16 TB*); the config check tile says *just
   now* after a fresh check. The last searches link the same way.
 - **Now playing:** what Plex, Jellyfin and Emby are playing now (titles and how many people, never who). The **Replace
@@ -360,6 +360,11 @@ find anything.
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
   tab; an area's own page has **Review one by one →** for its rows.
+- **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
+  saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
+  biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
+  (New release groups, Arr settings changed, Differences from TRaSH and Dictionarry), the rest by size, and its
+  summary names the biggest lists. A note row (nothing to do yet) has no tick box; its Hide is under More.
 - **Files that look broken (import check)** and **Files that won't play (integrity scan)** carry
   **Replace file…**: it deletes the one file through the arr (into its Recycle Bin when it has one), then searches
   for the title again; undo is the Recycle Bin, and the search can't be taken back. With
@@ -477,7 +482,8 @@ Queue shows the latest few under **Recent strikes**.
   `blocklist-report`).
 - **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
   jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
-  cleaning's own reason, or the arr's message), entries from an indexer the library no longer has, and good releases
+  cleaning's own reason, or the arr's message) in one table, folded, entries from an indexer the library no longer
+  has in their own column (what that means said once above it), and good releases
   blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
   hours from grab to removal per indexer. Before a first run each says so with **Run now** or **Turn on and run

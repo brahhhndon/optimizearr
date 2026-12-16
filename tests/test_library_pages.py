@@ -281,7 +281,10 @@ class TrendsWeekly(unittest.TestCase):
         self.assertNotIn("<th>free space</th>", h)
         self.assertIn("<div class=mut>", h[h.index("one share for every library"):h.index("<table")])
         self.assertIn("left at this rate", h)
-        self.assertIn("<th>free space</th>", S.render_trends(trend_libs(), []))
+        # 1.0.8 B12: the very same free space in every library is said once too, even with no share named
+        self.assertIn("the same for every library", S.render_trends(trend_libs(), []))
+        two = dict(trend_libs(), sonarr=dict(trend_libs()["sonarr"], free_now=5e12, free=[6e12, 5e12]))
+        self.assertIn("<th>free space</th>", S.render_trends(two, []))
 
     def test_zero_below_cutoff_is_good_news(self):
         self.assertEqual(S.burn_text({"from": 4, "to": 0, "days": 13}), "<div class=ok>nothing below cutoff ✓</div>")
