@@ -16308,7 +16308,7 @@ def legacy_labels_html(v, flash=None):
                    "label already higher stays as it is; low-bitrate files (LEGACY264LO) are still replaced as "
                    "today.</p>"
                    + (f"<p>It would stage:</p><ul>{lines}</ul>{btns}" if pre else
-                      "<p class=mut>Nothing to stage: each of those labels already ranks above "
+                      "<p class='mut emptyl'>Nothing to stage: each of those labels already ranks above "
                       f"{_e(at)}.</p>") + "</div>")
     out.append("</section>")
     return "".join(out)
@@ -18595,9 +18595,27 @@ def nav_html(current=None, fix_count=None, badges=None):
         return (f"<details class='grp g{len(NAV_MORE)}{' cur' if on else ''}'{op}><summary class='gp gi-"
                 f"{NAV_GROUP_ICON['Settings']}'>Settings</summary><div class=sub>{subs}</div></details>")
     return ("<nav aria-label=Main><a class=brand href='/'><img class=brand src='/favicon.svg' alt='' width=28 "
-            "height=28><span class=bname>Optimize<em>arr</em></span></a><input type=checkbox id=navt class=mtog aria-label='Show the menu'>"
+            "height=28><span class=bname>Optimize<em>arr</em></span></a>" + menu_fix_count(fix_count, badges) +
+            "<input type=checkbox id=navt class=mtog aria-label='Show the menu'>"
             "<label for=navt class=mbtn>Menu</label><div class=links>" + "".join(a(u, t) for u, t in NAV_MAIN) +
             groups + settings_group() + "</div>" + nav_foot(badges.get("foot")) + "</nav>")
+
+
+def menu_fix_count(fix_count=None, badges=None):
+    """1.0.8 (B24): the To fix count beside the Menu button, where the sidebar is folded (below 1024 px): a link to
+    To fix with the number, so a phone keeps the at-a-glance count the sidebar gives. Status' own split (broken now,
+    more problems) when it has one, else the one number; nothing at 0"""
+    split = (badges or {}).get("fix_split")
+    if isinstance(split, tuple) and len(split) == 2:
+        b, m = (_int(x) for x in split)
+        n, colour, words = b + m, "bad" if b else "warn", split_words((b, m))
+    else:
+        n = _int(fix_count) if fix_count is not None else 0
+        colour, words = "bad", plural(n, "problem") + " to fix"
+    if n <= 0:
+        return ""
+    return (f"<a class='mfix {colour}' href='/fix' title='{_e(words)}'><span aria-hidden=true>{n:,}</span>"
+            f"<span class=sr>{_e(words)}</span></a>")
 
 
 def nav_foot(foot):
@@ -19163,7 +19181,7 @@ def sort_rows(rows, sort, d, keys):
 def nothing_matches(q, show_all, what=""):
     """an empty filtered list: says so, with a Show all link (show_all: the page without the filter)"""
     said = f" “{_e(q)}”" if q else " these filters"
-    return (f"<p class='mut nomatch'>Nothing matches{said}{_e(what)}. <a href='{_e(show_all)}'>Show all</a></p>")
+    return (f"<p class='mut nomatch emptyl'>Nothing matches{said}{_e(what)}. <a href='{_e(show_all)}'>Show all</a></p>")
 
 
 ROW_CAP = 200
@@ -22485,6 +22503,13 @@ def all_clear(title, line="", extra="", attrs=""):
             + (f"<p>{line}</p>" if line else "") + f"{extra}</div></section>")
 
 
+def empty_line(text_html, ok=False):
+    """1.0.8 (F25): the one empty-state line for a list or a fold with nothing in it: a quiet card with the sentence
+    and its next step (a link the caller put in text_html, already escaped); ok: an all-clear (a green dot before
+    it). The same class marks the older one-line empties (<p class='mut emptyl'>)"""
+    return f"<p class='mut emptyl{' ok' if ok else ''}'>{text_html}</p>"
+
+
 def empty_icon(back):
     """the sidebar icon of the page an empty state sits on (its back link), for the dashed "not yet" ring"""
     u = str(back or "/").split("?", 1)[0].split("#", 1)[0]
@@ -25524,6 +25549,17 @@ def fix_lib_picker(libs, lib, area, tab, q=""):
                       placeholder="filter by title, detail or path")
 
 
+def fix_tools_open(opened, tab, area, shown_n):
+    """1.0.8 (A27): the start of To fix's top tools' fold. Above the phone line the label is hidden and the tools always
+    show; on a phone a one-line label opens them (CSS: input.fxtt). The caller closes the <div>"""
+    what = FIX_AREAS.get(area) if area else FIX_TABS.get(tab, ("To fix",))[0]
+    n = shown_n.get(tab) if not area and isinstance(shown_n, dict) else None
+    head = f"{_e(what)}" + (f" · {n:,}" if isinstance(n, int) else "")
+    return (f"<input type=checkbox id=fxtt class=fxtt aria-label='Show the filter, sort and checks'"
+            f"{' checked' if opened else ''}><label for=fxtt class=fxttl aria-hidden=true><span>{head}</span>"
+            "<span class=fxttw>Filter, sort and checks</span></label><div class=fxtools>")
+
+
 def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=None, pg=1, arrs=None, note="", err="",
                 d="asc", libs=None, sent=None, lib=None, select_all=False, at=None, bad_area=None, checked=True, q="",
                 mis_all=None, split=None, all_n=None):
@@ -25574,7 +25610,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     if not show_ignored else
                     f"Showing hidden rows · <a href='{_e(page_url('/fix', **here_))}'>"
                     "Hide them again</a>")
-    out = [bar, fix_lib_picker(libs, lib, area, tab, q)]
+    # 1.0.8 (A27, F22): on a phone the filter, the plain answer, Review all, Check all again and the sort sit behind one
+    # line (a tick box and its label, no JS), so the first screen shows rows; open while a filter or a note is on
+    tools_open = bool(q or lib or bad_area)
+    out = [bar, fix_tools_open(tools_open, tab, area, shown_n), fix_lib_picker(libs, lib, area, tab, q)]
     # A30: every tab in one order: its plain answer, then Review all one by one, then Check all again
     if tab == "storage":
         # the plain answer, and the torrent buttons' "off" said once here instead of on every row
@@ -25613,6 +25652,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     # a result that isn't a section's goes first, above the tabs: the browser lands on it (#msg) with the page's
     # tabs, filter and links right under it, never scrolled out of sight (round 26, D16)
     top_flash = flash_html(note, err) if (note and not flash_at) or err else ""
+    out.append("</div>")                                             # the end of fix_tools_open's fold
     if links:
         out.append(section_index(links, f"{FIX_TABS.get(tab, ('To fix',))[0]}: sections"))
     if more:
@@ -28902,6 +28942,17 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
                  + (f"all {n:,} libraries" if n > 1 else "the library") + " it checked"
                  + (f"; {skipped:,} not checked (read only or not in the last audit)" if skipped else ""))
         lst = f"<details class=hfold><summary>The libraries</summary>{lst}</details>"
+    elif n and with_ < len(libs):
+        # F25 (1.0.8): the libraries with mis-scored files are listed; the ones with none, and the ones not checked,
+        # are one line with their list in a fold, not a bullet each saying "none"
+        hit = [x for x in libs if "<a href=" in x]
+        rest = [x for x in libs if "<a href=" not in x]
+        clean, skip = n - with_, len(libs) - n
+        words = ", ".join(w for w in ((f"{clean:,} with none mis-scored" if clean else ""),
+                                      (f"{skip:,} not checked" if skip else "")) if w)
+        lst = ("<ul class=alist>" + "".join(hit) + "</ul>"
+               + f"<details class=hfold><summary>The other {len(rest):,}: {_e(words)}</summary>"
+               + "<ul class=alist>" + "".join(rest) + "</ul></details>")
     return (f"<section id=audit><h2>Library audit</h2><p><span title='{_e(a.get('file') or '')}'>"
             f"{when_text(when) if when else _e(a.get('file') or '')}</span>: {found}"
             "</p>" + lst + "</section>")
@@ -30929,7 +30980,7 @@ def _wiz_libraries(draft, ctx):
     libs = draft.get("libs") or {}
     if found and not rows:
         err = str(found.get("error") or "")
-        body.append("<p class=mut>Nothing found" + (
+        body.append("<p class='mut emptyl'>Nothing found" + (
             f": {_e(WIZ_NO_HOST)} (above), then Find again." if not host and "connection.host" in err else
             f": {_e(err)}" if err else ".") + "</p>")
     if rows:
@@ -34543,7 +34594,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                        "above to take it back.</p>")
         out.append(post_form("/changes/discard", {}, "Discard staged changes…", ""))   # V3: neutral (amber confirm)
     else:
-        out.append("<p class=mut>Nothing staged. Add a change below, or stage a move from a What if page. "
+        out.append("<p class='mut emptyl'>Nothing staged. Add a change below, or stage a move from a What if page. "
                    "Running plan without a staged change checks the live config.</p>")
     # before the first Apply the plan is the next step: lead with it. The forms stay folded while nothing is staged
     # (a step folded to one line shows them as they are: opening it is the press that asked for them)
@@ -36608,7 +36659,7 @@ def _storage_hogs(d, q):
             # Show all clears the library too (an empty lib= also clears the one this page remembers)
             out.append(nothing_matches(fq, clear_url("/storage", {"view": "hogs"}), f" in {lib}" if lib else ""))
         elif lib or show != "largest":
-            out.append(f"<p class=mut>Nothing matches these filters (Show: {_e(STORAGE_SHOWS[show])}; Library: "
+            out.append(f"<p class='mut emptyl'>Nothing matches these filters (Show: {_e(STORAGE_SHOWS[show])}; Library: "
                        f"{_e(lib or 'all')}). <a href='{_e(clear_url('/storage', {'view': 'hogs'}))}'>Show all</a></p>")
         else:
             out.append("<p class=mut>No files to list" + (" (the ones in Read only libraries are hidden: see above)"
@@ -38966,7 +39017,7 @@ def render_fix_recent(recent):
     rows = [r for r in recent or [] if isinstance(r, dict)]
     if not rows:
         # always there: the fix buttons' confirm pages and the page's intro send the owner here for Undo (3.20)
-        return ("<section id=changed><h2>Changed from this page</h2><p class=mut>Nothing changed from this page yet. "
+        return ("<section id=changed><h2>Changed from this page</h2><p class='mut emptyl'>Nothing changed from this page yet. "
                 "When you use a fix button here, the change is listed with its Undo.</p></section>")
     presses = fix_recent_presses(rows)
     head = "<table><tr><th>when</th><th>what</th><th>undo</th></tr>"
@@ -41369,7 +41420,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     # the same verdict as the hero, named once here so Diagnostics never reads as a second answer
     where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>"
     out.append("<section id=diag><h2>Diagnostics</h2>" + where + ("".join(d) if d else
-                                                   "<p class=mut>Nothing open for this title in the reports.</p>")
+                                                   "<p class='mut emptyl'>Nothing open for this title in the reports.</p>")
                + "<p class=mut>From the jobs' last reports and the arr's history; nothing here changes anything "
                "until you press a button (each one that changes the arr asks first)."
                "</p></section>")
@@ -41489,7 +41540,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
     if shown:
         out.append(table(shown, True))
     else:
-        out.append("<p class=mut>None of these groups was grabbed lately: nothing here needs you.</p>")
+        out.append("<p class='mut emptyl'>None of these groups was grabbed lately: nothing here needs you.</p>")
     if len(main) > len(shown):
         out.append(f"<p class=mut><a href='{_e(page_url('/tiers', sug='all', q=low or None, lib=lib or None))}#suggested-ranks'>"
                    f"Show all {len(main)}</a></p>")
@@ -41794,7 +41845,7 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
                    f"<td class=lfull><div class=chips>{chips or '<span class=mut>none</span>'}</div></td>"
                    f"<td class='num sc'{score_key('Standard', profs)}>{_e(fmt_n(std))}</td>{cells}"
                    + (f"<td class=act>{ex}</td>" if explain else "") + "</tr>")
-    out.append("</table>" + ("" if shown else f"<p class=mut>Nothing matches “{_e(q)}”.</p>") +
+    out.append("</table>" + ("" if shown else f"<p class='mut emptyl'>Nothing matches “{_e(q)}”.</p>") +
                help_list(["A group chip opens What if for that group."] +
                            (["“= 7”: the same score as rank 7. The arr treats ranks with the same score as equal: it "
                              "won't replace a file of one with a release of the other."] if ties else []) +
@@ -44362,7 +44413,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         for x in lr.get("promote") or []:
             out.append(f"<p class=mut>{_e(x)}</p>")
     elif not quiet:
-        out.append("<p class=mut>No sync yet: the Leaving Soon sync fills this in (its time is on Settings → Schedule).</p>")
+        out.append("<p class='mut emptyl'>No sync yet: the Leaving Soon sync fills this in (its time is on Settings → Schedule).</p>")
     if lr and stageable:
         out.insert(hint_at, f"<p class='mut lshint'>{_e(bulk_hint_words())}</p>")
     if d.get("dry_run") and d.get("enabled"):
@@ -46013,7 +46064,7 @@ def render_detect_deletions(rep):
         if r.get("error"):
             rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=bad>{error_fix_html(r['error'], lib=n)}</td></tr>")
     body = ("<table><tr><th>library</th><th>title</th><th>why</th><th>sent</th></tr>" + "".join(rows) + "</table>"
-            if rows else "<p class=mut>Nothing lost files since the run before.</p>")
+            if rows else "<p class='mut emptyl'>Nothing lost files since the run before.</p>")
     return (f"<section id=detect-deletions><h2>Deleted file check <span class=mut>{when_text(rep.get('at'))}"
             "</span></h2><p class=mut>Titles whose file count dropped since the job's last run (or that the arr's "
             "history lists as MissingFromDisk) get the arr's own Refresh, so it notices and applies its own "
@@ -48183,7 +48234,7 @@ def render_notify_preview(pv, targets=None):
         m = pv.get(key)
         out.append(f"<h3>{what}</h3>")
         if not m:
-            out.append("<p class=mut>Nothing waiting: no digest would be sent.</p>")
+            out.append("<p class='mut emptyl'>Nothing waiting: no digest would be sent.</p>")
         elif m.get("error"):
             out.append(f"<p class=warn>Could not build it: {_e(m['error'])}</p>")
         elif m.get("none"):
@@ -48208,7 +48259,7 @@ def render_notify_log(rows, mutes, always=()):
              "and the HTTP status or kind of error, with what a failure means under it."))]
     if not rows:
         # 5.F7: the Muted alerts section below is shown with an empty log too (its list of always-sent alerts)
-        out.append(f"<p class=mut>No notifications sent yet. Once one is, it is listed here (the last "
+        out.append(f"<p class='mut emptyl'>No notifications sent yet. Once one is, it is listed here (the last "
                    f"{NOTIFY_LOG_KEEP}), never with its URL or topic.</p>")
     else:
         opts = "".join(f"<option value={k}>{lbl}</option>" for k, lbl in (("1", "1 day"), ("7", "7 days"),
@@ -48241,7 +48292,7 @@ def render_notify_log(rows, mutes, always=()):
         out.append("</table>")
     out.append("</section><section id=mutes><h2>Muted alerts</h2>")
     if not mutes:
-        out.append("<p class=mut>None. Alerts that are always sent "
+        out.append("<p class='mut emptyl'>None. Alerts that are always sent "
                    f"({_e(', '.join(always or sorted(ALWAYS_PUSH)))}) can't be muted.</p></section>")
         return "".join(out)
     out.append("<table><tr><th>alert</th><th>until</th><th>muted on</th><th><span class=sr>Actions</span></th></tr>")
@@ -48297,7 +48348,7 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         out.append("<p class=warn>Roll back… is off while <a href='/changes'>Changes</a> holds staged edits: a roll "
                    "back would leave them made from the old config. Apply or discard them there first.</p>")
     if not rows:
-        out.append("<p class=mut>None yet: one is kept before every save from Settings.</p>"
+        out.append("<p class='mut emptyl'>None yet: one is kept before every save from Settings.</p>"
                    + render_moves_backups(moves, staged) + "</section>")
         return "".join(out)
     open_name = (diff or {}).get("name")
@@ -51828,7 +51879,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                                      for i, x in enumerate(known_[:30])) + "</fieldset>"
                            if known_ else
                            # every seen name public: nothing to list; the private ones already listed: say that
-                           "<p class=mut>Nothing to list: every tracker seen in your queues and Prowlarr is public."
+                           "<p class='mut emptyl'>Nothing to list: every tracker seen in your queues and Prowlarr is public."
                            "</p>" if pubs_ and all(x in pub_ for x in (names or [])) else
                            "<p class=mut>Every private tracker seen in your queues and Prowlarr is already listed."
                            "</p>" if pubs_ else "")
@@ -57516,7 +57567,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
         "<table>" + "".join(f"<tr><td>{title_link(i['what'], *(fix_ref(i) or (None, None)), libs)}<div class=mut>{_e(FIX_AREAS.get(i['area'], i['area']))}"
                             f"{' · ' + _e(i['library']) if i['library'] else ''}{why(i)}</div></td><td class=act>"
                             f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>" for i in hits[:50]) +
-        "</table>" if hits else "<p class=mut>Nothing.</p>") + "</section>")
+        "</table>" if hits else "<p class='mut emptyl'>Nothing.</p>") + "</section>")
     return page(f"Find: {q}", "".join(out), h1="Find", find_q=q)
 
 
@@ -61239,7 +61290,7 @@ def _wanted_list_html(items, back, libs, show_lib=False, date_head="air date", f
     elif later and more:
         out.append(f"<p class=pans>{more}</p>")
     elif later:
-        out.append("<p class=mut>Nothing here is out yet.</p>")
+        out.append("<p class='mut emptyl'>Nothing here is out yet.</p>")
     if later:
         later = sorted(later, key=lambda x: (_cal_day(x[2]) or "9999", str(x[2].get("title") or "").lower()))
         out.append(f"<details class=hfold id=not-out><summary>Not out yet ({len(later)})</summary>"
@@ -61421,7 +61472,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         out += [f"<div class='warn errbox'>{e if isinstance(e, Html) else _e(e)}</div>" for e in errs]
         out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days, every library <span class=mut>"
                    f"({cal_n})</span></h2>" + (_calendar_html(items, back, libs, True) if items else
-                                                    "<p class=mut>Nothing monitored comes out in the next two weeks."
+                                                    "<p class='mut emptyl'>Nothing monitored comes out in the next two weeks."
                                                     "</p>") + "</section>")
         return wanted_all_href(tab, sort) + "&fresh=1"
     items = []
@@ -61443,7 +61494,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
                    _wanted_merge(items, sort), back, libs, True, "date") if items else
-                  "<p class=mut>Nothing on this list in the libraries that were read.</p>") + "</section>")
+                  "<p class='mut emptyl'>Nothing on this list in the libraries that were read.</p>") + "</section>")
     return wanted_all_href(tab, sort) + "&fresh=1"
 
 
@@ -61496,9 +61547,10 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
                                  f"{' aria-current=page' if every is not None else ''}>All libraries</a>"
                                  if len(choices) > 1 else "") + "".join(
         f"<a href='{_e(wanted_href(n, None, None, sort))}'{' aria-current=page' if n == lib else ''}>{_e(n)}{tab_c(n)}</a>"
-        for n in choices if n not in zero) + "</div>" + (
-        "<p class='mut wzero'>Nothing on this list in " + ", ".join(
-            f"<a href='{_e(wanted_href(n, None, None, sort))}'>{_e(n)}</a>" for n in zero) + ".</p>" if zero else "")
+        for n in choices if n not in zero) + "</div>"
+    # after the phone's library picker too (F1): a wide screen hides the picker, so it still follows the tabs there
+    wzero = ("<p class='mut wzero'>Nothing on this list in " + ", ".join(
+        f"<a href='{_e(wanted_href(n, None, None, sort))}'>{_e(n)}</a>" for n in zero) + ".</p>" if zero else "")
     if len(choices) > 1:
         # a phone: the library tabs fold into one select (a GET form, no script); the empty value is every library
         tabs = tabs.replace("<div class=hub ", "<div class='hub wtabs' ", 1) + (
@@ -61508,6 +61560,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
                 f"{f' ({cnt[n]:,})' if n in cnt else ''}</option>" for n in choices)
             + "</select></label>" + (f"<input type=hidden name=sort value='{_e(_wsort(sort))}'>" if _wsort(sort) else "")
             + "<button>Show</button></form>")
+    tabs += wzero
     out = [tabs, flash_html(note, err)]
     if not choices:
         out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the <a href='/wizard'>setup wizard</a>.</p></section>")
@@ -61577,12 +61630,12 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         out.append(f"<section id={tab}><h2>{WANTED_TABS[tab]} <span class=mut>({total})</span></h2><p class=mut>"
                    f"{_help_h(what)}</p>" + (_wanted_table(app, lib, rows, back, libs, "released" if app == "radarr"
                                                        else "air date", split=tab == "missing", more=more)
-                                         if rows else f"<p class=mut>Nothing on this list for {_e(lib)}.</p>") +
+                                         if rows else f"<p class='mut emptyl'>Nothing on this list for {_e(lib)}.</p>") +
                    pager(lambda n: wanted_href(lib, n, tab, sort), min(page_n, pages), pages) + "</section>")
     elif tab == "calendar":
         out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days <span class=mut>({len(cal)})</span>"
                    "</h2>" + (_calendar_html([(app, lib, r) for r in cal], back, libs) if cal else
-                              "<p class=mut>Nothing monitored comes out in the next two weeks.</p>") + "</section>")
+                              "<p class='mut emptyl'>Nothing monitored comes out in the next two weeks.</p>") + "</section>")
     else:
         ctot = max(_int(d.get("collections_total")), len(cols))
         cnt = (f"first {len(cols):,} of {ctot:,} collections" if ctot > len(cols) else
@@ -67552,6 +67605,146 @@ CSS += (
     "nav .nfoot i.dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--sidemut)}"
     "nav .nfoot i.dot.ok{background:var(--sok)}nav .nfoot i.dot.warn{background:var(--swarn)}"
     "nav .nfoot i.dot.bad{background:var(--sbad)}}"
+)
+
+
+# 1.0.8 package F1: the phone pass and the design pass's leftovers. After B2's block on purpose (wins by order); each
+# rule is scoped to the component it fixes. docs/status-page.md, "On a phone", says what a phone shows.
+CSS += (
+    # (B24) the To fix count beside the Menu button, where the sidebar is folded
+    "\nnav a.mfix{display:none}"
+    "@media (max-width:1023px){nav a.mfix{display:inline-flex;align-items:center;justify-content:center;min-width:40px;"
+    "height:40px;margin-right:8px;padding:0 10px;border-radius:8px;border:1px solid var(--sideline2);color:var(--sidehi);"
+    "font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;text-decoration:none}"
+    "nav a.mfix::before{content:'';width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--sbad)}"
+    "nav a.mfix.warn::before{background:var(--swarn)}"
+    "nav a.mfix:hover{background:var(--sideact);border-color:var(--sidehi);text-decoration:none}"
+    "nav a.mfix:focus-visible{outline:2px solid var(--sidefocus);outline-offset:2px}}"
+    # (A27, F22) To fix's top tools: always shown above the phone line; one line that opens them on a phone
+    "\ninput.fxtt{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}label.fxttl{display:none}"
+    "@media (max-width:760px){label.fxttl{display:flex;align-items:center;gap:10px;min-height:44px;margin:0 0 10px;"
+    "padding:8px 12px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--surf);color:var(--hi);"
+    "font-weight:600;cursor:pointer}"
+    "label.fxttl>span.fxttw{margin-left:auto;font-weight:500;color:var(--text);font-size:13px}"
+    "label.fxttl>span.fxttw::after{content:' ▾';color:var(--mut)}"
+    "input.fxtt:checked+label.fxttl>span.fxttw::after{content:' ▴'}"
+    "label.fxttl:hover{background:var(--btnh);border-color:var(--btnhb)}"
+    "input.fxtt:focus-visible+label.fxttl{outline:2px solid var(--focus);outline-offset:2px}"
+    "input.fxtt:not(:checked)~div.fxtools{display:none}"
+    "div.fxtools{margin:0 0 6px}}"
+    # (A26, F9, F22) a row's actions on a phone: a long label wraps inside its button, so More keeps its place on the
+    # same line as the button before it, never a line of its own
+    "\n@media (max-width:760px){td.act .acts{flex-wrap:wrap;align-items:center}"
+    "td.act .acts>:not(span.rmenu){max-width:calc(100% - 92px);min-width:0}"
+    "td.act .acts>:not(span.rmenu):is(a.btn,form)>button,td.act .acts>a.btn,td.act .acts>form>button{white-space:normal;"
+    "text-align:center;height:auto;min-height:40px;line-height:1.25;padding-block:6px;overflow-wrap:break-word;"
+    "max-width:100%}"
+    "td.act .acts>span.rmenu{flex:none}}"
+    # (A28, C11) a sort pill or a segmented control wraps on a phone, never cut off at the edge
+    "\n@media (max-width:760px){div.qf,div.qf.sortp{flex-wrap:wrap;overflow-x:visible;background:var(--surf2);"
+    "row-gap:2px}div.qf>a{white-space:nowrap}}"
+    # (B25, F10) a page's header actions on a phone: their own row under the heading, icon and word on one line at
+    # a readable size, each a 40 px target
+    "\n@media (max-width:760px){.toolbar{flex-wrap:wrap;row-gap:0}"
+    ".toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)){display:flex;flex:1 1 100%;"
+    "flex-wrap:wrap;width:100%;margin:0 0 8px;gap:6px;overflow:visible;justify-content:flex-start}"
+    ".toolbar .tb>i{display:none}"
+    ".toolbar .tb a,.toolbar .tb form.tba>button{flex-direction:row;justify-content:center;align-items:center;gap:6px;"
+    "width:auto;min-width:0;height:40px;padding:0 12px;font-size:13px;line-height:1.2;border:1px solid var(--line2);"
+    "border-radius:8px;text-align:left}"
+    ".toolbar .tb a::before,.toolbar .tb form.tba>button::before{width:16px;height:16px;margin:0;flex:none}"
+    ".toolbar .tb form.tba>button .wt{display:inline;font-size:11px;margin-left:4px}}"
+    # (B25) Status' Recent downloads and upgrades on a phone: two short lines a title, not a label for every value
+    "\n@media (max-width:760px){#recent table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;"
+    "padding:8px 0}#recent table.cards td{display:block;padding:0;font-size:13px}#recent table.cards td::before{display:none}"
+    "#recent table.cards td:first-child{flex:1 1 100%;font-size:14px}"
+    "#recent table.cards td:first-child .v>div.mut{display:inline;margin-left:8px;font-weight:400}"
+    "#recent table.cards td[data-label=When]{color:var(--mut)}"
+    "#recent table.cards td[data-label=Size] .sbart{display:none}"
+    "#recent table.cards td[data-label='Score at import'] .tmove{display:none}"
+    "#recent table.cards td[data-label='Score at import']>.v::before{content:'score ';color:var(--mut)}"
+    # Upgrades' Latest imports the same way: title, release, then when and rank, then the score and size changes
+    "#titles table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:8px 0}"
+    "#titles table.cards td{display:block;padding:0}#titles table.cards td::before{display:none}"
+    "#titles table.cards td:first-child{flex:1 1 100%}#titles table.cards td[data-label=When]{color:var(--mut)}"
+    "#titles table.cards td:is([data-label='Score change'],[data-label='Size change'])::before{display:inline;"
+    "content:'score ';font-size:12px;color:var(--mut)}#titles table.cards td[data-label='Size change']::before{"
+    "content:'size '}#titles table.cards td:is([data-label='Score change'],[data-label='Size change'])>.v{display:inline}"
+    "#titles table.cards td[data-label='Size change'] .sbar{display:none}"
+    "#titles table.cards td:is([data-label='Score change'],[data-label='Size change']){width:auto!important;"
+    "text-align:left}}"
+    # (C17) Tasks on a phone: name and Run now on one line, the result under them, Last run and Next side by side
+    "\n@media (max-width:760px){table.tasks.cards tr:not(.grp):has(>td){display:grid;grid-template-columns:minmax(0,1fr)"
+    " minmax(0,1fr);column-gap:12px;row-gap:4px;align-items:start;position:relative}"
+    "table.tasks.cards tr:not(.grp)>td{display:block;padding:0}table.tasks.cards tr:not(.grp)>td::before{display:block;"
+    "font-size:12px;color:var(--mut)}"
+    "table.tasks.cards tr:not(.grp)>td:first-child{grid-column:1/-1;padding-right:104px}"
+    "table.tasks.cards tr:not(.grp)>td:first-child::before{display:none}"
+    "table.tasks.cards tr:not(.grp)>td:last-child{position:absolute;top:4px;right:0}"
+    "table.tasks.cards tr:not(.grp)>td:last-child::before{display:none}"
+    "table.tasks.cards tr:not(.grp)>td[data-label=Result]{grid-column:1/-1}"
+    "table.tasks.cards tr:not(.grp)>td[data-label=Result]::before{display:none}"
+    "table.tasks.cards tr:not(.grp)>td[data-label='Last run']{grid-column:1}"
+    "table.tasks.cards tr:not(.grp)>td[data-label=Next]{grid-column:2}"
+    "table.tasks.cards tr:not(.grp)>td:is([data-label='Last run'],[data-label=Next]) .v>div.mut{font-size:12.5px}"
+    "table.tasks.cards tr:not(.grp)>td.took{display:none}"
+    "table.tasks.cards .oldres form.inline{display:block;margin-top:4px}"
+    "table.tasks.cards span.rdots{white-space:nowrap}}"
+    # (E3's phone gap) Wanted: the libraries with nothing on the list follow the phone's library picker
+    "\n@media (max-width:760px){form.wsel+p.wzero{margin:-6px 0 12px;font-size:12.5px}}"
+)
+# (F25, B28, B29, C29) one empty state for a list or a fold with nothing in it: a quiet card, the sentence and its next
+# step, no icon (a page with no report yet keeps section.empty, with its icon and Run now)
+CSS += (
+    "\n:is(p,div).emptyl{margin:8px 0;padding:10px 14px;border:1px dashed var(--line2);border-radius:var(--rs);"
+    "background:transparent;color:var(--text);max-width:none}"
+    ":is(p,div).emptyl.ok{display:flex;align-items:baseline;gap:8px}"
+    ":is(p,div).emptyl.ok::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok);"
+    "transform:translateY(-1px)}"
+    "td :is(p,div).emptyl{margin:4px 0}"
+)
+# (F26, B32) a long table keeps its header row in view while it scrolls, on a wide screen only (a phone shows rows as
+# cards) and only for a table on the page itself: a table in a sideways scroller would carry its header out of the
+# card. 16 rows or more (:has), under the header and the toolbar; under the section pills where a page has them
+CSS += (
+    "\n@media (min-width:1100px) and (min-height:601px){"
+    # every card scrolls a too-wide table sideways (section{overflow-x:auto}), which would also hold a sticky header
+    # inside it: a card with a long table lets it out instead. The layout check proves none of those tables is wider
+    # than its card at 1400 and 1280 px (any that were would scroll the page sideways, a finding)
+    "section:has(tbody>tr:nth-child(16)){overflow:visible}section#words{overflow:visible}"
+    "main table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{position:sticky;"
+    "top:calc(var(--headh) + 61px);z-index:2;background:var(--surf);box-shadow:0 1px 0 var(--line2)}"
+    "main:has(div.sidx) table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{"
+    "top:calc(var(--headh) + 61px + 40px)}"
+    # Help's A-Z stays in view while the words scroll (under the section pills); a jump lands below it
+    "section#words>div.gaz{position:sticky;top:calc(var(--headh) + 61px + 40px);z-index:3;background:var(--surf);"
+    "padding:6px 0;box-shadow:0 1px 0 var(--line)}html:has(div.gaz){scroll-padding-top:232px}}"
+    "@media (max-width:1099px){section#words{overflow:visible}section#words>div.gaz{position:sticky;top:120px;z-index:3;"
+    "background:var(--surf);padding:6px 0;box-shadow:0 1px 0 var(--line)}html:has(div.gaz){scroll-padding-top:220px}}"
+    "@media (max-width:760px){section#words>div.gaz{top:52px}section#words>div.gaz>.chip{min-height:32px;height:32px}"
+    "html:has(div.gaz){scroll-padding-top:150px}}"
+)
+# (item 40) hover and focus, one rule set: every link, button, summary and form control shows a 2 px ring in the focus
+# colour when the keyboard reaches it (a hidden tick box shows it on its label), and a hover that changes more than
+# the cursor. :where() keeps these at the weight of a type rule, so a component's own tuned ring (inside the sidebar,
+# on a dark fill) still wins
+CSS += (
+    "\n:where(a[href],button,summary,select,textarea,input:not([type=hidden]),label[for],[tabindex]:not([tabindex='-1']))"
+    ":focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    ":where(input[type=checkbox],input[type=radio]):where([style*=opacity],.mtog,.rmr,.rmt,.fxtt,.moret)"
+    ":focus-visible+label{outline:2px solid var(--focus);outline-offset:2px}"
+    # hover: form controls lift their border; a tick box gets a soft ring; a fold's summary turns bright; the sidebar's
+    # logo and a toolbar's About this page as their neighbours do
+    "input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([disabled]):hover,select:not([disabled]):hover,"
+    "textarea:not([disabled]):hover{border-color:var(--btnhb)}"
+    "input:is([type=checkbox],[type=radio]):not(.sw):not([disabled]):hover{box-shadow:0 0 0 3px "
+    "color-mix(in srgb,var(--link) 28%,transparent)}"
+    "details>summary:hover,details>summary:hover :is(h2,h3,b){color:var(--hi)}"
+    "details:not([class])>summary:hover{text-decoration-style:solid}"
+    ".toolbar details.intro>summary:hover{color:var(--hi);text-decoration:underline;text-underline-offset:3px}"
+    "nav a.brand:hover{background:var(--sideact);text-decoration:none}"
+    "div.sidx a.sp.top:hover{color:var(--hi)}label.rml:hover{color:var(--hi);text-decoration-style:solid}"
+    "a.chip:hover,a.fopen:hover,a.fclose:hover,a.kfl:hover{text-decoration:underline}"
 )
 
 SETTINGS_TAB_LEAD = {
