@@ -170,6 +170,9 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (the arr's Int
                   "relabel-preview": ("Reading which files a relabel would change (a dry run)", "up to a few minutes"),
                   "relabel": ("Relabeling the files you confirmed, each read again first", "up to a few minutes"),
                   "reslabel-preview": ("Reading which quality labels would change (a dry run)", "up to a few minutes"),
+                  "remuxlabel-preview": ("Reading which Remux labels would change (a dry run)", "up to a few minutes"),
+                  "remuxlabel": ("Setting the labels you confirmed and renaming those files, each read again first",
+                                 "up to a few minutes"),
                   "reslabel": ("Setting the quality labels you confirmed, each file read again first",
                                "up to a few minutes"),
                   "replabel-preview": ("Reading which files would get the low score (a dry run)",
@@ -238,7 +241,7 @@ def short_key_words(slot):
 
 # the row buttons that only read (a timeout there changed nothing); every other one sent something
 ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -449,6 +452,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "undo-preview": "Undo this run", "undo": "Undo this run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
+                  "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
                   "replabel": "Let the upgrade search replace"}
 
 
@@ -520,7 +524,17 @@ def reslabel_check_words(n):
     return one_file_words(RESLABEL_UNDERSTOOD, n)
 
 
+# To fix → Encodes the arr holds as Remux → Fix the label… (docs/write-gates.md, "Fix a Remux label from To fix"):
+# owner-pressed only; the rows are named by their To fix ids, mapped back to (library, file, quality to set) from the
+# audit's mismatches report the service read; repair-quality's library rule; a dry run (`repair-quality --page`)
+# builds the confirm, whose tick box is checked here and by arrtool (`--understood`); at most REMUX_LABEL_MAX files a
+# press; journaled first (quality-*.jsonl), undone with Undo this run… (repair-quality --undo JOURNAL --page)
+REMUX_POST = "/fix/remux-label"
+REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
+REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
+REMUX_LABEL_TIMEOUT = 900
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
+RESLABEL_ALL = (1080, 720, 480)    # the sizes Set all N to 1080p… offers (name=all), as reslabel_rows works them out
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
 # To fix → Audio language and Encodes far smaller → Let the upgrade search replace… (docs/write-gates.md, "Give files a
 # low score from To fix"): owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To
@@ -6202,7 +6216,7 @@ class Service:
             latest = k not in seen
             seen.add(k)
             undo, why = None, ""
-            if do in arrtool.FIX_FIELD_ACTIONS:
+            if do in arrtool.FIX_FIELD_ACTIONS or do in arrtool.FIX_COMPUTED_ACTIONS:
                 v = fix_undo_value(fx.get("before"))
                 try:
                     ok = v is not None and arrtool.fix_value(do, v) is not None
@@ -6215,7 +6229,8 @@ class Service:
                 elif not ok or not (do in arrtool.FIX_NO_TARGET_ACTIONS or re.fullmatch(r"\d{1,9}", tgt)):
                     why = "no old value to put back"
                 else:
-                    undo = {"do": do, "target": tgt, "value": v, "label": "Undo…"}
+                    undo = {"do": do, "target": tgt, "value": v,
+                            "label": "Put the old host back…" if do == "proxy-host" else "Undo…"}
                     if not tgt:
                         del undo["target"]
                     if do not in arrtool.FIX_PROWLARR_ACTIONS:
@@ -9816,6 +9831,108 @@ class Service:
             msg += f". Undo: undo-labels journals/{j} --apply (the command line; Activity log lists the journal)"
         return {"ok": bool(res.get("ok")), "message": f"Relabel in {t[0]}: {msg}"[:600]}
 
+    def remuxlabel_rows(self):
+        """To fix → Encodes the arr holds as Remux rows -> {row id: {"library", "files": [(file id, quality to set)],
+        "ok", "why"}}, from the audit's mismatches report this service read. ok: repair-quality's library rule
+        (arrtool.quality_repair_writable) for a Radarr/Sonarr library in the config; why says how to allow it where
+        it isn't. The request names a row, never a library, a file or a quality."""
+        out = {}
+        cfg = self.cfg or {}
+        insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+        shim = _CfgModel(cfg)
+        mm = self.mismatches() or {}
+        for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
+            if not isinstance(v, dict) or not isinstance(v.get("remux"), list):
+                continue
+            ic = insts.get(n)
+            if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
+                ok, why = False, "this library is not a Radarr or Sonarr in the config (read only)"
+            else:
+                ok, why = arrtool.quality_repair_writable(shim, n)
+                if not ok:
+                    why = (f"this library takes only renames. To allow Fix the label… here, tick Quality label fix "
+                           f"for it on {RO_EXCEPTIONS_PLACE}" if shim.rename_ok(n) else
+                           "this library is Read only, so this page doesn't change its files. To allow Fix the "
+                           f"label… here, let it take renames, then tick Quality label fix for it on "
+                           f"{RO_EXCEPTIONS_PLACE} (or make it Managed)")
+            for r in v["remux"][:200]:
+                if not isinstance(r, dict):
+                    continue
+                fid, to = r.get("file"), str(r.get("to") or "")
+                files = [(fid, to)] if isinstance(fid, int) and not isinstance(fid, bool) and fid > 0 and \
+                    arrtool.REMUX_LABEL_FILE_RX.match(f"{n}:{fid}:{to}") else []
+                out[f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}"] = {
+                    "library": n, "files": files, "ok": ok and bool(files),
+                    "why": why if not ok else "" if files else "the audit that found it gave no file id: press Check "
+                                                               "again first"}
+        return out
+
+    def remuxlabel_argv(self, ids):
+        """the To fix row ids pressed (one row, or the ticked ones) -> (repair-quality's fixed argv, rows left out,
+        files over the cap). Only rows remuxlabel_rows offers; at most REMUX_LABEL_MAX files (the rest counted, for
+        another press); ValueError when none is left"""
+        if not self.auth_on():
+            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+        rows = self.remuxlabel_rows()
+        picks, seen, left, over = [], set(), 0, 0
+        for i in ids:
+            r = rows.get(str(i or "")[:600])
+            if not r or not r["ok"]:
+                left += 1
+                continue
+            for fid, to in r["files"]:
+                if (r["library"], fid) in seen:
+                    continue
+                seen.add((r["library"], fid))
+                if len(picks) >= REMUX_LABEL_MAX:
+                    over += 1
+                    continue
+                picks.append(f"--file={r['library']}:{fid}:{to}")
+        if not picks:
+            raise ValueError("No rows ticked that this can fix. Tick a row with Fix the label…, then press it again.")
+        return ["repair-quality", "--page", f"--max={REMUX_LABEL_MAX}"] + picks, left, over
+
+    def remuxlabel_preview(self, ids):
+        """the confirm page's list: repair-quality --page without --apply (reads only, writes nothing)"""
+        argv, left, over = self.remuxlabel_argv(ids)
+        res = self._undo_exec(argv, REMUX_LABEL_TIMEOUT)
+        rows = [x for x in res.get("rows") or [] if isinstance(x, dict)]
+        refused = [x for x in res.get("refused") or [] if isinstance(x, dict)]
+        if not rows and not refused:
+            raise ValueError("nothing to fix: a fresh read finds none of these files as the audit saw them; press "
+                             "Check again")
+        return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
+                "left": left, "more": over + _int(res.get("more")),
+                "summary": [str(x) for x in res.get("summary") or []][:4]}
+
+    def remuxlabel_apply(self, ids, f):
+        """the confirmed button: repair-quality --page --apply --understood (each file read again before its write;
+        one changed since is left alone)"""
+        if f.get("understood") != "1":
+            raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
+        argv, left, over = self.remuxlabel_argv(ids)
+        now = self.clock()
+        with self.lock:
+            last = self.act_at.get(("remuxlabel",))
+            if last is not None and (now - last).total_seconds() < ACT_EVERY:
+                raise BlockingIOError(too_soon_words("Fix the label", last))
+            self.act_at[("remuxlabel",)] = now
+        what = f"repair-quality {len(argv) - 3} file(s) --apply"
+        try:
+            res = self._undo_exec(argv + ["--apply", "--understood"], REMUX_LABEL_TIMEOUT)
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {arrtool.redact(e)}\n")
+            raise
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {'ok' if res.get('ok') else 'failed'}\n")
+        j = str(res.get("journal") or "")
+        summ = [str(x) for x in res.get("summary") or []]
+        msg = "Fix the label: " + "; ".join(summ[1:] or summ or ["done"]) + "."
+        msg += " These rows leave the list at the next audit: press Check again to see it now."
+        if QUALITY_JOURNAL_RX.match(j):
+            msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts these labels back, after "
+                    "its own confirm.")
+        return {"ok": bool(res.get("ok")), "message": msg[:900]}
+
     def reslabel_rows(self):
         """To fix → 4K HDR rows of the kind "labelled 2160p but the video is WxH: not a 4K file" -> {row id: {"library",
         "res" (the resolution it becomes), "files": [(file id, quality id, "WxH")], "ok", "why"}}, from the 4K HDR
@@ -9855,6 +9972,11 @@ class Service:
                 ok, why = False, "the 4K HDR check that found it ran on an older version (press Check again first)"
             out[f"hdr:{n}:{hid}"] = {"library": n, "res": res, "files": files, "ok": ok, "why": why}
         return out
+
+    def reslabel_all_ids(self, res):
+        """Set all N to 1080p…: the row ids of every 4K HDR row reslabel_rows can set to this size, in the report's
+        order (at most BULK_HIDE_MAX rows; reslabel_argv caps the files at RESLABEL_MAX)"""
+        return [k for k, r in self.reslabel_rows().items() if r["ok"] and r["res"] == res][:BULK_HIDE_MAX]
 
     def reslabel_argv(self, ids):
         """the To fix row ids pressed (one row, or the ticked ones) -> (fix-resolution-label's fixed argv, rows left
@@ -10468,7 +10590,7 @@ class Service:
                 raise ValueError("target: the record's id" + (" (or a few, comma-separated)" if most > 1 else ""))
             args.append(f"--target={tgt}")
         if val:
-            if do not in arrtool.FIX_FIELD_ACTIONS:
+            if do not in arrtool.FIX_FIELD_ACTIONS and do not in arrtool.FIX_COMPUTED_ACTIONS:
                 raise ValueError("this button takes no value")
             try:
                 arrtool.fix_value(do, val)
@@ -11907,9 +12029,13 @@ class Service:
 
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
-                gate=None, go=None, arr_says=None, why=None, setup_variant=None):
+                gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None):
             items.append({"id": f"{area}:{lib or '-'}:{ident}", "area": area, "library": lib, "what": what,
                           "detail": detail, "fix": fix, "cmd": cmd, "link": link, "overlay": overlay})
+            if filed:
+                # 1.0.7: filed as fine, with the reason: shown in its section's "Filed as fine (N)" fold, never
+                # counted (a note), never hidden without a word
+                items[-1].update(filed=str(filed), info=True)
             for k_, v_ in (("files", files), ("kind", kind), ("path", path), ("arr_path", arr_path), ("ext", ext),
                            ("acts", acts), ("snooze", snooze), ("means", means), ("stage", stage), ("rule", rule),
                            ("gate", gate), ("go", go), ("arr_says", arr_says), ("why", why),
@@ -12046,6 +12172,7 @@ class Service:
                         str(f.get("fix") or ""), link="/apps", means=CHECK_MEANS.get(ck),
                         arr_path=open_path("arr", ck))
         mm = self.mismatches() or {}
+        remuxl = self.remuxlabel_rows()
         for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
             if not isinstance(v, dict) or not isinstance(v.get("counts") or {}, dict):
                 continue                  # a library's block from another version or a hand edit: skipped, not a 500
@@ -12089,9 +12216,12 @@ class Service:
                 grabbed = next((m.group(1) for m in (_REMUX_REL_RX.match(x) for x in _strs(r.get("why"))) if m), "")
                 why = "; ".join(_REMUX_REL_RX.sub("the name it was grabbed as doesn't say Remux", x)
                                 for x in _strs(r.get("why")))
+                rl = remuxl.get(f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}")
                 add("mislabeled-remux", n, r.get("file") or r.get("name"), _title(r),
                     f"labelled {r.get('quality') or '?'}; it is an encode, so it should be {r.get('to') or '?'}",
-                    REMUX_FIX,
+                    REMUX_FIX if rl and rl["ok"] else REMUX_FIX_NO + (rl["why"] if rl else "press Check again") + ".",
+                    gate={"action": REMUX_POST, "fields": {"id": f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}"},
+                          "label": "Fix the label…", "cls": "pri"} if rl and rl["ok"] else None,
                     why=([f"Why: {why[:1].upper() + why[1:]}."] if why else [])
                     + ([f"File now: {r.get('name')}"] if r.get("name") else [])
                     + ([f"Grabbed as: {grabbed}"] if grabbed else []),
@@ -12102,15 +12232,30 @@ class Service:
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
         groups = language_fix_groups(ic, wanted, self.libs(), broken)
         audio_relabel = replace = self.replabel_rows(groups)
+        first_by = collections.OrderedDict()      # who -> the "first" rows with nothing but the tip to do
         for n, app, key, kind, grp, has_missing in groups:
-            lang_rows.append((("missing", "first", "tag").index(kind),
-                              self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel)))
+            kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel)
+            lang_rows.append((("missing", "first", "tag").index(kind), kw))
+            who = next((w for _, _, _, w in grp if w), "")
+            if kind == "first" and who and not kw.get("gate") and not kw.get("filed"):
+                first_by.setdefault(who, []).append(kw)
+        for who, kws in first_by.items():
+            if len(kws) < 2:
+                continue
+            # 1.0.7: one tip for them all (the media server's preferred audio language, one setting), the titles in
+            # its Filed as fine fold, not a row each
+            for kw in kws:
+                kw["filed"] = FILED_FIRST_TIP.format(who=who)
+            lang_rows.append((0.5, dict(area="language", lib=None, ident=f"first-tip:{who}"[:80],
+                                        what=f"{plural(len(kws), 'title')}: {who} is in the file, just not first",
+                                        detail="the titles are in Filed as fine below",
+                                        fix=LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(self.cfg, who)))))
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
             add(**kw)
             if ref:
                 items[-1]["ref"] = ref        # the title it is about, for a Dubbed row of the same file (1.F40)
-        for kw in self._import_fix_rows(broken):
+        for kw in self._import_fix_rows(broken, self.search_near_keys()):
             grp_ = kw.pop("igroup", None)
             add(**kw)
             items[-1]["igroup"] = grp_
@@ -12129,6 +12274,8 @@ class Service:
                 go="Open the title" if "not a 4K file" in pr else None,
                 gate={"action": RESLABEL_POST, "fields": {"id": f"hdr:{n}:{hid}"}, "label": f"Set to {rl['res']}p…",
                       "cls": "pri"} if rl and rl["ok"] else None)
+            if rl and rl["ok"]:
+                items[-1]["reslabel"] = [rl["res"], len(rl["files"])]   # the section's Set all N to 1080p…
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):
@@ -12180,6 +12327,7 @@ class Service:
         up = self.report("upgrades") or {}
         ovc = self.safe_overlay_choices()
         skipped = self.sweep_skipped_keys()   # the sweep's skip state, so one title shows one state
+        loop_rest = self.loop_rested()
         for n, v in sorted((up.get("instances") or {}).items()):
             # Keep this copy is advised only where the library has a Keep profile
             has_keep = "Keep" in (ovc.get(n) or ())
@@ -12202,8 +12350,11 @@ class Service:
                 # the chain of grabs: a step with its link (Upgrades, filtered to this title), and the row's own link
                 grabs = page_url("/upgrades", lib=n, q=tname) + "#needs"
                 steps.append(("See the grabs", grabs, ": the chain of copies on Upgrades."))
+                lk = f"{sn['instance']}:{sn['item']}:{sn['season']}" if sn else None
+                rest_until = loop_rest.get(lk) if lk else None
                 add("loops", n, r.get("key") or _title(r), _title(r), "; ".join(_strs(r.get("flags"))) or
                     str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
+                    filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else None,
                     link=grabs,
                     acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
                     overlay={"instance": n, "item": r.get("item"), "title": tname,
@@ -12222,10 +12373,19 @@ class Service:
         newg.sort(key=lambda x: -_int((detail.get(str(x).lower()) or {}).get("grabs")))
         for name in newg:
             d = detail.get(str(name).lower()) or {}
-            add("newgroups", None, str(name).lower(), str(name), new_group_detail(d),
+            ai = new_group_ai_dub(d)
+            words = new_group_detail(d)
+            if ai:
+                # 1.0.7: a group whose grab is named as an AI dub starts on LQ, blocked, with the reason; staging it
+                # is still the owner's press (and nothing reaches the arrs until Apply)
+                d = dict(d, suggest="lq")
+            add("newgroups", None, str(name).lower(), str(name),
+                (f"its grab is named as an AI dub ({ai}): LQ, blocked is picked for you · " if ai else "") + words,
                 "Stage it in a rank or as LQ, blocked, or leave it unranked: that is fine, a group nothing ranks "
                 "scores 0.",
-                link="/changes", go="Open Changes", stage=new_group_stage(name, d) or new_group_pick(name, d))
+                link="/changes", go="Open Changes",
+                stage=(new_group_pick(name, d) or new_group_stage(name, d)) if ai else
+                new_group_stage(name, d) or new_group_pick(name, d))
             if str(name).lower() in moves:
                 items[-1]["staged"] = tier_word(moves[str(name).lower()])
                 items[-1].pop("stage", None)
@@ -12548,19 +12708,22 @@ class Service:
         elif kind == "first":
             fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
         ref = (n, item) if item > 0 else None
+        orig = orig_audio_fine(grp) if kind in ("missing", "first") else ""
+        filed = FILED_ORIG_AUDIO.format(orig=orig) if orig else None
         if len(grp) == 1:
             x, ws, fid, _ = grp[0]
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
-                        acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref)
+                        acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
+                        filed=filed)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
-        return dict(area="language", lib=n, ident=ident, gate=gate,
+        return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
                     fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref)
 
-    def _import_fix_rows(self, broken):
+    def _import_fix_rows(self, broken, near=()):
         """the import check's broken-file rows (add()'s arguments), worst kind first (unreadable, no sound, smaller
         than its label, low bitrate, then shorter than expected: import_problem_kind), each kind in the report's
         order; "igroup" names its kind for the list at the top. broken: [(library, row, problems, file id)]. One
@@ -12584,7 +12747,10 @@ class Service:
                      "whole, Hide this for good; if one stops early, its title page has Replace file… for that "
                      "episode."),
                 link=title_href(n, r0["item_id"]) if _int(r0.get("item_id")) > 0 else None,
-                files=files[:200] or None, acts=[], igroup="Shorter than expected")))
+                files=files[:200] or None, acts=[], igroup="Shorter than expected",
+                # 1.0.7: shown under Filed as fine, not counted: a whole season of the same length is the series'
+                # runtime in Sonarr, not cut-short files
+                filed=FILED_SHORT_SEASON.format(n=len(rows), run=run))))
         for n, r, other, fid in broken:
             acts = []
             if self._act_ok(n) and _int(r.get("item_id")) > 0 and _int(r.get("file_id")) > 0:
@@ -12593,8 +12759,9 @@ class Service:
                              path=str(r.get("file") or "")[:400], label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
             rank, kind = import_problem_kind(other)
+            filed = FILED_OLD_SD.format(year=FILED_OLD_SD_YEAR) if old_sd_best(n, r, other, near) else None
             # one advice per kind of problem, so the rows group under it; the file on its own line
-            out.append((rank, dict(area="import", lib=n, ident=fid, what=_title(r), detail="; ".join(other),
+            out.append((rank, dict(area="import", lib=n, ident=fid, what=_title(r), detail="; ".join(other), filed=filed,
                                    fix=import_problem_fix(other),
                                    why=[f"File: {r.get('file')}"] if r.get("file") else None,
                                    link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
@@ -13534,6 +13701,20 @@ class Service:
         return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": len(self.pending_edits()),
                 "jobs_off": sorted(n for n in TOOLBAR_JOBS if self.job_spec(n).get("enabled") is False),
                 "configured": sorted(k for k in JOB_NEEDS_APPS if cfg.get(k))}
+
+    def search_near_keys(self):
+        """the upgrade search's keys ("library:id:season") that a release turned up for and was turned down (a near
+        miss, in its last report): a better copy is known to exist for them"""
+        sr0 = self.report("search") or {}
+        return {str(x.get("key")) for x in list(sr0.get("snoozed") or []) + list(sr0.get("give_up") or [])
+                if isinstance(x, dict) and x.get("near")}
+
+    def loop_rested(self):
+        """{sweep key: until (epoch)} of the titles the upgrade search rests after looping (arrtool.rest_looping),
+        from its last report"""
+        sr0, now0 = self.report("search") or {}, time.time()
+        return {str(x.get("key")): _int(x.get("next")) for x in sr0.get("snoozed") or []
+                if isinstance(x, dict) and x.get("loop_rest") and _int(x.get("next")) > now0}
 
     def sweep_skipped_keys(self):
         """the upgrade search's keys ("library:id:season") skipped now (snoozed by you, or resting after it gave up),
@@ -20149,6 +20330,54 @@ IMPORT_KIND_RANK = {k: r for r, k in IMPORT_PROBLEM_KINDS + (IMPORT_KIND_OTHER,)
 
 
 _SHORT_RX = re.compile(r"^runs (\d+) min, expected about (\d+)")
+# 1.0.7: the To fix rows filed as fine on their own, each with its reason (shown in the section's Filed as fine fold)
+FILED_SHORT_SEASON = ("All {n} episodes of this season run {run}: Sonarr's runtime for this series is probably "
+                      "wrong, not the files.")
+FILED_OLD_SD = ("An SD file from before {year} and no better release has turned up: probably the best copy that "
+                "exists.")
+FILED_OLD_SD_YEAR = 2008
+FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as the arr says it should be."
+FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
+                   "the file, just not first\" in this section says which).")
+FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
+                   "yourself if you care (Interactive Search on its title page).")
+_LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
+
+
+def orig_audio_fine(grp):
+    """the original language of every file of an Audio language row (import-check's "orig") when the audio the row
+    is about is in it, as the arr says it should be: every known track of a "no track in" file, or the track a
+    player starts with; else "" (an older report without "orig" is never filed)"""
+    origs = {str(x.get("orig") or "") for x, _, _, _ in grp}
+    orig = next(iter(origs)) if len(origs) == 1 else ""
+    if orig not in arrtool.ISO639_2:
+        return ""
+    ok = arrtool._lang_set([orig])
+    for x, _, _, _ in grp:
+        for p_ in [t for t in _strs(x.get("problems")) if LANG_RX.search(t)]:
+            m, f = _LANG_MISSING_RX.match(p_), _LANG_FIRST_RX.match(p_)
+            if m:
+                known = [c for c in m.group(1).split("/") if c and c not in arrtool.UNKNOWN_LANG]
+                if not known or not all(arrtool._lang_hit([c], ok) for c in known):
+                    return ""
+            elif not (f and arrtool._lang_hit([f.group(2)], ok)):
+                return ""
+    return orig
+
+
+def old_sd_best(n, r, problems, near=()):
+    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), from a title released
+    before FILED_OLD_SD_YEAR, that the upgrade search has seen no better release for (no near miss): probably the best
+    copy that exists"""
+    if len(problems) != 1:
+        return False
+    m = _LOW_SD_RX.search(str(problems[0]))
+    yr = r.get("year")
+    if not m or int(m.group(1)) > 576 or not isinstance(yr, int) or isinstance(yr, bool) or not 1900 < yr < \
+            FILED_OLD_SD_YEAR:
+        return False
+    sn = r.get("season")
+    return f"{n}:{r.get('item_id')}:{'' if sn is None else sn}" not in near
 IMPORT_FOLD_MIN = 3          # a season with this many "shorter than expected" episodes is one row
 
 
@@ -20210,7 +20439,10 @@ REMUX_MEANS = ("The arr reads the title tag inside the MKV when it imports, and 
 REMUX_MEANS = REMUX_MEANS + (" The Remux tag is the arr's label for the file, not what the file is; a file renamed "
                              "since may carry the word in its name too.")
 REMUX_FIX = ("These files are labelled Remux by mistake. Safe to leave as they are: they play fine and only score as "
-             "a Remux. Fixing the label needs the command line (Command line, below); there is no button for it.")
+             "a Remux. Fix the label… sets each file's quality to what it is and renames it; it lists the files and "
+             "asks first.")
+REMUX_FIX_NO = ("These files are labelled Remux by mistake. Safe to leave as they are: they play fine and only score "
+                "as a Remux. No Fix the label… here: ")
 # the Command line fold under an area's advice: what the command does, its flags and config keys (never in the advice)
 FIX_CMD_FOLD = {
     "mislabeled-remux": "It lists each file first and changes nothing. With --apply it sets each file's quality alone "
@@ -21705,7 +21937,8 @@ FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "
                      "indexer-reject-blocklisted": "Turn it on", "delay-protocol": "Prefer it",
                      "mm-propers": "Set Do not Prefer", "mm-episode-title": "Set Only for Bulk Season Releases",
                      "indexer-delete": "Delete the indexer",
-                     "indexer-suggested": "Set these priorities"}
+                     "indexer-suggested": "Set these priorities", "cutoff-score": "Set the cutoff score",
+                     "proxy-host": "Point it here"}
 ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search: can take a minute or two",
             "subs": "Bazarr searches its providers for this title now",
             "sab-resume": "Starts SABnzbd's downloads again", "grab": "Sends this release to your download client",
@@ -21972,10 +22205,53 @@ def render_undo_confirm(p):
               "none by button. The undo writes its own entry in the Activity log; Let the upgrade search replace… "
               "on <a href='/fix?area=language'>To fix → Audio language</a> gives the files the low score again."
               if REPLABEL_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo writes its own entry in the Activity log and renames the files back; Fix the "
+              "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes the arr holds as Remux</a> sets them "
+              "again after the next audit."
+              if QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo writes its own entry in the Activity log, and the items it puts back are kept "
               "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
               "for Leaving Soon)."),
         detail=f"Journal <code>{_e(p.get('journal'))}</code>")
+
+
+def render_remuxlabel_confirm(p):
+    """Fix the label…: every file the dry run would set (title, file, library, label now → after, why), the files it
+    leaves as they are and why, the cap, the undo, and the tick box. Only the To fix row ids go back; arrtool reads
+    each file again."""
+    rows = p.get("rows") or []
+    trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>"
+                  f"<div class=mut>{_e(x.get('why'))}</div></td><td>{_e(x.get('library'))}</td>"
+                  f"<td class=q><span class=nw>{_e(x.get('quality'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
+                  for x in rows)
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}</li>"
+                  for x in (p.get("refused") or [])[:50])
+    n = len(rows)
+    head = (f"<h2>Fix the Remux label of {plural(n, 'file')}?</h2>" if n else "<h2>Nothing here can be fixed</h2>")
+    body = (head + "<p>The arr holds these files as Remux, but each is an encode. This sets each file's quality to "
+            "what it is (BluRay or WEB at its resolution), then has the arr rename those files. Right before each "
+            f"change the file is read again: one that changed since is left alone. At most {REMUX_LABEL_MAX} files "
+            "a press.</p>"
+            + ("<table><tr><th>title and file</th><th>library</th><th>label now → after</th></tr>" + trs + "</table>"
+               if rows else "")
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
+               if p.get("more") else "")
+            + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
+            + (f"<p class=mut>{plural(_int(p['left']), 'ticked row')} can't be fixed here (a library that doesn't "
+               "take it, or an older audit).</p>" if _int(p.get("left")) else ""))
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    return render_confirm(
+        "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
+        "/fix?area=mislabeled-remux", tone="warn",
+        check=one_file_words(REMUX_LABEL_UNDERSTOOD, n) if n else None, inputs=inputs,
+        does="Each file's quality in the arr changes to what the file is, and the arr renames those files (a name "
+             "that carries the label gets the new one).",
+        keeps="The files' contents: nothing is moved, deleted or searched.",
+        undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
+              "lists each file still as this left it, asks, and puts the old quality back (and renames them again). "
+              "Each change is written to the Activity log first."),
+        detail="<code>python3 arrtool.py repair-quality --undo JOURNAL --apply</code> (in the container: the "
+               "journal is under the state folder's journals)")
 
 
 def render_reslabel_confirm(p):
@@ -22181,7 +22457,8 @@ def act_button_label(f, preview):
     if do in arrtool.CLIENT_ACTIONS:
         return client_button_label(do, p)
     if do in arrtool.FIX_ACTIONS:
-        return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS else FIX_CONFIRM_LABEL.get(do, "Confirm")
+        return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS or do in arrtool.FIX_COMPUTED_ACTIONS else \
+            FIX_CONFIRM_LABEL.get(do, "Confirm")
     if do == "force-import":
         return f"Import {plural(len([x for x in p.get('files') or [] if isinstance(x, dict)]), 'file')}"
     if do == "import":
@@ -22976,7 +23253,19 @@ SEASON_BUTTONS = 4      # a series row's buttons: one per season it names, up to
 
 
 # a To fix row's own gate (a POST with its own dry run and danger confirm), never /act
-FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST)
+FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST)
+
+
+def remuxlabel_bulk_button(items):
+    """the Encodes the arr holds as Remux section bar's Fix the ticked labels… (REMUX_POST with the ticked row ids;
+    its confirm lists each file and leaves out any ticked row it can't fix), only when a row of the section offers
+    Fix the label…; off until a page password is set"""
+    if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == REMUX_POST for i in items or ()):
+        return ""
+    if not PAGE_AUTH_FN():
+        return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Fix the ticked labels…</button> "
+    return (f"<button formaction='{REMUX_POST}' title='Sets the quality of the ticked files the arr holds as Remux "
+            "and renames them; lists them and asks first'>Fix the ticked labels…</button> ")
 
 
 def reslabel_bulk_button(items):
@@ -22985,10 +23274,25 @@ def reslabel_bulk_button(items):
     off until a page password is set"""
     if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == RESLABEL_POST for i in items or ()):
         return ""
+    by = collections.Counter()
+    rows_by = collections.Counter()
+    for i in items or ():
+        rl = i.get("reslabel")
+        if isinstance(rl, list) and len(rl) == 2 and rl[0] in RESLABEL_ALL and not i.get("ignored"):
+            by[rl[0]] += _int(rl[1])
+            rows_by[rl[0]] += 1
+    # Set all N to 1080p… (one per size, 1.0.7): every row of the section the button can set to that size, named by
+    # the size alone (name=all): the service picks the rows from its own report, never from the request
+    alls = [(r, by[r]) for r in RESLABEL_ALL if rows_by[r] >= 2]
     if not PAGE_AUTH_FN():
-        return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
+        return (f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
+                + "".join(f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set all {n} to {r}p…</button> "
+                          for r, n in alls))
     return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labelled 2160p "
-            "whose video is smaller; lists them and asks first'>Set the ticked to their real size…</button> ")
+            "whose video is smaller; lists them and asks first'>Set the ticked to their real size…</button> "
+            + "".join(f"<button formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
+                      f"video is {r}p; lists them and asks first (at most {RESLABEL_MAX} a press)'>Set all {n} to "
+                      f"{r}p…</button> " for r, n in alls))
 
 
 def replabel_bulk_button(items):
@@ -23380,6 +23684,27 @@ def fix_kinds_line(area, ordered, cap, pg, srt, href=None):
     return (f"<p class=kinds>{len(c)} kinds here, worst first: " + " · ".join(parts) + "</p>")
 
 
+FILED_SHOWN = 200
+
+
+def filed_fold(rows, libs=None, a=""):
+    """a To fix section's "Filed as fine (N)" fold: the rows its checks filed on their own (1.0.7), each title with
+    its library and the reason. Nothing was changed for them; Hide and the other buttons stay on the title page"""
+    if not rows:
+        return ""
+    lis = []
+    for i in rows[:FILED_SHOWN]:
+        ref = fix_ref(i)
+        what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}") if ref else _e(i["what"])
+        lib = f" <span class=mut>· {_e(i['library'])}</span>" if i.get("library") else ""
+        det = f"<div class=mut>{_e(plural_fix(i['detail'])[:400])}</div>" if i.get("detail") else ""
+        lis.append(f"<li>{what}{lib}{det}<div>{_e(str(i.get('filed') or ''))}</div></li>")
+    more = (f"<li class=mut>… and {len(rows) - FILED_SHOWN} more</li>" if len(rows) > FILED_SHOWN else "")
+    return (f"<details class=filed><summary>Filed as fine ({len(rows)})</summary><p class=mut>The checks filed these "
+            "on their own, each with why. They aren't counted, and nothing was changed for them.</p><ul>"
+            + "".join(lis) + more + "</ul></details>")
+
+
 def head_n(rows):
     """an area's count in its heading: the number Status and the tab count (a staged row isn't counted: it waits on
     Changes), and the staged ones said apart"""
@@ -23597,6 +23922,15 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         rows = [i for i in in_tab if i["area"] == a]
         if not rows:
             continue
+        # 1.0.7: the rows a check filed as fine on its own go into one fold under the table, each with its reason
+        # (shown, never counted; a hidden one stays with the hidden rows)
+        filed_ = [i for i in rows if i.get("filed") and not i["ignored"]]
+        rows = [i for i in rows if not (i.get("filed") and not i["ignored"])]
+        fold_ = filed_fold(filed_, libs, a)
+        if not rows:
+            out.append(f"<section class=fold id='{_e(a)}'><h2>{_e(lbl)} <span class=mut>(0 to do)</span></h2>"
+                       f"{fold_}</section>")
+            continue
         sec_no += 1
         # a tab with many sections opens the first three; the rest fold to their heading and count
         open_ = bool(area) or n_sections <= 4 or sec_no <= 3 or a == at
@@ -23783,6 +24117,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         if area:
             out.append(pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
                 "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages))
+        out.append(fold_)
         if hideable or stageable:
             # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
             # name its form), and sticks to the bottom of the window only while this section is on screen
@@ -23792,6 +24127,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
                                  extra=with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels") if a == "hdr"
+                                 else remuxlabel_bulk_button(rows) if a == "mislabeled-remux"
                                  else with_keep_fixed(replabel_bulk_button(rows), "audio_language")
                                  if a == "language" else replabel_bulk_button(rows) if a == "size" else ""))
         out.append("</details></section>")
@@ -35144,6 +35480,15 @@ def suggested_rank_words(tier, source):
     return w[len("suggested: "):] if w.startswith("suggested: ") else w
 
 
+def new_group_ai_dub(d):
+    """the AI-dub marker of a new group's grabbed name ("MULTi.Ai"), from groups-report's "ai_dub" (the grab named as
+    one) or its example; "" for none"""
+    if not isinstance(d, dict):
+        return ""
+    return arrtool.ai_dub_marker(d.get("ai_dub") if isinstance(d.get("ai_dub"), str) else "") or \
+        arrtool.ai_dub_marker(d.get("example") if isinstance(d.get("example"), str) else "")
+
+
 def new_group_stage(name, d):
     """the watchers' suggestion for a new group as a To fix stage (the same /changes/move), or None"""
     t = d.get("suggest") if isinstance(d, dict) else None
@@ -35486,7 +35831,7 @@ OPEN_PATHS = {
         "indexer-zero-yield": "/", "indexer-health": "/",
         "prowlarr-sync": "/settings/applications", "prowlarr-tags": "/settings/applications",
         "prowlarr-app": "/settings/applications", "prowlarr-missing": "/settings/applications",
-        "prowlarr-extra": "/settings/applications",
+        "prowlarr-extra": "/settings/applications", "prowlarr-proxy": "/settings/indexers",
     },
 }
 OPEN_WORDS = {"/": "Indexers", "/settings/general": "Settings → General", "/settings/indexers": "Settings → Indexers",
@@ -35570,6 +35915,8 @@ CHECK_MEANS = {
     "unreachable": "This app could not be read at all.",
     "prowlarr-definition": "Prowlarr no longer has this indexer's definition, so it can't work and can't be fixed or "
                            "re-added as it is.",
+    "prowlarr-proxy": "Cloudflare-protected indexers go to the solver without this container's cookie cache, so each "
+                      "search may start a new browser.",
     "prowlarr-failing": "This indexer has failed for hours and Prowlarr is backing off it, so searches miss it.",
     "indexer-failing": "Many of this indexer's searches fail (often its login or the Cloudflare solver).",
     "indexer-slow": "This indexer answers slowly; every search waits for it.",
@@ -35746,6 +36093,9 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
             out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all…"})
         if key == "prowlarr-missing":
             out.append({"do": "prowlarr-sync", "label": "Sync now…"})
+        if key == "prowlarr-proxy" and pid("proxy"):
+            # the fleet report lists it only while this container's Cloudflare cache is on and answered
+            out.append({"do": "proxy-host", "target": str(pid("proxy")), "label": "Point Prowlarr's proxy here…"})
         if ix is None:
             return out
         if key in ("prowlarr-failing", "indexer-failing"):
@@ -35778,7 +36128,19 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return [dict(base, do="mm-propers", label="Set Do not Prefer…")]
     if key == "episode-title" and lib.get("app") == "sonarr":
         return [dict(base, do="mm-episode-title", label="Set Only for Bulk Season Releases…")]
+    if key == "cutoff-score" and pid("profile") and cutoff_button_ok(lib):
+        return [dict(base, do="cutoff-score", target=str(pid("profile")), label="Set it to what the formats reach…")]
     return []
+
+
+def cutoff_button_ok(lib):
+    """a library whose cutoff scores the plan doesn't set: Read only (the Apps fix rule: one setting, from here), or
+    Language guards only without a cutoff threshold of its own (arrtool.cutoff_plan_owned checks the pack too)"""
+    lib = lib if isinstance(lib, dict) else {}
+    if lib.get("mode") == "protect":
+        return True
+    return lib.get("mode") == "addon" and not lib.get("pack") and \
+        "cutoffFormatScore" not in (lib.get("thresholds") if isinstance(lib.get("thresholds"), dict) else {})
 
 
 def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
@@ -35807,11 +36169,13 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
                 f["note"] = ("Not a button: Changes can't stage one profile's cutoff score. In this library it comes "
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
+            elif f["acts"]:
+                f["note"] = ("The button sets Upgrade Until Custom Format Score to the most this profile's formats can "
+                             "reach together; nothing else in the profile changes.")
             elif lib.get("mode") == "protect":
-                # the real reason: no button anywhere changes a cutoff score (the library's other fix buttons stay)
-                f["note"] = ("No button: Optimizearr has no button for cutoff scores (a Managed library gets its "
-                             "cutoff from the plan). Change it in the arr: Settings → Profiles → the profile → "
-                             "Upgrade Until Custom Format Score.")
+                f["note"] = ("No button for this row (the Apps check that found it ran on an older version: press "
+                             "Check apps again). Or change it in the arr: Settings → Profiles → the profile → Upgrade "
+                             "Until Custom Format Score.")
             else:
                 f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
                              "doesn't manage cutoff scores here; change it in the arr.")
@@ -35851,6 +36215,12 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                    "Every other media management setting."),
     "mm-episode-title": ("Season packs can be imported before each episode's title is known.",
                          "Every other media management setting."),
+    "cutoff-score": ("The arr stops upgrading a title once its file scores this much, a score the profile's formats "
+                     "can reach. Until now it kept looking for a score no release can have.",
+                     "The profile's formats, scores, qualities and every other setting."),
+    "proxy-host": ("Prowlarr sends the searches of the indexers this proxy serves (by its tags) through this "
+                   "container's Cloudflare cache, which keeps the solved cookies and asks the solver less often.",
+                   "The proxy's tags, timeout and every other setting; the indexers themselves."),
 }
 
 
@@ -35864,6 +36234,17 @@ def fix_parts(f, p):
         where = "Prowlarr" if do == "prowlarr-retest" else _e(f.get("instance") or "the library")
         what = _e(rows[0].get("name")) if len(rows) == 1 else plural(len(rows), "indexer")
         return f"Test {what} in {where} again?", FIX_CONFIRM_LABEL.get(do, "Confirm")
+    if do in arrtool.FIX_COMPUTED_ACTIONS and rows:
+        name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
+        undo = bool(str(f.get("value") or ""))
+        if do == "proxy-host":
+            if undo:
+                return f"Put {name}'s old Host back in Prowlarr?", "Put the old host back"
+            return f"Point Prowlarr's proxy {name} at this container's Cloudflare cache?", "Point it here"
+        if undo:
+            return f"Put {lib}'s {name} cutoff score back to {_e(rows[0].get('after'))}?", "Put it back"
+        return (f"Set {lib}'s {name} cutoff score to the {_e(rows[0].get('after'))} its formats can reach?",
+                "Set the cutoff score")
     if not spec or not rows:
         return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
     after = rows[0].get("after")
@@ -35932,6 +36313,19 @@ def fix_confirm_text(f, p):
     if p.get("note"):
         out.append(f"<p>{_e(p['note'])}</p>")
     detail = f"The app's own wording: {_e(p.get('title') or do)}"
+    if do in arrtool.FIX_COMPUTED_ACTIONS:
+        _app, field_, words_ = arrtool.FIX_COMPUTED_ACTIONS[do]
+        detail += f". Setting: {_e(words_)} (<code>{_e(field_)}</code>)"
+        does, keeps = FIX_WHAT[do]
+        undo_ = (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
+                 + (" (Put the old host back…)" if do == "proxy-host" else "")
+                 + ". It is read again from the app before it is written and after.")
+        if do == "proxy-host":
+            detail += (". Prowlarr's own Test of the new Host ran before this page (it saves nothing) and runs again "
+                       "right before the change; the Undo puts the old Host back without a test")
+        return confirm_text("".join(out), does=_e(does), keeps=_e(keeps), undo=undo_,
+                            detail=detail + ". Written to the Activity log first: the setting, its old and new "
+                                            "value, never the record.")
     if do in arrtool.FIX_FIELD_ACTIONS:
         detail += f". Setting: {_e(arrtool.FIX_FIELD_ACTIONS[do][4])} (<code>{_e(arrtool.FIX_FIELD_ACTIONS[do][1])}</code>)"
         does, keeps = FIX_WHAT[do]
@@ -38168,7 +38562,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                      + (gate_form(i["gate"]["action"], i["gate"]["fields"], i["gate"].get("label") or "Go on…",
                                   "" if i["gate"].get("cls") == "" else "pri")
                         + " " if isinstance(i.get("gate"), dict) and i["gate"].get("action") in (RESLABEL_POST,
-                                                                                                 REPLABEL_POST)
+                                                                                                 REPLABEL_POST,
+                                                                                                 REMUX_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>" for i in fx[:TITLE_FIX_SHOWN])
                  + "</table>")
@@ -40348,6 +40743,11 @@ def undo_spec(name):
         # Set to 1080p… (1.0.5): each label still as that run left it goes back; at most RESLABEL_MAX a press
         return {"label": "the quality labels", "argv": ["fix-resolution-label", "--undo"],
                 "job": "fix-resolution-label", "back": "/activity?kind=undo"}
+    if QUALITY_JOURNAL_RX.match(name):
+        # Fix the label… (1.0.7) and repair-quality --apply: each file still at the quality the run set gets its old
+        # quality back and is renamed; at most REMUX_LABEL_MAX a press
+        return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"],
+                "job": "repair-quality", "back": "/activity?kind=undo"}
     if REPLABEL_JOURNAL_RX.match(name):
         # Let the upgrade search replace… (1.0.6): each file still at LEGACYREPLACE gets its old label back
         return {"label": "the release group labels", "argv": ["relabel-replace", "--undo"],
@@ -40357,6 +40757,7 @@ def undo_spec(name):
 
 RESLABEL_JOURNAL_RX = re.compile(r"^res-label-\d{8}-\d{6}\.jsonl\Z")       # never res-label-undo-…
 REPLABEL_JOURNAL_RX = re.compile(r"^replace-label-\d{8}-\d{6}\.jsonl\Z")   # never replace-label-undo-…
+QUALITY_JOURNAL_RX = re.compile(r"^quality-\d{8}-\d{6}\.jsonl\Z")          # never quality-undo-…
 
 
 def undo_cmd(cmd, note="", summary="Show the command"):
@@ -52595,6 +52996,26 @@ def indexer_health_html(fleet, q=""):
     return "".join(indexer_health_parts(fleet, q))
 
 
+def proxy_point_html(fleet, back):
+    """Point Prowlarr's proxy here… (Indexers and Apps' Cloudflare card): one line per Prowlarr FlareSolverr proxy
+    the Apps check found sending elsewhere, with the proxy-host button (fleet_acts: the id from the report, never
+    from a request). The report lists one only while this container's Cloudflare cache is on and answered. "" else"""
+    pr = (fleet or {}).get("prowlarr") if isinstance(fleet, dict) else None
+    rows = [f for f in (pr or {}).get("findings") or [] if isinstance(f, dict) and
+            str(f.get("key") or f.get("check") or "") == "prowlarr-proxy"] if isinstance(pr, dict) and \
+        isinstance(pr.get("findings"), list) else []
+    out = []
+    for f in rows[:10]:
+        acts = fleet_acts("prowlarr", "prowlarr", f)
+        if acts:
+            out.append(f"<li>{_e(sentence(str(f.get('msg') or '')))} " + act_form(acts[0], back, "small") + "</li>")
+    if not out:
+        return ""
+    return ("<div class=proxypt><p>Prowlarr's Cloudflare solver proxy doesn't use this container's cookie cache. "
+            "Point Prowlarr's proxy here… tests the new address with Prowlarr's own Test first, then asks.</p>"
+            "<ul class=alist>" + "".join(out) + "</ul></div>")
+
+
 def indexer_health_parts(fleet, q=""):
     """indexer_health_html as (the health section or "", the sync section or ""): the scorecard's All indexers fold
     goes inside the first"""
@@ -52602,6 +53023,8 @@ def indexer_health_parts(fleet, q=""):
     body = render_fleet_indexers(fleet, had.get("health")) if isinstance(fleet, dict) else ""
     if q and had.get("health") and not fleet["prowlarr"]["indexer_health"]["rows"]:
         body += nothing_matches(q, page_url("/indexers", q="") + "#health", " among Prowlarr's indexers")
+    if isinstance(fleet, dict) and not q:
+        body += proxy_point_html(fleet, "/indexers#health")
     sync = render_prowlarr_sync(fleet)
     if q and had.get("sync") and not fleet["prowlarr"]["sync"]:
         sync = ("<section id=sync><h2>Prowlarr sync</h2>"
@@ -53843,7 +54266,9 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                             for b in bo[:20]) + "</ul>" if bo else ""))
         if br.get("findings"):
             body.append(_findings_table(br["findings"]))
-        body.append("<p class=mut>Read only here.</p><details><summary>Config file details</summary><p class=mut>Its "
+        pt = proxy_point_html(rep, "/apps#other-apps")
+        body.append(pt)
+        body.append(("" if pt else "<p class=mut>Read only here.</p>") + "<details><summary>Config file details</summary><p class=mut>Its "
                     "settings are the cloudflare block in instances.json (docs/cloudflare.md).</p></details>")
         out.append(fold_section("other-apps", "Other apps", "".join(body), open_="other-apps" in seen))
     out.append(more)
@@ -54793,6 +55218,7 @@ CHECK_WORDS = {
     "availability": "Grabs before release", "unused-tag": "Unused tag", "stuck-task": "Scheduled task stuck",
     "backup-age": "Old or missing backups", "file-loss": "Files deleted as missing", "health": "Health not read",
     "unreachable": "Not reachable", "prowlarr-definition": "Indexer definition missing",
+    "prowlarr-proxy": "Solver proxy skips the cache",
     "prowlarr-failing": "Indexer failing in Prowlarr", "indexer-failing": "Indexer searches failing",
     "indexer-slow": "Slow indexer", "indexer-zero-yield": "Indexer that never yields a grab",
     "indexer-health": "Indexer health", "prowlarr-sync": "Prowlarr sync off", "prowlarr-tags": "Indexer tags",
@@ -58709,7 +59135,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST) + BULK_SETUP_POSTS + CHANGE_POSTS + \
+                        REPLABEL_POST, REMUX_POST) + BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
@@ -58718,7 +59144,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, WEBHOOK_POST, BUNDLE_POST, WIZARD_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
-                                                          RESLABEL_POST, REPLABEL_POST) + BULK_SETUP_POSTS
+                                                          RESLABEL_POST, REPLABEL_POST, REMUX_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -58809,6 +59235,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._relabel_post()
         if path == RESLABEL_POST:
             return self._reslabel_post()
+        if path == REMUX_POST:
+            return self._remuxlabel_post()
         if path == REPLABEL_POST:
             return self._replabel_post()
         if path == RESTORE_POST:
@@ -59088,10 +59516,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "reslabel-preview":
             self._readable = True
             return self._send(200, render_reslabel_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") == "remuxlabel-preview":
+            self._readable = True
+            return self._send(200, render_remuxlabel_confirm(res), "text/html; charset=utf-8")
         if job["f"].get("do") == "replabel-preview":
             self._readable = True
             return self._send(200, render_replabel_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel"):
+        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
         if job["f"].get("do") in ("releases", "episode-releases"):
@@ -59200,6 +59631,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
+    def _remuxlabel_post(self):
+        """To fix → Encodes the arr holds as Remux → Fix the label… (one row, or the section's ticked rows): logged in,
+        same origin, a page password set. Without confirmed=1: the confirm page from repair-quality's dry run; with it:
+        repair-quality --page --apply --understood. Both run behind the Working… page."""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(RESLABEL_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k != "id"}
+        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        back = "/fix?area=mislabeled-remux"
+        try:
+            svc.remuxlabel_argv(ids)
+            if f.get("confirmed") != "1":
+                job_f, fn = {"do": "remuxlabel-preview"}, (lambda: svc.remuxlabel_preview(ids))
+            else:
+                if f.get("understood") != "1":
+                    raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
+                job_f, fn = {"do": "remuxlabel"}, (lambda: svc.remuxlabel_apply(ids, f))
+            if not html_:
+                return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "remuxlabel-preview"
+                                                  else fn()), "application/json")
+            tok, done = svc.act_start(job_f, back, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long; look at the Activity log for what it did" if isinstance(
+                e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
     def _reslabel_post(self):
         """To fix → 4K HDR → Set to 1080p… (one row, or the section's ticked rows): logged in, same origin, a page
         password set. Without confirmed=1: the confirm page from fix-resolution-label's dry run; with it:
@@ -59214,6 +59680,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
         back = "/fix?area=hdr"
         try:
+            if "all" in f:
+                # Set all N to 1080p…: every row the service's own report can set to that size (the ticked boxes
+                # of the same form are not used); the confirm page then carries these row ids
+                if f["all"] not in [str(r) for r in RESLABEL_ALL]:
+                    raise ValueError("all: one of " + ", ".join(f"{r}" for r in RESLABEL_ALL))
+                ids = svc.reslabel_all_ids(int(f["all"]))
             svc.reslabel_argv(ids)
             if f.get("confirmed") != "1":
                 job_f, fn = {"do": "reslabel-preview"}, (lambda: svc.reslabel_preview(ids))

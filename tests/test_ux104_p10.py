@@ -436,10 +436,10 @@ class QuarantineAndApps(unittest.TestCase):
                       S.QUARANTINE_CATCHES)
 
     def test_read_only_cutoff_row_gives_the_real_reason(self):
+        # 1.0.7: a Read only row with the profile's id gets the button; one without (an older report) says why
         rows = S.fleet_rows("arr", "radarr-4k", [{"key": "cutoff-score"}], "", "radarr",
                             {"radarr-4k": {"app": "radarr", "mode": "protect"}})
-        self.assertIn("No button: Optimizearr has no button for cutoff scores (a Managed library gets its cutoff "
-                      "from the plan)", rows[0]["note"])
+        self.assertIn("No button for this row (the Apps check that found it ran on an older version", rows[0]["note"])
         self.assertNotIn("Read only here", rows[0]["note"])
 
 

@@ -465,7 +465,9 @@ class Render(unittest.TestCase):
         for url in ("http://rad:7878/settings/general", "http://rad:7878/add/import",
                     "http://rad:7878/activity/history", "http://rad:7878/settings/profiles"):
             self.assertIn(f"href='{url}' target=_blank rel='noopener noreferrer'", rad)
-        self.assertIn("No button: Optimizearr has no button for cutoff scores", rad)
+        # 1.0.7: a Read only library gets the cutoff-score button (one setting, as every Apps fix button)
+        self.assertIn("name='do' value='cutoff-score'", rad)
+        self.assertIn("nothing else in the profile changes", rad)
         lid = self.section(h, "'i-lid'")
         self.assertNotIn("action='/act'", lid)                            # read-only: never a button
         self.assertIn("http://lid:8686/settings/indexers", lid)

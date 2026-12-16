@@ -2262,6 +2262,12 @@ class Client:
                 elif kind == "test":
                     if method == "POST" and isinstance(body, dict) and _json_eq(self.get(sp["read"]), body):
                         return True
+                elif kind == "proxytest":
+                    # Prowlarr's own test of an indexer proxy (it saves nothing): the proxy as Prowlarr has it now
+                    # with only the one field set to the value being tried
+                    if method == "POST" and isinstance(body, dict) and \
+                            fix_only_field(self.get(sp["read"]), body, sp["field"], sp["value"]):
+                        return True
                 elif kind == "field":
                     m = re.search(r"/(\d+)\Z", path)
                     if method == "PUT" and m and isinstance(body, dict) and body.get("id") == int(m.group(1)) and \
@@ -8112,10 +8118,110 @@ def repair_quality_recent(model, clients, since, apply, journal, log=print):
     return found, fixed
 
 
+# The page's Fix the label… (To fix → Encodes the arr holds as Remux, 1.0.7): repair-quality's own write
+# (repair_quality_write: the file editor's quality-only shape, each file read again right before, then RenameFiles for
+# the files set) for the files of the To fix rows, --file=LIB:FILE:QUALITY (as the audit saw them), behind a confirm
+# with a tick box (--understood), at most REMUX_LABEL_MAX files a press. Library rule unchanged
+# (quality_repair_writable). Journal quality-….jsonl; undo: repair-quality --undo JOURNAL (the page's Undo this run…).
+REMUX_LABEL_MAX = 200
+REMUX_LABEL_UNDERSTOOD = "I read the list: set the quality label of these files and rename them"
+REMUX_LABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):((?:Bluray|WEBDL|WEBRip)-"
+                                 r"(?:1080|2160)p)\Z")
+
+
+def repair_quality_page(model, args):
+    """repair-quality for the page: only the --file files, each still held as a Remux that is an encode with the same
+    quality to set (remux_mislabel, read now); a file that changed since the audit is left alone and said why. Without
+    --apply a dry run; --apply needs --understood. The last line is JSON: rows, refused, more, summary, journal"""
+    if args.apply and not getattr(args, "understood", False):
+        die(f"repair-quality --page --apply needs --understood (the confirm page's tick box: "
+            f"\"{REMUX_LABEL_UNDERSTOOD}\"); nothing changed")
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = REMUX_LABEL_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1):
+            die("repair-quality: --file is LIBRARY:FILE_ID:QUALITY (Bluray-1080p, WEBDL-2160p, …)")
+        p = (m.group(1), int(m.group(2)), m.group(3))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if not picks:
+        die("repair-quality --page needs --file")
+    if len(picks) > REMUX_LABEL_MAX:
+        die(f"repair-quality: at most {REMUX_LABEL_MAX} files at once ({len(picks)} asked); nothing changed")
+    cap = max(1, min(int(getattr(args, "max", None) or REMUX_LABEL_MAX), REMUX_LABEL_MAX))
+    libs = sorted({p[0] for p in picks})
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"repair-quality: {n} is not a Radarr or Sonarr library in the config")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        banner(model, "repair-quality")
+        clients = connect(model, libs)
+    journal = Journal(state_path(model, "journals", f"quality-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
+    rows, refused, more, done, stopped, log = [], [], 0, 0, None, []
+    groups = x264_encode_groups(model)
+    for n, (cli, app, ver) in sorted(clients.items()):
+        ok, why = quality_repair_writable(model, n)
+        titles = {}
+        todo = []
+        for ln, fid, to in picks:
+            if ln != n:
+                continue
+            f = _reslabel_read(cli, app, fid)
+            if f is None:
+                refused.append({"library": n, "file": fid, "title": "?", "name": "",
+                                "why": "no longer in the arr (deleted or replaced since the audit)"})
+                continue
+            title, item = _reslabel_title(cli, app, f, titles)
+            row = remux_row(model, n, app, title, item, f, groups)
+            if row is None or row["to"] != to:
+                refused.append({"library": n, "file": fid, "title": title,
+                                "name": os.path.basename(str(f.get("relativePath") or ""))[:200],
+                                "why": "changed since the audit (its label, or what its names say): left as it is"})
+                continue
+            if not ok:
+                refused.append(dict(row, library=n, why=why))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            row = dict(row, library=n, why="; ".join(row["why"]))
+            rows.append(row)
+            todo.append(row)
+        if args.apply and todo and not stopped:
+            # repair-quality's own write: each file read again right before (left alone when it changed), then the
+            # files set are renamed; an edit the arr refuses stops the run
+            got = repair_quality_write(model, n, cli, app, todo, journal, log=log.append)
+            done += got or 0
+            if any("refused the quality change" in str(x) for x in log):
+                stopped = next(redact(str(x))[:160] for x in log if "refused the quality change" in str(x))
+    summary = [f"{len(rows) + more} file(s) held as Remux that are encodes can be fixed"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} set to their quality and renamed"
+                       + (f"; {len(rows) - done} left alone (changed since the list)" if len(rows) > done else ""))
+        if stopped:
+            summary.append(f"stopped: {stopped}")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    keep = ("library", "file", "item", "title", "name", "quality", "to", "why")
+    print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep} for r in rows],
+                      "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REMUX_LABEL_MAX]],
+                      "more": more, "summary": summary, "journal": jname}))
+    return 1 if stopped else 0
+
+
 def cmd_repair_quality(model, args):
-    banner(model, "repair-quality")
     if getattr(args, "undo", None):
-        return repair_quality_undo(model, args)
+        # the page's Undo this run… (--page: a JSON line last, --apply needs --understood); the plain CLI unchanged
+        if not getattr(args, "page", False):
+            banner(model, "repair-quality")
+        return undo_page(args, lambda: repair_quality_undo(model, args))
+    if getattr(args, "page", False) or getattr(args, "file", None):
+        return repair_quality_page(model, args)
+    banner(model, "repair-quality")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"quality-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     total, fixed, report_only = 0, 0, 0
@@ -8156,7 +8262,7 @@ def repair_quality_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"quality-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
-    k, changed, gone, ronly = 0, 0, 0, 0
+    k, changed, gone, ronly, over = 0, 0, 0, 0, 0
     todo = collections.defaultdict(lambda: collections.defaultdict(set))
     seen = set()                # a file the journal holds twice (a daily sweep journal) is looked at once: its last row
     for r in reversed(rows):
@@ -8186,8 +8292,13 @@ def repair_quality_undo(model, args):
             changed += 1                     # changed since (an upgrade, or by hand): it stays
             continue
         ok, why = quality_repair_writable(model, n)
+        if ok and getattr(args, "page", False) and k >= REMUX_LABEL_MAX:
+            over += 1                        # the page's undo: at most REMUX_LABEL_MAX a run, the rest counted
+            continue
         if ok:
             k += 1
+            undo_row(os.path.basename(str(f.get("relativePath") or ""))[-120:] or f"file {fid}", f"quality ({n})",
+                     (new.get("quality") or {}).get("name"), (old.get("quality") or {}).get("name"))
         else:
             ronly += 1
         print(f"  {n}: {os.path.basename(str(f.get('relativePath') or ''))[-70:]}  "
@@ -8210,6 +8321,7 @@ def repair_quality_undo(model, args):
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
     print(f"{k} file(s) {'put back and renamed' if args.apply else 'would be put back (dry run; add --apply)'}"
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {REMUX_LABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (changed since)" if changed else "")
           + (f"; {gone} no longer exist" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
@@ -10208,6 +10320,18 @@ def not_a_group(g):
     return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 
 
+# the words a release name uses for an AI-made dub (1.0.7): "MULTi.Ai", "AI dub", "AI-Dubbed", or "AI" alone between
+# dots in capitals (".AI."); never "ai" inside a word or a title word like "Ai.no"
+AI_DUB_RX = re.compile(r"(?i:(?<![A-Za-z0-9])multi[ ._-]ai(?![A-Za-z0-9])|(?<![A-Za-z0-9])ai[ ._-]?dub(?:bed|s)?"
+                       r"(?![A-Za-z0-9]))|(?<=\.)AI(?=\.)")
+
+
+def ai_dub_marker(title):
+    """the AI-dub marker in a release name ("MULTi.Ai", "AI dub", ".AI."), or "" """
+    m = AI_DUB_RX.search(str(title or ""))
+    return m.group(0) if m else ""
+
+
 def unknown_groups(model, clients, days, collect=None):
     """{group: {"grabs", "example", "instances"}} for grabbed release groups no tier, alias or LQ list knows. Known
     means: a release of that group matches a group-identifying format built by Builder, judged by evaluate() - the
@@ -10244,6 +10368,10 @@ def unknown_groups(model, clients, days, collect=None):
                 continue
             e = res.setdefault(g, {"grabs": 0, "example": title, "instances": []})
             e["grabs"] += 1
+            if ai_dub_marker(title) and not e.get("ai_dub"):
+                # a grab named as an AI dub (1.0.7): To fix pre-selects LQ, blocked for the group, with this name
+                # as the reason (still the owner's Stage press)
+                e["ai_dub"] = title[:300]
             if n not in e["instances"]:
                 e["instances"].append(n)
     return res
@@ -11239,6 +11367,8 @@ FIX_CANT = {
                  "file…",
 }
 FIX_REST_WORDS = "the search didn't fix it ({why}): use Replace file…"
+LOOP_REST_DAYS = 90              # a title that looped (LOOP_REST_AFTER downgrades or swaps) rests this long
+LOOP_REST_AFTER = 2
 
 
 def profile_max_res(prof):
@@ -11753,7 +11883,7 @@ def load_meta(model, lenient=False):
         for k, v in m.items():
             # the owner's own snooze stays (the page's Snooze), and so does a bad file's rest (fix_rest): new rank
             # data doesn't mend a broken file
-            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest"):
+            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest") and not v.get("loop_rest"):
                 v.update(streak=0, next=0)
         m["_data_sha"] = sha
     return m
@@ -12310,6 +12440,61 @@ def naming_blocked(model, clients, sw):
     return {n for n, ok in tv_ok.items() if not ok} if sw.get("tv_requires_naming_fix") else set()
 
 
+def loop_events(chain):
+    """how often a title's import chain (upgrade-report's) went wrong: each import that scored lower than the file
+    it replaced, and each that brought back a copy it had before (A, B, then A again: a swap)"""
+    ev, seen = 0, []
+    for c in chain or []:
+        if not isinstance(c, dict):
+            continue
+        rel = str(c.get("release") or "")
+        key = (_parse_ctx(rel).get("group") or rel).lower() if rel else ""
+        if c.get("change") == "down":
+            ev += 1
+        elif key and key in seen[:-1]:
+            ev += 1
+        if key:
+            seen.append(key)
+    return ev
+
+
+def rest_looping(model, meta, now_ts):
+    """the upgrade search's rest for a looping title (1.0.7): a title the last upgrade report flagged with
+    LOOP_REST_AFTER or more downgrades or swaps sleeps LOOP_REST_DAYS from its last import, through the same
+    sweep-meta.json skip as an empty search (Stop skipping wakes it; the same loop never puts it back to sleep, a new
+    import that goes wrong does). The owner's own Skip stands. Reads upgrades.json; writes nothing itself (the
+    sweep saves meta). -> the keys put to rest"""
+    try:
+        with open(state_path(model, "upgrades.json")) as fh:
+            up = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for n, v in ((up or {}).get("instances") or {}).items() if isinstance(up, dict) else []:
+        for it in (v or {}).get("flagged") or [] if isinstance(v, dict) else []:
+            if not isinstance(it, dict) or not isinstance(it.get("item"), int) or isinstance(it.get("item"), bool):
+                continue
+            chain = it.get("chain") if isinstance(it.get("chain"), list) else []
+            ev = loop_events(chain)
+            if ev < LOOP_REST_AFTER:
+                continue
+            last = max((str(c.get("date") or "") for c in chain if isinstance(c, dict)), default="")
+            t0 = _iso_ts(last)
+            if not t0 or t0 + LOOP_REST_DAYS * 86400 <= now_ts:
+                continue
+            sn = it.get("season")
+            key = f"{n}:{it['item']}:{'' if sn is None else sn}"
+            m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+            if m.get("manual") or m.get("loop_at") == last:
+                continue
+            m["next"] = max(m.get("next") or 0, int(t0 + LOOP_REST_DAYS * 86400))
+            m["loop_rest"] = f"{ev} downgrades or swaps"
+            m["loop_at"] = last
+            meta[key] = m
+            out.append(key)
+    return out
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
@@ -12323,6 +12508,9 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
         nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
         return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
                 f"skipped by you until {nd:%b} {nd.day}")
+    if (m.get("next") or 0) > now_ts and m.get("loop_rest"):
+        nd = datetime.datetime.fromtimestamp(m["next"])
+        return f"rested until {nd:%b} {nd.day}: it looped ({m['loop_rest']}); pick a release yourself if you care"
     if (m.get("next") or 0) > now_ts:
         nd = datetime.datetime.fromtimestamp(m["next"])
         return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
@@ -12568,6 +12756,10 @@ def _cmd_sweep(model, args):
     st_path = state_path(model, "sweep-state.json")
     state = load_sweep_state(st_path, dry_run=not (args.apply or getattr(args, "probe", None)))
     meta = load_meta(model)
+    rested = rest_looping(model, meta, time.time())
+    if rested:
+        print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
+              + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
     lanes = sweep_lanes(sw)
     hist_failed = set()
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
@@ -12855,6 +13047,8 @@ def cmd_search_report(model, args):
             continue
         row = {"key": k, "lane": v.get("lane"), "streak": v.get("streak") or 0, "next": v.get("next"),
                "near": (near.get(k) or {}).get("reasons", [])[:3], "manual": bool(v.get("manual"))}
+        if v.get("loop_rest"):
+            row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
         if (v.get("next") or 0) > t:
             snoozed.append(row)
         if row["streak"] >= give_after:
@@ -23380,6 +23574,9 @@ def cmd_import_check(model, args):
                 rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                              "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
                              "item_id": it.get("id"), "file_id": f.get("id"), "problems": probs,
+                             # the arr's original language (1.0.7): To fix files an audio row whose every track is
+                             # in it as fine
+                             "orig": str((it.get("originalLanguage") or {}).get("name") or "")[:40],
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
@@ -29872,6 +30069,15 @@ def cmd_fleet(model, args):
                                                                     key=lambda x: SEV_ORDER.get(x["sev"], 3)))
         except Exception as e:
             out["cloudflare"] = {"url": bc["url"], "error": f"not read: {str(e)[:150]}", "findings": []}
+    # Point Prowlarr's proxy here…: only while this container runs the cache (cloudflare.proxy) and it answered just now
+    if bc and (model.c.get("cloudflare") or {}).get("proxy") and isinstance(out.get("cloudflare"), dict) and \
+            not out["cloudflare"].get("error") and pcli is not None and isinstance(out["prowlarr"], dict) and \
+            not out["prowlarr"].get("error"):
+        try:
+            out["prowlarr"]["findings"] = out["prowlarr"]["findings"] + prowlarr_proxy_findings(pcli, model)
+        except Exception as e:                       # noqa: BLE001  a report: never stops the fleet check
+            out["prowlarr"]["findings"].append(finding("info", "prowlarr-proxy", "Prowlarr's indexer proxies: not "
+                                                       f"read ({redact(str(e))[:100]})"))
     if pcli is not None and isinstance(out["prowlarr"], dict) and not out["prowlarr"].get("error"):
         ist = indexer_settings(model)
         cf = out.get("cloudflare") if isinstance(out.get("cloudflare"), dict) and \
@@ -30471,15 +30677,28 @@ FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, all
     "mm-episode-title": ("sonarr", "episodeTitleRequired", "bulkSeasonReleases",
                          ("always", "bulkSeasonReleases", "never"), "Episode Title Required"),
 }
+# Fix buttons whose value is worked out from what the app has now (1.0.7), not fixed by the button. An Undo sends the
+# old value back (--value), accepted only as the before of the newest journaled change, as for FIX_FIELD_ACTIONS.
+#   cutoff-score: one quality profile's Upgrade Until Custom Format Score set to the most its formats can reach
+#     together (the Apps finding "Cutoff score out of reach"); never where the plan sets it (Managed libraries).
+#   proxy-host: Prowlarr's FlareSolverr indexer proxy Host pointed at this container's Cloudflare cache, only while
+#     cloudflare.proxy is on and the cache answers, after Prowlarr's own test of the new Host passes.
+FIX_COMPUTED_ACTIONS = {            # do -> (app, field, words)
+    "cutoff-score": ("arr", "cutoffFormatScore", "Upgrade Until Custom Format Score"),
+    "proxy-host": ("prowlarr", "fields.host", "Host"),
+}
+CUTOFF_SCORE_MAX = 1000000
+PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?/?\Z")
 FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
 FIX_DANGER_ACTIONS = ("indexer-delete",)
 # Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
 # arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
 # an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
 FIX_BATCH_ACTIONS = ("indexer-suggested",)
-FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + FIX_BATCH_ACTIONS
+FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + tuple(FIX_COMPUTED_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + \
+    FIX_BATCH_ACTIONS
 FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
-                        "indexer-suggested")
+                        "indexer-suggested", "proxy-host")
 FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
 FIX_TARGETS_MAX = 20
 SAFE_ACTIONS += FIX_ACTIONS
@@ -30774,6 +30993,7 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
                 die(f"{label} is not snoozed")
             m.update(next=0, streak=0, pending=None)
             m.pop("manual", None)
+            m.pop("loop_rest", None)          # its loop_at stays: the same loop never puts it back to sleep
             what, msg = f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again"
         else:
             m["next"] = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
@@ -31113,6 +31333,18 @@ def fix_only_field(cur, body, field, value):
 def fix_value(do, raw):
     """a fix button's value: the action's own (raw empty) or, for an Undo, the old value sent back; one of its
     allowed values, typed (true/false, a whole number, an enum)"""
+    if do in FIX_COMPUTED_ACTIONS:
+        # the button works its value out itself (None); a value is only an Undo's old one
+        if raw is None or str(raw) == "":
+            return None
+        s_ = str(raw).strip()
+        if do == "cutoff-score":
+            if re.fullmatch(r"-?\d{1,7}", s_) and abs(int(s_)) <= CUTOFF_SCORE_MAX:
+                return int(s_)
+            die(f"--value for {do}: a whole number")
+        if PROXY_HOST_RX.match(s_):
+            return s_
+        die(f"--value for {do}: an address like http://host:8191/")
     spec = FIX_FIELD_ACTIONS.get(do)
     if not spec:
         die(f"{do} sets no value")
@@ -31334,6 +31566,194 @@ def _done_words(done):
     return ", ".join(f"{d['name']} {d['after']}" for d in done)
 
 
+def profile_reach(prof):
+    """the most a quality profile's formats can reach together: the sum of its positive format scores (the Apps
+    finding's "cutoff score out of reach" compares the cutoff with this)"""
+    return sum(max(0, fi.get("score")) for fi in (prof or {}).get("formatItems") or []
+               if isinstance(fi, dict) and isinstance(fi.get("score"), int) and not isinstance(fi.get("score"), bool))
+
+
+def cutoff_plan_owned(model, n):
+    """why the plan sets this library's cutoff scores (so cutoff-score leaves them to the plan), or "": a Managed
+    library (tiered, own ladder) always; a Language guards only library whose pack or config sets one"""
+    cfg = model.inst(n) or {}
+    m = cfg.get("mode")
+    if m in ("tiered", "ladder"):
+        return f"{n} is Managed: the plan sets its cutoff scores (from the rank thresholds); plan it on Changes"
+    if m == "protect":
+        return ""
+    pk = ((model.d.get("packs") or {}).get(cfg.get("pack")) or {}) if cfg.get("pack") else {}
+    th = dict(pk.get("thresholds") or {}, **(cfg.get("thresholds") or {}))
+    if "cutoffFormatScore" in th:
+        return f"the plan sets {n}'s cutoff score (thresholds.cutoffFormatScore); change it there"
+    return ""
+
+
+def cache_hosts(model):
+    """the addresses Prowlarr may reach this container's Cloudflare cache at, in the order Point Prowlarr's proxy
+    here… tries them: the container's usual name (optimizearr), then its host name (Docker's short id, which Docker's
+    network answers to as well, or the name a template set). Each with the cache's port and a closing slash, as
+    Prowlarr writes a Host"""
+    bc = model.c.get("cloudflare") or {}
+    port = int(bc.get("port") or 8191)
+    names = ["optimizearr"]
+    try:
+        h = os.uname()[1].strip()
+    except (AttributeError, OSError):
+        h = ""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", h) and h.lower() not in names:
+        names.append(h)
+    return [f"http://{x}:{port}/" for x in names]
+
+
+def _host_key(h):
+    return str(h or "").strip().rstrip("/").lower()
+
+
+def cache_answers(model):
+    """(True, "") when cloudflare.proxy is on and this container's cache answers its /stats now; else (False, why)"""
+    bc = model.c.get("cloudflare") or {}
+    if not bc.get("proxy"):
+        return False, "the Cloudflare cache is off here (cloudflare.proxy): turn it on first"
+    conf = cloudflare_conf(model)
+    try:
+        cloudflare_stats(conf["url"], conf["timeout"])
+    except Exception as e:                 # noqa: BLE001  any failure: not answering
+        return False, f"the Cloudflare cache doesn't answer ({type(e).__name__}): restart the container, then try again"
+    return True, ""
+
+
+def prowlarr_proxy_findings(pcli, model):
+    """Prowlarr's FlareSolverr indexer proxies whose Host is not this container's Cloudflare cache (cache_hosts), each
+    a finding with the proxy's id (the page's Point Prowlarr's proxy here…). Only the Host is kept, and only when it is
+    a plain address (never one carrying a user or password)"""
+    keys = {_host_key(h) for h in cache_hosts(model)}
+    F = []
+    for p in pcli.get("/indexerproxy") or []:
+        if not isinstance(p, dict) or str(p.get("implementation") or "") != "FlareSolverr" or not _plain_int(p.get("id")):
+            continue
+        ok, host = fix_get(p, "fields.host")
+        if not ok or not isinstance(host, str) or _host_key(host) in keys:
+            continue
+        shown = host.strip() if PROXY_HOST_RX.match(host.strip()) else "another address"
+        F.append(finding("info", "prowlarr-proxy", f"Prowlarr's FlareSolverr proxy {_fix_name(p, p['id'])} sends to "
+                         f"{shown}, not to this container's Cloudflare cache",
+                         "Point its Host at the cache: Prowlarr → Settings → Indexers → the proxy",
+                         ref={"proxy": p["id"]}))
+    return F
+
+
+def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
+    """cutoff-score and proxy-host (FIX_COMPUTED_ACTIONS): one record, one field, the value worked out now (or an
+    Undo's old value, only as the journal's latest before); the same gate (one field of the record as the app has it
+    now), journal, read back and Undo as the other Apps fix buttons. proxy-host tests the new Host with Prowlarr's own
+    test (it saves nothing) before it is offered and again right before the write."""
+    do = args.do
+    preview = bool(getattr(args, "preview", False))
+    _, field, words = FIX_COMPUTED_ACTIONS[do]
+    target = fix_targets(raw_target)[0]
+    undo_v = fix_value(do, getattr(args, "value", None))
+    if do == "cutoff-score":
+        owned = cutoff_plan_owned(model, inst)
+        if owned:
+            die(owned)
+        path = f"/qualityprofile/{target}"
+    else:
+        path = f"/indexerproxy/{target}"
+    try:
+        rec = cli.get(path)
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    if not isinstance(rec, dict) or rec.get("id") != target:
+        die(f"{where} has no such record ({path}) now")
+    fix_secrets(rec)
+    ok, before = fix_get(rec, field)
+    nm = _fix_name(rec, target)
+    candidates = []
+    if do == "cutoff-score":
+        if not ok or not isinstance(before, int) or isinstance(before, bool):
+            die(f"{where}: profile {nm} has no {words}")
+        nm = f"profile {nm}"
+        if undo_v is None:
+            if not rec.get("upgradeAllowed"):
+                die(f"{where}: {nm} has Upgrades Allowed off, so its cutoff score is never used: nothing to change")
+            reach = profile_reach(rec)
+            if reach <= 0 or before <= reach:
+                die(f"{where}: {nm}'s cutoff score {before} is within the {reach} its formats can reach: nothing to "
+                    "change")
+            value = reach
+    else:
+        if str(rec.get("implementation") or "") != "FlareSolverr":
+            die(f"{nm} is not a FlareSolverr proxy: only its Host is set from here")
+        if not ok or not isinstance(before, str):
+            die(f"Prowlarr: {nm} has no Host setting")
+        if undo_v is None:
+            ready, why = cache_answers(model)
+            if not ready:
+                die(why)
+            candidates = cache_hosts(model)
+            if _host_key(before) in {_host_key(h) for h in candidates}:
+                die(f"{nm} already sends to this container's Cloudflare cache: nothing to change")
+    if undo_v is not None:
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target)
+        if not had or not _same_typed(old, undo_v):
+            die(f"--value {undo_v}: not the old value of {nm}'s {words} in this tool's journal (an Undo puts back only "
+                "what the latest change from the page replaced)")
+        value = undo_v
+    tried = []
+    if candidates:
+        value = None
+        for h in candidates:
+            # Prowlarr's own test of the proxy with this Host (as its Test button): it saves nothing
+            cli.fix_writes = [{"kind": "proxytest", "method": "POST", "path": "/indexerproxy/test", "read": path,
+                               "field": field, "value": h}]
+            cli.journal = None if preview else _FixJournal(jpath, f"Prowlarr: test {nm} with Host {h}",
+                                                           {"do": "proxy-test", "target": target, "name": nm, "host": h})
+            try:
+                cli.post("/indexerproxy/test", fix_set(rec, field, h))
+            except RuntimeError as e:
+                tried.append(f"{h} ({fix_refused('its test', e)})")
+                continue
+            value = h
+            break
+        cli.fix_writes, cli.journal = (), None
+        if value is None:
+            die("Prowlarr's test of the cache failed at " + "; ".join(tried) + ": nothing was changed. Prowlarr "
+                "reaches containers by name only on the same Docker network: put Optimizearr on Prowlarr's network "
+                "(or set the proxy's Host to the server's address and the cache's port yourself)")
+    if _same_typed(before, value):
+        die(f"{words} is already {value}: nothing to change")
+    shown_before = before if do == "cutoff-score" or PROXY_HOST_RX.match(str(before).strip()) else "another address"
+    if preview:
+        note = "Only this setting changes; everything else stays as the app has it."
+        if do == "cutoff-score":
+            note += (f" {before} is above the {value} the profile's formats can reach together, so the arr never "
+                     "stops upgrading." if undo_v is None else "")
+            if (model.inst(inst) or {}).get("mode") == "protect":
+                note += (" This library is Read only: like the other Apps fix buttons, this one setting may still be "
+                         "changed from here; formats, scores and the rest of the profile are not.")
+        elif undo_v is None:
+            note += f" Prowlarr tested {value} just now and it passed" + (
+                f" (it failed at {'; '.join(tried)})" if tried else "") + "."
+        return out(ok=True, preview={"title": f"Change {words} in {where}?", "field": field,
+                                     "rows": [{"id": target, "name": nm, "setting": words, "before": shown_before,
+                                               "after": value}], "note": note, "tested": bool(candidates)})
+    # the journal keeps the old value only when it is a plain address (Undo puts it back); never one with a login
+    fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": target, "name": nm,
+           "field": field, "before": before if shown_before == before else None, "after": value}
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"{where}: {nm}: {words} {shown_before} → {value}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        die(f"{nm}: {where} still shows {words} {back[1] if do == 'cutoff-score' else 'the old value'}")
+    return out(ok=True, message=f"{where}: {nm}: {words} is now {value} (read back)")
+
+
 def act_fix(model, args, jpath, out):
     """one Apps fix button (FIX_ACTIONS). --preview reads only and prints the exact before -> after"""
     do = args.do
@@ -31501,6 +31921,9 @@ def act_fix(model, args, jpath, out):
         return out(ok=True, message=f"Prowlarr: Priority is now set for {_done_words(done)} (read back)"
                    + (f"; {kept} left as changed in Prowlarr" if kept else "")
                    + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else ""), done=done)
+
+    if do in FIX_COMPUTED_ACTIONS:
+        return act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target)
 
     # one named field of one (or a few) records
     _, field, _, _, words = FIX_FIELD_ACTIONS[do]
@@ -42329,6 +42752,11 @@ def main(argv=None):
     sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY",
+                    help="one file as the audit saw it (the page's Fix the label… passes these)")
+    sp.add_argument("--max", type=int, default=REMUX_LABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help="with --page --apply: the confirm page's tick box")
     sp = p("fix-resolution-label", help="files labelled 2160p whose video is smaller: set the label to the same "
                                          "source at the measured resolution (dry run unless --apply --understood)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY:WxH",

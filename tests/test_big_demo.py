@@ -593,7 +593,9 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("Mbit/s overall: small for 1080p", t)                  # low bitrates
         self.assertIn("no runtime: the file may be unreadable", t)           # the unreadable file
         t = area("language")
-        self.assertIn("Audio language (24)", t)
+        # 1.0.7: the 3 "English is in the file, just not first" titles share one tip row (themselves filed as fine)
+        self.assertIn("Audio language (22)", t)
+        self.assertIn("Filed as fine (3)", t)
         # language names, repeats collapsed (1.0.4, 7.24)
         self.assertIn("the first audio track is Spanish (tracks: Spanish, English)", t)
         self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
