@@ -32202,8 +32202,12 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
             # Prowlarr's own test of the proxy with this Host (as its Test button): it saves nothing
             cli.fix_writes = [{"kind": "proxytest", "method": "POST", "path": "/indexerproxy/test", "read": path,
                                "field": field, "value": h}]
-            cli.journal = None if preview else _FixJournal(jpath, f"Prowlarr: test {nm} with Host {h}",
-                                                           {"do": "proxy-test", "target": target, "name": nm, "host": h})
+            # journaled first, the confirm page's test too (preview: true): it is a POST to Prowlarr
+            tfix = {"do": "proxy-test", "target": target, "name": nm, "host": h}
+            if preview:
+                tfix["preview"] = True
+            cli.journal = _FixJournal(jpath, f"Prowlarr: test {nm} with Host {h}"
+                                      + (" (for the confirm page)" if preview else ""), tfix)
             try:
                 cli.post("/indexerproxy/test", fix_set(rec, field, h))
             except RuntimeError as e:

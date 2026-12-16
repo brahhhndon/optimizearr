@@ -163,7 +163,11 @@ class Proxy(Base):
         self.assertEqual(p["rows"][0]["after"], "http://optimizearr:8191/")
         self.assertIn("tested http://optimizearr:8191/ just now and it passed", p["note"])
         self.assertEqual([x[:2] for x in self.prowlarr.sent], [("POST", "/indexerproxy/test")])
-        self.assertEqual(self.journal(), [])                                  # the preview journals nothing
+        # the preview's test is a POST to Prowlarr: journaled first, marked preview, nothing else
+        self.assertEqual([(r["phase"], r["fix"]) for r in self.journal()],
+                         [(ph, {"do": "proxy-test", "target": 1, "name": "FlareSolverr",
+                                "host": "http://optimizearr:8191/", "preview": True}) for ph in ("attempt", "ok")])
+        n = len(self.journal())
         res = self.run_act(do="proxy-host", target="1")
         self.assertIn("Host is now http://optimizearr:8191/", res["message"])
         self.assertEqual([x[:2] for x in self.prowlarr.sent[1:]],
@@ -172,7 +176,9 @@ class Proxy(Base):
         self.assertEqual(T.fix_get(rec, "fields.host")[1], "http://optimizearr:8191/")
         self.assertEqual(T.fix_get(rec, "fields.password")[1], SOLVER_PW)
         self.assertEqual(rec["tags"], [3])
-        fx = [r["fix"] for r in self.journal() if r["phase"] == "ok"]
+        fx = [r["fix"] for r in self.journal()[n:] if r["phase"] == "ok"]
+        self.assertEqual(fx[0]["do"], "proxy-test")
+        self.assertNotIn("preview", fx[0])
         self.assertEqual(fx[-1], {"do": "proxy-host", "instance": "", "target": 1, "name": "FlareSolverr",
                                   "field": "fields.host", "before": "http://byparr:8191/",
                                   "after": "http://optimizearr:8191/"})

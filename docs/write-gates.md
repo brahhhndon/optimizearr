@@ -791,7 +791,8 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   then the container's own hostname; never a value from the request) and first sends each to Prowlarr's own test,
   `POST /api/v1/indexerproxy/test` with the record Prowlarr has now and only that host changed (gate kind
   `proxytest`: exactly that body, nothing saved); the first that passes is written, none passing refuses with the
-  reason. The test is journaled too (`do: proxy-test`). Credentials, tags and every other field are refused by the
+  reason. Each test is journaled too (`do: proxy-test`), the confirm page's own test included (marked
+  `preview: true`). Credentials, tags and every other field are refused by the
   gate. The journal keeps the old host only when it is a plain address. Undo (**Put the old host back…**): the old
   host, through the same gate, without a test.
 
