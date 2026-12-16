@@ -267,7 +267,7 @@ class Words(unittest.TestCase):
         self.assertIn("name='at_verify' value='04:00' size=5 maxlength=5 class='w5 hhmm' inputmode=numeric "
                       "pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]'", h)
         self.assertIn("title='24-hour clock, for example 03:30'", h)
-        self.assertIn("hours between runs <input type=number name='every_fleet'", h)
+        self.assertIn("time between runs <input type=number name='every_fleet'", h)   # 1.0.7: hours or minutes
         self.assertNotIn("> hours</label>", h)                          # no "every [1] hours"
         self.assertIn("every hour · Change</summary>", h)
 
@@ -399,7 +399,7 @@ class WriterRequirementsEachSaid(unittest.TestCase):
         p = S.writer_setup_parts(c)["mover-pause"]
         self.assertEqual([ok for ok, _ in p], [True, False])
         self.assertIn("qBittorrent", p[0][1])
-        self.assertIn("on, but it has <span title='qbit_writes.mover_pause.cache_map'>no list of the folders on the cache</span>", p[1][1])
+        self.assertIn("on, but it has <span title='qbit_writes.mover_pause.cache_map'>no cache map (the folders on the cache) yet</span>", p[1][1])
         c["qbit_writes"]["mover_pause"]["cache_map"] = {"/data": "/mnt/cache/data"}
         self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["mover-pause"]], [True, True])
 
@@ -411,7 +411,7 @@ class WriterRequirementsEachSaid(unittest.TestCase):
         self.assertIn("<li class=wok><span aria-hidden=true>✓</span> <span class=sr>done: </span>A torrent client "
                       "with its buttons on: qBittorrent.</li>", r)
         # K17b: a step still to do is the amber ○, not the red ✗ of a failed check
-        self.assertIn("<li class=wtodo><span aria-hidden=true>○</span> <span class=sr>not yet: </span>Mover pausing", r)
+        self.assertIn("<li class=wtodo><span aria-hidden=true>○</span> <span class=sr>not yet: </span>Mover pause", r)
 
 
 class CompareJobsSayWhatAndWhere(unittest.TestCase):

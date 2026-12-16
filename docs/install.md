@@ -100,8 +100,10 @@ minute, with no restart. The cache and parity rows work the same way (`connectio
 ### Time zone
 
 Every time on the status page, the job schedule, quiet hours and the weekly report's week follow the container's
-`TZ`. The image starts on UTC. Set `TZ` in the template to your zone (Docker → Optimizearr → Edit → TZ, for example
-`America/New_York`), then Apply. Until a zone is set, Status, Setup, About, Tasks, the Wanted calendar, the weekly
+`TZ`. On Unraid the template has no TZ field on purpose: Unraid passes its own time zone (Settings → Date and Time)
+to every container whose template doesn't set one, and an empty field would override it with UTC. An older
+template may still show an empty TZ field: remove it (or fill in your zone, for example `America/New_York`), then
+Apply. On other hosts, set the container's `TZ` variable; the image starts on UTC. Until a zone is set, Status, Setup, About, Tasks, the Wanted calendar, the weekly
 report, Undo an apply and the quiet-hours fields say that their times are UTC, and how to change it. An air time from
 Sonarr is moved to your zone before it is dated, so Wanted → Missing and the Calendar give an episode the same day;
 a Radarr release date is a day and is never moved.

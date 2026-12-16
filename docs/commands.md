@@ -58,7 +58,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `rename-plan` / `rename-apply` | The naming fix: preview, set the format, pilot, batch | Writes naming, renames files | Mis-scored files → Naming fix |
 | `repair-names` | Scene names for files a rename can't fix | Writes scene names | Command line only |
 | `repair-imports` | Recent imports that lost their release group | Writes groups, renames | Tasks and logs: Repair imports |
-| `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames | Command line only |
+| `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames | To fix → Fix the label… (asks first), or the command line |
 | `fix-resolution-label` | Files labelled 2160p whose video is smaller | Writes quality labels | To fix → 4K HDR: Set to 1080p… |
 | `relabel-replace` | Legacy-labelled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Encodes far smaller: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
@@ -77,6 +77,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `queue-review` | Queue downloads not worth keeping | Removes downloads | Queue |
 | `import-as` | Imports a stuck download as the title you name | Imports | Queue → **Import…** |
 | `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads | Queue → Blocklist, by reason / Removals you might regret |
+| `keep-fixed` | Keep it fixed: each switch's dry run, and with `--apply` its changes (only switches turned on) | Changes things when a switch is on | Settings → Rules → Keep it fixed |
 | `torrent-audit` | Orphaned, unregistered, cross-seeded and done-seeding torrents | Reads | Tasks and logs: Torrent check |
 | `qbit-tag` / `qbit-signals` | Tracker tags; dead, noHL and tracker-error tags | Writes torrent tags | Tasks and logs: Tag torrents by tracker / Tag dead and unlinked torrents |
 | `qbit-category` | Moves finished torrents to another category | Writes torrent categories | Tasks and logs: Move finished torrents' category |
@@ -121,7 +122,10 @@ The status page runs ten more, which print one JSON line for it; run by hand the
   and port; 3-second timeouts. With a static connection it asks only the addresses the Radarr and Sonarr libraries'
   own download clients and connections name (no usual port, no folder). With a local connection and no
   `connection.host` it runs only the folder half (no port is asked), so a card can say a folder named like the app is
-  there and ask for its address. For Settings → Integrations → **Look for apps**.
+  there and ask for its address. Its `helpers` list (1.0.7) names other apps that share the work (Byparr or
+  FlareSolverr, a Cloudflare cookie cache, Recyclarr, Configarr, Profilarr, Notifiarr, Cleanuparr, Huntarr,
+  Decluttarr, Unpackerr, cross-seed) by folder name and one identifying GET on a usual port. For Settings →
+  Integrations → **Look for apps**.
 - `profile-usage --names A,B [--host H]` (read-only): for each named Radarr or Sonarr (in the config, or found by the local or
   SSH discovery; at most 20), its quality profiles, how many movies or series use each and how many formats each
   scores, as one JSON line. GETs only, with a client that can't write; never a key. For the setup wizard's
@@ -182,7 +186,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   - Add-on libraries (`mode: "addon"`, such as 4K or anime) get the missing and cutoff lanes, under every guard, once verify has covered them. They have no x264 or cf_score lane: there are no tier formats to upgrade towards.
   - `upgrade-report` and the Upgrades page give each lane's searches and the imports that followed them, with a hint for `sweep.lanes` once a lane has 50 searches.
 - The `cf_score` lane ranks x265 files by how far they sit below their profile's best tier, whether or not the arr lists them under Wanted → Cutoff Unmet, and searches the biggest gains first at a few a day.
-- `search-report` lists lane use, snoozed titles, titles to give up on and why releases were rejected (also the **Upgrade search** page, `/search`). `load-report` (weekly, off until turned on) shows each library's RSS load and the idle ones (no grab in 30 days while RSS runs) on **Indexers → RSS load per library**; turning RSS off for an idle library is yours to do in the arr (Settings → Indexers → RSS Sync Interval 0).
+- `search-report` lists lane use, snoozed titles, titles to give up on and why releases were rejected (also the **Upgrade search** page, `/search`). `load-report` (weekly, on in a new config, off in an older one until turned on) shows each library's RSS load and the idle ones (no grab in 30 days while RSS runs) on **Indexers → RSS load per library**; turning RSS off for an idle library is yours to do in the arr (Settings → Indexers → RSS Sync Interval 0).
 - `why-not --title NAME [--season N] [--json]` explains why the upgrade search hasn't upgraded or fetched one movie or series: its lane (or the rule that keeps it out: Keep, upgrades off, not monitored, not released, under `cf_score_min_gain`, a lane turned off, x265 files that still score as unknown), what holds it now (snoozed, searched recently, grabbed recently, in the queue, the naming fix), its last sweep searches, the releases the arr rejected and its place in the last saved plan. `Title (2011)` picks one year. Read-only: it uses the same rules as the upgrade search and calls no indexer.
 - `sweep` pauses while an Unraid parity check runs (a paused check doesn't count) and repairs recent imports after every batch.
 - The upgrade search also waits while half or more of a library's indexers are backing off, and stops for the day at `sweep.max_searches_per_day` (0 = no cap).
@@ -262,7 +266,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 - Transmission, Deluge and rTorrent (`transmission`, `deluge`, `rtorrent` blocks) work the same way, beside or instead of qBittorrent, and NZBGet (`nzbget`) beside or instead of SABnzbd in `usenet-audit` and the upgrade search's pause check. Their readers are read-only by construction; the torrent buttons and jobs below are off until each client's own switch (the `writes` on its Integrations card; see [the torrent buttons in each client](download-clients.md#the-torrent-buttons-in-each-client)). The torrent clients are tested against live servers ([live tests](download-clients.md#live-tests)); NZBGet is read-only and tested against fakes only. A torrent also stays in the client when its files are shared with another torrent (same path, or hardlinked in the torrent folders), or when that can't be checked; without a `path_map` for its client, no torrent leaves the client. See [docs/download-clients.md](download-clients.md).
 - `import --from TOOL FILE [--json]` (read-only) reads another tool's settings file (Recyclarr, Configarr, Huntarr (and Huntarr2), NewtArr, NeutArr, Rangarr, Upgradinatorr, Decluttarr, Cleanuparr, qbit_manage, Maintainerr, Janitorr) and prints the matching Optimizearr settings, what it couldn't map and the key, password and address fields it dropped (names only). It writes nothing; Settings → Import settings stages the result. See [docs/import.md](import.md).
 - `import-as --instance NAME --download ID [--movie-id N | --series-id N] [--apply]` imports a stuck download as the title you name, when the arr's only objection is the match ("matched by ID", unknown movie or series, unparseable name). It prints the plan first; anything else (not an upgrade, a sample, no quality) is refused, and Read only libraries are never written. It imports in copy mode (hardlink or copy), so the download stays where it is; a Usenet download is refused unless its download client in the arr has Remove Completed off. The Queue page shows the command under each needs-you download.
-- `blocklist-report`, `removal-regret` and `torrent-audit` are read-only reports: the blocklist by reason and indexer, removals that scored above what came in later (the first two weekly, off until turned on, shown on **Queue** as **Blocklist, by reason** and **Removals you might regret**; unblocking is yours to do in the arr or with **Unblock…**), and orphaned, bait and unlinked files in the torrent folders (`torrent-audit` needs a `path_map` in the `qbit`, `transmission`, `deluge` or `rtorrent` block). `torrent-audit` also lists cross-seeded groups, unregistered torrents (the tracker says it's gone), orphaned torrents (no link outside the torrent folders, unknown to every arr's queue and history), torrents in an arr category that no arr tracks, and client share limits below an indexer's seed target. All of these are reports; nothing is removed.
+- `blocklist-report`, `removal-regret` and `torrent-audit` are read-only reports: the blocklist by reason and indexer, removals that scored above what came in later (the first two weekly, on in a new config, off in an older one until turned on, shown on **Queue** as **Blocklist, by reason** and **Removals you might regret**; unblocking is yours to do in the arr or with **Unblock…**), and orphaned, bait and unlinked files in the torrent folders (`torrent-audit` needs a `path_map` in the `qbit`, `transmission`, `deluge` or `rtorrent` block). `torrent-audit` also lists cross-seeded groups, unregistered torrents (the tracker says it's gone), orphaned torrents (no link outside the torrent folders, unknown to every arr's queue and history), torrents in an arr category that no arr tracks, and client share limits below an indexer's seed target. All of these are reports; nothing is removed.
 - **Torrent buttons** (off until that client's buttons are on: Settings → Integrations → qBittorrent → **Turn
   qBittorrent buttons on…**, `qbit_writes.enabled`, or the same on the Transmission, Deluge or rTorrent card, `writes`
   in its block; a red confirm; see `config/examples/clients-and-files.json` and
@@ -323,7 +327,8 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   `--undo JOURNAL` (a dry run first, then `--apply`) puts back only files still at the quality the run set. Read-only
   libraries only report, and so do rename-only ones not listed in `quality_repair.rename_only_libraries`. The sweep
   checks recent imports after each batch and fixes them only with `sweep.repair_quality: true` (off by default).
-  To fix shows them as **Encodes the arr holds as Remux**.
+  To fix shows them as **Encodes the arr holds as Remux**, with **Fix the label…** (`--page --file=LIB:FILE:QUALITY`,
+  at most `--max` 200 files, `--apply` only with `--understood`; the last line is JSON for the page).
 - `relabel-replace [--reason first-track|no-language|small] [--file LIB:FILE:LABEL:REASON ...] [--only NAME]
   [--apply --understood] [--undo JOURNAL]` finds files labelled `LEGACY264`, `LEGACY265`, `LEGACY264HQ` or
   `LEGACY264LO` that a new copy would fix: `first-track`, the first (or default) audio track is a language you don't

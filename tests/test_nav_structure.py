@@ -30,7 +30,8 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Changes")), ["/changes", "/backups"])
         self.assertEqual(S.hub_tabs("Help"), "")
         self.assertIn("href='/help'", S.HEADER_LINKS)
-        self.assertEqual(S.hub_tabs("Queue"), "")                         # Queue stands alone now
+        # 1.0.7: Queue has one more tab, Strikes
+        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Queue")), ["/queue", "/queue/strikes"])
 
     def test_naming_hub_and_upgrades_hub(self):
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Upgrades")), ["/upgrades", "/search"])

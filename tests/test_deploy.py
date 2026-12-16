@@ -241,6 +241,32 @@ class DockerSocketNote(unittest.TestCase):
         self.assertEqual((m.group(1) or "").strip(), "")
 
 
+class UnraidTemplateEntries(unittest.TestCase):
+    """1.0.7: entries whose blank value did harm on Unraid stay out of the template"""
+
+    def setUp(self):
+        self.xml = read(ROOT, "unraid", "optimizearr.xml")
+
+    def test_no_tz_entry(self):
+        # Unraid passes its own TZ unless the template defines one: an empty one gave TZ= (UTC)
+        self.assertNotIn('Target="TZ"', self.xml)
+        self.assertIn("Settings → Date and Time", self.xml)
+
+    def test_no_cloudflare_port_entry(self):
+        # a Port entry with a blank host port made Docker publish 8191 on a random host port, open on the LAN
+        import re
+        ports = re.findall(r'<Config [^>]*Type="Port"[^>]*>', self.xml)
+        self.assertEqual([re.search(r'Target="(\d+)"', p).group(1) for p in ports], ["8484"])
+        self.assertIn("http://optimizearr:8191", self.xml)
+        self.assertIn("custom Docker network", self.xml)
+
+    def test_cloudflare_doc_says_how_prowlarr_reaches_it(self):
+        doc = read(ROOT, "docs", "cloudflare.md")
+        self.assertIn("http://optimizearr:8191", doc)
+        self.assertIn("custom network", doc)
+        self.assertIn("add a port mapping for 8191 yourself", doc)
+
+
 if __name__ == "__main__":
     unittest.main()
 

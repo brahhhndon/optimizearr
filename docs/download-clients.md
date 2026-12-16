@@ -66,7 +66,12 @@ container mounts the host's torrents folder at `/host/torrents`:
 ```
 
 - `qbit` (and `transmission`, `deluge`, `rtorrent`): the client's save paths. Without it no torrent leaves the client,
-  because a cross-seed can't be ruled out.
+  because a cross-seed can't be ruled out. While it is blank, the torrent check still reads the client's save paths
+  (reads only) and matches them with the folders this container sees under `/host/media` (a finished torrent's own
+  name is in one folder only; an arr's Remote Path Mapping through `storage.path_map` counts most) into
+  `state/folder-detect.json`. The card then shows "These look like the same folder: use `/data = /host/media/torrents`?",
+  filled in for its **Save…** (nothing is saved until you press it, and a set map is never replaced). A set line
+  whose right side this container can't see is said to look wrong.
 - `sab` and `nzbget`: their download folders, so those folders are always refused by every delete and move.
 - `storage`: the arrs' root folders (the path the arr shows) to the same folders here, for storage-audit,
   integrity-scan and the quarantine.
@@ -153,6 +158,14 @@ Unraid's mover can't move a file a seeding torrent holds open, so seeding torren
 and starts exactly those again once the mover is done, in every torrent client whose buttons are on. It is off until
 all three are on: a torrent client's buttons (`qbit_writes.enabled` for qBittorrent, `writes` in the Transmission,
 Deluge or rTorrent block), `qbit_writes.mover_pause.enabled` and Settings → Schedule → Pause torrents for the mover.
+
+On the page (1.0.7): **Settings → Rules → Torrent jobs → Mover pause** edits the cache map, the lead time, the caps and
+the schedule (a blank cache map is filled in from the torrent client's folders and the pools the container sees, and
+each saved line says whether the container sees its folder), and **Turn mover pause on…** is a red confirm that shows
+the job's dry run: which torrents it would stop at the mover's next start, and when that is. Space pause and category
+moves have their own Turn … on… there too. If a mover user script (qbit_manage's `mover.py` in User Scripts, for
+example) runs the mover itself, Unraid's own mover schedule may be weekly or off: set the schedule here to when the
+mover really runs, and stop the script's own torrent pausing so the two don't fight.
 
 ```json
 "qbit_writes": {"enabled": true, "mover_pause": {

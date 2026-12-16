@@ -161,7 +161,8 @@ class OldResultsShown(unittest.TestCase):
         kind, pill = S.job_pill("hygiene-audit", j)
         self.assertEqual(kind, "old")
         self.assertIn("from before the update", pill)
-        self.assertIn("p-mut", pill)
+        self.assertIn("p-warn", pill)                                # V15: short and amber
+        self.assertIn(">out of date<", pill)
         h = S.render_jobs({"hygiene-audit": j}, "2026-12-04T12:00:00", log_links=True)
         self.assertIn("An older version of Optimizearr made it", h)
         self.assertIn(">Check again<", h)
@@ -216,7 +217,7 @@ class ImportFold(unittest.TestCase):
 
     def test_big_demo_short_season_is_one_row(self):
         t = text(get(DEMO.port, "/fix?area=import")[1])
-        self.assertIn("all 9 run about 25 min; Sonarr lists the series at 120 min per episode", t)
+        self.assertIn("All 9 episodes of this season run about 25 min", t)    # V13: the reason, once
         self.assertNotIn("S02E01 runs 25 min", t)
 
 
@@ -251,7 +252,7 @@ class FindingsLinks(unittest.TestCase):
 
     def test_big_demo_tasks(self):
         t = text(get(DEMO.port, "/system/tasks")[1])
-        self.assertIn("from before the last Apply", t)            # 1.3: Edits in the arrs
+        self.assertIn("It ran before the last Apply", t)          # 1.3: Edits in the arrs
         self.assertIn("from before the update", t)                # 1.2: hygiene-audit, made by 1.0.1
         self.assertNotIn("exit code 1", t)
         self.assertNotIn('needs a sab block: {', t)               # 1.F57: no config example under a green OK
@@ -306,7 +307,20 @@ class SetupAndWaiting(unittest.TestCase):
         kind, pill = S.job_pill("integrity-scan", j)
         self.assertEqual(kind, "fixed")
         h = S.render_jobs({"integrity-scan": j}, "2026-12-04T12:00:00", log_links=True)
-        self.assertIn("Probably fixed:</b> the folders were saved since", h)
+        # 1.0.7: the plain words come first, the old error folded under them
+        self.assertIn("Folders saved since that run:</b> it runs again", h)
+        self.assertIn("<summary class=mut>What that run said</summary>", h)
+        self.assertLess(h.index("Folders saved since"), h.index("What that run said"))
+
+    def test_libraries_picked_since_the_plex_date_fix_ran(self):
+        """1.0.7: "No Plex library is picked" stayed on Tasks after libraries were picked; now the row says so"""
+        j = {"rc": 0, "summary": "plex.sections lists no library: pick them on the Plex card", "setup_fixed": True,
+             "enabled": True, "next": "2026-12-05T04:00:00"}
+        self.assertTrue(S.needs_setup(j))
+        h = S.render_jobs({"plex-addedat": j}, "2026-12-04T12:00:00", log_links=True)
+        lead = h.split("What that run said")[0]
+        self.assertIn("Libraries picked since that run:</b> it runs again", lead)
+        self.assertNotIn("No Plex library", lead)
         self.assertEqual(S.job_pill("integrity-scan", dict(j, setup_fixed=False))[0], "setup")
 
     def test_waiting_for_an_app_is_grey(self):

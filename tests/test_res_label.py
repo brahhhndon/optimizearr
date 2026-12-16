@@ -412,7 +412,7 @@ class Page(D.HttpBase):
         self.assertEqual(rows["hdr:radarr:Made Up Walk|None|"]["res"], 720)
         self.assertFalse(rows["hdr:radarr:Made Up Old|None|"]["ok"])                       # older report
         self.assertFalse(rows["hdr:radarr-archive:Made Up Shelf|None|"]["ok"])             # read only
-        self.assertIn("read-only", rows["hdr:radarr-archive:Made Up Shelf|None|"]["why"])
+        self.assertIn("Read only", rows["hdr:radarr-archive:Made Up Shelf|None|"]["why"])
         self.assertFalse(rows["hdr:made-up-lib:Made Up Ghost|None|"]["ok"])                # not in the config
         self.assertNotIn("hdr:radarr:Made Up Vision|None|DV", rows)                        # another kind of row
 
@@ -429,7 +429,7 @@ class Page(D.HttpBase):
         for rid in ("hdr:radarr-archive:Made Up Shelf|None|", "hdr:radarr:Made Up Old|None|",
                     "hdr:radarr:Made Up Vision|None|DV", "hdr:made-up-lib:Made Up Ghost|None|"):
             self.assertNotIn(S.RESLABEL_POST, S.fix_actions(items[rid], back="/fix?area=hdr"), rid)
-        self.assertIn("isn't offered here: this library is read-only", items["hdr:radarr-archive:Made Up Shelf|None|"]["fix"])
+        self.assertIn("isn't offered here: this library is Read only", items["hdr:radarr-archive:Made Up Shelf|None|"]["fix"])
         # the section's bar: Set the ticked to their real size…, sent with the ticked row ids
         h = S.render_fix(list(items.values()), area="hdr")
         self.assertIn(f"formaction='{S.RESLABEL_POST}'", h)

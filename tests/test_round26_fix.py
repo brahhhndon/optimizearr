@@ -202,7 +202,7 @@ class HdrWords(C.ServiceBase):
              "quality_id": 19, "video": "1920x800",
              "problems": ["labelled 2160p but the video is 1920x800: not a 4K file (under 3000 wide)"]}]}}})
         why = [r["why"] for r in svc.reslabel_rows().values()]
-        self.assertEqual(why, ["this library is read-only (protect mode), so this page doesn't change its files"])
+        self.assertEqual(why, ["this library is Read only, so this page doesn't change its files"])
 
 
 class BulkBar(unittest.TestCase):

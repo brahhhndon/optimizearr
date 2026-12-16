@@ -59,6 +59,10 @@ def act_cases():
            "arr-retest": [{"name": "Slow", "setting": "test", "before": "", "after": "tested now"}],
            "indexer-suggested": [{"name": "Slow", "setting": "Priority", "before": 25, "after": 10},
                                  {"name": "Fast", "setting": "Priority", "before": 25, "after": 40}],
+           "cutoff-score": [{"name": "Any", "setting": "Upgrade Until Custom Format Score", "before": 10000,
+                             "after": 2400}],
+           "proxy-host": [{"name": "FlareSolverr", "setting": "Host", "before": "http://flaresolverr:8191/",
+                           "after": "http://optimizearr:8191/"}],
            "prowlarr-sync": [], "indexer-delete": [{"name": "Old", "setting": "indexer", "before": "x",
                                                     "after": "deleted"}]}
     for do, rs in fix.items():

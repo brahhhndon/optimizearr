@@ -3,6 +3,87 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.7 (2026-12-16)
+
+A setup that configures itself and stays right. After every fix or Settings save the page re-runs the read-only check
+behind it, **Recommended setup** lists every change Optimizearr would make for you to confirm once, **Apply to all**
+does one fix in several libraries, and **Keep it fixed** repeats a fix you accepted when the problem comes back.
+It also adds **Report only**, a few new fix buttons, and fixes for bugs found on a real install. Only read-only
+re-checks turn themselves on; every new writer is off until you turn it on through a red confirm.
+
+**Setup that works itself out**
+- **Recommended setup** (System → Setup): every change Optimizearr would make (arr settings, indexer priorities, fix
+  searches, date fix libraries, folder and notification links), each pre-ticked with a one-line reason.
+  **Apply the ticked…** asks once and lists every change; what you untick is remembered as declined. **Check my setup
+  again** shows only what is new. Status links to it while anything is open.
+- **Folders filled in for you:** a blank Folders field of a torrent client is filled in from its save paths, a media
+  server's from its library folders and the arrs' root folders. Nothing is saved until you press Save…, and a mapping
+  you set is never replaced. A library an arr feeds that isn't ticked for the date fix shows "fed by … but not ticked:
+  add it?". **Use recommended** on Schedule fills in the fix searches' daily numbers.
+- **Look for apps** also finds Byparr or FlareSolverr, Recyclarr, Configarr, Profilarr, Notifiarr, Cleanuparr,
+  Huntarr, Decluttarr, Unpackerr and cross-seed, with one line on each (amber when the two would fight). With Byparr
+  found and the cache off, **Turn on the Cloudflare cache with Byparr…** fills in the solver's address.
+- **Mover pause on the page** (Settings → Rules → Torrent jobs): the cache map, lead time and caps, with a dry run
+  on the red **Turn mover pause on…** (Space pause and Category moves have theirs). Setup's **Get alerts on your
+  phone** step is optional and never counts toward steps left.
+- New installs start with three read-only reports on: RSS load, Blocklist by reason, Removals you might regret.
+
+**Checks that run again by themselves**
+- After a fix button or a Settings save the read-only check behind it runs a minute later (several presses run it
+  once); the row says "Fixed just now: checking again…" and, if it is still found, "Still found after the fix". Every
+  save runs the config check once nothing is staged, so the upgrade search's wait clears on its own (once a check
+  has passed before). Finishing the setup wizard runs the config check by itself; its done page says "Checking your
+  config now", and when it passes an upgrade search that is on starts by its own rules.
+- After an Apply that passed, Edits in the arrs and the audit re-run; after an update, every report from before it
+  re-runs, a minute apart. Status says "Updated to X. Run plan and Apply" with a link to Changes until then, and the
+  Changes badge is amber while an Apply is due.
+- **Run all** buttons (read-only only, no confirm page): Tasks' *Run all out of date (N)* and *Run all read-only
+  checks (N)*, each Schedule fold's *Run these now (N)*, To fix's *Check all again (N)*.
+
+**Apply to all, Keep it fixed and Report only**
+- **Apply to all:** Apps has a **Same fix in several libraries** box; one confirm lists every library's setting now →
+  after, each goes through its own fix button's checks one at a time, and **Undo all from this press…** puts them
+  back.
+- **Keep it fixed** (Settings → Rules): six switches, each off until a red confirm, that repeat a fix you accepted
+  once: Reject Blocklisted Torrent Hashes, Prefer torrent, date fix libraries, indexer priorities (weekly), fake 4K
+  labels, and the low score for no audio in your language. The two file switches fix the files there now too,
+  oldest found first, at most 25 (fake 4K) or 50 (audio) a run until done, then new ones as they arrive; the dry run
+  and the red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run"). Each has the single button's change, checks and undo, a
+  cap per run, a dry run, one notice a run, and never touches a Read only library. A value someone changes back is
+  left alone and reported; twice in a row stops the switch there. New job on Schedule (04:20 daily; reads only until
+  a switch is on).
+- **Report only** (Settings → General): one switch that stops every writer at once, for troubleshooting. Nothing is
+  sent to an arr, client, media server or disk, jobs run as reports, the upgrade search waits ("Paused: Report only
+  is on"), and a banner shows everywhere. Turning writers back on is a red confirm.
+
+**New fix buttons and calmer To fix**
+- **Set it to what the formats reach…** (Apps → Cutoff score out of reach): sets Upgrade Until Custom Format Score
+  to the most the formats can reach, on Read only and add-on libraries. **Point Prowlarr's proxy here…** points a
+  FlareSolverr proxy at the cache after Prowlarr's own test passes; **Put the old host back…** undoes it.
+- To fix: **Fix the label…** for encodes held as Remux, **Set all N to 1080p…** for fake 4K, and a **Filed as fine
+  (N)** fold (short-runtime seasons, old low-bitrate SD, original-language audio, English-not-first, resting loops)
+  with the reason, not counted. A title that loops rests 90 days. A group named as an AI dub starts on LQ, blocked.
+- **Queue → Strikes** lists each download's strikes, reason, time and when it would be removed. **Ignored
+  downloads** (Rules) keeps hashes, tags, categories, trackers or clients out of queue cleaning and torrent jobs.
+- Schedule can run a job every so many minutes or on a cron line; **Full width** (General); Settings folds in the
+  sidebar; on/off settings are switches and long help sits behind a **?**.
+
+**Fixes**
+- Apps, Indexers and Status read Prowlarr again when qBittorrent is also set up.
+- **Times stay right after a time zone change**; a past run never reads "in …". The Unraid template drops the empty
+  TZ field (Unraid passes its zone) and the 8191 port entry, which published the cache on a random LAN port.
+- After a Settings save, the page no longer says "Config check passed" while the search waits; it says your settings
+  changed since the check, in amber.
+- The cache safety check no longer reads an empty folder as "OK, 5% full": it says "this path isn't a pool".
+- Tasks, Profiles, Queue and Ranks no longer cover or squeeze text at 1280 px; the layout check measures it.
+
+**Safety**
+- New write gates, each its own exact shape with a journal row, cap, re-check and undo (docs/write-gates.md): the
+  cutoff score, Prowlarr's proxy host, Apply to all, Recommended setup's Apply, the Cloudflare cache save, the torrent
+  job switches and each Keep it fixed switch. New writer switches, all off: `keep_fixed.reject_blocklisted`,
+  `.prefer_torrent`, `.date_fix_libraries`, `.indexer_priorities`, `.fake_4k_labels`, `.audio_language`.
+- Report only is checked at the one send point per app, client and disk, so no writer can slip past it.
+
 ## Version 1.0.6 (2026-12-15)
 
 A look-and-feel release, built from a page-by-page review at desktop and phone width. Buttons, colours and confirms

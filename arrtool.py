@@ -74,7 +74,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.6"
+VERSION = "1.0.7"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -90,6 +90,132 @@ def die(msg):
 
 def now():
     return datetime.datetime.now()
+
+
+# ---------------------------------------------------------------- the time zones stored times were written in
+# Stored times are local and carry no zone ("2026-12-15T22:04:00"). When the container's TZ changes (an empty TZ, so
+# UTC, set to America/New_York), a time written before reads in the new zone and is off by hours: last runs "in 46
+# min", "checked in 4 h". The service keeps a short list of the zones it has run in (ZONE_HISTORY, in the state
+# folder: each with the UTC time it started), and a zone-less stored time is read in the zone that was in use when it
+# was written. One zone on the list (the usual case) changes nothing.
+ZONE_HISTORY = "zone-history.json"
+ZONE_HISTORY_MAX = 20
+_ZONES = {"path": None, "eras": [], "read": 0.0}
+_ZONE_SLACK = datetime.timedelta(minutes=5)
+
+
+def zone_ident():
+    """this process's zone as stored: the TZ setting (None when unset), its short names and its offset now"""
+    lt = time.localtime()
+    return {"tz": os.environ.get("TZ"), "names": list(time.tzname), "offset": int(lt.tm_gmtoff or 0)}
+
+
+def _same_zone(a, b):
+    return isinstance(a, dict) and a.get("tz") == b.get("tz") and list(a.get("names") or []) == list(b["names"])
+
+
+def _zone_eras(path):
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    eras = []
+    zs = d.get("zones") if isinstance(d, dict) else None
+    for e in zs if isinstance(zs, list) else []:          # a hand edit of another shape reads as no list
+        if not isinstance(e, dict) or not isinstance(e.get("since"), str):
+            continue
+        try:
+            since = datetime.datetime.fromisoformat(e["since"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if since.tzinfo is None:
+            continue
+        tz = e.get("tz") if isinstance(e.get("tz"), str) else None
+        names = [str(x) for x in e["names"]] if isinstance(e.get("names"), list) else []
+        off = e.get("offset") if isinstance(e.get("offset"), int) and not isinstance(e.get("offset"), bool) else 0
+        eras.append({"since": since, "tz": tz, "names": names, "offset": off})
+    return sorted(eras, key=lambda e: e["since"])
+
+
+def zone_history_init(state_dir, record=False, at=None):
+    """point the readers at state_dir's zone list; record: add this process's zone when it differs from the last one
+    (the service does, on start). Never fails: without the list, times read as they always did (the current zone)."""
+    path = os.path.join(os.path.expanduser(state_dir), ZONE_HISTORY) if state_dir else None
+    _ZONES.update(path=path, eras=_zone_eras(path) if path else [], read=time.time())
+    if not (record and path):
+        return
+    cur = zone_ident()
+    eras = _ZONES["eras"]
+    if eras and _same_zone(eras[-1], cur):
+        return
+    at = at or datetime.datetime.now(datetime.timezone.utc)
+    rows = [dict(e, since=e["since"].isoformat(timespec="seconds")) for e in eras][-(ZONE_HISTORY_MAX - 1):]
+    rows.append(dict(cur, since=at.isoformat(timespec="seconds")))
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_text_atomic(path, json.dumps({"zones": rows}, indent=1))
+    except OSError:
+        return
+    _ZONES.update(eras=_zone_eras(path), read=time.time())
+
+
+def _era_tz(e):
+    """an era's zone as a tzinfo: the TZ name's rules when this system has them, else its fixed offset"""
+    tz = e.get("tz")
+    if isinstance(tz, str) and tz.strip():
+        name = tz.strip().lstrip(":")
+        if re.match(r"(?:Etc/)?(?:UTC|UCT|GMT|Universal|Zulu)\Z", name, re.I):
+            return datetime.timezone.utc
+        try:
+            import zoneinfo
+            return zoneinfo.ZoneInfo(name)
+        except Exception:                            # noqa: BLE001  no tzdata, a POSIX rule, a typo: the offset
+            pass
+    elif tz is not None:                             # TZ= (empty): the C library runs on UTC
+        return datetime.timezone.utc
+    try:
+        return datetime.timezone(datetime.timedelta(seconds=int(e.get("offset") or 0)))
+    except (TypeError, ValueError):
+        return datetime.timezone.utc
+
+
+def zone_local(d, now_utc=None):
+    """a zone-less stored time (naive) -> the same moment as a naive time in this process's zone. Read in the zone
+    that was in use when it was written: the newest zone it fits (its moment is after that zone started and not in
+    the future), else the zone of the era it falls in, else the oldest zone. Unchanged with one zone (or none) known.
+    """
+    if not isinstance(d, datetime.datetime) or d.tzinfo is not None:
+        return d
+    if _ZONES["path"] and time.time() - _ZONES["read"] > 30:      # another process may have added a zone
+        _ZONES.update(eras=_zone_eras(_ZONES["path"]), read=time.time())
+    eras = _ZONES["eras"]
+    if len(eras) < 2:
+        return d
+    now_utc = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    cand = []
+    for i, e in enumerate(eras):
+        try:
+            u = d.replace(tzinfo=_era_tz(e)).astimezone(datetime.timezone.utc)
+        except (OverflowError, ValueError):
+            continue
+        end = eras[i + 1]["since"] if i + 1 < len(eras) else None
+        cand.append((i, u, e["since"] - _ZONE_SLACK <= u and (end is None or u < end + _ZONE_SLACK)))
+    if not cand:
+        return d
+    pick = None
+    for i, u, fits in reversed(cand):
+        if fits and (u <= now_utc + _ZONE_SLACK or i < len(eras) - 1):
+            pick = u
+            break
+    if pick is None:
+        # a future time in the newest zone (a next run, a snooze) or one before every recorded zone
+        last = cand[-1]
+        pick = last[1] if last[2] else cand[0][1]
+    try:
+        return pick.astimezone().replace(tzinfo=None)
+    except (OverflowError, ValueError, OSError):
+        return d
 
 
 def utcnow():
@@ -155,7 +281,10 @@ KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions",
                      # qBittorrent writes, quarantine moves, the ffprobe integrity scan
                      "qbit_writes", "quarantine", "integrity_scan",
                      # repair-quality on rename-only (protected) libraries the owner lists
-                     "quality_repair"}
+                     "quality_repair",
+                     # 1.0.7: Keep it fixed, the standing approvals (each off until its red confirm);
+                     # Settings → General's Report only; Settings → Rules' Ignored downloads
+                     "keep_fixed", "report_only", "ignored_downloads"}
 # sections that may also be a list of objects (one per server): only apps where two servers can't step on each other
 # (each Bazarr serves its own libraries; each Usenet client downloads its own grabs; each qBittorrent holds its own
 # torrents, read by hash, and a torrent in two of them is a cross-seed the guards keep). block_confs reads them.
@@ -246,6 +375,7 @@ class Model:
             self._validate()
         except (KeyError, TypeError, AttributeError) as e:      # a missing/mistyped section is a stop, not a traceback
             die(f"data/config is missing or mistypes a required entry: {e!r}")
+        REPORT_ONLY["on"] = report_only_conf_on(self.c)
         # A missing overlay is an empty one: a fresh install has no per-title choices yet. It stays fail closed
         # where it matters: plan_moves lets no title leave a live Keep/Efficient profile that holds titles while
         # its overlay list is missing or empty (OUTBOUND MOVES SUPPRESSED). need_overlay is kept for callers.
@@ -318,6 +448,8 @@ class Model:
         if rq is not None and not isinstance(rq, bool):
             die("config: sweep.repair_quality is true or false (off by default)")
         sweep_extras_check(c)
+        for e in report_only_conf_errors(c) + ignored_downloads_errors(c):
+            die(f"config: {e}")
         pc = c.get("prowlarr")
         if pc is not None and (not isinstance(pc, dict) or (pc.get("url") and not pc.get("api_key_env"))):
             die('config: prowlarr must be {"url": "http://host:9696", "api_key_env": "PROWLARR_API_KEY"}')
@@ -396,7 +528,7 @@ class Model:
                 dl_client_conf_errors(c) + ms_conf_errors(c):
             die(f"config: {e}")
         for e in qbit_writes_conf_errors(c) + quarantine_conf_errors(c) + integrity_conf_errors(c) + \
-                arr_settings_conf_errors(c):
+                arr_settings_conf_errors(c) + keep_fixed_conf_errors(c):
             die(f"config: {e}")
         qh = (c.get("sweep") or {}).get("quiet_hours")
         if qh not in (None, "") and not QUIET_HOURS_RX.match(str(qh)):
@@ -1838,6 +1970,38 @@ def sizes_in_profiles(app, ver):
         return False
 
 
+# ================================================================= Report only (Settings → General)
+# report_only.enabled: while on, no writer sends anything. Every write gate below calls report_only_gate() before it
+# journals or sends (the arrs' Client._req, the torrent writers, Plex, Jellyfin/Emby, Seerr, Bazarr, SABnzbd, NZBGet,
+# cross-seed, and quarantine's file moves and deletes), so a write that would go out stops with REPORT_ONLY_WORDS.
+# Each job's own setting is left as it is. Model sets it from the config it loads (one config per process).
+REPORT_ONLY = {"on": False}
+REPORT_ONLY_WORDS = "Report only is on (Settings → General): nothing was sent"
+
+
+def report_only_conf_on(c):
+    """is report_only.enabled true in this config dict"""
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    return isinstance(ro, dict) and ro.get("enabled") is True
+
+
+def report_only_conf_errors(c):
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    if ro is None:
+        return []
+    if not isinstance(ro, dict) or any(k != "enabled" for k in ro if not str(k).startswith("_")) or \
+            not isinstance(ro.get("enabled", False), bool):
+        return ['report_only must be {"enabled": true} or {"enabled": false}']
+    return []
+
+
+def report_only_gate(what):
+    """the one check every write gate passes through: dies while Report only is on, before anything is journaled
+    or sent"""
+    if REPORT_ONLY["on"]:
+        die(f"BLOCKED: {what}: {REPORT_ONLY_WORDS}")
+
+
 class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
     """urllib follows a 301/302/303 on a POST as a GET: the write silently becomes a read that "succeeds" (Clonarr
     hit this behind a reverse proxy). A write that is redirected fails instead. urllib also copies the request's
@@ -2134,6 +2298,12 @@ class Client:
                 elif kind == "test":
                     if method == "POST" and isinstance(body, dict) and _json_eq(self.get(sp["read"]), body):
                         return True
+                elif kind == "proxytest":
+                    # Prowlarr's own test of an indexer proxy (it saves nothing): the proxy as Prowlarr has it now
+                    # with only the one field set to the value being tried
+                    if method == "POST" and isinstance(body, dict) and \
+                            fix_only_field(self.get(sp["read"]), body, sp["field"], sp["value"]):
+                        return True
                 elif kind == "field":
                     m = re.search(r"/(\d+)\Z", path)
                     if method == "PUT" and m and isinstance(body, dict) and body.get("id") == int(m.group(1)) and \
@@ -2163,6 +2333,8 @@ class Client:
         return True
 
     def _req(self, method, path, body=None):
+        if method != "GET":
+            report_only_gate(f"{method} {path} on {self.name}")
         if method != "GET" and "changeCategory=true" in str(path) and not self._move_category_ok(method, path):
             die(f"BLOCKED: {method} {path} on {self.name}: a category move is only the one kept torrent bound for it")
         if method != "GET" and urllib.parse.urlparse(path).path in QUALITY_EDITOR_PATHS:
@@ -7984,10 +8156,110 @@ def repair_quality_recent(model, clients, since, apply, journal, log=print):
     return found, fixed
 
 
+# The page's Fix the label… (To fix → Encodes the arr holds as Remux, 1.0.7): repair-quality's own write
+# (repair_quality_write: the file editor's quality-only shape, each file read again right before, then RenameFiles for
+# the files set) for the files of the To fix rows, --file=LIB:FILE:QUALITY (as the audit saw them), behind a confirm
+# with a tick box (--understood), at most REMUX_LABEL_MAX files a press. Library rule unchanged
+# (quality_repair_writable). Journal quality-….jsonl; undo: repair-quality --undo JOURNAL (the page's Undo this run…).
+REMUX_LABEL_MAX = 200
+REMUX_LABEL_UNDERSTOOD = "I read the list: set the quality label of these files and rename them"
+REMUX_LABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):((?:Bluray|WEBDL|WEBRip)-"
+                                 r"(?:1080|2160)p)\Z")
+
+
+def repair_quality_page(model, args):
+    """repair-quality for the page: only the --file files, each still held as a Remux that is an encode with the same
+    quality to set (remux_mislabel, read now); a file that changed since the audit is left alone and said why. Without
+    --apply a dry run; --apply needs --understood. The last line is JSON: rows, refused, more, summary, journal"""
+    if args.apply and not getattr(args, "understood", False):
+        die(f"repair-quality --page --apply needs --understood (the confirm page's tick box: "
+            f"\"{REMUX_LABEL_UNDERSTOOD}\"); nothing changed")
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = REMUX_LABEL_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1):
+            die("repair-quality: --file is LIBRARY:FILE_ID:QUALITY (Bluray-1080p, WEBDL-2160p, …)")
+        p = (m.group(1), int(m.group(2)), m.group(3))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if not picks:
+        die("repair-quality --page needs --file")
+    if len(picks) > REMUX_LABEL_MAX:
+        die(f"repair-quality: at most {REMUX_LABEL_MAX} files at once ({len(picks)} asked); nothing changed")
+    cap = max(1, min(int(getattr(args, "max", None) or REMUX_LABEL_MAX), REMUX_LABEL_MAX))
+    libs = sorted({p[0] for p in picks})
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"repair-quality: {n} is not a Radarr or Sonarr library in the config")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        banner(model, "repair-quality")
+        clients = connect(model, libs)
+    journal = Journal(state_path(model, "journals", f"quality-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
+    rows, refused, more, done, stopped, log = [], [], 0, 0, None, []
+    groups = x264_encode_groups(model)
+    for n, (cli, app, ver) in sorted(clients.items()):
+        ok, why = quality_repair_writable(model, n)
+        titles = {}
+        todo = []
+        for ln, fid, to in picks:
+            if ln != n:
+                continue
+            f = _reslabel_read(cli, app, fid)
+            if f is None:
+                refused.append({"library": n, "file": fid, "title": "?", "name": "",
+                                "why": "no longer in the arr (deleted or replaced since the audit)"})
+                continue
+            title, item = _reslabel_title(cli, app, f, titles)
+            row = remux_row(model, n, app, title, item, f, groups)
+            if row is None or row["to"] != to:
+                refused.append({"library": n, "file": fid, "title": title,
+                                "name": os.path.basename(str(f.get("relativePath") or ""))[:200],
+                                "why": "changed since the audit (its label, or what its names say): left as it is"})
+                continue
+            if not ok:
+                refused.append(dict(row, library=n, why=why))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            row = dict(row, library=n, why="; ".join(row["why"]))
+            rows.append(row)
+            todo.append(row)
+        if args.apply and todo and not stopped:
+            # repair-quality's own write: each file read again right before (left alone when it changed), then the
+            # files set are renamed; an edit the arr refuses stops the run
+            got = repair_quality_write(model, n, cli, app, todo, journal, log=log.append)
+            done += got or 0
+            if any("refused the quality change" in str(x) for x in log):
+                stopped = next(redact(str(x))[:160] for x in log if "refused the quality change" in str(x))
+    summary = [f"{len(rows) + more} file(s) held as Remux that are encodes can be fixed"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} set to their quality and renamed"
+                       + (f"; {len(rows) - done} left alone (changed since the list)" if len(rows) > done else ""))
+        if stopped:
+            summary.append(f"stopped: {stopped}")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    keep = ("library", "file", "item", "title", "name", "quality", "to", "why")
+    print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep} for r in rows],
+                      "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REMUX_LABEL_MAX]],
+                      "more": more, "summary": summary, "journal": jname}))
+    return 1 if stopped else 0
+
+
 def cmd_repair_quality(model, args):
-    banner(model, "repair-quality")
     if getattr(args, "undo", None):
-        return repair_quality_undo(model, args)
+        # the page's Undo this run… (--page: a JSON line last, --apply needs --understood); the plain CLI unchanged
+        if not getattr(args, "page", False):
+            banner(model, "repair-quality")
+        return undo_page(args, lambda: repair_quality_undo(model, args))
+    if getattr(args, "page", False) or getattr(args, "file", None):
+        return repair_quality_page(model, args)
+    banner(model, "repair-quality")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"quality-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     total, fixed, report_only = 0, 0, 0
@@ -8028,7 +8300,7 @@ def repair_quality_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"quality-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
-    k, changed, gone, ronly = 0, 0, 0, 0
+    k, changed, gone, ronly, over = 0, 0, 0, 0, 0
     todo = collections.defaultdict(lambda: collections.defaultdict(set))
     seen = set()                # a file the journal holds twice (a daily sweep journal) is looked at once: its last row
     for r in reversed(rows):
@@ -8058,8 +8330,13 @@ def repair_quality_undo(model, args):
             changed += 1                     # changed since (an upgrade, or by hand): it stays
             continue
         ok, why = quality_repair_writable(model, n)
+        if ok and getattr(args, "page", False) and k >= REMUX_LABEL_MAX:
+            over += 1                        # the page's undo: at most REMUX_LABEL_MAX a run, the rest counted
+            continue
         if ok:
             k += 1
+            undo_row(os.path.basename(str(f.get("relativePath") or ""))[-120:] or f"file {fid}", f"quality ({n})",
+                     (new.get("quality") or {}).get("name"), (old.get("quality") or {}).get("name"))
         else:
             ronly += 1
         print(f"  {n}: {os.path.basename(str(f.get('relativePath') or ''))[-70:]}  "
@@ -8082,6 +8359,7 @@ def repair_quality_undo(model, args):
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
     print(f"{k} file(s) {'put back and renamed' if args.apply else 'would be put back (dry run; add --apply)'}"
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {REMUX_LABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (changed since)" if changed else "")
           + (f"; {gone} no longer exist" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
@@ -8293,7 +8571,7 @@ def cmd_fix_resolution_label(model, args):
         summary.append(f"{gone} no longer exist (deleted or replaced since the 4K HDR check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
-        keep = ("library", "file", "item", "title", "name", "from", "to", "video", "result", "why")
+        keep = ("library", "file", "item", "title", "name", "from", "to", "video", "result", "why", "from_id", "to_id")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:RESLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:RESLABEL_LIST]],
@@ -8624,7 +8902,9 @@ def cmd_relabel_replace(model, args):
         for f, it, reason in cands:
             row = {"library": n, "file": f.get("id"), "item": it.get("id"), "title": _replabel_title(app, it, f),
                    "name": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200],
-                   "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason}
+                   "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason,
+                   "original": str((it.get("originalLanguage") or {}).get("name") or "")[:40]
+                   if isinstance(it.get("originalLanguage"), dict) else ""}
             prob, why = judge(f, it, reason)
             if prob:
                 row["problem"] = prob[:200]
@@ -8681,7 +8961,8 @@ def cmd_relabel_replace(model, args):
         summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
-        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why")
+        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
+                "original")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:REPLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
@@ -9046,7 +9327,18 @@ def cmd_queue_review(model, args):
         rows = queue_review(model, n, cli, app)
         bad = [r for r in rows if r["why"]]
         print(f"\n===== {n}: {len(rows)} downloads, {len(bad)} not worth keeping")
+        ig = ignored_conf(model.c)
         for r in bad:
+            ign = download_ignored(ig, r.get("downloadId"), None, r.get("client"))
+            if not ign and r.get("protocol") == "torrent" and any(ig.values()):
+                if privacy is None:
+                    privacy = {"snap": qbit_snapshot(model, clients), **prowlarr_privacy(model),
+                               "queue_owners": queue_id_owners(model, clients)}
+                ign = ((privacy["snap"].get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) or
+                       {}).get("ignored") or ""
+            if ign:
+                print(f"  SKIP {r['title']}: {ign}")
+                continue
             print(f"  REMOVE {r['title']} x{r['episodes']}: {'; '.join(r['why'])}\n         {r['release'][:100]}")
             if args.apply and r.get("grouped"):
                 print("         not removed: a grouped (Sonarr 5 /api/v5) queue record; this tool removes through "
@@ -10077,6 +10369,18 @@ def not_a_group(g):
     return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 
 
+# the words a release name uses for an AI-made dub (1.0.7): "MULTi.Ai", "AI dub", "AI-Dubbed", or "AI" alone between
+# dots in capitals (".AI."); never "ai" inside a word or a title word like "Ai.no"
+AI_DUB_RX = re.compile(r"(?i:(?<![A-Za-z0-9])multi[ ._-]ai(?![A-Za-z0-9])|(?<![A-Za-z0-9])ai[ ._-]?dub(?:bed|s)?"
+                       r"(?![A-Za-z0-9]))|(?<=\.)AI(?=\.)")
+
+
+def ai_dub_marker(title):
+    """the AI-dub marker in a release name ("MULTi.Ai", "AI dub", ".AI."), or "" """
+    m = AI_DUB_RX.search(str(title or ""))
+    return m.group(0) if m else ""
+
+
 def unknown_groups(model, clients, days, collect=None):
     """{group: {"grabs", "example", "instances"}} for grabbed release groups no tier, alias or LQ list knows. Known
     means: a release of that group matches a group-identifying format built by Builder, judged by evaluate() - the
@@ -10113,6 +10417,10 @@ def unknown_groups(model, clients, days, collect=None):
                 continue
             e = res.setdefault(g, {"grabs": 0, "example": title, "instances": []})
             e["grabs"] += 1
+            if ai_dub_marker(title) and not e.get("ai_dub"):
+                # a grab named as an AI dub (1.0.7): To fix pre-selects LQ, blocked for the group, with this name
+                # as the reason (still the owner's Stage press)
+                e["ai_dub"] = title[:300]
             if n not in e["instances"]:
                 e["instances"].append(n)
     return res
@@ -10566,8 +10874,9 @@ def ssh_guards(model, sw):
     if out is None or "GUARDS-END" not in out:
         why = "cannot reach the server over SSH for the cache/mover/parity guard"
         return [{"guard": g, "state": "wait", "detail": why} for g in ("cache", "mover", "parity")]
-    m = re.search(r"\s(\d+)\s+(\d+)%\s", out)           # df -P: ... Available Capacity Mounted-on
+    m = re.search(r"\s(\d+)\s+(\d+)%\s+(\S+)", out)   # df -P: ... Available Capacity Mounted-on
     pct = int(m.group(2)) if m and pool else None
+    on_root = bool(m and pool and m.group(3) == "/")         # 1.0.7: a folder of the root file system, not a pool
     free = int(m.group(1)) * 1024 if m and pool else None
     mx = sw.get("max_cache_pct") or 75
     if not pool:
@@ -10577,6 +10886,9 @@ def ssh_guards(model, sw):
                                             "your pools)"}
     elif pct is None:
         cache = {"state": "wait", "detail": f"cannot read how full {pool} is"}
+    elif on_root:
+        cache = {"state": "wait", "detail": f"cannot read cache pool {pool}: this path isn't a pool: it is a folder "
+                                            "of the server's root file system (no pool is mounted there)"}
     elif pct > mx:
         cache = {"state": "wait", "detail": f"{pool} is {pct}% full"}
     else:
@@ -10593,6 +10905,60 @@ def ssh_guards(model, sw):
     return [dict(guard="cache", **cache), dict(guard="mover", **mover), dict(guard="parity", **parity)]
 
 
+# file systems a cache pool can be (Unraid's btrfs, xfs and zfs pools; ext4 and the rest on other servers). Never a
+# pool: Unraid's user shares (fuse.shfs, which spread over the array), the RAM root file system and the container's
+# own layers
+POOL_FSTYPES = ("btrfs", "xfs", "zfs", "ext4", "ext3", "ext2", "f2fs", "bcachefs", "reiserfs")
+_POOL_SKIP_RX = re.compile(r"^/(proc|sys|dev|etc|run|tmp|usr|bin|sbin|lib|lib64|var|app|opt|root|boot|config|state)"
+                           r"(/|\Z)")
+
+
+def pool_problem(path, root="/"):
+    """why a cache path isn't a pool of its own, else None: on the same file system as the container's root (a folder
+    of the image, or of the host's RAM root file system, where /mnt/cache is an empty folder on a server whose pools
+    have other names), or an empty folder (a pool always holds its shares' folders). Never raises: a path that can't
+    be read says so"""
+    try:
+        st = os.stat(path)
+        if st.st_dev == os.stat(root).st_dev:
+            return "it is on this container's own file system, not a pool mounted there"
+        if not os.listdir(path):
+            return "the folder is empty (a pool holds its shares' folders: this looks like an empty folder, not a pool)"
+    except OSError as e:
+        return f"it can't be read: {e.strerror or e}"
+    return None
+
+
+def pool_candidates(mountinfo="/proc/self/mountinfo", limit=12):
+    """the pools this container can see, from its mount table: [{"path", "whole": the pool's own top folder (else a
+    folder inside one), "fs", "dev"}] for each directory mount of a disk file system (POOL_FSTYPES) outside the
+    container's own folders. Read only; [] when the table can't be read (not Linux)"""
+    out, seen = [], set()
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        pre, sep, post = ln.partition(" - ")
+        a, b = pre.split(), post.split()
+        if not sep or len(a) < 5 or not b:
+            continue
+        mnt = a[4].replace("\\040", " ")
+        if b[0] not in POOL_FSTYPES or mnt == "/" or _POOL_SKIP_RX.match(mnt) or mnt in seen:
+            continue
+        try:
+            if not os.path.isdir(mnt):
+                continue
+        except OSError:
+            continue
+        seen.add(mnt)
+        out.append({"path": mnt, "whole": a[3] == "/", "fs": b[0], "dev": a[2]})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def local_guards(con, sw):
     """the same three checks from paths mounted into the container (checked on Unraid: a container sees
     the host's /proc/mdstat with the mdResync keys `mdcmd status` prints, and Unraid's mover writes
@@ -10602,6 +10968,10 @@ def local_guards(con, sw):
     try:
         if not pool:
             raise OSError("connection.cache_pool is not set")
+        why = pool_problem(pool)
+        if why:
+            # 1.0.7: an empty /mnt/cache read as "OK, 5% full", so the search never waited for a filling pool
+            raise OSError(f"this path isn't a pool: {why}")
         st = os.statvfs(pool)
         if not st.f_blocks:
             raise OSError("reports zero size")
@@ -11108,6 +11478,8 @@ FIX_CANT = {
                  "file…",
 }
 FIX_REST_WORDS = "the search didn't fix it ({why}): use Replace file…"
+LOOP_REST_DAYS = 90              # a title that looped (LOOP_REST_AFTER downgrades or swaps) rests this long
+LOOP_REST_AFTER = 2
 
 
 def profile_max_res(prof):
@@ -11622,7 +11994,7 @@ def load_meta(model, lenient=False):
         for k, v in m.items():
             # the owner's own snooze stays (the page's Snooze), and so does a bad file's rest (fix_rest): new rank
             # data doesn't mend a broken file
-            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest"):
+            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest") and not v.get("loop_rest"):
                 v.update(streak=0, next=0)
         m["_data_sha"] = sha
     return m
@@ -12179,6 +12551,61 @@ def naming_blocked(model, clients, sw):
     return {n for n, ok in tv_ok.items() if not ok} if sw.get("tv_requires_naming_fix") else set()
 
 
+def loop_events(chain):
+    """how often a title's import chain (upgrade-report's) went wrong: each import that scored lower than the file
+    it replaced, and each that brought back a copy it had before (A, B, then A again: a swap)"""
+    ev, seen = 0, []
+    for c in chain or []:
+        if not isinstance(c, dict):
+            continue
+        rel = str(c.get("release") or "")
+        key = (_parse_ctx(rel).get("group") or rel).lower() if rel else ""
+        if c.get("change") == "down":
+            ev += 1
+        elif key and key in seen[:-1]:
+            ev += 1
+        if key:
+            seen.append(key)
+    return ev
+
+
+def rest_looping(model, meta, now_ts):
+    """the upgrade search's rest for a looping title (1.0.7): a title the last upgrade report flagged with
+    LOOP_REST_AFTER or more downgrades or swaps sleeps LOOP_REST_DAYS from its last import, through the same
+    sweep-meta.json skip as an empty search (Stop skipping wakes it; the same loop never puts it back to sleep, a new
+    import that goes wrong does). The owner's own Skip stands. Reads upgrades.json; writes nothing itself (the
+    sweep saves meta). -> the keys put to rest"""
+    try:
+        with open(state_path(model, "upgrades.json")) as fh:
+            up = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for n, v in ((up or {}).get("instances") or {}).items() if isinstance(up, dict) else []:
+        for it in (v or {}).get("flagged") or [] if isinstance(v, dict) else []:
+            if not isinstance(it, dict) or not isinstance(it.get("item"), int) or isinstance(it.get("item"), bool):
+                continue
+            chain = it.get("chain") if isinstance(it.get("chain"), list) else []
+            ev = loop_events(chain)
+            if ev < LOOP_REST_AFTER:
+                continue
+            last = max((str(c.get("date") or "") for c in chain if isinstance(c, dict)), default="")
+            t0 = _iso_ts(last)
+            if not t0 or t0 + LOOP_REST_DAYS * 86400 <= now_ts:
+                continue
+            sn = it.get("season")
+            key = f"{n}:{it['item']}:{'' if sn is None else sn}"
+            m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+            if m.get("manual") or m.get("loop_at") == last:
+                continue
+            m["next"] = max(m.get("next") or 0, int(t0 + LOOP_REST_DAYS * 86400))
+            m["loop_rest"] = f"{ev} downgrades or swaps"
+            m["loop_at"] = last
+            meta[key] = m
+            out.append(key)
+    return out
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
@@ -12192,6 +12619,9 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
         nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
         return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
                 f"skipped by you until {nd:%b} {nd.day}")
+    if (m.get("next") or 0) > now_ts and m.get("loop_rest"):
+        nd = datetime.datetime.fromtimestamp(m["next"])
+        return f"rested until {nd:%b} {nd.day}: it looped ({m['loop_rest']}); pick a release yourself if you care"
     if (m.get("next") or 0) > now_ts:
         nd = datetime.datetime.fromtimestamp(m["next"])
         return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
@@ -12437,6 +12867,10 @@ def _cmd_sweep(model, args):
     st_path = state_path(model, "sweep-state.json")
     state = load_sweep_state(st_path, dry_run=not (args.apply or getattr(args, "probe", None)))
     meta = load_meta(model)
+    rested = rest_looping(model, meta, time.time())
+    if rested:
+        print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
+              + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
     lanes = sweep_lanes(sw)
     hist_failed = set()
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
@@ -12724,6 +13158,8 @@ def cmd_search_report(model, args):
             continue
         row = {"key": k, "lane": v.get("lane"), "streak": v.get("streak") or 0, "next": v.get("next"),
                "near": (near.get(k) or {}).get("reasons", [])[:3], "manual": bool(v.get("manual"))}
+        if v.get("loop_rest"):
+            row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
         if (v.get("next") or 0) > t:
             snoozed.append(row)
         if row["streak"] >= give_after:
@@ -14293,6 +14729,87 @@ def detect_apps(model, folders=None, get=None, candidates=None):
     return out
 
 
+# 1.0.7: other apps that touch the same libraries, downloads or indexers, looked for by Look for apps the same way
+# (a folder named like it in the appdata share, and an unauthenticated identifying GET on its usual port): they get no
+# card, only a line on what Optimizearr does next to them. key: (title, folder-name pattern, usual ports). A tool with
+# no web port (Recyclarr, Configarr, Decluttarr, Unpackerr) is found by its folder only.
+def _id_solver(st, h, b):
+    """FlareSolverr and Byparr answer a plain GET with {"msg": "FlareSolverr is ready!", "version": ...}; Byparr's
+    FastAPI page names it. Optimizearr's own Cloudflare cache ("cf-cache is working") is not a solver"""
+    d = _detect_json(b) or {}
+    msg = str(d.get("msg") or "").lower()
+    name = ("FlareSolverr" if "flaresolverr" in msg else "Byparr" if "byparr" in msg or
+            "byparr" in _detect_title(b).lower() else None)
+    return st == 200 and name is not None, _detect_ver(d.get("version")), name
+
+
+def _id_cfcache(st, h, b):
+    d = _detect_json(b) or {}
+    return st == 200 and str(d.get("msg") or "") == "cf-cache is working", _detect_ver(d.get("version")), None
+
+
+def _id_title3(word):
+    return lambda st, h, b: (word in _detect_title(b).lower(), None, None)
+
+
+def _id_crossseed(st, h, b):
+    """cross-seed's /api/ping answers "OK" without its API key"""
+    return st == 200 and str(b or "").strip().strip('"').lower() in ("ok", "{\"status\":\"ok\"}"), None, None
+
+
+DETECT_HELPERS = collections.OrderedDict([
+    ("solver", ("Byparr or FlareSolverr", r"byparr|flaresolverr", (8191,),
+                [("/", _id_solver), ("/docs", _id_solver)])),
+    ("cfcache", ("A Cloudflare cookie cache", r"cf-?cache|byparr-cache", (8191, 8192), [("/health", _id_cfcache)])),
+    ("recyclarr", ("Recyclarr", r"recyclarr", (), [])),
+    ("configarr", ("Configarr", r"configarr", (), [])),
+    ("profilarr", ("Profilarr", r"profilarr", (6868,), [("/", _id_title3("profilarr"))])),
+    ("notifiarr", ("Notifiarr", r"notifiarr", (5454,), [("/", _id_title3("notifiarr"))])),
+    ("cleanuparr", ("Cleanuparr", r"cleanuparr", (11011,), [("/", _id_title3("cleanuparr"))])),
+    ("huntarr", ("Huntarr", r"huntarr", (9705,), [("/", _id_title3("huntarr"))])),
+    ("decluttarr", ("Decluttarr", r"decluttarr", (), [])),
+    ("unpackerr", ("Unpackerr", r"unpackerr", (), [])),
+    ("cross-seed", ("cross-seed", r"cross-?seed", (2468,), [("/api/ping", _id_crossseed)])),
+])
+
+
+def detect_helpers(model, folders, get=None):
+    """the other apps of DETECT_HELPERS on the connection's host: [{key, title, name, folders, found: [{address,
+    version}]}], one per app with a folder named like it or a usual port that identified it. Read-only: the same
+    unauthenticated GETs as detect_apps, no key, no login, nothing inside a folder"""
+    con = model.c.get("connection") or {}
+    host = url_host(con.get("host") or "") if con.get("host") else ""
+    get = get or detect_get
+    jobs = [(k, f"http://{host}:{port}") for k, (_t, _rx, ports, probes) in DETECT_HELPERS.items() if probes
+            for port in (ports if host else ())]
+
+    def probe(job):
+        k, base = job
+        for path, ident in DETECT_HELPERS[k][3]:
+            try:
+                st, hd, body = get(base + path)
+                ok, ver, name = ident(st, hd, body)
+            except Exception:                 # noqa: BLE001  nothing there, or not this app
+                continue
+            if ok:
+                return k, base, ver, name
+        return k, None, None, None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        hits = list(ex.map(probe, jobs))
+    out = []
+    for k, (title, rx, _ports, _probes) in DETECT_HELPERS.items():
+        fs = [f for f in folders or [] if re.search(rx, str(f), re.I)][:5]
+        found = [{"address": a, "version": v} for kk, a, v, _n in hits if kk == k and a]
+        if not fs and not found:
+            continue
+        names = [n for kk, a, _v, n in hits if kk == k and a and n]
+        name = names[0] if names else (
+            "Byparr" if k == "solver" and any("byparr" in f.lower() for f in fs) else
+            "FlareSolverr" if k == "solver" and any("flaresolverr" in f.lower() for f in fs) else title)
+        out.append({"key": k, "title": title, "name": name, "folders": fs, "found": found[:3]})
+    return out
+
+
 # an app whose login, if any, is known from one more unauthenticated GET: qBittorrent answers its version without a
 # login only when its web UI asks for none (LAN bypass), and 401/403 when it asks for one
 DETECT_LOGIN_PROBES = {"qbit": "/api/v2/app/version"}
@@ -14347,7 +14864,9 @@ def cmd_detect_apps(model, args):
            "at": now().isoformat(timespec="seconds"), "apps": [], "error": None}
     if out["available"]:
         try:
-            out["apps"] = detect_apps(model)
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders)
+            out["helpers"] = detect_helpers(model, folders)
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             out["error"] = redact(str(e))[:200]
     elif method == "static" and any(isinstance(i, dict) and i.get("app") in ("radarr", "sonarr")
@@ -14363,7 +14882,9 @@ def cmd_detect_apps(model, args):
         # no server address yet: the folder half still runs (no port is asked), so the cards can say "a folder
         # named ... is here: enter its address" rather than "Nothing new found"
         try:
-            out["apps"] = detect_apps(model, candidates=[])
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders, candidates=[])
+            out["helpers"] = detect_helpers(model, folders)       # no host: folders only, no port is asked
         except (Abort, Exception) as e:         # noqa: BLE001
             out["error"] = redact(str(e))[:200]
     print(json.dumps(out), flush=True)
@@ -15054,6 +15575,73 @@ def queue_ignored(t, cfg):
     return ""
 
 
+# ================================================================= Ignored downloads (Settings → Rules)
+# ignored_downloads: one list the owner keeps of downloads nothing here acts on, by hash (a torrent's info hash or a
+# queue's download id), tag, category, tracker host or client name (the arr's download-client name, or a torrent
+# client's id: qbit, transmission, deluge, rtorrent, qbit2). A read-side filter: queue cleaning holds a match (never
+# removed), the torrent buttons and the scheduled torrent jobs (qbit-tag, qbit-signals, qbit-category, mover-pause,
+# space-pause) leave it out, so a skipped download is never written. Each feature's own exceptions
+# (queue_clean.ignore, ignore_clients, keep_in_client_indexers, protected libraries) stay as they are.
+IGNORED_KINDS = (("hashes", "hash"), ("tags", "tag"), ("categories", "category"), ("trackers", "tracker"),
+                 ("clients", "client"))
+IGNORED_MAX = 200                     # entries in one list
+IGNORED_VALUE_RX = re.compile(r"^[^\x00-\x1f\x7f,]{1,200}\Z")
+IGNORED_WHERE = "Settings → Rules → Ignored downloads"
+
+
+def ignored_downloads_errors(c):
+    ig = c.get("ignored_downloads") if isinstance(c, dict) else None
+    if ig is None:
+        return []
+    keys = dict(IGNORED_KINDS)
+    if not isinstance(ig, dict) or any(k not in keys for k in ig if not str(k).startswith("_")):
+        return ["ignored_downloads must be {" + ", ".join(f'"{k}": [...]' for k, _ in IGNORED_KINDS) + "}"]
+    errs = []
+    for k in keys:
+        v = ig.get(k)
+        if v is None:
+            continue
+        if not (isinstance(v, list) and len(v) <= IGNORED_MAX and
+                all(isinstance(x, str) and IGNORED_VALUE_RX.match(x.strip()) for x in v)):
+            errs.append(f"ignored_downloads.{k} is a list of up to {IGNORED_MAX} names (no commas, at most 200 "
+                        "characters each)")
+    return errs
+
+
+def ignored_conf(c):
+    """{kind: set of lower-case values} from the config (empty sets when there is none or it is malformed)"""
+    ig = c.get("ignored_downloads") if isinstance(c, dict) else None
+    ig = ig if isinstance(ig, dict) and not ignored_downloads_errors(c) else {}
+    return {k: {str(x).strip().lower() for x in (ig.get(k) or []) if str(x).strip()} for k, _ in IGNORED_KINDS}
+
+
+def download_ignored(c, h=None, t=None, client=None):
+    """why the owner's Ignored downloads list skips this download, or "". h: its torrent hash or queue download id;
+    t: its torrent client row (tags, category, tracker, client id); client: the arr's download-client name"""
+    ig = c if isinstance(c, dict) and set(c) == {k for k, _ in IGNORED_KINDS} else ignored_conf(c)
+    if not any(ig.values()):
+        return ""
+    t = t if isinstance(t, dict) else {}
+    hs = {str(x).strip().lower() for x in (h, t.get("hash")) if x}
+    hit = sorted(hs & ig["hashes"])
+    if hit:
+        return f"ignored: hash {hit[0][:12]}… ({IGNORED_WHERE})"
+    tags = {x.lower() for x in _qb_tags(t)} & ig["tags"]
+    if tags:
+        return f"ignored: tag {sorted(tags)[0]} ({IGNORED_WHERE})"
+    cat = str(t.get("category") or "").strip().lower()
+    if cat and cat in ig["categories"]:
+        return f"ignored: category {cat} ({IGNORED_WHERE})"
+    host = _tracker_host(t.get("tracker"))
+    if host and any(host == x or host.endswith("." + x) for x in ig["trackers"]):
+        return f"ignored: tracker {host} ({IGNORED_WHERE})"
+    names = {str(client or "").strip().lower()} | ({tid(t).lower()} if t else set())
+    hit = sorted((names - {""}) & ig["clients"])
+    if hit:
+        return f"ignored: client {hit[0]} ({IGNORED_WHERE})"
+    return ""
+
+
 def queue_torrent_rule(t, cat, cfg, r):
     """rules from what qBittorrent says: stuck fetching metadata (only when that category is on: otherwise
     it stays "stalled", as before) and availability below 1 (reported whether on or not). -> (category, detail)"""
@@ -15341,6 +15929,23 @@ def _orphan_or_unmonitored_video(app, rs):
     return None, ""
 
 
+# the Strikes tab's timeline (state/queue-strike-log.json): {"<library>:<download id>": {"seen": run time, "log":
+# [[time, category, strike count], ...]}}, kept like the strikes themselves (a download gone or fine is forgotten)
+QUEUE_STRIKE_LOG = "queue-strike-log.json"
+STRIKE_LOG_MAX = 20            # strikes kept per download
+STRIKE_LOG_SHOWN = 12          # of them, in the report's row
+
+
+def strike_log_add(slog, key, at, cat, count):
+    if slog is None:
+        return
+    e = slog.get(key)
+    if not isinstance(e, dict) or not isinstance(e.get("log"), list):
+        e = slog[key] = {"log": []}
+    e["seen"] = at
+    e["log"] = (e["log"] + [[round(float(at), 1), str(cat), int(count)]])[-STRIKE_LOG_MAX:]
+
+
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
@@ -15528,6 +16133,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 s.update(first=run_at, count=0)      # it moved: like Cleanuparr's "reset strikes on progress"
             s["left"] = left
             s["count"] += 1
+            strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
         s["seen"] = run_at
         enabled = cat not in ("needs_you", "will_resolve", "early") and cfg["categories"].get(cat, False)
         needs = QUEUE_CATEGORIES[cat][2]
@@ -15561,6 +16167,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                            "it is not removed"
         if t is not None and proto == "torrent":
             held = held or queue_ignored(t, cfg)
+        held = held or download_ignored(model.c, dl, t, r.get("downloadClient"))
         dc_name = str(r.get("downloadClient") or "").strip()
         if dc_name and dc_name.lower() in (cfg.get("ignore_clients") or []):
             held = held or f"ignored: download client {dc_name} (queue_clean.ignore_clients)"
@@ -15583,6 +16190,13 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             row["held"] = held
         if srule:
             row["strike_rule"] = srule["name"]
+        # the Strikes tab: each strike so far (newest last) and what removal needs (strikes and hours)
+        lg = (ctx.get("strike_log") or {}).get(f"{n}:{dl}")
+        if isinstance(lg, dict):
+            lg["seen"] = run_at
+            row["strike_log"] = [list(x) for x in (lg.get("log") or [])[-STRIKE_LOG_SHOWN:]]
+        row.update(strikes_need=n_str if needs else 0, hours_need=min_h if needs else 0,
+                   first_seen=utc_from_ts(s["first"]).isoformat(timespec="seconds") + "Z")
         if cat == "needs_you" and proto != "torrent" and app in ("radarr", "sonarr"):
             # the page offers Import… on a Usenet download only when its client has Remove Completed known off
             if "dcs" not in ctx.setdefault("_dc_cache", {}).setdefault(n, {}):
@@ -16059,6 +16673,13 @@ def _cmd_queue_clean(model, args):
         strikes = {}
     if preview:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
+    slp = state_path(model, QUEUE_STRIKE_LOG)
+    try:
+        with open(slp) as fh:
+            slog = json.load(fh)
+        slog = slog if isinstance(slog, dict) else {}
+    except (OSError, ValueError):
+        slog = {}
     run_at = time.time()
     journal = None if preview else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
     out, removed, stopped = [], 0, []
@@ -16075,6 +16696,7 @@ def _cmd_queue_clean(model, args):
         if vh != desired_hash(model):
             nu_hold = "the live formats aren't verified for the current config (run verify)"
     ctx = queue_clean_context(model, clients, cfg, run_at)
+    ctx["strike_log"] = slog
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
@@ -16174,6 +16796,9 @@ def _cmd_queue_clean(model, args):
     strikes = {k: v for k, v in strikes.items() if v.get("seen") == run_at or
                (getattr(args, "only", None) and not any(k.startswith(f"{n}:") for n in clients))}
     write_json_atomic(sp, strikes)
+    slog = {k: v for k, v in slog.items() if isinstance(v, dict) and (v.get("seen") == run_at or (
+        getattr(args, "only", None) and not any(k.startswith(f"{n}:") for n in clients)))}
+    write_json_atomic(slp, slog)
     extra = queue_clean_extras(model, ctx, args)
     write_json_atomic(state_path(model, "queue-clean.json"),
                       dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply), "settings": cfg,
@@ -16593,6 +17218,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
         snap["why"] = "qBittorrent not configured (add a qbit block, or a transmission, deluge or rtorrent one)"
         return snap
     versions = []
+    ig = ignored_conf(model.c)
     for cid in ids:
         kind = id_kind(cid)
         conf = (qbit_server_conf(model, cid) if kind == "qbit" else model.c.get(kind)) or {}
@@ -16656,6 +17282,9 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
                 row["client_kind"] = kind
             if cid != kind:
                 row["client_id"] = cid             # a qBittorrent other than "qbit": which server it is in
+            ign = download_ignored(ig, h, row)     # the owner's Ignored downloads: no button or job acts on it
+            if ign:
+                row["ignored"] = ign
             if h in snap["torrents"]:                 # the same torrent in two clients (or two qBittorrents): a cross-seed
                 snap["torrents"][h].setdefault("also_in", []).append(cid)
                 # its copy here keeps its own paths: the cross-seed and quarantine checks count every client's
@@ -16909,6 +17538,7 @@ class QbitWriter(QbitClient):
         self.sent = []
 
     def write(self, path, params, summary):
+        report_only_gate(f"qBittorrent {path}")
         why = qbit_write_refusal(path, params, self.cap)
         if not why and path in QB_PAUSE_PATHS and not self.pause_ok:
             why = "stop and start are mover-pause's and space-pause's alone"
@@ -17494,6 +18124,8 @@ def qbit_check(do, t, snap, ctx):
     kind = t.get("client_kind") or "qbit"
     if t.get("also_in"):
         return False, "in two torrent clients at once: left alone", {}
+    if t.get("ignored"):
+        return False, str(t["ignored"]), {}
     if ctx.get("kinds") is not None and tid(t) not in ctx["kinds"]:
         return False, f"{snap_label(snap, tid(t))}'s writes are off", {}
     if ctx.get("client") is not None and tid(t) != ctx["client"]:
@@ -18725,7 +19357,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
             if h in held or str(t.get("state")) not in MOVER_PAUSE_SEEDING or (t.get("progress") or 0) < 1:
                 continue
-            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]):
+            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]) or download_ignored(model.c, h, t):
                 continue
             seeding[tid(t)] += 1
             cp = mover_cache_path(t.get("content_path") or "", conf["cache_map"])
@@ -18939,7 +19571,7 @@ def _signal_row_ok(t, kinds):
     """a torrent qbit-signals may tag: one client only, a client with tags (qBittorrent, Transmission with a label
     already), and with kinds (the clients whose writes are on) one of those"""
     kind = t.get("client_kind") or "qbit"
-    if t.get("also_in") or torrent_can(kind, "tags") or (kinds is not None and tid(t) not in kinds):
+    if t.get("ignored") or t.get("also_in") or torrent_can(kind, "tags") or (kinds is not None and tid(t) not in kinds):
         return False
     return kind != "transmission" or bool(_qb_tags(t))
 
@@ -19300,7 +19932,7 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
             if h in held or str(t.get("state")) not in SPACE_PAUSE_DOWNLOADING or (t.get("progress") or 0) >= 1:
                 continue
-            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]):
+            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]) or download_ignored(model.c, h, t):
                 continue
             if "/usenet/" in (str(t.get("save_path") or "") + "/").lower():
                 continue
@@ -19506,7 +20138,7 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
     rows = []
     for h, t in sorted((snap.get("torrents") or {}).items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         r = category_rule_for(t, conf["rules"])
-        if r is None:
+        if r is None or t.get("ignored"):
             continue
         row = dict(qbit_summary(t), frm=r["from"], to=r["to"], ok=False, why="")
         mh = r.get("min_hours") if _plain_int(r.get("min_hours")) else conf["min_hours"]
@@ -20839,6 +21471,7 @@ class _DlWriterMixin:
         self.sent = []
 
     def write(self, path, params, summary):
+        report_only_gate(f"{self.what} {path}")
         if path in TORRENT_PAUSE_OPS and not self.pause_ok:
             raise PermissionError(f"{self.what} {path}: stop and start are mover-pause's and space-pause's alone")
         if path == "torrents/setCategory" and not self.category_ok:
@@ -22507,6 +23140,172 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
     return rep
 
 
+# 1.0.7: folder mappings worked out from what can be read, proposed on the page (never saved for the owner). A torrent
+# client's save paths are matched to the folders this container sees (FOLDER_ROOTS: the template's media share), a
+# media server's library folders to the arrs' root folders, both by their common end ("/data/movies" and
+# "/host/media/torrents/movies" -> "/data = /host/media/torrents")
+FOLDER_DETECT_REPORT = "folder-detect.json"
+FOLDER_ROOTS = ("/host/media",)
+FOLDER_SAMPLES = 60
+
+
+def _pparts(p):
+    return [x for x in str(p or "").split("/") if x and x != "."]
+
+
+def _pjoin(parts):
+    return "/" + "/".join(parts)
+
+
+def _common_tail(a, b):
+    k = 0
+    while k < len(a) and k < len(b) and a[-1 - k] == b[-1 - k]:
+        k += 1
+    return k
+
+
+def _folder_candidates(roots, isdir, listdir, cap=200):
+    """the folders a client's folder may be: each root, its folders and theirs (two levels, at most cap)"""
+    out, todo = [], [(r.rstrip("/") or "/", 0) for r in roots]
+    while todo and len(out) < cap:
+        d, depth = todo.pop(0)
+        try:
+            if not isdir(d):
+                continue
+        except OSError:
+            continue
+        out.append(d)
+        if depth >= 2:
+            continue
+        try:
+            names = sorted(listdir(d))[:120]
+        except OSError:
+            continue
+        todo += [(d.rstrip("/") + "/" + n, depth + 1) for n in names if not n.startswith(".")]
+    return out
+
+
+def propose_path_map(samples, targets=None, roots=FOLDER_ROOTS, isdir=os.path.isdir, listdir=os.listdir,
+                     strong=(), exists=None):
+    """the folder lines that make a client's paths (samples) the other side's: -> OrderedDict(left -> right), the
+    lines most samples agree on. With targets (the other side's folders, e.g. the arrs' root folders) a sample matches
+    a target of the same last folder; else (a torrent client's save paths) a folder under roots where the sample's
+    tail exists (exists: the check, default isdir; a torrent's own file or folder name makes the match sure). The
+    longest common tail wins, always keeping the sample's first folder on the left. strong: (sample,
+    other side) pairs already known (an arr's Remote Path Mapping), counted three times. A left side two rights tie
+    for is left out: nothing is guessed"""
+    votes = collections.defaultdict(collections.Counter)
+
+    def vote(sp, op, w=1):
+        a, b = _pparts(sp), _pparts(op)
+        k = min(_common_tail(a, b), len(a) - 1, len(b) - 1) if len(a) > 1 else 0
+        if len(a) > 1 and k < 1:
+            return
+        if len(a) == 1 and (not b or b[-1] != a[0]):
+            return
+        left, right = _pjoin(a[:len(a) - k]), _pjoin(b[:len(b) - k])
+        if right != "/":
+            votes[left][right] += w
+    for sp, op in strong:
+        vote(sp, op, 3)
+    cands = None if targets is not None else _folder_candidates(roots, isdir, listdir)
+    for sp in list(dict.fromkeys(str(x) for x in samples or [] if x))[:FOLDER_SAMPLES]:
+        a = _pparts(sp)
+        if not a:
+            continue
+        if targets is None and sum(sum(c.values()) for c in votes.values()) >= 12:
+            break                        # enough agree: no more stat calls on a share that may spin disks
+        if targets is not None:
+            hits = [t for t in targets if _pparts(t) and _pparts(t)[-1] == a[-1]]
+            best = max((_common_tail(a, _pparts(t)) for t in hits), default=0)
+            hits = [t for t in hits if _common_tail(a, _pparts(t)) == best]
+            if len(hits) == 1:
+                vote(sp, hits[0])
+            continue
+        for k in range(max(1, len(a) - 1), 0, -1):
+            tail = "/".join(a[-k:])
+            found = []
+            for d in cands:
+                try:
+                    if (exists or isdir)(d.rstrip("/") + "/" + tail):
+                        found.append(d)
+                except OSError:
+                    pass
+            if len(found) == 1:
+                vote(sp, found[0].rstrip("/") + "/" + tail)
+                break
+            if found:
+                break                    # two folders hold it: not guessed
+    out = collections.OrderedDict()
+    for left in sorted(votes, key=len):
+        top = votes[left].most_common(2)
+        if len(top) > 1 and top[0][1] == top[1][1]:
+            continue
+        if any(left == x or left.startswith(x.rstrip("/") + "/") for x in out):
+            continue                     # a shorter line already covers it
+        out[left] = top[0][0]
+    return out
+
+
+def rpm_pairs(clients, samples, storage_map, isdir=os.path.isdir):
+    """(sample, this container's path) for the samples an arr's Remote Path Mapping and the Folders (storage.path_map)
+    turn into a folder this container sees: the arrs' own word for where the client's files are"""
+    rpms = []
+    for _n, (cli, app, _v) in (clients or {}).items():
+        if app not in ("radarr", "sonarr"):
+            continue
+        for m in _safe_get(cli, "/remotepathmapping", []) or []:
+            if isinstance(m, dict) and m.get("remotePath") and m.get("localPath"):
+                rpms.append({str(m["remotePath"]): str(m["localPath"])})
+    out = []
+    for sp in list(dict.fromkeys(samples or []))[:FOLDER_SAMPLES]:
+        arr = next((x for x in (_map_path(sp, r) for r in rpms) if x), sp)
+        here = _map_path(arr, storage_map or {}) if storage_map else arr
+        try:
+            if here and isdir(here):
+                out.append((sp, here))
+        except OSError:
+            pass
+    return out
+
+
+def folder_detect(model, clients, snap):
+    """what folder-detect.json holds for the torrent clients: {id: {"save_paths", "proposal" {left: right},
+    "set": the client's own path_map}}. Reads only: the snapshot already read, the arrs' Remote Path Mappings, and
+    stat/listdir here"""
+    st = model.c.get("storage") if isinstance(model.c.get("storage"), dict) else {}
+    smap = {k: v for k, v in (st.get("path_map") or {}).items() if not str(k).startswith("_")}
+    by, content = collections.defaultdict(list), collections.defaultdict(list)
+    for t in (snap.get("torrents") or {}).values():
+        if isinstance(t, dict) and t.get("save_path") and "/usenet" not in (str(t["save_path"]).lower() + "/"):
+            sp = str(t["save_path"]).rstrip("/") or "/"
+            by[tid(t)].append(sp)
+            if t.get("name") and "/" not in str(t["name"]) and (t.get("progress") or 0) >= 1:
+                content[tid(t)].append(sp.rstrip("/") + "/" + str(t["name"]))
+    out = {}
+    for cid, conf in torrent_block_confs(model):
+        cnt = collections.Counter(by.get(cid) or [])
+        paths = sorted(cnt, key=lambda x: -cnt[x])[:FOLDER_SAMPLES]
+        # a finished torrent's own name is in one folder only, where a category folder ("movies") is in several
+        samples = (content.get(cid) or [])[:FOLDER_SAMPLES] + paths
+        prop = propose_path_map(samples, roots=FOLDER_ROOTS, strong=rpm_pairs(clients, paths, smap),
+                                exists=os.path.exists) \
+            if paths else {}
+        out[cid] = {"save_paths": paths[:12], "proposal": dict(prop),
+                    "set": {k: v for k, v in (conf.get("path_map") or {}).items() if not str(k).startswith("_")}}
+    return out
+
+
+def write_folder_detect(model, clients, snap):
+    try:
+        rep = {"at": now().isoformat(timespec="seconds"), "clients": folder_detect(model, clients, snap)}
+        write_json_atomic(state_path(model, FOLDER_DETECT_REPORT), rep)
+        return rep
+    except Exception as e:                      # noqa: BLE001  a suggestion only: never stops the run
+        print(f"  note: folder suggestions not worked out ({redact(str(e))[:120]})")
+        return None
+
+
 def cmd_torrent_audit(model, args):
     banner(model, "torrent-audit")
     pm, roots, clash = {}, [], []
@@ -22521,6 +23320,22 @@ def cmd_torrent_audit(model, args):
         print("torrent-audit needs qbit.path_map: {\"<path qBittorrent uses>\": \"<the same folder here>\"}, e.g. "
               "{\"/data\": \"/mnt/user/data/torrents\"} (or transmission/deluge/rtorrent.path_map). In the "
               "container, mount that folder read-only.")
+        # 1.0.7: read the clients' save paths anyway (reads only) and work out the folders the page then suggests
+        if torrent_block_confs(model):
+            try:
+                clients = connect(model, args.only)
+            except (Exception, SystemExit):         # noqa: BLE001  the arrs' mappings only sharpen the suggestion
+                clients = {}
+            try:
+                snap = qbit_snapshot(model, clients)
+            except Exception as e:                  # noqa: BLE001
+                snap = {"ok": False, "why": str(e)}
+            if snap.get("torrents"):
+                rep = write_folder_detect(model, clients, snap)
+                for cid, x in ((rep or {}).get("clients") or {}).items():
+                    for a, b in (x.get("proposal") or {}).items():
+                        print(f"  suggested: {cid}.path_map {a} = {b} (from its torrents' save paths; the page's "
+                              "card offers it)")
         return 2
     if clash:
         print(f"STOP: two torrent clients map {sorted(set(clash))} to different folders: give each its own path")
@@ -22541,6 +23356,7 @@ def cmd_torrent_audit(model, args):
                   ": hardlinks not checked this time (it would spin up every disk)")
     except Exception:
         pass
+    write_folder_detect(model, clients, snap)
     rep = torrent_audit(snap, pm, roots or None, check_links=links)
     rep.update(torrent_audit_clients(snap, clients, links))
     if links and "qbit" in (snap.get("clients") or {}):
@@ -23249,6 +24065,9 @@ def cmd_import_check(model, args):
                 rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                              "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
                              "item_id": it.get("id"), "file_id": f.get("id"), "problems": probs,
+                             # the arr's original language (1.0.7): To fix files an audio row whose every track is
+                             # in it as fine
+                             "orig": str((it.get("originalLanguage") or {}).get("name") or "")[:40],
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
@@ -23534,6 +24353,7 @@ class PlexClient:
         """plex-addedat's edit, and the page's Refresh of one item (PUT /library/metadata/<id>/refresh), only. Any
         2xx is accepted whatever its body (the read-back checks the result). An HTTP error status means Plex refused
         it; no answer at all (a timeout, a dropped connection) raises PlexUnsure: Plex may have applied it."""
+        report_only_gate(f"Plex PUT {path}")
         if not re.match(r"^/library/(sections/\d+/all|metadata/\d+/refresh)\Z", path):
             raise RuntimeError(f"Plex {path}: not a write this tool makes")
         refusal = plex_put_refusal(path, params)
@@ -23550,6 +24370,7 @@ class PlexClient:
     def write(self, method, path, **params):
         """leaving-soon's collection writes only (ls_plex_write checks the method and path). Same answers as put;
         a redirected write is refused by _PlexRedirect. -> the MediaContainer of the answer, or {}"""
+        report_only_gate(f"Plex {method} {path}")
         if method not in ("POST", "PUT", "DELETE"):
             raise RuntimeError(f"Plex {path}: {method} is not a write this tool makes")
         # the gate lives here too, not only in the caller: any new caller gets the same three collection shapes
@@ -27367,6 +28188,7 @@ def seerr_write(conf, journal, method, path):
     """the only writes Seerr gets: DELETE one request (/api/v1/request/<id>) or one media item (/api/v1/media/<id>:
     Seerr's own "Clear Data", which makes the title requestable again; never its /file variant). The key from the
     variable api_key_env names, in a header; journaled before and after. -> "ok" or "gone" (a 404)"""
+    report_only_gate(f"{method} {path} on Seerr")
     if method != "DELETE" or not any(rx.match(path) for rx in SEERR_CLEAR_SHAPES):
         die(f"BLOCKED: {method} {path} on Seerr: only one request or one media item is cleared")
     env = conf.get("api_key_env") or ""
@@ -29708,14 +30530,14 @@ def cmd_fleet(model, args):
                        (not snap.get("many_qbit") or v.get("server") == cid)}
                 try:
                     # the speeds and connection state are the snapshot's (the first server's): said once
-                    fs = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
+                    qf = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
                                    snap if cid == qids[0] else {}, dcs)
                 except QbitError as e:
                     qr["error"] = str(e)[:150]
                     break
-                if snap.get("many_qbit"):
-                    fs = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in fs]
-                qr["findings"] += fs
+                if snap.get("many_qbit"):     # qf, not fs: fs is the fleet settings Prowlarr's check reads below
+                    qf = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in qf]
+                qr["findings"] += qf
         else:
             qr["error"] = snap["why"]
         out["qbit"] = qr
@@ -29741,6 +30563,15 @@ def cmd_fleet(model, args):
                                                                     key=lambda x: SEV_ORDER.get(x["sev"], 3)))
         except Exception as e:
             out["cloudflare"] = {"url": bc["url"], "error": f"not read: {str(e)[:150]}", "findings": []}
+    # Point Prowlarr's proxy here…: only while this container runs the cache (cloudflare.proxy) and it answered just now
+    if bc and (model.c.get("cloudflare") or {}).get("proxy") and isinstance(out.get("cloudflare"), dict) and \
+            not out["cloudflare"].get("error") and pcli is not None and isinstance(out["prowlarr"], dict) and \
+            not out["prowlarr"].get("error"):
+        try:
+            out["prowlarr"]["findings"] = out["prowlarr"]["findings"] + prowlarr_proxy_findings(pcli, model)
+        except Exception as e:                       # noqa: BLE001  a report: never stops the fleet check
+            out["prowlarr"]["findings"].append(finding("info", "prowlarr-proxy", "Prowlarr's indexer proxies: not "
+                                                       f"read ({redact(str(e))[:100]})"))
     if pcli is not None and isinstance(out["prowlarr"], dict) and not out["prowlarr"].get("error"):
         ist = indexer_settings(model)
         cf = out.get("cloudflare") if isinstance(out.get("cloudflare"), dict) and \
@@ -30340,15 +31171,28 @@ FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, all
     "mm-episode-title": ("sonarr", "episodeTitleRequired", "bulkSeasonReleases",
                          ("always", "bulkSeasonReleases", "never"), "Episode Title Required"),
 }
+# Fix buttons whose value is worked out from what the app has now (1.0.7), not fixed by the button. An Undo sends the
+# old value back (--value), accepted only as the before of the newest journaled change, as for FIX_FIELD_ACTIONS.
+#   cutoff-score: one quality profile's Upgrade Until Custom Format Score set to the most its formats can reach
+#     together (the Apps finding "Cutoff score out of reach"); never where the plan sets it (Managed libraries).
+#   proxy-host: Prowlarr's FlareSolverr indexer proxy Host pointed at this container's Cloudflare cache, only while
+#     cloudflare.proxy is on and the cache answers, after Prowlarr's own test of the new Host passes.
+FIX_COMPUTED_ACTIONS = {            # do -> (app, field, words)
+    "cutoff-score": ("arr", "cutoffFormatScore", "Upgrade Until Custom Format Score"),
+    "proxy-host": ("prowlarr", "fields.host", "Host"),
+}
+CUTOFF_SCORE_MAX = 1000000
+PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?/?\Z")
 FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
 FIX_DANGER_ACTIONS = ("indexer-delete",)
 # Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
 # arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
 # an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
 FIX_BATCH_ACTIONS = ("indexer-suggested",)
-FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + FIX_BATCH_ACTIONS
+FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + tuple(FIX_COMPUTED_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + \
+    FIX_BATCH_ACTIONS
 FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
-                        "indexer-suggested")
+                        "indexer-suggested", "proxy-host")
 FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
 FIX_TARGETS_MAX = 20
 SAFE_ACTIONS += FIX_ACTIONS
@@ -30473,6 +31317,7 @@ def side_action(what, conf, header, query, path, params, journal, inst):
     """the one write each of Bazarr, SABnzbd and NZBGet may get from the page: Bazarr's "search missing subtitles"
     for one title, SABnzbd's resume, NZBGet's resumedownload. A fixed method, path and parameter set; journaled like
     an arr write."""
+    report_only_gate(f"{what} {path}")
     if what == "NZBGet":
         if path != "/jsonrpc" or params != {"method": "resumedownload"}:
             die(f"BLOCKED: {path} on NZBGet: not one of the page's safe commands")
@@ -30643,6 +31488,7 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
                 die(f"{label} is not snoozed")
             m.update(next=0, streak=0, pending=None)
             m.pop("manual", None)
+            m.pop("loop_rest", None)          # its loop_at stays: the same loop never puts it back to sleep
             what, msg = f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again"
         else:
             m["next"] = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
@@ -30982,6 +31828,18 @@ def fix_only_field(cur, body, field, value):
 def fix_value(do, raw):
     """a fix button's value: the action's own (raw empty) or, for an Undo, the old value sent back; one of its
     allowed values, typed (true/false, a whole number, an enum)"""
+    if do in FIX_COMPUTED_ACTIONS:
+        # the button works its value out itself (None); a value is only an Undo's old one
+        if raw is None or str(raw) == "":
+            return None
+        s_ = str(raw).strip()
+        if do == "cutoff-score":
+            if re.fullmatch(r"-?\d{1,7}", s_) and abs(int(s_)) <= CUTOFF_SCORE_MAX:
+                return int(s_)
+            die(f"--value for {do}: a whole number")
+        if PROXY_HOST_RX.match(s_):
+            return s_
+        die(f"--value for {do}: an address like http://host:8191/")
     spec = FIX_FIELD_ACTIONS.get(do)
     if not spec:
         die(f"{do} sets no value")
@@ -31203,6 +32061,207 @@ def _done_words(done):
     return ", ".join(f"{d['name']} {d['after']}" for d in done)
 
 
+def profile_reach(prof):
+    """the most a quality profile's formats can reach together: the sum of its positive format scores (the Apps
+    finding's "cutoff score out of reach" compares the cutoff with this)"""
+    return sum(max(0, fi.get("score")) for fi in (prof or {}).get("formatItems") or []
+               if isinstance(fi, dict) and isinstance(fi.get("score"), int) and not isinstance(fi.get("score"), bool))
+
+
+def cutoff_plan_owned(model, n):
+    """why the plan sets this library's cutoff scores (so cutoff-score leaves them to the plan), or "": a Managed
+    library (tiered, own ladder) always; a Language guards only library whose pack or config sets one"""
+    cfg = model.inst(n) or {}
+    m = cfg.get("mode")
+    if m in ("tiered", "ladder"):
+        return f"{n} is Managed: the plan sets its cutoff scores (from the rank thresholds); plan it on Changes"
+    if m == "protect":
+        return ""
+    pk = ((model.d.get("packs") or {}).get(cfg.get("pack")) or {}) if cfg.get("pack") else {}
+    th = dict(pk.get("thresholds") or {}, **(cfg.get("thresholds") or {}))
+    if "cutoffFormatScore" in th:
+        return f"the plan sets {n}'s cutoff score (thresholds.cutoffFormatScore); change it there"
+    return ""
+
+
+def cache_hosts(model):
+    """the addresses Prowlarr may reach this container's Cloudflare cache at, in the order Point Prowlarr's proxy
+    here… tries them: the container's usual name (optimizearr), then its host name (Docker's short id, which Docker's
+    network answers to as well, or the name a template set). Each with the cache's port and a closing slash, as
+    Prowlarr writes a Host"""
+    bc = model.c.get("cloudflare") or {}
+    port = int(bc.get("port") or 8191)
+    names = ["optimizearr"]
+    try:
+        h = os.uname()[1].strip()
+    except (AttributeError, OSError):
+        h = ""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", h) and h.lower() not in names:
+        names.append(h)
+    return [f"http://{x}:{port}/" for x in names]
+
+
+def _host_key(h):
+    return str(h or "").strip().rstrip("/").lower()
+
+
+def cache_answers(model):
+    """(True, "") when cloudflare.proxy is on and this container's cache answers its /stats now; else (False, why)"""
+    bc = model.c.get("cloudflare") or {}
+    if not bc.get("proxy"):
+        return False, "the Cloudflare cache is off here (cloudflare.proxy): turn it on first"
+    conf = cloudflare_conf(model)
+    try:
+        cloudflare_stats(conf["url"], conf["timeout"])
+    except Exception as e:                 # noqa: BLE001  any failure: not answering
+        return False, f"the Cloudflare cache doesn't answer ({type(e).__name__}): restart the container, then try again"
+    return True, ""
+
+
+def prowlarr_proxy_words(name):
+    """the proxy as a finding names it: "Prowlarr's FlareSolverr proxy Solver", or "Prowlarr's proxy FlareSolverr"
+    when its own name already says FlareSolverr (Prowlarr's default name), never the word twice"""
+    name = str(name or "").strip()
+    if not name:
+        return "Prowlarr's FlareSolverr proxy"
+    return f"Prowlarr's proxy {name}" if "flaresolverr" in name.lower() else f"Prowlarr's FlareSolverr proxy {name}"
+
+
+def prowlarr_proxy_findings(pcli, model):
+    """Prowlarr's FlareSolverr indexer proxies whose Host is not this container's Cloudflare cache (cache_hosts), each
+    a finding with the proxy's id (the page's Point Prowlarr's proxy here…). Only the Host is kept, and only when it is
+    a plain address (never one carrying a user or password)"""
+    keys = {_host_key(h) for h in cache_hosts(model)}
+    F = []
+    for p in pcli.get("/indexerproxy") or []:
+        if not isinstance(p, dict) or str(p.get("implementation") or "") != "FlareSolverr" or not _plain_int(p.get("id")):
+            continue
+        ok, host = fix_get(p, "fields.host")
+        if not ok or not isinstance(host, str) or _host_key(host) in keys:
+            continue
+        shown = host.strip() if PROXY_HOST_RX.match(host.strip()) else "another address"
+        F.append(finding("info", "prowlarr-proxy", f"{prowlarr_proxy_words(_fix_name(p, p['id']))} sends to "
+                         f"{shown}, not to this container's Cloudflare cache",
+                         "Point its Host at the cache: Prowlarr → Settings → Indexers → the proxy",
+                         ref={"proxy": p["id"]}))
+    return F
+
+
+def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
+    """cutoff-score and proxy-host (FIX_COMPUTED_ACTIONS): one record, one field, the value worked out now (or an
+    Undo's old value, only as the journal's latest before); the same gate (one field of the record as the app has it
+    now), journal, read back and Undo as the other Apps fix buttons. proxy-host tests the new Host with Prowlarr's own
+    test (it saves nothing) before it is offered and again right before the write."""
+    do = args.do
+    preview = bool(getattr(args, "preview", False))
+    _, field, words = FIX_COMPUTED_ACTIONS[do]
+    target = fix_targets(raw_target)[0]
+    undo_v = fix_value(do, getattr(args, "value", None))
+    if do == "cutoff-score":
+        owned = cutoff_plan_owned(model, inst)
+        if owned:
+            die(owned)
+        path = f"/qualityprofile/{target}"
+    else:
+        path = f"/indexerproxy/{target}"
+    try:
+        rec = cli.get(path)
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    if not isinstance(rec, dict) or rec.get("id") != target:
+        die(f"{where} has no such record ({path}) now")
+    fix_secrets(rec)
+    ok, before = fix_get(rec, field)
+    nm = _fix_name(rec, target)
+    candidates = []
+    if do == "cutoff-score":
+        if not ok or not isinstance(before, int) or isinstance(before, bool):
+            die(f"{where}: profile {nm} has no {words}")
+        nm = f"profile {nm}"
+        if undo_v is None:
+            if not rec.get("upgradeAllowed"):
+                die(f"{where}: {nm} has Upgrades Allowed off, so its cutoff score is never used: nothing to change")
+            reach = profile_reach(rec)
+            if reach <= 0 or before <= reach:
+                die(f"{where}: {nm}'s cutoff score {before} is within the {reach} its formats can reach: nothing to "
+                    "change")
+            value = reach
+    else:
+        if str(rec.get("implementation") or "") != "FlareSolverr":
+            die(f"{nm} is not a FlareSolverr proxy: only its Host is set from here")
+        if not ok or not isinstance(before, str):
+            die(f"Prowlarr: {nm} has no Host setting")
+        if undo_v is None:
+            ready, why = cache_answers(model)
+            if not ready:
+                die(why)
+            candidates = cache_hosts(model)
+            if _host_key(before) in {_host_key(h) for h in candidates}:
+                die(f"{nm} already sends to this container's Cloudflare cache: nothing to change")
+    if undo_v is not None:
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target)
+        if not had or not _same_typed(old, undo_v):
+            die(f"--value {undo_v}: not the old value of {nm}'s {words} in this tool's journal (an Undo puts back only "
+                "what the latest change from the page replaced)")
+        value = undo_v
+    tried = []
+    if candidates:
+        value = None
+        for h in candidates:
+            # Prowlarr's own test of the proxy with this Host (as its Test button): it saves nothing
+            cli.fix_writes = [{"kind": "proxytest", "method": "POST", "path": "/indexerproxy/test", "read": path,
+                               "field": field, "value": h}]
+            # journaled first, the confirm page's test too (preview: true): it is a POST to Prowlarr
+            tfix = {"do": "proxy-test", "target": target, "name": nm, "host": h}
+            if preview:
+                tfix["preview"] = True
+            cli.journal = _FixJournal(jpath, f"Prowlarr: test {nm} with Host {h}"
+                                      + (" (for the confirm page)" if preview else ""), tfix)
+            try:
+                cli.post("/indexerproxy/test", fix_set(rec, field, h))
+            except RuntimeError as e:
+                tried.append(f"{h} ({fix_refused('its test', e)})")
+                continue
+            value = h
+            break
+        cli.fix_writes, cli.journal = (), None
+        if value is None:
+            die("Prowlarr's test of the cache failed at " + "; ".join(tried) + ": nothing was changed. Prowlarr "
+                "reaches containers by name only on the same Docker network: put Optimizearr on Prowlarr's network "
+                "(or set the proxy's Host to the server's address and the cache's port yourself)")
+    if _same_typed(before, value):
+        die(f"{words} is already {value}: nothing to change")
+    shown_before = before if do == "cutoff-score" or PROXY_HOST_RX.match(str(before).strip()) else "another address"
+    if preview:
+        note = "Only this setting changes; everything else stays as the app has it."
+        if do == "cutoff-score":
+            note += (f" {before} is above the {value} the profile's formats can reach together, so the arr never "
+                     "stops upgrading." if undo_v is None else "")
+            if (model.inst(inst) or {}).get("mode") == "protect":
+                note += (" This library is Read only: like the other Apps fix buttons, this one setting may still be "
+                         "changed from here; formats, scores and the rest of the profile are not.")
+        elif undo_v is None:
+            note += f" Prowlarr tested {value} just now and it passed" + (
+                f" (it failed at {'; '.join(tried)})" if tried else "") + "."
+        return out(ok=True, preview={"title": f"Change {words} in {where}?", "field": field,
+                                     "rows": [{"id": target, "name": nm, "setting": words, "before": shown_before,
+                                               "after": value}], "note": note, "tested": bool(candidates)})
+    # the journal keeps the old value only when it is a plain address (Undo puts it back); never one with a login
+    fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": target, "name": nm,
+           "field": field, "before": before if shown_before == before else None, "after": value}
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"{where}: {nm}: {words} {shown_before} → {value}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        die(f"{nm}: {where} still shows {words} {back[1] if do == 'cutoff-score' else 'the old value'}")
+    return out(ok=True, message=f"{where}: {nm}: {words} is now {value} (read back)")
+
+
 def act_fix(model, args, jpath, out):
     """one Apps fix button (FIX_ACTIONS). --preview reads only and prints the exact before -> after"""
     do = args.do
@@ -31371,6 +32430,9 @@ def act_fix(model, args, jpath, out):
                    + (f"; {kept} left as changed in Prowlarr" if kept else "")
                    + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else ""), done=done)
 
+    if do in FIX_COMPUTED_ACTIONS:
+        return act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target)
+
     # one named field of one (or a few) records
     _, field, _, _, words = FIX_FIELD_ACTIONS[do]
     value = fix_value(do, getattr(args, "value", None))
@@ -31445,6 +32507,545 @@ def act_fix(model, args, jpath, out):
                 (f" (changed before it: {', '.join(done)})" if done else ""))
         done.append(r["name"])
     return out(ok=True, message=f"{where}: {words} is now {_fix_value_words(value)} for {', '.join(done)} (read back)")
+
+
+# ================================================================= Keep it fixed (1.0.7)
+# Standing approvals the owner turns on, one switch per kind of fix (Settings → Rules → Keep it fixed; each is turned
+# on only by its red danger confirm, AGENTS.md rule 8). The keep-fixed job applies the same fix the matching single
+# button applies, through that button's own gate: Client._fix_write's exact one-field shape (indexer, delay profile,
+# Prowlarr priority), or fix-resolution-label / relabel-replace with their --file picks (each file read again before
+# its write). Capped per run (KEEP_FIXED_CAPS), journaled first, each change with the single fix's own undo. It never
+# fights a value set by hand: it keeps a record of what it set (KEEP_FIXED_STATE); an item whose value differs now
+# was changed by someone else and is left alone, and KEEP_FIXED_REVERTS of those in a row stand the switch down for
+# that library until the owner turns it off and on again. Read only libraries are never touched. A switch that is
+# off, or a run without --apply, only reads: the report is the dry run shown beside each switch. date_fix_libraries
+# is a change to this tool's own config, so the service makes it (it owns config saves and their backups); arrtool
+# only checks the key.
+KEEP_FIXED_SWITCHES = ("reject_blocklisted", "prefer_torrent", "date_fix_libraries", "indexer_priorities",
+                       "fake_4k_labels", "audio_language")
+KEEP_FIXED_ARR_SWITCHES = ("reject_blocklisted", "prefer_torrent", "indexer_priorities", "fake_4k_labels",
+                           "audio_language")      # the ones this command acts on (date_fix_libraries: the service)
+KEEP_FIXED_CAPS = {"reject_blocklisted": 50, "prefer_torrent": 20, "date_fix_libraries": 10,
+                   "indexer_priorities": 20, "fake_4k_labels": 25, "audio_language": 50}
+KEEP_FIXED_STEP = 5                       # indexer priorities: at most this far per indexer per week
+KEEP_FIXED_WEEK_S = 7 * 86400 - 6 * 3600  # weekly, with room for a run that starts a few hours early
+KEEP_FIXED_FILES_S = 20 * 3600            # the two file switches read every file: at most about once a day
+KEEP_FIXED_REVERTS = 2
+KEEP_FIXED_STATE = "keep-fixed.json"
+KEEP_FIXED_REPORT = "keep-fixed-report.json"
+KEEP_FIXED_VIA = "keep-fixed"             # the journal's "via" on every change this job makes
+KEEP_FIXED_ROWS = 200                     # rows a switch's report keeps
+KEEP_FIXED_WORDS = {"reject_blocklisted": "Reject Blocklisted Torrent Hashes",
+                    "prefer_torrent": "Prefer torrent in delay profiles",
+                    "date_fix_libraries": "Date fix: newly fed libraries",
+                    "indexer_priorities": "Indexer priorities from the scorecard",
+                    "fake_4k_labels": "Fake 4K labels",
+                    "audio_language": "No audio in your language"}
+
+
+def keep_fixed_conf_errors(c):
+    k = c.get("keep_fixed")
+    if k is None:
+        return []
+    if not isinstance(k, dict):
+        return ['keep_fixed must be {"reject_blocklisted": false, ...}']
+    bad = sorted(x for x in k if not str(x).startswith("_") and x not in KEEP_FIXED_SWITCHES)
+    errs = [f"unknown keep_fixed key(s) {bad}"] if bad else []
+    return errs + [f"keep_fixed.{x} must be true or false" for x in KEEP_FIXED_SWITCHES
+                   if x in k and not isinstance(k[x], bool)]
+
+
+def keep_fixed_on(c, key):
+    """a switch is on only when the config says exactly true (the owner's red confirm wrote it)"""
+    k = (c or {}).get("keep_fixed")
+    return key in KEEP_FIXED_SWITCHES and isinstance(k, dict) and k.get(key) is True
+
+
+def kf_load(model):
+    """this job's record: per switch, what it set (items), the items it left alone, the reverts counted per library,
+    the libraries it stood down for, when the file switches first found each file and the last times it ran. A
+    "baseline" left by a 1.0.7 build before the file switches fixed what was already there is ignored (and dropped at
+    the next save): those files are fixed too"""
+    try:
+        with open(state_path(model, KEEP_FIXED_STATE)) as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = {}
+    sw = st.get("switches") if isinstance(st, dict) and isinstance(st.get("switches"), dict) else {}
+    out = {}
+    for k in KEEP_FIXED_SWITCHES:
+        s = sw.get(k) if isinstance(sw.get(k), dict) else {}
+        out[k] = {"items": {str(i): v for i, v in (s.get("items") or {}).items() if isinstance(v, dict)}
+                  if isinstance(s.get("items"), dict) else {},
+                  "reverts": {str(i): v for i, v in (s.get("reverts") or {}).items() if _plain_int(v)}
+                  if isinstance(s.get("reverts"), dict) else {},
+                  "stood_down": {str(i): str(v) for i, v in (s.get("stood_down") or {}).items()}
+                  if isinstance(s.get("stood_down"), dict) else {},
+                  "found": {str(i): str(v) for i, v in (s.get("found") or {}).items()
+                            if isinstance(v, str) and len(v) <= 40} if isinstance(s.get("found"), dict) else {},
+                  "last_write": str(s.get("last_write") or ""), "files_at": str(s.get("files_at") or "")}
+    return {"switches": out}
+
+
+def kf_save(model, st):
+    write_json_atomic(state_path(model, KEEP_FIXED_STATE), st, indent=1, sort_keys=True)
+
+
+def _kf_age_s(at, t):
+    """seconds since a stored time (read in the zone it was written in); None when unreadable or in the future (a
+    zone change moved the clock back): treated as expired, so the switch runs rather than waits"""
+    try:
+        d = datetime.datetime.fromisoformat(str(at))
+    except ValueError:
+        return None
+    if d.tzinfo is None and t.tzinfo is None:
+        d = zone_local(d)
+    try:
+        age = (t - d).total_seconds()
+    except TypeError:
+        return None
+    return age if age >= 0 else None
+
+
+def kf_changed(sst, lib, ikey, value_now, t):
+    """True when this switch set the item and it holds another value now: someone else changed it (the owner, a
+    Prowlarr sync, another tool). It is left alone for good; counted once against its library"""
+    rec = sst["items"].get(ikey)
+    if not isinstance(rec, dict) or "value" not in rec:
+        return False
+    if not rec.get("reverted") and _same_typed(rec.get("value"), value_now):
+        return False
+    if not rec.get("reverted"):
+        rec["reverted"] = t.isoformat(timespec="seconds")
+        sst["reverts"][lib] = int(sst["reverts"].get(lib) or 0) + 1
+        sst.setdefault("_new_reverts", set()).add(lib)
+    return True
+
+
+def kf_undone_from_page(jdir, do, inst, target, value):
+    """the latest page change of this action on this record (the actions journals) set another value than the
+    switch's: an Undo or a press by the owner, so the record keeps it"""
+    try:
+        names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
+    except OSError:
+        return False
+    for f in names[:60]:
+        best = None
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+                    if isinstance(fx, dict) and fx.get("do") == do and str(fx.get("instance") or "") == str(inst) \
+                            and str(fx.get("target")) == str(target) and "after" in fx and \
+                            (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
+                        best = r
+        except OSError:
+            continue
+        if best is not None:
+            return not _same_typed(best["fix"]["after"], value)
+    return False
+
+
+def kf_libraries(model):
+    """the Radarr/Sonarr libraries a switch may change: in the config, not Read only (protect)"""
+    return sorted(n for n, i in (model.c.get("instances") or {}).items()
+                  if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and not model.protected(n))
+
+
+def _kf_row(sw, lib, ident, name, before, after, state="would", why=""):
+    return {"switch": sw, "library": str(lib)[:100], "id": ident, "name": redact(str(name or ident))[:200],
+            "before": before, "after": after, "state": state, "why": why}
+
+
+def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
+    """one field of one record through the single fix's own gate (Client._fix_write: this record as the app has it
+    now, read again inside the gate, with only this field changed), journaled first as that fix with via keep-fixed
+    (Apps → Changed from this page lists it with its Undo), then read back"""
+    ok, before = fix_get(rec, field)
+    fix = {"do": do, "via": KEEP_FIXED_VIA, "instance": inst, "target": rec["id"], "name": name, "field": field,
+           "before": before, "after": value}
+    cli.safe_actions, cli.retry_waits = True, []
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"Keep it fixed: {where}: {name}: {words} {_fix_value_words(before)} → "
+                                     f"{_fix_value_words(value)}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    finally:
+        cli.fix_writes = ()
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        raise RuntimeError(f"{name}: {where} still shows {words} {_fix_value_words(back[1])}")
+
+
+def kf_reject_blocklisted(model, clients, sst, t, jdir):
+    rows = []
+    for n, (cli, _app, _v) in sorted(clients.items()):
+        try:
+            ixs = cli.get("/indexer") or []
+        except RuntimeError as e:
+            rows.append(_kf_row("reject_blocklisted", n, None, n, None, None, "error",
+                                f"indexers not readable ({redact(str(e))[:100]})"))
+            continue
+        for x in ixs:
+            if not isinstance(x, dict) or x.get("protocol") != "torrent" or not _plain_int(x.get("id")):
+                continue
+            ok, v = fix_get(x, "fields." + REJECT_BLOCKLISTED_FIELD)
+            ikey = f"{n}:{x['id']}"
+            if not ok or v is True:
+                if ok:
+                    kf_changed(sst, n, ikey, v, t)      # nothing to do; a revert back to on is not counted
+                continue
+            row = _kf_row("reject_blocklisted", n, x["id"], _fix_name(x, x["id"]), v, True)
+            if kf_changed(sst, n, ikey, v, t):
+                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+            elif kf_undone_from_page(jdir, "indexer-reject-blocklisted", n, x["id"], True):
+                row.update(state="left", why="turned off from Apps → Changed from this page: left alone")
+            rows.append(row)
+    return rows
+
+
+def kf_reject_apply(model, clients, rows, sst, t, jpath):
+    for r in rows:
+        cli = clients[r["library"]][0]
+        path = f"/indexer/{r['id']}"
+        rec = cli.get(path)                       # right before the write: still a torrent indexer with it off?
+        ok, v = fix_get(rec, "fields." + REJECT_BLOCKLISTED_FIELD)
+        if not isinstance(rec, dict) or rec.get("id") != r["id"] or rec.get("protocol") != "torrent" or not ok or \
+                v is not False:
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        fix_secrets(rec)
+        kf_put(cli, jpath, "indexer-reject-blocklisted", r["library"], r["library"], path, rec,
+               "fields." + REJECT_BLOCKLISTED_FIELD, True, _fix_name(rec, r["id"]), FIX_FIELD_ACTIONS[
+                   "indexer-reject-blocklisted"][4])
+        r["state"] = "set"
+        sst["items"][f"{r['library']}:{r['id']}"] = {"value": True, "at": t.isoformat(timespec="seconds"),
+                                                     "library": r["library"]}
+
+
+def _kf_protocols(cli):
+    """(protocols of every download client, protocols of the enabled ones) in one arr"""
+    dcs = [c for c in cli.get("/downloadclient") or [] if isinstance(c, dict)]
+    return {c.get("protocol") for c in dcs}, {c.get("protocol") for c in dcs if c.get("enable")}
+
+
+def kf_prefer_torrent(model, clients, sst, t, jdir):
+    rows = []
+    for n, (cli, _app, _v) in sorted(clients.items()):
+        try:
+            every, enabled = _kf_protocols(cli)
+            profs = [p for p in cli.get("/delayprofile") or [] if isinstance(p, dict) and _plain_int(p.get("id"))]
+        except RuntimeError as e:
+            rows.append(_kf_row("prefer_torrent", n, None, n, None, None, "error",
+                                f"download clients or delay profiles not readable ({redact(str(e))[:100]})"))
+            continue
+        for p in profs:
+            ikey = f"{n}:{p['id']}"
+            if p.get("preferredProtocol") != "usenet":
+                kf_changed(sst, n, ikey, p.get("preferredProtocol"), t)
+                continue
+            row = _kf_row("prefer_torrent", n, p["id"], f"delay profile {p['id']}", "usenet", "torrent")
+            if kf_changed(sst, n, ikey, "usenet", t):
+                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+            elif "usenet" in every:
+                row.update(state="left", why="this library has a Usenet download client: preferring Usenet is "
+                                             "a choice, left alone")
+            elif "torrent" not in enabled:
+                row.update(state="left", why="no torrent download client is on in this library: left alone")
+            elif kf_undone_from_page(jdir, "delay-protocol", n, p["id"], "torrent"):
+                row.update(state="left", why="put back from Apps → Changed from this page: left alone")
+            rows.append(row)
+    return rows
+
+
+def kf_prefer_apply(model, clients, rows, sst, t, jpath):
+    for r in rows:
+        cli = clients[r["library"]][0]
+        every, enabled = _kf_protocols(cli)            # read again: still no Usenet client, a torrent one on?
+        path = f"/delayprofile/{r['id']}"
+        rec = cli.get(path)
+        if "usenet" in every or "torrent" not in enabled or not isinstance(rec, dict) or \
+                rec.get("id") != r["id"] or rec.get("preferredProtocol") != "usenet":
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
+               f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+        r["state"] = "set"
+        sst["items"][f"{r['library']}:{r['id']}"] = {"value": "torrent", "at": t.isoformat(timespec="seconds"),
+                                                     "library": r["library"]}
+
+
+def kf_priorities(model, pcli, sst, t):
+    """the scorecard's suggested priorities, a step of at most KEEP_FIXED_STEP from what Prowlarr has now"""
+    stamp, moves = suggested_priority_moves(model)
+    rows = []
+    for m in moves:
+        try:
+            rec = pcli.get(f"/indexer/{m['id']}")
+        except RuntimeError as e:
+            if "HTTP 404" in str(e):
+                continue
+            raise
+        ok, cur = fix_get(rec, "priority")
+        if not isinstance(rec, dict) or rec.get("id") != m["id"] or not ok or not _plain_int(cur):
+            continue
+        ikey = f"prowlarr:{m['id']}"
+        step = max(-KEEP_FIXED_STEP, min(KEEP_FIXED_STEP, m["after"] - cur))
+        row = _kf_row("indexer_priorities", "Prowlarr", m["id"], m["name"], cur, cur + step)
+        mine = (sst["items"].get(ikey) or {}).get("value")
+        if kf_changed(sst, "Prowlarr", ikey, cur, t):
+            row.update(state="left", why="set by hand since this switch last set it: left alone")
+        elif cur != m["before"] and not _same_typed(mine, cur):
+            row.update(state="left", why="changed in Prowlarr since the scorecard read it: left alone")
+        elif step == 0 or str(rec.get("name") or "") != m["name"]:
+            continue
+        rows.append(row)
+    return stamp, rows
+
+
+def kf_priorities_apply(model, pcli, rows, sst, t, jpath):
+    for r in rows:
+        path = f"/indexer/{r['id']}"
+        rec = pcli.get(path)
+        ok, cur = fix_get(rec, "priority")
+        if not isinstance(rec, dict) or not ok or not _same_typed(cur, r["before"]) or not 1 <= r["after"] <= 50:
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        fix_secrets(rec)
+        kf_put(pcli, jpath, "indexer-priority", "", "Prowlarr", path, rec, "priority", r["after"],
+               _fix_name(rec, r["id"]), "Priority")
+        r["state"] = "set"
+        sst["items"][f"prowlarr:{r['id']}"] = {"value": r["after"], "at": t.isoformat(timespec="seconds"),
+                                               "library": "Prowlarr"}
+
+
+def _kf_call(fn, model, **kw):
+    """run one of the single fixes' own commands in this process, as the page runs it (--page): its last line"""
+    ns = argparse.Namespace(undo=None, apply=False, understood=False, file=[], max=None, only=None, page=True,
+                            reason=None)
+    for k, v in kw.items():
+        setattr(ns, k, v)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn(model, ns)
+    lines = [x for x in buf.getvalue().splitlines() if x.strip()]
+    try:
+        got = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def kf_files(model, sw, libs, sst, t):
+    """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, the files there now as well as
+    new ones, oldest found first (sst["found"]: when a run first listed each, then the arr's file id), less the ones
+    it set that came back (left alone) and, for audio_language, every title whose original language isn't a wanted
+    one. The cap per run (KEEP_FIXED_CAPS) works through them over the runs"""
+    if sw == "fake_4k_labels":
+        res = _kf_call(cmd_fix_resolution_label, model, only=libs, max=RESLABEL_MAX)
+    else:
+        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=["no-language"])
+    wanted = {str(x).strip().lower() for x in (model.c.get("import_check") or {}).get("languages") or ["English"]}
+    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))]
+    keys = [f"{r.get('library')}:{r.get('file')}" for r in cands]
+    at = t.isoformat(timespec="seconds")
+    # first found: kept for the files still listed, so the oldest are fixed first across runs; gone ones drop out
+    sst["found"] = {k: sst["found"].get(k) or at for k in keys}
+    order = sorted(range(len(cands)), key=lambda i: (sst["found"][keys[i]], str(cands[i].get("library")),
+                                                     int(cands[i]["file"])))
+    rows = []
+    for r, k in ((cands[i], keys[i]) for i in order):
+        n = str(r.get("library"))
+        now_v = r.get("from_id") if sw == "fake_4k_labels" else r.get("from")
+        row = _kf_row(sw, n, r["file"], f"{r.get('title') or '?'}: {r.get('name') or ''}", r.get("from"), r.get("to"))
+        if sw == "fake_4k_labels":
+            row.update(spec=f"{n}:{r['file']}:{r.get('from_id')}:{r.get('video')}", video=r.get("video"))
+        else:
+            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:no-language", original=r.get("original"))
+        if kf_changed(sst, n, k, now_v, t):
+            row.update(state="left", why="put back by someone else since this switch set it: left alone")
+        elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
+            row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
+                                          if r.get("original") else "the arr doesn't say its original language"))
+        rows.append(row)
+    return rows
+
+
+def kf_files_apply(model, sw, rows, sst, t):
+    picks = [r["spec"] for r in rows]
+    if sw == "fake_4k_labels":
+        res = _kf_call(cmd_fix_resolution_label, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True,
+                       understood=True)
+    else:
+        res = _kf_call(cmd_relabel_replace, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True, understood=True)
+    got = {(str(x.get("library")), x.get("file")): x for x in res.get("rows") or [] if isinstance(x, dict)}
+    for r in rows:
+        x = got.get((r["library"], r["id"]))
+        if x and x.get("result") == "set":
+            r["state"] = "set"
+            sst["items"][f"{r['library']}:{r['id']}"] = {
+                "value": x.get("to") if sw == "audio_language" else _kf_to_id(x),
+                "at": t.isoformat(timespec="seconds"), "library": r["library"], "journal": res.get("journal")}
+        else:
+            r.update(state="left", why="changed since this run read it: left alone" if x else "not set (see the "
+                                                                                                "fix's own words)")
+    return res
+
+
+def _kf_to_id(x):
+    return x.get("to_id") if _plain_int(x.get("to_id")) else x.get("to")
+
+
+def kf_summary_words(sw, rows):
+    """one switch's changes this run, in words for the notice"""
+    done = [r for r in rows if r.get("state") == "set"]
+    if not done:
+        return ""
+    libs = sorted({r["library"] for r in done})
+    where = ", ".join(libs)
+    if sw == "reject_blocklisted":
+        return f"turned on Reject Blocklisted Torrent Hashes for {plural_n(len(done), 'indexer')} in {where}"
+    if sw == "prefer_torrent":
+        return f"set {plural_n(len(done), 'delay profile')} in {where} to prefer torrents"
+    if sw == "indexer_priorities":
+        return "moved the priority of " + ", ".join(f"{r['name']} {r['before']} → {r['after']}" for r in done[:6]) \
+            + (" …" if len(done) > 6 else "") + " in Prowlarr"
+    if sw == "fake_4k_labels":
+        return f"set {plural_n(len(done), 'file')} labelled 2160p to their real size in {where}"
+    return f"gave {plural_n(len(done), 'file')} with no audio in your language the low score in {where}"
+
+
+def cmd_keep_fixed(model, args):
+    """Keep it fixed: for each switch that is on (keep_fixed.<switch> true in the config), apply the same fix the
+    single button applies to what is wrong (for the two file switches the files there already too, oldest found
+    first), through that button's gate, at most KEEP_FIXED_CAPS a run.
+    Without --apply, or for a switch that is off: a dry run that only reads (the report shows what it would do).
+    Writes KEEP_FIXED_REPORT; prints KEEP FIXED DONE: (the run's changes, one notice) and KEEP FIXED STOOD DOWN:
+    lines for the service"""
+    t = now()
+    st = kf_load(model)
+    jpath = state_path(model, "journals", f"actions-{t:%Y%m%d}.jsonl")
+    jdir = os.path.dirname(jpath)
+    os.makedirs(jdir, exist_ok=True)
+    try:
+        with open(state_path(model, KEEP_FIXED_REPORT)) as fh:
+            old_rep = json.load(fh)
+    except (OSError, ValueError):
+        old_rep = {}
+    old_sw = old_rep.get("switches") if isinstance(old_rep, dict) and isinstance(old_rep.get("switches"), dict) else {}
+    rep = {"at": t.isoformat(timespec="seconds"), "apply": bool(args.apply), "switches": {}}
+    libs = kf_libraries(model)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        banner(model, "keep-fixed")
+    clients = connect(model, only=libs) if libs else {}
+    for cli, _a, _v in clients.values():
+        cli.retry_waits, cli.timeout = [], 180
+    notes, stood = [], []
+    for sw in KEEP_FIXED_ARR_SWITCHES:
+        sst = st["switches"][sw]
+        on = keep_fixed_on(model.c, sw)
+        sst.pop("_new_reverts", None)
+        if not on:
+            # off: stand-downs and revert counts start again when it is turned on; what it set stays recorded, so a
+            # value changed by hand meanwhile is still left alone
+            sst["stood_down"], sst["reverts"] = {}, {}
+        entry = {"on": on, "rows": [], "note": "", "stood_down": []}
+        try:
+            if sw in ("fake_4k_labels", "audio_language"):
+                age = _kf_age_s(sst["files_at"], t)
+                # on: about daily; off (the dry run only), weekly: both read every file of every library
+                every = KEEP_FIXED_FILES_S if on else KEEP_FIXED_WEEK_S
+                if age is not None and age < every and isinstance(old_sw.get(sw), dict) and \
+                        old_sw[sw].get("on") == on:
+                    rep["switches"][sw] = dict(old_sw[sw], skipped=True)
+                    continue
+                rows = kf_files(model, sw, libs, sst, t)
+                sst["files_at"] = t.isoformat(timespec="seconds")
+            elif sw == "indexer_priorities":
+                pcli = prowlarr_act_client(model)
+                _stamp, rows = kf_priorities(model, pcli, sst, t)
+                age = _kf_age_s(sst["last_write"], t)
+                if age is not None and age < KEEP_FIXED_WEEK_S:
+                    entry["note"] = "weekly: it moves priorities again after " + (
+                        datetime.datetime.fromisoformat(sst["last_write"]) + datetime.timedelta(days=7)).strftime(
+                        "%Y-%m-%d")
+                    for r in rows:
+                        if r["state"] == "would":
+                            r.update(state="wait", why="next week")
+            elif sw == "reject_blocklisted":
+                rows = kf_reject_blocklisted(model, clients, sst, t, jdir)
+            else:
+                rows = kf_prefer_torrent(model, clients, sst, t, jdir)
+        except Abort as e:
+            entry["note"] = redact(str(e))[:200]
+            rep["switches"][sw] = entry
+            continue
+        except RuntimeError as e:
+            entry["note"] = f"not read: {redact(str(e))[:160]}"
+            rep["switches"][sw] = entry
+            continue
+        # two changes by someone else in a row: this switch stops for that library
+        for lib in sorted(sst.get("_new_reverts") or ()) if on else ():
+            if int(sst["reverts"].get(lib) or 0) >= KEEP_FIXED_REVERTS and lib not in sst["stood_down"]:
+                sst["stood_down"][lib] = t.isoformat(timespec="seconds")
+                stood.append(f"{KEEP_FIXED_WORDS[sw]} in {lib}")
+        for r in rows:
+            if r["state"] == "would" and r["library"] in sst["stood_down"]:
+                r.update(state="left", why="this switch stopped for this library: something else changed its fixes "
+                                           f"back {KEEP_FIXED_REVERTS} times")
+        todo = [r for r in rows if r["state"] == "would"]
+        cap = KEEP_FIXED_CAPS[sw]
+        for r in todo[cap:]:
+            r.update(state="over", why=f"over this run's cap of {cap}: the next run")
+        todo = todo[:cap]
+        if on and args.apply and todo:
+            try:
+                if sw == "reject_blocklisted":
+                    kf_reject_apply(model, clients, todo, sst, t, jpath)
+                elif sw == "prefer_torrent":
+                    kf_prefer_apply(model, clients, todo, sst, t, jpath)
+                elif sw == "indexer_priorities":
+                    kf_priorities_apply(model, pcli, todo, sst, t, jpath)
+                    sst["last_write"] = t.isoformat(timespec="seconds")
+                else:
+                    kf_files_apply(model, sw, todo, sst, t)
+            except (Abort, RuntimeError) as e:
+                entry["note"] = f"stopped: {redact(str(e))[:160]}"
+                for r in todo:
+                    if r["state"] == "would":
+                        r.update(state="error", why="not sent: the run stopped before it")
+        for lib in {r["library"] for r in rows if r["state"] == "set"} - set(sst.get("_new_reverts") or ()):
+            sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again
+        sst.pop("_new_reverts", None)
+        if not on:
+            sst["reverts"], sst["stood_down"] = {}, {}      # counted only while it is on
+        entry["rows"] = rows[:KEEP_FIXED_ROWS]
+        entry["stood_down"] = sorted(sst["stood_down"])
+        entry["counts"] = {s: sum(1 for r in rows if r["state"] == s)
+                           for s in ("would", "set", "left", "old", "over", "wait", "error")}
+        rep["switches"][sw] = entry
+        w = kf_summary_words(sw, rows)
+        if w:
+            notes.append(w)
+    kf_save(model, st)
+    write_json_atomic(state_path(model, KEEP_FIXED_REPORT), rep, default=str)
+    for s in stood:
+        print(f"KEEP FIXED STOOD DOWN: {s}: something else changed its fixes back {KEEP_FIXED_REVERTS} times, so it "
+              "stopped there. Turn the switch off and on again on Settings → Rules → Keep it fixed to start again.")
+    if notes:
+        print("KEEP FIXED DONE: " + "; ".join(notes))
+    on_n = sum(1 for e in rep["switches"].values() if e.get("on"))
+    would = sum((e.get("counts") or {}).get("would", 0) for e in rep["switches"].values())
+    done = sum((e.get("counts") or {}).get("set", 0) for e in rep["switches"].values())
+    print(f"KEEP IT FIXED: {(f'{on_n} switch' + ('' if on_n == 1 else 'es'))} on; {plural_n(done, 'change')} made"
+          + (f"; {would} would change with its switch on" if would else ""))
+    return 0
 
 
 # ================================================================= Force import
@@ -34328,6 +35929,7 @@ def _move_no_replace(src, dst):
     """move one file on the same file system without ever replacing what is at dst: os.link (fails when dst exists,
     and across file systems: EXDEV) then os.unlink(src). Never a copy. Raises OSError; if the second step fails, the
     new link is taken away again so the file stays where it was."""
+    report_only_gate("a quarantine move")
     os.link(src, dst, follow_symlinks=False)
     try:
         os.unlink(src)
@@ -34342,6 +35944,7 @@ def _move_no_replace(src, dst):
 def quarantine_move(row, journal, batch):
     """one checked row -> moved (True) or why not. A link + unlink on the same file system (_move_no_replace): never
     a copy, never over something already at dst"""
+    report_only_gate("a quarantine move")
     src, dst = row["src"], row["dst"]
     if os.path.lexists(dst):
         return "something is already at its place in the quarantine"
@@ -34392,6 +35995,7 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
         rows.append(row)
     if preview:
         return out(ok=True, preview={"do": "quarantine-undo", "rows": rows, "batch": b})
+    report_only_gate("a quarantine move back")
     j = _ActJournal(jpath, f"Quarantine undo {b}: {plural_n(sum(r['ok'] for r in rows), 'file')}")
     moved, failed = 0, []
     for r in [x for x in rows if x["ok"]]:
@@ -34643,6 +36247,7 @@ def quarantine_expire_refusal(path, roots, forbid=(), today=None, expire_days=30
 def _unlink_checked(path, st):
     """unlink one file through its folder opened without following a symlink, only while it is still the same file
     (device and inode) as checked a moment ago"""
+    report_only_gate("a quarantine delete")
     parent, name = os.path.split(path)
     if os.unlink not in os.supports_dir_fd or os.lstat not in os.supports_dir_fd:
         cur = os.lstat(path)
@@ -34715,6 +36320,7 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
     if not any(r["ok"] for r in rows):
         die("none of them may be deleted: " + "; ".join(f"{os.path.basename(r['path'])}: {r['why']}" for r in rows[:3]))
     batch = f"qx{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
+    report_only_gate("a quarantine delete")
     j = _ActJournal(jpath, f"Quarantine: emptied {plural_n(sum(r['ok'] for r in rows), 'expired file')}")
     qroots = sorted({os.path.realpath(x) for x in conf["roots"]}, key=len, reverse=True)
     deleted, freed, failed, refused = 0, 0, [], 0
@@ -36669,6 +38275,7 @@ class MediaServerClient:
     def write(self, method, path, params=None, body=None):
         """one allowed write (write_refusal). An HTTP error means the server refused it; no answer at all raises
         PlexUnsure (it may have been applied). -> the answer's JSON, or {}"""
+        report_only_gate(f"{self.label} {method} {ms_shown_path(path)}")
         why = self.write_refusal(method, path, params, body)
         if why:
             raise Abort(f"{self.label}: refusing {method} {path}: {why}")
@@ -41175,6 +42782,7 @@ class CrossSeedClient:
         self.base, self.key, self.timeout = str(conf["url"]).rstrip("/"), key, conf.get("timeout") or 15
 
     def _send(self, method, path, body):
+        report_only_gate(f"cross-seed {method} {path}")
         if not cross_seed_write_ok(method, path, body):
             raise Abort(f"cross-seed: refused {method} {path} (only POST /api/webhook with one infoHash)")
         req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method=method,
@@ -41668,6 +43276,11 @@ def main(argv=None):
     sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY",
+                    help="one file as the audit saw it (the page's Fix the label… passes these)")
+    sp.add_argument("--max", type=int, default=REMUX_LABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help="with --page --apply: the confirm page's tick box")
     sp = p("fix-resolution-label", help="files labelled 2160p whose video is smaller: set the label to the same "
                                          "source at the measured resolution (dry run unless --apply --understood)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY:WxH",
@@ -41690,6 +43303,10 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("keep-fixed", help="Keep it fixed: the switches the owner turned on (keep_fixed in the config) apply the "
+                              "same fix as its single button to what is newly wrong, capped a run (dry run unless "
+                              "--apply)")
+    sp.add_argument("--apply", action="store_true", help="act for the switches that are on (the service adds it)")
     sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
     sp.add_argument("dir", help="the backup folder to restore from")
     sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
@@ -41744,7 +43361,8 @@ def main(argv=None):
               "media-check": cmd_media_check, "media-snapshot": cmd_media_snapshot,
               "media-addedat": cmd_media_addedat, "ls-delete": cmd_ls_delete,
               "detect-deletions": cmd_detect_deletions, "profile-templates": cmd_profile_templates, "import": cmd_import,
-              "hygiene-audit": cmd_hygiene_audit, "lidarr-report": cmd_lidarr_report, "arr-settings": cmd_arr_settings, **UI_EXTRA_CMDS}[a.cmd]
+              "hygiene-audit": cmd_hygiene_audit, "lidarr-report": cmd_lidarr_report, "arr-settings": cmd_arr_settings,
+              "keep-fixed": cmd_keep_fixed, **UI_EXTRA_CMDS}[a.cmd]
         return fn(model, a) or 0
     except Abort as e:
         print(f"\nSTOP: {redact(e)}", file=sys.stderr)

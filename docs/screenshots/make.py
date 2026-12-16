@@ -365,6 +365,44 @@ def write_hdr(sd):
     wj(os.path.join(sd, "hdr-audit.json"), {"at": at(0, 6), "instances": insts})
 
 
+# the big demo's encodes held as Remux (big_mismatches), by (library, file id): Fix the label…'s dry run reads them
+DEMO_REMUX = {}
+
+
+def _int_or(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def demo_repair_quality(args, rest):
+    """repair-quality --page (To fix → Fix the label…): each --file=LIB:ID:QUALITY of the demo's Remux rows, its
+    label now → the one it would get; with --apply, each one set (nothing is sent)"""
+    rows, refused = [], []
+    for x in rest:
+        if not x.startswith("--file="):
+            continue
+        lib, _, tail = x[len("--file="):].partition(":")
+        fid, _, to = tail.partition(":")
+        r = DEMO_REMUX.get((lib, _int_or(fid)))
+        if not r:
+            refused.append({"library": lib, "file": _int_or(fid), "title": f"file {fid}",
+                            "why": "not found as the audit saw it (demo)"})
+            continue
+        rows.append({"library": lib, "file": _int_or(fid), "item": r.get("item"), "title": r.get("title"),
+                     "name": r.get("name"), "quality": r.get("quality") or "Remux-1080p", "to": to or r.get("to"),
+                     "why": r.get("why")})
+    apply = "--apply" in rest
+    if apply:
+        rows = [dict(r, result="set") for r in rows]
+    summary = [f"{len(rows)} file(s) held as Remux can be set to what they are"]
+    if apply:
+        summary.append(f"{len(rows)} set (demo: nothing was sent)")
+    return _json_done(args, {"ok": True, "rows": rows, "refused": refused, "more": 0, "summary": summary,
+                             "journal": f"quality-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
+
+
 def demo_res_label(args, rest):
     """fix-resolution-label's page run: each --file of the demo's 4K HDR rows, its label now → the measured size"""
     if "--undo" in rest[:-1]:
@@ -556,7 +594,10 @@ def write_queue(sd):
         {"instance": "sonarr", "downloadId": "1F7B2D90AC55E4C1D3B8", "title": "The Expanse", "seriesId": 102,
          "queue_id": 418, "release": "The.Expanse.S03.1080p.BluRay.x265-SEV", "category": "stalled",
          "detail": "stalled for 9 h, 2 of 3 strikes", "protocol": "torrent", "status": "downloading",
-         "waiting": "strike 2 of 3", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82}},
+         "waiting": "strike 2 of 3", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82},
+         "strikes": 2, "strikes_need": 3, "hours_need": 6, "first_seen": utc(0, 9),
+         "strike_log": [[(NOW - datetime.timedelta(hours=9)).timestamp(), "stalled", 1],
+                        [(NOW - datetime.timedelta(minutes=12)).timestamp(), "stalled", 2]]},
         {"instance": "radarr", "downloadId": "SABnzbd_nzo_77mfa2", "title": "Zodiac", "movieId": 22, "queue_id": 320,
          "release": "Zodiac.2007.Directors.Cut.1080p.BluRay.x265-Prof", "category": "unpacking",
          "detail": "SABnzbd: unpacking (repairing 3 blocks)", "protocol": "usenet", "status": "downloading",
@@ -568,7 +609,9 @@ def write_queue(sd):
         {"instance": "radarr", "downloadId": "C0FFEE12AB34CD56EF78", "title": "Alien", "movieId": 14, "queue_id": 318,
          "release": "Alien.1979.Directors.Cut.1080p.BluRay.x264-UnknownUploader", "category": "fake",
          "detail": "far too small to be real: 212 MB for a 1080p movie", "protocol": "torrent",
-         "status": "downloading", "act": True},
+         "status": "downloading", "act": True, "strikes": 3, "strikes_need": 3, "hours_need": 1,
+         "first_seen": utc(0, 3), "strike_log": [[(NOW - datetime.timedelta(hours=h)).timestamp(), "fake", n]
+                                                 for h, n in ((3, 1), (1.5, 2), (0.2, 3))]},
     ]
     delayed = [{"instance": "sonarr", "title": "Severance", "seriesId": 103, "queue_id": 421,
                 "release": "Severance.S02E08.1080p.BluRay.x265-SEV", "protocol": "usenet",
@@ -693,6 +736,28 @@ def write_plex_check(sd):
                      {"key": "3", "title": "Home Videos", "type": "movie", "roots": ["/data/media/home"]}],
         "instances": {"radarr": {"files": 412, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/movies"]},
                       "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/tv"]}}})
+
+
+def write_keep_fixed(sd):
+    """Settings → Rules → Keep it fixed: the keep-fixed job's dry run (every switch off, as a new install has them)"""
+    def row(sw, lib, i, name, b, a, state="would", why=""):
+        return {"switch": sw, "library": lib, "id": i, "name": name, "before": b, "after": a, "state": state, "why": why}
+    sw = {
+        "reject_blocklisted": [row("reject_blocklisted", "radarr", 3, "TorrentHub (Prowlarr)", False, True),
+                               row("reject_blocklisted", "sonarr", 5, "TorrentHub (Prowlarr)", False, True)],
+        "prefer_torrent": [row("prefer_torrent", "radarr-4k", 1, "delay profile 1", "usenet", "torrent", "left",
+                               "this library has a Usenet download client: preferring Usenet is a choice, left alone")],
+        "indexer_priorities": [row("indexer_priorities", "Prowlarr", 3, "TorrentHub", 25, 20),
+                               row("indexer_priorities", "Prowlarr", 4, "Orbit NZB", 20, 25)],
+        "fake_4k_labels": [row("fake_4k_labels", "radarr-4k", 41, "Inception (2010): Inception.2010.2160p.WEB-DL.mkv",
+                               "WEBDL-2160p", "WEBDL-1080p"),
+                           row("fake_4k_labels", "radarr-4k", 57, "Arrival (2016): Arrival.2016.2160p.WEB-DL.mkv",
+                               "WEBDL-2160p", "WEBDL-1080p")],
+        "audio_language": []}
+    states = ("would", "set", "left", "old", "over", "wait", "error")
+    wj(os.path.join(sd, "keep-fixed-report.json"), {"at": at(0, 4)[:19], "apply": False, "switches": {
+        k: {"on": False, "rows": v, "note": "", "stood_down": [],
+            "counts": {s_: sum(1 for r in v if r["state"] == s_) for s_ in states}} for k, v in sw.items()}})
 
 
 def write_scorecard(sd):
@@ -1493,8 +1558,9 @@ def demo_preview(do, rest):
         _app, field, value, _ok, words = T.FIX_FIELD_ACTIONS[do]
         before = {"mm-propers": "preferAndUpgrade", "mm-episode-title": "always", "delay-protocol": "usenet",
                   "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False}.get(do)
+        # Reject Blocklisted Torrent Hashes is a torrent indexer's setting: a torrent indexer, never a Usenet one
         name = ("Media management" if do.startswith("mm-") else "delay profile 1" if do == "delay-protocol" else
-                "Orbit NZB")
+                "TorrentHub" if do == "indexer-reject-blocklisted" else "Orbit NZB")
         where = "Prowlarr" if do in T.FIX_PROWLARR_ACTIONS else inst
         return {"title": f"Change {words} in {where}?", "field": field,
                 "rows": [{"id": 1, "name": name, "setting": words, "before": before, "after": value}],
@@ -1517,8 +1583,18 @@ def demo_act(args, timeout=None, stdin=None):
         return _done(args, "imported 1 file (demo: nothing was sent)" if "--apply" in rest else
                      f"would import 1 file: {DOWNLOAD_TITLES.get(_opt(rest, 'download'), 'Prisoners (2013)')} "
                      "[Bluray-1080p] (demo)")
+    if cmd == "mover-pause":
+        # its dry run (the turn-on confirm's "What it would do now"), as arrtool prints it
+        return _done(args, "mover-pause: off; mover idle; schedule daily at 03:40, next "
+                           f"{(NOW + datetime.timedelta(days=1)):%a} 03:40; 0 torrents held\n"
+                           "would stop 3 seeding torrents on the cache before the mover at 03:40\n"
+                           "  Dune.Part.Two.2024.2160p.UHD.BluRay.x265-DEMO\n"
+                           "  Severance.S02E04.1080p.ATVP.WEB-DL.DDP5.1.H.264-DEMO\n"
+                           "  The.Bear.S03.1080p.DSNP.WEB-DL.DDP5.1.H.264-DEMO")
     if cmd == "fix-resolution-label":
         return demo_res_label(args, rest)
+    if cmd == "repair-quality" and "--page" in rest and "--undo" not in rest:
+        return demo_repair_quality(args, rest)
     if cmd == "relabel-replace":
         return demo_replace_label(args, rest)
     if cmd == "restore":
@@ -1615,15 +1691,22 @@ def demo_explain(args):
                   "duplicate_of": None, "same_address": [], "holyarrs": False}]
         return _done(args, json.dumps({"at": at(0), "found": rows}))
     if cmd == "detect-apps" and VARIANT["big"]:
-        # Settings → Integrations → Look for apps (1.F24): a Bazarr that answered, and an Emby folder left over that
-        # doesn't answer (stopped): one app found, one silent folder listed apart
-        return _done(args, json.dumps({"at": at(0), "available": True, "apps": [
-            {"block": "bazarr", "title": "Bazarr", "address": "http://bazarr:6767", "version": "1.4.5",
-             "found": [{"address": "http://bazarr:6767", "version": "1.4.5"}], "folders": ["bazarr"],
-             "found_by": [], "configured": False},
-            {"block": "emby", "title": "Emby", "address": None, "version": None, "folders": ["emby"],
-             "found_by": [], "configured": False}]}))
+        return _done(args, json.dumps(dict(BIG_DETECT, at=at(0))))
     return _done(args, json.dumps({"ok": True, "found": [], "apps": [], "instances": {}, "errors": [], "at": at(0)}))
+
+
+# Settings → Integrations → Look for apps (1.F24): a Bazarr that answered, and an Emby folder left over that doesn't
+# answer (stopped): one app found, one silent folder listed apart. V17: and the other apps it lists (helpers): a Byparr
+# that answered (so the Cloudflare cache card offers to sit in front of it) and a Recyclarr folder (it would fight)
+BIG_DETECT = {"available": True, "apps": [
+    {"block": "bazarr", "title": "Bazarr", "address": "http://bazarr:6767", "version": "1.4.5",
+     "found": [{"address": "http://bazarr:6767", "version": "1.4.5"}], "folders": ["bazarr"],
+     "found_by": [], "configured": False},
+    {"block": "emby", "title": "Emby", "address": None, "version": None, "folders": ["emby"],
+     "found_by": [], "configured": False}],
+    "helpers": [{"key": "solver", "name": "Byparr", "found": [{"address": "http://byparr:8191"}],
+                 "folders": ["byparr"]},
+                {"key": "recyclarr", "name": "Recyclarr", "found": [], "folders": ["recyclarr"]}]}
 
 
 def demo_key_test(args):
@@ -1984,6 +2067,12 @@ def big_config(cfg, tmp):
     cfg.pop("quarantine", None)
     # Folders filled in on Settings after the integrity scan last ran (it still says to set them: big_tasks)
     cfg["storage"] = {"path_map": {"/data/media": "/media"}}
+    # V17: mover pause's cache map filled in (Settings → Rules → Torrent jobs), one folder this container sees and
+    # one it doesn't (each line's check), the switch itself still off
+    cache = os.path.join(tmp, "cache", "torrents")
+    os.makedirs(cache, exist_ok=True)
+    cfg["qbit_writes"] = {"mover_pause": {"enabled": False, "cache_map": {"/data/torrents": cache,
+                                                                          "/data/cross-seed": "/mnt/cache/cross-seed"}}}
     jobs = cfg["service"]["jobs"]
     jobs["leaving-soon"] = {"enabled": False, "at": "06:00"}
     jobs["hygiene-audit"] = {"enabled": True, "at": "07:45", "weekday": "sun"}
@@ -2161,7 +2250,14 @@ def big_fleet_findings(sd):
             "warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(ix_off)} indexers: "
             f"{', '.join(ix_off)} (a removed release can come straight back under another name)",
             "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
-            "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off))
+            "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off,
+            ref={"indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
+    # V17: a Read only library's profile whose cutoff score its formats can never reach: Apps offers the one-setting
+    # fix (Set it to what the formats reach…), as arrtool's fleet check words it
+    insts["radarr-docs"]["findings"].append(T.finding(
+        "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
+        "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
+        ref={"profile": 4, "cutoff": 9000, "max": 6200}))
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB the arr soon refuses "
@@ -2617,6 +2713,7 @@ def big_mismatches(svc, sd):
             f["sceneName"] = base[:-4]
         x = T.remux_row(model, "radarr", "radarr", f"{r['title']} ({r['year']})", r["item"], f)
         remux.append({k_: x.get(k_) for k_ in ("title", "item", "file", "season", "name", "quality", "to", "why")})
+        DEMO_REMUX[("radarr", _int_or(x.get("file")))] = remux[-1]
     # re-encode suspects: HEVC on disk under a name that says x264 (mismatch_report's own test)
     reenc = [{"title": r["title"], "item": r["item"], "season": None, "group": "LEGACY264",
               "name": os.path.basename(r["path"])} for r in ALL_FILES if (r["lib"], r["item"]) in BIG_REENCODED]
@@ -2712,6 +2809,11 @@ def big_groups(sd):
              "suggest": None, "grabs": 2 + i, "instances": ["radarr", "sonarr"][: 1 + i % 2],
              "example": f"Some.Title.2023.1080p.WEB-DL.{g}.x265-{g}" if g in ("x265", "HEVC") else
              f"Some.Title.2023.1080p.WEB-DL.DDP5.1.H.264-{g}"} for i, g in enumerate(new)]
+    # V17: one new group whose grab is named as an AI dub: New release groups preselects LQ, blocked for it
+    rows.append({"group": "Synthvox", "new": True, "known": [], "suggest": None, "grabs": 1, "instances": ["radarr"],
+                 "example": "Some.Title.2023.1080p.WEB-DL.MULTi.Ai.DDP5.1.H.264-Synthvox",
+                 "ai_dub": "Some.Title.2023.1080p.WEB-DL.MULTi.Ai.DDP5.1.H.264-Synthvox"})
+    new = new + ["Synthvox"]
     wj(os.path.join(sd, "groups-report.json"), {"at": at(0, 9), "days": 30, "new": new, "groups": rows})
     # known-groups.json as dict-watch writes it: {group (lower case): [{"source": "Dictionarry", "list": format}]}
     kg = {g.lower(): [{"source": "Dictionarry", "list": t}] for g, t in (
@@ -3448,6 +3550,25 @@ def make_big(svc):
         fn(svc, sd)
     big_agree(svc, sd)
     make_old_results(svc)
+    # V17: Look for apps already pressed (its answer kept for the whole demo, not 5 minutes), so Integrations shows
+    # the apps and helpers it found and the Cloudflare cache card offers to sit in front of the Byparr it found
+    svc.detect_cache = (time.monotonic() + 10 ** 9, dict(BIG_DETECT, at=at(0)))
+    # V17: Prowlarr's FlareSolverr proxy sending past the Cloudflare cache, as arrtool's prowlarr_proxy_findings
+    # words it: Indexers and Apps show Point Prowlarr's proxy here… (after big_prowlarr wrote its report)
+    fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
+    if isinstance(fl.get("prowlarr"), dict):
+        fl["prowlarr"].setdefault("findings", []).append(T.finding(
+            "info", "prowlarr-proxy", "Prowlarr's proxy FlareSolverr sends to http://byparr:8191, "
+            "not to this container's Cloudflare cache", "Point its Host at the cache: Prowlarr → Settings → Indexers → "
+            "the proxy", ref={"proxy": 1}))
+        wj(os.path.join(sd, "fleet.json"), fl)
+    # V17: the last passing config check vouched for other settings than the ones on disk now (a Settings save since):
+    # Tasks shows its amber "settings changed since" line with Check config again
+    ver = T.read_json_quiet(os.path.join(sd, "verified.json")) or {}
+    wj(os.path.join(sd, "verified.json"), dict(ver, desired_hash="0" * 64))
+    # and the torrent check's folder detection: a second qBittorrent's Folders it could fill in
+    wj(os.path.join(sd, T.FOLDER_DETECT_REPORT), {"at": at(0, 3), "clients": {
+        "qbit": {"proposal": {"/downloads": "/data/torrents"}}}})
     svc.save()
 
 
@@ -3517,6 +3638,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_storage(sd, ALL_FILES)
     write_fleet(sd)
     write_scorecard(sd)
+    write_keep_fixed(sd)
     write_plex_check(sd)
     write_leaving_soon(sd)
     write_sweep(sd, ALL_FILES)
@@ -3586,6 +3708,16 @@ def fill_job_logs(svc):
 SCRUB = []        # (this machine's temp and repo folders, what a container would show)
 
 
+def demo_open(body, path):
+    """?__open=<class> (a README shot only): the page's <details class=<class>> folds drawn open, as a click would
+    leave them (the page has no script to open one, and the real page ignores the parameter)"""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(str(path or "")).query)
+    for cls in q.get("__open", []):
+        if re.fullmatch(r"[\w-]{1,40}", cls):
+            body = body.replace(f"<details class={cls}>", f"<details class={cls} open>")
+    return body
+
+
 class DemoHandler(S.Handler):
     def _role(self):                     # the owner's login, so every button shows
         return "admin"
@@ -3644,6 +3776,7 @@ class DemoHandler(S.Handler):
             for old, new in getattr(self.service, "demo_scrub", SCRUB):
                 body = body.replace(old, new)
             body = inline_icons(body)
+            body = demo_open(body, self.path)
         return super()._send(code, body, *a, **kw)
 
 
@@ -3672,7 +3805,8 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("title-series.png", "/title?lib=sonarr&id=103", 1000, "dark", 1200),
          ("storage.png", "/storage?show=holdouts", 1180, "dark", 1440),
          ("leaving-soon.png", "/leaving-soon", 925, "dark", 1100),
-         ("leaving-soon-rules.png", "/__at?u=/leaving-soon&id=rules", 820, "dark", 1440),
+         # the rules fold shown open (demo_open: the page itself has no way to open it without a click)
+         ("leaving-soon-rules.png", "/__at?u=/leaving-soon%3F__open%3Dlsrules&id=rules", 820, "dark", 1440),
          ("title-movie.png", "/title?lib=radarr&id=5", 1150, "dark", 1440),
          ("title-movie-light.png", "/title?lib=radarr&id=5", 1150, "light", 1440),
          ("tiers.png", "/tiers", 1390, "dark", 1440),

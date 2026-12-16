@@ -132,7 +132,8 @@ writes to an arr, applies a plan or turns on a writer. After Save it runs the Ap
 and makes a plan (all read-only), then shows how many files would score wrong and why (Read only libraries aren't
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
-Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page.
+Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. One step is
+optional (1.0.7): **Get alerts on your phone**, done once Settings → Notifications has a target, or with **No thanks**.
 
 ## Your first week
 
@@ -179,7 +180,7 @@ Pages that belong together are one hub with tabs across the top:
 | Ranks | Ranks (headed Rank ladder) · What if · Explain a release · TRaSH compare · Dictionarry |
 | Profiles | Profiles · Templates · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
-| Setup | Steps · Setup wizard |
+| Setup | Steps · Setup wizard · Recommended setup |
 | Tasks and logs | Tasks · Logs · About and support |
 
 A few things work the same on every page:
@@ -259,6 +260,10 @@ A few things work the same on every page:
   *The upgrade search is waiting for the mover check*, its two ways out as two short steps, and one button to
   Settings → General → Safety checks. While it shows, the Setup banner stays hidden (the card is its next step),
   unless the banner has a warning of its own.
+- **After an update:** an amber notice under the headline, *Updated to 1.0.7. Run plan and Apply so the new formats
+  reach your arrs*, with a link to Changes to apply, until the next Apply passes (only while a library is Managed).
+  When reports on Tasks are from before the update or the last Apply it counts them, with **Run all out of date
+  (N)** beside it; they also run again by themselves, a minute apart, after the update.
 - **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
   has rows).
 - **Recent upgrades** (**Recent downloads and upgrades** when a first download is among them, marked *(new)*): the
@@ -285,10 +290,21 @@ sets its quality label to the same source at that size, after a confirm that lis
 section's bar sets the ticked rows the same way, and the title page's Diagnostics has the button too; a file name
 that carries the label, such as *[Bluray-2160p]*, keeps it until the file is renamed on Mis-scored files; **Undo this
 run…** on Activity log → Undo puts the labels back), encodes the
-arr holds as Remux (`repair-quality` fixes them from a terminal; see [commands.md](commands.md)), release groups
+arr holds as Remux (**Fix the label…** on a row, or **Fix the ticked labels…**, on a library that allows it; Undo is
+on Activity log → Undo; `repair-quality` does the same from a terminal, see [commands.md](commands.md)), release groups
 stored wrong, undersized encodes, looping titles, new groups, TRaSH and Dictionarry differences, and titles that never
 find anything.
 
+- **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
+  them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
+  from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
+  language, titles with English in the file but not first (one tip row about your media server's preferred audio
+  language), and looping titles the upgrade search is resting.
+- **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
+  every file.
+- **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
+  again, together; read-only, no confirm page). A row whose button you just pressed says **Fixed just now: checking
+  again…** until its check has run again by itself.
 - **legacy import:** a row or a file whose group is a label Optimizearr gave it (`LEGACY264`, `LEGACY265`,
   `LEGACY264HQ`, `LEGACY264LO`) has a small **legacy import** tag (on To fix rows and cards, Mis-scored files and its
   re-encode suspects, and the title page's files); it links to Help, which says what the label means.
@@ -389,7 +405,9 @@ What queue cleaning found and what it did or would do. It is report only until y
 `service.jobs.queue-clean.apply` to `true`; how to set it up is in [queue-cleaning.md](queue-cleaning.md). Once it
 removes downloads, a removed torrent leaves the client with its files while **Removing torrents from the client** is
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
-trackers' torrents and Usenet data are never deleted.
+trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
+with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
+Queue shows the latest few under **Recent strikes**.
 
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
@@ -424,7 +442,7 @@ trackers' torrents and Usenet data are never deleted.
 - **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search** on its confirm page (from
   `blocklist-report`).
 - **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
-  jobs, off until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
+  jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message), entries from an indexer the library no longer has, and good releases
   blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
@@ -913,6 +931,18 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
 
 - **Setup** (`/setup`): the first-run steps, each title a link to its page and a button for the next one, and **Run
   the setup wizard**.
+- **Recommended setup** (`/setup/recommended`, a tab of Setup): every change Optimizearr would make, worked out from
+  what its jobs last read, grouped: arr settings (the Apps fixes, each for every library that has it), indexer
+  priorities (the scorecard's suggestions), fix searches (a number a day for each kind with titles waiting, only while
+  the upgrade search is on and the kind is off), date fix libraries (a Plex, Jellyfin or Emby library an arr feeds that
+  isn't ticked), folder mappings and notifications (links). Each row is pre-ticked with a one-line reason; a preference
+  (Episode Title Required) is not. **Apply the ticked…** asks first on one confirm page that lists every change (red,
+  with a tick box, when it turns a fix search on), then runs each through its own button's check or a Settings save;
+  the result lists each row's outcome. What you leave unticked (or mark **Don't suggest this again**) is recorded as
+  declined in `state/decisions.json` and isn't offered again unless what it depends on changes; a value you set
+  yourself is never "corrected". An applied row shows as applied for a day, until the check behind it runs again.
+  **Check my setup again** reads it all again and shows only what's new since. Status links here while anything is
+  open, and the Activity log lists the latest decisions.
 - **Apps** reads top-down: a summary strip whose warnings link to their sections, Radarr and Sonarr (the health table,
   then each library's findings), the settings matrix and 4K coverage, the read-only arrs (Lidarr, Readarr and
   Whisparr: version, health, naming and media-management settings; never written), settings that differ between
@@ -979,8 +1009,8 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   "1 of 13 shown"; the suggested priorities button still sets all of them and says so. Libraries in step with
   Prowlarr are one folded line of names, and libraries Prowlarr has no app for one line together. A row's buttons
   are named under the table only when a row has them; the toolbar's **Fakes on To fix** shows only while the
-  scorecard found groups that keep sending fakes. **RSS load per library** (the weekly `load-report` job, off until
-  you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day and
+  scorecard found groups that keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new
+  config, off in an older one until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day and
   grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
 - **Tasks and logs → Tasks** (`/system/tasks`): every job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
@@ -1038,6 +1068,25 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
 
 The jobs in detail:
 
+- **Run all out of date (N)** and **Run all read-only checks (N)** sit above the jobs: the first queues every
+  read-only check whose result is from before the update or the last Apply, or stopped on a setting saved since; the
+  second every read-only check that is on, with a rough time from their last runs. No confirm page (nothing changes),
+  and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
+  minutes, are left out and named. Writers are never in a Run all, and neither are detect-deletions (Run now only),
+  backups, posters or the template lists.
+- **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
+  the read-only check behind it a minute later (several presses in a row queue one run; a check already queued
+  isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
+  fix button the check behind its list, a torrent button the torrent check, a media server card or button its media
+  server check, an integration card the check that reads that app. Every Settings save runs the config check too,
+  once nothing is staged (only once a check has passed before: during the first setup it would only fail); that
+  is the real check, and the upgrade search's wait clears only when it passes. Finishing the setup wizard queues the
+  config check after its first look and plan; the wizard's done page says it is checking, then whether it passed. A
+  pass lets an upgrade search that is on start by its own rules (Report only, its safety checks); a failure of that
+  first check, before any check has passed, is said there and on Setup, not pushed. An Apply
+  that passed runs Edits in the arrs and the audit again. Reports cover every library, so the whole report is
+  re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
+  back) until then; if the check finds it again it says **Still found after the fix**.
 - **Run now** is offered for every read-only job (the config check, edits in the arrs, the Apps check, the audit and
   every report job, 35 in all: `RUN_NOW` in service.py), once per job per 2 minutes; while it cools down the button
   says when it is ready ("Run now (ready in 2 min)") with the reason beside it. detect-deletions gets it only once it is on (it sends only Refresh). Jobs that
@@ -1057,7 +1106,8 @@ The jobs in detail:
 
 ## Settings
 
-Settings is one sidebar link; its sections are a tab row on the page, each at its own `/settings?tab=` address (the
+Settings is a folding group in the sidebar (open on a Settings page, its tab marked), one link a section; the same
+sections are a tab row on the page, each at its own `/settings?tab=` address (the
 heading and the browser tab name the section, e.g. *Settings · Notifications*; `/settings` alone opens Libraries (the gear's tab), or
 Login while the page has no password). Every save shows a confirm page first, passes the model check and keeps the old
 file in `state/config-backups/`. A form drawn before another tab's save, a hand edit of the file or a change staged
@@ -1072,6 +1122,17 @@ the message links **Config backups**, and a confirm page's Cancel goes back to t
 locks a form, "Off: …" is written beside its button (a locked **Remove…** opens its fold) and the banner names each
 locked form (the Libraries tab's types form as "Library types", and the Add and Remove forms by name).
 
+- **Report only** (General): one switch that holds every writer at once, for troubleshooting. While it is on, a
+  banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
+  something is refused ("Report only is on"); each job keeps its own setting. Turning it on is a plain save; turning
+  writers back on is a red confirm with a tick box.
+- **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only.
+- **Ignored downloads** (Rules): one list, a line each (`hash: …`, `tag: …`, `category: …`, `tracker: …`,
+  `client: …`). Queue cleaning never removes a match, and the torrent buttons and torrent jobs leave it out. Each
+  feature's own exceptions still apply.
+- **Schedule:** a job runs at a time, every so many hours or minutes (15 minutes at least; stored as hours), or on
+  an advanced cron line (five fields: minute hour day-of-month month day-of-week, in the container's time zone;
+  `service.jobs.<job>.cron`). A long field help sits behind a **?** beside the field; short help stays under it.
 - **Keys:** a row for each key your config uses (Plex, Jellyfin, Emby, Tautulli, Seerr, each Bazarr, SABnzbd, NZBGet,
   qBittorrent, Transmission, Deluge, rTorrent, cross-seed, Unpackerr and each notification target's variable; with a
   static connection also Prowlarr and the arrs, named like *Radarr API key (library: radarr-4k)*). With the local
@@ -1158,7 +1219,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   Managed since that a list still names gets a row with only its ticked boxes, to take it out. On a config the first
   start wrote, a banner at the top has **Start the jobs**, which ends the first-start quiet; libraries stay Read only and
   every writer keeps its own switch, off.
-- **Schedule:** turn jobs and the upgrade search on or off and set their times. A job's **Change** fold also has its
+- **Schedule:** each fold with read-only checks that are on has **Run these now (N)**, which queues them (no
+  confirm page; the jobs that change things never). Turn jobs and the upgrade search on or off and set their times. A job's **Change** fold also has its
   **time limit** in minutes (`service.jobs.<job>.timeout_min`, 1 to 1440; blank is the built-in limit, shown grey in
   the field): a run that takes longer is stopped and alerts. A job that ran out of time on Tasks links straight to
   this field. Each fold says how many of its jobs
@@ -1253,6 +1315,14 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   confirm, `integrity_scan.replace_corrupt`), **Deleted file check** (`detect_deletions.max_per_run`, 1 to 200),
   **Apps check** (`fleet.file_loss_alarm`, `fleet.failing_hours`), **Watch audit** (`watch_audit.unwatched_days`,
   `rewatch_plays`) and **Subtitle check** (`sub_audit.languages`, one a line). Turning a switch off is a plain save.
+  Last, **Keep it fixed** (1.0.7): one switch per fix you accepted once (`keep_fixed.reject_blocklisted`,
+  `prefer_torrent`, `date_fix_libraries`, `indexer_priorities`, `fake_4k_labels`, `audio_language`). **Turn on…** is
+  a red confirm; the `keep-fixed` job (Settings → Schedule, daily at 04:20) then makes that fix again by itself where
+  the same problem comes back, capped a run, and each switch shows its dry run under it (what it would change now,
+  what it leaves alone and why). The two file switches (fake 4K labels, no audio in your language) fix the files
+  there now too, oldest found first, at most 25 or 50 a run until done; their dry run and red confirm say how many
+  ("6 files now, then new ones as they arrive; at most 25 a run"). Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and
+  To fix's 4K HDR and Audio language bulk buttons have a **Keep this fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
   server's IP and the appdata folder, which show only under Local; one help line per option, linking Libraries and
@@ -1358,6 +1428,15 @@ and app records carry keys and cookies). The confirm's table names each row's pl
 app**), and its button repeats the action (**Set Do not Prefer**, **Disable it**). **Changed from this page** lists
 the last 7 days of them with **Undo…**, which writes the old value back the same way.
 
+**Same fix in several libraries** (at the top of Apps): a fix whose button shows in two or more libraries gets one
+row, the libraries each a tick box (all ticked; Read only ones say so), and **Apply to N libraries…**. Its confirm
+page shows every library's setting now → after (and, for an indexer setting, the indexers in each), with a tick box to
+leave any library out; it is the same colour as the single button's. Each library is then sent the single button's own
+command, one at a time, read again right before it is sent (a library already set is skipped and said), and journaled
+on its own; one library's error doesn't stop the others, and the result lists each library's outcome. Undo: each
+library's **Undo…** under Changed from this page, or **Undo all from this press…** on the result page and in the box
+(for 7 days). One fix a press, at most 20 libraries.
+
 | Button | What it changes |
 |---|---|
 | **Retest…** / **Retest all…** | A failing Prowlarr indexer: Prowlarr's own test (no setting changes) |
@@ -1376,7 +1455,12 @@ gone (Prowlarr can't open or save it, so it can't be disabled first; no undo), a
 unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
 (the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
 the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
-above what a profile's formats can reach has no button: the row says why and links to Changes to apply.
+above what a profile's formats can reach has no button on a Managed library: the row says why and links to Changes to
+apply. On a Read only library, or an add-on library whose thresholds don't set the cutoff, **Set it to what the
+formats reach…** sets that one number (Upgrade Until Custom Format Score) to the most the profile's formats can reach
+together; **Changed from this page** has its Undo. **Point Prowlarr's proxy here…** (Indexers → Prowlarr indexer
+health and the Apps Cloudflare card) changes only the Host of a FlareSolverr proxy in Prowlarr that points somewhere
+other than this container's cache, after Prowlarr's own test passes; **Put the old host back…** undoes it.
 
 ## How the page behaves
 

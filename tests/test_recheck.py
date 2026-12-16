@@ -1,0 +1,424 @@
+"""Re-check by itself after a fix or a save, after an Apply and after an update; the "Fixed just now" line; the
+after-update notice and the Changes badge; the Run all buttons (1.0.7). Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime
+import inspect
+import json
+import os
+import re
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+
+SENTINELS = ("act", "section", "page-write")
+
+
+def page_posts():
+    """every POST path the page knows: the *_POST constants, the *_POSTS lists and the literal paths in _post"""
+    posts = {v for k, v in vars(S).items() if k.endswith("_POST") and isinstance(v, str) and v.startswith("/")}
+    for k, v in vars(S).items():
+        if k.endswith("_POSTS") and isinstance(v, (tuple, list, set, frozenset)):
+            posts |= {x for x in v if isinstance(x, str)}
+    src = inspect.getsource(S.Handler._post)
+    head = src[src.index("if path not in ("):src.index("return self._send(404")]
+    posts |= set(re.findall(r'"(/[a-z][a-z/-]*)"', head))
+    return posts
+
+
+def bg_kinds():
+    """the slow buttons' kinds act_start runs (job_f = {"do": ...})"""
+    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"[,}]', inspect.getsource(S.Handler)))
+
+
+def sections():
+    found = set(re.findall(r'sec == "([a-z_]+)"', inspect.getsource(S.config_mutation)))
+    return set(S.SETTINGS_SECTION_TAB) | found | {"stop_checking", "stop_checking_undo"}
+
+
+class Table(unittest.TestCase):
+    """every page write gate and every Settings save names its re-check (or says why it has none)"""
+
+    def check_entry(self, where, key, val, sentinels=()):
+        self.assertIsInstance(val, tuple, f"{where} {key}")
+        jobs, why = val
+        if jobs in sentinels:
+            return
+        if jobs == S._BLOCK:
+            return
+        self.assertIsInstance(jobs, tuple, f"{where} {key}")
+        for n in jobs:
+            self.assertTrue(S.recheck_ok_job(n), f"{where} {key}: {n} is not a read-only check Run now allows")
+        if not jobs:
+            self.assertTrue(isinstance(why, str) and len(why) > 8, f"{where} {key}: no re-check needs a reason")
+
+    def test_every_post_has_an_entry(self):
+        posts = page_posts()
+        self.assertGreater(len(posts), 40)
+        missing = sorted(p for p in posts if p not in S.RECHECK_POSTS)
+        self.assertEqual(missing, [], "a page POST with no re-check entry: add it to RECHECK_POSTS")
+        for p, v in S.RECHECK_POSTS.items():
+            self.check_entry("post", p, v, SENTINELS)
+
+    def test_every_button_has_an_entry(self):
+        kinds = set(S.PAGE_ACTS) | bg_kinds()
+        self.assertIn("relabel", kinds)
+        self.assertIn("queue-bulk", kinds)
+        self.assertEqual(sorted(k for k in kinds if k not in S.RECHECK_ACTS), [])
+        for k, v in S.RECHECK_ACTS.items():
+            self.check_entry("act", k, v)
+
+    def test_every_save_and_card_has_an_entry(self):
+        self.assertEqual(sorted(s for s in sections() if s not in S.RECHECK_SECTIONS), [])
+        for k, v in S.RECHECK_SECTIONS.items():
+            self.check_entry("section", k, v)
+        self.assertEqual(sorted(b for b in S.INTEGRATION_EDITORS if b not in S.RECHECK_BLOCKS), [])
+        for b, jobs in S.RECHECK_BLOCKS.items():
+            self.assertTrue(all(S.recheck_ok_job(n) for n in jobs), b)
+        for k, v in S.RECHECK_PAGE_WRITES.items():
+            self.check_entry("page-write", k, v)
+
+    def test_page_write_kinds_covered(self):
+        kinds = set(re.findall(r'kind (?:==|in) \(?"(rename-[a-z]+|restore)"', inspect.getsource(S.Service)))
+        kinds |= set(re.findall(r'"(rename-[a-z]+)"', inspect.getsource(S.Service.page_write_refusal)))
+        self.assertTrue(kinds)
+        self.assertEqual(sorted(k for k in kinds if k not in S.RECHECK_PAGE_WRITES), [])
+
+    def test_writers_never(self):
+        writers = [n for n in S.JOB_ORDER if n not in S.RUN_NOW] + ["detect-deletions"]
+        for kind, table in (("act", S.RECHECK_ACTS), ("section", S.RECHECK_SECTIONS), ("post", S.RECHECK_POSTS),
+                            ("page-write", S.RECHECK_PAGE_WRITES)):
+            for key in table:
+                for block in [None] + list(S.RECHECK_BLOCKS):
+                    for back in (None, "/fix?area=hdr", "/fix?area=torrents#x", "/fix?area=queue"):
+                        got = S.recheck_jobs(kind, key, block=block, back=back)
+                        self.assertFalse(set(got) & set(writers), (kind, key, got))
+
+    def test_jobs_for_a_to_fix_button_add_its_area(self):
+        self.assertEqual(S.recheck_jobs("act", "delete-file", back="/fix?area=hdr"), ("audit", "hdr-audit"))
+        self.assertEqual(S.recheck_jobs("act", "delete-file", back="/fix?tab=problems"), ("audit",))
+        # a button with no re-check of its own gains none from where it was pressed
+        self.assertEqual(S.recheck_jobs("act", "search", back="/fix?area=hdr"), ())
+        self.assertEqual(S.recheck_jobs("section", "integration", block="qbit"), ("torrent-audit",))
+        self.assertEqual(S.recheck_jobs("section", "integration", block="nope"), ())
+        self.assertEqual(S.recheck_jobs("act", "not-a-button"), ())
+
+
+class Base(C.ServiceBase):
+    JOBS = {"verify": {"enabled": True}, "drift": {"enabled": True}, "fleet": {"enabled": True},
+            "audit": {"enabled": True}, "scorecard": {"enabled": True}, "groups-report": {"enabled": False}}
+
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service(dict(self.JOBS))
+        self.svc.svc["exec_prefix"] = ""
+        self.quiet()
+
+    def quiet(self):
+        for n in list(self.svc.next):
+            self.svc.next[n] = None            # nothing scheduled: only what a test queues runs
+        self.runner.calls.clear()
+
+    def tick_until(self, seconds, step=10):
+        for _ in range(int(seconds // step)):
+            self.clock.advance(seconds=step)
+            self.svc.tick()
+
+
+class AfterAFix(Base):
+    def test_fix_queues_its_check_once_a_minute_later(self):
+        got = self.svc.recheck_after("act", "delay-protocol", scope="radarr", item="7")
+        self.assertEqual(got, ("fleet",))
+        self.svc.recheck_after("act", "mm-propers", scope="radarr")        # a second press joins the first
+        self.svc.tick()
+        self.assertEqual(self.runner.calls, [])
+        st = self.svc.fix_state("fleet", "radarr", "delay-protocol", "7")
+        self.assertEqual(st["state"], "checking")
+        self.assertIsNone(self.svc.fix_state("fleet", "radarr", "delay-protocol", "8"))   # another record
+        self.assertIsNone(self.svc.fix_state("fleet", "sonarr", "delay-protocol", "7"))   # another library
+        self.tick_until(70)
+        self.assertEqual(self.runner.calls, ["fleet"])
+        self.assertIn("fleet", self.svc.manual | {"fleet"})
+        st = self.svc.fix_state("fleet", "radarr", "delay-protocol", "7")
+        self.assertEqual(st["state"], "after")
+        self.tick_until(200)
+        self.assertEqual(self.runner.calls, ["fleet"])                      # once
+        self.clock.advance(seconds=S.RECHECK_KEEP + 1)
+        self.assertIsNone(self.svc.fix_state("fleet", "radarr", "delay-protocol", "7"))
+
+    def test_already_queued_is_not_queued_twice(self):
+        self.svc.queue.append("fleet")
+        self.svc.recheck_after("act", "arr-retest", scope="radarr")
+        self.clock.advance(seconds=61)
+        self.svc.tick()                       # runs the queued one
+        self.svc.tick()
+        self.assertEqual(self.runner.calls, ["fleet"])
+
+    def test_job_off_is_never_queued(self):
+        self.svc.svc["jobs"]["fleet"] = {"enabled": False}
+        self.assertEqual(self.svc.recheck_after("act", "mm-propers", scope="radarr"), ())
+        self.tick_until(90)
+        self.assertEqual(self.runner.calls, [])
+
+    def test_state_file_survives_a_restart(self):
+        self.svc.recheck_after("act", "indexer-priority", scope="prowlarr", item="12")
+        with open(os.path.join(self.cfg["state_dir"], S.RECHECK_FILE)) as fh:
+            d = json.load(fh)
+        self.assertEqual(sorted(d["due"]), ["fleet", "scorecard"])
+        self.assertEqual({e["item"] for e in d["fixes"]}, {"12"})
+        self.assertNotIn("key", json.dumps(d).lower().replace("keep", ""))
+        svc2 = S.Service(self.cpath, runner=self.runner, clock=self.clock, notifier=lambda *a: None)
+        self.assertEqual(sorted(svc2.recheck_due), ["fleet", "scorecard"])
+        self.assertEqual(svc2.fix_state("scorecard", "prowlarr", "indexer-priority", "12")["state"], "checking")
+
+    def test_act_hooks_the_recheck(self):
+        class R:
+            returncode, stdout, stderr = 0, json.dumps({"ok": True, "message": "done"}) + "\n", ""
+        self.svc.act_runner = lambda *a, **k: R()
+        self.svc.act_args = lambda f: (["act", f["do"]], ("k", f["do"]))
+        self.svc.act({"do": "mm-propers", "instance": "radarr", "back": "/apps"})
+        self.assertIn("fleet", self.svc.recheck_due)
+        self.svc.act({"do": "delete-file", "instance": "radarr", "item": "5", "back": "/fix?area=hdr",
+                      "understood": "1"})
+        self.assertIn("audit", self.svc.recheck_due)
+        self.assertEqual(self.svc.fix_state("audit", "radarr", item="5")["state"], "checking")
+
+    def test_a_bulk_press_marks_each_row_it_changed(self):
+        # Apply to all's result names each library and button it changed: each Apps row says "Fixed just now"
+        res = {"ok": False, "refs": [{"scope": "radarr", "do": "mm-propers", "item": None}]}
+        self.svc.slow_recheck({"do": "apps-bulk"}, res)
+        self.assertEqual(sorted(self.svc.recheck_due), ["fleet"])
+        self.assertEqual(self.svc.fix_state("fleet", "radarr", "mm-propers")["state"], "checking")
+        self.assertIsNone(self.svc.fix_state("fleet", "sonarr", "mm-propers"))
+        # nothing changed and an error: nothing queued
+        self.svc.recheck_due.clear()
+        self.svc.slow_recheck({"do": "apps-bulk"}, {"ok": False, "refs": []})
+        self.assertEqual(self.svc.recheck_due, {})
+
+    def test_remux_label_rows_say_fixed_just_now(self):
+        rid = "mislabeled-remux:radarr:41"
+        refs = S.fix_row_refs([rid, "mislabeled-remux:radarr:99"],
+                              {rid: {"library": "radarr", "files": [(41, "Bluray-1080p")], "ok": True},
+                               "mislabeled-remux:radarr:99": {"library": "radarr", "files": [], "ok": False}})
+        self.assertEqual(refs, [{"scope": "radarr", "row": rid}])
+        self.svc.slow_recheck({"do": "remuxlabel", "refs": refs}, {"ok": True, "message": "done"})
+        self.assertIn("audit", self.svc.recheck_due)
+        self.assertEqual(S.RECHECK_FIX_JOBS["mislabeled-remux"], "audit")
+        self.assertEqual(S.recheck_state("audit", row=rid)["state"], "checking")
+        self.assertIsNone(S.recheck_state("audit", row="mislabeled-remux:radarr:42"))
+        self.assertIsNone(S.recheck_state("audit", "radarr", item="41"))      # a row id, not an arr id
+        self.assertIsNone(S.recheck_state("audit", row="misscored:radarr:41"))
+
+    def test_a_failed_button_queues_nothing(self):
+        class R:
+            returncode, stdout, stderr = 1, "STOP: refused\n", ""
+        self.svc.act_runner = lambda *a, **k: R()
+        self.svc.act_args = lambda f: (["act", f["do"]], ("k", f["do"]))
+        with self.assertRaises(RuntimeError):
+            self.svc.act({"do": "mm-propers", "instance": "radarr"})
+        self.assertEqual(self.svc.recheck_due, {})
+
+
+class AfterASave(Base):
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.cfg["state_dir"], "verified.json"), "w") as fh:
+            json.dump({"at": "2026-12-01T03:30:00"}, fh)           # a config check passed before
+
+    def test_first_setup_runs_no_check(self):
+        os.remove(os.path.join(self.cfg["state_dir"], "verified.json"))
+        self.assertTrue(self.save())
+        self.quiet()
+        self.tick_until(120)
+        self.assertEqual(self.runner.calls, [])
+
+    def save(self):
+        def mutate(c):
+            c.setdefault("notify", {})["digest_at"] = "07:15"
+        return self.svc.save_config(mutate, "test save")
+
+    def test_save_runs_the_config_check_once_nothing_is_staged(self):
+        self.assertTrue(self.save())
+        self.quiet()
+        self.tick_until(50)
+        self.assertEqual(self.runner.calls, [])
+        self.tick_until(30)
+        self.assertEqual(self.runner.calls, ["verify"])
+        self.assertEqual(self.svc.jobs["verify"]["rc"], 0)          # the real check ran; its result decides
+
+    def test_staged_changes_hold_the_check(self):
+        self.svc.stage({"kind": "decision", "key": "require_x264_text", "enabled": "on"})
+        self.assertTrue(self.save())
+        self.quiet()
+        self.tick_until(200)
+        self.assertNotIn("verify", self.runner.calls)
+        self.svc.discard()
+        self.tick_until(20)
+        self.assertIn("verify", self.runner.calls)
+
+    def test_a_failing_check_is_never_marked_passed(self):
+        self.runner.rcs["verify"] = 1
+        self.assertTrue(self.save())
+        self.quiet()
+        self.tick_until(80)
+        self.assertEqual(self.runner.calls, ["verify"])
+        self.assertNotEqual(self.svc.jobs["verify"].get("rc"), 0)
+        self.assertFalse(self.svc.jobs["verify"].get("passed") and
+                         self.svc.jobs["verify"]["passed"] == self.svc.jobs["verify"]["last"])
+
+    def test_nothing_changed_runs_nothing(self):
+        self.assertFalse(self.svc.save_config(lambda c: None, "nothing"))
+        self.tick_until(100)
+        self.assertEqual(self.runner.calls, [])
+
+
+class AfterApplyAndUpdate(Base):
+    def test_apply_that_passed_reruns_drift_and_audit(self):
+        self.svc.recheck_after("post", S.APPLY_POST, delay=5)
+        self.assertEqual(sorted(self.svc.recheck_due), ["audit", "drift"])
+        src = inspect.getsource(S.Service.run_apply)
+        self.assertIn('self.recheck_after("post", APPLY_POST', src)
+        # only on the branch where the Apply passed
+        self.assertLess(src.index('self.resolve("apply from the page failed"'), src.index("self.recheck_after("))
+
+    def test_out_of_date_counts_before_apply(self):
+        for n in ("drift", "audit", "fleet"):
+            self.svc.jobs[n] = {"last": S.iso(self.clock()), "rc": 0, "summary": "ok", "ver": T.VERSION}
+        self.assertEqual(self.svc.out_of_date_jobs(), [])
+        self.clock.advance(minutes=5)
+        self.svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
+        self.assertEqual(sorted(self.svc.out_of_date_jobs()), ["audit", "drift"])
+
+    def update_state(self):
+        st = {"tool_version": "1.0.0", "jobs": {n: {"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x",
+                                                    "ver": "1.0.0"} for n in ("fleet", "audit", "scorecard")}}
+        with open(os.path.join(self.cfg["state_dir"], "service.json"), "w") as fh:
+            json.dump(st, fh)
+        return S.Service(self.cpath, runner=self.runner, clock=self.clock, notifier=lambda *a: None)
+
+    def test_update_reruns_old_reports_a_minute_apart(self):
+        svc = self.update_state()
+        due = sorted(svc.recheck_due.items(), key=lambda x: x[1])
+        self.assertEqual([n for n, _ in due], ["fleet", "audit", "scorecard"])
+        gaps = [(due[i + 1][1] - due[i][1]).total_seconds() for i in range(len(due) - 1)]
+        self.assertEqual(gaps, [S.UPDATE_STAGGER] * 2)
+        self.assertEqual((due[0][1] - self.clock()).total_seconds(), S.UPDATE_STAGGER)
+        au = svc.after_update()
+        self.assertTrue(au["plan"])
+        self.assertEqual(au["version"], T.VERSION)
+        self.assertEqual(svc.changes_badge()[1], "warn")
+        html = S.after_update_html(au)
+        self.assertIn(f"Updated to {T.VERSION}. Run plan and Apply", html)
+        self.assertIn("href='/changes'", html)
+        self.assertIn(f"value='{S.RUN_ALL_OLD}'", html)
+        # an Apply that passed after the update ends the plan line
+        self.clock.advance(minutes=1)
+        svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
+        self.assertFalse((svc.after_update() or {}).get("plan"))
+
+
+class RunAll(Base):
+    def test_run_all_checks_skips_busy_and_writers(self):
+        self.svc.queue.append("audit")
+        msg = self.svc.run_all(S.RUN_ALL_CHECKS)
+        self.assertIn("Queued", msg)
+        self.assertNotIn("drift", [n for n in self.svc.queue if self.svc.queue.count(n) > 1])
+        self.assertEqual(self.svc.queue.count("audit"), 1)
+        for n in self.svc.queue:
+            self.assertTrue(S.recheck_ok_job(n), n)
+        self.assertIn(S.job_label("audit")[0], msg.split("Left out")[1])
+        again = self.svc.run_all(S.RUN_ALL_CHECKS)
+        self.assertTrue(again.startswith("Nothing new to run."), again)
+
+    def test_unknown_kind_refused(self):
+        for bad in ("run-all-queue-clean", "queue-clean", "run-all-fold-x", ""):
+            with self.assertRaises(ValueError):
+                self.svc.run_all(bad)
+
+    def test_fold_and_fix_kinds(self):
+        core = self.svc.run_all_jobs(S.RUN_ALL_FOLD + "0")
+        self.assertTrue(set(core) <= set(S.SCHEDULE_CORE), core)
+        self.assertIn("verify", core)
+        self.assertEqual(self.svc.run_all_jobs(S.RUN_ALL_FOLD + "1"), [])      # the writers' fold: never
+        self.assertEqual(self.svc.run_all_jobs(S.RUN_ALL_FOLD + "9"), [])
+        fix = self.svc.run_all_jobs(S.RUN_ALL_FIX)
+        self.assertIn("audit", fix)
+        self.assertNotIn("queue-clean", fix)
+
+    def test_jobs_run_post_takes_run_all(self):
+        src = inspect.getsource(S.Handler._post)
+        self.assertIn("RUN_ALL_RX.match", src)
+        self.assertTrue(S.RUN_ALL_BACKS <= S.RUN_ALL_BACKS)
+
+    def test_counts_and_tasks_row(self):
+        c = self.svc.run_all_counts()
+        self.assertGreater(c["checks"], 0)
+        row = S.run_all_row(dict(c, old=2, minutes=6))
+        self.assertIn("Run all out of date (2)", row)
+        self.assertIn(f"Run all read-only checks ({c['checks']})", row)
+        self.assertIn("about 6 minutes", row)
+        self.assertEqual(S.run_all_row({"old": 0, "checks": 0}), "")
+        self.assertEqual(S.run_all_row(None), "")
+
+
+class Pages(Base):
+    def test_fixed_row_on_apps(self):
+        self.svc.recheck_after("act", "delay-protocol", scope="radarr", item="4")
+        rows = S.fleet_rows("arr", "radarr", [{"sev": "warning", "check": "delay-profile", "key": "delay-profile",
+                                               "msg": "Prefers Usenet <b>", "ref": {"delay": 4, "to": "torrent"}}],
+                            "", "radarr", self.svc.libs())
+        self.assertEqual([a.get("target") for a in rows[0]["acts"]], ["4"])
+        self.assertEqual(rows[0]["fixed"]["state"], "checking")               # fleet_rows asked fix_state itself
+        html = S._findings_table(rows, back="/apps")
+        self.assertIn("Fixed just now", html)
+        self.assertIn("checking again", html)
+        self.assertIn("Prefers Usenet &lt;b&gt;", html)
+        self.assertNotIn("<form", html)                                  # its buttons wait for the check
+        self.tick_until(70)
+        rows = S.fleet_rows("arr", "radarr", [dict(rows[0], acts=None, fixed=None)], "", "radarr", self.svc.libs())
+        self.assertIn("Still found after the fix", S._findings_table(rows, back="/apps"))
+
+    def test_fix_line_words(self):
+        self.assertEqual(S.recheck_fix_line(None), "")
+        self.assertIn("Fixed just now", S.recheck_fix_line({"state": "checking", "job": "audit"}))
+        self.assertIn("at 14:02", S.recheck_fix_line({"state": "after", "job": "audit", "ran": "2026-12-04T14:02:00"}))
+
+    def test_nav_badge_amber_with_words(self):
+        self.svc.stage({"kind": "decision", "key": "require_x264_text", "enabled": "on"})
+        b = self.svc.nav_state()["badges"]["/changes"]
+        self.assertEqual(b[:2], (1, "warn"))
+        nav = S.nav_html("/", badges={"/changes": b})
+        self.assertIn("class='n warn' title='1 change staged, not applied yet'", nav)
+
+    def test_status_notice_is_escaped_and_placed(self):
+        st = self.svc.status()
+        st["after_update"] = {"version": "<x>", "plan": True, "old": 3}
+        html = S.render(st, self.svc.libs())
+        self.assertIn("Updated to &lt;x&gt;", html)
+        self.assertIn("Run all out of date (3)", html)
+        self.assertNotIn("Updated to <x>", html)
+
+    def test_schedule_fold_button_is_its_own_form(self):
+        view = {"jobs": {"fleet": {}, "verify": {}, "audit": {}, "mover-pause": {}},
+                "instances": {}, "modes": {}, "ladders": []}
+        html = S.render_settings([], True, tab="schedule", view=view)
+        self.assertIn("Run these now (", html)
+        forms = re.findall(r"<form id='ra-(\d)'[^>]*action='/jobs/run'>", html)
+        self.assertTrue(forms)
+        for i in forms:
+            self.assertIn(f"form='ra-{i}'", html)
+            self.assertIn(f"value='{S.RUN_ALL_FOLD}{i}'", html)
+        # never inside the Save form
+        save = re.search(r"<form method=post action='/settings/config'><input type=hidden name=section "
+                         r"value=schedule>.*?</form>", html, re.S).group(0)
+        self.assertNotIn("action='/jobs/run'", save)
+
+
+if __name__ == "__main__":
+    unittest.main()

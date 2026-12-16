@@ -33,8 +33,13 @@ SECTION_CASES = {
     "start_jobs": "skip",              # seeded configs only: test_seeds
     "sweep_on": {},
     "ls_delete": "skip", "quarantine_on": "skip", "writer_switch": "skip",   # writer switches: their own tests
+    "report_only": {"enabled": "on"},
+    "ignored_downloads": {"ignored": "tag: keep\ntracker: tracker.example.org\nclient: qbit\nhash: abc123\n"
+                                     "category: seed-only"},
     "ro_exceptions": "skip",           # read-only libraries only: tests/test_d105_config_fields.py
     "storage_folders": {"storage_path_map": "/data = /host/media"},
+    "cloudflare": {"cf_action": "on", "cf_solver_url": "http://byparr:8191"},
+    "mover_pause": {"mp_cache_map": "/data = /host/cache/data", "mp_lead_minutes": "30", "mp_schedule": "40 3 * * *"},
     "host_guards": {"g_mover": "none", "g_parity": "read"},   # test_host_guards_field has the paths and the confirm
     # Leaving Soon's libraries: a server, library and rule each (test_jellyfin_emby_parity has the media servers)
     "ls_libraries": {"srv~radarr": "plex", "sec~radarr": "Movies", "wm~radarr": "365"},

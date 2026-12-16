@@ -212,7 +212,9 @@ class Badges(C.ServiceBase):
         svc.running = "drift"
         ns = svc.nav_state()
         # the queue's waiting downloads are To fix problems: counted there, not again on Queue
-        self.assertEqual(ns["badges"], {"/changes": (1, "mut"), "/apps": (2, "bad")})    # staged: grey
+        # staged: amber, like To fix's warn count (1.0.7), with its own words
+        self.assertEqual(ns["badges"], {"/changes": (1, "warn", "1 change staged, not applied yet"),
+                                        "/apps": (2, "bad")})
         self.assertEqual(ns["running"], "drift")
         svc.running = None
         svc.sweep["state"] = "running"

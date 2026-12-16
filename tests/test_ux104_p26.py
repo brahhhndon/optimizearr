@@ -269,12 +269,13 @@ class FixLeadAndGear(unittest.TestCase):
     def test_gear_and_sidebar_settings_open_the_same_tab(self):
         page = S.nav_fill(S.page("Status", ""), "/", 0, {})
         gear = re.search(r"<a href='([^']+)' title='Settings[^']*' aria-label='Settings[^']*'>", page).group(1)
-        side = re.search(r"<a href='(/settings[^']*)'[^>]*>Settings</a>", page).group(1)
+        # 1.0.7: the sidebar's Settings group: its first link is the landing tab
+        side = re.search(r"gi-settings'>Settings</summary><div class=sub><a href='(/settings[^']*)'", page).group(1)
         self.assertEqual(gear, side)
         self.assertEqual(gear, "/settings?tab=libraries")
         s, served = get(DEMO.port, "/")
         self.assertIn("<a href='/settings?tab=libraries' title='Settings'", served)
-        self.assertRegex(served, r"<a href='/settings\?tab=libraries'[^>]*>Settings</a>")
+        self.assertRegex(served, r"Settings</summary><div class=sub><a href='/settings\?tab=libraries'")
 
 
 if __name__ == "__main__":

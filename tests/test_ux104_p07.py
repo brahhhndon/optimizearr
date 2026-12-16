@@ -245,7 +245,7 @@ class Rows(unittest.TestCase):
         # bulk-bar-placement (round 26): Select all (n) sits inside the nowrap span with the button
         # the cap hides while nothing is ticked; the button stays, greyed, with "tick titles to rename"
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}", S.CSS)
-        self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button{opacity:.5;"
+        self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;"
                       "pointer-events:none}", S.CSS)
         self.assertIn("section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}", S.CSS)
         self.assertNotIn("form.bulk.stick button{display:none}", S.CSS)

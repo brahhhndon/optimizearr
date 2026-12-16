@@ -271,6 +271,31 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   touched, and that emptied files can't be brought back); **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). They only offer the buttons: each Empty expired… and Replace file… press keeps its own danger
   confirm (below). Undo: Turn off.
+- **Settings → Integrations → Cloudflare cache** (1.0.7, `cloudflare`, `cloudflare_mutation`): the same config save
+  (confirm page, staged-clash check on `cloudflare`, model check, backup). **Turn on the Cloudflare cache with …**
+  sets only `cloudflare.proxy: true` and `cloudflare.solver_url` (an `http(s)://host[:port]` address, pre-filled from
+  Look for apps' solver, never read from anything but the form); **Turn the Cloudflare cache off…** sets only
+  `proxy: false`. Any other field refuses the form; every other key of the block stays. Nothing is sent to the solver
+  or Prowlarr: the cache starts or stops at the next container restart, and Prowlarr's proxy is the owner's to point.
+  Undo: the other button (or Roll back… to the kept file).
+- **Settings → Rules → Torrent jobs** (1.0.7). **Mover pause**'s settings (`mover_pause`, `mover_pause_mutation`) are
+  the same config save (confirm page, staged-clash check on `qbit_writes.mover_pause`, model check, backup): they set
+  only `qbit_writes.mover_pause`'s `cache_map` (parsed like a Folders field), `lead_minutes`, `max_per_run`,
+  `max_pause_hours` (each within `MOVER_PAUSE_LIMITS`) and `schedule` (five cron fields); the form is refused whole for
+  any other field (`MOVER_PAUSE_FORM_KEYS`), so `enabled` is never one of them, and every other key of the block and
+  of `qbit_writes` stays. Blank takes a key out (its default). A blank cache map is shown pre-filled from the torrent
+  check's folders and the pools the container sees (`cache_map_suggestion`), saved only by this Save…; each saved line
+  says whether this container sees its right-hand folder. **Turn mover pause on…**, **Turn space pause on…** and
+  **Turn category moves on…** (`qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
+  `qbit_writes.category_moves.enabled`) are three more `writer_switch` saves (`PAGE_SWITCHES`,
+  `writer_switch_mutation`: that one key of its own sub-block, every other key kept). On is the red danger confirm with
+  its tick box (`understood`), checked by the service (`torrent_job_switch_confirm_text`: what it stops or changes,
+  its caps, what it never touches, the seed-goal risk, a mover user script running the mover on its own schedule, and
+  whether a torrent client's buttons and its job are on); mover pause's also shows its dry run (`mover-pause` without
+  `--apply`, reads only, `Service.mover_pause_preview`). **Turn off…** is one plain save. Roll back… counts them
+  (`writers_turned_on`). Each job still needs its own Schedule switch (`service.jobs.<job>.enabled`; category moves
+  also its write tick). Undo: Turn off; the torrents they hold are started by their jobs' next run or To fix's Start
+  the torrents paused… buttons. `qbit_writes.remove_files_to_quarantine` stays file-only.
 - **Settings → Libraries → Read only libraries: what may still reach them** (1.0.5, `ro_exceptions`,
   `ro_exceptions_mutation`) is the same config save and the one page form for the protect-mode exceptions (AGENTS.md
   "Protect mode"): per Read only Radarr/Sonarr library, `instances.<name>.rename`, and its name in
@@ -511,9 +536,40 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Status → Hide** on the Setup line (`POST /status/hide-setup`, no fields) writes only the page's own
   `state/setup-banner.json` (the setup progress it was hidden at). It comes back when a step is done or undone.
 
+### Report only (Settings → General)
+
+- `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,
+  arrtool refuses every send at its one gate per sink (`report_only_gate`, "BLOCKED: …: Report only is on (Settings →
+  General): nothing was sent"): `Client._req` for any non-GET to an arr or Prowlarr, `QbitWriter.write`, the
+  Transmission/Deluge/rTorrent writers (`_DlWriterMixin.write`), Plex's `put`/`write`, `MediaServerClient.write`,
+  `seerr_write`, `side_action` (Bazarr, SABnzbd, NZBGet), `CrossSeedClient._send`, and on disk quarantine moves, its
+  Undo and Empty expired (before their journal rows, so nothing is journaled as tried). The flag is set when a Model
+  loads the config (`REPORT_ONLY`), so a CLI run reads it too.
+- The service: the page's write POSTs (`REPORT_ONLY_POSTS`, Apply to all and its Undo all included), Recommended
+  setup's Apply the ticked… (its Check my setup again still runs: it only reads), Keep it fixed's date fix config
+  save, and every `/act` that isn't a read are refused (409, "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list (a report); the
+  upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's holds say
+  "writes held: Report only is on". A banner on every page says it is on.
+- Turning it **on** is a plain config save (backup, model check). Turning it **off** is a red danger confirm with
+  its own tick box (`REPORT_ONLY_UNDERSTOOD`), checked by the service; Roll back to a config that has it off when the
+  live one has it on lists it among the writers it turns on. Undo: turn it on again.
+
+### Ignored downloads (Settings → Rules)
+
+- `ignored_downloads: {"hashes": [], "tags": [], "categories": [], "trackers": [], "clients": []}` (each at most
+  `IGNORED_MAX` values, no commas) is a read-side filter only (`download_ignored`): queue cleaning holds a match (never
+  removed, shown with why), queue-review skips it, `qbit_check` refuses a torrent button on one, and the tag,
+  signal, category, mover-pause and space-pause jobs leave matches out. It can only make the tool do less, so it is
+  a plain config save. Each feature's own exceptions still apply.
+
+### Page width (Settings → General)
+
+- **Full width** sets one cookie (`oa_wide`, SameSite=Strict, a year) through a same-origin POST to `/ui/width` and
+  redirects back to Settings → General. It changes only this browser's page layout; nothing is written to the config.
+
 ## Jobs, Run now and webhooks
 
-- Scheduled writers: the sweep (and its quality repair, only with `sweep.repair_quality`), `repair-imports`,
+- Scheduled writers: `keep-fixed`, which only reads until a Keep it fixed switch is on ([Keep it fixed](#keep-it-fixed)); the sweep (and its quality repair, only with `sweep.repair_quality`), `repair-imports`,
   `plex-addedat`, `media-addedat`, `leaving-soon`,
   `detect-deletions` and `mover-pause` (all off until the owner turns them on; `mover-pause` also needs a torrent
   client's switch and `qbit_writes.mover_pause.enabled`), `queue-clean`, which stays report-only until the
@@ -531,6 +587,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off.
+- **Re-checks and Run all** (`RECHECK_*`, `run_all` in service.py) queue only jobs `recheck_ok_job` allows:
+  `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
+  Settings save worked, the service queues the checks that write names a minute later (once each, not when already
+  queued or running); every page POST, button and Settings section has a row in those tables, or `()` with the reason
+  (a test checks none is missing). A save's config check (verify) waits until nothing is staged and is the real check:
+  nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page.
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
   page button), hide a To fix row (Ignore, or **Hide selected for 30 days** on
   up to 200 ticked rows at `/fix/ignore-bulk`, from each To fix section's own bar: only the service's own state) and queue a `plan`.
@@ -714,7 +776,127 @@ the old value (`--value`), accepted only when it is the before of the newest jou
 - `mm-propers`: `PUT /api/v3/config/mediamanagement/{id}`, `downloadPropersAndRepacks` = `doNotPrefer`.
 - `mm-episode-title` (Sonarr): `PUT /api/v3/config/mediamanagement/{id}`, `episodeTitleRequired` =
   `bulkSeasonReleases`.
-- Not a button: a profile's cutoff score (`cutoff-score`): the row explains and links to Changes.
+- `cutoff-score` (1.0.7, **Set it to what the formats reach…**, Apps finding "Cutoff score out of reach"): `PUT
+  /api/v3/qualityprofile/{id}` in one arr, `cutoffFormatScore` set to the most the profile's own formats can reach
+  together (the sum of its positive format scores, worked out by arrtool from the profile it reads just before; never
+  a value from the request), only when Upgrades Allowed is on and the cutoff is above that sum. Offered only where the
+  plan doesn't set the cutoff itself: a Read only library (the Apps fix rule; the confirm page says so) or an add-on
+  library with no `cutoffFormatScore` in its thresholds; a Managed library's row keeps its link to Changes, and arrtool
+  refuses one whose plan owns the cutoff. The field gate refuses any other difference, as for every field button.
+  Undo: the old number, through the same gate.
+- `proxy-host` (1.0.7, **Point Prowlarr's proxy here…**, on Indexers → Prowlarr indexer health and the Apps
+  Cloudflare card): `PUT /api/v1/indexerproxy/{id}` in Prowlarr, only the `fields` entry `host` changed, for a
+  FlareSolverr indexer proxy whose host isn't this container's Cloudflare cache. Offered only when `cloudflare.proxy`
+  is on and the cache answers (the Apps check read its stats). arrtool picks the host itself (`http://optimizearr:PORT/`,
+  then the container's own hostname; never a value from the request) and first sends each to Prowlarr's own test,
+  `POST /api/v1/indexerproxy/test` with the record Prowlarr has now and only that host changed (gate kind
+  `proxytest`: exactly that body, nothing saved); the first that passes is written, none passing refuses with the
+  reason. Each test is journaled too (`do: proxy-test`), the confirm page's own test included (marked
+  `preview: true`). Credentials, tags and every other field are refused by the
+  gate. The journal keeps the old host only when it is a plain address. Undo (**Put the old host back…**): the old
+  host, through the same gate, without a test.
+
+### Apply to all: the same Apps fix in several libraries
+
+`POST /apps/apply-all` (`APPS_BULK_POST`), Apps → **Same fix in several libraries** → **Apply to N libraries…**:
+the same `indexer-reject-blocklisted`, `delay-protocol` (one protocol a kind), `mm-propers`, `mm-episode-title` or
+`arr-retest` act each library's single button sends, called once per library (`apps_bulk_apply`). No new shape and no
+widened gate: each call is `Service.act` with the single button's fields, so `_fix_act_args`, the rate limits,
+arrtool's `act_fix` and `Client._fix_write` check it exactly as they check the single press. Never a Prowlarr button
+and never `indexer-delete`.
+
+- **What the request carries:** one kind (`APPS_BULK_KIND_RX`) and library names. The ids and values (indexer ids,
+  the delay profile and its protocol) come from the last Apps check's report through `fleet_acts`, never from the
+  request; a library the report doesn't flag for that kind is refused (`apps_bulk_pick`).
+- **Confirm:** each library's `act --preview` (read only), shown now → after, a tick box per library; the same tone as
+  the single button's confirm (blue). A library already set, or one that can't be read, has no tick box.
+- **Re-check:** right before each library's send a fresh `--preview`; when every record already has the value the
+  library is skipped and named, nothing sent. arrtool reads the record again inside the gate as always.
+- **Journal:** each library is its own `act`, so `journals/actions-*.jsonl` has its own attempt → ok / error rows, with
+  the record's id and name, the field, before and after. The press itself (kind, libraries, outcome) is kept in
+  `state/apps-bulk-presses.json` (the last 20, no ids beyond library names) for Undo all.
+- **Errors:** one library's refusal or error is noted and the next library goes ahead; the result page lists each
+  library: done, skipped (already set) or not done, with why.
+- **Cap:** one kind a press; at most `APPS_BULK_MAX` (20) libraries; the single gate's own caps (20 indexers a library)
+  still apply per library; the press is rate-limited like a button (`ACT_EVERY` per kind).
+- **Undo:** each library's **Undo…** on Apps → Changed from this page, as now; and `POST /apps/undo-all`
+  (`APPS_UNDO_ALL_POST`, **Undo all from this press…**, its own confirm page): for each library of the press, the Undo
+  that Changed from this page offers (`fix_recent`: the same act with the old value, only where this press's change is
+  still the newest), Reject Blocklisted's indexers of one library in one act (at most 20). A setting changed again
+  since is left and said.
+- After a press with a change, the Apps check (read-only) is queued, so the box catches up.
+
+### Recommended setup
+
+`POST /setup/recommended` (`RECOMMEND_POST`), System → Setup → **Recommended setup** → **Apply the ticked…**. The
+page gathers its rows read-only from the saved reports (`recommendations`: the fleet, scorecard, search and media
+server check reports, and the config); the request carries only row ids (`DECISION_ID_RX`, at most `RECOMMEND_MAX`),
+matched to what the page offers now (a row gone since is left out and said). Each ticked row goes through a gate that
+exists:
+
+- arr settings: `apps_bulk_apply` (above) for every library the row names;
+- indexer priorities: the `indexer-suggested` act with the scorecard's time (**Set the suggested priorities…**'s own
+  gate);
+- fix searches: `save_config` setting `sweep.lanes.<lane>` to the number shown, only while it is still 0 (a value the
+  owner set is never written over). Turning one on is a writer turned on, as on Settings → Schedule: the confirm is
+  red, with a tick box the service checks (`RECOMMEND_UNDERSTOOD`);
+- date fix libraries: `save_config` adding the library to `<server>.sections` (a list; a per-library mapping in the
+  config file is left to the file);
+- folder mappings and notifications: links only, never a write.
+
+Every `save_config` keeps the old file in `state/config-backups` and passes the model check first; every act is
+journaled as above. One row's error doesn't stop the others. Undo: Apps → Changed from this page for arr settings and
+priorities; Settings → General → Config backups for a Settings save.
+
+**The decisions ledger** (`state/decisions.json`, `decisions_record`): for each recommendation id its state
+(accepted, declined, custom: the owner's own value, kept; auto: applied by a standing approval, for later), the time,
+and a fingerprint of what it depended on; every change is a line in its log (the last 500), written in one step (temp
+file, then rename) under a lock. An unreadable ledger is never written over (the press is refused until it is moved
+aside). Only the page writes it: an Apply (accepted for what went through, declined for what was unticked), an Apps
+**Apply to N libraries…** (accepted), and **Check my setup again** (custom, and what was seen). A declined or custom
+row is not offered again until its fingerprint changes. The ledger is Optimizearr's own state: it never reaches an app.
+
+## Keep it fixed
+
+Standing approvals (1.0.7): one switch per kind of fix, on **Settings → Rules → Keep it fixed**. Each is a
+`writer_switch` save (`PAGE_SWITCHES`, card `keep_fixed`, `writer_switch_mutation`: that one key only), off by
+default; **Turn on…** is the red danger confirm with its tick box (`understood`) the service checks; **Turn it
+off…** is one plain save. Roll back… counts them (`writers_turned_on`). arrtool acts on a switch only when the config
+says exactly `true` (`keep_fixed_on`), and the job writes only with `--apply`, which the service adds only while a
+switch that changes an arr is on (`keep_fixed_apply_hold`) and the config reads (`CONFIG_HELD_WRITERS`). The job
+`keep-fixed` (daily at 04:20, `arrtool.py keep-fixed`) is never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now.
+Without `--apply`, or for a switch that is off, it only reads: its report (`keep-fixed-report.json`) is the dry run
+shown under each switch.
+
+Every switch reuses the single fix's own gate, never a wider one, and:
+
+- **Read only libraries are never changed** (`kf_libraries`: Radarr/Sonarr libraries in the config, not protect).
+- **A cap per run** (`KEEP_FIXED_CAPS`); the rest wait for the next run.
+- **Re-checked right before each write**, journaled first (attempt → ok / error), read back.
+- **Never a value set by hand.** `state/keep-fixed.json` records what each switch set. An item whose value differs
+  now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
+  alone"); a field the owner put back from Apps → Changed from this page is left alone too
+  (`kf_undone_from_page`). `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
+  raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
+  baseline too), and what it set stays recorded.
+- **The two file switches fix what is there already too** (`fake_4k_labels`, `audio_language`): turned on, they work
+  through the files the single fix's dry run lists now, oldest found first (`found` in `state/keep-fixed.json`, then
+  the arr's file id), at most their cap a run, across runs until done, then new ones as they arrive. The switch's
+  dry run and its red confirm say how many files that is ("6 files now, then new ones as they arrive; at most 25 a
+  run"). A `baseline` left in `state/keep-fixed.json` by an earlier 1.0.7 build is ignored and dropped.
+- **One notice a run** that lists its changes (`keep fixed`, low, sent every run: `EVERY_RUN_ALERTS`).
+
+| Switch | What it does | Gate it reuses | Cap a run | Undo |
+|---|---|---|---|---|
+| `keep_fixed.reject_blocklisted` | Torrent indexers with Reject Blocklisted Torrent Hashes While Grabbing off (new ones Prowlarr adds) get it on | `indexer-reject-blocklisted`'s field shape (`Client._fix_write`, `PUT /api/v3/indexer/{id}`, that one `fields` entry), journaled as that fix with `via: keep-fixed` | 50 | Apps → Changed from this page |
+| `keep_fixed.prefer_torrent` | Delay profiles preferring Usenet → torrent, only in a library with no Usenet download client at all and a torrent one on (read again before each write) | `delay-protocol`'s field shape (`PUT /api/v3/delayprofile/{id}`, `preferredProtocol`) | 20 | Apps → Changed from this page |
+| `keep_fixed.date_fix_libraries` | A Plex/Jellyfin/Emby library a Radarr/Sonarr library newly feeds (`media_known_libraries`) is added to that server's `sections` list. Only a list the owner already saved; the ones not ticked when the switch was turned on stay the owner's | the service's own config save (`save_config`: model check, the old file in `state/config-backups/`), journaled in `journals/keep-fixed-*.jsonl` | 10 | untick it on the server card's library list (it then stays off), or Config backups → Roll back |
+| `keep_fixed.indexer_priorities` | Weekly, each Prowlarr indexer's priority moves toward the scorecard's suggestion, at most 5 a week (`KEEP_FIXED_STEP`); one changed in Prowlarr since the scorecard, or since this switch set it, stays | `indexer-priority`'s field shape (`PUT /api/v1/indexer/{id}`, `priority`), journaled as that fix with `via: keep-fixed` | 20 | Apps → Changed from this page |
+| `keep_fixed.fake_4k_labels` | Files labelled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
+| `keep_fixed.audio_language` | Files with no track in a wanted language get the low score (the ones there now, oldest found first, then new ones), only when the title's original language (as the arr reports it) is a wanted one; a title first made in another language never | `relabel-replace --file LIB:FILE:LABEL:no-language … --apply --understood --max=50` | 50 | Activity log → Undo this run… (`replace-label-*` journal) |
+
+The page links each single fix to its switch: **Keep this fixed** beside Apps' Turn it on… and Prefer torrent…,
+Indexers' Set the suggested priorities…, and To fix's 4K HDR and Audio language bulk buttons.
 
 ## Danger confirms
 
@@ -729,8 +911,8 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
-- Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired… or
-  Replace corrupt file… on (`writer_switch`, above).
+- Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
+  Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
@@ -952,6 +1134,40 @@ stored group, so these score as the wrong group.
 - Undo: no button. The result names the journal; `undo-labels JOURNAL --apply` puts back each group still as this
   left it.
 
+### Fix a Remux label from To fix (the page's "Fix the label…")
+
+To fix → **Encodes the arr holds as Remux** (`area=mislabeled-remux`, from the audit's repair-quality rows): a file
+the arr labels Remux-1080p / Remux-2160p that is an encode.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Fix the label… | each row of a library the rule takes | `/fix/remux-label` `id=` | `repair-quality --page --max=200 --file=LIB:FILE:QUALITY …` (dry run), then `… --apply --understood` |
+| Fix the ticked labels… | the section's bar (its ticked rows) | `/fix/remux-label` `id=` (several) | the same, one `--file` per ticked row it can fix |
+
+- Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
+  and for a viewer.
+- `id` is a To fix row id; the service maps it to the library, the file id and the quality to set from the report it
+  read itself (`Service.remuxlabel_rows`). `QUALITY` is one of `Bluray`, `WEBDL`, `WEBRip` at 1080p or 2160p
+  (`REMUX_LABEL_FILE_RX`). A ticked row it can't fix is left out and counted.
+- **Library rule:** repair-quality's own (`quality_repair_writable`, in the service and in arrtool): managed
+  libraries, a rename-only one only when `quality_repair.rename_only_libraries` lists it, never a Read only one. A row
+  it excludes says why and how to allow it instead of the button.
+- **The write:** repair-quality's, its gate unchanged (`repair_quality_write`, `quality_editor_refusal`): the file
+  editor PUT, one file a call, the arr's own quality object with the revision kept, then `RenameFiles` for those
+  files only.
+- **Confirm:** the dry run (reads only) lists each file (title, file, library, label now → after) and the files left
+  as they are with why, on an amber confirm with the tick box *I read the list: set the quality label of these files
+  and rename them*; the service refuses without it, and arrtool refuses `--page --apply` without `--understood`
+  before it reads anything.
+- **Cap:** at most 200 files a press (`REMUX_LABEL_MAX`) in the service and in arrtool.
+- **Re-check:** each file is read again (`remux_mislabel` now) and left alone when it isn't held as that Remux any
+  more or the quality to set differs; repair-quality's write reads it once more right before.
+- **Journal:** `journals/quality-….jsonl`, as repair-quality's.
+- **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `quality-YYYYmmdd-HHMMSS.jsonl`, never an
+  undo's journal): `repair-quality --undo JOURNAL --page` (dry run), then `--apply --understood` behind the danger
+  confirm and its tick box; at most 200 files a run, each still at the quality the run set, then renamed. Journaled in
+  `quality-undo-….jsonl`.
+
 ### Set the quality label from To fix (the page's "Set to 1080p…")
 
 To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labelled
@@ -962,6 +1178,7 @@ it wrongly.
 |---|---|---|---|
 | Set to 1080p… (720p, 480p: the measured size) | To fix → 4K HDR, each such row of a library the rule takes; the title page's Diagnostics | `/fix/res-label` `id=` | `fix-resolution-label --page --max=200 --file=LIB:FILE:QUALITY:WxH …` (dry run), then `… --apply --understood` |
 | Set the ticked to their real size… | the 4K HDR section's bar (its ticked rows) | `/fix/res-label` `id=` (several) | the same, one `--file` per file of the ticked rows it can set |
+| Set all N to 1080p… (720p, 480p) | the 4K HDR section's bar, when two or more rows can be set to that size | `/fix/res-label` `all=1080` | the same, one `--file` per file of every row the report says can be set to that size (`Service.reslabel_all_ids`; the request carries only the size, one of `RESLABEL_ALL`); the confirm lists every file and carries their row ids |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.

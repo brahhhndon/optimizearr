@@ -494,7 +494,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("What to do: No track in English", t)          # no count in the band (R9)
         self.assertIn("English is in the file, just not first", t)
         self.assertIn("What to do: Legacy-labelled files", t)                # 1.0.6 V5: each band says which rows
-        self.assertEqual(t.count("the first audio track is"), 12)
+        self.assertEqual(t.count("the first audio track is"), 9)   # V13: the 3 filed as fine show their reason only
         self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
         self.assertNotIn("(spa/eng)", t)
 

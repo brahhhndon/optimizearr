@@ -79,6 +79,21 @@
    "scorecard": {
     "at": "06:30",
     "weekday": "sun"
+   },
+   "load-report": {
+    "enabled": true,
+    "at": "07:55",
+    "weekday": "sun"
+   },
+   "blocklist-report": {
+    "enabled": true,
+    "at": "08:00",
+    "weekday": "sun"
+   },
+   "removal-regret": {
+    "enabled": true,
+    "at": "08:05",
+    "weekday": "sun"
    }
   }
  },

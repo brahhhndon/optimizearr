@@ -26,6 +26,11 @@ an ordinary save. Their searches count toward the same pace and caps as the rest
 | `hdr` | fix | 4K files hdr-audit flagged (Dolby Vision with no HDR10 fallback, SDR at 2160p, generated HDR), on a profile that reaches 2160p and scores a clean HDR release higher | 0 (off) |
 | `badfile` | fix | files the import check found broken (cut short, no sound, smaller video than its label, far too small), where the arr would take another copy (cutoff unmet, or a higher score it can reach) | 0 (off) |
 
+On **Settings → Schedule**, the upgrade search's row has **Use recommended** (1.0.7): it fills in each fix lane's
+searches a day from what it would search now (Upgrade search → Fix searches), at most 10 for `language` and 5 each for
+`hdr` and `badfile`, and 0 for one with nothing to search. Nothing is saved until you press Save schedule… (turning a
+lane on asks first). With no Managed 4K library the `hdr` lane is greyed: it would never search.
+
 **The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
 library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
 `hdr-audit` reports, so they are only as fresh as those (daily and weekly). A file a search can't fix is listed,
@@ -53,7 +58,10 @@ no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day`
 
 With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
 last. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
-recently waits. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
+recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
+replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Looping titles files it
+as "rested: pick a release yourself if you care". **Stop skipping** wakes it, and the same loop never puts it back to
+sleep; your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
 the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
 couldn't replace its file). The plan turns it on for the profiles a Managed library scores; Keep copies stay off on
 purpose.
@@ -113,6 +121,12 @@ says where to turn it on; the first lines appear after its first batch.
    readable: its **Download cache pool** is `/host/cache` inside the container, its empty **Host /var/run** gives the
    mover check `/host/run/mover.pid`, and the parity check reads `/proc/mdstat`. Setup's **Safety checks working** step
    says which one is open.
+   - *The cache row says "this path isn't a pool":* the path is an empty folder or a folder of the container's own
+     file system, not a pool mounted there (the template's default `/mnt/cache` is an empty folder on a server whose
+     pools have other names, e.g. `cache_dl`). The check waits on it like any check it can't read, and the
+     save refuses such a path. The cache row lists the pools the container can see and, once the torrent check has
+     read your torrent client's save paths, which pool downloads land on: put that pool's path in the template's
+     **Download cache pool**.
    - *No parity (a pools-only server):* pick **This server has none** on the parity row.
    - *SSH connection:* set `sweep.cache_pool` to the download pool's path on the server (e.g. `"/mnt/downloads"`;
      `doctor` lists the pools).
