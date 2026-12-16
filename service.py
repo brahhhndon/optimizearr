@@ -11948,6 +11948,15 @@ class Service:
                         it["id"] = f"plex:{old_lib or '-'}:{hashlib.sha1(ident.encode()).hexdigest()[:16]}"
                         if item_:
                             it["ref"] = (lib, item_)
+        # 1.0.7: a library an arr feeds that the date fix's saved list leaves out: offered, never ticked for the owner
+        for srv, title, feeds in datefix_unticked(self.cfg, media_known_libraries(getattr(self, "state_dir", None))):
+            sv_ = INTEGRATION_EDITORS[srv][0]
+            add("plex", None, f"datefix-unticked:{srv}:{hashlib.sha1(title.lower().encode()).hexdigest()[:12]}",
+                f"{title} is fed by {', '.join(feeds)} but not ticked for {sv_}'s date fix",
+                f"The date fix puts back the original added dates only in the {sv_} libraries ticked on its card, "
+                "and this one isn't.", "Add it? Tick it on the card and press Save libraries…; or leave it out on "
+                "purpose and hide this row.",
+                link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
         tr = self.report("trash") or {}
         for r in tr.get("rows") or []:
             # a change TRaSH made to a condition reaches you with this tool's next release: the TRaSH page says
@@ -45916,6 +45925,25 @@ def ms_ls_used(cfg, name, spelled=False):
     return out
 
 
+def datefix_unticked(cfg, known_all):
+    """1.0.7: [(server, library, [the Radarr/Sonarr libraries that feed it])] for each library an arr feeds that a
+    media server's saved date fix list leaves out (only once a list is saved: before that the card ticks them)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    out = []
+    for srv in MS_SECTION_CARDS:
+        b = cfg.get(srv)
+        val = b.get("sections") if isinstance(b, dict) else None
+        known = (known_all or {}).get(srv) if isinstance(known_all, dict) else None
+        if not isinstance(val, list) or not val or not isinstance(known, dict) or not known.get("feeds_known"):
+            continue
+        have = {str(x).strip().lower() for x in val}
+        for lib in (known.get("libs") or [])[:40]:
+            if lib.get("feeds") and lib["title"].strip().lower() not in have and \
+                    not (lib.get("key") and lib["key"].lower() in have):
+                out.append((srv, lib["title"], list(lib["feeds"])[:4]))
+    return out
+
+
 def ms_libraries_html(name, cur, known, typed, ls_used):
     """Libraries the date fix may change: every library the server has (from its last check; known:
     media_known_libraries' entry, None when not read yet), each labelled with the Radarr/Sonarr libraries that feed
@@ -45973,6 +46001,11 @@ def ms_libraries_html(name, cur, known, typed, ls_used):
     elif fresh:
         note = ("<p class=warn>No library chosen yet: the ones Radarr or Sonarr feed are ticked for you. Press Save "
                 "libraries… to keep them. Until then the date fix saves nothing.</p>")
+    else:
+        # 1.0.7: a fed library the saved list leaves out is offered, never ticked for the owner
+        note = "".join(f"<p class=warn>{_e(title)} is fed by {_e(', '.join(feeds))} but not ticked: add it? Tick it "
+                       "below and press Save libraries….</p>"
+                       for _s, title, feeds in datefix_unticked({name: cur}, {name: known}))
     fold_open = " open" if other or libs is None or not libs else ""
     fold = (f"<details class='hmore flat mstyped'{fold_open}><summary>"
             + (f"Libraries {_e(t)} can't list: type them" if libs else "Type the libraries' names") + "</summary>"

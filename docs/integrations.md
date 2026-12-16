@@ -89,7 +89,9 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   check) is typed in the fold under the list. Before the first check, the card says so and links to **check Plex
   now** on Media servers → Plex. This list doesn't need Leaving Soon: Leaving Soon picks its own libraries (Settings
   → Rules → Leaving Soon), and a library it uses stays ticked here (Save libraries… refuses to untick it, since its
-  collection lives there). As an object, `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`, the list also names the
+  collection lives there). Once a list is saved, a library a Radarr or Sonarr feeds that isn't ticked is offered on
+  the card and as a To fix row ("Shows is fed by sonarr but not ticked: add it?"); it is never ticked for you. As an
+  object, `{"Movies": ["radarr"], "TV Shows": ["sonarr"]}`, the list also names the
   libraries that feed each one; that form is changed in the config file.
 - **`path_map`** (**Folders**): the folder Plex calls `/media`, as the arrs call it, when the two containers mount the
   media at different places. The check and the "fed by" labels use it. While it is blank, the card works it out from
