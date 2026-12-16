@@ -3830,7 +3830,7 @@ class Service:
             if sw["proc"] is not None and not os.path.exists(self.stop_file):
                 self.request_stop()
             if sw["proc"] is None:
-                sw["state"], sw["reason"] = "paused", "Report only is on (Settings → General)"
+                sw["state"], sw["reason"] = "paused", SWEEP_REPORT_ONLY
             return
         if sw["proc"] is not None or self.shutdown_at is not None:
             return
@@ -26585,7 +26585,10 @@ def render_recent_searches(rows, now=None, libs=None):
 _SWEEP_PAUSE_REASONS = {
     "nightly verify": "Paused while the nightly config check runs.",
     "a plan is being applied from the page": "Paused while a plan is applied from the page.",
-    "a restore or rename runs from the page": "Paused while a restore or rename runs from the page."}
+    "a restore or rename runs from the page": "Paused while a restore or rename runs from the page.",
+    "Report only is on (Settings → General)": "Paused: Report only is on (Settings → General). It starts again when "
+                                              "writers are turned back on there."}
+SWEEP_REPORT_ONLY = "Report only is on (Settings → General)"
 
 
 # arrtool's sweep refusing because the config (or the tool, the tiers) changed since the last passing config check
@@ -26600,6 +26603,9 @@ def sweep_reason_words(state, reason):
     them through here, so one state is one sentence on every page. detail: the stored text when it says more than the
     sentence does ("" when the sentence is all of it)"""
     st, raw = str(state or ""), str(reason or "").strip()
+    if st not in ("off", "stopping") and REPORT_ONLY_FN():
+        # Report only comes first: whatever else it would wait on, nothing searches until writers are back on
+        return "paused", _SWEEP_PAUSE_REASONS[SWEEP_REPORT_ONLY], ""
     if st == "running":
         return "searching", "Searching for better copies now.", ""
     if st == "off":

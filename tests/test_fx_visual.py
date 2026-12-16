@@ -36,5 +36,15 @@ class GeneralCards(unittest.TestCase):
         self.assertLess(h.index("details class="), h.index("</div>"))
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+class ReportOnlyFirst(unittest.TestCase):
+    """V7: with Report only on, the upgrade search says so first, never "waiting on a safety check" """
+    def test_sweep_words(self):
+        old = S.REPORT_ONLY_FN
+        self.addCleanup(setattr, S, "REPORT_ONLY_FN", old)
+        self.assertEqual(S.sweep_reason_words("waiting", "mover: mover is running")[0], "waiting on a safety check")
+        S.REPORT_ONLY_FN = lambda: True
+        word, said, _ = S.sweep_reason_words("waiting", "mover: mover is running")
+        self.assertEqual(word, "paused")
+        self.assertIn("Report only is on", said)
+        self.assertEqual(S.sweep_reason_words("off", "")[0], "off")
