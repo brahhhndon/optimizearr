@@ -314,6 +314,24 @@ class Page(SC.Page):
             self.assertIn("error=", h["Location"], form)
         self.assertEqual(self.req("POST", S.RECOMMEND_POST, {"Accept": "text/html"} | ck, {"op": "recheck"})[0], 403)
 
+    def test_report_only_refuses_apply_but_not_check_again(self):
+        self.start()
+        ck = self.set_password()
+        self.prep()
+        self.svc.cfg["report_only"] = {"enabled": True}
+        for path in (S.REMUX_POST, S.APPS_BULK_POST, S.APPS_UNDO_ALL_POST):
+            self.assertIn(path, S.REPORT_ONLY_POSTS)
+        code, body, _ = self.req("POST", S.RECOMMEND_POST, self.html(ck), {
+            "op": "apply", "picks": "apps:mm-propers", "confirmed": "1"})
+        self.assertEqual(code, 409)
+        self.assertIn("Report only", body.decode())
+        self.assertFalse(any("--do=mm-propers" in a for a in self.ran), self.ran)
+        code, body, _ = self.req("POST", S.APPS_BULK_POST, self.html(ck), {"confirmed": "1"})
+        self.assertEqual(code, 409)
+        code, _, h = self.req("POST", S.RECOMMEND_POST, self.html(ck), {"op": "recheck"})
+        self.assertEqual(code, 303)
+        self.assertTrue(h["Location"].startswith(S.RECOMMEND_PATH + "?new=1"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -545,8 +545,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `seerr_write`, `side_action` (Bazarr, SABnzbd, NZBGet), `CrossSeedClient._send`, and on disk quarantine moves, its
   Undo and Empty expired (before their journal rows, so nothing is journaled as tried). The flag is set when a Model
   loads the config (`REPORT_ONLY`), so a CLI run reads it too.
-- The service: the page's write POSTs (`REPORT_ONLY_POSTS`) and every `/act` that isn't a read are refused (409,
-  "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list (a report); the
+- The service: the page's write POSTs (`REPORT_ONLY_POSTS`, Apply to all and its Undo all included), Recommended
+  setup's Apply the ticked… (its Check my setup again still runs: it only reads), Keep it fixed's date fix config
+  save, and every `/act` that isn't a read are refused (409, "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list (a report); the
   upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's holds say
   "writes held: Report only is on". A banner on every page says it is on.
 - Turning it **on** is a plain config save (backup, model check). Turning it **off** is a red danger confirm with

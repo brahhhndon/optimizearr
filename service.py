@@ -58075,7 +58075,8 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 # Report only (Settings → General): the page POSTs that change an app, a torrent or a file, refused while it is on
 # (/act is checked by its action: its reads still work)
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
-                     RELABEL_POST, RESLABEL_POST, REPLABEL_POST)
+                     RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST)
+# RECOMMEND_POST is refused too while Report only is on, except its read-only op=recheck (_bulk_setup_post)
 PROFILE_FORM_MAX = 24576           # bytes: two release-profile term lists (3000 chars each, percent-encoded up to
                                    # 3x) and a quality list fit
 ACT_FORM_MAX = 8192                # bytes: a Grab's release guid (SAFE_GUID_MAX 2000, percent-encoded) and the rest
@@ -61153,6 +61154,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         def multi(k):
             return [v for k_, v in got if k_ == k]
+        if path == RECOMMEND_POST and f.get("op") != "recheck" and svc.report_only_on():
+            # Report only: Apply the ticked… changes apps and the config; Check my setup again only reads
+            return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
         try:
             if path == RECOMMEND_POST and f.get("op") == "recheck":
                 recs = recommendations(svc)
