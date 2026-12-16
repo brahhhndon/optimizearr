@@ -1555,8 +1555,9 @@ def demo_preview(do, rest):
         _app, field, value, _ok, words = T.FIX_FIELD_ACTIONS[do]
         before = {"mm-propers": "preferAndUpgrade", "mm-episode-title": "always", "delay-protocol": "usenet",
                   "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False}.get(do)
+        # Reject Blocklisted Torrent Hashes is a torrent indexer's setting: a torrent indexer, never a Usenet one
         name = ("Media management" if do.startswith("mm-") else "delay profile 1" if do == "delay-protocol" else
-                "Orbit NZB")
+                "TorrentHub" if do == "indexer-reject-blocklisted" else "Orbit NZB")
         where = "Prowlarr" if do in T.FIX_PROWLARR_ACTIONS else inst
         return {"title": f"Change {words} in {where}?", "field": field,
                 "rows": [{"id": 1, "name": name, "setting": words, "before": before, "after": value}],
@@ -1687,15 +1688,22 @@ def demo_explain(args):
                   "duplicate_of": None, "same_address": [], "holyarrs": False}]
         return _done(args, json.dumps({"at": at(0), "found": rows}))
     if cmd == "detect-apps" and VARIANT["big"]:
-        # Settings → Integrations → Look for apps (1.F24): a Bazarr that answered, and an Emby folder left over that
-        # doesn't answer (stopped): one app found, one silent folder listed apart
-        return _done(args, json.dumps({"at": at(0), "available": True, "apps": [
-            {"block": "bazarr", "title": "Bazarr", "address": "http://bazarr:6767", "version": "1.4.5",
-             "found": [{"address": "http://bazarr:6767", "version": "1.4.5"}], "folders": ["bazarr"],
-             "found_by": [], "configured": False},
-            {"block": "emby", "title": "Emby", "address": None, "version": None, "folders": ["emby"],
-             "found_by": [], "configured": False}]}))
+        return _done(args, json.dumps(dict(BIG_DETECT, at=at(0))))
     return _done(args, json.dumps({"ok": True, "found": [], "apps": [], "instances": {}, "errors": [], "at": at(0)}))
+
+
+# Settings → Integrations → Look for apps (1.F24): a Bazarr that answered, and an Emby folder left over that doesn't
+# answer (stopped): one app found, one silent folder listed apart. V17: and the other apps it lists (helpers): a Byparr
+# that answered (so the Cloudflare cache card offers to sit in front of it) and a Recyclarr folder (it would fight)
+BIG_DETECT = {"available": True, "apps": [
+    {"block": "bazarr", "title": "Bazarr", "address": "http://bazarr:6767", "version": "1.4.5",
+     "found": [{"address": "http://bazarr:6767", "version": "1.4.5"}], "folders": ["bazarr"],
+     "found_by": [], "configured": False},
+    {"block": "emby", "title": "Emby", "address": None, "version": None, "folders": ["emby"],
+     "found_by": [], "configured": False}],
+    "helpers": [{"key": "solver", "name": "Byparr", "found": [{"address": "http://byparr:8191"}],
+                 "folders": ["byparr"]},
+                {"key": "recyclarr", "name": "Recyclarr", "found": [], "folders": ["recyclarr"]}]}
 
 
 def demo_key_test(args):
@@ -2056,6 +2064,12 @@ def big_config(cfg, tmp):
     cfg.pop("quarantine", None)
     # Folders filled in on Settings after the integrity scan last ran (it still says to set them: big_tasks)
     cfg["storage"] = {"path_map": {"/data/media": "/media"}}
+    # V17: mover pause's cache map filled in (Settings → Rules → Torrent jobs), one folder this container sees and
+    # one it doesn't (each line's check), the switch itself still off
+    cache = os.path.join(tmp, "cache", "torrents")
+    os.makedirs(cache, exist_ok=True)
+    cfg["qbit_writes"] = {"mover_pause": {"enabled": False, "cache_map": {"/data/torrents": cache,
+                                                                          "/data/cross-seed": "/mnt/cache/cross-seed"}}}
     jobs = cfg["service"]["jobs"]
     jobs["leaving-soon"] = {"enabled": False, "at": "06:00"}
     jobs["hygiene-audit"] = {"enabled": True, "at": "07:45", "weekday": "sun"}
@@ -2235,6 +2249,12 @@ def big_fleet_findings(sd):
             "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
             "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off,
             ref={"indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
+    # V17: a Read only library's profile whose cutoff score its formats can never reach: Apps offers the one-setting
+    # fix (Set it to what the formats reach…), as arrtool's fleet check words it
+    insts["radarr-docs"]["findings"].append(T.finding(
+        "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
+        "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
+        ref={"profile": 4, "cutoff": 9000, "max": 6200}))
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB the arr soon refuses "
@@ -2786,6 +2806,11 @@ def big_groups(sd):
              "suggest": None, "grabs": 2 + i, "instances": ["radarr", "sonarr"][: 1 + i % 2],
              "example": f"Some.Title.2023.1080p.WEB-DL.{g}.x265-{g}" if g in ("x265", "HEVC") else
              f"Some.Title.2023.1080p.WEB-DL.DDP5.1.H.264-{g}"} for i, g in enumerate(new)]
+    # V17: one new group whose grab is named as an AI dub: New release groups preselects LQ, blocked for it
+    rows.append({"group": "Synthvox", "new": True, "known": [], "suggest": None, "grabs": 1, "instances": ["radarr"],
+                 "example": "Some.Title.2023.1080p.WEB-DL.MULTi.Ai.DDP5.1.H.264-Synthvox",
+                 "ai_dub": "Some.Title.2023.1080p.WEB-DL.MULTi.Ai.DDP5.1.H.264-Synthvox"})
+    new = new + ["Synthvox"]
     wj(os.path.join(sd, "groups-report.json"), {"at": at(0, 9), "days": 30, "new": new, "groups": rows})
     # known-groups.json as dict-watch writes it: {group (lower case): [{"source": "Dictionarry", "list": format}]}
     kg = {g.lower(): [{"source": "Dictionarry", "list": t}] for g, t in (
@@ -3522,6 +3547,25 @@ def make_big(svc):
         fn(svc, sd)
     big_agree(svc, sd)
     make_old_results(svc)
+    # V17: Look for apps already pressed (its answer kept for the whole demo, not 5 minutes), so Integrations shows
+    # the apps and helpers it found and the Cloudflare cache card offers to sit in front of the Byparr it found
+    svc.detect_cache = (time.monotonic() + 10 ** 9, dict(BIG_DETECT, at=at(0)))
+    # V17: Prowlarr's FlareSolverr proxy sending past the Cloudflare cache, as arrtool's prowlarr_proxy_findings
+    # words it: Indexers and Apps show Point Prowlarr's proxy here… (after big_prowlarr wrote its report)
+    fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
+    if isinstance(fl.get("prowlarr"), dict):
+        fl["prowlarr"].setdefault("findings", []).append(T.finding(
+            "info", "prowlarr-proxy", "Prowlarr's FlareSolverr proxy FlareSolverr (1) sends to http://byparr:8191, "
+            "not to this container's Cloudflare cache", "Point its Host at the cache: Prowlarr → Settings → Indexers → "
+            "the proxy", ref={"proxy": 1}))
+        wj(os.path.join(sd, "fleet.json"), fl)
+    # V17: the last passing config check vouched for other settings than the ones on disk now (a Settings save since):
+    # Tasks shows its amber "settings changed since" line with Check config again
+    ver = T.read_json_quiet(os.path.join(sd, "verified.json")) or {}
+    wj(os.path.join(sd, "verified.json"), dict(ver, desired_hash="0" * 64))
+    # and the torrent check's folder detection: a second qBittorrent's Folders it could fill in
+    wj(os.path.join(sd, T.FOLDER_DETECT_REPORT), {"at": at(0, 3), "clients": {
+        "qbit": {"proposal": {"/downloads": "/data/torrents"}}}})
     svc.save()
 
 

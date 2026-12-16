@@ -458,7 +458,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
     def test_tasks_say_what_a_real_night_says(self):
         jobs = APPLIED.svc.jobs
         self.assertEqual(jobs["fleet"]["rc"], 0)
-        self.assertIn("21 warning(s), 1 health error(s)", jobs["fleet"]["summary"])
+        self.assertIn("22 warning(s), 1 health error(s)", jobs["fleet"]["summary"])   # V17: + a cutoff score
         self.assertEqual((jobs["upgrade-report"]["rc"], jobs["upgrade-report"]["summary"]),
                          (0, "UPGRADE REPORT: 18 title(s) looping or downgraded, 0 new"))
         self.assertEqual(jobs["drift"]["rc"], 1)
@@ -585,6 +585,17 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual((len(fl), sum(1 for f in fl if f["imports"] == 2)), (18, 15))
         self.assertEqual(len(_rd("group-audit.json")["instances"]["sonarr"]["size_outliers"]), 5)
 
+    def test_v17_states(self):
+        # the review's states the layout check needs: each renders in the big demo
+        t = text(get(APPLIED.port, "/settings?tab=integrations")[1])
+        self.assertIn("Turn on the Cloudflare cache with Byparr…", t)
+        self.assertIn("Other apps on this server", t)
+        self.assertIn("Point Prowlarr's proxy here…", text(get(APPLIED.port, "/indexers")[1]))
+        self.assertIn("exists ✓", text(get(APPLIED.port, "/settings?tab=rules")[1]))
+        self.assertIn("Set it to what the formats reach…", text(get(APPLIED.port, "/apps")[1]))
+        self.assertIn("LQ, blocked is picked for you", text(get(APPLIED.port, "/fix?area=newgroups")[1]))
+        self.assertIn("Passed, but the settings changed since", text(get(APPLIED.port, "/system/tasks")[1]))
+
     def test_fix_the_label_has_a_dry_run(self):
         # V18: the demo answers repair-quality --page, so Fix the label… shows its confirm, not "nothing to fix"
         rows = APPLIED.svc.remuxlabel_rows()
@@ -616,7 +627,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertRegex(t, r"\(Specials, S1\) sonarr · original Japanese")    # a Specials (season 0) row
         t = area("newgroups")
         # the report holds tokens a name split leaves; the page leaves them out (1.0.4, 4.15)
-        self.assertIn("New release groups to place (3)", t)
+        self.assertIn("New release groups to place (4)", t)             # V17: + an AI dub
         for token in ("x265", "HEVC", "GERMAN", "DDP5", "AAC2"):
             self.assertIn(token, [g for g in _rd("groups-report.json")["new"]])
         self.assertNotIn("e.g. Some.Title.2023.1080p.WEB-DL.HEVC.x265-HEVC", t)
