@@ -61,6 +61,14 @@ class ConfigTabs(Base):
         self.assertNotIn("<x>", S.render_settings([], "password", tab="<x>"))
         self.assertIn("Set a password first", S.render_config_tab("schedule", {}, None))
 
+    def test_a_confirm_page_marks_its_own_tab(self):
+        # V6: a Schedule save's confirm page marks Schedule in the sidebar, not Settings' first tab
+        code, body, _ = self.save(self.schedule_form(at_verify="02:15"), confirmed=False)
+        self.assertEqual(code, 200)
+        body = body.decode()
+        self.assertIn("href='/settings?tab=schedule' aria-current=page", body)
+        self.assertNotIn("href='/settings?tab=libraries' aria-current=page", body)
+
     def test_schedule_saves_backs_up_and_reloads(self):
         before = self.file()
         code, _, h = self.save(self.schedule_form(at_verify="02:15", en_sweep=None, **{"en_hdr-audit": None}))

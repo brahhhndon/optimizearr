@@ -59342,7 +59342,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = f"?{pu.query}" if pu.path in ("/settings", "/title") and pu.query else ""
             cur = pu.path + q
             if self.command == "POST":
-                cur = page_current(body) or cur     # a confirm page marks the page it came from
+                # a confirm page marks the page it came from (a Settings form: its tab)
+                pc = page_current(body)
+                cur = (getattr(self, "_nav_current", None) if pc in (None, "/settings") else None) or pc or cur
             body = nav_fill(body, cur, n, ns.get("badges"), ns.get("running"))
             body = table_roles(refresh_control(body, pu.path, pu.query))
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
@@ -59695,6 +59697,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        self._nav_current = None                            # a keep-alive connection's last POST never marks this page
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         return self._get_safe()
@@ -60594,6 +60597,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return urllib.parse.urlparse(src).netloc.lower() == host.lower()
 
     def do_POST(self):
+        self._nav_current = None
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         self.service._setup_progress_at = None            # a POST may answer a Setup step: the sidebar recounts
@@ -62006,6 +62010,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "writer_switch" and \
                         (switch_spec(f) or ("",))[0] in RULE_CARDS + (KEEP_FIXED_CARD, TORRENT_JOBS_CARD):
                     tab = "rules"
+                # the confirm page's sidebar marks the tab the form came from (not Settings' first tab)
+                self._nav_current = f"/settings?tab={tab}" if re.match(r"^[a-z_-]{1,30}\Z", tab) else None
                 expect, drawn_now = None, False
                 if "cfg_stamp" in f:
                     expect = svc.file_stamp()
