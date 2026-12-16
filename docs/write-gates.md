@@ -670,7 +670,9 @@ These may act on any library in the config, protect mode included, unless noted.
 
 **After a confirm page** (`CONFIRM_ACTS`):
 - monitor or unmonitor one title or season (compared field by field with the arr's record, exactly one field
-  changing).
+  changing). The Monitor… confirm says that monitoring also turns on the arr's own search for the title (missing
+  episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
+  that is monitored again counts as kept (see Leaving Soon below).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
   only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
@@ -954,6 +956,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
     request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
+  - A file labelled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
+    naming format carries `{Release Group}`, so a rename would write the label into the file name. `rename-plan`
+    lists such files in `rename-plan.json` (`tool_labels`) with that reason; they are never in its mis-scored list.
   - **I checked the pilot**: a required tick box; it records the pilot's naming hash in
     `state/rename-pilot-checked.json`. No arr write.
   - **Rename the next batch…**: 10, 25 or 50 titles (the cap per confirm); a danger confirm with a tick box; only the
@@ -1631,9 +1636,19 @@ pace.
   is unless the arr has the `Legacy import (replace)` format and the profile scores it lower than the file's
   current label. Before the plan is applied, the confirm says **Apply the plan first** (Changes → Apply), lists
   nothing and has no button.
-- **Left as they are, with the reason:** a remux (`Legacy remux` keeps it on purpose), a title or season that isn't
-  monitored, a profile with upgrades off (a Keep title), a file whose label changed since the check or whose reason no
-  longer holds.
+- **Reasons:** one table in arrtool (`REPLABEL_REASON_TABLE`): per reason its words, its re-check, the labels it
+  may act on, whether Keep it fixed may use it (only `no-language`), the To fix area it comes from, and its gate.
+  This gate takes only the reasons whose gate is `relabel-replace` (`REPLABEL_FILE_RX` is built from them); a reason
+  for a file with a real release group needs a gate of its own.
+- **Left as they are, with the reason and one next step:** a remux (`Legacy remux` keeps it on purpose) or a profile
+  with upgrades off (a Keep title): nothing to do. A title or season that isn't monitored: **Monitor this title…** /
+  **Monitor season N…**, the existing monitor confirm (`/act` `do=monitor`, above: no gate of its own, the owner's
+  press), then press Let the upgrade search replace… again. An episode that isn't monitored while its season is
+  (every episode of the file; one `/episode?seriesId=` read per series): monitor it in Sonarr (the page has no
+  one-episode monitor button) and a link to the title. The plan not applied yet: **Apply the plan first** (a link
+  to Changes). A file whose label changed since the check or whose reason no longer holds: no step. A ticked row of
+  a read-only or add-on library is counted with its library's reason; on To fix such a legacy row says why it has
+  no button.
 - **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
   before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete. The version gate applies.
   The replacement happens later through the upgrade search's own searches and the arr's own upgrade, by the profile's
@@ -1699,7 +1714,7 @@ starting app said it, and the arr may have applied the write.
     changed, on the primary libraries (or `--only` / `--all-instances`). Undo: `undo-labels JOURNAL --apply`.
   - `--pilot` / `--affected` / `--every-title`: per title `POST /command` `RescanMovie` / `RescanSeries`, then
     `RenameFiles` with the file ids of the arr's own fresh `/rename` preview (also listed as `RENAME` rows, old → new
-    path). No undo: rename back with the arr. `--pilot --apply` records the title and a hash of that library's naming
+    path), less any file whose stored group is `LEGACYREPLACE` (read again from the title's files: it keeps its name). No undo: rename back with the arr. `--pilot --apply` records the title and a hash of that library's naming
     target in `state/rename-pilot.json`; `--affected --apply` and `--every-title --apply` refuse, before any write,
     in a library with no pilot under the current naming format.
   - A preset or `*_folder` key adds `movieFolderFormat` / `seriesFolderFormat` to the same `PUT`: new titles' folders.

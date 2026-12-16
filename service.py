@@ -2112,6 +2112,30 @@ LOOP_FIX_SKIPPING = ("It was replaced with a worse copy, or swapped back and for
                      "for now; pick a release yourself or keep the copy you have.")
 
 
+# 1.0.8 building block 7: a sub-audit row from a report before 1.0.8 names no files, so a per-file button (a later
+# package's) is offered only from the next check on; this is what such a row says in its place
+SUB_FILES_OLD = ("This check's report is from before 1.0.8 and names no files for this row: its per-file buttons "
+                 "show after the next check (Check again).")
+
+
+def sub_row_files(r):
+    """a sub-audit row's per-file entries, checked -> [(file id, stored release group, season or None)], or None for
+    a row from a report before 1.0.8 (no "file_rows": no per-file button until the next check, SUB_FILES_OLD)"""
+    ents = r.get("file_rows") if isinstance(r, dict) else None
+    if not isinstance(ents, list):
+        return None
+    out = []
+    for x in ents[:arrtool.SUB_FILES_MAX]:
+        if not isinstance(x, dict):
+            continue
+        fid, sn = x.get("file_id"), x.get("season")
+        if not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0:
+            continue
+        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0 else None
+        out.append((fid, str(x.get("group") or "")[:100], sn))
+    return out
+
+
 SUBS_OLD_REPORT = ("This list is from an older Subtitle check that couldn't tell a dub from a foreign original. "
                    "Check again to sort them.")
 
@@ -10544,6 +10568,21 @@ class Service:
                              "then press it again.")
         return ["relabel-replace", "--page", f"--max={REPLABEL_MAX}"] + picks, left, over
 
+    def replabel_left_why(self, ids):
+        """[(library, why)] for each pressed row Let the upgrade search replace… leaves out: a read-only or add-on
+        library's own reason (replabel_rows "why"), else that the row has no legacy-labelled file in the reports"""
+        rows, out = self.replabel_rows(), []
+        for i in ids or []:
+            i = str(i or "")[:600]
+            r = rows.get(i)
+            if r and r["ok"]:
+                continue
+            parts = i.split(":")
+            lib = r["library"] if r else (parts[1] if len(parts) > 2 else "")
+            out.append((str(lib)[:100], r["why"] if r else
+                        "no legacy-labelled file in it, as the last check saw it (Check again to refresh)"))
+        return out[:50]
+
     def replabel_preview(self, ids):
         """the confirm page's list: relabel-replace --page without --apply (reads only, writes nothing)"""
         argv, left, over = self.replabel_argv(ids)
@@ -10554,7 +10593,8 @@ class Service:
             raise ValueError("nothing to do: a fresh read finds none of these files as the import check saw them; "
                              "press Check again")
         return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
-                "left": left, "more": over + _int(res.get("more")),
+                "left": left, "left_why": self.replabel_left_why(ids) if left else [],
+                "more": over + _int(res.get("more")),
                 "needs_plan": [str(x) for x in res.get("needs_plan") or []][:20],
                 "format": str(res.get("format") or ""), "label": str(res.get("label") or ""),
                 "summary": [str(x) for x in res.get("summary") or []][:4]}
@@ -12749,13 +12789,14 @@ class Service:
                                  "label": "Replace file…"}]   # the row names the episode (R6)
                     rid = f"size:{n}:{size_row_ident(r)}"
                     rl = replace.get(rid)
+                    nob = replabel_no_button(rl["why"]) if legacy and rl and not rl["ok"] else ""
                     # the gate only for the very file this row is about (its file id among the gate's files)
                     rl = rl if rl and rl["ok"] and any(f[0] == r.get("file_id") for f in rl["files"]) else None
                     add("size", n, size_row_ident(r), name,
                         f"{r.get('gbh')} GB/h; {gname} is usually {r.get('median')} GB/h "
                         f"({r.get('res')}p {r.get('codec')}, {r.get('n')} files)",
                         ("Compare it in your player." + SIZE_RELABEL_FIX) if legacy and rl else
-                        ("Compare it in your player." if legacy else
+                        ("Compare it in your player." + nob if legacy else
                          "Compare it in your player. If it looks bad, Replace file… deletes it and searches for a new "
                          "copy (asks first)."),
                         acts=acts, why=[f"File: {r.get('file')}"] if r.get("file") else None,
@@ -13151,6 +13192,8 @@ class Service:
             gate = replace_gate(f"language:{n}:{ident}", len(al["files"]))
         elif kind == "first":
             fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
+        if al and not al["ok"]:
+            fix += replabel_no_button(al["why"])      # N16: a legacy-labelled row with no button says why
         ref = (n, item) if item > 0 else None
         orig = orig_audio_fine(grp) if kind in ("missing", "first") else ""
         filed = FILED_ORIG_AUDIO.format(orig=orig) if orig else None
@@ -13421,6 +13464,7 @@ class Service:
                           if len(seas) > SEASON_BUTTONS and acts else None)
                 audio_w = lang_words(str(r.get("audio") or "")) if r.get("audio") else "?"
                 subs_w = lang_words(str(r.get("subs"))) if r.get("subs") and r.get("subs") != "none" else "none"
+                sub_files = sub_row_files(r)       # per-file entries (None: a report from before 1.0.8)
                 if r.get("dub"):
                     it = add("dubbed", n, f"{r.get('id')}", name,
                              f"{orig}, but the audio is {audio_w}{files}; subtitles in the file: {subs_w}",
@@ -13428,6 +13472,8 @@ class Service:
                              "MULTI, FRENCH, RUS…). The arr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
                              arr_path=page_, acts=acts, why=more_s)
+                    if isinstance(it, dict) and sub_files is not None:
+                        it["sub_files"] = sub_files
                     # one Interactive Search on the row (the first season), the other seasons under More: a button
                     # per season squeezed the item column (round 26, D7)
                     continue
@@ -13453,6 +13499,8 @@ class Service:
                     ("No Bazarr covers this library: use Interactive Search in the arr for a release with subtitles "
                      "in your language, or add a Bazarr for it (one Bazarr follows one Radarr and one Sonarr)."),
                     arr_path=page_, ext=ext, acts=acts, why=more_s)
+                if isinstance(it, dict) and sub_files is not None:
+                    it["sub_files"] = sub_files
                 if isinstance(it, dict) and sum(1 for a in acts if a.get("do") == "releases") > 1:
                     it["acts_shown"] = len(acts)          # Search subtitles and one Interactive Search per season
         self._subscore_fix_items(add, sa, bz_url)
@@ -22982,6 +23030,75 @@ def render_reslabel_confirm(p):
                "<code>journals/res-label-….jsonl</code>, named in the result.")
 
 
+def replabel_no_button(why):
+    """N16: the sentence a legacy-labelled To fix row gets in place of Let the upgrade search replace… when its
+    library is one the page doesn't change (read only, add-on)"""
+    return f" No Let the upgrade search replace… button here: {str(why or 'this library is not changed here')}."
+
+
+def replabel_back(ids):
+    """the To fix area a Let the upgrade search replace… press came from (its row ids' area, from the reasons'
+    table), for the confirm's Cancel and its next steps"""
+    areas = {str(i).split(":", 1)[0] for i in ids or []}
+    known = {v["area"] for v in arrtool.REPLABEL_REASON_TABLE.values()}
+    return f"/fix?area={next(iter(areas))}" if len(areas) == 1 and areas <= known else "/fix?area=language"
+
+
+# the "Left as they are" list's one next step per reason code (relabel-replace's REPLABEL_LEFT_CODES; 1.0.8 building
+# block 2): Monitor this title… / Monitor season N… (the existing monitor confirm, act do=monitor: no gate of its own),
+# Apply the plan first (a link), a sentence where the page has no button, nothing where nothing is to do
+REPLABEL_NEXT = {"title-unmonitored": "monitor", "season-unmonitored": "monitor-season",
+                 "episode-unmonitored": "episode", "needs-plan": "plan", "remux": "kept", "keep": "kept"}
+REPLABEL_AGAIN = "then press Let the upgrade search replace… again on To fix"
+
+
+def replabel_next_step(x, back):
+    """one "Left as they are" row's next step (HTML, "" for none): a Monitor… button that opens the arr's monitor
+    confirm (the owner's press; it says what monitoring turns on), the plan link, or why there is no button"""
+    code = REPLABEL_NEXT.get(str(x.get("code") or ""))
+    lib, item = str(x.get("library") or ""), _int(x.get("item"))
+    sn = x.get("season")
+    sn = sn if isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0 else None
+    title = re.sub(r" S\d{2,4}\Z", "", str(x.get("title") or ""))[:200]
+    if code in ("monitor", "monitor-season") and lib and item > 0 and (code == "monitor" or sn is not None):
+        a = {"do": "monitor", "instance": lib, "item": str(item), "title": title,
+             "label": "Monitor this title…" if code == "monitor" else f"Monitor season {sn}…"}
+        if code == "monitor-season":
+            a["season"] = str(sn)
+        return (f"<div class=rnext>{act_form(a, back, 'small')} <span class=mut>Monitoring turns on the arr's search "
+                f"for it too (the confirm says what changes); {REPLABEL_AGAIN}.</span></div>")
+    if code == "episode":
+        link = (f" <a href='{_e(title_href(lib, item))}'>Open the title</a>" if lib and item > 0 else "")
+        return (f"<div class=rnext><span class=mut>Monitor the episode in Sonarr (this page monitors a whole title or "
+                f"season, not one episode), {REPLABEL_AGAIN}.</span>{link}</div>")
+    if code == "plan":
+        return (f"<div class=rnext><a href='/changes#plan'>Apply the plan first</a> <span class=mut>(Changes → Apply), "
+                f"{REPLABEL_AGAIN}.</span></div>")
+    if code == "kept":
+        return "<div class=rnext><span class=mut>Nothing to do: it is kept as it is on purpose.</span></div>"
+    return ""
+
+
+def replabel_left_html(p):
+    """the ticked rows a Let the upgrade search replace… press leaves out, with why (N16: a read-only or add-on
+    library says so, so a missing button is never a mystery)"""
+    k = _int(p.get("left"))
+    if not k:
+        return ""
+    whys = [w for w in p.get("left_why") or [] if isinstance(w, (list, tuple)) and len(w) == 2]
+    if not whys:
+        return (f"<p class=mut>{plural(k, 'ticked row')} can't be given the low score here (no legacy-labelled file, "
+                "or a library this page doesn't change).</p>")
+    by = collections.OrderedDict()
+    for lib, why in whys:
+        by.setdefault((str(lib), str(why)), 0)
+        by[(str(lib), str(why))] += 1
+    return (f"<p class=mut>{plural(k, 'ticked row')} can't be given the low score here:</p><ul class=mut>"
+            + "".join(f"<li>{plural(c, 'row')} of <b>{_e(lib) or '?'}</b>: {_e(why)}</li>"
+                      for (lib, why), c in list(by.items())[:10])
+            + "</ul>")
+
+
 def render_replabel_confirm(p):
     """Let the upgrade search replace…: every file the dry run would give the low label (title, file, library, its
     reason and what the check saw, label now → after), the files it leaves as they are and why, the plan that must be
@@ -22989,13 +23106,10 @@ def render_replabel_confirm(p):
     reads each file again."""
     rows = p.get("rows") or []
     ids = [str(i) for i in p.get("ids") or []]
-    back = "/fix?area=size" if ids and all(i.startswith("size:") for i in ids) else "/fix?area=language"
+    back = replabel_back(ids)
 
     have = {str(x.get("reason")) for x in rows} or set(arrtool.REPLABEL_REASONS)
-    why_words = " or ".join(w for k, w in (
-        ("first-track", "the audio players start with isn't a language you want"),
-        ("no-language", "there is no audio in a language you want"),
-        ("small", "the file is far smaller than your other legacy x265 files")) if k in have)
+    why_words = " or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
 
     def seen(x):
         pr = str(x.get("problem") or "")
@@ -23010,8 +23124,8 @@ def render_replabel_confirm(p):
                   f"<td class=q><span class=nw>{_e(x.get('from'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
                   for x in rows)
     refused = p.get("refused") or []
-    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}</li>"
-                  for x in refused[:50])
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}"
+                  f"{replabel_next_step(x, back)}</li>" for x in refused[:50] if isinstance(x, dict))
     n = len(rows)
     plan = [str(x) for x in p.get("needs_plan") or []]
     alert = (f"<div class='banner warn' role=alert><b>Apply the plan first.</b> The format that gives {label} its low "
@@ -23036,9 +23150,8 @@ def render_replabel_confirm(p):
                + trs + "</table>" if rows else "")
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
-            + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
-            + (f"<p class=mut>{plural(_int(p['left']), 'ticked row')} can't be given the low score here (no "
-               "legacy-labelled file, or a library this page doesn't change).</p>" if _int(p.get("left")) else ""))
+            + (f"<p><b>Left as they are:</b></p><ul class=rleft>{rtr}</ul>" if rtr else "")
+            + replabel_left_html(p))
     # the files this page lists go back with the press: the apply writes only those (replabel_shown)
     shown = [f"{x.get('library')}:{x.get('file')}:{x.get('from')}:{x.get('reason')}" for x in rows]
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + "".join(
@@ -23121,6 +23234,14 @@ QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and 
 
 def delete_file_label(f):
     return "Replace file" if f.get("after") == "search" else "Delete this copy"
+
+
+# N14: what monitoring turns on besides the flag, said on every Monitor… confirm (the title page's and the Let the
+# upgrade search replace… confirm's Monitor this title…)
+MONITOR_ALSO_WORDS = ("Monitoring also turns on the arr's own searching for it: missing episodes (or a missing film) "
+                      "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
+                      "again. If Leaving Soon unmonitored this title, monitoring it again counts as keeping it: "
+                      "Leaving Soon never deletes it after that.")
 
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
@@ -23330,7 +23451,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>{'Monitor' if mon else 'Unmonitor'} {what}{whole}?</h2>",
             does=(f"<b>{lib or 'The arr'}</b> starts watching for this title again: it downloads it when a release "
-                  "shows up. It doesn't search right now (press Search for that)." if mon else
+                  "shows up. It doesn't search right now (press Search for that). " + MONITOR_ALSO_WORDS
+                  if mon else
                   f"<b>{lib or 'The arr'}</b> stops searching for it and upgrading it."),
             keeps="Its files and its other settings." if mon else "Its files stay.",
             undo=(f"Unmonitor… {here_}, or in the arr." if mon else
