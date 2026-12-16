@@ -38026,6 +38026,11 @@ ARR_SETTINGS_HOST_KEEP = ("bindAddress", "port", "sslPort", "enableSsl", "launch
 # a field whose name says this is a secret: its value is never kept, only whether it is set
 _SETTINGS_SECRET_RX = re.compile(r"pass|key|token|secret|cookie|auth|credential|user|login|session|cert|sid|hash|"
                                  r"webhook|signature|private|chatid|channel|topic|email|phone|recipient", re.I)
+# 1.0.8 (item 57): a name that is a secret only because it says "hash" (Reject Blocklisted Torrent Hashes While
+# Grabbing) is compared when its value is a yes/no switch: a bool holds no secret. Any other secret word in the name
+# (pass, key, token, cookie...), a privacy flag or a password field still masks it, and a "hash" field holding text
+# (a pass hash) stays "(set)"
+_SETTINGS_SECRET_NO_HASH_RX = re.compile(_SETTINGS_SECRET_RX.pattern.replace("hash|", ""), re.I)
 # plain text fields kept as they are (after the secret check)
 _SETTINGS_PLAIN = {"host", "urlbase", "category", "moviecategory", "tvcategory", "musiccategory", "directory",
                    "moviedirectory", "tvdirectory", "destination", "destinationdirectory", "watchfolder", "nzbfolder",
@@ -38079,7 +38084,7 @@ def _settings_value(name, v, private=None, ftype=None):
     empty = v in (None, "", [], {})
     nm = str(name or "")
     if (private not in (None, "", "normal")) or str(ftype or "").lower() in ("password", "hidden") or \
-            _SETTINGS_SECRET_RX.search(nm):
+            (_SETTINGS_SECRET_NO_HASH_RX.search(nm) if isinstance(v, bool) else _SETTINGS_SECRET_RX.search(nm)):
         return "(empty)" if empty else "(set)"
     if isinstance(v, bool) or v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)):
         return v
@@ -38156,6 +38161,9 @@ def _settings_diff_rec(a, b, prefix=""):
         va, vb = a.get(k), b.get(k)
         if isinstance(va, dict) and isinstance(vb, dict):
             out += _settings_diff_rec(va, vb, f"{prefix}{k}.")
+        elif va == "(set)" and isinstance(vb, bool) and "hash" in k.lower():
+            # a snapshot from before 1.0.8 kept a "hash" switch as "(set)": its first real value is no change
+            continue
         elif va != vb:
             out.append((f"{prefix}{k}", va, vb))
     return out
