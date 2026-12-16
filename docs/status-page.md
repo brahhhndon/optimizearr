@@ -290,10 +290,18 @@ sets its quality label to the same source at that size, after a confirm that lis
 section's bar sets the ticked rows the same way, and the title page's Diagnostics has the button too; a file name
 that carries the label, such as *[Bluray-2160p]*, keeps it until the file is renamed on Mis-scored files; **Undo this
 run…** on Activity log → Undo puts the labels back), encodes the
-arr holds as Remux (`repair-quality` fixes them from a terminal; see [commands.md](commands.md)), release groups
+arr holds as Remux (**Fix the label…** on a row, or **Fix the ticked labels…**, on a library that allows it; Undo is
+on Activity log → Undo; `repair-quality` does the same from a terminal, see [commands.md](commands.md)), release groups
 stored wrong, undersized encodes, looping titles, new groups, TRaSH and Dictionarry differences, and titles that never
 find anything.
 
+- **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
+  them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
+  from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
+  language, titles with English in the file but not first (one tip row about your media server's preferred audio
+  language), and looping titles the upgrade search is resting.
+- **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
+  every file.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
   again, together; read-only, no confirm page). A row whose button you just pressed says **Fixed just now: checking
   again…** until its check has run again by itself.
@@ -1441,7 +1449,12 @@ gone (Prowlarr can't open or save it, so it can't be disabled first; no undo), a
 unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
 (the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
 the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
-above what a profile's formats can reach has no button: the row says why and links to Changes to apply.
+above what a profile's formats can reach has no button on a Managed library: the row says why and links to Changes to
+apply. On a Read only library, or an add-on library whose thresholds don't set the cutoff, **Set it to what the
+formats reach…** sets that one number (Upgrade Until Custom Format Score) to the most the profile's formats can reach
+together; **Changed from this page** has its Undo. **Point Prowlarr's proxy here…** (Indexers → Prowlarr indexer
+health and the Apps Cloudflare card) changes only the Host of a FlareSolverr proxy in Prowlarr that points somewhere
+other than this container's cache, after Prowlarr's own test passes; **Put the old host back…** undoes it.
 
 ## How the page behaves
 

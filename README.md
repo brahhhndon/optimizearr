@@ -69,6 +69,9 @@
   the mover and parity.
 - **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
   and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
+- **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
+  for you to confirm once; **Apply to all** does one fix in several libraries; read-only checks re-run by themselves
+  after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
   is a button you press.
 
@@ -164,7 +167,8 @@ How many files score wrong today and why, the plan and its **Estimate**. All of 
 
 ### 4. Turn things on one at a time
 
-In the order the **Setup** page shows, each behind a confirm: apply the plan (Apply runs the config check; Status' **Config check** tile must say
+**Recommended setup** (System → Setup) lists the changes in one place, each ticked with its reason: confirm once, and what
+you untick is not offered again. Or go one at a time, in the order the **Setup** page shows, each behind a confirm: apply the plan (Apply runs the config check; Status' **Config check** tile must say
 **passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
 → last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
 Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
@@ -174,7 +178,8 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 
 | You might ask | The answer |
 |:---|:---|
-| **What runs on its own?** | Read-only checks. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
+| **What runs on its own?** | Read-only checks, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
+| **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
 | **What deletes torrent files?** | A queue item's **Remove…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
