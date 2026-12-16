@@ -52,7 +52,7 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(tabs["/tiers"], ["/tiers", "/what-if", "/explain", "/trash", "/dict"])
         self.assertEqual(tabs["/profiles"], ["/profiles", "/templates", "/profiles/lidarr"])
         self.assertEqual(tabs["/media"], ["/media?server=plex", "/media?server=jellyfin", "/media?server=emby"])
-        self.assertEqual(tabs["/setup"], ["/setup", "/wizard"])
+        self.assertEqual(tabs["/setup"], ["/setup", "/wizard", "/setup/recommended"])
         self.assertEqual(tabs["/system/tasks"], ["/system/tasks", "/system/logs", "/system/about"])
         # an off-sidebar page marks its parent
         self.assertIn("<a href='/fix' aria-current=page>", S.nav_html("/fix/review"))
