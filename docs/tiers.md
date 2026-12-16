@@ -458,3 +458,13 @@ Dictionarry's "Quality Tier N" (N 1 to 3) suggest **x264 Tier N** (the best one 
 suggested: the guides' x265 lists don't follow this ladder's order. The suggestion shows on To fix's new-group rows
 ("suggested: x264 Tier 2 (TRaSH)") and under **Suggested ranks** on the Rank ladder page, each with a Stage button
 (the usual `/changes/move`, so it is a rank move as above); `groups-report` prints it too. Nothing is moved until you stage it and Apply.
+
+**From your own grabs.** A new group neither guide knows gets an estimate from local data only (nothing is fetched):
+the codec and source in its grabbed release names, their size an hour against the usual size of the groups you rank
+(the last `group-audit`; without one, fixed sizes: 1 GB/h for x265, `lo_gbh` for x264 at 1080p) and the LQ title
+patterns in `data/tiers.json`. It is never above x265 Tier 7 or x264 Tier 2; a big x264 encode (Large x264 size) is
+told to stay unranked, since it already scores 2450. To fix says it beside the rank list ("Suggested: x265 Tier 7
+(based on 3 grabs: x265 WEB-DL, about 3 GB/h)") with an Open What if link, and picks it in the list only when at
+least 3 grabs agree on codec, source, rank and size (within 2× of each other); otherwise the list stays on "pick a
+rank…" and the row says "not enough to suggest". Leaving the group unranked (scores 0) is always an option, and
+nothing is staged until you press **Stage this rank**.

@@ -24024,7 +24024,13 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
         # the button stages whatever rank is picked (the page has no script to follow the select), so it is named
         # for the action, not the suggestion; green outline like Import… and Rename… (round 26, D5)
         grp = str(st["fields"].get("group", ""))
-        out.append(f"<form class='inline stagepick' method=post action='{_e(st['action'])}'>{hidden}"
+        # a suggested rank's words (a new group's estimate, 1.0.8) on a line of their own above the list, with What if
+        hint = ""
+        if isinstance(st.get("hint"), str) and st["hint"]:
+            wi = st.get("whatif") if isinstance(st.get("whatif"), str) and st["whatif"].startswith("/what-if?") else ""
+            hint = (f"<span class='stagehint mut'>{_e(st['hint'])}" +
+                    (f" · <a href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</span>")
+        out.append(f"<form class='inline stagepick' method=post action='{_e(st['action'])}'>{hidden}{hint}"
                    "<select name=tier required "
                    f"aria-label='rank for {_e(grp)}'>{opts}</select> "
                    f"<button class='{'small' if out else 'pri rowpri'}' aria-label='Stage the picked rank for "
@@ -24419,6 +24425,8 @@ CSS += ("\nsection>details>summary>.fxsum{margin-left:auto;"
         # a rank list and its Stage this rank: the button goes under the list when the two don't fit (D5)
         "\nform.stagepick{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%}"
         "form.stagepick select{max-width:100%;min-width:0}"
+        # a new group's suggested rank, in words, on its own line above the list (1.0.8, item 8)
+        "form.stagepick>span.stagehint{flex-basis:100%;overflow-wrap:anywhere}"
         # on a To fix row the list, Stage this rank and More are one right-aligned row (a phone: the list on a line of
         # its own, the two buttons under it); the form box is left out of the layout only, it still sends (R14)
         "\ntd.act.fx .acts>form.stagepick{display:contents}"
@@ -36599,9 +36607,36 @@ def new_group_pick(name, d=None):
         s = arrtool.suggest_rank([str(x) for x in d.get("known") or [] if isinstance(x, str)]) \
             if isinstance(d.get("known"), list) else None
         sug = s["tier"] if s and s.get("tier") in tiers else ""
-    return {"action": "/changes/move", "fields": {"group": g}, "pick": tiers, "default": sug,
-            "blank": "pick a rank… (or leave the row: unranked scores 0)",
-            "label": (LQ_STAGE if sug == "lq" else f"Stage as {tier_word(sug)}") if sug else "Stage"}
+    out = {"action": "/changes/move", "fields": {"group": g}, "pick": tiers, "default": sug,
+           "blank": "pick a rank… (or leave the row: unranked scores 0)"}
+    est = new_group_estimate(g, d) if not sug else None
+    if est:
+        # 1.0.8 (item 8): a suggested rank from the grabs themselves, said beside the list. Picked in the list only
+        # when the evidence is strong, never "no rank" (it is the group's state already); the owner presses Stage
+        out["hint"] = arrtool.estimate_words(est)
+        t = est.get("tier")
+        if t in tiers and t != "none":
+            if est.get("strong") is True:
+                sug = out["default"] = t
+            out["whatif"] = page_url("/what-if", group=g, tier=t)
+    out["label"] = (LQ_STAGE if sug == "lq" else f"Stage as {tier_word(sug)}") if sug else "Stage"
+    return out
+
+
+def new_group_estimate(g, d):
+    """groups-report's estimate for a new group (arrtool.estimate_rank), checked: None when it is missing or odd, or
+    the group is in a rank now"""
+    est = d.get("estimate") if isinstance(d, dict) else None
+    if not isinstance(est, dict) or not isinstance(est.get("basis"), str):
+        return None
+    if est.get("tier") is not None and est.get("tier") not in arrtool.ESTIMATE_TIERS:
+        return None
+    try:
+        if arrtool.group_position(tiers_data(), g):
+            return None
+    except (KeyError, TypeError, AttributeError):
+        return None
+    return est
 
 
 # the Stage button for a group a guide calls low quality: it puts the group in LQ, blocked (never grabbed)

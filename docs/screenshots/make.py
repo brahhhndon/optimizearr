@@ -2811,6 +2811,11 @@ def big_groups(sd):
              "suggest": None, "grabs": 2 + i, "instances": ["radarr", "sonarr"][: 1 + i % 2],
              "example": f"Some.Title.2023.1080p.WEB-DL.{g}.x265-{g}" if g in ("x265", "HEVC") else
              f"Some.Title.2023.1080p.WEB-DL.DDP5.1.H.264-{g}"} for i, g in enumerate(new)]
+    # 1.0.8 (item 8): a rank estimated from the grabs themselves: strong (picked in the list) and thin (not picked)
+    rows[1]["estimate"] = {"tier": "t2", "strong": True, "grabs": 3, "basis": "3 grabs: x264 WEB-DL, about 2.6 GB/h",
+                           "why": "an x264 encode sized like your x264 Tier 1-2 groups", "label": "x264 Tier 2"}
+    rows[0]["estimate"] = {"tier": "t3", "strong": False, "grabs": 2, "basis": "2 grabs: x264 WEB-DL, about 1.4 GB/h",
+                           "why": "a small x264 encode, sized like your x264 Tier 3 groups", "label": "x264 Tier 3"}
     # V17: one new group whose grab is named as an AI dub: New release groups preselects LQ, blocked for it
     rows.append({"group": "Synthvox", "new": True, "known": [], "suggest": None, "grabs": 1, "instances": ["radarr"],
                  "example": "Some.Title.2023.1080p.WEB-DL.MULTi.Ai.DDP5.1.H.264-Synthvox",
