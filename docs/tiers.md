@@ -128,6 +128,16 @@ Radarr and Sonarr stop upgrading at `cutoffFormatScore` 5600, above every tier (
 
 The floor is -1000, not 0, so a last resort stays a last resort: a release from a group no list knows scores 0, and AV1 (-500), VVC (-900), a stereo-only movie (-20) or a last-resort group (-25) ranks below the same release from such a group, but is still taken when nothing else exists, even with every other last-resort penalty on top (VVC, stereo, a last-resort group and an obfuscated name: -995). The blocks (-10000 and lower) never get near it. The graded penalties are set 1000 lower to keep the line they had at a 0 floor: `ai_upscale` -2000 and `dual_extra` -3000 pass only on a group scoring at least 1000 or 2000 (as -1000 and -2000 did), and `remux_block_new` -3000 with `legacy_remux` 3150 leaves a legacy remux file where it was. An add-on library keeps its own `minFormatScore`, so its `Dual audio (extra language)` gets `dual_extra_addon` (-2000).
 
+## How resolution is ranked
+
+No format here scores resolution: a 720p and a 1080p release from the same group and codec get the same score. The arr
+ranks resolution by the quality profile's own order (Settings → Profiles in Radarr or Sonarr) and compares format
+scores only between qualities at the same level. A 1080p quality above 720p always wins, whatever the scores; two
+qualities in one group (a "WEB" group holding WEBDL-720p and WEBDL-1080p) rank the same, so the format score alone
+decides and a higher-scoring 720p release is taken over a 1080p one. `doctor`, `verify` and the Profiles page warn when
+a scored profile groups several resolutions; the fix is in the profile (take the qualities out of the group, highest
+on top), never a score, and Optimizearr changes a profile only when you stage `quality_profiles`.
+
 ## Size floors
 
 With the `size_floor` feature, minimum sizes for HDTV-1080p, WEBDL-1080p, WEBRip-1080p, Bluray-1080p are raised to 10 MB/min where they are lower. By default the tool never lowers a floor (Radarr ships Bluray-1080p at 25). The `size_floor_exact` decision sets every listed quality to exactly the floor, lowering stricter ones; leave it off unless you want small x265 Bluray encodes.

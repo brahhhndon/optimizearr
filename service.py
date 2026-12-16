@@ -12448,7 +12448,7 @@ class Service:
             add(**kw)
             if ref:
                 items[-1]["ref"] = ref        # the title it is about, for a Dubbed row of the same file (1.F40)
-        for kw in self._import_fix_rows(broken, self.search_near_keys()):
+        for kw in self._import_fix_rows(broken, self.search_near_keys()) + import_filed_rows(ic):
             grp_ = kw.pop("igroup", None)
             add(**kw)
             items[-1]["igroup"] = grp_
@@ -20679,6 +20679,26 @@ def orig_audio_fine(grp):
             elif not (f and arrtool._lang_hit([f.group(2)], ok)):
                 return ""
     return orig
+
+
+def import_filed_rows(ic):
+    """the import check's "runs N min" rows a second measurement filed as fine (1.0.8: integrity-scan's ffprobe or
+    the media server reads the file full length, so the arr's stored runtime is what's wrong), as add()'s arguments:
+    each shown under Filed as fine with its note, never counted, never hidden without a word"""
+    out = []
+    ic = ic if isinstance(ic, dict) else {}
+    for n, v in sorted((ic.get("instances") or {}).items() if isinstance(ic.get("instances"), dict) else []):
+        for r in (v.get("filed") or []) if isinstance(v, dict) and isinstance(v.get("filed"), list) else []:
+            if not isinstance(r, dict) or not str(r.get("note") or "").strip():
+                continue
+            fid = r.get("file_id") or r.get("file")
+            out.append(dict(area="import", lib=n, ident=f"{fid}:runtime", what=_title(r),
+                            detail=str(r.get("problem") or "")[:300], filed=str(r["note"])[:400],
+                            fix="Rescan files on its title page updates the runtime the arr stored.",
+                            why=[f"File: {r.get('file')}"] if r.get("file") else None,
+                            link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
+                            igroup="Shorter than expected"))
+    return out
 
 
 def old_sd_best(n, r, problems, near=()):
@@ -40467,6 +40487,23 @@ CSS += ("\n@media (min-width:1400px){table.pft tr:first-child>th.num{white-space
         "table.pft:has(th.pfa) tr:first-child>th:nth-child(7){width:10.5em}}")
 
 
+def profile_resolution_html(lb, qps):
+    """1.0.8: a warning under the quality profiles table for each allowed group that holds several resolutions (720p
+    and 1080p as one): the arr ranks them the same, so the format score alone decides. Only the profiles Apply scores,
+    when there are any; read-only, it never changes a profile"""
+    # the profiles Apply scores (profile_tool_sets), else every one (a Read only library, or nothing scored yet)
+    scored = [p for p in qps if profile_tool_sets(lb, p)["scored"]]
+    ws = [arrtool.mixed_resolution_words(lb.get("app"), str(p.get("name") or ""), g, r,
+                                         stage=not lb.get("protected"))
+          for p in scored or qps
+          for g, r in arrtool.mixed_resolution_groups(p.get("allowed") if isinstance(p.get("allowed"), list) else [])]
+    if not ws:
+        return ""
+    return "".join(f"<p><b class=warn>One rank for several resolutions:</b> {_e(w[:1].upper() + w[1:])}. "
+                   f"<a href='{_e(REPO_URL)}/blob/main/docs/tiers.md#how-resolution-is-ranked' target=_blank "
+                   "rel='noopener noreferrer'>How resolution is ranked ↗</a></p>" for w in ws[:6])
+
+
 def render_profiles(d, note="", err=""):
     """/profiles: per library, the live quality, delay and release profiles (as the fleet job last read them) next to
     what instances.json asks for, and the forms that stage an override into the pending instances.json"""
@@ -40556,6 +40593,7 @@ def render_profiles(d, note="", err=""):
                                          for k in ("min_score", "until_score", "min_upgrade"))
                                + f"<td>{tool_sets_cell(lb, p)}</td></tr>")
                 out.append("</table>")
+                out.append(profile_resolution_html(lb, qps))
             dps = [x for x in live.get("delay") or [] if isinstance(x, dict)]
             if dps:
                 out.append("<h3>Delay profiles</h3><table class=pft><tr><th>tags</th><th>protocol</th><th class=num>Usenet delay"
