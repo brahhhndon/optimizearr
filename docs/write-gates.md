@@ -1833,7 +1833,7 @@ starting app said it, and the arr may have applied the write.
     those file ids.
   - Dry run without `--apply`: lists title, library, quality now → should, and why. Each file is read again right
     before its write and left alone when it changed since. Journal: an attempt / ok / error / unknown row per file with
-    the ids, the new quality and the old one, never the record.
+    the ids, the title, the new quality and the old one, never the record.
   - Protect mode: report only. A rename-only library (`"rename": true`) is report only too, unless the owner lists
     it in `quality_repair.rename_only_libraries` (the config check refuses a managed or read-only library there):
     then its client (`Client._rename_write`) takes this one editor shape as well. The version gate applies.

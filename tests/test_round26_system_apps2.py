@@ -142,8 +142,9 @@ class AppsPieces(Auth):
         rep = {"instances": {}, "unreachable": ["sonarr-4k"],
                "errors": {"sonarr-4k": "sonarr-4k: HTTP 500 from /api/v3/system/status"}}
         h = S.render_fleet(rep)
-        self.assertIn("<span class='pill p-bad'>couldn&#x27;t be read</span> <span class=nw>· "
-                      "<a href='#unreachable'>why ↑</a></span>", h)
+        # 1.0.8 C3: the pill in State, its why in the to look at column
+        self.assertRegex(h, r"<span class='pill p-bad'>couldn&#x27;t be read</span></div></td><td[^>]*><div class=v>"
+                            r"<a href='#unreachable'>why ↑</a>")
 
     def test_coverage_pair_on_one_line(self):
         h = S.render_coverage({"coverage": [{"uhd": "radarr-4k", "hd": "radarr", "only_4k": 1, "only_hd": 0,

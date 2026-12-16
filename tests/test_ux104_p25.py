@@ -115,7 +115,7 @@ class DetailsOpenTheFold(unittest.TestCase):
 
     def test_details_link_carries_open(self):
         h = S.render_fleet(rep_with(), None, LIBS)
-        self.assertIn("<a href='/apps?open=radarr#i-radarr'>details ↓</a>", h)
+        self.assertIn("<a href='/apps?open=radarr#i-radarr'>", h)      # 1.0.8 C3: the check's name links the fold
 
     def test_open_lib_opens_a_quiet_fold(self):
         h = S.render_fleet(rep_with(), None, LIBS)
@@ -141,7 +141,7 @@ class DetailsOpenTheFold(unittest.TestCase):
         self.assertIn("<details class=fleetlib id='i-sonarr-docs' open>", page)
         st, page = get(DEMO.port, "/apps")
         self.assertIn("<details class=fleetlib id='i-sonarr-docs'>", page)
-        self.assertIn("href='/apps?open=sonarr-docs#i-sonarr-docs'>details ↓</a>", page)
+        self.assertIn("href='/apps?open=sonarr-docs#i-sonarr-docs'>", page)
 
 
 class ChangedFromThisPage(unittest.TestCase):

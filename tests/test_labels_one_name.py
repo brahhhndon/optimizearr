@@ -62,4 +62,4 @@ class AppsExtraSections(unittest.TestCase):
                                      "fix": "Settings → Tags: delete it"}]}}}
         h = S.render_fleet(rep, extra=("<section id=xtra><h2>Arr backups</h2><p>EXTRA-SECTION</p></section>",))
         self.assertIn("EXTRA-SECTION", h)
-        self.assertEqual(h.count("details ↓"), 1)
+        self.assertEqual(h.count(">1 note ↓</a>"), 1)                 # 1.0.8 C3: the row links its fold once

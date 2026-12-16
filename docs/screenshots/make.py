@@ -826,6 +826,26 @@ def write_leaving_soon(sd):
                              "phase": "ok", "what": "add The Grand Budapest Hotel to Leaving Soon"}) + "\n")
 
 
+def write_quality_run(sd, n=96):
+    """a quality repair run three hours ago: n file writes, each an attempt row then its ok row, as the Activity log
+    reads a real run (one folded line with its count; the run and its Undo at the top)"""
+    t0 = NOW - datetime.timedelta(hours=3)
+    jd = os.path.join(sd, "journals")
+    os.makedirs(jd, exist_ok=True)
+    path, key = T.QUALITY_EDITOR["radarr"]
+    old = {"quality": {"id": 3, "name": "Remux-1080p"}, "revision": {"version": 1}}
+    new = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1}}
+    with open(os.path.join(jd, f"quality-{t0:%Y%m%d-%H%M%S}.jsonl"), "w") as fh:
+        for i in range(n):
+            m = MOVIES[i % len(MOVIES)]
+            when = (t0 + datetime.timedelta(seconds=2 * i)).isoformat(timespec="seconds")
+            body = {key: [5000 + i], "quality": new}
+            for phase in ("attempt", "ok"):
+                fh.write(json.dumps({"at": when, "instance": "radarr", "method": "PUT", "path": path, "body": body,
+                                     "old": {"quality": old}, "phase": phase, "file": 5000 + i, "item": m[0],
+                                     "title": m[1]}) + "\n")
+
+
 def write_sweep(sd, files):
     """sweep-targets.csv and sweep-state.json (Status: progress meter, searches today) and sweep-history.jsonl"""
     targets = []
@@ -3653,6 +3673,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_keep_fixed(sd)
     write_plex_check(sd)
     write_leaving_soon(sd)
+    write_quality_run(sd)
     write_sweep(sd, ALL_FILES)
     write_search_report(sd)
     fill_posters(sd)

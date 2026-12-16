@@ -245,7 +245,7 @@ class Pages(unittest.TestCase):
 
     def test_c13_cloudflare_off_is_not_the_save_row(self):
         src = open(S.__file__, encoding="utf-8").read()
-        self.assertIn("<div class=btnrow><button class=small>Turn the Cloudflare cache off…</button></div>", src)
+        self.assertIn("<div class=btnrow><button class='small sec'>Turn the Cloudflare cache off…</button></div>", src)
         self.assertNotIn("<div class=saverow><button class=small>Turn the Cloudflare cache off…", src)
 
     def test_c30_config_backups_meaning_first_older_folded(self):
