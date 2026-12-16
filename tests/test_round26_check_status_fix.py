@@ -76,7 +76,9 @@ class CheckedLine(unittest.TestCase):
         # R5: nothing to sit beside: the section's heading row says when it was checked
         rows = [row("queue", "A", fix="One."), row("queue", "B", fix="Two.")]
         old = S.JOB_INFO_FN
-        S.JOB_INFO_FN = lambda n: {"last": "2026-12-14T08:00:00"}
+        import datetime as _dt
+        recent = (_dt.datetime.now() - _dt.timedelta(hours=1)).isoformat(timespec="seconds")
+        S.JOB_INFO_FN = lambda n: {"last": recent}     # recent, so the list isn't flagged as old whatever today is
         try:
             html = S.render_fix(rows, area="queue")
         finally:
