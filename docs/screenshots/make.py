@@ -2161,7 +2161,8 @@ def big_fleet_findings(sd):
             "warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(ix_off)} indexers: "
             f"{', '.join(ix_off)} (a removed release can come straight back under another name)",
             "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
-            "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off))
+            "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off,
+            ref={"indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB the arr soon refuses "

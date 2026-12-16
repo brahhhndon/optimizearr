@@ -722,6 +722,66 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   `bulkSeasonReleases`.
 - Not a button: a profile's cutoff score (`cutoff-score`): the row explains and links to Changes.
 
+### Apply to all: the same Apps fix in several libraries
+
+`POST /apps/apply-all` (`APPS_BULK_POST`), Apps → **Same fix in several libraries** → **Apply to N libraries…**:
+the same `indexer-reject-blocklisted`, `delay-protocol` (one protocol a kind), `mm-propers`, `mm-episode-title` or
+`arr-retest` act each library's single button sends, called once per library (`apps_bulk_apply`). No new shape and no
+widened gate: each call is `Service.act` with the single button's fields, so `_fix_act_args`, the rate limits,
+arrtool's `act_fix` and `Client._fix_write` check it exactly as they check the single press. Never a Prowlarr button
+and never `indexer-delete`.
+
+- **What the request carries:** one kind (`APPS_BULK_KIND_RX`) and library names. The ids and values (indexer ids,
+  the delay profile and its protocol) come from the last Apps check's report through `fleet_acts`, never from the
+  request; a library the report doesn't flag for that kind is refused (`apps_bulk_pick`).
+- **Confirm:** each library's `act --preview` (read only), shown now → after, a tick box per library; the same tone as
+  the single button's confirm (blue). A library already set, or one that can't be read, has no tick box.
+- **Re-check:** right before each library's send a fresh `--preview`; when every record already has the value the
+  library is skipped and named, nothing sent. arrtool reads the record again inside the gate as always.
+- **Journal:** each library is its own `act`, so `journals/actions-*.jsonl` has its own attempt → ok / error rows, with
+  the record's id and name, the field, before and after. The press itself (kind, libraries, outcome) is kept in
+  `state/apps-bulk-presses.json` (the last 20, no ids beyond library names) for Undo all.
+- **Errors:** one library's refusal or error is noted and the next library goes ahead; the result page lists each
+  library: done, skipped (already set) or not done, with why.
+- **Cap:** one kind a press; at most `APPS_BULK_MAX` (20) libraries; the single gate's own caps (20 indexers a library)
+  still apply per library; the press is rate-limited like a button (`ACT_EVERY` per kind).
+- **Undo:** each library's **Undo…** on Apps → Changed from this page, as now; and `POST /apps/undo-all`
+  (`APPS_UNDO_ALL_POST`, **Undo all from this press…**, its own confirm page): for each library of the press, the Undo
+  that Changed from this page offers (`fix_recent`: the same act with the old value, only where this press's change is
+  still the newest), Reject Blocklisted's indexers of one library in one act (at most 20). A setting changed again
+  since is left and said.
+- After a press with a change, the Apps check (read-only) is queued, so the box catches up.
+
+### Recommended setup
+
+`POST /setup/recommended` (`RECOMMEND_POST`), System → Setup → **Recommended setup** → **Apply the ticked…**. The
+page gathers its rows read-only from the saved reports (`recommendations`: the fleet, scorecard, search and media
+server check reports, and the config); the request carries only row ids (`DECISION_ID_RX`, at most `RECOMMEND_MAX`),
+matched to what the page offers now (a row gone since is left out and said). Each ticked row goes through a gate that
+exists:
+
+- arr settings: `apps_bulk_apply` (above) for every library the row names;
+- indexer priorities: the `indexer-suggested` act with the scorecard's time (**Set the suggested priorities…**'s own
+  gate);
+- fix searches: `save_config` setting `sweep.lanes.<lane>` to the number shown, only while it is still 0 (a value the
+  owner set is never written over). Turning one on is a writer turned on, as on Settings → Schedule: the confirm is
+  red, with a tick box the service checks (`RECOMMEND_UNDERSTOOD`);
+- date fix libraries: `save_config` adding the library to `<server>.sections` (a list; a per-library mapping in the
+  config file is left to the file);
+- folder mappings and notifications: links only, never a write.
+
+Every `save_config` keeps the old file in `state/config-backups` and passes the model check first; every act is
+journaled as above. One row's error doesn't stop the others. Undo: Apps → Changed from this page for arr settings and
+priorities; Settings → General → Config backups for a Settings save.
+
+**The decisions ledger** (`state/decisions.json`, `decisions_record`): for each recommendation id its state
+(accepted, declined, custom: the owner's own value, kept; auto: applied by a standing approval, for later), the time,
+and a fingerprint of what it depended on; every change is a line in its log (the last 500), written in one step (temp
+file, then rename) under a lock. An unreadable ledger is never written over (the press is refused until it is moved
+aside). Only the page writes it: an Apply (accepted for what went through, declined for what was unticked), an Apps
+**Apply to N libraries…** (accepted), and **Check my setup again** (custom, and what was seen). A declined or custom
+row is not offered again until its fingerprint changes. The ledger is Optimizearr's own state: it never reaches an app.
+
 ## Danger confirms
 
 A red banner, `button.danger`, and a required tick box that the service and arrtool both check (without
