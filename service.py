@@ -41996,6 +41996,7 @@ SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection:
 SETTINGS_SECTION_TAB["writer_switch"] = "integrations"  # the cards' "Turn qBittorrent buttons on…" and the like
 SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only libraries: what may still reach them
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
+SETTINGS_SECTION_TAB["cloudflare"] = "integrations"     # 1.0.7: the Cloudflare cache card
 SETTINGS_SECTION_TAB["mover_pause"] = "rules"           # 1.0.7: Torrent jobs → Mover pause's settings
 SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="libraries", instance_remove="libraries",
                             integration="integrations", integration_remove="integrations", rules="rules",
@@ -42047,6 +42048,8 @@ def settings_form_back(f, tab):
     sec, blk = f.get("section"), f.get("block")
     if sec == "mover_pause":
         return f"{base}#mover-pause"
+    if sec == "cloudflare":
+        return f"{base}#cloudflare"
     if sec == "writer_switch" and f.get("switch") in TORRENT_JOB_SWITCHES:
         return f"{base}#int-torrent_jobs"
     if sec == "writer_switch" and f.get("switch") == QBIT_SERVER_SWITCH and switch_spec(f) is not None:
@@ -43300,6 +43303,8 @@ def form_config_paths(form):
         return ["storage"]
     if sec == "mover_pause":
         return ["qbit_writes.mover_pause"]
+    if sec == "cloudflare":
+        return ["cloudflare"]
     if sec == "host_guards":
         return [f"connection.{r[0]}" for r in HOST_GUARD_ROWS.values()] + ["sweep.skip_guards"]
     if sec == "instance_remove":
@@ -43384,7 +43389,7 @@ def locked_form_name(got, tab=""):
     if sec == "writer_switch" and switch_spec(got) is not None:
         return switch_spec(got)[1]
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
-            "storage_folders": "Folders", "mover_pause": "Mover pause", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
+            "storage_folders": "Folders", "mover_pause": "Mover pause", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions",
             "sweep_on": "the upgrade search", "job_on": "Turn on and run now", "notify_add": "Add a target",
@@ -43418,6 +43423,7 @@ def _render_config_tab(tab, v, auth):
     note = ""
     if tab == "integrations":
         out.append(render_integration_forms(v))
+        out.append(render_cloudflare_card(v))   # 1.0.7: shown with a solver found, or the cache on
         return "".join(out)
     if tab == "rules":
         out.append(render_integration_forms(v, rules=True))
@@ -45362,6 +45368,119 @@ def helpers_html(d, cfg=None):
                     f"<span class='{'warn' if warn else 'mut'}'>{_e(words)}</span></li>")
     return ("<h4>Other apps on this server</h4><p class=help>No card: what Optimizearr does next to each.</p>"
             "<ul class=help>" + "".join(rows) + "</ul>")
+
+
+# 1.0.7: Settings → Integrations → Cloudflare cache: shown when Look for apps found a solver (Byparr or FlareSolverr)
+# or the cache is on. Turning it on is a config save (cloudflare.proxy and solver_url, every other key kept) behind the
+# confirm page; the cache reads the block once, at start, so it needs a container restart
+CF_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "cf_action", "cf_solver_url"})
+_CF_URL_RX = re.compile(r"^https?://(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])"
+                        r"(?::\d{1,5})?/?\Z")
+CF_PROWLARR_WORDS = ("Then point Prowlarr at it: Prowlarr → Settings → Indexers → the FlareSolverr proxy → Host "
+                     "http://optimizearr:8191 (the container's name on the same Docker network; otherwise the "
+                     "server's address, with port 8191 mapped). Keep port 8191 on your LAN: it has no login.")
+
+
+def solver_found(detected):
+    """Look for apps' solver -> (its name, the address to use) or None: an address that answered, else the folder's
+    name as a container name (http://byparr:8191)"""
+    for h in (detected or {}).get("helpers") or [] if isinstance(detected, dict) else []:
+        if not isinstance(h, dict) or h.get("key") != "solver":
+            continue
+        addrs = [x.get("address") for x in h.get("found") or [] if isinstance(x, dict)
+                 and _CF_URL_RX.match(str(x.get("address") or ""))]
+        if addrs:
+            return str(h.get("name") or "the solver"), addrs[0]
+        fs = [f for f in h.get("folders") or [] if re.match(r"^[a-z0-9][a-z0-9_-]{0,60}\Z", str(f))]
+        if fs:
+            return str(h.get("name") or "the solver"), f"http://{fs[0]}:8191"
+    return None
+
+
+def cloudflare_mutation(f, cfg):
+    """Settings → Integrations → Cloudflare cache -> (mutate, what): on sets cloudflare.proxy true and its solver_url;
+    off sets proxy false. Every other key of the block stays; no other field is taken"""
+    extra = sorted(str(k) for k in f if k not in CF_FORM_KEYS)
+    if extra:
+        raise ValueError("the Cloudflare cache form sets only its own fields: " + ", ".join(extra[:5])
+                         + " refused; nothing was changed")
+    cur = (cfg or {}).get("cloudflare")
+    if cur is not None and not isinstance(cur, dict):
+        raise ValueError("the config's cloudflare block isn't the usual shape: edit it in the file")
+    cur = cur or {}
+    act = f.get("cf_action")
+    if act == "on":
+        url = str(f.get("cf_solver_url") or "").strip().rstrip("/")
+        if not _CF_URL_RX.match(url):
+            raise ValueError("The solver's address: http://name:port, e.g. http://byparr:8191 (as this container "
+                             "reaches it)")
+        if cur.get("proxy") is True and cur.get("solver_url") == url:
+            raise NothingToSave()
+        want = {"proxy": True, "solver_url": url}
+        what = (f"the Cloudflare cache on, in front of {url} (it starts when the container restarts; then point "
+                "Prowlarr's FlareSolverr proxy at port 8191)")
+    elif act == "off":
+        if not cur.get("proxy"):
+            raise NothingToSave()
+        want = {"proxy": False}
+        what = ("the Cloudflare cache off (it stops when the container restarts; point Prowlarr's FlareSolverr proxy "
+                "back at the solver first)")
+    else:
+        raise ValueError("the Cloudflare cache form: on or off; nothing was changed")
+
+    def mutate(c):
+        b = c.get("cloudflare")
+        if b is not None and not isinstance(b, dict):
+            raise ValueError("the config's cloudflare block isn't the usual shape: edit it in the file")
+        b = b if isinstance(b, dict) else collections.OrderedDict()
+        b.update(want)
+        c["cloudflare"] = b
+    return mutate, what
+
+
+def render_cloudflare_card(v):
+    """Settings → Integrations → Cloudflare cache: on, its /stats as the last Apps check read them, the restart note
+    and where Prowlarr points; off with a solver found, Turn on the Cloudflare cache with it…; else nothing"""
+    cf = v.get("cloudflare") if isinstance(v.get("cloudflare"), dict) else {}
+    sol = solver_found(v.get("detected"))
+    if not cf.get("proxy") and not sol:
+        return ""
+    head = ("<section id=cloudflare><h3>Cloudflare cache</h3><p class=help>A cookie cache in front of Byparr or "
+            "FlareSolverr, on port 8191 of this container: each Cloudflare site is solved once and its cookies "
+            "reused, not a new browser for every Prowlarr search. "
+            f"<a href='{_e(REPO_URL)}/blob/main/docs/cloudflare.md' target=_blank rel=noopener>Guide ↗</a></p>")
+    stamp = (f"<input type=hidden name=cfg_stamp value='{_e(v['cfg_stamp'])}'>" if v.get("cfg_stamp") else "")
+    if cf.get("proxy"):
+        st = v.get("cf_stats") if isinstance(v.get("cf_stats"), dict) else None
+        running = v.get("cf_running")
+        lines = [f"<p><b>On</b>, in front of <code>{_e(cf.get('solver_url') or '?')}</code>.</p>"]
+        if running is False:
+            lines.append("<p class=warn>Not running yet: it starts when the container restarts (Docker → "
+                         "optimizearr → Restart).</p>")
+        if st and st.get("error"):
+            lines.append(f"<p class=warn>Its /stats couldn't be read at the last Apps check: {_e(st['error'])}</p>")
+        elif st:
+            hr = st.get("hit_rate")
+            lines.append("<p class=help>At the last Apps check: "
+                         + (f"cookies reused for {_e(format(hr * 100 if hr <= 1 else hr, '.0f'))}% of requests"
+                            if isinstance(hr, (int, float)) else "no request yet")
+                         + (f"; backing off: {_e(', '.join(st.get('backoff') or []))}" if st.get("backoff") else "")
+                         + ". <a href='/indexers'>Indexers</a> shows which indexers use it.</p>")
+        lines.append(f"<p class=help>{_e(CF_PROWLARR_WORDS)}</p>")
+        return (head + "".join(lines) + "<form method=post action='/settings/config'>" + stamp
+                + "<input type=hidden name=section value=cloudflare><input type=hidden name=cf_action value=off>"
+                + _pw_field() + "<div class=saverow><button class=small>Turn the Cloudflare cache off…</button></div>"
+                "</form></section>")
+    name, url = sol
+    return (head + f"<p>{_e(name)} found. <a href='/indexers'>Indexers</a> shows which indexers need it.</p>"
+            "<form method=post action='/settings/config'>" + stamp
+            + "<input type=hidden name=section value=cloudflare><input type=hidden name=cf_action value=on>"
+            f"<label>The solver's address, as this container reaches it <input name=cf_solver_url value='{_e(url)}' "
+            "size=40 maxlength=300><span class=fhelp>Filled in from Look for apps. On Unraid's custom network, its "
+            "container name (http://byparr:8191).</span></label>"
+            f"<p class=help>Saving turns it on in the config; it starts when the container restarts. {_e(CF_PROWLARR_WORDS)}</p>"
+            + _pw_field() + f"<div class=saverow><button>Turn on the Cloudflare cache with {_e(name)}…</button></div>"
+            "</form></section>")
 
 
 def render_detect_bar(v):
@@ -48967,6 +49086,7 @@ SAVE_CONFIRM_WORDS = {
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
     "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
+    "cloudflare": ("Change the Cloudflare cache?", "Save"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
     "host_guards": ("Save the safety checks?", "Save the safety checks"),
@@ -49540,6 +49660,8 @@ def config_mutation(f, cfg):
         return storage_folders_mutation(f, cfg)
     if sec == "mover_pause":
         return mover_pause_mutation(f, cfg)
+    if sec == "cloudflare":
+        return cloudflare_mutation(f, cfg)
     if sec == "connection":
         method = f.get("conn_method") or ""
         host = (f.get("conn_host") or "").strip().lower()
@@ -56720,6 +56842,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     view["found_cached"] = svc.discover_cached()
             if qtab == "integrations":
+                # 1.0.7: the Cloudflare cache card: its /stats as the last Apps check read them, and whether it runs
+                view["cf_stats"] = cloudflare_brief((svc.report("fleet") or {}).get("cloudflare"))
+                view["cf_running"] = getattr(svc, "cfcache", None) is not None
                 if q.get("detect") in ("1", "fresh"):
                     try:
                         # no server address yet: the address the wizard would read at (host_suggestion), as there
