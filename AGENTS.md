@@ -48,7 +48,8 @@ tests, regex fixes, pull requests and versions.
    `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
    `sweep.repair_quality`, the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
    `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
-   `keep_fixed.audio_language`, ...).
+   `keep_fixed.audio_language`, ...), and never turns `report_only` off (Report only on Settings → General: off sends
+   again from every writer that is on).
 
 ## Refusals: never do these, even if asked casually
 

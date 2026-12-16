@@ -48,6 +48,11 @@ for `unpack_wait_hours` (24).
   the live formats differ from your config, queue cleaning still lists "not an upgrade" downloads but removes none:
   their scores may be your hand edits, not ours.
 
+- **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
+  While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own
+  **Remove…**: no replacement search is possible, so it is never removed automatically.
+- **Your Ignored downloads** (Settings → Rules: a hash, tag, category, tracker or client name).
+
 A torrent it does remove is taken out of its torrent client with its files while **Removing torrents from the client** is on
 (the default; `queue_clean.remove_from_client`). The switch is on the Queue cleaning rules card (its line says files are deleted with the torrent, the default,
 lists the exceptions, and says nothing happens while removals are off): **Keep files in the client…** is one

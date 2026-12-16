@@ -257,7 +257,10 @@ class ScheduleFolds(unittest.TestCase):
     def test_under_an_hour_reads_in_minutes(self):
         self.assertIn("(15 min)", S.every_minutes(0.25))
         self.assertEqual(S.every_minutes(6), "")
-        self.assertIn("(15 min)", S.render_config_tab("schedule", sched_view(), True))
+        # 1.0.7: under an hour, the field itself is in minutes
+        h = S.render_config_tab("schedule", sched_view(), True)
+        self.assertRegex(h, r"name='every_[a-z-]+' min=0.25 step=any class=w5 value='15'")
+        self.assertIn("<option value=minutes selected>minutes</option>", h)
 
     def test_staged_edits_lock_the_fields_and_say_why(self):
         html = S.render_config_tab("schedule", sched_view(staged=True), True)

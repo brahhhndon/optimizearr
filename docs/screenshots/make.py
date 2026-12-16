@@ -556,7 +556,10 @@ def write_queue(sd):
         {"instance": "sonarr", "downloadId": "1F7B2D90AC55E4C1D3B8", "title": "The Expanse", "seriesId": 102,
          "queue_id": 418, "release": "The.Expanse.S03.1080p.BluRay.x265-SEV", "category": "stalled",
          "detail": "stalled for 9 h, 2 of 3 strikes", "protocol": "torrent", "status": "downloading",
-         "waiting": "strike 2 of 3", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82}},
+         "waiting": "strike 2 of 3", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82},
+         "strikes": 2, "strikes_need": 3, "hours_need": 6, "first_seen": utc(0, 9),
+         "strike_log": [[(NOW - datetime.timedelta(hours=9)).timestamp(), "stalled", 1],
+                        [(NOW - datetime.timedelta(minutes=12)).timestamp(), "stalled", 2]]},
         {"instance": "radarr", "downloadId": "SABnzbd_nzo_77mfa2", "title": "Zodiac", "movieId": 22, "queue_id": 320,
          "release": "Zodiac.2007.Directors.Cut.1080p.BluRay.x265-Prof", "category": "unpacking",
          "detail": "SABnzbd: unpacking (repairing 3 blocks)", "protocol": "usenet", "status": "downloading",
@@ -568,7 +571,9 @@ def write_queue(sd):
         {"instance": "radarr", "downloadId": "C0FFEE12AB34CD56EF78", "title": "Alien", "movieId": 14, "queue_id": 318,
          "release": "Alien.1979.Directors.Cut.1080p.BluRay.x264-UnknownUploader", "category": "fake",
          "detail": "far too small to be real: 212 MB for a 1080p movie", "protocol": "torrent",
-         "status": "downloading", "act": True},
+         "status": "downloading", "act": True, "strikes": 3, "strikes_need": 3, "hours_need": 1,
+         "first_seen": utc(0, 3), "strike_log": [[(NOW - datetime.timedelta(hours=h)).timestamp(), "fake", n]
+                                                 for h, n in ((3, 1), (1.5, 2), (0.2, 3))]},
     ]
     delayed = [{"instance": "sonarr", "title": "Severance", "seriesId": 103, "queue_id": 421,
                 "release": "Severance.S02E08.1080p.BluRay.x265-SEV", "protocol": "usenet",

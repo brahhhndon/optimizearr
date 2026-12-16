@@ -5,6 +5,7 @@ in a clean state:
   key" test can't pass because another test happened to register the same key;
 - the service module's page hooks (`PAGE_AUTH_FN`, `THEME_FN`, ...) a Service sets in its constructor are put back,
   so later page renders never call a dead Service's methods;
+- arrtool's Report only flag (`REPORT_ONLY`, set when a Model loads a config with report_only on) is put back;
 - environment variables a test set or removed are put back;
 - HOME and the temp folder point into one folder of the run's own (removed when it ends), and API keys and tokens
   exported in the shell (`*_API_KEY`, `*_TOKEN`, ...) are dropped, so no test (or arrtool subprocess it starts) can
@@ -60,6 +61,8 @@ def _snapshot():
     at = sys.modules.get("arrtool")
     if at is not None and hasattr(at, "_KNOWN_SECRETS"):
         snap["secrets"] = set(at._KNOWN_SECRETS)
+    if at is not None and isinstance(getattr(at, "REPORT_ONLY", None), dict):
+        snap["report_only"] = dict(at.REPORT_ONLY)      # 1.0.7: a Model loaded with report_only on sets it
     sv = sys.modules.get("service")
     if sv is not None:
         snap["hooks"] = {k: v for k, v in vars(sv).items() if k.endswith("_FN") and k.isupper()}
@@ -77,6 +80,9 @@ def _restore(snap):
     if at is not None and isinstance(getattr(at, "_ZONES", None), dict):
         at._ZONES.update(path=None, eras=[], read=0.0)   # a test's zone list never reads into the next test
     at = sys.modules.get("arrtool")
+    if at is not None and isinstance(getattr(at, "REPORT_ONLY", None), dict):
+        at.REPORT_ONLY.clear()
+        at.REPORT_ONLY.update(snap.get("report_only") or {"on": False})
     if at is not None and hasattr(at, "_KNOWN_SECRETS"):
         lock = getattr(at, "_SECRETS_LOCK", None)
         keep = snap.get("secrets", set())

@@ -42,7 +42,8 @@ class Schedule(unittest.TestCase):
         h = self.html()
         for n in ("fleet", "verify", "plex-addedat", "hdr-audit"):
             name = S.job_label(n)[0]
-            for what in ("time of day", "day of the week", "every how many hours"):
+            for what in ("time of day", "day of the week", "how long between runs", "hours or minutes",
+                         "cron line"):
                 self.assertIn(f"aria-label='{name}: {what}'", h, (n, what))
             self.assertNotIn(f"aria-label='{n} time'", h)
             self.assertNotIn(f"aria-label='{n} day'", h)

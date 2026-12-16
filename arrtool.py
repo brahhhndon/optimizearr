@@ -282,8 +282,9 @@ KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions",
                      "qbit_writes", "quarantine", "integrity_scan",
                      # repair-quality on rename-only (protected) libraries the owner lists
                      "quality_repair",
-                     # 1.0.7: Keep it fixed, the standing approvals (each off until its red confirm)
-                     "keep_fixed"}
+                     # 1.0.7: Keep it fixed, the standing approvals (each off until its red confirm);
+                     # Settings → General's Report only; Settings → Rules' Ignored downloads
+                     "keep_fixed", "report_only", "ignored_downloads"}
 # sections that may also be a list of objects (one per server): only apps where two servers can't step on each other
 # (each Bazarr serves its own libraries; each Usenet client downloads its own grabs; each qBittorrent holds its own
 # torrents, read by hash, and a torrent in two of them is a cross-seed the guards keep). block_confs reads them.
@@ -374,6 +375,7 @@ class Model:
             self._validate()
         except (KeyError, TypeError, AttributeError) as e:      # a missing/mistyped section is a stop, not a traceback
             die(f"data/config is missing or mistypes a required entry: {e!r}")
+        REPORT_ONLY["on"] = report_only_conf_on(self.c)
         # A missing overlay is an empty one: a fresh install has no per-title choices yet. It stays fail closed
         # where it matters: plan_moves lets no title leave a live Keep/Efficient profile that holds titles while
         # its overlay list is missing or empty (OUTBOUND MOVES SUPPRESSED). need_overlay is kept for callers.
@@ -446,6 +448,8 @@ class Model:
         if rq is not None and not isinstance(rq, bool):
             die("config: sweep.repair_quality is true or false (off by default)")
         sweep_extras_check(c)
+        for e in report_only_conf_errors(c) + ignored_downloads_errors(c):
+            die(f"config: {e}")
         pc = c.get("prowlarr")
         if pc is not None and (not isinstance(pc, dict) or (pc.get("url") and not pc.get("api_key_env"))):
             die('config: prowlarr must be {"url": "http://host:9696", "api_key_env": "PROWLARR_API_KEY"}')
@@ -1966,6 +1970,38 @@ def sizes_in_profiles(app, ver):
         return False
 
 
+# ================================================================= Report only (Settings → General)
+# report_only.enabled: while on, no writer sends anything. Every write gate below calls report_only_gate() before it
+# journals or sends (the arrs' Client._req, the torrent writers, Plex, Jellyfin/Emby, Seerr, Bazarr, SABnzbd, NZBGet,
+# cross-seed, and quarantine's file moves and deletes), so a write that would go out stops with REPORT_ONLY_WORDS.
+# Each job's own setting is left as it is. Model sets it from the config it loads (one config per process).
+REPORT_ONLY = {"on": False}
+REPORT_ONLY_WORDS = "Report only is on (Settings → General): nothing was sent"
+
+
+def report_only_conf_on(c):
+    """is report_only.enabled true in this config dict"""
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    return isinstance(ro, dict) and ro.get("enabled") is True
+
+
+def report_only_conf_errors(c):
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    if ro is None:
+        return []
+    if not isinstance(ro, dict) or any(k != "enabled" for k in ro if not str(k).startswith("_")) or \
+            not isinstance(ro.get("enabled", False), bool):
+        return ['report_only must be {"enabled": true} or {"enabled": false}']
+    return []
+
+
+def report_only_gate(what):
+    """the one check every write gate passes through: dies while Report only is on, before anything is journaled
+    or sent"""
+    if REPORT_ONLY["on"]:
+        die(f"BLOCKED: {what}: {REPORT_ONLY_WORDS}")
+
+
 class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
     """urllib follows a 301/302/303 on a POST as a GET: the write silently becomes a read that "succeeds" (Clonarr
     hit this behind a reverse proxy). A write that is redirected fails instead. urllib also copies the request's
@@ -2297,6 +2333,8 @@ class Client:
         return True
 
     def _req(self, method, path, body=None):
+        if method != "GET":
+            report_only_gate(f"{method} {path} on {self.name}")
         if method != "GET" and "changeCategory=true" in str(path) and not self._move_category_ok(method, path):
             die(f"BLOCKED: {method} {path} on {self.name}: a category move is only the one kept torrent bound for it")
         if method != "GET" and urllib.parse.urlparse(path).path in QUALITY_EDITOR_PATHS:
@@ -9289,7 +9327,18 @@ def cmd_queue_review(model, args):
         rows = queue_review(model, n, cli, app)
         bad = [r for r in rows if r["why"]]
         print(f"\n===== {n}: {len(rows)} downloads, {len(bad)} not worth keeping")
+        ig = ignored_conf(model.c)
         for r in bad:
+            ign = download_ignored(ig, r.get("downloadId"), None, r.get("client"))
+            if not ign and r.get("protocol") == "torrent" and any(ig.values()):
+                if privacy is None:
+                    privacy = {"snap": qbit_snapshot(model, clients), **prowlarr_privacy(model),
+                               "queue_owners": queue_id_owners(model, clients)}
+                ign = ((privacy["snap"].get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) or
+                       {}).get("ignored") or ""
+            if ign:
+                print(f"  SKIP {r['title']}: {ign}")
+                continue
             print(f"  REMOVE {r['title']} x{r['episodes']}: {'; '.join(r['why'])}\n         {r['release'][:100]}")
             if args.apply and r.get("grouped"):
                 print("         not removed: a grouped (Sonarr 5 /api/v5) queue record; this tool removes through "
@@ -15526,6 +15575,73 @@ def queue_ignored(t, cfg):
     return ""
 
 
+# ================================================================= Ignored downloads (Settings → Rules)
+# ignored_downloads: one list the owner keeps of downloads nothing here acts on, by hash (a torrent's info hash or a
+# queue's download id), tag, category, tracker host or client name (the arr's download-client name, or a torrent
+# client's id: qbit, transmission, deluge, rtorrent, qbit2). A read-side filter: queue cleaning holds a match (never
+# removed), the torrent buttons and the scheduled torrent jobs (qbit-tag, qbit-signals, qbit-category, mover-pause,
+# space-pause) leave it out, so a skipped download is never written. Each feature's own exceptions
+# (queue_clean.ignore, ignore_clients, keep_in_client_indexers, protected libraries) stay as they are.
+IGNORED_KINDS = (("hashes", "hash"), ("tags", "tag"), ("categories", "category"), ("trackers", "tracker"),
+                 ("clients", "client"))
+IGNORED_MAX = 200                     # entries in one list
+IGNORED_VALUE_RX = re.compile(r"^[^\x00-\x1f\x7f,]{1,200}\Z")
+IGNORED_WHERE = "Settings → Rules → Ignored downloads"
+
+
+def ignored_downloads_errors(c):
+    ig = c.get("ignored_downloads") if isinstance(c, dict) else None
+    if ig is None:
+        return []
+    keys = dict(IGNORED_KINDS)
+    if not isinstance(ig, dict) or any(k not in keys for k in ig if not str(k).startswith("_")):
+        return ["ignored_downloads must be {" + ", ".join(f'"{k}": [...]' for k, _ in IGNORED_KINDS) + "}"]
+    errs = []
+    for k in keys:
+        v = ig.get(k)
+        if v is None:
+            continue
+        if not (isinstance(v, list) and len(v) <= IGNORED_MAX and
+                all(isinstance(x, str) and IGNORED_VALUE_RX.match(x.strip()) for x in v)):
+            errs.append(f"ignored_downloads.{k} is a list of up to {IGNORED_MAX} names (no commas, at most 200 "
+                        "characters each)")
+    return errs
+
+
+def ignored_conf(c):
+    """{kind: set of lower-case values} from the config (empty sets when there is none or it is malformed)"""
+    ig = c.get("ignored_downloads") if isinstance(c, dict) else None
+    ig = ig if isinstance(ig, dict) and not ignored_downloads_errors(c) else {}
+    return {k: {str(x).strip().lower() for x in (ig.get(k) or []) if str(x).strip()} for k, _ in IGNORED_KINDS}
+
+
+def download_ignored(c, h=None, t=None, client=None):
+    """why the owner's Ignored downloads list skips this download, or "". h: its torrent hash or queue download id;
+    t: its torrent client row (tags, category, tracker, client id); client: the arr's download-client name"""
+    ig = c if isinstance(c, dict) and set(c) == {k for k, _ in IGNORED_KINDS} else ignored_conf(c)
+    if not any(ig.values()):
+        return ""
+    t = t if isinstance(t, dict) else {}
+    hs = {str(x).strip().lower() for x in (h, t.get("hash")) if x}
+    hit = sorted(hs & ig["hashes"])
+    if hit:
+        return f"ignored: hash {hit[0][:12]}… ({IGNORED_WHERE})"
+    tags = {x.lower() for x in _qb_tags(t)} & ig["tags"]
+    if tags:
+        return f"ignored: tag {sorted(tags)[0]} ({IGNORED_WHERE})"
+    cat = str(t.get("category") or "").strip().lower()
+    if cat and cat in ig["categories"]:
+        return f"ignored: category {cat} ({IGNORED_WHERE})"
+    host = _tracker_host(t.get("tracker"))
+    if host and any(host == x or host.endswith("." + x) for x in ig["trackers"]):
+        return f"ignored: tracker {host} ({IGNORED_WHERE})"
+    names = {str(client or "").strip().lower()} | ({tid(t).lower()} if t else set())
+    hit = sorted((names - {""}) & ig["clients"])
+    if hit:
+        return f"ignored: client {hit[0]} ({IGNORED_WHERE})"
+    return ""
+
+
 def queue_torrent_rule(t, cat, cfg, r):
     """rules from what qBittorrent says: stuck fetching metadata (only when that category is on: otherwise
     it stays "stalled", as before) and availability below 1 (reported whether on or not). -> (category, detail)"""
@@ -15813,6 +15929,23 @@ def _orphan_or_unmonitored_video(app, rs):
     return None, ""
 
 
+# the Strikes tab's timeline (state/queue-strike-log.json): {"<library>:<download id>": {"seen": run time, "log":
+# [[time, category, strike count], ...]}}, kept like the strikes themselves (a download gone or fine is forgotten)
+QUEUE_STRIKE_LOG = "queue-strike-log.json"
+STRIKE_LOG_MAX = 20            # strikes kept per download
+STRIKE_LOG_SHOWN = 12          # of them, in the report's row
+
+
+def strike_log_add(slog, key, at, cat, count):
+    if slog is None:
+        return
+    e = slog.get(key)
+    if not isinstance(e, dict) or not isinstance(e.get("log"), list):
+        e = slog[key] = {"log": []}
+    e["seen"] = at
+    e["log"] = (e["log"] + [[round(float(at), 1), str(cat), int(count)]])[-STRIKE_LOG_MAX:]
+
+
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
@@ -16000,6 +16133,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 s.update(first=run_at, count=0)      # it moved: like Cleanuparr's "reset strikes on progress"
             s["left"] = left
             s["count"] += 1
+            strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
         s["seen"] = run_at
         enabled = cat not in ("needs_you", "will_resolve", "early") and cfg["categories"].get(cat, False)
         needs = QUEUE_CATEGORIES[cat][2]
@@ -16033,6 +16167,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                            "it is not removed"
         if t is not None and proto == "torrent":
             held = held or queue_ignored(t, cfg)
+        held = held or download_ignored(model.c, dl, t, r.get("downloadClient"))
         dc_name = str(r.get("downloadClient") or "").strip()
         if dc_name and dc_name.lower() in (cfg.get("ignore_clients") or []):
             held = held or f"ignored: download client {dc_name} (queue_clean.ignore_clients)"
@@ -16055,6 +16190,13 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             row["held"] = held
         if srule:
             row["strike_rule"] = srule["name"]
+        # the Strikes tab: each strike so far (newest last) and what removal needs (strikes and hours)
+        lg = (ctx.get("strike_log") or {}).get(f"{n}:{dl}")
+        if isinstance(lg, dict):
+            lg["seen"] = run_at
+            row["strike_log"] = [list(x) for x in (lg.get("log") or [])[-STRIKE_LOG_SHOWN:]]
+        row.update(strikes_need=n_str if needs else 0, hours_need=min_h if needs else 0,
+                   first_seen=utc_from_ts(s["first"]).isoformat(timespec="seconds") + "Z")
         if cat == "needs_you" and proto != "torrent" and app in ("radarr", "sonarr"):
             # the page offers Import… on a Usenet download only when its client has Remove Completed known off
             if "dcs" not in ctx.setdefault("_dc_cache", {}).setdefault(n, {}):
@@ -16531,6 +16673,13 @@ def _cmd_queue_clean(model, args):
         strikes = {}
     if preview:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
+    slp = state_path(model, QUEUE_STRIKE_LOG)
+    try:
+        with open(slp) as fh:
+            slog = json.load(fh)
+        slog = slog if isinstance(slog, dict) else {}
+    except (OSError, ValueError):
+        slog = {}
     run_at = time.time()
     journal = None if preview else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
     out, removed, stopped = [], 0, []
@@ -16547,6 +16696,7 @@ def _cmd_queue_clean(model, args):
         if vh != desired_hash(model):
             nu_hold = "the live formats aren't verified for the current config (run verify)"
     ctx = queue_clean_context(model, clients, cfg, run_at)
+    ctx["strike_log"] = slog
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
@@ -16646,6 +16796,9 @@ def _cmd_queue_clean(model, args):
     strikes = {k: v for k, v in strikes.items() if v.get("seen") == run_at or
                (getattr(args, "only", None) and not any(k.startswith(f"{n}:") for n in clients))}
     write_json_atomic(sp, strikes)
+    slog = {k: v for k, v in slog.items() if isinstance(v, dict) and (v.get("seen") == run_at or (
+        getattr(args, "only", None) and not any(k.startswith(f"{n}:") for n in clients)))}
+    write_json_atomic(slp, slog)
     extra = queue_clean_extras(model, ctx, args)
     write_json_atomic(state_path(model, "queue-clean.json"),
                       dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply), "settings": cfg,
@@ -17065,6 +17218,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
         snap["why"] = "qBittorrent not configured (add a qbit block, or a transmission, deluge or rtorrent one)"
         return snap
     versions = []
+    ig = ignored_conf(model.c)
     for cid in ids:
         kind = id_kind(cid)
         conf = (qbit_server_conf(model, cid) if kind == "qbit" else model.c.get(kind)) or {}
@@ -17128,6 +17282,9 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
                 row["client_kind"] = kind
             if cid != kind:
                 row["client_id"] = cid             # a qBittorrent other than "qbit": which server it is in
+            ign = download_ignored(ig, h, row)     # the owner's Ignored downloads: no button or job acts on it
+            if ign:
+                row["ignored"] = ign
             if h in snap["torrents"]:                 # the same torrent in two clients (or two qBittorrents): a cross-seed
                 snap["torrents"][h].setdefault("also_in", []).append(cid)
                 # its copy here keeps its own paths: the cross-seed and quarantine checks count every client's
@@ -17381,6 +17538,7 @@ class QbitWriter(QbitClient):
         self.sent = []
 
     def write(self, path, params, summary):
+        report_only_gate(f"qBittorrent {path}")
         why = qbit_write_refusal(path, params, self.cap)
         if not why and path in QB_PAUSE_PATHS and not self.pause_ok:
             why = "stop and start are mover-pause's and space-pause's alone"
@@ -17966,6 +18124,8 @@ def qbit_check(do, t, snap, ctx):
     kind = t.get("client_kind") or "qbit"
     if t.get("also_in"):
         return False, "in two torrent clients at once: left alone", {}
+    if t.get("ignored"):
+        return False, str(t["ignored"]), {}
     if ctx.get("kinds") is not None and tid(t) not in ctx["kinds"]:
         return False, f"{snap_label(snap, tid(t))}'s writes are off", {}
     if ctx.get("client") is not None and tid(t) != ctx["client"]:
@@ -19197,7 +19357,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
             if h in held or str(t.get("state")) not in MOVER_PAUSE_SEEDING or (t.get("progress") or 0) < 1:
                 continue
-            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]):
+            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]) or download_ignored(model.c, h, t):
                 continue
             seeding[tid(t)] += 1
             cp = mover_cache_path(t.get("content_path") or "", conf["cache_map"])
@@ -19411,7 +19571,7 @@ def _signal_row_ok(t, kinds):
     """a torrent qbit-signals may tag: one client only, a client with tags (qBittorrent, Transmission with a label
     already), and with kinds (the clients whose writes are on) one of those"""
     kind = t.get("client_kind") or "qbit"
-    if t.get("also_in") or torrent_can(kind, "tags") or (kinds is not None and tid(t) not in kinds):
+    if t.get("ignored") or t.get("also_in") or torrent_can(kind, "tags") or (kinds is not None and tid(t) not in kinds):
         return False
     return kind != "transmission" or bool(_qb_tags(t))
 
@@ -19772,7 +19932,7 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
             if h in held or str(t.get("state")) not in SPACE_PAUSE_DOWNLOADING or (t.get("progress") or 0) >= 1:
                 continue
-            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]):
+            if t.get("also_in") or (apply and tid(t) not in qw["kinds"]) or download_ignored(model.c, h, t):
                 continue
             if "/usenet/" in (str(t.get("save_path") or "") + "/").lower():
                 continue
@@ -19978,7 +20138,7 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
     rows = []
     for h, t in sorted((snap.get("torrents") or {}).items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         r = category_rule_for(t, conf["rules"])
-        if r is None:
+        if r is None or t.get("ignored"):
             continue
         row = dict(qbit_summary(t), frm=r["from"], to=r["to"], ok=False, why="")
         mh = r.get("min_hours") if _plain_int(r.get("min_hours")) else conf["min_hours"]
@@ -21311,6 +21471,7 @@ class _DlWriterMixin:
         self.sent = []
 
     def write(self, path, params, summary):
+        report_only_gate(f"{self.what} {path}")
         if path in TORRENT_PAUSE_OPS and not self.pause_ok:
             raise PermissionError(f"{self.what} {path}: stop and start are mover-pause's and space-pause's alone")
         if path == "torrents/setCategory" and not self.category_ok:
@@ -24192,6 +24353,7 @@ class PlexClient:
         """plex-addedat's edit, and the page's Refresh of one item (PUT /library/metadata/<id>/refresh), only. Any
         2xx is accepted whatever its body (the read-back checks the result). An HTTP error status means Plex refused
         it; no answer at all (a timeout, a dropped connection) raises PlexUnsure: Plex may have applied it."""
+        report_only_gate(f"Plex PUT {path}")
         if not re.match(r"^/library/(sections/\d+/all|metadata/\d+/refresh)\Z", path):
             raise RuntimeError(f"Plex {path}: not a write this tool makes")
         refusal = plex_put_refusal(path, params)
@@ -24208,6 +24370,7 @@ class PlexClient:
     def write(self, method, path, **params):
         """leaving-soon's collection writes only (ls_plex_write checks the method and path). Same answers as put;
         a redirected write is refused by _PlexRedirect. -> the MediaContainer of the answer, or {}"""
+        report_only_gate(f"Plex {method} {path}")
         if method not in ("POST", "PUT", "DELETE"):
             raise RuntimeError(f"Plex {path}: {method} is not a write this tool makes")
         # the gate lives here too, not only in the caller: any new caller gets the same three collection shapes
@@ -28025,6 +28188,7 @@ def seerr_write(conf, journal, method, path):
     """the only writes Seerr gets: DELETE one request (/api/v1/request/<id>) or one media item (/api/v1/media/<id>:
     Seerr's own "Clear Data", which makes the title requestable again; never its /file variant). The key from the
     variable api_key_env names, in a header; journaled before and after. -> "ok" or "gone" (a 404)"""
+    report_only_gate(f"{method} {path} on Seerr")
     if method != "DELETE" or not any(rx.match(path) for rx in SEERR_CLEAR_SHAPES):
         die(f"BLOCKED: {method} {path} on Seerr: only one request or one media item is cleared")
     env = conf.get("api_key_env") or ""
@@ -31153,6 +31317,7 @@ def side_action(what, conf, header, query, path, params, journal, inst):
     """the one write each of Bazarr, SABnzbd and NZBGet may get from the page: Bazarr's "search missing subtitles"
     for one title, SABnzbd's resume, NZBGet's resumedownload. A fixed method, path and parameter set; journaled like
     an arr write."""
+    report_only_gate(f"{what} {path}")
     if what == "NZBGet":
         if path != "/jsonrpc" or params != {"method": "resumedownload"}:
             die(f"BLOCKED: {path} on NZBGet: not one of the page's safe commands")
@@ -35742,6 +35907,7 @@ def _move_no_replace(src, dst):
     """move one file on the same file system without ever replacing what is at dst: os.link (fails when dst exists,
     and across file systems: EXDEV) then os.unlink(src). Never a copy. Raises OSError; if the second step fails, the
     new link is taken away again so the file stays where it was."""
+    report_only_gate("a quarantine move")
     os.link(src, dst, follow_symlinks=False)
     try:
         os.unlink(src)
@@ -35756,6 +35922,7 @@ def _move_no_replace(src, dst):
 def quarantine_move(row, journal, batch):
     """one checked row -> moved (True) or why not. A link + unlink on the same file system (_move_no_replace): never
     a copy, never over something already at dst"""
+    report_only_gate("a quarantine move")
     src, dst = row["src"], row["dst"]
     if os.path.lexists(dst):
         return "something is already at its place in the quarantine"
@@ -35806,6 +35973,7 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
         rows.append(row)
     if preview:
         return out(ok=True, preview={"do": "quarantine-undo", "rows": rows, "batch": b})
+    report_only_gate("a quarantine move back")
     j = _ActJournal(jpath, f"Quarantine undo {b}: {plural_n(sum(r['ok'] for r in rows), 'file')}")
     moved, failed = 0, []
     for r in [x for x in rows if x["ok"]]:
@@ -36057,6 +36225,7 @@ def quarantine_expire_refusal(path, roots, forbid=(), today=None, expire_days=30
 def _unlink_checked(path, st):
     """unlink one file through its folder opened without following a symlink, only while it is still the same file
     (device and inode) as checked a moment ago"""
+    report_only_gate("a quarantine delete")
     parent, name = os.path.split(path)
     if os.unlink not in os.supports_dir_fd or os.lstat not in os.supports_dir_fd:
         cur = os.lstat(path)
@@ -36129,6 +36298,7 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
     if not any(r["ok"] for r in rows):
         die("none of them may be deleted: " + "; ".join(f"{os.path.basename(r['path'])}: {r['why']}" for r in rows[:3]))
     batch = f"qx{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
+    report_only_gate("a quarantine delete")
     j = _ActJournal(jpath, f"Quarantine: emptied {plural_n(sum(r['ok'] for r in rows), 'expired file')}")
     qroots = sorted({os.path.realpath(x) for x in conf["roots"]}, key=len, reverse=True)
     deleted, freed, failed, refused = 0, 0, [], 0
@@ -38083,6 +38253,7 @@ class MediaServerClient:
     def write(self, method, path, params=None, body=None):
         """one allowed write (write_refusal). An HTTP error means the server refused it; no answer at all raises
         PlexUnsure (it may have been applied). -> the answer's JSON, or {}"""
+        report_only_gate(f"{self.label} {method} {ms_shown_path(path)}")
         why = self.write_refusal(method, path, params, body)
         if why:
             raise Abort(f"{self.label}: refusing {method} {path}: {why}")
@@ -42589,6 +42760,7 @@ class CrossSeedClient:
         self.base, self.key, self.timeout = str(conf["url"]).rstrip("/"), key, conf.get("timeout") or 15
 
     def _send(self, method, path, body):
+        report_only_gate(f"cross-seed {method} {path}")
         if not cross_seed_write_ok(method, path, body):
             raise Abort(f"cross-seed: refused {method} {path} (only POST /api/webhook with one infoHash)")
         req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method=method,

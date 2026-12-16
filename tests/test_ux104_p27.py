@@ -267,7 +267,7 @@ class Words(unittest.TestCase):
         self.assertIn("name='at_verify' value='04:00' size=5 maxlength=5 class='w5 hhmm' inputmode=numeric "
                       "pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]'", h)
         self.assertIn("title='24-hour clock, for example 03:30'", h)
-        self.assertIn("hours between runs <input type=number name='every_fleet'", h)
+        self.assertIn("time between runs <input type=number name='every_fleet'", h)   # 1.0.7: hours or minutes
         self.assertNotIn("> hours</label>", h)                          # no "every [1] hours"
         self.assertIn("every hour · Change</summary>", h)
 
