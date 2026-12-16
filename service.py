@@ -15073,9 +15073,6 @@ body.wide .content,body.wide>footer{max-width:none}
 align-items:center;gap:8px}
 @media (max-width:760px){.content:has(>.hub[aria-label='Settings pages']) form .saverow{position:static;
 justify-content:flex-start}}
-form#page-width{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
-form#page-width>label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
-form#page-width>.fhelp{flex-basis:100%}
 p.qcnotitle{margin:6px 0 10px}
 table.strikes td.mono,table.strikes .mono{font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);
 font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -17289,6 +17286,9 @@ a.runpill,div.qjump a,a.opn,.gidx a{min-height:40px;display:inline-flex;align-it
    40 px target is for links that stand alone (rows of actions, title cells) */
 :is(p,#coverage td div.mut) a.tl{display:inline;padding:0;margin:0}
 :is(p,li) a.opn{display:inline;min-height:0}:is(p,li) .acts>a.opn{display:inline-flex;min-height:40px}}
+/* a field's "?" on a phone: a 40 px circle under its field (one column: never a column of its own) */
+@media (max-width:760px){form>label>:is(details.fq,.mut,.fhelp){grid-column:1}}
+@media (max-width:760px),(pointer:coarse){details.fq>summary{width:40px;height:40px;min-height:0}}
 /* a title page's six toolbar actions fit one row on a 390 px phone */
 @media (max-width:400px){.toolbar .tb a,.toolbar .tb form.tba>button{min-width:50px;padding-inline:2px}}
 /* text inside a card fills its card; only free-standing text (straight in the page, outside a box) keeps the
@@ -19081,12 +19081,13 @@ def page_prefs_html(body, cookie, report_only=False):
 
 def width_form(wide):
     """Settings → General: Full width (a cookie for this browser only)"""
-    return ("<form method=post action='" + WIDTH_POST + "' class=inline id=page-width><input type=hidden name=back "
-            "value='/settings?tab=general'><label>Page width <select name=width>"
+    return ("<section id=page-width-card><h2>Page width</h2><form method=post action='" + WIDTH_POST
+            + "' id=page-width><input type=hidden name=back value='/settings?tab=general'><label>Page width "
+            "<select name=width>"
             + "".join(f"<option value={k}{' selected' if (k == 'full') == bool(wide) else ''}>{w}</option>"
-                      for k, w in (("normal", "Normal"), ("full", "Full width (wide tables)"))) + "</select></label> "
-            "<button class=small>Set</button>" + help_line("For this browser only (a cookie): Full width lets "
-                                                         "long tables use a big screen.") + "</form>")
+                      for k, w in (("normal", "Normal"), ("full", "Full width (wide tables)"))) + "</select>"
+            + help_line("For this browser only (a cookie): Full width lets long tables use a big screen.")
+            + "</label><div class=saverow><button>Set</button></div></form></section>")
 
 
 # the Unraid template's folder for /config (unraid/optimizearr.xml) and the Compose example's (docs/install.md)
@@ -42451,7 +42452,10 @@ def render_ignored_downloads(v):
             + "</h2><p>Downloads nothing here acts on: queue cleaning never removes them, and the torrent buttons and "
             "the torrent jobs (tags, categories, mover and space pause) leave them out.</p>"
             "<form method=post action='/settings/config'><input type=hidden name=section value=ignored_downloads>"
-            "<label>One a line<br><textarea name=ignored rows=5 cols=50 spellcheck=false autocomplete=off>" + _e(ignored_text(ig)) + "</textarea>"
+            "<label>Downloads to leave alone, one a line<br><textarea name=ignored rows=5 cols=50 spellcheck=false "
+            "autocomplete=off>" + _e(ignored_text(ig)) + "</textarea>"
+            "<span class=mut>kind: value, e.g. <code>tag: keep</code>, <code>category: manual</code>, "
+            "<code>tracker: tracker.example.org</code></span>"
             + field_help("Each line is a kind, a colon and a value: hash (a torrent's hash or a queue's download id), "
                          "tag, category, tracker (its host name, its subdomains too) or client (the arr's download "
                          "client name, or qbit, transmission, deluge, rtorrent). Case doesn't matter. Each feature's "
@@ -42518,13 +42522,13 @@ def render_report_only_switch(v, auth):
     btn = ("" if not auth else post_form(CONFIG_POST, {"section": "report_only", "enabled": "off" if on else "on"},
                                          "Turn writers back on…" if on else "Turn report only on…",
                                          "small del" if on else "small"))
-    return ("<section id=report-only><h2>Report only</h2><p>Report only is <b>" + ("on" if on else "off") + "</b>: "
+    return ("<section id=report-only><h2>Report only</h2><div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
             + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
-               "are refused. " if on else "writers that are on send as usual. ")
-            + "</p>" + field_help("A pause for every writer at once, for troubleshooting. Each job keeps its own "
-                                  "setting, so turning report only off brings back exactly what was on. Turning it "
-                                  "on is a plain save; turning writers back on asks first on a red confirm page.")
-            + (f"<div>{btn}</div>" if btn else "") + "</section>")
+               "are refused." if on else "writers that are on send as usual.")
+            + field_help("A pause for every writer at once, for troubleshooting. Each job keeps its own "
+                         "setting, so turning report only off brings back exactly what was on. Turning it "
+                         "on is a plain save; turning writers back on asks first on a red confirm page.")
+            + "</div>" + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
 
 
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one
@@ -46369,8 +46373,8 @@ def _render_config_tab(tab, v, auth):
                    + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "
                                                 "proxy's optimizearr.example.lan: one name a line. Blank: none.")
                    + "</label></details>")
-        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form>"
-                   + width_form(getattr(PAGE_PREFS, "wide", False)) + "</section>")
+        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form></section>")
+        out.append(width_form(getattr(PAGE_PREFS, "wide", False)))
         out.append(render_report_only_switch(v, auth))
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
