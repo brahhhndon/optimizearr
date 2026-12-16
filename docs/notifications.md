@@ -120,8 +120,8 @@ each line starts with the kind's name. (Before 1.0.4 it said "problems still ope
   [trends.md](trends.md#weekly-report).
 
 Quiet hours, the digest time and the weekly day and time are the container's local time (`TZ`). With no `TZ` set the
-container runs on UTC, and Settings → Notifications says so next to the fields: set `TZ` in the template
-([install.md](install.md#time-zone)).
+container runs on UTC, and Settings → Notifications says so next to the fields ([install.md](install.md#time-zone)
+says how to set it).
 
 ## Leaving Soon for the household
 

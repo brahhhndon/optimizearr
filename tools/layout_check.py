@@ -7,7 +7,7 @@ data the screenshots use) on a free 127.0.0.1 port, drives headless Chrome over 
 websocket client below), crawls every same-origin GET link from / and measures each page at a desktop and a phone
 width. It exits 1 when any finding is not in ALLOWLIST. Run it before every release; it must pass.
 
-    python3 tools/layout_check.py                       # normal + big demos, 1400 and 390 px: the release check
+    python3 tools/layout_check.py                       # normal + big demos, 1400, 1280 and 390 px: the release check
     python3 tools/layout_check.py --demo big --width 390
     python3 tools/layout_check.py --only /setup /fix    # just these pages (path or path?query), no crawl
     python3 tools/layout_check.py --json report.json    # the findings as JSON too ("-" for stdout)
@@ -31,6 +31,9 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              least OVERLAP_MIN px both ways, where neither contains the other. Padding on an element with no
              background or border counts as tap area, not box, so it is left out. Pinned (fixed/sticky) elements are only
              compared with other pinned elements, since the page scrolls under them.
+  spill      A table cell whose content runs past its own right edge into the next column by more than SPILL_MIN_PX px
+             (overflow visible, so nothing clips it): 1.0.6's Tasks "Next" time ran under the Run now button at
+             about 1000 px of content.
   clipped    An element with overflow-x hidden or clip whose scrollWidth passes its clientWidth by more than
              CLIP_MIN_PX px (and CLIP_MIN_SHARE of its width) while it holds text and does not end in an ellipsis
              (text-overflow: ellipsis is intentional).
@@ -62,11 +65,14 @@ COLUMN_RATIO = 4.0
 COLUMN_SIBLING_LINES = 2
 OVERFLOW_TOL = 2             # px
 OVERLAP_MIN = 3              # px both ways
+SPILL_MIN_PX = 4             # px a table cell's content may pass its own edge (subpixel rounding, an italic)
 CLIP_MIN_PX = 24
 CLIP_MIN_SHARE = 0.10
 HTTP_FAIL = 500
 
-WIDTHS = (1400, 390)
+# a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
+# Next time under Run now) and a phone
+WIDTHS = (1400, 1280, 390)
 DEMOS = {"normal": [], "big": ["--unraid", "--big"], "broken": ["--broken"]}
 DEFAULT_DEMOS = ("normal", "big")
 MAX_PAGES = 400              # per demo
@@ -380,7 +386,7 @@ MEASURE_JS = r"""
   const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
-               clipped: [], inter: [], links: []};
+               clipped: [], spill: [], inter: [], links: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -405,6 +411,11 @@ MEASURE_JS = r"""
     }
     // overflow past the viewport's edges
     if ((r.right > VW + 2 || r.left < -2) && !(r.right <= 0 || r.left >= VW)) offenders.add(el);
+    // a table cell whose content runs past its own edge into the next column
+    if (c.display === 'table-cell' && c.overflowX === 'visible' && el.scrollWidth > el.clientWidth + 1) {
+      const t = words(el);
+      if (t) out.spill.push({sel: sel(el), sw: el.scrollWidth, cw: el.clientWidth, text: t.slice(0, 80)});
+    }
     // clipped sideways
     if ((c.overflowX === 'hidden' || c.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 8) {
       const t = words(el);
@@ -579,7 +590,19 @@ def rule_http(status, error):
     return []
 
 
-RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped)
+def rule_spill(m):
+    out = []
+    for c in m.get("spill", []):
+        over = c["sw"] - c["cw"]
+        if over <= SPILL_MIN_PX:
+            continue
+        out.append(dict(rule="spill", sel=c["sel"],
+                        detail=f"{c['sw']}px of content in a {c['cw']}px cell, {over}px into the next column: "
+                               f"{c['text']!r}"))
+    return _outermost(out)
+
+
+RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill)
 
 
 def check(m, overlap=True):

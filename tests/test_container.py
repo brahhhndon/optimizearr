@@ -448,14 +448,14 @@ class Scheduler(ServiceBase):
         svc.tick()
         self.assertEqual(len(self.runner.spawned), 2)
         p = self.runner.spawned[1]
-        p.lines = ["", "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."]
+        p.lines = ["", "STOP: radarr: not reachable"]
         p.rc = 2
         svc.tick()
         self.clock.advance(hours=3)
         svc.tick()
         self.assertEqual(len(self.runner.spawned), 2)
         self.assertIn("Optimizearr: The upgrade search stopped", self.sent)
-        self.assertIn("verify passed for a different", svc.status()["sweep"]["reason"])
+        self.assertIn("radarr: not reachable", svc.status()["sweep"]["reason"])
 
     def test_repair_imports_only_while_the_sweep_is_off(self):
         svc = self.service({"repair-imports": {"enabled": True, "every_hours": 1}, "drift": {"enabled": False}})

@@ -110,8 +110,9 @@ and a weekly report for this week only. `tests/test_big_demo.py` checks each of 
 
 Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed into a 44 px column with every test
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
-one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400 and 390 px wide:
-squeezed text columns, sideways overflow, overlapping buttons and links, clipped text, and 5xx answers. Run it before
+one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
+text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
+text, and 5xx answers. Run it before
 every release, and after any page or CSS change; it must pass:
 
 ```bash

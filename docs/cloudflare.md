@@ -37,7 +37,16 @@ While any site is backing off, the upgrade search waits. More searches would onl
 
    `solver_url` is the solver as this container reaches it. On Unraid's custom network that is its container name, for example `http://byparr:8191` or `http://flaresolverr:8191`.
 2. Restart the container. The log says `Cloudflare cache on port 8191 -> …`.
-3. In Prowlarr → Settings → Indexers, edit the FlareSolverr proxy and set Host to `http://optimizearr:8191`. Use the container name if Prowlarr shares Optimizearr's Docker network; otherwise use the server IP and map port 8191. Keep its tag, so the same indexers use it.
+3. In Prowlarr → Settings → Indexers, edit the FlareSolverr proxy and set Host to `http://optimizearr:8191`. Keep its tag, so the same indexers use it.
+
+   Prowlarr reaches the cache on the custom Docker network it shares with Optimizearr, by container name
+   (`http://optimizearr:8191`): no port mapping is needed. Container names only resolve on a custom network that
+   Optimizearr, the arrs and the solver all share; on the default `bridge` network (the Unraid template's starting
+   point) they don't. On Unraid, Docker → Optimizearr → Edit → Network Type: pick the arrs' custom network, then
+   Apply. The template has no port entry for 8191 on purpose: a port entry with a blank host port makes Docker publish
+   8191 on a random host port, open to your LAN. To reach the cache from the LAN instead (Prowlarr on another host or
+   network), add a port mapping for 8191 yourself (Add another Path, Port, Variable…, container port 8191, a host port
+   you choose) and set Host to `http://<server IP>:<that port>`. Keep it on your LAN.
 4. Check it end to end against an indexer's site:
 
    ```bash

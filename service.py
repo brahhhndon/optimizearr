@@ -970,7 +970,9 @@ def parse_iso(s):
         if t[-1:] in ("Z", "z"):
             t = t[:-1] + "+00:00"
         dt = datetime.datetime.fromisoformat(t)
-        return dt.astimezone().replace(tzinfo=None) if dt.tzinfo is not None else dt
+        # a zone-less one: read in the zone it was written in (the container's TZ may have changed since)
+        return dt.astimezone().replace(tzinfo=None) if dt.tzinfo is not None else \
+            arrtool.zone_local(dt) if ":" in t else dt
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 
@@ -2620,6 +2622,8 @@ class Service:
         self.cfg = cfg_view(self.cfg)                # checked as read above; the pages read the view
         self.state_dir = os.path.expanduser(self.cfg.get("state_dir") or "~/arrtool-state")
         os.makedirs(os.path.join(self.state_dir, "logs"), exist_ok=True)
+        # the zones this service has run in: a stored time without a zone reads in the one it was written in
+        arrtool.zone_history_init(self.state_dir, record=True)
         self.clock = clock
         # job time limits count on this clock only: a wall clock that steps forward must not kill a job as timed out
         self.mono = getattr(clock, "mono", None) or time.monotonic
@@ -2635,8 +2639,9 @@ class Service:
         self.setup_lock = threading.Lock()
         self.key_test_lock = threading.Lock()
         self.key_runner = self._run_key_test
-        global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN
+        global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
+        VERIFY_STALE_FN = self.verify_stale
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
         STAGED_FN = lambda: len(self.pending_edits())    # noqa: E731  how many (0: none)
@@ -3046,6 +3051,32 @@ class Service:
         except (OSError, ValueError):
             return {}
         return ver if isinstance(ver, dict) else {}
+
+    def verify_stale(self):
+        """True when the last passing config check vouched for another tool/data/config/overlay than the one on disk
+        now (a Settings save, a staged change promoted, an update): the upgrade search refuses until a check passes
+        again (arrtool's sweep compares the same desired_hash). False when it matches, no check passed, or the stamp
+        has no hash (an older or hand-made one: nothing to compare); never fails a page"""
+        h = self.read_verified().get("desired_hash")
+        if not isinstance(h, str) or not h:
+            return False
+        key = [h]
+        for p in (self.config_path, self.overlay_path, self.data_path, self.moves_path, arrtool.TOOL_PATH):
+            try:
+                st_ = os.stat(p)
+                key.append((p, st_.st_mtime_ns, st_.st_size))
+            except (OSError, TypeError):
+                key.append((p, None))
+        c = getattr(self, "_verify_stale_cache", None)
+        if c and c[0] == key:
+            return c[1]
+        try:
+            cur = arrtool.desired_hash(self.load_model())
+            stale = cur != h
+        except (arrtool.Abort, Exception):           # noqa: BLE001  a config that won't load says so elsewhere
+            stale = False
+        self._verify_stale_cache = (key, stale)
+        return stale
 
     @property
     def verified_mtime(self):
@@ -3646,9 +3677,11 @@ class Service:
                 self._block(why.strip())
                 sw["state"], sw["reason"] = "error", sw["blocked"]
                 why = plain_error(sw["blocked"]).rstrip(".")
-                self.alert("sweep stopped on an error", f"The upgrade search stopped: {why}. It starts again after the "
-                                                        "next config check passes (Status → Check config again). "
-                                                        f"(exit {rc})")
+                # a settings save since the last check is a wait the pages show in amber, not an error to push
+                if not SWEEP_CONFIG_CHANGED_RX.match(str(sw["blocked"])):
+                    self.alert("sweep stopped on an error",
+                               f"The upgrade search stopped: {why}. It starts again after the next config check "
+                               f"passes (Status → Check config again). (exit {rc})")
             sw["wait_guard"] = sw["wait_since"] = None
             if os.path.exists(self.stop_file) and not sw["user_stopped"]:
                 os.remove(self.stop_file)
@@ -8185,6 +8218,7 @@ class Service:
                               backup=self.apply_backup_name(),
                               started=iso(self.apply_started) if getattr(self, "apply_started", None) and
                               self.running == "apply" else None,
+                              config_changed=self.verify_stale(), verify_job=vjob,
                               log=tail(os.path.join(self.state_dir, "logs", "apply.log"), 60)),
                 "plan_details": self.plan_details() if pr else None,
                 "simulate": self.simulate() if pr else None,
@@ -13427,6 +13461,9 @@ class Service:
             j["stale"] = self.drift_stale()
         # it stopped for missing folders (path_map) and they are saved now: probably fixed, runs again on its turn
         j["setup_fixed"] = self.setup_saved_since(j)
+        # the config check passed, but for settings (or a tool, tiers) that changed since: the upgrade search waits
+        if n == "verify" and j.get("rc") == 0:
+            j["config_changed"] = self.verify_stale()
         return j
 
     def result_is_old(self, n):
@@ -13718,6 +13755,8 @@ class Service:
             "versions": {"tool": arrtool.VERSION, "tool_sha": ti and ti["sha"], "data_version": ti and ti["data_version"],
                          "data_sha": ti and ti["data_sha"], "config_sha": ti and ti["config_sha"]},
             "verify_passed": ver.get("at"),
+            # it passed for other settings (a save since): the upgrade search waits for the next check
+            "verify_stale": bool(ver.get("at")) and self.verify_stale(),
             # Setup's step 6 when Apply left nothing to do but no config check passed: Run the check, not Changes
             "plan_nothing_left": False if ver.get("at") else self.plan_nothing_left(),
             "connection": (self.cfg.get("connection") or {}).get("method"),
@@ -14257,7 +14296,7 @@ section.empty>h2:first-child{margin:0 0 8px;padding:0;border:0}
 section.empty p{max-width:640px;margin:8px auto}section.empty form{margin-top:12px}
 details.cmd>summary{font-size:13px}details.cmd>summary code{color:var(--hi)}
 abbr[title]{text-decoration:underline dotted;cursor:help}
-.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:14%}.ftab col.c-mean{width:24%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:760px){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:761px){table.tasks th:nth-child(3){width:11%}table.tasks th:nth-child(4){width:6%}table.tasks th:nth-child(5){width:10%}table.tasks th:nth-child(6){width:150px}}
+.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:14%}.ftab col.c-mean{width:24%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:760px){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:761px){table.tasks th:nth-child(3){width:12%}table.tasks th:nth-child(4){width:76px}table.tasks th:nth-child(5){width:12%}table.tasks th:nth-child(6){width:150px}table.tasks .when,table.tasks .pill{white-space:normal}}@media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) :is(th,td):nth-child(4){display:none}table.tasks:not(.toff) th:nth-child(1){width:26%}}
 .banner{padding:10px 12px;border-radius:6px;margin:8px 0}.banner.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);border:1px solid var(--bad);color:var(--hi)}label.tick{display:inline-flex;gap:6px;align-items:center;margin-right:10px}
 .ftab td{overflow-wrap:anywhere}table.tfiles td:first-child{overflow-wrap:anywhere;min-width:10em}dl.gloss dt{font-weight:600;margin-top:12px;color:var(--hi)}
 dl.gloss dd{margin:2px 0 0 0;color:var(--text)}dl.gloss dd .mut{display:block}
@@ -16042,6 +16081,8 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "ul.arealinks>li{flex:0 0 auto;border:1px solid var(--line2);border-radius:14px;padding:4px 10px}"
         "div.tabs>a{font-size:14px;padding:8px 10px}}"
         "table.fixt th.pk,table.fixt td.pk{width:28px;padding-right:0;vertical-align:top}"
+        # a row with many buttons (a search per season) never starves its item text at a mid width
+        "@media (min-width:761px){table.fixt td:not(.pk):not(.act){min-width:16em}}"
         "table.fixt td.pk label.pick{margin:0}table.fixt td.pk input{margin:4px 0 0}"
         "table.fixt td .kind{margin-left:6px;font-size:12px}"
         "tr.ign td{opacity:.6}tr.ign td .acts{opacity:1}"
@@ -16665,7 +16706,7 @@ section.errp p{font-size:16px}
 # layout and accessibility: no new colours
 CSS += """
 /* a Queue row's buttons on one line; its state pill one line, in a column wide enough for it */
-@media (min-width:1280px){col.qc-act{width:300px}col.qc-st{width:165px}
+@media (min-width:1280px){col.qc-act{width:300px}col.qc-st{width:180px}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:nowrap}
 :is(table:has(>colgroup.qcols),table:has(>colgroup.qcols3)) div.rel wbr{display:none}}
 @media (min-width:761px){table:has(>colgroup.qcols) td .pill{white-space:nowrap}}
@@ -16849,7 +16890,7 @@ col.ls-g{width:10.5em}col.ls-a{width:12.5em}table.lsin td:is(:nth-child(3),:nth-
 col.tf-s{width:8em}col.tf-u{width:24%}col.tf-st{width:25em}table.tfmt td{overflow-wrap:break-word}}
 /* Profiles: a library's quality, delay and release profile tables start and end their first and Set by Optimizearr
    columns at the same x; a long header wraps in its own column */
-@media (min-width:1200px){table.pft{table-layout:fixed;width:100%}table.pft tr:first-child>th:first-child{width:16%}
+@media (min-width:1400px){table.pft{table-layout:fixed;width:100%}table.pft tr:first-child>th:first-child{width:16%}
 table.pft tr:first-child>th:last-child{width:10em}table.pft th.pfa{width:22%}table.pft td{overflow-wrap:break-word}
 table.pft th{white-space:normal}}
 /* To fix → review: Next moves on, apart from the card's own buttons */
@@ -19178,6 +19219,12 @@ SUMMARY_PREFIXES = (
 _GROUPS_SUM_RX = re.compile(r"GROUPS REPORT: (\d+) new group\(s\): (.*)\Z", re.S)
 
 
+# a passing config check whose settings changed since (Service.verify_stale): the upgrade search refuses until the
+# next one passes, so "may run" would not hold
+VERIFY_STALE_FN = lambda: False   # noqa: E731  the running Service's verify_stale()
+VERIFY_CHANGED_WORDS = "Config check passed, but the settings changed since: check again before the upgrade search runs."
+
+
 def summary_text(text):
     """a job's one-line report for the page: arrtool's shouting prefix ('GROUPS REPORT: ', 'FLEET: ', 'OK LEAVING
     SOON: ') dropped, the ones that say what happened (SAFETY STOP, TIMED OUT, CRASHED, STOP, BLOCKED) in words, a
@@ -19212,7 +19259,7 @@ def summary_text(text):
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
     if mv and t[mv.end():].strip():
         if mv.group(1) == "PASSED":
-            return "Config check passed: the upgrade search may run."
+            return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else "Config check passed: the upgrade search may run."
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")
@@ -19304,13 +19351,13 @@ def find_name_key(title):
     return re.sub(r"\s*\(\d{4}\)\s*\Z", "", str(title or "")).strip().lower()
 
 
-def when_text(when, now=None, short=False, zone=False):
+def when_text(when, now=None, short=False, zone=False, future=False):
     """a time as people read it: '3 h ago', with the exact local time on hover (short: '41 d ago'; zone: the hover
     names the time zone too, "2026-12-14 00:51 UTC", where the date matters: backups, picking one to restore)"""
     d = local_dt(when)
     if not d:
         return _e(when or "")
-    r = rel_time(d, now or datetime.datetime.now())
+    r = rel_time(d, now or datetime.datetime.now(), future)
     if short:
         r = re.sub(r"(\d+) days\b", r"\1 d", r)
     z = f" {zone_name()}" if zone and zone_name() else ""
@@ -19367,8 +19414,9 @@ def zone_is_utc():
         return False
 
 
-ZONE_HOW = ("To see your own time, set TZ in the container: on Unraid, Docker → Optimizearr → Edit → TZ (for example "
-            "America/New_York), then Apply. On other hosts, the TZ variable of the container.")
+ZONE_HOW = ("To see your own time on Unraid, check Settings → Date and Time (Unraid passes that zone to the container), "
+            "and if Docker → Optimizearr → Edit shows an empty TZ field, remove it or fill in your zone (for example "
+            "America/New_York), then Apply. On other hosts, set the container's TZ variable.")
 
 
 def zone_note(where=""):
@@ -19388,7 +19436,9 @@ def zone_card():
         return ""
     return ("<section class=warn id=tz><h2>Times are in UTC</h2><p>The container has no time zone, so every date, "
             "\"today\" and schedule time on these pages can be hours off yours. To fix it on Unraid:</p><ol>"
-            "<li>Docker → Optimizearr → Edit → TZ: set it to your zone, for example America/New_York.</li>"
+            "<li>Settings → Date and Time: check Unraid's own time zone. Unraid passes it to the container.</li>"
+            "<li>Docker → Optimizearr → Edit: if it shows an empty TZ field (an older template), remove it or fill in "
+            "your zone, for example America/New_York.</li>"
             "<li>Press Apply in Unraid: the container restarts on your time.</li></ol>"
             "<p class=mut>On another host, set the container's TZ variable.</p></section>")
 
@@ -20962,7 +21012,7 @@ def empty_state(title, what, job=None, back="/", extra=""):
                            ("" if info.get("summary") else
                             f" <a href='/system/logs?job={_e(job)}'>Its log</a>") + "</div>")
             out.append(f"<p class=mut>The {_e(job_label(job)[0])} fills this page" +
-                       (f"; its next run is {when_text(nx, local_dt(info.get('now')))}" if nx else "") + ".</p>")
+                       (f"; its next run is {when_text(nx, local_dt(info.get('now')), future=True)}" if nx else "") + ".</p>")
             if info.get("run_now"):
                 wait = _int(info.get("run_now_wait"))
                 out.append(f"<p>{run_now_wait_html(wait)}</p>" if wait > 0
@@ -21586,7 +21636,10 @@ def import_undo_words(instance):
 def hours_ago_words(h):
     """an age in hours as rel_time says it: "just now", "12 min ago", "3 h ago", "2 days ago" (never "0 h ago")"""
     now = datetime.datetime(2000, 1, 3)
-    return rel_time(now - datetime.timedelta(hours=float(h)), now) if isinstance(h, (int, float)) else ""
+    if not isinstance(h, (int, float)) or isinstance(h, bool):
+        return ""
+    # an age is never ahead of now (a clock or zone change): "just now", never "in 3 h"
+    return rel_time(now - datetime.timedelta(hours=max(0.0, float(h))), now)
 
 
 def saved_words(gb):
@@ -24384,19 +24437,30 @@ def local_dt(s):
         d = datetime.datetime.fromisoformat(s)
     except ValueError:
         return None
-    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+    if d.tzinfo:
+        return d.astimezone().replace(tzinfo=None)
+    # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
+    return arrtool.zone_local(d) if ":" in s else d
 
 
-def rel_time(when, now):
-    """'3 h ago', 'in 42 min', 'just now'; '' when either is unknown"""
+# a past time (a run, a check) up to this far ahead of the clock is "just now" (another process's clock, a slow page)
+PAST_SKEW_S = 300
+
+
+def rel_time(when, now, future=False):
+    """'3 h ago', 'in 42 min', 'just now'; '' when either is unknown. future: the time may be ahead (a next run, a
+    snooze); without it a time ahead of the clock is never "in …" (a run or a check is never in the future): "just
+    now" up to PAST_SKEW_S ahead, else the time itself ("today 22:04")"""
     w, n = local_dt(when) if not isinstance(when, datetime.datetime) else when, \
         local_dt(now) if not isinstance(now, datetime.datetime) else now
     if not w or not n:
         return ""
     d = (w - n).total_seconds()
     a = abs(d)
-    if a < 60:
+    if a < 60 or (not future and 0 < d <= PAST_SKEW_S):
         return "just now"
+    if d > 0 and not future:
+        return short_when(w, n)
     if a < 3600:
         t = f"{int(a // 60)} min"
     elif a < 48 * 3600:
@@ -24438,27 +24502,34 @@ def short_when(d, now=None):
     return f"{day_text(d, now)} {d:%H:%M}"
 
 
-def when_rel_html(when, now):
+def _rel_beside(d, nd, future):
+    """the relative words shown beside a time already shown in full: none for a past time ahead of the clock"""
+    r = rel_time(d, nd, future)
+    return "" if nd and r == short_when(d, nd) else r
+
+
+def when_rel_html(when, now, future=False):
     """A15: a time in the jobs table's style on one line: "yesterday 21:21 · 4 h ago" (the full date on hover)"""
     d = local_dt(when)
     if not d:
         return _e(str(when or "")[:16].replace("T", " "))
     nd = local_dt(now) if not isinstance(now, datetime.datetime) else now
-    r = rel_time(when, now)
+    r = _rel_beside(d, nd, future)
     return (f"<time title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</time>"
             + (f" · {_e(r)}" if r else ""))
 
 
-def when_cell(when, now):
-    """a short local time with its relative time under it"""
+def when_cell(when, now, future=False):
+    """a short local time with its relative time under it. future: a next run (may be ahead of the clock)"""
     if not when:
         return "<span class=mut>-</span>"
-    r = rel_time(when, now)
     d = local_dt(when)
     if not d:
-        return f"<span class=when>{_when(when)}</span>" + (f"<div class=mut>{_e(r)}</div>" if r else "")
+        r = rel_time(when, now, future)
+        return f"<span class=when>{_when(when, future)}</span>" + (f"<div class=mut>{_e(r)}</div>" if r else "")
     # short in the table (the full date on hover), never broken across two lines
     nd = local_dt(now) if not isinstance(now, datetime.datetime) else now
+    r = _rel_beside(d, nd, future)
     return (f"<span class=when title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span>" +
             (f"<div class=mut>{_e(r)}</div>" if r else ""))
 
@@ -24759,9 +24830,33 @@ def job_result_html(summary):
             "</span></summary><ul class='mut jlines'>" + "".join(f"<li>{_e(x)}</li>" for x in parts) + "</ul></details>")
 
 
+def fixed_since_words(j):
+    """what changed since a failed or needs-setup run that probably fixes it (the setting it asked for was saved, a
+    key tested OK), as the lead of its row, else "" """
+    j = j if isinstance(j, dict) else {}
+    if j.get("setup_fixed"):
+        return ("Libraries picked since that run" if _NEEDS_SECTIONS_RX.match(str(j.get("summary") or ""))
+                else "Folders saved since that run")
+    if j.get("key_fixed"):
+        return "A key was saved and tested since that run"
+    return ""
+
+
 def job_failed_html(name, j):
     """a failed job's Result cell on Tasks: its error in plain words with the fix links (error_words, as Status says
-    it), then the exact error with the exit code, which a phone can't read from the pill's hover text"""
+    it), then the exact error with the exit code, which a phone can't read from the pill's hover text. When the
+    config fixed it since (fixed_since_words), that comes first in plain words and the old error is folded"""
+    body = _job_failed_html(name, j)
+    fixed = fixed_since_words(j)
+    if not fixed:
+        return body
+    nxt = j.get("next")
+    when = f"it runs again {when_text(nxt, future=True)}" if nxt else "it runs again on its next turn"
+    return (f"<div class=mut><b>{_e(fixed)}:</b> {when}.</div>"
+            f"<details class=hfold><summary class=mut>What that run said</summary>{body}</details>")
+
+
+def _job_failed_html(name, j):
     # the config check's "VERIFY FAILED - the sweep is locked." in words, as Status says it (verify_reason)
     ew = problem_words("verify failed", j.get("summary")) if name == "verify" and (j or {}).get("summary") else \
         last_run_words(name, j)
@@ -24852,6 +24947,25 @@ def job_limit_url(name):
     return schedule_url(name).split("#")[0] + (f"#limit-{name}" if schedule_job_known(name) else "")
 
 
+VERIFY_CHANGED_PILL = ("<span class='pill p-find' title='It passed for the settings as they were then: the upgrade "
+                       "search waits for the next check'>settings changed</span>")
+
+
+def verify_changed(n, j):
+    """the config check's last run passed, but for settings that changed since (Service.verify_stale)"""
+    return n == "verify" and isinstance(j, dict) and j.get("rc") == 0 and bool(j.get("config_changed")) and \
+        not (j.get("running") or j.get("queued"))
+
+
+def verify_changed_html(n, j, back="/system/tasks"):
+    """under such a check: what it means, with Check config again (a read-only Run now)"""
+    if not verify_changed(n, j):
+        return ""
+    btn = run_now_cell(n, j, back, "Check config again", "small")
+    return ("<div class='warn oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
+            f"check. {btn}</div>")
+
+
 def old_result_html(n, j, back="/system/tasks"):
     """the line under a result that isn't current: from before the update (an older version made it) or, for Edits
     in the arrs, from before the last Apply; with Check again (a read-only Run now) or when it runs again"""
@@ -24861,7 +24975,7 @@ def old_result_html(n, j, back="/system/tasks"):
     label = "Check for edits again" if n == "drift" else "Check again"
     btn = run_now_cell(n, j, back, label, "small")
     if not btn and j.get("next") and j.get("enabled"):
-        btn = f"<span class=mut>runs again {when_text(j.get('next'))}</span>"
+        btn = f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>"
     why = OLD_RESULT_WHY[old]
     return f"<div class='mut oldres'>{_e(why)} {btn}</div>"      # the pill above says "from before …" already
 
@@ -24891,6 +25005,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         miss = job_missing_app(n, configured)
         if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked"):
             kind, pill = "waiting", f"<span class='pill p-mut'>{_e(waiting_app_words(n))}</span>"
+        elif kind == "ok" and verify_changed(n, j):
+            pill = VERIFY_CHANGED_PILL
         live = j.get("enabled") and not miss
         (on if live else off).append((JOB_RANK.get(kind, 9), i, n, j, kind, pill))
     on.sort(key=lambda x: (x[0], x[1]))
@@ -24911,7 +25027,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    if j.get("log") else "")
         miss = job_missing_app(n, configured)
         # an off job's "off" opens its own row on Settings → Schedule
-        nxt = (when_cell(j.get("next"), now) if is_on else
+        nxt = (when_cell(j.get("next"), now, future=True) if is_on else
                "<span class=mut>on, waiting for its app</span>" if miss and j.get("enabled") else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
@@ -24922,17 +25038,11 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
             act = ("<span class=mut title='It can write, so it runs on its schedule only: only a job that only reads "
                    "can be started from this page'>schedule only</span>")
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
-                  else job_result_html(j.get('summary')))
+                  else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}"
                 f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ''}"
-                + ("<div class=mut><b>Probably fixed:</b> a key was saved and tested since; it runs again on its "
-                   "next turn.</div>" if j.get("key_fixed") else "")
-                + ("<div class=mut><b>Probably fixed:</b> "
-                   + ("the libraries were picked since" if _NEEDS_SECTIONS_RX.match(str(j.get("summary") or ""))
-                      else "the folders were saved since") + "; it runs again "
-                   f"{when_text(j.get('next')) if j.get('next') else 'on its next turn'}.</div>"
-                   if kind == "fixed" else "")
+                + verify_changed_html(n, j)
                 + "</td>" + ("" if short else f"<td>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")
                 + f"<td>{nxt}</td><td>{act}</td></tr>")
@@ -25302,7 +25412,7 @@ def status_lists(st):
         job = FIX_CHECK[a]
         j = jobs.get(job) or {}
         btn = run_now_cell(job, j, "/", "Check again", "small") or (
-            f"<span class=mut>runs again {when_text(j.get('next'))}</span>" if j.get("next") else "")
+            f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>" if j.get("next") else "")
         olds.append(row("old", f"<span class=dhd><a href='/fix?area={_e(a)}'>{_e(FIX_AREAS.get(a, a))}</a> "
                                f"<b class='tn mut'>{n}</b></span> <span class='mut dsub'>from before the update, made "
                                "with the older version's rules: not counted until it runs again</span>", btn))
@@ -25627,6 +25737,10 @@ def status_tiles(st):
         tile("/system/logs?job=verify&amp;level=error", "Config check", "failed", why[:60], "bad", why)
     elif va is None:
         tile("/system/tasks#job-verify", "Config check", "not run yet", "runs nightly and after Apply", "warn")
+    elif st.get("verify_stale"):
+        # it passed, for the settings as they were: the search refuses until the next one passes
+        tile("/system/tasks#job-verify", "Config check", "check again", "settings changed since it passed", "warn",
+             VERIFY_CHANGED_WORDS)
     else:
         tile("/system/tasks#job-verify", "Config check", "passed",
              hours_ago_words(va),
@@ -25836,6 +25950,11 @@ _SWEEP_PAUSE_REASONS = {
     "a restore or rename runs from the page": "Paused while a restore or rename runs from the page."}
 
 
+# arrtool's sweep refusing because the config (or the tool, the tiers) changed since the last passing config check
+SWEEP_CONFIG_CHANGED_RX = re.compile(r"(?:STOP:\s*)?verify passed for a different tool/data/config\b")
+SWEEP_CONFIG_CHANGED_WORDS = "Waiting for a config check: your settings changed since the last one."
+
+
 def sweep_reason_words(state, reason):
     """the upgrade search's state and the reason the service stored for it, in words: (pill word, plain sentence,
     detail). The stored state values ("off", "stopped", "paused", "error", "waiting", "running", "stopping") and the
@@ -25851,6 +25970,9 @@ def sweep_reason_words(state, reason):
         return ("stopping", "Finishing its batch before the nightly config check." if "verify" in raw
                 else "Finishing its current batch, then stopping.", "")
     if st == "error":
+        if SWEEP_CONFIG_CHANGED_RX.match(raw):
+            # arrtool's sweep refused: the last passing check was for other settings. A wait, not a failure
+            return "held", SWEEP_CONFIG_CHANGED_WORDS, raw
         mw = re.match(r"(?i:verify failed)(?: after Apply)?\s*\((.*)\)\s*\Z", raw, re.S)
         inner = mw.group(1).strip() if mw else raw
         if inner.startswith("VERIFY FAILED"):
@@ -26003,6 +26125,8 @@ def held_cause(reason):
         return "down"
     if re.fullmatch(r"exit -?\d+", inner):
         return "crash"
+    if SWEEP_CONFIG_CHANGED_RX.match(inner):
+        return "changed"
     if (inner.startswith("VERIFY FAILED") or re.search(r"didn't score|test release|not applied|wasn't applied", inner)
             or not inner):
         return "scores"
@@ -26013,6 +26137,11 @@ def held_todo(reason):
     """the held state's way out by cause: (the primary button (href, label), the "What to do" paragraph). Changes
     stays a second link where the cause isn't a score"""
     cause = held_cause(reason)
+    if cause == "changed":
+        return (("/system/tasks#job-verify", "Check config again"),
+                "<p><b>What to do:</b> nothing is wrong. Your settings changed since the last config check passed, so "
+                "the upgrade search waits for the next one: press Check config again on Tasks (it also runs on its own "
+                f"tonight). If that check finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
                 "<p><b>What to do:</b> a format or score in the arr differs from your config (someone edited it in "
@@ -29875,7 +30004,10 @@ def render_about(st, info):
                                                             str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),
             # A15: the relative style every other time on these pages uses (the exact time on hover)
-            ("Last config check passed", Html(when_rel_html(st["verify_passed"], st.get("now") or datetime.datetime.now()))
+            ("Last config check passed", Html(when_rel_html(st["verify_passed"], st.get("now") or datetime.datetime.now())
+                                              + (" <span class=warn>· the settings changed since: "
+                                                 "<a href='/system/tasks#job-verify'>check again</a></span>"
+                                                 if st.get("verify_stale") else ""))
              if st.get("verify_passed") else "never"),
             ("Python", info.get("python")),
             ("Server time", f"{when_plain(st.get('now'))} {zone_name()}".strip()
@@ -29990,6 +30122,14 @@ def apply_card(ap, nxt=None, libs=None):
     bk = str(ap.get("backup") or "")
     undo = (f"<p class=mut>Undo: Restore… on <a href='/backups?show={_e(bk)}#b-{_e(bk)}'>Undo an apply</a> (backup "
             f"<code>{_e(bk)}</code>), one library at a time.</p>" if BACKUP_DIR_RX.match(bk) else "")
+    if ap.get("config_changed"):
+        # the check vouched for the settings as they were: the upgrade search waits until one passes again
+        vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
+        again = run_now_cell("verify", vj, "/changes", "Check config again", "small") or \
+            "<a class='btn small nav' href='/system/tasks#job-verify'>Check config again →</a>"
+        line += (" <span class=warn>The settings changed since that check, so the upgrade search waits for the next "
+                 "one.</span>")
+        btn = again + " " + btn
     return (f"<div class=allclear role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
             f"<p>{line}</p>{undo}<p>{btn}</p></div></div>")
 
@@ -36833,10 +36973,10 @@ WEBHOOK_EVENT_WORDS = {"Download": "import", "Grab": "grab", "Rename": "rename",
                        "EpisodeFileDelete": "file deleted", "ManualInteractionRequired": "needs you"}
 
 
-def _when(x):
+def _when(x, future=False):
     """a report or arr time for the page, the one way every page shows a time: '5 h ago', the exact local time on
-    hover (when_text); text that isn't a time stays as it is, escaped"""
-    return when_text(x) if local_dt(x) else _e(when_plain(x))
+    hover (when_text); text that isn't a time stays as it is, escaped. future: it may be ahead (a "till" time)"""
+    return when_text(x, future=future) if local_dt(x) else _e(when_plain(x))
 
 
 def why_not_acts(t, libs):
@@ -38498,7 +38638,8 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
 
 
 # the Legacy labels block: its score lines and picker wrap; the preset set apart from the table
-CSS += ("\nsection.legacy .lgsc{line-height:1.6}section.legacy form.lgpick{display:flex;flex-wrap:wrap;gap:6px;"
+CSS += ("\n@media (min-width:761px){section.legacy table td:first-child{min-width:14em}}"   # the label keeps its room
+        "section.legacy .lgsc{line-height:1.6}section.legacy form.lgpick{display:flex;flex-wrap:wrap;gap:6px;"
         "align-items:center;margin:0}section.legacy form.lgpick select{max-width:100%}"
         "section.legacy .lgpre{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}"
         "section.legacy .lgpre h3{margin:8px 0 4px}section.legacy .lgpre ul{margin:4px 0 8px}")
@@ -39082,7 +39223,7 @@ CSS += ("\ntable.cmp{table-layout:fixed;width:100%}table.cmp th:first-child{widt
 
 # H7: Profiles' column headers never leave one word alone on a line: the score headers stay on one line, Set by
 # Optimizearr gets the room for its two words, and Allowed is capped so the rest have that room
-CSS += ("\n@media (min-width:1200px){table.pft tr:first-child>th.num{white-space:nowrap}"
+CSS += ("\n@media (min-width:1400px){table.pft tr:first-child>th.num{white-space:nowrap}"
         "table.pft tr:first-child>th:last-child{width:11.5em;white-space:nowrap}"
         # the quality profiles' table (the one with Allowed): Allowed about 240 px, each score column its header's width
         "table.pft:has(th.pfa) tr:first-child>th:nth-child(3){width:6em}table.pft th.pfa{width:240px}"
@@ -42294,7 +42435,7 @@ def render_media(d, note="", err=""):
         out.append(f"<tr><td>{job_name_html(n, what)}</td>"
                    f"<td>{'<span class=ok>on</span>' if j.get('enabled') else '<span class=mut>off</span>'}</td>"
                    f"<td>{pill}<div class=mut>{_e(said)}</div></td><td>{when_cell(j.get('last'), now)}</td>"
-                   f"<td>{when_cell(j.get('next'), now) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
+                   f"<td>{when_cell(j.get('next'), now, future=True) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
     stt = d.get("state") or {}
     last_ok = (stt.get("last_ok") or "never")[:16].replace("T", " ")
     out.append(f"</table><p>Dates last put back on {_e(sv)}: <b>{_e(last_ok)}</b>"
@@ -42333,7 +42474,7 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<tr><td>{job_name_html(n, what)}</td>"
                    f"<td>{'<span class=ok>on</span>' if j.get('enabled') else '<span class=mut>off</span>'}</td>"
                    f"<td>{pill}<div class=mut>{_e(said)}</div></td><td>{when_cell(j.get('last'), now)}</td>"
-                   f"<td>{when_cell(j.get('next'), now) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
+                   f"<td>{when_cell(j.get('next'), now, future=True) if j.get('enabled') else '<span class=mut>off</span>'}</td></tr>")
     stt = d.get("state") or {}
     out.append(f"</table><p>Dates last put back: <b>{_e((stt.get('last_ok') or 'never')[:16].replace('T', ' '))}</b>"
                + (f" <span class=mut>({_e(rel_time(stt['last_ok'], now))})</span>" if stt.get("last_ok") else "")
@@ -48592,7 +48733,7 @@ CSS += ("\nlabel.wchoice:has(>input:first-child:is([type=radio],[type=checkbox])
 # their column widths when a fold opens; on a phone a log line and a confirm's preview wrap instead of scrolling
 CSS += ("\ntd pre,td code.cmd{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}td code.cmd .arg{white-space:normal}"
         "@media (min-width:761px){table.tasks,table.jtab{table-layout:fixed;width:100%}"
-        "table.tasks th:nth-child(1){width:34%}table.tasks th:nth-child(2){width:26%}"
+        "table.tasks th:nth-child(1){width:30%}"
         "table.tasks.toff th:nth-child(2){width:36%}table.tasks.toff th:nth-child(3){width:auto}"
         "table.tasks.toff th:nth-child(4){width:150px}"
         "table.jtab th:nth-child(1){width:40%}table.jtab th:nth-child(2){width:8%}}"
@@ -52722,7 +52863,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                 flags = [str(f) for f in r.get("flags") or []]
                 fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
                 if r.get("disabled_till"):
-                    fl += f" <span class=mut>till {_when(r['disabled_till'])}, as of the scorecard</span>"
+                    fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
                                for c in r.get("cloudflare") or [] if isinstance(c, dict)) or "-"
                 avg = r.get("avg_ms")
@@ -53934,7 +54075,7 @@ def render_fleet_indexers(rep, total=None):
                 f"<td>{'<span class=ok>yes</span>' if r.get('enable') else '<span class=mut>no</span>'}</td>"
                 # a backoff on an indexer that is turned off is history, not a problem: grey
                 f"<td{(' class=bad' if r.get('enable') else ' class=mut') if r.get('disabled_till') else ''}>"
-                f"{_when(r.get('disabled_till')) or '-'}{since}</td>"
+                f"{_when(r.get('disabled_till'), True) or '-'}{since}</td>"
                 f"<td class='num{' warn' if warn else ''}'>"
                 f"{'<span aria-hidden=true>⚠ </span><span class=sr>failing: </span>' if warn else ''}"
                 f"{ix_fail_cell(fails, _int(r.get('queries')) + _int(r.get('rss_queries')))}</td>"

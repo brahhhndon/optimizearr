@@ -92,6 +92,132 @@ def now():
     return datetime.datetime.now()
 
 
+# ---------------------------------------------------------------- the time zones stored times were written in
+# Stored times are local and carry no zone ("2026-12-15T22:04:00"). When the container's TZ changes (an empty TZ, so
+# UTC, set to America/New_York), a time written before reads in the new zone and is off by hours: last runs "in 46
+# min", "checked in 4 h". The service keeps a short list of the zones it has run in (ZONE_HISTORY, in the state
+# folder: each with the UTC time it started), and a zone-less stored time is read in the zone that was in use when it
+# was written. One zone on the list (the usual case) changes nothing.
+ZONE_HISTORY = "zone-history.json"
+ZONE_HISTORY_MAX = 20
+_ZONES = {"path": None, "eras": [], "read": 0.0}
+_ZONE_SLACK = datetime.timedelta(minutes=5)
+
+
+def zone_ident():
+    """this process's zone as stored: the TZ setting (None when unset), its short names and its offset now"""
+    lt = time.localtime()
+    return {"tz": os.environ.get("TZ"), "names": list(time.tzname), "offset": int(lt.tm_gmtoff or 0)}
+
+
+def _same_zone(a, b):
+    return isinstance(a, dict) and a.get("tz") == b.get("tz") and list(a.get("names") or []) == list(b["names"])
+
+
+def _zone_eras(path):
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    eras = []
+    zs = d.get("zones") if isinstance(d, dict) else None
+    for e in zs if isinstance(zs, list) else []:          # a hand edit of another shape reads as no list
+        if not isinstance(e, dict) or not isinstance(e.get("since"), str):
+            continue
+        try:
+            since = datetime.datetime.fromisoformat(e["since"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if since.tzinfo is None:
+            continue
+        tz = e.get("tz") if isinstance(e.get("tz"), str) else None
+        names = [str(x) for x in e["names"]] if isinstance(e.get("names"), list) else []
+        off = e.get("offset") if isinstance(e.get("offset"), int) and not isinstance(e.get("offset"), bool) else 0
+        eras.append({"since": since, "tz": tz, "names": names, "offset": off})
+    return sorted(eras, key=lambda e: e["since"])
+
+
+def zone_history_init(state_dir, record=False, at=None):
+    """point the readers at state_dir's zone list; record: add this process's zone when it differs from the last one
+    (the service does, on start). Never fails: without the list, times read as they always did (the current zone)."""
+    path = os.path.join(os.path.expanduser(state_dir), ZONE_HISTORY) if state_dir else None
+    _ZONES.update(path=path, eras=_zone_eras(path) if path else [], read=time.time())
+    if not (record and path):
+        return
+    cur = zone_ident()
+    eras = _ZONES["eras"]
+    if eras and _same_zone(eras[-1], cur):
+        return
+    at = at or datetime.datetime.now(datetime.timezone.utc)
+    rows = [dict(e, since=e["since"].isoformat(timespec="seconds")) for e in eras][-(ZONE_HISTORY_MAX - 1):]
+    rows.append(dict(cur, since=at.isoformat(timespec="seconds")))
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_text_atomic(path, json.dumps({"zones": rows}, indent=1))
+    except OSError:
+        return
+    _ZONES.update(eras=_zone_eras(path), read=time.time())
+
+
+def _era_tz(e):
+    """an era's zone as a tzinfo: the TZ name's rules when this system has them, else its fixed offset"""
+    tz = e.get("tz")
+    if isinstance(tz, str) and tz.strip():
+        name = tz.strip().lstrip(":")
+        if re.match(r"(?:Etc/)?(?:UTC|UCT|GMT|Universal|Zulu)\Z", name, re.I):
+            return datetime.timezone.utc
+        try:
+            import zoneinfo
+            return zoneinfo.ZoneInfo(name)
+        except Exception:                            # noqa: BLE001  no tzdata, a POSIX rule, a typo: the offset
+            pass
+    elif tz is not None:                             # TZ= (empty): the C library runs on UTC
+        return datetime.timezone.utc
+    try:
+        return datetime.timezone(datetime.timedelta(seconds=int(e.get("offset") or 0)))
+    except (TypeError, ValueError):
+        return datetime.timezone.utc
+
+
+def zone_local(d, now_utc=None):
+    """a zone-less stored time (naive) -> the same moment as a naive time in this process's zone. Read in the zone
+    that was in use when it was written: the newest zone it fits (its moment is after that zone started and not in
+    the future), else the zone of the era it falls in, else the oldest zone. Unchanged with one zone (or none) known.
+    """
+    if not isinstance(d, datetime.datetime) or d.tzinfo is not None:
+        return d
+    if _ZONES["path"] and time.time() - _ZONES["read"] > 30:      # another process may have added a zone
+        _ZONES.update(eras=_zone_eras(_ZONES["path"]), read=time.time())
+    eras = _ZONES["eras"]
+    if len(eras) < 2:
+        return d
+    now_utc = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    cand = []
+    for i, e in enumerate(eras):
+        try:
+            u = d.replace(tzinfo=_era_tz(e)).astimezone(datetime.timezone.utc)
+        except (OverflowError, ValueError):
+            continue
+        end = eras[i + 1]["since"] if i + 1 < len(eras) else None
+        cand.append((i, u, e["since"] - _ZONE_SLACK <= u and (end is None or u < end + _ZONE_SLACK)))
+    if not cand:
+        return d
+    pick = None
+    for i, u, fits in reversed(cand):
+        if fits and (u <= now_utc + _ZONE_SLACK or i < len(eras) - 1):
+            pick = u
+            break
+    if pick is None:
+        # a future time in the newest zone (a next run, a snooze) or one before every recorded zone
+        last = cand[-1]
+        pick = last[1] if last[2] else cand[0][1]
+    try:
+        return pick.astimezone().replace(tzinfo=None)
+    except (OverflowError, ValueError, OSError):
+        return d
+
+
 def utcnow():
     """naive UTC now, the value the old utcnow call gave (that call is deprecated from Python 3.12, noisy in job logs)"""
     return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
@@ -29713,14 +29839,14 @@ def cmd_fleet(model, args):
                        (not snap.get("many_qbit") or v.get("server") == cid)}
                 try:
                     # the speeds and connection state are the snapshot's (the first server's): said once
-                    fs = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
+                    qf = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
                                    snap if cid == qids[0] else {}, dcs)
                 except QbitError as e:
                     qr["error"] = str(e)[:150]
                     break
-                if snap.get("many_qbit"):
-                    fs = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in fs]
-                qr["findings"] += fs
+                if snap.get("many_qbit"):     # qf, not fs: fs is the fleet settings Prowlarr's check reads below
+                    qf = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in qf]
+                qr["findings"] += qf
         else:
             qr["error"] = snap["why"]
         out["qbit"] = qr

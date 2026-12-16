@@ -68,8 +68,14 @@ def _snapshot():
 
 def _restore(snap):
     if os.environ != snap["env"]:
+        tz = os.environ.get("TZ")
         os.environ.clear()
         os.environ.update(snap["env"])
+        if tz != os.environ.get("TZ") and hasattr(__import__("time"), "tzset"):
+            __import__("time").tzset()           # a test that set TZ: the clock's zone goes back too
+    at = sys.modules.get("arrtool")
+    if at is not None and isinstance(getattr(at, "_ZONES", None), dict):
+        at._ZONES.update(path=None, eras=[], read=0.0)   # a test's zone list never reads into the next test
     at = sys.modules.get("arrtool")
     if at is not None and hasattr(at, "_KNOWN_SECRETS"):
         lock = getattr(at, "_SECRETS_LOCK", None)
