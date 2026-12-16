@@ -43447,7 +43447,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed)}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
@@ -47581,6 +47581,9 @@ CSS += ("\ntd.when{width:22em}td.when details.when>summary{white-space:nowrap;te
         "gap:4px 32px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--rs)}"
         "div.pacegrid label{display:block;margin:0 0 6px}div.pacegrid .fhelp{display:block;margin:0 0 8px;max-width:none}"
         "b.pacehd{display:block;margin:0 0 6px;color:var(--hi)}"
+        # 1.0.7: the 4K HDR fix search greyed when no Managed 4K library would ever search; Use recommended's note
+        "div.pacegrid label.off{color:var(--mut)}div.pacegrid label.off input{opacity:.55}"
+        "div.pacegrid .fhelp.note{color:var(--hi)}"
         # S15: Settings → Libraries' Address cell on a wide screen: an address and "Use a different address" on one line
         # each (no break inside a URL); a phone may still wrap them
         "@media (min-width:761px){td.laddr code{white-space:nowrap;overflow-wrap:normal;word-break:normal}"
@@ -48437,21 +48440,75 @@ def sweep_lanes_turning_on(f, cfg):
             for L in SWEEP_FIX_LANES if new.get(L) and sweep_lane_now(sw, L) == 0]
 
 
-def sweep_lanes_cell(sw, typed=None):
+# 1.0.7: "Use recommended" on the upgrade search's row: each fix lane's searches a day from what it would search now
+# (the search report's fix lanes), capped; staged into the form only (the owner saves; turning one on asks first)
+LANE_RECOMMENDED_CAP = {"language": 10, "hdr": 5, "badfile": 5}
+LANES_RECOMMENDED_Q = "recommended"
+NO_4K_WORDS = "no Managed 4K library: it would never search"
+
+
+def managed_4k(cfg):
+    """whether a Managed library (tiered or add-on, not read only or archived) is a 4K one ("uhd": true or the 4K
+    pack): the only place the 4K HDR fix search can search"""
+    for n, c in ((cfg or {}).get("instances") or {}).items() if isinstance((cfg or {}).get("instances"), dict) else ():
+        if str(n).startswith("_") or not isinstance(c, dict) or c.get("archived"):
+            continue
+        if c.get("mode") in ("tiered", "addon") and (c.get("uhd") is True or c.get("pack") == "uhd"):
+            return True
+    return False
+
+
+def lanes_recommended(search_rep, cfg):
+    """{lane: searches a day} from the search report's fix lanes (what each would search now), each capped by
+    LANE_RECOMMENDED_CAP; 0 when it would search nothing, and for 4K HDR without a Managed 4K library. {} when the
+    report has no fix lanes yet"""
+    fx = (search_rep or {}).get("fix_lanes") if isinstance(search_rep, dict) else None
+    if not isinstance(fx, dict) or fx.get("error") or not any(isinstance(fx.get(L), dict) for L in SWEEP_FIX_LANES):
+        return {}
+    out = {}
+    for L in SWEEP_FIX_LANES:
+        n = _int((fx.get(L) or {}).get("targets")) if isinstance(fx.get(L), dict) else 0
+        out[L] = 0 if L == "hdr" and not managed_4k(cfg) else min(max(n, 0), LANE_RECOMMENDED_CAP[L])
+    return out
+
+
+def sweep_lanes_cell(sw, typed=None, lanes=None):
     """1.0.5: the upgrade search's row: a field per fix lane, searches a day (blank or 0: off), each with what it
-    searches; the link goes to the kinds on Upgrade search"""
+    searches; the link goes to the kinds on Upgrade search. lanes (1.0.7): {"rec": lanes_recommended, "use": whether
+    to fill them in, "no4k": no Managed 4K library} for Use recommended and the greyed 4K HDR lane"""
     sw = sw if isinstance(sw, dict) else {}
+    lanes = lanes if isinstance(lanes, dict) else {}
+    rec = lanes.get("rec") if isinstance(lanes.get("rec"), dict) else {}
+    use = bool(rec) and lanes.get("use") and not typed
     out = ["<input type=hidden name=ln_shown value=1><b class=pacehd>Fix searches</b><div class='mut fhelp lanehd'>"
            f"Searches a day each (blank or 0: off, at most {arrtool.SWEEP_LANE_MAX:,}):</div>"]
+    if use:
+        out.append("<div class='fhelp note' role=status>Filled in with the recommended searches a day: press Save "
+                   "schedule… to keep them (turning a fix search on asks first). "
+                   "<a href='/settings?tab=schedule#job-sweep-pace'>Put back what is saved</a></div>")
     for L in SWEEP_FIX_LANES:
         now_ = sweep_lane_now(sw, L)
-        val = str(typed.get(f"ln_{L}", "")) if typed else ("" if not now_ else str(now_))
+        val = (str(typed.get(f"ln_{L}", "")) if typed else
+               (str(rec[L]) if rec.get(L) else "") if use and now_ is not None else ("" if not now_ else str(now_)))
         what = SWEEP_LANE_WHAT[L].split("; ")[0]
         nolim = (" Now: no daily limit (<code>null</code> in the config file); blank keeps it."
                  if now_ is None and not typed else "")
-        out.append(f"<label><input type=number name=ln_{L} min=0 max={arrtool.SWEEP_LANE_MAX} class=pace "
-                   f"value='{_e(val)}'{default_placeholder(0)} aria-label='{_e(sweep_lane_words(L))}: searches a day'> "
-                   f"{_e(sweep_lane_words(L))}</label><div class='mut fhelp'>Searches {_e(what)}.{nolim}</div>")
+        # 1.0.7: no Managed 4K library: the 4K HDR lane would never search. Greyed while it is off (a disabled field
+        # sends nothing, which is off: no change); one turned on keeps its field, with the words
+        grey = L == "hdr" and lanes.get("no4k") and now_ == 0 and not (typed and typed.get(f"ln_{L}"))
+        out.append(f"<label{' class=off' if grey else ''}><input type=number name=ln_{L} min=0 "
+                   f"max={arrtool.SWEEP_LANE_MAX} class=pace value='{'' if grey else _e(val)}'"
+                   f"{default_placeholder(0)}{' disabled' if grey else ''} "
+                   f"aria-label='{_e(sweep_lane_words(L))}: searches a day'> {_e(sweep_lane_words(L))}</label>"
+                   f"<div class='mut fhelp'>Searches {_e(what)}.{nolim}"
+                   + (f" <span class=warn>{_e(NO_4K_WORDS)}.</span>" if L == "hdr" and lanes.get("no4k") else "")
+                   + "</div>")
+    if rec and not use:
+        words = ", ".join(f"{sweep_lane_words(L)} {rec[L] or 'off'}" for L in SWEEP_FIX_LANES)
+        out.append(f"<div class='mut fhelp'><a class='btn small' href='/settings?tab=schedule&amp;lanes="
+                   f"{LANES_RECOMMENDED_Q}#job-sweep-pace'>Use recommended</a> Fills in {_e(words)} a day, from "
+                   "what each would search now (Upgrade search → Fix searches); nothing is saved until you press "
+                   "Save schedule….</div>")
     out.append(f"<div class='mut fhelp'>{_e(SCHED_LANES_WORDS)} <a href='/search#lanes'>See the kinds</a></div>")
     return "".join(out)
 
@@ -48466,7 +48523,7 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None):
+def sweep_pace_cell(sw, typed=None, lanes=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
     up on a phone too (6.F12)"""
@@ -48494,7 +48551,7 @@ def sweep_pace_cell(sw, typed=None):
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day; set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div></div><div class=pacecol>"
-            + sweep_lanes_cell(sw, typed) + "</div></div>")
+            + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
 
 def sweep_day_ceiling(sw):
@@ -56627,6 +56684,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if qtab == "schedule":
                 # 5.F3: each row's last and next run
                 view["job_runs"], view["now"] = svc.job_runs(), iso(svc.clock())
+                # 1.0.7: the fix searches' recommended searches a day (Use recommended fills the form, never saves)
+                view["lanes"] = {"rec": lanes_recommended(svc.report("search"), svc.cfg),
+                                 "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg)}
             if qtab == "import":
                 view["import"], view["import_libs"] = svc.import_last(), svc.import_options()
                 view["import_error"] = bool(err)

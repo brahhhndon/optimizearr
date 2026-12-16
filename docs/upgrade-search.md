@@ -26,6 +26,11 @@ an ordinary save. Their searches count toward the same pace and caps as the rest
 | `hdr` | fix | 4K files hdr-audit flagged (Dolby Vision with no HDR10 fallback, SDR at 2160p, generated HDR), on a profile that reaches 2160p and scores a clean HDR release higher | 0 (off) |
 | `badfile` | fix | files the import check found broken (cut short, no sound, smaller video than its label, far too small), where the arr would take another copy (cutoff unmet, or a higher score it can reach) | 0 (off) |
 
+On **Settings → Schedule**, the upgrade search's row has **Use recommended** (1.0.7): it fills in each fix lane's
+searches a day from what it would search now (Upgrade search → Fix searches), at most 10 for `language` and 5 each for
+`hdr` and `badfile`, and 0 for one with nothing to search. Nothing is saved until you press Save schedule… (turning a
+lane on asks first). With no Managed 4K library the `hdr` lane is greyed: it would never search.
+
 **The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
 library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
 `hdr-audit` reports, so they are only as fresh as those (daily and weekly). A file a search can't fix is listed,
