@@ -32580,10 +32580,19 @@ def kf_save(model, st):
 
 
 def _kf_age_s(at, t):
+    """seconds since a stored time (read in the zone it was written in); None when unreadable or in the future (a
+    zone change moved the clock back): treated as expired, so the switch runs rather than waits"""
     try:
-        return (t - datetime.datetime.fromisoformat(str(at))).total_seconds()
+        d = datetime.datetime.fromisoformat(str(at))
     except ValueError:
         return None
+    if d.tzinfo is None and t.tzinfo is None:
+        d = zone_local(d)
+    try:
+        age = (t - d).total_seconds()
+    except TypeError:
+        return None
+    return age if age >= 0 else None
 
 
 def kf_changed(sst, lib, ikey, value_now, t):

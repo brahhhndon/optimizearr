@@ -584,3 +584,12 @@ class ConfirmTiming(unittest.TestCase):
         self.assertIn("once a day", S.writer_switch_confirm_text("keep_fixed.fake_4k_labels", "on", {}))
         off = {"service": {"jobs": {"keep-fixed": {"enabled": False}}}}
         self.assertIn("its job is off", S.writer_switch_confirm_text("keep_fixed.prefer_torrent", "on", off))
+
+
+class AgeAfterAZoneChange(unittest.TestCase):
+    def test_a_future_stamp_reads_as_expired(self):
+        t = T.datetime.datetime(2026, 12, 15, 10)
+        self.assertEqual(T._kf_age_s("2026-12-15T09:00:00", t), 3600)
+        self.assertIsNone(T._kf_age_s("2026-12-15T15:00:00", t))      # the clock went back: expired, never "wait"
+        self.assertIsNone(T._kf_age_s("", t))
+        self.assertIsNone(T._kf_age_s("2026-12-15T09:00:00+00:00", t))   # aware vs naive: unreadable, expired
