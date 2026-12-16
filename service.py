@@ -6083,7 +6083,7 @@ class Service:
             latest = k not in seen
             seen.add(k)
             undo, why = None, ""
-            if do in arrtool.FIX_FIELD_ACTIONS:
+            if do in arrtool.FIX_FIELD_ACTIONS or do in arrtool.FIX_COMPUTED_ACTIONS:
                 v = fix_undo_value(fx.get("before"))
                 try:
                     ok = v is not None and arrtool.fix_value(do, v) is not None
@@ -6096,7 +6096,8 @@ class Service:
                 elif not ok or not (do in arrtool.FIX_NO_TARGET_ACTIONS or re.fullmatch(r"\d{1,9}", tgt)):
                     why = "no old value to put back"
                 else:
-                    undo = {"do": do, "target": tgt, "value": v, "label": "Undo…"}
+                    undo = {"do": do, "target": tgt, "value": v,
+                            "label": "Put the old host back…" if do == "proxy-host" else "Undo…"}
                     if not tgt:
                         del undo["target"]
                     if do not in arrtool.FIX_PROWLARR_ACTIONS:
@@ -10092,7 +10093,7 @@ class Service:
                 raise ValueError("target: the record's id" + (" (or a few, comma-separated)" if most > 1 else ""))
             args.append(f"--target={tgt}")
         if val:
-            if do not in arrtool.FIX_FIELD_ACTIONS:
+            if do not in arrtool.FIX_FIELD_ACTIONS and do not in arrtool.FIX_COMPUTED_ACTIONS:
                 raise ValueError("this button takes no value")
             try:
                 arrtool.fix_value(do, val)
@@ -21286,7 +21287,8 @@ FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "
                      "indexer-reject-blocklisted": "Turn it on", "delay-protocol": "Prefer it",
                      "mm-propers": "Set Do not Prefer", "mm-episode-title": "Set Only for Bulk Season Releases",
                      "indexer-delete": "Delete the indexer",
-                     "indexer-suggested": "Set these priorities"}
+                     "indexer-suggested": "Set these priorities", "cutoff-score": "Set the cutoff score",
+                     "proxy-host": "Point it here"}
 ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search: can take a minute or two",
             "subs": "Bazarr searches its providers for this title now",
             "sab-resume": "Starts SABnzbd's downloads again", "grab": "Sends this release to your download client",
@@ -21760,7 +21762,8 @@ def act_button_label(f, preview):
     if do in arrtool.CLIENT_ACTIONS:
         return client_button_label(do, p)
     if do in arrtool.FIX_ACTIONS:
-        return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS else FIX_CONFIRM_LABEL.get(do, "Confirm")
+        return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS or do in arrtool.FIX_COMPUTED_ACTIONS else \
+            FIX_CONFIRM_LABEL.get(do, "Confirm")
     if do == "force-import":
         return f"Import {plural(len([x for x in p.get('files') or [] if isinstance(x, dict)]), 'file')}"
     if do == "import":
@@ -35224,6 +35227,9 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
             out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all…"})
         if key == "prowlarr-missing":
             out.append({"do": "prowlarr-sync", "label": "Sync now…"})
+        if key == "prowlarr-proxy" and pid("proxy"):
+            # the fleet report lists it only while this container's Cloudflare cache is on and answered
+            out.append({"do": "proxy-host", "target": str(pid("proxy")), "label": "Point Prowlarr's proxy here…"})
         if ix is None:
             return out
         if key in ("prowlarr-failing", "indexer-failing"):
@@ -35256,7 +35262,19 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return [dict(base, do="mm-propers", label="Set Do not Prefer…")]
     if key == "episode-title" and lib.get("app") == "sonarr":
         return [dict(base, do="mm-episode-title", label="Set Only for Bulk Season Releases…")]
+    if key == "cutoff-score" and pid("profile") and cutoff_button_ok(lib):
+        return [dict(base, do="cutoff-score", target=str(pid("profile")), label="Set it to what the formats reach…")]
     return []
+
+
+def cutoff_button_ok(lib):
+    """a library whose cutoff scores the plan doesn't set: Read only (the Apps fix rule: one setting, from here), or
+    Language guards only without a cutoff threshold of its own (arrtool.cutoff_plan_owned checks the pack too)"""
+    lib = lib if isinstance(lib, dict) else {}
+    if lib.get("mode") == "protect":
+        return True
+    return lib.get("mode") == "addon" and not lib.get("pack") and \
+        "cutoffFormatScore" not in (lib.get("thresholds") if isinstance(lib.get("thresholds"), dict) else {})
 
 
 def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
@@ -35276,11 +35294,13 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
                 f["note"] = ("Not a button: Changes can't stage one profile's cutoff score. In this library it comes "
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
+            elif f["acts"]:
+                f["note"] = ("The button sets Upgrade Until Custom Format Score to the most this profile's formats can "
+                             "reach together; nothing else in the profile changes.")
             elif lib.get("mode") == "protect":
-                # the real reason: no button anywhere changes a cutoff score (the library's other fix buttons stay)
-                f["note"] = ("No button: Optimizearr has no button for cutoff scores (a Managed library gets its "
-                             "cutoff from the plan). Change it in the arr: Settings → Profiles → the profile → "
-                             "Upgrade Until Custom Format Score.")
+                f["note"] = ("No button for this row (the Apps check that found it ran on an older version: press "
+                             "Check apps again). Or change it in the arr: Settings → Profiles → the profile → Upgrade "
+                             "Until Custom Format Score.")
             else:
                 f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
                              "doesn't manage cutoff scores here; change it in the arr.")
@@ -35320,6 +35340,12 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                    "Every other media management setting."),
     "mm-episode-title": ("Season packs can be imported before each episode's title is known.",
                          "Every other media management setting."),
+    "cutoff-score": ("The arr stops upgrading a title once its file scores this much, a score the profile's formats "
+                     "can reach. Until now it kept looking for a score no release can have.",
+                     "The profile's formats, scores, qualities and every other setting."),
+    "proxy-host": ("Prowlarr sends the searches of the indexers this proxy serves (by its tags) through this "
+                   "container's Cloudflare cache, which keeps the solved cookies and asks the solver less often.",
+                   "The proxy's tags, timeout and every other setting; the indexers themselves."),
 }
 
 
@@ -35333,6 +35359,17 @@ def fix_parts(f, p):
         where = "Prowlarr" if do == "prowlarr-retest" else _e(f.get("instance") or "the library")
         what = _e(rows[0].get("name")) if len(rows) == 1 else plural(len(rows), "indexer")
         return f"Test {what} in {where} again?", FIX_CONFIRM_LABEL.get(do, "Confirm")
+    if do in arrtool.FIX_COMPUTED_ACTIONS and rows:
+        name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
+        undo = bool(str(f.get("value") or ""))
+        if do == "proxy-host":
+            if undo:
+                return f"Put {name}'s old Host back in Prowlarr?", "Put the old host back"
+            return f"Point Prowlarr's proxy {name} at this container's Cloudflare cache?", "Point it here"
+        if undo:
+            return f"Put {lib}'s {name} cutoff score back to {_e(rows[0].get('after'))}?", "Put it back"
+        return (f"Set {lib}'s {name} cutoff score to the {_e(rows[0].get('after'))} its formats can reach?",
+                "Set the cutoff score")
     if not spec or not rows:
         return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
     after = rows[0].get("after")
@@ -35401,6 +35438,19 @@ def fix_confirm_text(f, p):
     if p.get("note"):
         out.append(f"<p>{_e(p['note'])}</p>")
     detail = f"The app's own wording: {_e(p.get('title') or do)}"
+    if do in arrtool.FIX_COMPUTED_ACTIONS:
+        _app, field_, words_ = arrtool.FIX_COMPUTED_ACTIONS[do]
+        detail += f". Setting: {_e(words_)} (<code>{_e(field_)}</code>)"
+        does, keeps = FIX_WHAT[do]
+        undo_ = (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
+                 + (" (Put the old host back…)" if do == "proxy-host" else "")
+                 + ". It is read again from the app before it is written and after.")
+        if do == "proxy-host":
+            detail += (". Prowlarr's own Test of the new Host ran before this page (it saves nothing) and runs again "
+                       "right before the change; the Undo puts the old Host back without a test")
+        return confirm_text("".join(out), does=_e(does), keeps=_e(keeps), undo=undo_,
+                            detail=detail + ". Written to the Activity log first: the setting, its old and new "
+                                            "value, never the record.")
     if do in arrtool.FIX_FIELD_ACTIONS:
         detail += f". Setting: {_e(arrtool.FIX_FIELD_ACTIONS[do][4])} (<code>{_e(arrtool.FIX_FIELD_ACTIONS[do][1])}</code>)"
         does, keeps = FIX_WHAT[do]
@@ -50883,6 +50933,26 @@ def indexer_health_html(fleet, q=""):
     return "".join(indexer_health_parts(fleet, q))
 
 
+def proxy_point_html(fleet, back):
+    """Point Prowlarr's proxy here… (Indexers and Apps' Cloudflare card): one line per Prowlarr FlareSolverr proxy
+    the Apps check found sending elsewhere, with the proxy-host button (fleet_acts: the id from the report, never
+    from a request). The report lists one only while this container's Cloudflare cache is on and answered. "" else"""
+    pr = (fleet or {}).get("prowlarr") if isinstance(fleet, dict) else None
+    rows = [f for f in (pr or {}).get("findings") or [] if isinstance(f, dict) and
+            str(f.get("key") or f.get("check") or "") == "prowlarr-proxy"] if isinstance(pr, dict) and \
+        isinstance(pr.get("findings"), list) else []
+    out = []
+    for f in rows[:10]:
+        acts = fleet_acts("prowlarr", "prowlarr", f)
+        if acts:
+            out.append(f"<li>{_e(sentence(str(f.get('msg') or '')))} " + act_form(acts[0], back, "small") + "</li>")
+    if not out:
+        return ""
+    return ("<div class=proxypt><p>Prowlarr's Cloudflare solver proxy doesn't use this container's cookie cache. "
+            "Point Prowlarr's proxy here… tests the new address with Prowlarr's own Test first, then asks.</p>"
+            "<ul class=alist>" + "".join(out) + "</ul></div>")
+
+
 def indexer_health_parts(fleet, q=""):
     """indexer_health_html as (the health section or "", the sync section or ""): the scorecard's All indexers fold
     goes inside the first"""
@@ -50890,6 +50960,8 @@ def indexer_health_parts(fleet, q=""):
     body = render_fleet_indexers(fleet, had.get("health")) if isinstance(fleet, dict) else ""
     if q and had.get("health") and not fleet["prowlarr"]["indexer_health"]["rows"]:
         body += nothing_matches(q, page_url("/indexers", q="") + "#health", " among Prowlarr's indexers")
+    if isinstance(fleet, dict) and not q:
+        body += proxy_point_html(fleet, "/indexers#health")
     sync = render_prowlarr_sync(fleet)
     if q and had.get("sync") and not fleet["prowlarr"]["sync"]:
         sync = ("<section id=sync><h2>Prowlarr sync</h2>"
@@ -52127,7 +52199,9 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                             for b in bo[:20]) + "</ul>" if bo else ""))
         if br.get("findings"):
             body.append(_findings_table(br["findings"]))
-        body.append("<p class=mut>Read only here.</p><details><summary>Config file details</summary><p class=mut>Its "
+        pt = proxy_point_html(rep, "/apps#other-apps")
+        body.append(pt)
+        body.append(("" if pt else "<p class=mut>Read only here.</p>") + "<details><summary>Config file details</summary><p class=mut>Its "
                     "settings are the cloudflare block in instances.json (docs/cloudflare.md).</p></details>")
         out.append(fold_section("other-apps", "Other apps", "".join(body), open_="other-apps" in seen))
     out.append(more)

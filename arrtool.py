@@ -2134,6 +2134,12 @@ class Client:
                 elif kind == "test":
                     if method == "POST" and isinstance(body, dict) and _json_eq(self.get(sp["read"]), body):
                         return True
+                elif kind == "proxytest":
+                    # Prowlarr's own test of an indexer proxy (it saves nothing): the proxy as Prowlarr has it now
+                    # with only the one field set to the value being tried
+                    if method == "POST" and isinstance(body, dict) and \
+                            fix_only_field(self.get(sp["read"]), body, sp["field"], sp["value"]):
+                        return True
                 elif kind == "field":
                     m = re.search(r"/(\d+)\Z", path)
                     if method == "PUT" and m and isinstance(body, dict) and body.get("id") == int(m.group(1)) and \
@@ -29741,6 +29747,15 @@ def cmd_fleet(model, args):
                                                                     key=lambda x: SEV_ORDER.get(x["sev"], 3)))
         except Exception as e:
             out["cloudflare"] = {"url": bc["url"], "error": f"not read: {str(e)[:150]}", "findings": []}
+    # Point Prowlarr's proxy here…: only while this container runs the cache (cloudflare.proxy) and it answered just now
+    if bc and (model.c.get("cloudflare") or {}).get("proxy") and isinstance(out.get("cloudflare"), dict) and \
+            not out["cloudflare"].get("error") and pcli is not None and isinstance(out["prowlarr"], dict) and \
+            not out["prowlarr"].get("error"):
+        try:
+            out["prowlarr"]["findings"] = out["prowlarr"]["findings"] + prowlarr_proxy_findings(pcli, model)
+        except Exception as e:                       # noqa: BLE001  a report: never stops the fleet check
+            out["prowlarr"]["findings"].append(finding("info", "prowlarr-proxy", "Prowlarr's indexer proxies: not "
+                                                       f"read ({redact(str(e))[:100]})"))
     if pcli is not None and isinstance(out["prowlarr"], dict) and not out["prowlarr"].get("error"):
         ist = indexer_settings(model)
         cf = out.get("cloudflare") if isinstance(out.get("cloudflare"), dict) and \
@@ -30340,15 +30355,28 @@ FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, all
     "mm-episode-title": ("sonarr", "episodeTitleRequired", "bulkSeasonReleases",
                          ("always", "bulkSeasonReleases", "never"), "Episode Title Required"),
 }
+# Fix buttons whose value is worked out from what the app has now (1.0.7), not fixed by the button. An Undo sends the
+# old value back (--value), accepted only as the before of the newest journaled change, as for FIX_FIELD_ACTIONS.
+#   cutoff-score: one quality profile's Upgrade Until Custom Format Score set to the most its formats can reach
+#     together (the Apps finding "Cutoff score out of reach"); never where the plan sets it (Managed libraries).
+#   proxy-host: Prowlarr's FlareSolverr indexer proxy Host pointed at this container's Cloudflare cache, only while
+#     cloudflare.proxy is on and the cache answers, after Prowlarr's own test of the new Host passes.
+FIX_COMPUTED_ACTIONS = {            # do -> (app, field, words)
+    "cutoff-score": ("arr", "cutoffFormatScore", "Upgrade Until Custom Format Score"),
+    "proxy-host": ("prowlarr", "fields.host", "Host"),
+}
+CUTOFF_SCORE_MAX = 1000000
+PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?/?\Z")
 FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
 FIX_DANGER_ACTIONS = ("indexer-delete",)
 # Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
 # arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
 # an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
 FIX_BATCH_ACTIONS = ("indexer-suggested",)
-FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + FIX_BATCH_ACTIONS
+FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + tuple(FIX_COMPUTED_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + \
+    FIX_BATCH_ACTIONS
 FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
-                        "indexer-suggested")
+                        "indexer-suggested", "proxy-host")
 FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
 FIX_TARGETS_MAX = 20
 SAFE_ACTIONS += FIX_ACTIONS
@@ -30982,6 +31010,18 @@ def fix_only_field(cur, body, field, value):
 def fix_value(do, raw):
     """a fix button's value: the action's own (raw empty) or, for an Undo, the old value sent back; one of its
     allowed values, typed (true/false, a whole number, an enum)"""
+    if do in FIX_COMPUTED_ACTIONS:
+        # the button works its value out itself (None); a value is only an Undo's old one
+        if raw is None or str(raw) == "":
+            return None
+        s_ = str(raw).strip()
+        if do == "cutoff-score":
+            if re.fullmatch(r"-?\d{1,7}", s_) and abs(int(s_)) <= CUTOFF_SCORE_MAX:
+                return int(s_)
+            die(f"--value for {do}: a whole number")
+        if PROXY_HOST_RX.match(s_):
+            return s_
+        die(f"--value for {do}: an address like http://host:8191/")
     spec = FIX_FIELD_ACTIONS.get(do)
     if not spec:
         die(f"{do} sets no value")
@@ -31203,6 +31243,194 @@ def _done_words(done):
     return ", ".join(f"{d['name']} {d['after']}" for d in done)
 
 
+def profile_reach(prof):
+    """the most a quality profile's formats can reach together: the sum of its positive format scores (the Apps
+    finding's "cutoff score out of reach" compares the cutoff with this)"""
+    return sum(max(0, fi.get("score")) for fi in (prof or {}).get("formatItems") or []
+               if isinstance(fi, dict) and isinstance(fi.get("score"), int) and not isinstance(fi.get("score"), bool))
+
+
+def cutoff_plan_owned(model, n):
+    """why the plan sets this library's cutoff scores (so cutoff-score leaves them to the plan), or "": a Managed
+    library (tiered, own ladder) always; a Language guards only library whose pack or config sets one"""
+    cfg = model.inst(n) or {}
+    m = cfg.get("mode")
+    if m in ("tiered", "ladder"):
+        return f"{n} is Managed: the plan sets its cutoff scores (from the rank thresholds); plan it on Changes"
+    if m == "protect":
+        return ""
+    pk = ((model.d.get("packs") or {}).get(cfg.get("pack")) or {}) if cfg.get("pack") else {}
+    th = dict(pk.get("thresholds") or {}, **(cfg.get("thresholds") or {}))
+    if "cutoffFormatScore" in th:
+        return f"the plan sets {n}'s cutoff score (thresholds.cutoffFormatScore); change it there"
+    return ""
+
+
+def cache_hosts(model):
+    """the addresses Prowlarr may reach this container's Cloudflare cache at, in the order Point Prowlarr's proxy
+    here… tries them: the container's usual name (optimizearr), then its host name (Docker's short id, which Docker's
+    network answers to as well, or the name a template set). Each with the cache's port and a closing slash, as
+    Prowlarr writes a Host"""
+    bc = model.c.get("cloudflare") or {}
+    port = int(bc.get("port") or 8191)
+    names = ["optimizearr"]
+    try:
+        h = os.uname()[1].strip()
+    except (AttributeError, OSError):
+        h = ""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", h) and h.lower() not in names:
+        names.append(h)
+    return [f"http://{x}:{port}/" for x in names]
+
+
+def _host_key(h):
+    return str(h or "").strip().rstrip("/").lower()
+
+
+def cache_answers(model):
+    """(True, "") when cloudflare.proxy is on and this container's cache answers its /stats now; else (False, why)"""
+    bc = model.c.get("cloudflare") or {}
+    if not bc.get("proxy"):
+        return False, "the Cloudflare cache is off here (cloudflare.proxy): turn it on first"
+    conf = cloudflare_conf(model)
+    try:
+        cloudflare_stats(conf["url"], conf["timeout"])
+    except Exception as e:                 # noqa: BLE001  any failure: not answering
+        return False, f"the Cloudflare cache doesn't answer ({type(e).__name__}): restart the container, then try again"
+    return True, ""
+
+
+def prowlarr_proxy_findings(pcli, model):
+    """Prowlarr's FlareSolverr indexer proxies whose Host is not this container's Cloudflare cache (cache_hosts), each
+    a finding with the proxy's id (the page's Point Prowlarr's proxy here…). Only the Host is kept, and only when it is
+    a plain address (never one carrying a user or password)"""
+    keys = {_host_key(h) for h in cache_hosts(model)}
+    F = []
+    for p in pcli.get("/indexerproxy") or []:
+        if not isinstance(p, dict) or str(p.get("implementation") or "") != "FlareSolverr" or not _plain_int(p.get("id")):
+            continue
+        ok, host = fix_get(p, "fields.host")
+        if not ok or not isinstance(host, str) or _host_key(host) in keys:
+            continue
+        shown = host.strip() if PROXY_HOST_RX.match(host.strip()) else "another address"
+        F.append(finding("info", "prowlarr-proxy", f"Prowlarr's FlareSolverr proxy {_fix_name(p, p['id'])} sends to "
+                         f"{shown}, not to this container's Cloudflare cache",
+                         "Point its Host at the cache: Prowlarr → Settings → Indexers → the proxy",
+                         ref={"proxy": p["id"]}))
+    return F
+
+
+def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
+    """cutoff-score and proxy-host (FIX_COMPUTED_ACTIONS): one record, one field, the value worked out now (or an
+    Undo's old value, only as the journal's latest before); the same gate (one field of the record as the app has it
+    now), journal, read back and Undo as the other Apps fix buttons. proxy-host tests the new Host with Prowlarr's own
+    test (it saves nothing) before it is offered and again right before the write."""
+    do = args.do
+    preview = bool(getattr(args, "preview", False))
+    _, field, words = FIX_COMPUTED_ACTIONS[do]
+    target = fix_targets(raw_target)[0]
+    undo_v = fix_value(do, getattr(args, "value", None))
+    if do == "cutoff-score":
+        owned = cutoff_plan_owned(model, inst)
+        if owned:
+            die(owned)
+        path = f"/qualityprofile/{target}"
+    else:
+        path = f"/indexerproxy/{target}"
+    try:
+        rec = cli.get(path)
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    if not isinstance(rec, dict) or rec.get("id") != target:
+        die(f"{where} has no such record ({path}) now")
+    fix_secrets(rec)
+    ok, before = fix_get(rec, field)
+    nm = _fix_name(rec, target)
+    candidates = []
+    if do == "cutoff-score":
+        if not ok or not isinstance(before, int) or isinstance(before, bool):
+            die(f"{where}: profile {nm} has no {words}")
+        nm = f"profile {nm}"
+        if undo_v is None:
+            if not rec.get("upgradeAllowed"):
+                die(f"{where}: {nm} has Upgrades Allowed off, so its cutoff score is never used: nothing to change")
+            reach = profile_reach(rec)
+            if reach <= 0 or before <= reach:
+                die(f"{where}: {nm}'s cutoff score {before} is within the {reach} its formats can reach: nothing to "
+                    "change")
+            value = reach
+    else:
+        if str(rec.get("implementation") or "") != "FlareSolverr":
+            die(f"{nm} is not a FlareSolverr proxy: only its Host is set from here")
+        if not ok or not isinstance(before, str):
+            die(f"Prowlarr: {nm} has no Host setting")
+        if undo_v is None:
+            ready, why = cache_answers(model)
+            if not ready:
+                die(why)
+            candidates = cache_hosts(model)
+            if _host_key(before) in {_host_key(h) for h in candidates}:
+                die(f"{nm} already sends to this container's Cloudflare cache: nothing to change")
+    if undo_v is not None:
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target)
+        if not had or not _same_typed(old, undo_v):
+            die(f"--value {undo_v}: not the old value of {nm}'s {words} in this tool's journal (an Undo puts back only "
+                "what the latest change from the page replaced)")
+        value = undo_v
+    tried = []
+    if candidates:
+        value = None
+        for h in candidates:
+            # Prowlarr's own test of the proxy with this Host (as its Test button): it saves nothing
+            cli.fix_writes = [{"kind": "proxytest", "method": "POST", "path": "/indexerproxy/test", "read": path,
+                               "field": field, "value": h}]
+            cli.journal = None if preview else _FixJournal(jpath, f"Prowlarr: test {nm} with Host {h}",
+                                                           {"do": "proxy-test", "target": target, "name": nm, "host": h})
+            try:
+                cli.post("/indexerproxy/test", fix_set(rec, field, h))
+            except RuntimeError as e:
+                tried.append(f"{h} ({fix_refused('its test', e)})")
+                continue
+            value = h
+            break
+        cli.fix_writes, cli.journal = (), None
+        if value is None:
+            die("Prowlarr's test of the cache failed at " + "; ".join(tried) + ": nothing was changed. Prowlarr "
+                "reaches containers by name only on the same Docker network: put Optimizearr on Prowlarr's network "
+                "(or set the proxy's Host to the server's address and the cache's port yourself)")
+    if _same_typed(before, value):
+        die(f"{words} is already {value}: nothing to change")
+    shown_before = before if do == "cutoff-score" or PROXY_HOST_RX.match(str(before).strip()) else "another address"
+    if preview:
+        note = "Only this setting changes; everything else stays as the app has it."
+        if do == "cutoff-score":
+            note += (f" {before} is above the {value} the profile's formats can reach together, so the arr never "
+                     "stops upgrading." if undo_v is None else "")
+            if (model.inst(inst) or {}).get("mode") == "protect":
+                note += (" This library is Read only: like the other Apps fix buttons, this one setting may still be "
+                         "changed from here; formats, scores and the rest of the profile are not.")
+        elif undo_v is None:
+            note += f" Prowlarr tested {value} just now and it passed" + (
+                f" (it failed at {'; '.join(tried)})" if tried else "") + "."
+        return out(ok=True, preview={"title": f"Change {words} in {where}?", "field": field,
+                                     "rows": [{"id": target, "name": nm, "setting": words, "before": shown_before,
+                                               "after": value}], "note": note, "tested": bool(candidates)})
+    # the journal keeps the old value only when it is a plain address (Undo puts it back); never one with a login
+    fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": target, "name": nm,
+           "field": field, "before": before if shown_before == before else None, "after": value}
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"{where}: {nm}: {words} {shown_before} → {value}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        die(f"{nm}: {where} still shows {words} {back[1] if do == 'cutoff-score' else 'the old value'}")
+    return out(ok=True, message=f"{where}: {nm}: {words} is now {value} (read back)")
+
+
 def act_fix(model, args, jpath, out):
     """one Apps fix button (FIX_ACTIONS). --preview reads only and prints the exact before -> after"""
     do = args.do
@@ -31370,6 +31598,9 @@ def act_fix(model, args, jpath, out):
         return out(ok=True, message=f"Prowlarr: Priority is now set for {_done_words(done)} (read back)"
                    + (f"; {kept} left as changed in Prowlarr" if kept else "")
                    + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else ""), done=done)
+
+    if do in FIX_COMPUTED_ACTIONS:
+        return act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target)
 
     # one named field of one (or a few) records
     _, field, _, _, words = FIX_FIELD_ACTIONS[do]
