@@ -331,6 +331,33 @@ class Fleet(RV.Base):
             self.assertEqual(a.writes, [])
         self.assertTrue(out.splitlines()[-1].startswith("FLEET:"))
 
+    def test_qbittorrent_and_prowlarr_both_set_up(self):
+        """1.0.7 fix: the qBittorrent part reused fs (the fleet settings) for its findings, so Prowlarr's part then
+        read fs["failing_hours"] from a list: "list indices must be integers or slices, not str"."""
+        self.model.c["qbit"] = {"url": "http://qbit.example:8080"}
+        cl = mock.Mock()
+        cl.preferences.return_value = {}
+        cl.get.return_value = {}
+        snap = {"ok": True, "version": "v5", "connection_status": "connected", "clients": {"qbit": cl},
+                "arr_clients": {}}
+        seen = {}
+
+        def report(pcli, bases, hours, now_ts):
+            seen["hours"] = hours
+            return [], {"apps": 0}
+
+        with mock.patch.object(T, "qbit_snapshot", lambda m, c: snap), \
+                mock.patch.object(T, "qbit_ids", lambda m: ["qbit"]), \
+                mock.patch.object(T, "qbit_lint", lambda *a: [T.finding("warn", "qbit-x", "a qBittorrent finding")]), \
+                mock.patch.object(T, "prowlarr_client", lambda m, d: (object(), "prowlarr")), \
+                mock.patch.object(T, "prowlarr_report", report), \
+                mock.patch.object(T, "indexer_health", lambda *a: {"error": "skipped"}):
+            rc, out, rep = self.fleet()
+        self.assertEqual(seen.get("hours"), T.fleet_settings(self.model)["failing_hours"])
+        self.assertNotIn("error", {k: v for k, v in rep["prowlarr"].items() if k != "indexer_health"}, rep["prowlarr"])
+        self.assertEqual(rep["prowlarr"]["name"], "prowlarr")
+        self.assertIn("qbit-x", [f["check"] for f in rep["qbit"]["findings"]])
+
     def test_doctor_fleet_dispatches(self):
         with mock.patch.object(T, "cmd_fleet", return_value=0) as m, mock.patch.object(T, "Model"), \
                 redirect_stdout(io.StringIO()):

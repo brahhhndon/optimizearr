@@ -29708,14 +29708,14 @@ def cmd_fleet(model, args):
                        (not snap.get("many_qbit") or v.get("server") == cid)}
                 try:
                     # the speeds and connection state are the snapshot's (the first server's): said once
-                    fs = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
+                    qf = qbit_lint(cl.preferences(), cl.get("torrents/categories") or {},
                                    snap if cid == qids[0] else {}, dcs)
                 except QbitError as e:
                     qr["error"] = str(e)[:150]
                     break
-                if snap.get("many_qbit"):
-                    fs = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in fs]
-                qr["findings"] += fs
+                if snap.get("many_qbit"):     # qf, not fs: fs is the fleet settings Prowlarr's check reads below
+                    qf = [dict(f, msg=f"{snap_label(snap, cid)}: {f['msg']}") for f in qf]
+                qr["findings"] += qf
         else:
             qr["error"] = snap["why"]
         out["qbit"] = qr
