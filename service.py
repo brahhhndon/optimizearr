@@ -642,7 +642,7 @@ REPORTS["lidarr"] = arrtool.LIDARR_REPORT
 # (keep_fixed_apply_hold) and it applies that switch's fix to what is newly wrong, capped a run. date_fix_libraries is
 # the service's own config change, made after each run (Service.keep_fixed_date_fix). Never Run now, a webhook or Turn
 # on and run now; held while the config can't be read.
-DEFAULTS["jobs"]["keep-fixed"] = {"every_hours": 6}
+DEFAULTS["jobs"]["keep-fixed"] = {"at": "04:20"}
 JOB_ARGS["keep-fixed"] = ["keep-fixed"]
 JOB_ORDER.append("keep-fixed")
 CONFIG_HELD_WRITERS += ("keep-fixed",)
@@ -52988,8 +52988,8 @@ NOW_PLAYING_FN = lambda wait=False: None  # noqa: E731  the running Service's no
 # one friendly name and one plain sentence for every job: Tasks and Settings → Schedule show the name first, the id
 # (what the config and the logs use) second
 JOB_BLURB = {
-    "keep-fixed": ("Keep it fixed", "Reads only until you turn a Keep it fixed switch on (Settings → Rules); then it "
-                                    "makes that fix again by itself where the same problem comes back."),
+    "keep-fixed": ("Keep it fixed", "Reads only until you turn a Keep it fixed switch on; then it makes that fix "
+                                    "again by itself where the same problem comes back."),
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
@@ -53099,6 +53099,7 @@ SCHEDULE_LINKS = {
     "activity": "/activity", "status": "/", "folders": "/settings?tab=general#folders",
     "qrules": "/settings?tab=rules&open=queue_clean#int-queue_clean",
     "rssload": "/indexers#rss-load", "blrep": "/queue#q-blrep", "regret": "/queue#q-regret",
+    "keepfixed": "/settings?tab=rules&open=keep_fixed#int-keep_fixed",
 }
 SCHEDULE_GUIDES = {         # g:<key> -> (doc, anchor): the heading's GitHub anchor; a test checks each exists
     "tag": ("download-clients.md", "scheduled-tracker-tags-qbit-tag"),
@@ -53249,6 +53250,10 @@ JOB_WORDS = {
     "removal-regret": "Reads only. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
                       "[[regret|Queue → Removals you might regret]].",
+    "keep-fixed": "Reads only until you turn a switch on under [[keepfixed|Settings → Rules → Keep it fixed]]: each "
+                  "dry run lists what it would change. Turned on, it makes that one fix again by itself where the "
+                  "same problem comes back, at most a capped number a run, each change listed with its undo on "
+                  "[[apps|Apps]] → Changed from this page and the [[activity|Activity log]].",
 }
 _MARKER_RX = re.compile(r"\[\[([a-z0-9:_-]+)\|([^\]]+)\]\]")
 

@@ -724,7 +724,7 @@ default; **Turn on…** is the red danger confirm with its tick box (`understood
 off…** is one plain save. Roll back… counts them (`writers_turned_on`). arrtool acts on a switch only when the config
 says exactly `true` (`keep_fixed_on`), and the job writes only with `--apply`, which the service adds only while a
 switch that changes an arr is on (`keep_fixed_apply_hold`) and the config reads (`CONFIG_HELD_WRITERS`). The job
-`keep-fixed` (every 6 hours, `arrtool.py keep-fixed`) is never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now.
+`keep-fixed` (daily at 04:20, `arrtool.py keep-fixed`) is never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now.
 Without `--apply`, or for a switch that is off, it only reads: its report (`keep-fixed-report.json`) is the dry run
 shown under each switch.
 
