@@ -66,7 +66,12 @@ container mounts the host's torrents folder at `/host/torrents`:
 ```
 
 - `qbit` (and `transmission`, `deluge`, `rtorrent`): the client's save paths. Without it no torrent leaves the client,
-  because a cross-seed can't be ruled out.
+  because a cross-seed can't be ruled out. While it is blank, the torrent check still reads the client's save paths
+  (reads only) and matches them with the folders this container sees under `/host/media` (a finished torrent's own
+  name is in one folder only; an arr's Remote Path Mapping through `storage.path_map` counts most) into
+  `state/folder-detect.json`. The card then shows "These look like the same folder: use `/data = /host/media/torrents`?",
+  filled in for its **Save…** (nothing is saved until you press it, and a set map is never replaced). A set line
+  whose right side this container can't see is said to look wrong.
 - `sab` and `nzbget`: their download folders, so those folders are always refused by every delete and move.
 - `storage`: the arrs' root folders (the path the arr shows) to the same folders here, for storage-audit,
   integrity-scan and the quarantine.
