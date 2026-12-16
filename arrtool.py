@@ -34684,13 +34684,15 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
     if q.get("paused") in (True, "True", "true", 1):
         free = _sab_mb(q.get("diskspace1"))
         why = f"{free:.1f} GB free on its download disk" if q.get("diskspace1") is not None else ""
-        out.append({"kind": "paused", "text": "SABnzbd is paused" + (f" ({why})" if why else "") +
+        out.append({"kind": "paused", "key": "paused", "text": "SABnzbd is paused" + (f" ({why})" if why else "") +
                     (f"; resumes in {q['pause_int']} min" if str(q.get("pause_int") or "0") not in ("0", "") else "")})
     for s in q.get("slots") or []:
         if s.get("status") == "Paused":
-            out.append({"kind": "item_paused", "text": f"queued download paused: {s.get('filename')}"})
+            out.append({"kind": "item_paused", "key": str(s.get("nzo_id") or s.get("filename") or "")[:200],
+                        "text": f"queued download paused: {s.get('filename')}"})
         elif s.get("status") in ("Fetching", "Propagating", "Grabbing"):
-            out.append({"kind": "waiting", "text": f"{s.get('status')}: {s.get('filename')}"})
+            out.append({"kind": "waiting", "key": str(s.get("nzo_id") or s.get("filename") or "")[:200],
+                        "text": f"{s.get('status')}: {s.get('filename')}"})
     busy, fails = [], collections.Counter()
     imported = set(arr_imported)
     for h in snap.get("history") or []:
@@ -34707,30 +34709,35 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
             there = exists(loc) if loc else None
             if there is False:
                 continue                       # gone from complete/: imported by another route or cleaned by hand
-            out.append({"kind": "not_imported", "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
+            out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
+                        "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
                         f"and no arr imported it: {h.get('name')} [{h.get('category')}]" +
                         (" (still in complete/)" if there else "")})
     for msg, c in fails.most_common(8):
-        out.append({"kind": "failed", "text": f"{c} failed download(s): {msg}"})
+        out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
     if busy:
-        out.append({"kind": "post_processing", "text": f"{len(busy)} download(s) in post-processing: " +
+        out.append({"kind": "post_processing", "key": "post_processing",
+                    "text": f"{len(busy)} download(s) in post-processing: " +
                     ", ".join(f"{h.get('status')} {str(h.get('name'))[:50]}" for h in busy[:4])})
     for w in snap.get("warnings") or []:
-        out.append({"kind": "warning", "text": w})
+        out.append({"kind": "warning", "key": str(w)[:200], "text": w})
     for r in arr_queue:
         st = r.get("trackedDownloadState") or ""
         if r.get("trackedDownloadStatus") in ("warning", "error") or st in ("importBlocked", "failedPending",
                                                                               "importPending"):
             msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])[:120]
             if unpack_wait(r):
-                out.append({"kind": "unpacking", "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
+                out.append({"kind": "unpacking", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
+                            "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
                             + (f": {msgs}" if msgs else "")})
                 continue
-            out.append({"kind": "arr_stuck", "text": f"{r.get('instance')}: {r.get('title')} is {st or 'stuck'}"
+            out.append({"kind": "arr_stuck", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
+                        "text": f"{r.get('instance')}: {r.get('title')} is {st or 'stuck'}"
                         + (f": {msgs}" if msgs else "")})
     s = snap.get("settings") or {}
     if str(s.get("direct_unpack")) in ("0", "False", "false"):
-        out.append({"kind": "setting", "text": "Direct Unpack is off: imports wait for the whole download to unpack"})
+        out.append({"kind": "setting", "key": "direct_unpack",
+                    "text": "Direct Unpack is off: imports wait for the whole download to unpack"})
     return out
 
 
@@ -34760,10 +34767,12 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
         mb, miss = _num_or_none(x.get("mb")), _num_or_none(x.get("mbmissing"))
         h, ch = _num_or_none(x.get("health")), _num_or_none(x.get("critical_health"))
         if mb and miss is not None and miss / mb > USENET_DEAD_MISSING:
-            out.append({"kind": "dead_post", "text": f"{label}: {name} is missing {miss / mb:.0%} of its articles: "
+            out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
+                        "text": f"{label}: {name} is missing {miss / mb:.0%} of its articles: "
                         "likely a dead or taken-down post; it may fail. The arr grabs another release when it does"})
         elif h is not None and ch is not None and h < ch:
-            out.append({"kind": "dead_post", "text": f"{label}: {name} health {h / 10:.1f}% is under its critical "
+            out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
+                        "text": f"{label}: {name} health {h / 10:.1f}% is under its critical "
                         f"{ch / 10:.1f}%: it can't be repaired (a dead or taken-down post)"})
     paused = q.get("paused") in (True, "True", "true", 1)
     head = next((x for x in slots if x.get("status") in ("Downloading", "Queued", "Fetching") or not x.get("status")),
@@ -34775,7 +34784,8 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
         if p and _num_or_none(p.get("mbleft")) is not None and now_ts - float(p.get("at") or now_ts) >= \
                 USENET_STALL_MIN * 60:
             if float(p["mbleft"]) - left < USENET_STALL_MB:
-                out.append({"kind": "stalled_post", "text": f"{label}: {str(head.get('filename'))[:120]} at the head "
+                out.append({"kind": "stalled_post", "key": hid[:200],
+                            "text": f"{label}: {str(head.get('filename'))[:120]} at the head "
                             f"of the queue moved {max(0.0, float(p['mbleft']) - left):.1f} MB in "
                             f"{int((now_ts - float(p['at'])) / 60)} min: likely stuck on a dead post"})
             keep[hid] = {"mbleft": left, "at": now_ts}       # a new window from here
@@ -34783,7 +34793,8 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
             keep[hid] = p if p else {"mbleft": left, "at": now_ts}
     if label.startswith("SABnzbd") and str((snap.get("settings") or {}).get("fail_hopeless_jobs")) in ("0", "False",
                                                                                                     "false"):
-        out.append({"kind": "setting", "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
+        out.append({"kind": "setting", "key": "fail_hopeless_jobs",
+                    "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
                     "Switches): a dead post keeps downloading until the end before it fails, and the arr waits for it"})
     return out, keep
 
