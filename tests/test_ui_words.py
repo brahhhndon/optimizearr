@@ -77,7 +77,13 @@ class FolderGroups(C.ServiceBase):
         self.assertEqual(grp["files"], ["Season 1/a.mkv (1.25 GB)", "Season 2/b.mkv (2.0 GB)"])
         one = next(i for i in st if len(i["files"]) == 1)
         self.assertEqual((one["what"], one["files"]), ("x", ["old.mkv (3.2 GB)"]))   # reads like a group
-        self.assertIn(":untracked:", one["id"])                     # but keeps its old id (Ignore still holds)
+        # 1.0.8 N8: one id form (its folder) however many files; the old one-file id carries a Hide over
+        self.assertIn(":untracked-dir:", one["id"])
+        self.assertEqual(len(one["was"]), 1)
+        self.assertIn(":untracked:", one["was"][0])
+        svc.ignore_fix(one["was"][0], "forever")                    # hidden under the old id before 1.0.8
+        self.assertTrue(next(i for i in svc.fix_items() if i["id"] == one["id"])["ignored"])
+        self.assertNotIn(one["was"][0], svc.ignored)
         svc.ignore_fix(grp["id"], "forever")
         self.assertTrue(next(i for i in svc.fix_items() if i["id"] == grp["id"])["ignored"])
 

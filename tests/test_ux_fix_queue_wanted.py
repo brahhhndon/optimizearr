@@ -152,7 +152,7 @@ class FixPage(unittest.TestCase):
         items = [row("hdr", ignored=True, ignored_until="Jan 8"), row("hdr", "Quiet Pines")]
         html = S.render_fix(items, area="hdr", show_ignored=True)
         self.assertIn("<tr id=", html)
-        self.assertIn("class=ign>", html)
+        self.assertIn("class='ign'>", html)
         self.assertIn("hidden · until Jan 8", html)
         self.assertIn("Hide them again", html)
 

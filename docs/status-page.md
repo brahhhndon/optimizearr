@@ -339,9 +339,23 @@ find anything.
   Review one by one line (on an area's own page). A long command shows
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
   the scan* when a newer import came in (left out of the counts).
-- **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar
-  (Hide selected, Stage selected, Select all in this section); its buttons are faded and the bar says *Tick rows to
-  use these* until a row of that section is ticked. New items send one quiet alert.
+- **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
+  right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
+  section); each *What to do* band has **Select all N in this group** for just its rows on the page. The bar's
+  buttons are faded and it says *Tick rows to use these* until a row of that section is ticked. **Hidden** above the
+  list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New items send one quiet
+  alert.
+- **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
+  libraries) opening its list of rows underneath, each with its own buttons and tick box: the *just not first* tip,
+  a library's legacy-labelled *just not first* titles (one row per language in the file, with **Let the upgrade
+  search replace these N…**), a season's episodes with the same finding (Encodes far smaller, Files that look broken)
+  and one arr setting changed the same way in several libraries. A group of one stays a plain row; a title hidden
+  before stays a hidden row of its own. **Filed as fine** says a reason shared by several titles once, with the
+  titles under it; it and a group row's list open when their link is followed.
+- **A row's id** (what Hide, *new* and the counts remember) is built from report facts: the library, the arr's ids,
+  the finding's kind, a key the report keeps; never from the page's words or how many rows a group holds. When 1.0.8
+  changed an id's form (an Audio language row of one file, a Storage ideas row of one file, an Arr settings change, a
+  Usenet finding), a row hidden under the old id stays hidden and doesn't come back as new.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
@@ -397,8 +411,10 @@ find anything.
   two and *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
   **Encodes the arr holds as Remux** says in plain words that they are safe to
   leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Looping titles: replaced with
-  worse, or back and forth** gives short steps with links (*See the grabs* among them), on the list, on Review one by
-  one and on the title page; the title page's *Open on To fix →* lands on the row (its library is in the address, so
+  worse, or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
+  Review one by one and the title page; each row of the list says what replaced what ("LQ -7,930 ▼ · replaced Tier 1
+  2,000"), marked *replaced a legacy label* when the file it replaced scored only from its legacy import label (Upgrades
+  marks those too, lists real downgrades first and can show either kind alone); the title page's *Open on To fix →* lands on the row (its library is in the address, so
   the library To fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps,
   Command line fold and folded list).
   **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to do" for, and *Review on TRaSH* opens its
@@ -1432,7 +1448,8 @@ With a confirm page that says what will happen:
 | **Keep this copy** / **Hold out (this run only)** | Leaving Soon | Holds the title out in Leaving Soon's own state; **Keep this copy** also stages it as a Keep this copy entry (no Plex or arr call) | Unstage the staged entry |
 | **Stage: Keep this copy** / **Stage: Efficient** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50) | Stages the title into `overlay.json`'s Keep or Efficient list, for libraries that aren't Read only and take that variant. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
 
-Other bulk buttons: **Hide selected for 30 days** on To fix (up to 200, the service's own state only) and **Rename
+Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
+own state only) and **Rename
 selected…** on Mis-scored files. **Select all on this page** is a plain link (`?select_all=1`) that renders every
 tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); there is no script.
 

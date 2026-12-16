@@ -86,12 +86,15 @@ class Filed(C.ServiceBase):
         self.assertEqual(len(live), 1)
         self.assertIn("3 titles: English is in the file, just not first", live[0]["what"])
         self.assertIn("preferred audio language", live[0]["fix"])
-        self.assertEqual(sum(1 for i in lang if i.get("filed")), 3)
+        # 1.0.8 B1: the three are the group row's members (notes, counted by the group row), not filed as fine
+        self.assertEqual(sum(1 for i in lang if i.get("grouped") == live[0]["id"] and i.get("info")), 3)
+        self.assertEqual(live[0]["members"], [i["id"] for i in lang if i.get("grouped")])
         h = S.render_fix(self.svc.fix_items(), area="language")
-        self.assertIn("Filed as fine (3)", h)
+        self.assertNotIn("Filed as fine", h)
+        self.assertIn("See the 3 titles", h)
         # one title alone keeps its own row (a tip for one is no shorter)
         wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": rows[:1]}}})
-        self.assertEqual([bool(i.get("filed")) for i in self.items("language")], [False])
+        self.assertEqual([bool(i.get("grouped") or i.get("members")) for i in self.items("language")], [False])
 
     def test_a_section_with_only_filed_rows_still_shows_them(self):
         wj(self.state, "import-check.json", {"instances": {"sonarr": {"rows": [ep(1, 2), ep(2, 2), ep(3, 2)]}}})

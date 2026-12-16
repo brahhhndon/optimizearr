@@ -27,13 +27,14 @@ class FirstTipLink(C.ServiceBase):
         items = svc.fix_items()
         tip = [i for i in items if i["id"].startswith("language:-:first-tip:")]
         self.assertEqual(len(tip), 1)                                   # the row id is unchanged
-        self.assertEqual(tip[0]["link"], "#filed-language")
         h = S.render_fix(items, area="language")
-        self.assertIn("href='#filed-language'", h)
+        # 1.0.8 B1: the titles are the group row's own fold, opened by its link (CSS :target), not Filed as fine
+        gan = S.row_id("grp", tip[0]["id"])
+        self.assertIn(f"href='#{gan}'", h)
+        self.assertIn(f"<tbody class=grp id='{gan}'>", h)
         self.assertIn("See the 3 titles", h)
         self.assertIn("3 titles: English is in the file, just not first", h)
-        self.assertIn("<table class=filedt id='filed-language'>", h)    # the link's target, inside the fold
-        self.assertIn("Filed as fine (3)", h)
+        self.assertNotIn("Filed as fine (3)", h)
 
 
 class Pager(unittest.TestCase):

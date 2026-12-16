@@ -598,8 +598,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (a test checks none is missing). A save's config check (verify) waits until nothing is staged and is the real check:
   nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page.
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
-  page button), hide a To fix row (Ignore, or **Hide selected for 30 days** on
-  up to 200 ticked rows at `/fix/ignore-bulk`, from each To fix section's own bar: only the service's own state) and queue a `plan`.
+  page button), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
+  up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
+  section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back) and
+  queue a `plan`.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
   Emby). The secret in the path
   is their only login, and the only reason they skip the page login and the same-origin check.
@@ -1620,6 +1622,7 @@ pace.
 |---|---|---|---|
 | Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labelled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
 | Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labelled file of the ticked rows |
+| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labelled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.
@@ -1627,7 +1630,9 @@ pace.
   of one name are two rows; the row gets the button only when its own file id is the gate's file). The service maps
   it to the library and each file's id, stored label and reason from the import check's or group-audit's report it
   read itself (`Service.replabel_rows`, the language rows grouped by `language_fix_groups` exactly as To fix shows
-  them); nothing else comes from the request. The confirm page carries the dry run's files back as hidden `file=`
+  them); nothing else comes from the request. A group row's id (1.0.8) is first replaced by its titles' row ids from
+  the service's own To fix list (`Service.fix_group_members`, at most 200), then each is checked as above:
+  `replabel_rows` itself never takes a group id, and the confirm page lists every file as before. The confirm page carries the dry run's files back as hidden `file=`
   fields (`LIB:FILE:LABEL:REASON`, each checked with `REPLABEL_FILE_RX`; none, more than 200 or one that doesn't
   match refuses the press before anything runs): the apply writes only files that are both on that list and offered
   by the reports now, so a report that changed between the confirm and the press can add nothing the owner didn't
