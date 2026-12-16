@@ -132,6 +132,12 @@ def old_id(lib, c):
     return f"settings:{lib}:" + hashlib.sha1(f"{c.get('at')}|{words}".encode()).hexdigest()[:16]
 
 
+def new_id(lib, c):
+    """1.0.8 N8: the row id hashes the change's facts, never its words"""
+    return f"settings:{lib}:" + hashlib.sha1(json.dumps([c.get("at"), c.get("id")] + S.settings_change_facts(c),
+                                                        sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
 class ToFix(C.ServiceBase):
     RECENT = [chg("Indexer", name="Tracker (Prowlarr)", fields=ALL_OFF),
               chg("Download client", name="SAB", fields=[["removeFailedDownloads", False, True]], protocol="usenet",
@@ -147,9 +153,10 @@ class ToFix(C.ServiceBase):
         svc = self.service({"drift": {"enabled": False}})
         write_report(svc, self.RECENT)
         it = self.items(svc)
-        ids = [old_id("radarr", c) for c in self.RECENT]
-        self.assertEqual(sorted(it), sorted(ids))                    # the id as before 1.0.8, in every area
+        ids = [new_id("radarr", c) for c in self.RECENT]
+        self.assertEqual(sorted(it), sorted(ids))                    # one id form in every area, from facts (N8)
         a, b, c = (it[i] for i in ids)
+        self.assertEqual([x["was"] for x in (a, b, c)], [[old_id("radarr", x)] for x in self.RECENT])
         self.assertEqual(a["area"], "settings")
         self.assertEqual(a["what"], "Indexer Tracker (Prowlarr): switched off for all searching")
         self.assertEqual(a["exact"], T._settings_change_words(self.RECENT[0]))
@@ -171,9 +178,13 @@ class ToFix(C.ServiceBase):
         svc = self.service({"drift": {"enabled": False}})
         write_report(svc, self.RECENT)
         sid = old_id("radarr", self.RECENT[1])
-        svc.ignore_fix(sid, "forever")                               # hidden before (as a Suggestion)
-        self.assertTrue(self.items(svc)[sid]["ignored"])
+        svc.ignore_fix(sid, "forever")                               # hidden before 1.0.8 (as a Suggestion)
+        nid = new_id("radarr", self.RECENT[1])
+        self.assertTrue(self.items(svc)[nid]["ignored"])             # N8: the Hide moved to the new id, once
+        self.assertEqual(svc.ignored.get(nid), "forever")
+        self.assertNotIn(sid, svc.ignored)
         self.assertNotIn("safety", svc.fix_counts())
+        self.assertTrue(self.items(svc)[nid]["ignored"])             # and stays
 
     def test_partly_ours_and_open_in_prowlarr(self):
         svc = self.service({"drift": {"enabled": False}})
@@ -181,7 +192,7 @@ class ToFix(C.ServiceBase):
         c = chg("Indexer", name="Tracker (Prowlarr)", fields=[["priority", 25, 50], ["enableRss", True, False]],
                 ours={"all": False, "fields": ["priority"], "at": "2026-12-14T09:12:00", "do": "indexer-priority"})
         write_report(svc, [c])
-        row = self.items(svc)[old_id("radarr", c)]
+        row = self.items(svc)[new_id("radarr", c)]
         self.assertNotIn("filed", row)
         self.assertIn("Priority set by Optimizearr at 2026-12-14 09:12; the rest wasn't.", row["why"])
         self.assertEqual(row["ext"], [("Open in Prowlarr", "http://prowlarr.invalid:9696/")])

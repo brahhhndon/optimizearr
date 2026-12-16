@@ -165,7 +165,8 @@ class OneRowAdvice(unittest.TestCase):
                 row("hdr", "C", fix="Its own advice."), row("hdr", "D", fix="Shared advice.")]
         html = S.render_fix(rows, area="hdr")
         self.assertEqual(html.count("<tr class=grp>"), 1)
-        self.assertIn("<b>What to do:</b> Shared advice.</div></td></tr>", html)
+        self.assertIn("<b>What to do:</b> Shared advice. <a class=bsel-g ", html)            # 1.0.8: and its group's select
+        self.assertIn(">Select all 3 in this group</a></div></td></tr>", html)
         self.assertIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
 
     def test_rename_advice_is_short(self):

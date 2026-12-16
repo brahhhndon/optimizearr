@@ -1952,6 +1952,15 @@ def settings_safety(c):
 SettingsWords = collections.namedtuple("SettingsWords", "what detail why who fix safety exact prowlarr")
 
 
+def settings_change_facts(c):
+    """an arr-settings change's own facts, for its To fix row id (N8): its section, what happened, the record (its
+    name; Prowlarr's synced copies share it across the arrs) and each field with its old and new value"""
+    c = c if isinstance(c, dict) else {}
+    fields = [[str(x) for x in f[:3]] for f in c.get("fields") or [] if isinstance(f, (list, tuple))] \
+        if isinstance(c.get("fields"), list) else []
+    return [str(c.get("section") or ""), str(c.get("what") or ""), str(c.get("name") or ""), fields]
+
+
 def settings_change_plain(c, app="radarr"):
     """one arr-settings change in plain words: WHAT changed (headline and "RSS on → off"), WHY it matters, WHO likely
     did it, HOW to fix it, the safety rule it touches (or None) and the exact text (kept in a fold). Every part has a
@@ -8730,7 +8739,8 @@ class Service:
             out["mismatch"] = [x for x in r_.get("rows") or [] if isinstance(x, dict) and _int(x.get("item")) == item
                                and item > 0][:20]
         try:
-            out["fix"] = [i for i in self.fix_items() if not i["ignored"] and fix_ref(i) == (lib, item)]
+            out["fix"] = [i for i in self.fix_items() if not i["ignored"] and not i.get("members")
+                          and fix_ref(i) == (lib, item)]
         except Exception:
             pass
         q = self.report("queue") or {}
@@ -12668,34 +12678,36 @@ class Service:
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
         groups = language_fix_groups(ic, wanted, self.libs(), broken)
         audio_relabel = replace = self.replabel_rows(groups)
-        first_by = collections.OrderedDict()      # who -> the "first" rows with nothing but the tip to do
         for n, app, key, kind, grp, has_missing in groups:
             kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel)
             lang_rows.append((("missing", "first", "tag").index(kind), kw))
             who = next((w for _, _, _, w in grp if w), "")
-            if kind == "first" and who and not kw.get("gate") and not kw.get("filed"):
-                first_by.setdefault(who, []).append(kw)
-        for who, kws in first_by.items():
-            if len(kws) < 2:
-                continue
-            # 1.0.7: one tip for them all (the media server's preferred audio language, one setting), the titles in
-            # its Filed as fine fold, not a row each
-            for kw in kws:
-                kw["filed"] = FILED_FIRST_TIP.format(who=who)
-            lang_rows.append((0.5, dict(area="language", lib=None, ident=f"first-tip:{who}"[:80],
-                                        what=f"{plural(len(kws), 'title')}: {who} is in the file, just not first",
-                                        detail="the titles are in Filed as fine below",
-                                        link="#filed-language", go=f"See the {plural(len(kws), 'title')}",
-                                        fix=LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(self.cfg, who)))))
+            g_ = kw.get("gate")
+            if kind == "first" and not kw.get("filed"):
+                if isinstance(g_, dict) and g_.get("action") == REPLABEL_POST:
+                    # 1.0.8 item 9: a library's legacy-labelled "just not first" titles, by who is in the file (an
+                    # original language is a who of its own, never merged with English), are one group row with one
+                    # Let the upgrade search replace these N… (fix_group_rows)
+                    kw["gspec"] = {"id": f"language:{n}:first-legacy:{who or '-'}"[:300], "kind": "first-legacy",
+                                   "who": who}
+                elif who and not g_:
+                    # 1.0.7: one tip for them all (the media server's preferred audio language, one setting); 1.0.8:
+                    # the titles in the group row's own fold (the id it always had)
+                    kw["gspec"] = {"id": "language:-:" + f"first-tip:{who}"[:80], "kind": "first-tip", "who": who}
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
+            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n") if k_ in kw}
             add(**kw)
+            items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
             if ref:
                 items[-1]["ref"] = ref        # the title it is about, for a Dubbed row of the same file (1.F40)
         for kw in self._import_fix_rows(broken, self.search_near_keys()) + import_filed_rows(ic):
             grp_ = kw.pop("igroup", None)
+            gs_ = kw.pop("gspec", None)
             add(**kw)
             items[-1]["igroup"] = grp_
+            if gs_:
+                items[-1]["gspec"] = gs_
         reslabel = self.reslabel_rows()
         for n, hid, sn, pr, rs in hdr_fix_groups(self.report("hdr")):
             r, c = rs[0], len(rs)
@@ -12761,6 +12773,15 @@ class Service:
                         acts=acts, why=[f"File: {r.get('file')}"] if r.get("file") else None,
                         link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
                         gate=replace_gate(rid, 1) if rl else None)
+                    if rl:
+                        items[-1]["replabel_n"] = 1
+                    sn_ = r.get("season")
+                    if ep and isinstance(sn_, int) and not isinstance(sn_, bool) and _int(r.get("item_id")) > 0:
+                        # 1.0.8 A14: a season's episodes with this finding are one group row (fix_group_rows)
+                        items[-1]["gspec"] = {"id": f"size:{n}:eps:{_int(r['item_id'])}:{sn_}:"
+                                                    f"{'legacy' if legacy else 'plain'}", "kind": "episodes",
+                                              "title": title_words(re.sub(r"\s*S\d{1,4}E\d{1,4}\Z", "",
+                                                                         str(r.get("title") or "")), None, sn_)}
         up = self.report("upgrades") or {}
         ovc = self.safe_overlay_choices()
         skipped = self.sweep_skipped_keys()   # the sweep's skip state, so one title shows one state
@@ -12787,13 +12808,22 @@ class Service:
                 steps.append(("See the grabs", grabs, ": the chain of copies on Upgrades."))
                 lk = f"{sn['instance']}:{sn['item']}:{sn['season']}" if sn else None
                 rest_until = loop_rest.get(lk) if lk else None
-                add("loops", n, r.get("key") or _title(r), _title(r), "; ".join(_strs(r.get("flags"))) or
-                    str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
-                    filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else None,
-                    link=grabs,
-                    acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
-                    overlay={"instance": n, "item": r.get("item"), "title": tname,
-                             "year": r.get("year")} if r.get("item") is not None else None)["steps"] = steps
+                # N8: the report's key; without one, the arr's id (an older report), never the title's words
+                lid = r.get("key") or (f"{n}:{_int(r.get('item'))}" if _int(r.get("item")) > 0 else _title(r))
+                it_ = add("loops", n, lid, _title(r), "; ".join(_strs(r.get("flags"))) or
+                          str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
+                          filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else None,
+                          link=grabs,
+                          acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
+                          overlay={"instance": n, "item": r.get("item"), "title": tname,
+                                   "year": r.get("year")} if r.get("item") is not None else None)
+                it_["steps"] = steps
+                if lid != (r.get("key") or _title(r)):
+                    it_["was"] = [f"loops:{n}:{_title(r)}"]
+                # A1: the one fact the row needs, what replaced what, as Upgrades says it
+                ch_ = loop_chain_pick(r)
+                if ch_:
+                    it_["chain"] = ch_
         g = self.groups() or {}
         detail = {str(r.get("group") or "").lower(): r for r in g.get("groups") or []
                   if isinstance(g.get("groups"), list) and isinstance(r, dict)}
@@ -12979,16 +13009,14 @@ class Service:
         now = self.clock()
         imports = self.import_times()
         report_at = {}
+        self.fix_row_carry(items)
+        seen_ = set(self.fix_seen.get("ids") or [])
         for it in items:
             # 8.3: a row about a file Optimizearr labelled LEGACY264/265/HQ/LO gets the legacy import tag
             if LEGACY_RX.search(" ".join(str(it.get(k) or "") for k in ("what", "detail", "path"))
                                 + " " + " ".join(_strs(it.get("why")))):
                 it["legacy"] = True
-            until = self.ignored.get(it["id"])
-            it["ignored"] = bool(until) and (until == "forever" or (parse_iso(until) or now) > now)
-            if it["ignored"] and until != "forever" and parse_iso(until):
-                it["ignored_until"] = f"{parse_iso(until):%b} {parse_iso(until).day}"
-            it["new"] = it["id"] not in self.fix_seen.get("ids", []) and bool(self.fix_seen.get("ids"))
+            self._fix_row_state(it, now, seen_)
             # a file finding about one title goes stale when a newer file was imported after its report ran
             src = FIX_RESOLVED_BY_IMPORT.get(it["area"])
             ref = fix_ref(it) if src and imports else None
@@ -12998,7 +13026,40 @@ class Service:
                 if report_at[src] and imports[ref] > report_at[src]:
                     it["resolved"] = iso(imports[ref])
         self._fold_dubbed_into_language(items)
+        items = fix_group_rows(items, self.cfg, lambda it: self._fix_row_state(it, now, seen_))
+        for it in items:
+            it["gkey"] = fix_group_key(it)
         return items
+
+    def _fix_row_state(self, it, now, seen):
+        """a To fix row's hidden state ("forever" or until a date) and whether it is new since the last scan (seen:
+        the ids of that scan; a row seen under an earlier id, or a group row whose titles were seen, is not new)"""
+        until = self.ignored.get(it["id"])
+        it["ignored"] = bool(until) and (until == "forever" or (parse_iso(until) or now) > now)
+        if it["ignored"] and until != "forever" and parse_iso(until):
+            it["ignored_until"] = f"{parse_iso(until):%b} {parse_iso(until).day}"
+        if it["ignored"] and until == "forever":
+            it["ignored_forever"] = True
+        it["new"] = not fix_seen_before(it, seen) and bool(seen)
+
+    def fix_row_carry(self, items):
+        """N8's one-time carry-over: a row whose id changed form (it lists its earlier ids in "was") takes over the
+        Hide its old id had, once: the old entry is moved, so it never applies twice. State only; saved when one moved"""
+        moved = False
+        with self.lock:                  # save() walks self.ignored under the lock from other threads
+            for it in items:
+                if it["id"] in self.ignored:
+                    continue
+                for w in it.get("was") or ():
+                    if isinstance(w, str) and w != it["id"] and w in self.ignored:
+                        self.ignored[it["id"]] = self.ignored.pop(w)
+                        moved = True
+                        break
+        if moved:
+            try:
+                self.save()
+            except OSError:
+                pass                     # the move is still in memory; the next save writes it
 
     def _fold_dubbed_into_language(self, items):
         """a movie both Audio language (a problem) and Dubbed (a suggestion) list: the Dubbed row says so, gets the
@@ -13154,14 +13215,19 @@ class Service:
         ref = (n, item) if item > 0 else None
         orig = orig_audio_fine(grp) if kind in ("missing", "first") else ""
         filed = FILED_ORIG_AUDIO.format(orig=orig) if orig else None
+        was = [f"language:{n}:{w}" for w in language_row_was(key, kind, grp, has_missing)]
+        if al and al["ok"]:
+            files_n = len(al["files"])
+        else:
+            files_n = 0
         if len(grp) == 1:
             x, ws, fid, _ = grp[0]
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
-                        filed=filed)
+                        filed=filed, was=was, replabel_n=files_n)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
-        return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed,
+        return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
@@ -13204,12 +13270,22 @@ class Service:
                         dict(base, do="refresh", label="Rescan files")]
             rank, kind = import_problem_kind(other)
             filed = FILED_OLD_SD.format(year=FILED_OLD_SD_YEAR) if old_sd_best(n, r, other, near) else None
+            # 1.0.8 A14: an episode's row names its episode ("Show (2001) · S02E04"), so two rows of one season never
+            # read as the same row; a season's episodes of one kind are one group row (fix_group_rows)
+            sn_, ep = r.get("season"), episode_of(r.get("file"))
+            tw_ = re.sub(r"\s*S\d{1,4}E\d{1,4}\Z", "", str(r.get("title") or ""))
+            what = (title_words(tw_, r.get("year"), episode=ep) if ep and isinstance(sn_, int)
+                    and not isinstance(sn_, bool) else _title(r))
+            gspec = ({"id": f"import:{n}:eps:{_int(r['item_id'])}:{sn_}:{IMPORT_KIND_CODE.get(kind, 'other')}",
+                      "kind": "episodes", "title": title_words(tw_, None, sn_), "igroup": kind}
+                     if ep and isinstance(sn_, int) and not isinstance(sn_, bool) and _int(r.get("item_id")) > 0
+                     else None)
             # one advice per kind of problem, so the rows group under it; the file on its own line
-            out.append((rank, dict(area="import", lib=n, ident=fid, what=_title(r), detail="; ".join(other), filed=filed,
+            out.append((rank, dict(area="import", lib=n, ident=fid, what=what, detail="; ".join(other), filed=filed,
                                    fix=import_problem_fix(other),
                                    why=[f"File: {r.get('file')}"] if r.get("file") else None,
                                    link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
-                                   acts=acts, igroup=kind)))
+                                   acts=acts, igroup=kind, gspec=gspec)))
         return [kw for _, kw in sorted(out, key=lambda x: x[0])]
 
     def settings_safety_words(self):
@@ -13249,13 +13325,23 @@ class Service:
                 if ours and not filed and isinstance(ours.get("fields"), list) and ours["fields"]:
                     why.append(f"{', '.join(settings_field_words(f) for f in ours['fields'][:6])} set by Optimizearr "
                                f"at {when_plain(ours.get('at'))}; the rest wasn't.")
-                ident = hashlib.sha1(f"{c.get('at')}|{pw.exact}".encode()).hexdigest()[:16]
+                # N8: the id hashes the change's own facts (when, which section and record, the fields and their
+                # values), never the words; the id it had before (the hash of its exact text) carries a Hide over
+                facts = settings_change_facts(c)
+                ident = hashlib.sha1(json.dumps([c.get("at"), c.get("id")] + facts, sort_keys=True, default=str).encode(
+                    "utf-8", "replace")).hexdigest()[:16]
+                old_ = hashlib.sha1(f"{c.get('at')}|{pw.exact}".encode()).hexdigest()[:16]
                 area = "safety" if pw.safety and not filed else "settings"
                 it = add(area, n, ident, pw.what, pw.detail, pw.fix,
                          arr_path=FIX_SETTINGS_PATH.get(str(c.get("section"))), why=why, filed=filed,
                          ext=[("Open in Prowlarr", pui)] if pw.prowlarr and pui else None)
-                it["id"] = f"settings:{n or '-'}:{ident}"       # the id as before 1.0.8 (N8), whatever the area
+                it["id"] = f"settings:{n or '-'}:{ident}"       # one prefix whatever the area, as before 1.0.8
+                if old_ != ident:
+                    it["was"] = [f"settings:{n or '-'}:{old_}"]
                 it["exact"] = pw.exact[:400]
+                # A14: the same change in several libraries (a Prowlarr indexer synced to each) is one group row
+                it["gspec"] = {"id": "settings:-:same:" + hashlib.sha1(json.dumps([area] + facts, sort_keys=True,
+                               default=str).encode("utf-8", "replace")).hexdigest()[:16], "kind": "libraries"}
 
     def _hygiene_fix_items(self, add):
         """hygiene-audit's rows: tags nothing uses (Suggestions) and import lists whose titles mostly go
@@ -13513,11 +13599,18 @@ class Service:
                 if f.get("kind") == "paused":
                     acts = usenet_resume_acts(self.cfg or {}, "nzbget" if ng else "sab", f.get("client"))
                 inq = f.get("kind") in ("failed", "not_imported", "arr_stuck")    # it is in the arrs' queues
-                add("usenet", None, hashlib.sha1(f"{f.get('kind')}|{txt}".encode()).hexdigest()[:16],
-                    USENET_KIND_WORDS.get(f.get("kind"), str(f.get("kind") or "finding").replace("_", " ")), txt,
-                    ("Resume NZBGet once there is room (it pauses itself when its disk is low)." if ng and
-                     f.get("kind") == "paused" else fixes.get(f.get("kind"), "Look at it in SABnzbd.")),
-                    acts=acts, link="/queue" if inq else None, arr_path="/activity/queue" if inq else None)
+                # N8: the finding's kind, client and the report's own key (a download id, a setting), never its
+                # text, which counts hours and gigabytes; a report from before 1.0.8 has no key: its text, as before
+                old_ = hashlib.sha1(f"{f.get('kind')}|{txt}".encode()).hexdigest()[:16]
+                ident = hashlib.sha1(f"{f.get('kind')}|{f.get('client') or ''}|{f['key']}".encode(
+                    "utf-8", "replace")).hexdigest()[:16] if isinstance(f.get("key"), str) and f["key"] else old_
+                it_ = add("usenet", None, ident,
+                          USENET_KIND_WORDS.get(f.get("kind"), str(f.get("kind") or "finding").replace("_", " ")), txt,
+                          ("Resume NZBGet once there is room (it pauses itself when its disk is low)." if ng and
+                           f.get("kind") == "paused" else fixes.get(f.get("kind"), "Look at it in SABnzbd.")),
+                          acts=acts, link="/queue" if inq else None, arr_path="/activity/queue" if inq else None)
+                if ident != old_ and isinstance(it_, dict):
+                    it_["was"] = [f"usenet:-:{old_}"]
 
     def _stored_twice_acts(self, rs):
         """a "stored twice" row's qBittorrent buttons: the existing remove-done gate (Remove…, and Remove with
@@ -13599,8 +13692,11 @@ class Service:
                 lib = ", ".join(libs) or None
                 # one file or many, a row reads the same: the title's folder, its size, then the files
                 gb = round(sum(_num(r.get("gb")) for r in rs), 1)
-                ident = (f"{k}:" + hashlib.sha1(str(rs[0]["path"]).encode()).hexdigest()[:16] if len(rs) == 1 else
-                         f"{k}-dir:" + hashlib.sha1(folder.encode()).hexdigest()[:16])
+                # N8: the title's folder, however many files are in it (a row of one file had its file's path
+                # before 1.0.8: carried over in "was")
+                ident = f"{k}-dir:" + hashlib.sha1(folder.encode()).hexdigest()[:16]
+                was_ = [f"storage:{lib or '-'}:{k}:" + hashlib.sha1(str(rs[0]["path"]).encode()).hexdigest()[:16]] \
+                    if len(rs) == 1 else []
                 acts, link, nobtn = None, None, ""
                 if k == "untracked":
                     acts = (self._quarantine_acts([str(r["path"]) for r in rs]) or []) + \
@@ -13630,12 +13726,14 @@ class Service:
                 if k == "untracked" and libs:
                     what_ = (f"in {libs[0]}'s root folder, but {libs[0]} doesn't list it" if len(libs) == 1 else
                              f"in the root folders of {', '.join(libs)}, but none of them lists it")
-                add("storage", lib, ident, f"{os.path.basename(folder) or folder}",
-                    f"{plural(len(rs), 'file')}, {gb} GB · {what_}{qoff}", row_fix + nobtn, kind=STORAGE_KINDS[k],
-                    path=short_path(folder),
-                    files=[f"{os.path.relpath(str(r['path']), folder)}"
-                           + (f" ({r['gb']} GB)" if isinstance(r.get("gb"), (int, float)) else "") for r in rs],
-                    acts=acts or None, link=link)
+                it_ = add("storage", lib, ident, f"{os.path.basename(folder) or folder}",
+                          f"{plural(len(rs), 'file')}, {gb} GB · {what_}{qoff}", row_fix + nobtn,
+                          kind=STORAGE_KINDS[k], path=short_path(folder),
+                          files=[f"{os.path.relpath(str(r['path']), folder)}"
+                                 + (f" ({r['gb']} GB)" if isinstance(r.get("gb"), (int, float)) else "") for r in rs],
+                          acts=acts or None, link=link)
+                if was_ and isinstance(it_, dict):
+                    it_["was"] = was_
         wa = self.report("watch") or {}
         choices = self.safe_overlay_choices()
         keep_off = collections.OrderedDict()     # library -> (why no Keep button, its rows): one row per library
@@ -14012,6 +14110,8 @@ class Service:
             c["rows"] += 1
             if fix_row_live(i):
                 c["todo"] += 1
+            elif i.get("grouped"):
+                c["grouped"] += 1          # one of a group row's titles: the group row counts it (1.0.8)
             elif i.get("ignored"):
                 c["hidden"] += 1
             elif i.get("resolved"):
@@ -14053,7 +14153,8 @@ class Service:
         prev = set(self.fix_seen.get("ids") or [])
         areas = set(FIX_SOURCES.get(job, ())) if job else set(FIX_AREAS) - FIX_ALERTED
         # a note (info: shown, not counted) is no new finding
-        new = [i for i in items if i["id"] not in prev and i["area"] in areas and not i["ignored"] and not i.get("info")]
+        new = [i for i in items if not fix_seen_before(i, prev) and i["area"] in areas and not i["ignored"]
+               and not i.get("info")]
         self.fix_seen = {"ids": sorted(ids), "at": iso(self.clock())}
         if new and not first:
             by = collections.Counter(FIX_AREAS[i["area"]] for i in new)
@@ -14077,6 +14178,21 @@ class Service:
                 out.append(f"{o['instance']}|{int(o['item'])}")
         return out
 
+    def fix_group_members(self, ids):
+        """the To fix row ids a press names, with each group row's id (fix_group_rows) replaced by its members' ids
+        from this service's own To fix list, never from the request; order kept, each once, at most BULK_HIDE_MAX.
+        An id that is no group row stays as it is (the gate then checks it as ever)"""
+        ids = [str(i) for i in ids if i]
+        if not any(":first-legacy:" in i or ":eps:" in i or ":same:" in i or ":first-tip:" in i for i in ids):
+            return ids[:BULK_HIDE_MAX]
+        groups = {i["id"]: i.get("members") or [] for i in self.fix_items() if i.get("members")}
+        out = []
+        for i in ids:
+            for m in groups.get(i) or [i]:
+                if m not in out:
+                    out.append(m)
+        return out[:BULK_HIDE_MAX]
+
     def ignore_fix_bulk(self, ids, days):
         """hide several To fix rows at once (state only). Every id is checked as ignore_fix checks one; any bad id
         refuses the whole request, so nothing is half done. -> how many"""
@@ -14088,7 +14204,10 @@ class Service:
         for i in ids:
             if i.startswith("problem:") or len(i) > 400:
                 raise ValueError("an open problem can't be hidden: it clears when fixed")
-        until = iso(self.clock() + datetime.timedelta(days=int(days)))
+        # N9: for 30 days or for good, the two the bar offers (the single row's Hide has both too); nothing else
+        if days not in BULK_HIDE_DAYS:
+            raise ValueError(STALE_FORM)
+        until = "forever" if days == "forever" else iso(self.clock() + datetime.timedelta(days=int(days)))
         with self.lock:
             for i in ids:
                 self.ignored[i] = until
@@ -19856,12 +19975,31 @@ def language_fix_groups(ic, wanted, libs, broken=None):
     return out
 
 
+# 1.0.8 (N8): the rule for a To fix row id. An id is "area:library:ident", and ident is built from report facts only:
+# the library, the arr's ids (title, file, season, download id), the finding's kind, a key the report itself keeps.
+# Never from words this page writes (they get reworded), from how many rows were grouped under it, from a row's
+# position, or from whether another row exists beside it. Hidden rows, "new to fix" alerts and the counts all key on
+# it. When an id has to change form, the row carries its earlier id(s) in "was" and fix_items moves a Hide from the
+# old id to the new one once (and a row seen under its old id is not new): see fix_row_carry.
+LANG_IDENT_KIND = {"tag": "tag", "first": "first", "missing": "audio"}
+
+
 def language_row_ident(key, kind, grp, has_missing):
-    """the To fix id part of one Audio language row (_language_fix_row's): the file id for one file, else the title
-    and kind ("t:KEY:first"); a Hide stays hidden: the ids it always had ("audio"), "first" only beside a "missing"
-    row of the same title"""
-    tid = "tag" if kind == "tag" else "first" if kind == "first" and has_missing else "audio"
-    return grp[0][2] if len(grp) == 1 else f"t:{key}:{tid}"
+    """the To fix id part of one Audio language row (_language_fix_row's): the title and the kind ("t:KEY:first"),
+    however many files the row holds (1.0.8, N8). has_missing is no longer read (language_row_was keeps the forms it
+    made)"""
+    return f"t:{key}:{LANG_IDENT_KIND.get(kind, 'audio')}"
+
+
+def language_row_was(key, kind, grp, has_missing):
+    """the id parts the same Audio language row had before 1.0.8 (its Hide and "seen" carry over): the file id for a
+    row of one file; "t:KEY:audio" for a "just not first" row with no "missing" row beside it"""
+    was = []
+    if len(grp) == 1 and grp[0][2] not in (None, ""):
+        was.append(str(grp[0][2]))
+    elif kind == "first" and not has_missing:
+        was.append(f"t:{key}:audio")
+    return [w for w in was if w != language_row_ident(key, kind, grp, has_missing)]
 
 
 def fix_area_cmd(area, fix=None):
@@ -20958,6 +21096,10 @@ IMPORT_PROBLEM_KINDS = ((0, "Unreadable"), (1, "No sound"), (4, "Shorter than ex
                         (2, "Smaller video than its label"))
 IMPORT_KIND_OTHER = (2, "Looks broken another way")
 IMPORT_KIND_RANK = {k: r for r, k in IMPORT_PROBLEM_KINDS + (IMPORT_KIND_OTHER,)}
+# a kind's fixed code in a group row's id (fix_group_rows): never its words, which may be reworded (N8)
+IMPORT_KIND_CODE = {"Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
+                    "Low bitrate": "lowrate", "Smaller video than its label": "smallvideo",
+                    "Looks broken another way": "other"}
 
 
 _SHORT_RX = re.compile(r"^runs (\d+) min, expected about (\d+)")
@@ -21990,8 +22132,11 @@ def select_all_links(url, on):
             f"<a href='{_e(url + sep + 'select_all=1')}'>Select all on this page</a>")
 
 
+# ?select_all=: "1", an area ("language"), or an area and one advice band's key ("language:g1a2b3c4d", N9)
+FIX_SELECT_RX = re.compile(r"^[a-z0-9_-]{1,40}(?::g[0-9a-f]{8})?\Z")
 BULK_HIDE_POST = "/fix/ignore-bulk"
 BULK_HIDE_MAX = 200              # rows one "Hide selected" may hide
+BULK_HIDE_DAYS = ("30", "forever")  # the bar's Hide selected for 30 days / for good (N9); the POST takes nothing else
 BULK_HIDE_FORM_MAX = 96 * 1024   # bytes: up to BULK_HIDE_MAX row ids (each at most 400 characters)
 
 
@@ -22024,7 +22169,9 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
            f"{sec('Select all in this section')}>Select all in this section</a>")
     return (f"<form id={_e(fid)} class='bulk inline stick' method=post action='{BULK_HIDE_POST}'><input type=hidden "
             f"name=back value='{_e(back)}'><span class=mut>Selected in this section:</span> "
-            + ("<button name=days value=30>Hide selected for 30 days</button> " if hide else "") + stage + extra
+            + ("<button name=days value=30>Hide selected for 30 days</button> <button name=days value=forever "
+               "title='Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)'>"
+               "Hide selected for good</button> " if hide else "") + stage + extra
             # what the tick boxes are for, before any button shows (round 26, D10); while none is ticked the faded
             # buttons say why (H4: they work once a row is ticked)
             + f"<span class=mut><span class=tkoff>Tick rows to use these (up to {BULK_HIDE_MAX} at once</span>"
@@ -24314,7 +24461,8 @@ _FIXT_RX = re.compile(r"<table class=fixt>.*?</table>", re.S)
 
 
 # what a row's folded list holds ("5 files", "5 series", "24 titles"): its noun and plural
-FILES_NOUNS = {"file": "files", "series": "series", "title": "titles", "request": "requests"}
+FILES_NOUNS = {"file": "files", "series": "series", "title": "titles", "request": "requests", "episode": "episodes",
+               "library": "libraries"}
 
 
 def fix_file_li(f):
@@ -24342,6 +24490,32 @@ def fix_row_href(i):
     if not lib:
         u += ("&" if "?" in u else "?") + "lib="
     return u + "#" + row_id("fix", i.get("id"))
+
+
+LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Libraries", "Skip in upgrade search",
+                   "Stop skipping", "See the grabs")
+
+
+def loop_steps_once(rows):
+    """Looping titles' steps said once above the section's rows (A1), not on every row: each kind of step once, in a
+    fixed order; the Keep profile step names every library without one; See the grabs is each row's own button"""
+    by, libs = {}, []
+    for r in rows:
+        for st in r.get("steps") or []:
+            if not isinstance(st, (list, tuple)) or not st:
+                continue
+            w = str(st[0])
+            if w == "Settings → Libraries" and r.get("library") and r["library"] not in libs:
+                libs.append(r["library"])
+            by.setdefault(w, tuple(st))
+    if "Settings → Libraries" in by and len(libs) > 1:
+        by["Settings → Libraries"] = ("Settings → Libraries", "/settings?tab=libraries",
+                                      f": tick a Keep profile for {', '.join(libs[:6])}"
+                                      + (f" and {len(libs) - 6} more" if len(libs) > 6 else "")
+                                      + " first; Keep this copy then shows on their rows.")
+    if "See the grabs" in by:
+        by["See the grabs"] = ("See the grabs", None, " (each row's button): the chain of copies on Upgrades.")
+    return [by[w] for w in LOOP_STEP_ORDER if w in by] + [v for w, v in by.items() if w not in LOOP_STEP_ORDER]
 
 
 def fix_steps_html(steps, flat=False):
@@ -24436,14 +24610,36 @@ def filed_fold(rows, libs=None, a=""):
             lo, hi = min(mins), max(mins)
             whys = [FILED_SHORT_SERIES.format(n=sum(int(sm.group(1)) for sm in short), s=len(g),
                                               run=f"about {lo} min" if hi - lo <= 3 else f"{lo} to {hi} min")]
-        why = "<br>".join(_e(w[:400]) for w in whys[:3])
-        trs.append(f"<tr><td>{what}" + (f" <span class=mut>{_e(tail)}</span>" if tail else "")
-                   + f"</td><td class=mut>{_e(i.get('library') or '')}</td><td class=mut>{why}</td></tr>")
+        trs.append((what, tail, str(i.get("library") or ""), tuple(w[:400] for w in whys[:3])))
     more = (f"<p class=mut>… and {len(rows) - FILED_SHOWN} more</p>" if len(rows) > FILED_SHOWN else "")
-    return (f"<details class=filed><summary>Filed as fine ({len(rows)})</summary><p class=mut>The checks filed these "
-            "on their own, each with why. They aren't counted, and nothing was changed for them.</p>"
-            f"<table class=filedt{(' id=' + chr(39) + 'filed-' + _e(a) + chr(39)) if a else ''}><tr><th>title</th><th>library</th><th>why it's fine</th></tr>" + "".join(trs)
-            + "</table>" + more + "</details>")
+    # A5: a reason shared by several titles is said once, as a heading, with the titles under it (the library only
+    # where they come from more than one); a reason of its own stays a row of the table, with its why
+    by_why = collections.OrderedDict()
+    for t in trs:
+        by_why.setdefault(t[3], []).append(t)
+    many_libs = len({t[2] for t in trs}) > 1
+    blocks, lone = [], []
+    for whys, ts in by_why.items():
+        if len(ts) < 2 or not whys:
+            lone += ts
+            continue
+        blocks.append(f"<h4 class=fwhy>{_e(plural(len(ts), 'title'))}: " + "<br>".join(_e(w) for w in whys) + "</h4>"
+                      "<ul class=fcols>" + "".join(
+                          f"<li>{w}" + (f" <span class=mut>{_e(tl)}</span>" if tl else "")
+                          + (f" <span class='mut flib'>· {_e(lb)}</span>" if lb and many_libs else "") + "</li>"
+                          for w, tl, lb, _ in ts) + "</ul>")
+    table = ("<table class=filedt><tr><th>title</th><th>library</th><th>why it's fine</th></tr>" + "".join(
+        f"<tr><td>{w}" + (f" <span class=mut>{_e(tl)}</span>" if tl else "")
+        + f"</td><td class=mut>{_e(lb)}</td><td class=mut>{'<br>'.join(_e(x) for x in ws)}</td></tr>"
+        for w, tl, lb, ws in lone) + "</table>" if lone else "")
+    # (6): the fold opens when its link is followed: an explicit CSS rule (:target), never a browser's own handling of
+    # a closed <details>; "hide the list" targets the empty anchor just above it
+    fa = f"filed-{a}" if a and re.match(r"^[a-z0-9_-]{1,40}\Z", str(a)) else "filed"
+    return (f"<span class=fanch id='{fa}-x'></span><div class=filed id='{fa}'><p class=fsum>"
+            f"<a class=fopen href='#{fa}'>Filed as fine ({len(rows)})</a>"
+            f"<a class=fclose href='#{fa}-x'>Filed as fine ({len(rows)}) · hide the list</a></p><div class=fbody>"
+            "<p class=mut>The checks filed these on their own. They aren't counted, and nothing was changed for "
+            "them.</p>" + "".join(blocks) + table + more + "</div></div>")
 
 
 def head_n(rows):
@@ -24570,7 +24766,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     # an area holding only notes (rows shown, not counted) is listed too, with its notes said apart; a tab holding only
     # notes is in the bar too ("0 · 2 notes"), so its notes can be reached
     notes_n = collections.Counter(i["area"] for i in items if i.get("info") and not i["ignored"]
-                                  and not i.get("resolved") and not i.get("staged"))
+                                  and not i.get("resolved") and not i.get("staged") and not i.get("grouped"))
     tab_notes = tab_counts(notes_n)
     bar = "<div class=tabs>" + "".join(
         f"<a href='{_e(page_url('/fix', tab=t))}'{' aria-current=page' if t == tab else ''}>{_e(lbl)}<span class=sr> </span><span class=c>{shown_n[t]}</span>"
@@ -24675,6 +24871,19 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             out.append(all_clear(head + ".", _e(rest) if tabs["suggestions"] or tabs["storage"] else ""))
         else:
             out.append(f"<section class=ok>{_e(fix_empty_words(tab, lib))}</section>")
+    # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
+    # shown) goes with it; a member whose group row a filter left out is a row of its own
+    grp_rows = {i["id"] for i in in_tab if i.get("members")}
+    grp_hidden = {i["id"] for i in items if i.get("members") and i["ignored"]}
+    members_of = collections.defaultdict(list)
+    in_tab_ = []
+    for i in in_tab:
+        g_ = i.get("grouped")
+        if g_ and g_ in grp_rows:
+            members_of[g_].append(i)
+        elif not (g_ and g_ in grp_hidden):
+            in_tab_.append(i)
+    in_tab = in_tab_
     n_sections = sum(1 for a in areas if any(i["area"] == a for i in in_tab))
     sec_no = 0
     for a in areas:
@@ -24720,6 +24929,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # the same steps on every row (loops of one kind of library): said once, above the rows
         steps_all = {json.dumps(i.get("steps"), sort_keys=True) for i in rows}
         one_steps = rows[0].get("steps") if len(rows) > 1 and len(steps_all) == 1 else None
+        if a == "loops" and len(rows) > 1:
+            # A1: Looping titles' help is said once above the rows (each row says what replaced what instead)
+            one_steps = loop_steps_once(rows)
         cmd_all = {i.get("cmd") for i in rows}
         one_cmd = next(iter(cmd_all)) if len(rows) > 1 and len(cmd_all) == 1 else None
         ig = "1" if show_ignored else ""
@@ -24796,13 +25008,30 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         last = None
         # R4: a band only over two or more rows that share it; a row alone with its advice says it in the row
         band_n = collections.Counter(i["fix"] for i in shown)
-        for i in shown:
-            alone = not shared and not per_row and band_n[i["fix"]] < 2
-            if not shared and not per_row and not alone and i["fix"] != last:
-                # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
-                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {fix_advice_html(i['fix'])}"
-                           f"{fix_area_cmd(a, i['fix'])}</td></tr>")
-                last = i["fix"]
+        band_all = collections.Counter(i["fix"] for i in rows)
+        # N9: "Select all N in this group" under each band ticks that band's rows on this page, for the section's bar
+        sel_base = page_url("/fix", area=area or "", tab="" if area else tab, ignored=ig, sort=sort or "",
+                            dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "")
+
+        def band_select(i, a=a, sel_base=sel_base):
+            if a == "problem" or not all(len(r["id"]) <= 400 and not r["ignored"] for r in shown
+                                         if r["fix"] == i["fix"]):
+                return ""
+            gk = i.get("gkey") or fix_group_key(i)
+            n_ = band_n[i["fix"]]
+            if select_all == f"{a}:{gk}":
+                return (f" <a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
+                        f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")
+            sep_ = "&" if "?" in sel_base else "?"
+            more_ = " on this page" if band_all[i["fix"]] > n_ else ""
+            return (f" <a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"
+                    f"Select all {n_} in this group{more_}</a>")
+
+        def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid):
+            """one row of the section's table (a group row's members too, in its fold)"""
+            nonlocal hideable
+            sa_row = sa or (not member and isinstance(select_all, str) and
+                            select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
             new = " <span class='pill p-find'>new</span>" if i.get("new") else ""
             if i.get("resolved"):
                 new += (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(i['resolved']))}, "
@@ -24814,7 +25043,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             ign, hide = "", ""
             if i["ignored"]:
                 until = i.get("ignored_until")
-                new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else "") + "</span>")
+                new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
+                                                             " for good" if i.get("ignored_forever") else "")
+                        + "</span>")
             if a != "problem":
                 if i["ignored"]:
                     ign = post_form("/fix/ignore", {"id": i["id"], "days": "0", "back": hide_url}, "Show again",
@@ -24831,11 +25062,6 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                          "".join(f"<li>{fix_file_li(f)}</li>" for f in fl[:FILES_SHOWN]) +
                          (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                          "</ul></details>")
-            advice = f"<div class=mut><b>What to do:</b> {fix_advice_html(i['fix'])}</div>" if per_row else ""
-            if alone and i["fix"]:
-                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}"
-                          f"{fix_area_cmd(a, i['fix'])}</div>")
-                last = None
             kind = f" {kind_tag(i)}" if i.get("kind") else ""
             kind += legacy_tag() if i.get("legacy") else ""
             path = f"<div class=path>{wbr_path(i['path'])}</div>" if i.get("path") else ""
@@ -24850,13 +25076,13 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 what += recheck_fix_line((recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]) if ref else None)
                                          or recheck_state(RECHECK_FIX_JOBS[a], row=i["id"]))
             o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
-            cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa, i["what"]) if not i["ignored"] \
+            cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa_row, i["what"]) if not i["ignored"] \
                 else ""
             stageable.update([o.get("instance")] if cb else [])
             pick = ""
             if a != "problem" and not i["ignored"] and len(i["id"]) <= 400:
                 hideable = True
-                pick, cb = hide_cb(i["id"], sa, i["what"], stage=bool(cb), fid=fid), ""
+                pick, cb = hide_cb(i["id"], sa_row, i["what"], stage=bool(cb), fid=fid), ""
             elif cb:
                 cb = f"<label class='mut pick'>{cb}<span class=sr>Select</span></label> "
             means = f"<div class=means>What it means: {_e(i['means'])}</div>" if i.get("means") and not one_means else ""
@@ -24865,6 +25091,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if isinstance(i.get("also"), str) and i["also"].startswith("/fix?"):
                 means += f"<div class=mut><a href='{_e(i['also'])}'>See it under Audio language →</a></div>"
             means += "" if one_steps else fix_steps_html(i.get("steps"))
+            means += loop_chain_html(i.get("chain")) if i.get("chain") else ""
             ttl = fix_titles_html(i, libs, f"fix-{a}")
             if i.get("arr_says"):
                 means += f"<div class='mut arrsays'>{_e(arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
@@ -24872,20 +25099,57 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 # 1.0.8: the plain words first, the exact text the check wrote kept in a fold (round 18)
                 means += (f"<details class=errd><summary>The exact change</summary><code>{_e(str(i['exact'])[:400])}"
                           "</code></details>")
-            out.append(f"<tr id='{rid}'{' class=ign' if i['ignored'] else ''}><td class=pk>{pick}{cb}</td><td>"
-                       f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
-                       f"{' · ' if i['library'] and i['detail'] else ''}{_e(plural_fix(i['detail'])[:400])}"
-                       f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{means}{path}{advice}"
-                       f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
-                       f"<td class='act fx'><div class=acts>{acts}{ign}</div></td></tr>")
+            see = ""
+            if group is not None:
+                # the group row's fold opens when its link is followed (CSS :target, no script) and closes from the
+                # row's own link (it targets the row, not the fold)
+                nn = plural(len(group), i.get("members_noun") or "title", FILES_NOUNS.get(i.get("members_noun"))
+                            if i.get("members_noun") in FILES_NOUNS else None)
+                gan = row_id("grp", i["id"])
+                see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
+                       f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
+            cls_ = " ".join(x for x in (("ign" if i["ignored"] else ""), ("gm" if member else ""),
+                                        ("grow" if group is not None else "")) if x)
+            return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
+                    f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
+                    f"{' · ' if i['library'] and i['detail'] else ''}{_e(plural_fix(i['detail'])[:400])}"
+                    f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{means}{path}{advice}"
+                    f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
+                    f"<td class='act fx'><div class=acts>{acts}{see}{ign}</div></td></tr>")
+
+        for i in shown:
+            alone = not shared and not per_row and band_n[i["fix"]] < 2
+            if not shared and not per_row and not alone and i["fix"] != last:
+                # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
+                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {fix_advice_html(i['fix'])}"
+                           f"{fix_area_cmd(a, i['fix'])}{band_select(i)}</td></tr>")
+                last = i["fix"]
+            advice = f"<div class=mut><b>What to do:</b> {fix_advice_html(i['fix'])}</div>" if per_row else ""
+            if alone and i["fix"]:
+                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}"
+                          f"{fix_area_cmd(a, i['fix'])}</div>")
+                last = None
+            if i.get("members") and i["id"] in members_of:
+                ms_ = members_of[i["id"]]
+                out.append(f"</tbody><tbody class=grp id='{row_id('grp', i['id'])}'>")
+                out.append(row_html(i, advice, group=ms_))
+                for m in ms_[:FIX_GROUP_SHOWN]:
+                    # a member whose advice differs from its group's says its own
+                    madv = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(m['fix'])}</div>"
+                            if m.get("fix") and m["fix"] != i["fix"] else "")
+                    out.append(row_html(m, madv, member=True))
+                if len(ms_) > FIX_GROUP_SHOWN:
+                    out.append(f"<tr class=gm><td></td><td colspan=2 class=mut>… and {len(ms_) - FIX_GROUP_SHOWN} "
+                               "more</td></tr>")
+                out.append("</tbody><tbody>")
+            else:
+                out.append(row_html(i, advice))
         if not area and len(rows) > cap:
             out.append(f"<tr><td colspan=3 class=mut><a href='{_e(page_url('/fix', area=a, ignored='1' if show_ignored else ''))}'>"
                        f"Show all {len(rows)} →</a></td></tr>")
         out.append("</table>")
-        if area:
-            out.append(pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
-                "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages))
-        out.append(fold_)
+        pager_ = pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
+            "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages) if area else ""
         if hideable or stageable:
             # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
             # name its form), and sticks to the bottom of the window only while this section is on screen
@@ -24898,6 +25162,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                  else remuxlabel_bulk_button(rows) if a == "mislabeled-remux"
                                  else with_keep_fixed(replabel_bulk_button(rows), "audio_language")
                                  if a == "language" else replabel_bulk_button(rows) if a == "size" else ""))
+        # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
+        out.append(pager_)
+        out.append(fold_)
         out.append("</details></section>")
     if flash_at:                         # its area is empty now (the last row was hidden): the result above the list
         out.insert(bulk_at, flash_html(note))
@@ -36363,6 +36630,53 @@ def upgrade_chain_html(it, n):
     return "<ol class=chain>" + "".join(items) + "</ol>"
 
 
+def loop_chain_pick(r):
+    """a flagged title's one import that says what went wrong (A1): its newest import that scored lower than the file
+    it replaced, else its newest import, as a small dict (date, rank, score, change, the replaced file's rank, score
+    and name, and whether that file's score came from a legacy import label: A22); None without a chain"""
+    ch = [c for c in (r.get("chain") if isinstance(r, dict) and isinstance(r.get("chain"), list) else [])
+          if isinstance(c, dict)]
+    down = [c for c in ch if c.get("change") == "down"]
+    c = (down or ch or [None])[-1]
+    if not c:
+        return None
+    return {"date": str(c.get("date") or "")[:40], "tier": rank_words(c.get("tier")), "score": _score_int(c.get("score")),
+            "change": str(c.get("change") or "")[:8], "old_tier": rank_words(c.get("old_tier")),
+            "old_score": _score_int(c.get("old_score")), "old": str(c.get("old") or "")[:300],
+            "legacy": chain_replaced_legacy(c)}
+
+
+def chain_replaced_legacy(c):
+    """did this import replace a file whose score came from a legacy import label (LEGACY264/265/HQ/LO, A22)? Such a
+    "worse" copy beat a bookkeeping score, not a real release"""
+    return isinstance(c, dict) and bool(LEGACY_RX.search(f"{c.get('old') or ''} {c.get('old_tier') or ''}"))
+
+
+LEGACY_CHIP = ("<span class='pill p-off' title='The file it replaced scored only from its legacy import label: a "
+               "bookkeeping score, not a real downgrade'>replaced a legacy label</span>")
+
+
+def loop_chain_html(c):
+    """a Looping titles row's one chain line (A1): "25 days ago · LQ 1,950 ▼ · replaced no rank 2,000 (old.mkv)", and
+    the legacy label chip when the replaced file's score came from one"""
+    if not isinstance(c, dict):
+        return ""
+    arrow = {"down": "<span class=bad title='scored lower than the file it replaced'>▼</span>",
+             "up": "<span class=ok title='scored higher than the file it replaced'>▲</span>",
+             "same": "<span class=mut title='the same score as the file it replaced'>=</span>"}.get(c.get("change"), "")
+    sc = c.get("score")
+    now_ = " ".join(x for x in (_e(c.get("tier") or ""), f"{sc:,}" if isinstance(sc, int) else "", arrow) if x)
+    old = ""
+    if c.get("old_tier") or isinstance(c.get("old_score"), int) or c.get("old"):
+        o = c.get("old_score")
+        old = (" · replaced " + " ".join(x for x in (_e(c.get("old_tier") or ""),
+                                                     f"{o:,}" if isinstance(o, int) else "?") if x)
+               + (f" <span class=chainold>({_e(os.path.basename(c['old']))})</span>" if c.get("old") else ""))
+    return (f"<div class='mut chainl'>{_when(c.get('date')) if c.get('date') else ''}"
+            + (" · " if c.get("date") and now_ else "") + now_ + old
+            + (f" {LEGACY_CHIP}" if c.get("legacy") else "") + "</div>")
+
+
 # a kind of upgrade search as Upgrades' table names it, and what its imports per search suggest
 def lane_suggest_words(v):
     """a lane's suggestion in words (the report's own words name a config key): "" when there are too few searches
@@ -41348,6 +41662,129 @@ def fix_advice_order(rows):
     order = list(dict.fromkeys(i["fix"] for i in rows))
     n = collections.Counter(i["fix"] for i in rows)
     return sorted(rows, key=lambda i: (n[i["fix"]] < 2, order.index(i["fix"])))
+
+
+FIX_GROUP_MIN = 2                 # a group of one stays a normal row
+FIX_GROUP_SHOWN = 200             # member rows a group row's fold lists
+
+
+def fix_seen_before(it, seen):
+    """was this To fix row there on the last scan (seen: that scan's ids)? Under its own id, an id it had before
+    (N8's "was"), or, for a group row, as one of its titles: a regrouped row never alerts as new again"""
+    if it.get("id") in seen:
+        return True
+    return any(w in seen for w in list(it.get("was") or ()) + list(it.get("members") or ()))
+
+
+def fix_group_key(it):
+    """a row's advice band, as a short key for "Select all N in this group" (?select_all=<area>:<key>): page-only,
+    never stored, so it may follow the words (a band is the rows that share their advice)"""
+    return "g" + hashlib.sha1(str(it.get("fix") or "").encode("utf-8", "replace")).hexdigest()[:8]
+
+
+def fix_group_rows(items, cfg, state):
+    """1.0.8 (building block 3): rows that stand for one thing in N places become one group row, counted once, their
+    rows kept (ids unchanged: Hide, the gates and the journal still name them) and listed in the group row's fold.
+    A row joins the group its "gspec" names unless it is hidden, resolved, staged, a note or filed as fine (those stay
+    rows of their own); a group of one stays a normal row. state(row): fix_items' hidden and new for the group row.
+    -> items with each group row before its first member; members get "grouped" (the group row's id) and "info" (a
+    note: not counted, never alerting)"""
+    by = collections.OrderedDict()
+    for it in items:
+        gs = it.get("gspec")
+        if isinstance(gs, dict) and isinstance(gs.get("id"), str) and gs["id"] and not it.get("ignored") and \
+                not it.get("resolved") and not it.get("staged") and not it.get("info") and not it.get("filed"):
+            by.setdefault(gs["id"], []).append(it)
+    first = {}
+    for gid, ms in by.items():
+        if len(ms) < FIX_GROUP_MIN:
+            continue
+        g = fix_group_row(gid, ms, cfg)
+        if not g:
+            continue
+        state(g)
+        for m in ms:
+            m["grouped"], m["info"] = gid, True
+        first[id(ms[0])] = g
+    if not first:
+        return items
+    out = []
+    for it in items:
+        if id(it) in first:
+            out.append(first[id(it)])
+        out.append(it)
+    return out
+
+
+def group_detail(details):
+    """a group row's one detail line from its members' (in order, repeats gone): one when they agree; "0.21 GB/h to 0.3
+    GB/h; TAoE is usually 0.74 GB/h…" when only their first part differs (a size row's own number); else the first two
+    and +N more"""
+    if len(details) <= 1:
+        return details[0] if details else ""
+    heads, tails = zip(*[(d.split("; ", 1) + [""])[:2] for d in details])
+    if len(set(tails)) == 1 and tails[0]:
+        def num(h):
+            m_ = re.match(r"[0-9.]+", h)
+            try:
+                return float(m_.group(0)) if m_ else 0.0
+            except ValueError:
+                return 0.0
+        hs = sorted(heads, key=num)
+        return f"{hs[0]} to {hs[-1]}; {tails[0]}"
+    return "; ".join(details[:2]) + (f"; +{len(details) - 2} more" if len(details) > 2 else "")
+
+
+def fix_group_row(gid, ms, cfg=None):
+    """one group row from its member rows (fix_group_rows): its words by the group's kind, the members' ids, and, when
+    every member has Let the upgrade search replace…, one button for them all: the same gate (REPLABEL_POST), named by
+    the group row's id, which the service turns back into its members' ids from its own To fix list (fix_group_members)"""
+    gs = ms[0]["gspec"]
+    kind = gs.get("kind")
+    n = len(ms)
+    libs = list(dict.fromkeys(str(m.get("library")) for m in ms if m.get("library")))
+    g = {"id": gid, "area": ms[0]["area"], "library": ", ".join(libs) or None, "what": "", "detail": "",
+         "fix": ms[0].get("fix") or "", "cmd": None, "link": None, "overlay": None,
+         "members": [m["id"] for m in ms], "gkind": kind}
+    details = list(dict.fromkeys(str(m.get("detail") or "") for m in ms if m.get("detail")))
+    if kind == "first-tip":
+        who = str(gs.get("who") or "")
+        g["what"] = f"{plural(n, 'title')}: {who} is in the file, just not first"
+        g["fix"] = LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(cfg or {}, who))
+        g["members_noun"] = "title"
+    elif kind == "first-legacy":
+        who = str(gs.get("who") or "") or "the original language"
+        g["what"] = f"{plural(n, 'title')}: {who} is in the file, just not first"
+        g["detail"] = "legacy-labelled files"
+        g["members_noun"] = "title"
+    elif kind == "episodes":
+        g["what"] = f"{gs.get('title') or ms[0].get('what')} · {plural(n, 'episode')}"
+        g["detail"] = group_detail(details)
+        g["link"], g["members_noun"] = ms[0].get("link"), "episode"
+        if gs.get("igroup"):
+            g["igroup"] = gs["igroup"]
+        ref = fix_ref(ms[0])
+        if ref:
+            g["ref"] = ref
+    elif kind == "libraries":
+        g["what"] = f"{ms[0].get('what')} · in {plural(n, 'library', 'libraries')}"
+        g["detail"] = details[0] if details else ""
+        g["members_noun"] = "library"
+        for k in ("why", "exact", "ext", "means"):
+            if ms[0].get(k):
+                g[k] = ms[0][k]
+    else:
+        return None
+    if any(m.get("legacy") for m in ms):
+        g["legacy"] = True
+    gates = [m.get("gate") for m in ms]
+    if all(isinstance(x, dict) and x.get("action") == REPLABEL_POST for x in gates):
+        k = sum(_int(m.get("replabel_n")) or 1 for m in ms)
+        g["gate"] = {"action": REPLABEL_POST, "fields": {"id": gid}, "cls": "",
+                     "label": (f"Let the upgrade search replace the first {REPLABEL_MAX}…" if k > REPLABEL_MAX else
+                               f"Let the upgrade search replace these {k}…")}
+        g["replabel_n"] = k
+    return g
 
 
 def fix_row_live(i):
@@ -61032,8 +61469,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                               self.service.flash.get(q.get("msg", ""), ""),
                                               self.service.flash.get(q.get("error", ""), ""), q.get("dir", "asc"),
                                               libs, self.service.commands_sent(), lib,
-                                              select_all=q.get("select_all") if re.match(
-                                                  r"^[a-z0-9_-]{1,40}\Z", q.get("select_all") or "") else False,
+                                              select_all=q.get("select_all") if FIX_SELECT_RX.match(
+                                                  q.get("select_all") or "") else False,
                                               at=q.get("at") if q.get("at") in FIX_AREAS else None,
                                               bad_area=q.get("area") if q.get("area") and not area else None,
                                               checked=any(isinstance(j, dict) and j.get("rc") is not None
@@ -61960,9 +62397,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 got = self._form(BULK_HIDE_FORM_MAX, pairs=True)
                 f = dict(got)
-                if f.get("days") != "30":
+                if f.get("days") not in BULK_HIDE_DAYS:
                     raise ValueError(STALE_FORM)
-                n = self.service.ignore_fix_bulk([v for k, v in got if k == "id"], "30")
+                n = self.service.ignore_fix_bulk([v for k, v in got if k == "id"], f["days"])
             except (ValueError, KeyError) as e:
                 bk = f.get("back") if f.get("back") in FIX_BACKS else ""
                 if bk and "text/html" in (self.headers.get("Accept") or ""):
@@ -61973,7 +62410,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._refused_page(400, arrtool.redact(e), "/fix")
             back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg", self.service.flash_error(
-                f"Hid {plural(n, 'row')} for 30 days. Show one again from the Hidden link above the list."))})
+                f"Hid {plural(n, 'row')} " + ("for good: they stay off To fix and never alert again" if
+                                              f["days"] == "forever" else "for 30 days")
+                + ". Show one again from the Hidden link above the list."))})
         if path == BULK_RENAME_POST:
             return self._bulk_rename_post()
         if path == WIZARD_POST:
@@ -62432,7 +62871,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "file")}
-        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        # a group row's one button (or its tick) names the group: its members' ids, from the service's own list
+        ids = svc.fix_group_members([v for k, v in got if k == "id"][:BULK_HIDE_MAX])
         shown = [v for k, v in got if k == "file"]
         # back to the tab the rows came from (Encodes far smaller, or Audio language)
         back = "/fix?area=size" if ids and all(str(i).startswith("size:") for i in ids) else "/fix?area=language"
@@ -64993,6 +65433,27 @@ CSS += (
     "\ntable.snapt :is(th,td).num{text-align:right}table.snapt tr.snapdiff td{background:color-mix(in srgb,var(--amber) 8%,transparent)}"
     # A24: Upgrades' Latest imports: the old rank, the arrow and the new rank stay on one line
     "\n@media (min-width:761px){#titles .tmove{flex-wrap:nowrap;white-space:nowrap}#titles .tmove>.nw{flex-wrap:nowrap}}"
+)
+
+
+# 1.0.8 package B1: To fix row structure. A group row's titles sit in its own fold, which opens when its "See the N"
+# link is followed (:target) and stays open while one of its rows is the target (a button pressed on it comes back
+# there); Filed as fine opens the same way. Explicit rules: no browser's own handling of a closed <details>.
+CSS += (
+    "\ntable.fixt tbody.grp:not(:target):not(:has(tr.gm:target))>tr.gm{display:none}"
+    "table.fixt tbody.grp:is(:target,:has(tr.gm:target)) a.gopen{display:none}"
+    "table.fixt tbody.grp:not(:target):not(:has(tr.gm:target)) a.gclose{display:none}"
+    "table.fixt tbody.grp>tr.gm>td:not(.pk){border-left:2px solid var(--line)}"
+    "table.fixt tbody.grp>tr.gm>td:nth-child(2){padding-left:14px}"
+    "table.fixt tr.grp a.bsel-g{margin-left:10px;font-weight:400;white-space:nowrap}"
+    "\ndiv.chainl{margin-top:3px}div.chainl .chainold{overflow-wrap:anywhere}"
+    "\nspan.fanch{display:block;height:0}div.filed{margin:10px 0}div.filed p.fsum{margin:6px 0}"
+    "div.filed p.fsum a::before{content:'▸ ';color:var(--mut)}div.filed p.fsum a.fclose::before{content:'▾ '}"
+    "div.filed:not(:target)>.fbody,div.filed:not(:target) a.fclose,div.filed:target a.fopen{display:none}"
+    "div.filed h4.fwhy{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--text);max-width:110ch}"
+    "div.filed ul.fcols{columns:3 16em;column-gap:24px;margin:0 0 8px;padding-left:18px;font-size:13px}"
+    "div.filed ul.fcols>li{break-inside:avoid;margin:0 0 2px}"
+    "\ntable.pft details.pfal>summary{cursor:pointer}table.pft details.pfal[open]>summary{margin-bottom:4px}"
 )
 
 
