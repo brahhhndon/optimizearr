@@ -10602,6 +10602,7 @@ def unknown_groups(model, clients, days, collect=None):
             names = set(R["tier_cf"].values()) | set(GROUP_CF_EXTRA)
             builds[src] = ([cf for nm, cf in R["cfs"].items() if nm in names], app)
         cfs, _ = builds[src]
+        runtimes = None                         # {item id: minutes}, read once, only when an unknown group was grabbed
         for r in grab_history(cli, since):
             title = r.get("sourceTitle") or ""
             g = ((r.get("data") or {}).get("releaseGroup") or _parse_ctx(title)["group"] or "").strip()
@@ -10625,7 +10626,50 @@ def unknown_groups(model, clients, days, collect=None):
                 e["ai_dub"] = title[:300]
             if n not in e["instances"]:
                 e["instances"].append(n)
+            # 1.0.8 (item 8): what this grab was (codec, source, size an hour), for a suggested rank from local data
+            if len(e.setdefault("ev", [])) < ESTIMATE_EVIDENCE_MAX:
+                if runtimes is None:
+                    runtimes = _item_runtimes(cli, app)
+                e["ev"].append(grab_evidence(n, app, title, (r.get("data") or {}).get("size"),
+                                             runtimes.get(r.get("movieId" if app == "radarr" else "seriesId"))))
     return res
+
+
+ESTIMATE_EVIDENCE_MAX = 30
+
+
+def _item_runtimes(cli, app):
+    """{item id: runtime minutes} (a movie's, or a series' per episode), {} when the arr can't say"""
+    try:
+        items = cli.get("/movie" if app == "radarr" else "/series") or []
+    except Exception:                           # noqa: BLE001  no size an hour then, the rest still counts
+        return {}
+    return {it.get("id"): it.get("runtime") for it in items if isinstance(it, dict) and it.get("id") is not None
+            and isinstance(it.get("runtime"), (int, float)) and not isinstance(it.get("runtime"), bool)}
+
+
+_EST_X265 = re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I)
+_EST_X264 = re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)
+
+
+def grab_evidence(inst, app, title, size, runtime_min):
+    """one grab as an estimate reads it: {"inst", "app", "title", "codec", "source", "res", "pack", "gib", "gbh"}.
+    The size an hour only for a single movie or episode with a runtime (a season pack's size covers many)"""
+    t = str(title or "")[:300]
+    ctx = _parse_ctx(t)
+    x265, x264 = bool(_EST_X265.search(t)), bool(_EST_X264.search(t))
+    codec = "x265" if x265 and not x264 else "x264" if x264 and not x265 else None
+    source = "remux" if ctx["modifier"] == 5 else ctx["source"]
+    pack = ctx["release_type"] == 3
+    try:
+        b = float(size)
+    except (TypeError, ValueError):
+        b = 0.0
+    gib = round(b / 2 ** 30, 2) if b > 0 else None
+    h = (runtime_min or 0) / 60 if isinstance(runtime_min, (int, float)) and not isinstance(runtime_min, bool) else 0
+    gbh = round(b / 1e9 / h, 2) if b > 0 and h >= 0.25 and not pack else None
+    return {"inst": inst, "app": app, "title": t, "codec": codec, "source": source, "res": ctx["resolution"],
+            "pack": pack, "gib": gib, "gbh": gbh}
 
 
 def who_is(model):
@@ -10741,6 +10785,180 @@ def unplaced_suggestions(d, groups_rep=None, trash_rep=None, known_groups=None, 
     return out[:most]
 
 
+# ---- a suggested rank for a new group from local data only (1.0.8, item 8): what its grabs were (codec, source,
+# size an hour) against the sizes of the groups you rank (group-audit's rank_norms), and the LQ title patterns in
+# data/tiers.json. Never fetched, never staged: the page shows it beside the rank list, and picks it in the list only
+# when the evidence is strong. It never suggests a top rank: x265 Tier 7 and x264 Tier 2 at most.
+ESTIMATE_TIERS = ("mid", "compact", "t2", "t3", "lq", "none")
+ESTIMATE_WORDS = {"mid": "x265 Tier 7", "compact": "x265 Tier 8 (compact)", "t2": "x264 Tier 2", "t3": "x264 Tier 3",
+                  "lq": "LQ, blocked", "none": "leave it unranked (scores 0)"}
+ESTIMATE_MIN_GRABS = 3          # strong: this many grabs that agree on codec, source, size and rank
+ESTIMATE_SIZE_SPREAD = 2.0      # ... and their sizes an hour within this factor of each other
+ESTIMATE_RES_FACTOR = {720: 0.5, 1080: 1.0, 2160: 4.0}
+ESTIMATE_X265_COMPACT_GBH = 1.0     # with no size norms yet: an x265 1080p encode under this is a compact one
+_SOURCE_WORDS = {"webdl": "WEB-DL", "webrip": "WEBRip", "bluray": "BluRay", "hdtv": "HDTV", "remux": "Remux"}
+_X265_NOT_MID_REF = ("compact", "compact2", "megusta", "fallback")
+
+
+def rank_norms(d, app, bands, min_n=5):
+    """[{"tier", "res", "codec", "n", "median"}]: the usual size an hour (GB) of the files of the groups you rank, per
+    rank, resolution and codec, from group-audit's size_bands (x265 files by their x265 rank, x264 files by this app's
+    x264 tier). The new groups' suggested rank compares against these"""
+    x265 = {}
+    for k, t in (d.get("x265_tiers") or {}).items():
+        for nm in t.get("names") or []:
+            x265.setdefault(str(nm).lower(), k)
+    vals = collections.defaultdict(list)
+    for (g, res, codec), b in bands.items():
+        tier = x265.get(g) if codec == "x265" else _our_x264_tier(d, app, g) if codec == "x264" else None
+        if tier:
+            vals[(tier, res, codec)] += [x[0] for x in b.get("rows") or []]
+    out = []
+    for (tier, res, codec), xs in sorted(vals.items(), key=lambda kv: (kv[0][2], kv[0][1], kv[0][0])):
+        if len(xs) >= min_n:
+            xs = sorted(xs)
+            out.append({"tier": tier, "res": res, "codec": codec, "n": len(xs), "median": round(xs[len(xs) // 2], 2)})
+    return out
+
+
+def _est_median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else None
+
+
+def _nearest(gbh, refs):
+    """the key whose reference size is nearest gbh (by ratio), refs [(size, key)]"""
+    return min(refs, key=lambda r: abs(math.log(gbh / r[0])))[1]
+
+
+def _grab_estimate(d, ev, norms, lq_rx):
+    """one grab -> (rank key or None, why)"""
+    for nm, rx in lq_rx:
+        if rx.search(ev.get("title") or ""):
+            return "lq", f"its name matches the LQ title pattern {nm} in the rank data"
+    codec, src, gbh, res = ev.get("codec"), ev.get("source"), ev.get("gbh"), ev.get("res") or 1080
+    if src == "remux" or codec not in ("x264", "x265"):
+        return None, ""
+    here = [x for x in norms if x.get("res") == res and x.get("codec") == codec]
+    f = ESTIMATE_RES_FACTOR.get(res, 1.0)
+    if codec == "x265":
+        mid = _est_median([x["median"] for x in here if x["tier"] not in _X265_NOT_MID_REF])
+        small = _est_median([x["median"] for x in here if x["tier"] in ("compact", "compact2")])
+        if gbh is None:
+            return "mid", "an x265 encode (no size to compare)"
+        if mid and small:
+            k = _nearest(gbh, [(mid, "mid"), (small, "compact")])
+        elif mid:
+            k = "compact" if gbh < 0.5 * mid else "mid"
+        else:
+            k = "compact" if gbh < ESTIMATE_X265_COMPACT_GBH * f else "mid"
+            return k, (f"an x265 encode at {ESTIMATE_X265_COMPACT_GBH * f:g} GB/h or more" if k == "mid" else
+                       f"a compact x265 encode, under {ESTIMATE_X265_COMPACT_GBH * f:g} GB/h") + \
+                " (no group-audit sizes yet to compare with)"
+        return k, ("an x265 encode sized like the x265 groups you rank" if k == "mid" else
+                   "an x265 encode much smaller than the x265 groups you rank")
+    lg = (d.get("large264") or {}).get(ev.get("app")) or {}
+    gib = ev.get("gib")
+    if res == 1080 and gib and not ev.get("pack") and isinstance(lg.get("min"), (int, float)) and \
+            lg["min"] < gib <= (lg.get("max") or 1e9):
+        return "none", "big x264 encodes already score Large x264 (2450) while the group has no rank"
+    if src in ("webrip", "hdtv"):
+        return "t3", f"an x264 {_SOURCE_WORDS[src]}"
+    if gbh is None:
+        return "t3", "an x264 encode (no size to compare)"
+    refs = [(x["median"], "t2" if x["tier"] in ("t1", "t2") else "t3") for x in here
+            if x["tier"] in ("t1", "t2", "t3") and x.get("median")]
+    if not refs:
+        lo = float(d.get("lo_gbh") or 2.0) * f
+        k = "t2" if gbh >= lo else "t3"
+        return k, (f"an x264 encode at {lo:g} GB/h or more" if k == "t2" else f"a small x264 encode, under {lo:g} "
+                   "GB/h") + " (no group-audit sizes yet to compare with)"
+    k = _nearest(gbh, refs)
+    return k, ("an x264 encode sized like your x264 Tier 1-2 groups" if k == "t2" else
+               "a small x264 encode, sized like your x264 Tier 3 groups")
+
+
+def estimate_rank(d, group, evidence, norms=None):
+    """-> {"tier", "strong", "grabs", "basis", "why", "label"} for a release group no rank knows, from its grabs
+    (grab_evidence rows) and the sizes of the groups you rank ({library: rank_norms}); None for a group a rank already
+    holds. tier None: not enough to suggest. strong: ESTIMATE_MIN_GRABS or more grabs that agree on codec, source,
+    size an hour and rank: the page may pick it in the rank list (the owner still presses Stage). A suggestion is
+    never above x265 Tier 7 or x264 Tier 2 (ESTIMATE_TIERS)."""
+    if not isinstance(group, str) or group_position(d, group):
+        return None
+    lq_rx = []
+    for nm, rx in d.get("lq_title") or []:
+        try:
+            lq_rx.append((nm, re.compile(rx, re.I)))
+        except re.error:
+            pass
+    norms = norms if isinstance(norms, dict) else {}
+    per = []
+    for ev in evidence or []:
+        if not isinstance(ev, dict):
+            continue
+        nr = norms.get(ev.get("inst"))
+        k, why = _grab_estimate(d, ev, nr if isinstance(nr, list) else [], lq_rx)
+        if k:
+            per.append((k, why, ev))
+    n = len(per)
+    codecs = sorted({ev.get("codec") for _, _, ev in per if ev.get("codec")})
+    sources = [s for s in dict.fromkeys(_SOURCE_WORDS.get(ev.get("source"), "") for _, _, ev in per) if s]
+    sizes = [ev["gbh"] for _, _, ev in per if isinstance(ev.get("gbh"), (int, float))]
+    gbh = _est_median(sizes)
+    basis = plural_n(n, "grab") + (": " + " ".join(x for x in ("/".join(codecs), " and ".join(sources[:3])) if x)
+                                 if codecs or sources else "") + \
+        (f", about {gbh:.1f}".rstrip("0").rstrip(".") + " GB/h" if gbh else "")
+    out = {"tier": None, "strong": False, "grabs": n, "basis": basis, "why": "", "label": ""}
+    if not n:
+        out["why"] = "no grab says its codec (x264 or x265)"
+        return out
+    if len(codecs) > 1:
+        out["why"] = "its grabs mix x264 and x265"
+        return out
+    ks = collections.Counter(k for k, _, _ in per)
+    # grabs that point to different ranks lean to the lower one (an estimate never rounds up)
+    order = {"lq": 0, "none": 1, "compact": 2, "t3": 3, "t2": 4, "mid": 5}
+    k = "lq" if "lq" in ks else min(ks, key=lambda x: order[x])
+    if k not in ESTIMATE_TIERS:                 # the cap, checked once more
+        return out
+    spread = len(sizes) >= ESTIMATE_MIN_GRABS and min(sizes) > 0 and max(sizes) / min(sizes) <= ESTIMATE_SIZE_SPREAD
+    out.update(tier=k, label=ESTIMATE_WORDS[k], why=next(w for x, w, _ in per if x == k),
+               strong=bool(n >= ESTIMATE_MIN_GRABS and len(ks) == 1 and len(sources) <= 1 and
+                           (k == "lq" or spread)))
+    if len(ks) > 1:
+        out["why"] = "its grabs point to different ranks; the lower one"
+    return out
+
+
+def estimate_words(est):
+    """'Suggested: x265 Tier 7 (based on 3 grabs: x265 WEB-DL, about 3 GB/h). An estimate: why' when strong, else
+    'Suggested rank: not enough to suggest (...)', with the rank it leans to when there is one"""
+    if not isinstance(est, dict):
+        return ""
+    basis = str(est.get("basis") or "")[:200]
+    t = est.get("tier") if est.get("tier") in ESTIMATE_TIERS else None
+    why = str(est.get("why") or "")[:200]
+    if t and est.get("strong") is True:
+        return f"Suggested: {ESTIMATE_WORDS[t]} (based on {basis}). An estimate: {why}"
+    if t:
+        return (f"Suggested rank: not enough to suggest (based on {basis}; it leans to {ESTIMATE_WORDS[t]}, but "
+                f"{ESTIMATE_MIN_GRABS} grabs that agree on codec, source and size are needed)")
+    return f"Suggested rank: not enough to suggest (based on {basis}" + (f": {why})" if why else ")")
+
+
+def read_rank_norms(model):
+    """{library: rank_norms} from the last group-audit, {} without one"""
+    rep = read_json_quiet(state_path(model, "group-audit.json"))
+    out = {}
+    for n, v in ((rep or {}).get("instances") or {}).items() if isinstance((rep or {}).get("instances"), dict) \
+            else ():
+        if isinstance(v, dict) and isinstance(v.get("rank_norms"), list):
+            out[n] = [x for x in v["rank_norms"] if isinstance(x, dict) and isinstance(x.get("median"), (int, float))
+                      and x["median"] > 0]
+    return out
+
+
 def cmd_groups_report(model, args):
     banner(model, "groups-report")
     clients = connect(model, args.only)
@@ -10754,11 +10972,17 @@ def cmd_groups_report(model, args):
     for g in found:
         seen.setdefault(g.lower(), now().isoformat(timespec="seconds"))
     known = who_is(model)
+    norms = read_rank_norms(model)
     rows = []
     for g, v in sorted(found.items(), key=lambda kv: (-kv[1]["grabs"], kv[0])):
         s = suggest_rank(known.get(g.lower(), [])) or {}
+        v = dict(v)
+        ev = v.pop("ev", None)
+        # a guide's verdict (the watchers) comes first; with none, an estimate from the grabs themselves (1.0.8)
+        est = None if s else estimate_rank(model.d, g, ev, norms)
         rows.append(dict(group=g, new=g in new, known=known.get(g.lower(), [])[:4], suggest=s.get("tier"),
-                         suggest_from=s.get("source"), suggest_second=s.get("second"), **v))
+                         suggest_from=s.get("source"), suggest_second=s.get("second"), **v,
+                         **({"estimate": est} if est else {})))
     write_json_atomic(state_path(model, "groups-report.json"),
                       {"at": now().isoformat(timespec="seconds"), "days": args.days, "groups": rows, "new": new},
                       indent=1)
@@ -10773,7 +10997,8 @@ def cmd_groups_report(model, args):
         print(f"  {'NEW ' if r['new'] else '    '}{r['group']:20} {r['grabs']:4} grab(s)  {', '.join(r['instances'])}"
               f"\n        e.g. {r['example']}" + (f"\n        known as: {'; '.join(r['known'])}" if r["known"] else "")
               + (f" -> suggested: {SUGGEST_LABELS[r['suggest']]} ({r['suggest_from']})"
-                 + (f"; {r['suggest_second']}" if r["suggest_second"] else "") if r["suggest"] else ""))
+                 + (f"; {r['suggest_second']}" if r["suggest_second"] else "") if r["suggest"] else "")
+              + (f"\n        {estimate_words(r['estimate'])}" if r.get("estimate") else ""))
     if new:
         print(f"GROUPS REPORT: {len(new)} new group(s): {', '.join(new)}")
         return 1
@@ -24504,15 +24729,17 @@ def cmd_group_audit(model, args):
         # 1.0.6: LEGACY265 files get a band of their own (the library's other LEGACY265 files): a starved one is
         # listed, and To fix offers Let the upgrade search replace it… (relabel-replace --reason small); the other
         # legacy labels stay out
-        small = size_outliers(size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
-                                                 if v[1] not in REPLABEL_SMALL_FROM]))
+        bands = size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
+                                   if v[1] not in REPLABEL_SMALL_FROM])
+        small = size_outliers(bands)
         # the real groups' rows keep their 1.0.5 cap of 300 (the same rows and counts as before); the LEGACY265
         # band's rows have a cap of their own, after them
         real = [r for r in small if r.get("group_name") not in REPLABEL_SMALL_FROM]
         leg = [r for r in small if r.get("group_name") in REPLABEL_SMALL_FROM]
         small = real[:SIZE_OUTLIERS_MAX] + leg[:SIZE_OUTLIERS_MAX]
+        # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
-                               "size_outliers": small}
+                               "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
         total += len(rows)
         by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)
         print(f"\n===== {n}: {len(files)} file(s), {empty} with no release group stored, {len(rows)} where the name "
@@ -38185,6 +38412,11 @@ ARR_SETTINGS_HOST_KEEP = ("bindAddress", "port", "sslPort", "enableSsl", "launch
 # a field whose name says this is a secret: its value is never kept, only whether it is set
 _SETTINGS_SECRET_RX = re.compile(r"pass|key|token|secret|cookie|auth|credential|user|login|session|cert|sid|hash|"
                                  r"webhook|signature|private|chatid|channel|topic|email|phone|recipient", re.I)
+# 1.0.8 (item 57): a name that is a secret only because it says "hash" (Reject Blocklisted Torrent Hashes While
+# Grabbing) is compared when its value is a yes/no switch: a bool holds no secret. Any other secret word in the name
+# (pass, key, token, cookie...), a privacy flag or a password field still masks it, and a "hash" field holding text
+# (a pass hash) stays "(set)"
+_SETTINGS_SECRET_NO_HASH_RX = re.compile(_SETTINGS_SECRET_RX.pattern.replace("hash|", ""), re.I)
 # plain text fields kept as they are (after the secret check)
 _SETTINGS_PLAIN = {"host", "urlbase", "category", "moviecategory", "tvcategory", "musiccategory", "directory",
                    "moviedirectory", "tvdirectory", "destination", "destinationdirectory", "watchfolder", "nzbfolder",
@@ -38238,7 +38470,7 @@ def _settings_value(name, v, private=None, ftype=None):
     empty = v in (None, "", [], {})
     nm = str(name or "")
     if (private not in (None, "", "normal")) or str(ftype or "").lower() in ("password", "hidden") or \
-            _SETTINGS_SECRET_RX.search(nm):
+            (_SETTINGS_SECRET_NO_HASH_RX.search(nm) if isinstance(v, bool) else _SETTINGS_SECRET_RX.search(nm)):
         return "(empty)" if empty else "(set)"
     if isinstance(v, bool) or v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)):
         return v
@@ -38315,6 +38547,9 @@ def _settings_diff_rec(a, b, prefix=""):
         va, vb = a.get(k), b.get(k)
         if isinstance(va, dict) and isinstance(vb, dict):
             out += _settings_diff_rec(va, vb, f"{prefix}{k}.")
+        elif va == "(set)" and isinstance(vb, bool) and "hash" in k.lower():
+            # a snapshot from before 1.0.8 kept a "hash" switch as "(set)": its first real value is no change
+            continue
         elif va != vb:
             out.append((f"{prefix}{k}", va, vb))
     return out
