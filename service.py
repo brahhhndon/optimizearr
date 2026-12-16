@@ -4714,8 +4714,14 @@ class Service:
         shipped = self._read_json(IMAGE_TIERS)
         for e in edits:
             if e["kind"] == "move":
-                arrtool.set_rank_move(doc, shipped, e["group"], e["tier"])
+                arrtool.set_rank_move(doc, shipped, e["group"], e["tier"], library=e.get("instance"))
         return doc
+
+    def library_rank_data(self, moves, lib):
+        """the tier data library lib would use with this rank-moves document: the image's tiers with the moves for
+        every library, then lib's own, laid on"""
+        base = arrtool.apply_rank_moves(self._read_json(IMAGE_TIERS), moves)[0]
+        return arrtool.library_tier_data(base, moves, lib)[0]
 
     def materialize(self, edits):
         """the tier data and config the edits make, from the live files (rebuilt from live every time, so an image
@@ -4768,23 +4774,44 @@ class Service:
         if k == "move":
             if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", edit.get("group") or ""):
                 raise ValueError("Group: use letters, digits and . _ + - only (up to 40 characters).")
+            # a move for one library only (rank-moves.json schema 2): a Managed library of the config, never a
+            # Read only one (its ranks are never planned)
+            lib = edit.get("instance") or None
+            if lib is not None and lib not in choices["libraries"]:
+                raise ValueError("Library: pick one of your Managed libraries from the list (a Read only or Language "
+                                 "guards only library has no ranks to move). Nothing was staged.")
+
+            def has_move(doc):
+                mm = doc["moves"] if lib is None else (doc.get("libraries") or {}).get(lib) or {}
+                return any(g.lower() == edit["group"].lower() for g in mm)
             if edit.get("tier") == arrtool.RANK_SHIPPED:
                 # back to this version's rank: only for a group with a move of the owner's, live or staged
                 mv = self.materialize_moves(self.pending_edits()) or arrtool.new_rank_moves()
-                if not any(g.lower() == edit["group"].lower() for g in mv["moves"]) and not any(
-                        g.lower() == edit["group"].lower() for g in self.live_moves()["moves"]):
-                    raise ValueError(f"{edit['group']} has no rank move of yours: it has this version's rank already")
+                if not has_move(mv) and not has_move(self.live_moves()):
+                    raise ValueError(f"{edit['group']} has no rank move of yours: it has this version's rank already"
+                                     if lib is None else f"{edit['group']} has no rank move of yours for {lib}: it "
+                                     "has the rank every library uses already")
             elif not edit.get("tier"):
                 raise ValueError("Pick a rank for the group first: nothing was staged")
             elif edit.get("tier") not in choices["tiers"]:
                 raise ValueError("Rank: pick one of the ranks in the list.")
             else:
                 # a move that would leave an x265 rank with no group (it would then match every x265 release) is
-                # refused in words, on the rank data the staged moves make
-                why = arrtool.move_refusal(self.materialize(self.pending_edits())[0], edit["group"], edit["tier"])
+                # refused in words, on the rank data the staged moves make (the library's own, for a library move)
+                if lib is None:
+                    d_ = self.materialize(self.pending_edits())[0]
+                else:
+                    mv = self.materialize_moves(self.pending_edits())
+                    if mv is None:
+                        raise ValueError("an old full copy of the tier data is in use: convert it on Changes first, "
+                                         "then move a group for one library. Nothing was staged.")
+                    d_ = self.library_rank_data(mv, lib)
+                why = arrtool.move_refusal(d_, edit["group"], edit["tier"])
                 if why:
                     raise ValueError(why + ". Nothing was staged.")
             edit = {"kind": "move", "group": edit["group"], "tier": edit["tier"]}
+            if lib is not None:
+                edit["instance"] = lib
         elif k == "score":
             if edit.get("instance") not in choices["libraries"]:
                 raise ValueError("Library: pick one of your libraries from the list.")
@@ -4850,8 +4877,14 @@ class Service:
             return                        # the model check in _write_pending has the last word
         if not isinstance(shipped, dict) or ma is None:
             return
-        old = {g.lower() for g, _, _ in arrtool.apply_rank_moves(shipped, mb)[1]} if mb is not None else set()
-        new = [(g, why) for g, _, why in arrtool.apply_rank_moves(shipped, ma)[1] if g.lower() not in old]
+        def unused(doc):
+            base, sk = arrtool.apply_rank_moves(shipped, doc)
+            out = [(g, None, why) for g, _, why in sk]
+            for lib in (doc or {}).get("libraries") or {}:
+                out += [(g, lib, why) for g, _, why in arrtool.library_tier_data(base, doc, lib)[1]]
+            return out
+        old = {(g.lower(), lib) for g, lib, _ in unused(mb)} if mb is not None else set()
+        new = [(g + (f" for {lib}" if lib else ""), why) for g, lib, why in unused(ma) if (g.lower(), lib) not in old]
         if new:
             g, why = new[0]
             if removing:
@@ -5567,7 +5600,7 @@ class Service:
         self._write_json(cpath, cfg)
         self._write_json(opath, ov)
         if moves is not None:
-            self._write_json(mpath, moves)
+            self._write_json(mpath, arrtool.rank_moves_to_save(moves))
         try:
             return arrtool.Model(data_path=IMAGE_TIERS if moves is not None else self.tiers_copy, config_path=cpath,
                                  overlay_path=opath, moves_path=mpath if moves is not None else False)
@@ -5607,7 +5640,7 @@ class Service:
                                    ("instances.json", cfg, cfg != live_cfg), ("overlay.json", ov, ov != live_ov)):
             path = os.path.join(self.pending_dir, name)
             if changed:
-                self._write_json(path, new)
+                self._write_json(path, arrtool.rank_moves_to_save(new) if name == arrtool.RANK_MOVES_FILE else new)
             elif os.path.exists(path):
                 os.remove(path)
         old = os.path.join(self.pending_dir, "tiers.json")       # a whole staged copy, from before rank-moves.json
@@ -7378,15 +7411,14 @@ class Service:
             doc = json.loads(raw)
         except ValueError:
             return raw, {}
-        mv = doc.get("moves") if isinstance(doc, dict) and isinstance(doc.get("moves"), dict) else {}
-        return raw, {str(g): str((m or {}).get("to")) for g, m in mv.items() if isinstance(m, dict)}
+        return raw, moves_by_label(doc if isinstance(doc, dict) else {})
 
     def moves_model_check(self, doc):
         """the checks a rank-moves roll back runs before anything is written: the live config loads in the arrtool
         model with these moves laid on the shipped tier data"""
         fd, chk = tempfile.mkstemp(prefix=".moves-check-", suffix=".json", dir=self.state_dir)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+            fh.write(json.dumps(arrtool.rank_moves_to_save(doc), indent=2, ensure_ascii=False) + "\n")
         try:
             arrtool.Model(data_path=IMAGE_TIERS, config_path=self.config_path, overlay_path=self.overlay_path,
                           need_overlay=False, moves_path=chk)
@@ -7402,7 +7434,7 @@ class Service:
         """what rolling rank-moves.json back to name changes, one line a group, in the page's words"""
         _text, doc = self._moves_backup(name)
         _raw, cur = self._live_moves()
-        old = {str(g): str(m.get("to")) for g, m in (doc.get("moves") or {}).items()}
+        old = moves_by_label(doc)
         out = []
         for g in sorted(set(cur) | set(old), key=str.lower):
             a, b = cur.get(g), old.get(g)
@@ -8101,7 +8133,8 @@ class Service:
         try:
             edits = pr.get("edits") or []
             cfg = self.materialize(edits)[1]
-            want = {arrtool.RANK_MOVES_FILE: self.materialize_moves(edits), "instances.json": cfg,
+            mv = self.materialize_moves(edits)
+            want = {arrtool.RANK_MOVES_FILE: None if mv is None else arrtool.rank_moves_to_save(mv), "instances.json": cfg,
                     "overlay.json": self.materialize_overlay(edits)}
             src = self.plan_sources(pr)
             for n in promote:
@@ -9493,9 +9526,10 @@ class Service:
             rows = self.ladder_cache[key]
         # a group that is the only one in its x265 rank can't be moved (move_refusal): its chip says so, no link
         sole = {}
-        for k, tt in model.d["x265_tiers"].items():
+        ld = model.d_for(lib) if lib else model.d                # the library's own rank moves laid on
+        for k, tt in ld["x265_tiers"].items():
             for g in tt.get("names") or []:
-                if isinstance(g, str) and k in arrtool.sole_group_ranks(model.d, g):
+                if isinstance(g, str) and k in arrtool.sole_group_ranks(ld, g):
                     sole[g.lower()] = tt.get("cf") or k
         allv = [v for v in ("Efficient", "Lossless", "Keep") if v in model.d.get("variants", {})]
         ic = model.c["instances"].get(lib) or {} if lib else {}
@@ -11831,29 +11865,34 @@ class Service:
             return self.simulate_cache[1]
         return {"pending": True}
 
-    def what_if(self, group, tier):
+    def what_if(self, group, tier, library=None):
         """offline tier-move simulation over the last audit / groups-report snapshots (no arr calls). Cached until
-        a snapshot, the tier data or the config changes; one computation at a time."""
+        a snapshot, the tier data or the config changes; one computation at a time. library: the move for that
+        Managed library only (scored there only)"""
         if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", group or ""):
             raise ValueError("What if moves one release group by its name: letters, digits and . _ + - only, up to "
                              "40 characters. A rank entry that is a pattern (like de[42]) can't be moved here")
         model = self.load_model()
+        library = library or None
+        if library is not None and library not in self.whatif_libs():
+            raise ValueError("Library: pick one of your Managed libraries from the list")
         tier = (tier or "").lower()
         if tier not in arrtool.whatif_targets(model.d):
             raise ValueError("pick one of the ranks in the list")
-        why = arrtool.move_refusal(model.d, group, tier)
+        why = arrtool.move_refusal(model.d if library is None else model.d_for(library), group, tier)
         if why:
             raise ValueError(why)
         stamp = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in
                       (os.path.join(self.state_dir, "snapshot-files.json.gz"),
                        os.path.join(self.state_dir, "snapshot-grabs.json.gz"), model.data_path, self.config_path,
                        self.overlay_path, self.moves_path))
-        key = (group.lower(), tier, stamp)
+        key = (group.lower(), tier, library, stamp)
         with self.whatif_lock:
             if key not in self.whatif_cache:
                 if len(self.whatif_cache) > 20:
                     self.whatif_cache.clear()
-                self.whatif_cache[key] = arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100)
+                self.whatif_cache[key] = arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100,
+                                                         library=library)
             return self.whatif_cache[key]
 
     def config_unedited(self):
@@ -12126,6 +12165,14 @@ class Service:
         except Exception:
             return []
 
+    def whatif_libs(self):
+        """the Managed libraries a rank move can be made for alone (What if's and Changes' library list); [] when the
+        config doesn't load"""
+        try:
+            return [n for n, c in self.load_model().c["instances"].items() if c.get("mode") == "tiered"]
+        except Exception:
+            return []
+
     def whatif_by_lib(self):
         """[(the Managed libraries sharing a ladder, the What if ranks that ladder uses)] for What if's grouped
         list; [] when the config doesn't load (the list is then one, best first)"""
@@ -12156,13 +12203,14 @@ class Service:
         except Exception:
             return ""
 
-    def whatif_now(self, group):
+    def whatif_now(self, group, library=None):
         """the What if rank that holds the group now ('none' when nothing ranks it), or '' when no single rank does
-        (a WEB or scene list) or the config doesn't load"""
+        (a WEB or scene list) or the config doesn't load. library: in that library (its own rank moves laid on)"""
         if not WHATIF_GROUP_RX.match(group or ""):
             return ""
         try:
-            return arrtool.rank_target(self.load_model().d, group) or ""
+            m = self.load_model()
+            return arrtool.rank_target(m.d_for(library) if library else m.d, group) or ""
         except Exception:
             return ""
 
@@ -15638,8 +15686,8 @@ def tier_ladder_rows(model, lib):
     lists = b.group_lists()
     for t in ("t1", "t2", "t3"):
         add(t, "x264", model.d["x264_tier_cf"][t], lists[t])
-    add("lq", "blocked", "LQ", model.d.get("lq_groups") or [])
-    add("lq_soft", "last resort", "LQ groups (last resort)", model.d.get("lq_soft") or [])
+    add("lq", "blocked", "LQ", b.d.get("lq_groups") or [])          # the library's own data: its rank moves
+    add("lq_soft", "last resort", "LQ groups (last resort)", b.d.get("lq_soft") or [])
     rows.sort(key=lambda r: -r["scores"]["Standard"])
     return rows
 
@@ -15987,6 +16035,11 @@ def materialize_import(cfg, e):
             ic["keep_formats"] = cur + [x for x in v["keep_formats"] if x not in cur]
 
 
+def moves_by_label(doc):
+    """{"GROUP" or "GROUP in LIBRARY": target}: every rank move of a rank-moves document, a library's own named"""
+    return {(g if lib is None else f"{g} in {lib}"): t for (g, lib), t in arrtool.rank_moves_flat(doc).items()}
+
+
 def materialize_cformat(ic, e):
     """one staged TRaSH custom format applied to one instance's config (in place): it replaces the custom_formats
     entry of the same name, or is added last"""
@@ -16056,6 +16109,11 @@ def _describe_edit(e):
         return ("Use this version's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "
                 "is kept in state/config-backups on Apply and no longer read")
     if e["kind"] == "move":
+        if e.get("instance"):            # a move for one library only (rank-moves.json schema 2)
+            if e.get("tier") == arrtool.RANK_SHIPPED:
+                return (f"{e['instance']}: move {e['group']} back to the rank every library uses (your move for "
+                        f"{e['instance']} only is taken out)")
+            return f"{e['instance']}: move {e['group']} to {tier_word(e['tier'])}, in {e['instance']} only"
         if e.get("tier") == arrtool.RANK_SHIPPED:
             return f"move {e['group']} back to this version's rank (your move is taken out)"
         return f"move {e['group']} to {tier_word(e['tier'])}" + (" (from your old tiers copy)" if e.get("from_copy")
@@ -25403,9 +25461,23 @@ def whatif_options(tiers, cur="", now="", by_lib=None):
 
 ONE_LIBRARY_RANK_NOTE = ("To change one library only, override the rank's score on <a href='/changes'>Changes</a>; it moves "
                          "every group in that rank.")
+# 1.0.8 (item 15): with two or more Managed libraries a group can be moved in one of them only
+ONE_LIBRARY_MOVE_NOTE = ("To move the group in one library only, pick it in the last list: every other library keeps "
+                         "its ranks, and that library's move wins over a move for every library. To move every group "
+                         "of a rank in one library, override the rank's score on <a href='/changes'>Changes</a>.")
 
 
-def whatif_form(tiers, group="", tier="", now="", by_lib=None):
+def whatif_lib_select(libs, lib="", name="lib"):
+    """the "in which library" list for a rank move: every library (the default, sent blank), or one Managed library
+    only. Nothing with fewer than two Managed libraries (every library is the one)"""
+    if not libs or len(libs) < 2:
+        return ""
+    return (f"<select name={name} aria-label='In which library'><option value=''>in every library</option>" +
+            "".join(f"<option value='{_e(n)}'{' selected' if n == lib else ''}>in {_e(n)} only</option>" for n in libs)
+            + "</select> ")
+
+
+def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None):
     opts = whatif_options(tiers, tier or now, now, by_lib)
     groups = "".join(f"<option value='{_e(g)}'>" for g in known_groups()[:400])
     # a phone: the words above, the field and the rank list full width, "to" left out (as Add a change's form)
@@ -25414,12 +25486,12 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None):
             f"<input name=group aria-label='Release group' value='{_e(group)}' required maxlength=40 list=wgroups "
             f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+-]+' size=14><datalist id=wgroups>{groups}</datalist> "
             f"<span class=wto>to</span> <select name=tier required aria-label='Rank (best first)'>{opts}</select> "
-            "<button>Show</button></form>"
+            f"{whatif_lib_select(libs, lib)}<button>Show</button></form>"
             "<p class=mut>Read only: scores the files from the last library audit and the grabs from the last "
             "release-group report with the group moved. Nothing is changed. New groups the jobs found are on "
             "<a href='/fix?area=newgroups'>To fix → New release groups</a>; every rank is on "
             "<a href='/tiers'>Ranks</a>.</p>"
-            f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>" + (
+            f"<p class=mut>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</p>" + (
                 "<p class=mut>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
                 "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 releases, a size "
                 "rule; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
@@ -25488,12 +25560,18 @@ def whatif_stacked(r):
                if isinstance(res, dict) for k in ("files_stacked", "grabs_stacked"))
 
 
-def render_whatif(r, tiers, group, tier, now="", by_lib=None):
+def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None):
     data = bool(r.get("files_at") or r.get("grabs_at"))
     same = bool(now) and now == tier
-    lead = (f"<p class=pans><b>Nothing would change</b>: {_e(group)} is already in {_e(whatif_now_words(now))}. "
-            "Pick another rank to see what a move would do.</p>" if same else whatif_lead(r, group, tier))
-    out = [lead, LADDER_NOTE, whatif_form(tiers, group, tier, now=now, by_lib=by_lib), whatif_codec_note(r, tier)]
+    where_ = f" in {lib}" if lib else ""
+    lead = (f"<p class=pans><b>Nothing would change</b>: {_e(group)} is already in {_e(whatif_now_words(now))}"
+            f"{_e(where_)}. Pick another rank to see what a move would do.</p>" if same else whatif_lead(r, group, tier))
+    out = [lead, LADDER_NOTE, whatif_form(tiers, group, tier, now=now, by_lib=by_lib, lib=lib, libs=libs),
+           whatif_codec_note(r, tier)]
+    if lib:
+        out.append(f"<p class=mut>A move for {_e(lib)} only: only {_e(lib)} is scored below, every other library keeps "
+                   "its ranks.</p>")
+    stage_f = {"group": group, "tier": tier, "library": lib}
     stacked = whatif_stacked(r)
     if stacked and not same:
         out.append(f"<section class=warn><p><b>{plural(stacked, 'file or grab', 'files and grabs')} would match two "
@@ -25548,15 +25626,15 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None):
         # a move that only makes files score lower isn't pushed: Stage is a plain button then
         tot = whatif_totals(r)
         loud = "" if (tot["down"] and not tot["up"]) or stacked else "pri"
-        out.append("<section>" + post_form("/changes/move", {"group": group, "tier": tier}, "Stage this move", loud) +
+        out.append("<section>" + post_form("/changes/move", stage_f, "Stage this move", loud) +
                    " <span class=mut>adds it to the staged changes on the Changes page; nothing is applied</span>"
                    "</section>")
     else:
         out.append("<section><p>Nothing in your libraries uses this group yet: staging only changes how its future "
-                   "releases score.</p>" + post_form("/changes/move", {"group": group, "tier": tier}, "Stage this move")
+                   "releases score.</p>" + post_form("/changes/move", stage_f, "Stage this move")
                    + "</section>")
     # filed under What if (its tabs, About and sidebar place), the question as the heading
-    q = f"What if {group} moved to {tier_word(tier)}"
+    q = f"What if {group} moved to {tier_word(tier)}" + (f" in {lib} only" if lib else "")
     return page("What if", "".join(out), h1=q, doc_title=q)
 
 
@@ -33374,7 +33452,7 @@ def staged_edit_links(e):
     if not isinstance(e, dict):
         return ""
     if e.get("kind") == "move" and e.get("group") and e.get("tier") != arrtool.RANK_SHIPPED:
-        wi = (f"<a class=small href='{_e(page_url('/what-if', group=str(e['group'])[:40], tier=e.get('tier') or ''))}'>"
+        wi = (f"<a class=small href='{_e(page_url('/what-if', group=str(e['group'])[:40], tier=e.get('tier') or '', lib=e.get('instance') or ''))}'>"
               "What if →</a>")
         if e.get("tier") in ("t1", "t2", "t3"):
             # the codec caveat as its own sentence on a line under the change, the link inside it
@@ -33547,7 +33625,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                "<form class=frow method=post action='/changes/move'><b>Move a group</b><span class=ctl>"
                "<input name=group required maxlength=40 pattern='[A-Za-z0-9._+-]+' placeholder='release group' "
                f"aria-label='release group'><span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts_t}"
-               "</select></span><button aria-label='Stage the group move'>Stage move</button><span class=hint>Gives a release group a new rank. Tip: check "
+               f"</select>{whatif_lib_select(list(libs), name='library')}</span><button aria-label='Stage the group move'>Stage move</button><span class=hint>Gives a release group a new rank. Tip: check "
                "it on <a href='/what-if'>What if</a> first.</span></form>")
     if libs:
         lib_opts = "".join(f"<option>{_e(n)}</option>" for n in libs)
@@ -40390,27 +40468,42 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
         out.append(f"<p class=warn>/config/rank-moves.json can't be read: {_e(mv['error'])}. Every job refuses it "
                    "until it is fixed or removed.</p>")
     rows = mv.get("rows") or []
+    per_lib = any(r.get("library") for r in rows)
     if rows and source != "copy in /config":
-        out.append("<table><tr><th>group</th><th>your rank</th><th>this version's rank</th><th>note</th>"
+        # 1.0.8 (item 15): a move for one library only says which; it wins there over a move for every library
+        out.append("<table><tr><th>group</th>" + ("<th>where</th>" if per_lib else "") +
+                   "<th>your rank</th><th>this version's rank</th><th>note</th>"
                    "<th class=act><span class=sr>Actions</span></th></tr>")
         for r in rows:
+            lib = r.get("library")
             if r.get("unused"):
                 # the move is left out when the moves are laid on (the group is on this version's rank): say why
                 note = "not used: " + (str(r.get("why") or "") or "this version has no such rank") + \
-                    ". The group stays on this version's rank"
+                    (". The group stays on the rank every library uses" if lib else ". The group stays on this "
+                     "version's rank")
             elif r.get("changed"):
                 note = (f"this version's rank changed since your move (it was {rank_pos_words(r.get('shipped_then'))}); "
                         "your move still wins")
             else:
                 note = ""
-            act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED},
-                            "Stage: this version's rank", "small", aria=f"Stage {r['group']} back to this version's rank")
-            out.append(f"<tr><td>{_e(r['group'])}</td><td>{_e(tier_word(r['to']))}"
+            if lib:
+                act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED, "library": lib},
+                                "Stage: every library's rank", "small",
+                                aria=f"Stage {r['group']} in {lib} back to the rank every library uses")
+            else:
+                act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED},
+                                "Stage: this version's rank", "small",
+                                aria=f"Stage {r['group']} back to this version's rank")
+            out.append(f"<tr><td>{_e(r['group'])}</td>" +
+                       (f"<td>{_e(lib + ' only' if lib else 'every library')}</td>" if per_lib else "") +
+                       f"<td>{_e(tier_word(r['to']))}"
                        f"{' (not used)' if r.get('unused') else ''}</td>"
                        f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
                        f"<td class=act>{act}</td></tr>")
         out.append("</table><p class=mut>Only your moves are saved; every other group follows this version's ranks, "
-                   "so rank fixes in a new version still reach you. A move goes through Changes like any change.</p>")
+                   "so rank fixes in a new version still reach you. A move goes through Changes like any change." +
+                   (" A move for one library only is laid on after the moves for every library, so it wins in that "
+                    "library; every other library keeps its ranks." if per_lib else "") + "</p>")
     if source == "copy in /config":
         cv = conversion or {}
         out.append("<p class=warn>This copy replaces this version's rank data whole: tier, regex and score fixes in "
@@ -61690,26 +61783,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # once, with the empty form for another group, not after Show
                 return self._send(200, page("What if", f"<p class=warn>Can't show this: {_e(why)}.</p>" + whatif_form(
                     self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
-            now = self.service.whatif_now(g_)
-            where = (f"<p>{_e(g_)} is now in: <b>{_e(whatif_now_words(now))}</b>. Pick another rank to see which "
+            lib_ = q.get("lib", "") if q.get("lib", "") in self.service.whatif_libs() else ""
+            now = self.service.whatif_now(g_, lib_ or None)
+            where = (f"<p>{_e(g_)} is now in: <b>{_e(whatif_now_words(now))}</b>{_e(' in ' + lib_ if lib_ else '')}. Pick another rank to see which "
                      "files would score up or down, before staging anything.</p>" if now else
                      "<p class=mut>Pick a rank for this group to see which files would score up or down, before "
                      "staging anything.</p>")
             return self._send(200, page("What if", where + whatif_form(self.service.whatif_tiers(), g_, now=now,
-                                                                      by_lib=self.service.whatif_by_lib())),
+                                                                      by_lib=self.service.whatif_by_lib(), lib=lib_,
+                                                                      libs=self.service.whatif_libs())),
                               "text/html; charset=utf-8")
         if path in ("/what-if", "/api/what-if"):
             group, tier = q.get("group", "").strip(), q.get("tier", "").strip().lower()
+            lib_, libs_ = q.get("lib", "").strip(), self.service.whatif_libs()
             if path == "/what-if" and not group and not tier:       # the sidebar link: the form, nothing asked yet
                 return self._send(200, page("What if", WHATIF_INTRO + whatif_form(
-                    self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
+                    self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib(), libs=libs_)),
+                    "text/html; charset=utf-8")
             try:
-                r = self.service.what_if(group, tier)
+                r = self.service.what_if(group, tier, lib_ or None)
             except ValueError as e:
                 if path == "/what-if":            # the form again, with what was typed and what's wrong with it
                     return self._send(400, page("What if", flash_html(err=f"Can't show this: {arrtool.redact(e)}.") +
                                                 whatif_form(self.service.whatif_tiers(), group[:40], tier[:20],
-                                                            by_lib=self.service.whatif_by_lib())),
+                                                            by_lib=self.service.whatif_by_lib(),
+                                                            lib=lib_ if lib_ in libs_ else "", libs=libs_)),
                                       "text/html; charset=utf-8")
                 return self._send(400, arrtool.redact(e))
             except arrtool.Abort as e:
@@ -61717,8 +61815,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/what-if":
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, self.service.whatif_tiers(), group, tier,
-                                                 now=self.service.whatif_now(group),
-                                                 by_lib=self.service.whatif_by_lib()), "text/html; charset=utf-8")
+                                                 now=self.service.whatif_now(group, lib_ or None),
+                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
+                              "text/html; charset=utf-8")
         if path == "/api/stop-sweep":
             return self._send(405, "use POST", extra={"Allow": "POST"})
         if path == ACT_WAIT_PATH:
@@ -64171,6 +64270,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             built = None
             if path == "/changes/move":
                 built = {"kind": "move", "group": f.get("group", "").strip(), "tier": f.get("tier", "").lower()}
+                if f.get("library"):                 # a move for that library only; blank: every library
+                    built["instance"] = f["library"]
             elif path == "/changes/score":
                 built = {"kind": "score", "instance": f.get("instance"), "key": f.get("key"),
                          "value": f.get("value", "").strip()}

@@ -75,7 +75,9 @@ class Staging(Base):
         # only the move is staged, never a copy of the tier data
         self.assertEqual(sorted(self.svc.pending_files()), ["rank-moves.json"])
         with open(self.svc.pending_files()["rank-moves.json"]) as fh:
-            self.assertEqual(json.load(fh), {"schema": 1, "moves": {"ZZNEW": {"to": "qxr", "shipped": []}}})
+            # schema 1 (no library move): a version before 1.0.8 still reads it; written_by names the writer
+            self.assertEqual(json.load(fh), {"schema": 1, "written_by": T.VERSION,
+                                             "moves": {"ZZNEW": {"to": "qxr", "shipped": []}}})
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
         self.svc.stage({"kind": "decision", "key": "require_x264_text", "enabled": "on"})
         self.assertEqual(sorted(self.svc.pending_files()), ["instances.json", "rank-moves.json"])
