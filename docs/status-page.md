@@ -1079,7 +1079,11 @@ The jobs in detail:
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
   fix button the check behind its list, a torrent button the torrent check, a media server card or button its media
   server check, an integration card the check that reads that app. Every Settings save runs the config check too,
-  once nothing is staged; that is the real check, and the upgrade search's wait clears only when it passes. An Apply
+  once nothing is staged (only once a check has passed before: during the first setup it would only fail); that
+  is the real check, and the upgrade search's wait clears only when it passes. Finishing the setup wizard queues the
+  config check after its first look and plan; the wizard's done page says it is checking, then whether it passed. A
+  pass lets an upgrade search that is on start by its own rules (Report only, its safety checks); a failure of that
+  first check, before any check has passed, is said there and on Setup, not pushed. An Apply
   that passed runs Edits in the arrs and the audit again. Reports cover every library, so the whole report is
   re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
   back) until then; if the check finds it again it says **Still found after the fix**.

@@ -31,7 +31,9 @@ re-checks turn themselves on; every new writer is off until you turn it on throu
 **Checks that run again by themselves**
 - After a fix button or a Settings save the read-only check behind it runs a minute later (several presses run it
   once); the row says "Fixed just now: checking again…" and, if it is still found, "Still found after the fix". Every
-  save runs the config check once nothing is staged, so the upgrade search's wait clears on its own.
+  save runs the config check once nothing is staged, so the upgrade search's wait clears on its own (once a check
+  has passed before). Finishing the setup wizard runs the config check by itself; its done page says "Checking your
+  config now", and when it passes an upgrade search that is on starts by its own rules.
 - After an Apply that passed, Edits in the arrs and the audit re-run; after an update, every report from before it
   re-runs, a minute apart. Status says "Updated to X. Run plan and Apply" with a link to Changes until then, and the
   Changes badge is amber while an Apply is due.

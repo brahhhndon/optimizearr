@@ -3968,9 +3968,14 @@ class Service:
                 self.resolve("apply from the page failed", "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
-                if not self.config_unedited():
+                if getattr(self, "verify_quiet_once", False):
+                    # the setup wizard's first check, before any check passed: said on its done page, not pushed
+                    self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
+                                              "(no alert: none has passed before)\n")
+                elif not self.config_unedited():
                     self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}. The upgrade "
                                                 "search waits until it passes.")
+            self.verify_quiet_once = False          # one check only: the next one alerts as always
         elif name == "drift" and rc == 1:
             self.alert("drift found", summ or "live differs from the desired state")
         elif name == "keep-fixed" and rc == 0:
@@ -9138,6 +9143,19 @@ class Service:
         if any(t.get("ok") for t in (d.get("keytest") or {}).values()):
             # keys tested on step 2 are live now: what stopped on a missing key runs again (or reads as stale)
             self.after_key_ok()
+        # 1.0.7: the wizard done, the config check runs by itself (read-only, queued after the plan as Run now
+        # queues it; never marked passed without running). A pass clears the upgrade search's hold as any check
+        # does: if the search is on (and Report only off, its safety checks clear) it starts then, by its own rules.
+        # Before any check has passed, a failure here is no push (it is expected before Apply): the done page and
+        # Setup say it
+        try:
+            first = not self.read_verified().get("at")
+            self.run_now("verify", every=0)
+            started.append("verify")
+            if first:
+                self.verify_quiet_once = True
+        except ValueError:
+            pass
         d = dict(d, done_at=iso(self.clock()), dismissed=False, draft={}, step=1, started=started, appkeys=[],
                  warned=[], typed=None)
         self.wizard_store(d)
@@ -27715,7 +27733,7 @@ def wizard_clean(raw, cfg=None):
     out = {"step": int(raw["step"]) if isinstance(raw.get("step"), int) and 1 <= raw["step"] <= 7 else 1,
            "dismissed": raw.get("dismissed") is True,
            "done_at": raw["done_at"] if isinstance(raw.get("done_at"), str) and len(raw["done_at"]) <= 40 else None,
-           "started": [j for j in raw.get("started") or [] if j in WIZARD_FIRST_LOOK]
+           "started": [j for j in raw.get("started") or [] if j in WIZARD_FIRST_LOOK + ("verify",)]
            if isinstance(raw.get("started"), list) else []}
     # step 2's last key test per library: passed or not, and the address it was tested at; never the key
     kt = raw.get("keytest") if isinstance(raw.get("keytest"), dict) else {}
@@ -30362,6 +30380,10 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
         out.append("<section class=warn><h2>Next: the plan</h2><p>The plan stopped before it was ready: Changes shows "
                    "why, with Run plan to try again.</p><p><a class=btn href='/changes#plan'>Open Changes →</a>"
                    "</p></section>")
+    vbusy = False
+    if "verify" in ((state or {}).get("started") or ()):
+        sec, vbusy = wizard_verify_section(st, state)
+        out.append(sec)
     # numbered as Setup numbers them: the steps not needed here have no number, the rest run 1 … N
     na = st.get("setup_na") or {}
     left, n = [], 0
@@ -30378,8 +30400,39 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
             + (f" <span class=mut>{_e(h)}</span>" if k == "config edited" else "") + "</li>"
             for i, k, h in left) + "</ol><p><a href='/setup'>Setup</a> keeps this list, with the same numbers.</p>"
             "</section>")
-    return page("Setup wizard", "".join(out), refresh=10 if busy or plan.get("busy") else False,
+    return page("Setup wizard", "".join(out), refresh=10 if busy or plan.get("busy") or vbusy else False,
                 h1="Setup wizard: done", current="/wizard")
+
+
+def wizard_verify_section(st, state):
+    """the done page's config check (the wizard queued it): checking now, passed or not yet, and what the upgrade
+    search does then (its own rules: on, Report only, its safety checks). -> (html, still running)"""
+    v = (st.get("jobs") or {}).get("verify") or {}
+    sw = st.get("sweep") or {}
+    sched = f"<a href='{schedule_href('sweep')}'>Settings → Schedule</a>"
+    if sweep_report_only_now(sw):
+        then = "the upgrade search waits while Report only is on (Settings → General)."
+    elif sw.get("enabled"):
+        then = "the upgrade search starts once it passes (it still waits for its safety checks)."
+    else:
+        then = f"the upgrade search is off: once the check passes, turning it on in {sched} starts it."
+    done_at, last = parse_iso((state or {}).get("done_at")), parse_iso(v.get("last"))
+    ran = last is not None and (done_at is None or last >= done_at)
+    if v.get("running") or v.get("queued") or not ran:
+        return (f"<section class=info id=wiz-verify><h2>Checking your config now</h2><p>The config check runs after "
+                f"the plan, reading only; {then}</p></section>", True)
+    if v.get("rc") == 0:
+        if sweep_report_only_now(sw):
+            nxt = "The upgrade search waits while Report only is on (Settings → General)."
+        elif sw.get("enabled"):
+            nxt = ("The upgrade search starts by itself, as soon as its safety checks allow: "
+                   "<a href='/search#sweep'>Search</a> shows it.")
+        else:
+            nxt = f"The upgrade search is off: turn it on in {sched} when you want it."
+        return f"<section class=ok id=wiz-verify><h2>Config check passed</h2><p>{nxt}</p></section>", False
+    return ("<section class=warn id=wiz-verify><h2>The config check didn't pass yet</h2><p>That is usual before the "
+            "plan is applied: after Apply on Changes it runs again by itself, and every night. The upgrade search "
+            "waits until it passes. <a href='/system/logs?job=verify'>Config check log</a></p></section>", False)
 
 LOG_EXTRA = ("sweep", "service", "plan", "apply", "page-write", "cfcache")
 LOG_LINES = 400
