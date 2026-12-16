@@ -94,7 +94,7 @@ class ScheduleRows(unittest.TestCase):
     def test_sch_writers_summary(self):
         h = sched({"queue-clean": {"enabled": True}}, blocks={})
         self.assertRegex(h, r"Writers: they change things</b> <span class='mut scnt'>\d+ of \d+ on · \d+ can change "
-                            r"your apps</span>")
+                            r"your apps( · off: [^<]+)?</span>")
 
 
 class PhoneAndTables(unittest.TestCase):
@@ -114,7 +114,9 @@ class NotificationsTab(unittest.TestCase):
         h = self.tab()
         self.assertIn("<input type=checkbox name=details> Include titles and details", h)
         self.assertIn("><span class=fhelp>Two times like 22:00-07:00;", h)
-        self.assertIn("<div class=saverow><button>Add target…</button></div></form>", h)
+        # C5 (1.0.8): the tab has two Save rows, so each says it saves its own card only
+        self.assertIn("<div class=saverow><span class='mut cardonly'>Saves this card only</span><button>Add target…"
+                      "</button></div></form>", h)
         self.assertIn(">label:has(>input:first-child[type=checkbox]){max-width:440px}", S.CSS)
 
     def test_notify_log_names_the_alert_and_says_when_relatively(self):

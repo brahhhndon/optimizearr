@@ -79,7 +79,7 @@ class Schedule(unittest.TestCase):
 
     def test_m30_l10b_one_zone_card_no_fold(self):
         h = page("/settings?tab=schedule")
-        self.assertIn("<section class=solo><h2>Schedule</h2>", h)
+        self.assertIn("<section class=solo id=schedule-card><h2>Schedule</h2>", h)
         self.assertLessEqual(h.count("id=tz>"), 1, "one zone card")
         self.assertNotIn("class='mut zone'", h, "no second zone note")
 
@@ -133,7 +133,8 @@ class Libraries(unittest.TestCase):
     def test_m33_other_profiles_and_legend(self):
         h = page("/settings?tab=libraries")
         self.assertIn("<label class=othsp>", h)
-        self.assertEqual(h.count("<b>Language guards</b>:"), 1)
+        # C28 (1.0.8): the word links to its Help entry
+        self.assertEqual(h.count("Language guards</a></b>:"), 1)
         self.assertIn("class='mut fhelp libleg'", h)
 
     def test_m32_save_labels_keep_fields(self):

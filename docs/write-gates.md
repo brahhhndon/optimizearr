@@ -278,6 +278,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   confirm (below). Undo: Turn off. **Subtitle check: Turn the low score for these files on…**
   (`sub_audit.low_score_real_groups`, 1.0.8) is one more, the same way; it only offers To fix's real-group
   Let the upgrade search replace… (see "Give a file with a real release group a low score").
+  **Leaving Soon: Turn Leaving Soon on…** (`leaving_soon.enabled`, 1.0.8) is one more, on the Leaving Soon card's
+  foot and in Leaving Soon's off steps (that button sends `from=leaving-soon`, which only picks the page Cancel and the
+  answer go back to): the red confirm with its tick box says what the sync writes and that deleting stays off;
+  **Turn off…** is one plain save. It writes nothing itself: the `leaving-soon` job does, once it is on too.
 - **Settings → Integrations → Cloudflare cache** (1.0.7, `cloudflare`, `cloudflare_mutation`): the same config save
   (confirm page, staged-clash check on `cloudflare`, model check, backup). **Turn on the Cloudflare cache with …**
   sets only `cloudflare.proxy: true` and `cloudflare.solver_url` (an `http(s)://host[:port]` address, pre-filled from
@@ -573,6 +577,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 
 - **Full width** sets one cookie (`oa_wide`, SameSite=Strict, a year) through a same-origin POST to `/ui/width` and
   redirects back to Settings → General. It changes only this browser's page layout; nothing is written to the config.
+  Since 1.0.8 it is a field of the General card: that card's Save… takes `width` out of the config save and sets the
+  same cookie with its answer when the value changed (alone, with no confirm page; a refused save sets nothing).
 
 ## Jobs, Run now and webhooks
 

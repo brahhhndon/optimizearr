@@ -19855,6 +19855,23 @@ def page_prefs_html(body, cookie, report_only=False):
     return body
 
 
+def width_field(wide):
+    """C20 (1.0.8): Settings → General's Page width, a field of the General card's form (its Save sets the cookie for
+    this browser only; nothing goes into the config)"""
+    return ("<label id=page-width>Page width <select name=width>"
+            + "".join(f"<option value={k}{' selected' if (k == 'full') == bool(wide) else ''}>{w}</option>"
+                      for k, w in (("normal", "Normal"), ("full", "Full width (wide tables)"))) + "</select>"
+            + help_line("For this browser only (a cookie): Full width lets long tables use a big screen.")
+            + "</label>")
+
+
+def width_cookie(want, https=False):
+    """the Full width cookie's Set-Cookie value for "normal" or "full" (WIDTH_POST and the General card's Save)"""
+    secure = "; Secure" if https else ""
+    return (f"{WIDE_COOKIE}=1; Path=/; SameSite=Strict; Max-Age=31536000{secure}" if want == "full" else
+            f"{WIDE_COOKIE}=; Path=/; SameSite=Strict; Max-Age=0{secure}")
+
+
 def width_form(wide):
     """Settings → General: Full width (a cookie for this browser only)"""
     return ("<section id=page-width-card><h2>Page width</h2><form method=post action='" + WIDTH_POST
@@ -26075,15 +26092,34 @@ def gloss_link(word, gid, title=""):
 
 
 def help_index():
-    """Help's in-page index: one link per first letter, to the first word under it (LY40); the words are listed A–Z,
-    so a letter's chip lands on all its words"""
+    """Help's in-page index: one chip per letter A to Z (LY40). C27 (1.0.8): a letter with words links to its heading
+    (g-<letter>) and the first word under it is the link's title; a letter with none is a greyed chip, not a link"""
     seen = {}
     for t, _ in glossary_az():
         k = t[:1].upper()
         if k.isalpha() and k not in seen:
             seen[k] = gloss_id(t)
-    return ("<div class=chips role=navigation aria-label='Words by letter'>" +
-            "".join(f"<a class=chip href='#{_e(i)}'>{_e(k)}</a>" for k, i in sorted(seen.items())) + "</div>")
+    chips = []
+    for k in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        if k in seen:
+            chips.append(f"<a class=chip href='#g-{k.lower()}' title='from {_e(seen[k])}'>{k}</a>")
+        else:
+            chips.append(f"<span class='chip chipoff' aria-hidden=true>{k}</span>")
+    return "<div class='chips gaz' role=navigation aria-label='Words by letter'>" + "".join(chips) + "</div>"
+
+
+def glossary_html():
+    """C27 (1.0.8): Help's words A to Z under a heading per letter, each group ending in a way back to the letters"""
+    groups = {}
+    for t, d in glossary_az():
+        k = t[:1].upper() if t[:1].isalpha() else "#"
+        groups.setdefault(k, []).append((t, d))
+    out = []
+    for k in sorted(groups):
+        out.append(f"<h3 class=glet id='g-{_e(k.lower())}'>{_e(k)}</h3><dl class=gloss>"
+                   + "".join(f"<dt id='{_e(gloss_id(t))}'>{_e(t)}</dt><dd>{_e(d)}</dd>" for t, d in groups[k])
+                   + "</dl><p class=gtop><a href='#words'>↑ Letters A–Z</a></p>")
+    return "".join(out)
 
 
 def glossary_az():  # the glossary as Help lists it: A–Z, case ignored
@@ -26142,9 +26178,7 @@ def render_help():
                 "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
                 "nothing. A grey button is off: the line at the top of its page says why. "
                 "<a href='#buttons'>More under Buttons</a>.</p></section>" + where +
-                "<section id=words><h2>Words, A–Z</h2>" + help_index() + "<dl class=gloss>" +
-                "".join(f"<dt id='{_e(gloss_id(t))}'>{_e(t)}</dt><dd>{_e(d)}</dd>" for t, d in glossary_az()) +
-                "</dl></section>"
+                "<section id=words><h2>Words, A–Z</h2>" + help_index() + glossary_html() + "</section>"
                 "<p class=mut>Stuck, or found a bug? <a href='/system/about#help'>About and support → Get help</a>.</p>")
 
 
@@ -44075,12 +44109,9 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     return page("Leaving Soon", "".join(out), current="/leaving-soon")
 
 
-LS_ON_KEY = '"leaving_soon": {\n  "enabled": true,\n  ...\n}'
-
-
 def ls_off_steps(d):
-    """Leaving Soon while it is off: said once, then the three real steps that turn it on. Step 2 has no button (no
-    page control sets leaving_soon.enabled): it is said plainly, with the one key in a folded Config file block"""
+    """Leaving Soon while it is off: said once, then the three real steps that turn it on. Step 2 is Turn Leaving
+    Soon on… (B31, 1.0.8: the writer_switch save, a red confirm; never a config file edit)"""
     libs = [str(x) for x in d.get("libraries") or []]
     job_on = bool((d.get("job") or {}).get("enabled"))
     rules = ("/settings?tab=rules&open=leaving_soon#int-leaving_soon")
@@ -44090,10 +44121,19 @@ def ls_off_steps(d):
             f"<li>Fill in the rules on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>: each library's "
             "media server, its library there and the rules that put a title in."
             + (done(f"rules are set for {plural(len(libs), 'library', 'libraries')}") if libs else "") + "</li>"
-            "<li>Turn Leaving Soon on in the config file. This step has no button yet: open the config file "
-            "(instances.json, in Optimizearr's config folder), set the one setting below and save the file."
-            "<details class=hfold><summary>Config file</summary><p class=mut>In the Leaving Soon block that is "
-            f"already there, keep everything else as it is:</p><pre>{_e(LS_ON_KEY)}</pre></details></li>"
+            # B31 (1.0.8): a button with the red confirm every Settings switch has, not a config file edit
+            "<li>Turn Leaving Soon on. It asks first, on a red confirm page that says what it writes; nothing is "
+            "written until its job runs."
+            + ("<div class=btnrow>" + post_form(CONFIG_POST, {"section": "writer_switch", "switch":
+                                                             "leaving_soon.enabled", "enabled": "on",
+                                                             "from": "leaving-soon"}, "Turn Leaving Soon on…",
+                                                 "small amber") + "</div>"
+               if d.get("auth", True) and libs else
+               # the config check refuses Leaving Soon on with no library: no button that can only be refused
+               " <span class=mut>Its button appears here once step 1 has a library.</span>" if not libs else
+               " <span class=mut>The owner turns it on here, logged in.</span>") +
+            f" <span class=mut>The same switch is on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>."
+            "</span></li>"
             f"<li>Turn on its job, Leaving Soon sync, on <a class=nw href='{schedule_href('leaving-soon')}'>Settings → "
             "Schedule</a> (it asks first, on a red confirm page)." + (done("it is on") if job_on else "") + "</li>"
             "</ol><p class=mut>Deleting stays off after these steps: it has its own button, which appears here once "
@@ -44718,13 +44758,19 @@ def render_report_only_switch(v, auth):
     on = v.get("report_only") is True
     btn = ("" if not auth else post_form(CONFIG_POST, {"section": "report_only", "enabled": "off" if on else "on"},
                                          "Turn writers back on…" if on else "Turn report only on…",
-                                         "small del" if on else "small"))
-    return ("<section id=report-only><h2>Report only</h2><div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
+                                         "del" if on else ""))
+    # C19 (1.0.8): the switch that pauses every writer, first on General: its state in the heading, in words and a
+    # pill (never colour alone), the button full size
+    state = ("<span class='pill p-warn'>on: nothing is sent</span>" if on else
+             "<span class='pill p-ok'>off: writers send as usual</span>")
+    return (f"<section id=report-only class='rocard{' roon' if on else ''}'><h2>Report only {state}</h2>"
+            "<div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
             + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
                "are refused." if on else "writers that are on send as usual.")
             + field_help("A pause for every writer at once, for troubleshooting. Each job keeps its own "
                          "setting, so turning report only off brings back exactly what was on. Turning it "
                          "on is a plain save; turning writers back on asks first on a red confirm page.")
+            + " " + gloss_link("What report only means", "report-only")
             + "</div>" + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
 
 
@@ -44762,6 +44808,11 @@ PAGE_SWITCHES = {
                                         "I understand the button then gives files with a real release group the low "
                                         "score, so the upgrade search downloads new copies that replace them, each "
                                         "time after its own confirm"),
+    # 1.0.8 (B31): Leaving Soon itself, on Settings → Rules → Leaving Soon and in Leaving Soon's steps (it had only a
+    # config file key); its deleting keeps its own button (ls_delete)
+    "leaving_soon.enabled": ("leaving_soon", "Leaving Soon", "Turn Leaving Soon on…",
+                             "I understand Leaving Soon then adds the titles its rules pick to a collection in my "
+                             "media server at each sync, and offers them to be unmonitored after the grace period"),
     # 1.0.7: the torrent jobs' own switches, on Settings → Rules → Torrent jobs (they had only a config file key)
     "qbit_writes.mover_pause.enabled": (TORRENT_JOBS_CARD, "Mover pause", "Turn mover pause on…",
                                         "I understand mover pause stops seeding torrents on its own before the mover "
@@ -44819,6 +44870,11 @@ for _k in arrtool.KEEP_FIXED_SWITCHES:
         "each with its undo")
 # the Rules card each of these switches' words come from (a switch of a Files and checks card)
 RULE_SWITCH_WORDS = {
+    "leaving_soon.enabled": (
+        "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
+        "the collection in your media server; after the grace period the next plan on Changes lists them to be "
+        "unmonitored. Deleting has its own button.",
+        "off: nothing is picked and nothing is written to a media server."),
     "sub_audit.low_score_real_groups": (
         "on: on To fix → Dubbed and Foreign-language titles with no subtitle, a file with a real release group gets "
         "Let the upgrade search replace…, each press behind its own red confirm that lists every file.",
@@ -45219,7 +45275,8 @@ def render_torrent_jobs(v):
         f"<label>{_e(label)} <input name={fk} type=number min={arrtool.MOVER_PAUSE_LIMITS[key][0]} "
         f"max={arrtool.MOVER_PAUSE_LIMITS[key][1]} class=w5 value='{_e('' if mp.get(key) is None else mp.get(key))}'"
         f"{default_placeholder(d[key])}></label>" for fk, key, label in MOVER_PAUSE_FIELDS)
-    form = ("<form method=post action='/settings/config'><input type=hidden name=section value=mover_pause>"
+    # C25 (1.0.8): labels over their fields (as the Rules cards above), not long right-aligned labels beside them
+    form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=mover_pause>"
             "<label>Cache map: the torrent client's path = the same folder on the cache pool<br><textarea "
             f"name=mp_cache_map rows=3 cols=60 spellcheck=false>{_e(path_map_text(shown))}</textarea>"
             + help_line("One folder a line, e.g. /data = /host/cache/library/torrents. Only torrents whose files "
@@ -45229,7 +45286,7 @@ def render_torrent_jobs(v):
             + help_line(Html("Five cron fields, e.g. <code class=nw>40 3 * * *</code>. Blank reads Unraid's own mover "
                              "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
-    switches = "".join(render_writer_switch(s_, bool(sw.get(s_))) for s_ in TORRENT_JOB_SWITCHES)
+    switches = torrent_switch_list(sw)
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
     # first, then the three switches under their own heading, apart from its Save
     return ("<section id=int-torrent_jobs class=tjobs><h2>Torrent jobs</h2><p class=help>Jobs that stop, start or "
@@ -45239,6 +45296,24 @@ def render_torrent_jobs(v):
             "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
             "</p><p class=help>" + _e(MOVER_SCRIPT_WORDS) + "</p>" + lead + form
             + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
+
+
+def torrent_switch_list(sw, auth=True):
+    """C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
+    that means, and the one button (on is the red confirm, as before; the form is render_writer_switch's)"""
+    rows = []
+    for s_ in TORRENT_JOB_SWITCHES:
+        on = bool((sw or {}).get(s_))
+        _card, lbl, word, _tick = PAGE_SWITCHES[s_]
+        what = TORRENT_JOB_SWITCH_WORDS[s_][1 if on else 2].split(": ", 1)[-1]
+        btn = ("" if not auth else post_form(CONFIG_POST, {"section": "writer_switch", "switch": s_,
+                                                           "enabled": "off" if on else "on"},
+                                             "Turn off…" if on else word, "small" if on else "small amber"))
+        pill = "<span class='pill p-ok'>On</span>" if on else "<span class='pill p-mut'>Off</span>"
+        rows.append(f"<tr class=wswitch id='sw-{_e(s_.replace('.', '-'))}'><td class=nw><b>{_e(lbl)}</b></td>"
+                    f"<td>{pill}</td><td>{_e(what[:1].upper() + what[1:])}</td><td class=act>{btn}</td></tr>")
+    return ("<table class=swlist><tr><th>Job</th><th>State</th><th>What it does now</th><th class=act><span class=sr>"
+            "Turn on or off</span></th></tr>" + "".join(rows) + "</table>")
 
 
 def mover_preview_html(preview):
@@ -45343,9 +45418,44 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
     return body
 
 
+def ls_enable_confirm_text(want, cfg):
+    """B31 (1.0.8): Turn Leaving Soon on… (red, with its tick box) and its plain Turn off…"""
+    ls = (cfg or {}).get("leaving_soon") if isinstance((cfg or {}).get("leaving_soon"), dict) else {}
+    try:
+        job_on = service_config(cfg or {})["jobs"].get("leaving-soon", {}).get("enabled") is True
+    except ValueError:
+        job_on = False
+    if want != "on":
+        return ("<h2>Turn Leaving Soon off?</h2>" + confirm_lines(
+            does="Its sync stops picking titles and writes nothing more to the media server; no title past its grace "
+                 "period is offered for deleting.",
+            keeps="Titles already in the collection stay there until you undo the last run (Leaving Soon → Undo), "
+                  "and its rules stay as they are.",
+            undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+    libs = sorted(str(k) for k in (ls.get("libraries") or {})) if isinstance(ls.get("libraries"), dict) else []
+    grace = _int(ls.get("grace_days")) or _int(arrtool.LEAVING_SOON_DEFAULTS.get("grace_days"))
+    return ("<h2>Turn Leaving Soon on?</h2><p>Leaving Soon then picks the titles its rules match"
+            + (f" in {_e(', '.join(libs))}" if libs else "") + " and adds them to its collection in your media "
+            "server at each sync. Nothing is written by turning this on: its job, <b>Leaving Soon sync</b>, does the "
+            "writing" + (" (it is on, so its next run writes)." if job_on else
+                         ", and it is off: turn it on on Settings → Schedule (it asks first too).") + "</p>"
+            + confirm_lines(
+                does="Each sync adds titles to, and takes titles it added out of, one regular collection (never a "
+                     "smart one, never an item you put in yourself). "
+                     + (f"After the grace period ({grace} days), " if grace else "After the grace period, ")
+                     + "the next plan on Changes lists those titles to be unmonitored; nothing changes in Radarr or "
+                       "Sonarr until you apply it.",
+                keeps="Nothing is deleted: deleting has its own button and red confirm, and stays off. Titles marked "
+                      "Keep this copy, recently played or requested, and read-only libraries are left out.",
+                undo="turn it off here at any time; Leaving Soon → Undo takes out what a sync added.",
+                detail="<code>leaving_soon.enabled</code>. " + CONFIG_SAVED_DETAIL))
+
+
 def rule_switch_confirm_text(sw, want, cfg):
     """1.0.5 (D105): Turn Empty expired… on… / Turn Replace corrupt file… on… (red, with the tick box) and their plain
-    Turn off…; 1.0.8: the low score for files with a real release group"""
+    Turn off…; 1.0.8: the low score for files with a real release group, and Leaving Soon itself (B31)"""
+    if sw == "leaving_soon.enabled":
+        return ls_enable_confirm_text(want, cfg)
     if sw == "sub_audit.low_score_real_groups":
         if want != "on":
             return ("<h2>Turn the low score for dubbed and unsubtitled files off?</h2>" + confirm_lines(
@@ -46680,8 +46790,9 @@ def render_webhooks(hooks, auth):
             src = h["source"]
             href = "/settings?tab=libraries" if src in ("radarr", "sonarr") else \
                 f"/settings?tab=integrations&open={src}#int-{src}"
-            acts = (f"<button disabled title='Set up {_e(h['label'])} first'>Create</button> <span class=mut>set up "
-                    f"<a href='{_e(href)}'>{_e(h['label'])}</a> first</span>")
+            # C22 (1.0.8): no Create that looks like the live ones: the step that comes first, as a link
+            acts = (f"<span class='mut whneed'>Create needs {_e(h['label'])} first: <a class=nw href='{_e(href)}'>"
+                    f"Set up {_e(h['label'])} →</a></span>")
         ev = str(h.get("event") or "")
         last = (f"<span class=when>{_when(h['last'])}</span>" +
                 (f" <span class=mut title='{_e(ev)}'>({_e(WEBHOOK_EVENT_WORDS.get(ev, ev.lower()))})</span>" if ev
@@ -46820,6 +46931,8 @@ def settings_form_back(f, tab):
         return f"{base}#mover-pause"
     if sec == "cloudflare":
         return f"{base}#cloudflare"
+    if sec == "writer_switch" and f.get("switch") == "leaving_soon.enabled" and f.get("from") == "leaving-soon":
+        return "/leaving-soon#ls-steps"          # B31 (1.0.8): pressed in Leaving Soon's steps: back there
     if sec == "writer_switch" and f.get("switch") in TORRENT_JOB_SWITCHES:
         return f"{base}#int-torrent_jobs"
     if sec == "writer_switch" and f.get("switch") == QBIT_SERVER_SWITCH and switch_spec(f) is not None:
@@ -47317,6 +47430,8 @@ def settings_view(svc):
             "ls_libs": ls_library_rows(cfg),
             # 1.0.5 (D105): the protect-mode exceptions per read-only library, and names the lists hold besides
             "ro_exceptions": ro_exceptions_now(cfg),
+            # C5 (1.0.8): when each Settings card was last saved from the page (since the service started)
+            "card_saved": dict(getattr(svc, "card_saved", None) or {}),
             "ro_others": sorted({x for k in _RO_LIST_PATH for x in _ro_list(cfg, k)} -
                                 set(ro_exception_libraries(cfg)) - set(ro_named_others(cfg)))}
 
@@ -47779,6 +47894,9 @@ def render_notify_preview(pv, targets=None):
             "<p class=mut>What would be sent now, built the same way as the real message. Nothing is sent from here "
             "and nothing is cleared.</p>")
     out = ["<section id=notify-preview><h2>Preview</h2>" + lead]
+    if targets == 0:
+        # C29 (1.0.8): with no target nothing is sent: the sample messages wait in a fold, the card one line tall
+        out.append("<details class=hfold><summary>Show what a target would get</summary>")
     for key, what in (("digest", "Daily digest"), ("weekly", "Weekly report")):
         m = pv.get(key)
         out.append(f"<h3>{what}</h3>")
@@ -47791,23 +47909,25 @@ def render_notify_preview(pv, targets=None):
         else:
             out.append(f"<p><b>{_e(m.get('title'))}</b></p><pre class=pv>{_e(preview_body_lines(m.get('body'), m.get('open')))}</pre>")
     out.append("<p class=mut>The weekly report's own page: <a href='/report/weekly'>open the weekly report</a>.</p>")
-    out.append("</section>")
+    out.append("</details></section>" if targets == 0 else "</section>")
     return "".join(out)
 
 
 def render_notify_log(rows, mutes, always=()):
     """Settings → Notifications: what was sent, to which kind of target (never its URL or topic), and the result;
     Mute… per alert key, and the mutes in force with Unmute…"""
-    out = ["<section id=notify-log><h2>Delivery log</h2>" + help_list(
+    rows = rows or []
+    # C29 (1.0.8): an empty log is one line; what the columns mean is said once there are rows to read
+    out = ["<section id=notify-log><h2>Delivery log</h2>" + ("" if not rows else help_list(
         # K27: muting is said once here; Muted alerts below only lists the mutes
         ["Never the URL or topic.", "Mute… on a row holds that alert back: it is listed as muted and not sent. "
                                     "The mutes in force are under Muted alerts."],
         lead=f"Every notification, newest first (the last {NOTIFY_LOG_KEEP}): the kind of target, the alert, its level "
-             "and the HTTP status or kind of error, with what a failure means under it.")]
-    rows = rows or []
+             "and the HTTP status or kind of error, with what a failure means under it."))]
     if not rows:
         # 5.F7: the Muted alerts section below is shown with an empty log too (its list of always-sent alerts)
-        out.append("<p class=mut>No notifications sent yet.</p>")
+        out.append(f"<p class=mut>No notifications sent yet. Once one is, it is listed here (the last "
+                   f"{NOTIFY_LOG_KEEP}), never with its URL or topic.</p>")
     else:
         opts = "".join(f"<option value={k}>{lbl}</option>" for k, lbl in (("1", "1 day"), ("7", "7 days"),
                                                                           ("30", "30 days"),
@@ -47876,6 +47996,9 @@ def render_moves_backups(rows, staged=False):
     return "".join(out)
 
 
+CONFIG_BACKUPS_OPEN = 5             # config backups listed open; older ones fold under "Older backups (N)" (C30)
+
+
 def render_config_backups(rows, diff=None, staged=False, moves=()):
     """Settings → General → Config backups: the copies the Settings saves kept, each with the save that replaced it
     ("Before a save: Schedule, 2 changes"), a redacted diff of one against the live config in plain names, and
@@ -47896,22 +48019,32 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
                    + render_moves_backups(moves, staged) + "</section>")
         return "".join(out)
     open_name = (diff or {}).get("name")
-    out.append("<table><tr><th>backup</th><th>what replaced it</th><th>taken</th><th>size</th>"
-               "<th><span class=sr>Actions</span></th></tr>")
+    # C30 (1.0.8): what replaced it and when lead; the file name is small under them. The newest few are open, the
+    # rest fold under "Older backups (N)" (open when the one being compared is among them)
+    head = ("<table class=cfgbk><tr><th>what replaced it</th><th>taken</th><th>size</th>"
+            "<th><span class=sr>Actions</span></th></tr>")
+    trs = []
     for r in rows:
         q = urllib.parse.quote(r["name"])
         here = r["name"] == open_name
         said = (_e(r["summary"]) if r.get("summary") else
                 "<span class=mut>not recorded</span>")
-        out.append(f"<tr{' class=cur aria-current=true' if here else ''}><td><code>{_e(r['name'])}</code>"
+        trs.append(f"<tr{' class=cur aria-current=true' if here else ''}><td>{said}"
                    + (" <span class='pill p-mut'>open below</span>" if here else "")
-                   + f"</td><td>{said}</td><td>{when_text(r.get('at'), zone=True) if local_dt(r.get('at')) else _e(str(r.get('at') or '').replace('T', ' '))}"
+                   + f"<div class='mut bkname'><code>{_e(r['name'])}</code></div>"
+                   + f"</td><td>{when_text(r.get('at'), zone=True) if local_dt(r.get('at')) else _e(str(r.get('at') or '').replace('T', ' '))}"
                    f"</td><td>{_e(_size(r.get('size')))}</td><td><a class=btn href='/settings?tab=general&amp;"
                    f"diff={_e(q)}#diff'>Diff →</a> "
                    + ("<button disabled title='Off while Changes holds staged edits'>Roll back…</button>" if staged
                       else post_form(ROLLBACK_POST, {'backup': r['name']}, 'Roll back…'))
                    + "</td></tr>")
-    out.append("</table>" + render_moves_backups(moves, staged) + "</section>")
+    out.append(head + "".join(trs[:CONFIG_BACKUPS_OPEN]) + "</table>")
+    if trs[CONFIG_BACKUPS_OPEN:]:
+        older = rows[CONFIG_BACKUPS_OPEN:]
+        op = " open" if any(r["name"] == open_name for r in older) else ""
+        out.append(f"<details class=hfold id=older-config-backups{op}><summary>Older backups ({len(older)})</summary>"
+                   + head + "".join(trs[CONFIG_BACKUPS_OPEN:]) + "</table></details>")
+    out.append(render_moves_backups(moves, staged) + "</section>")
     if diff:
         rs = diff.get("rows") or []
         name = diff.get("name")
@@ -48111,10 +48244,61 @@ def form_config_paths(form):
     return ["*"]
 
 
+def card_save_key(f, tab):
+    """C5 (1.0.8): one Settings card's save form, as a key the save and the page agree on: the tab, the form's
+    section and the block, switch or library it is for (fixed names from the form's hidden fields)"""
+    f = f if isinstance(f, dict) else {}
+    return f"{tab}:{f.get('section') or ''}:{f.get('block') or f.get('switch') or f.get('instance') or ''}"
+
+
+def saved_at_words(at, now=None):
+    """"Saved at 14:05" today, "Saved 3 Dec, 14:05" on another day, from an ISO time; "" when unreadable"""
+    t = local_dt(at)
+    if not t:
+        return ""
+    now = now or datetime.datetime.now()
+    return f"Saved at {t:%H:%M}" if t.date() == now.date() else f"Saved {t.day} {t:%b}, {t:%H:%M}"
+
+
+CARD_ONLY_WORDS = "Saves this card only"
+# C24 (1.0.8): the grey lines every 4K row of Settings → Libraries repeated, said once over the table instead
+FOURK_ROW_NOTES = (WIZ_4K_NO_MANAGED, "Per-title copies (Keep, Efficient): none on a 4K library.")
+SCHED_OFF_NAMES = 4                 # jobs a Schedule group's summary names as off before "and N more" (C18)
+WIDTH_SET_WORDS = "Page width set, for this browser only. Nothing else on the General card changed."
+# the saves whose answer names the one card that went in (the card forms of a tab with several Save buttons)
+CARD_ONLY_SECTIONS = ("general", "schedule", "notify", "connection", "storage_folders", "host_guards", "ro_exceptions",
+                      "ignored_downloads", "mover_pause")
+
+
+def card_save_marks(html_, tab, saved=None, now=None):
+    """C5 (1.0.8): every card's own form posts only its own fields, so one card's Save never writes, or clears, what
+    another card holds; but a page with several Save buttons reads as one form. Where a tab has two or more save rows,
+    each says "Saves this card only"; the card saved last says when ("Saved at 14:05"), so after a save it is plain
+    which card's edits went in (a live unsaved-edit marker would need JavaScript)"""
+    saved = saved if isinstance(saved, dict) else {}
+    forms = [m for m in _CONFIG_FORM_RX.finditer(html_) if "<div class=saverow>" in m.group(0)]
+    many = len(forms) > 1
+
+    def mark(m):
+        form = m.group(0)
+        if "<div class=saverow>" not in form:
+            return form
+        got = dict(_FORM_KEY_RX.findall(form))
+        if got.get("section") == "general" and "name=tab value=libraries" in form:
+            key = card_save_key(got, "libraries")
+        else:
+            key = card_save_key(got, tab)
+        at = saved_at_words(saved.get(key), now)
+        bits = (f"<span class='ok cardsaved' role=status>{_e(at)}</span>" if at else "") + \
+            (f"<span class='mut cardonly'>{CARD_ONLY_WORDS}</span>" if many else "")
+        return form.replace("<div class=saverow>", f"<div class=saverow>{bits}", 1) if bits else form
+    return _CONFIG_FORM_RX.sub(mark, html_) if forms else html_
+
+
 def render_config_tab(tab, v, auth):
     """one Settings tab. While Changes holds staged edits, a form whose save would set what a staged change sets is
     shown off, with the reason and the way to clear it; every other form saves as usual."""
-    html_ = _render_config_tab(tab, v, auth)
+    html_ = card_save_marks(_render_config_tab(tab, v, auth), tab, v.get("card_saved"))
     if v.get("cfg_stamp"):
         # every config form says which config and staged edits it was drawn from (save refuses a stale one)
         html_ = _CONFIG_FORM_OPEN_RX.sub(lambda m: m.group(0) + "<input type=hidden name=cfg_stamp value='"
@@ -48220,8 +48404,10 @@ def _render_config_tab(tab, v, auth):
         out.append(render_ignored_downloads(v))
         return "".join(out)
     if tab == "schedule":
-        note = ("<p class=mut>Turning on a job under Writers, or a tick marked <span class='pill p-warn'>changes "
-                "things</span>, asks first on a red confirm page; turning one off doesn't.</p>")
+        # C28 (1.0.8): the words Help explains link to it (dotted, not blue)
+        note = (f"<p class=mut>Turning on a job under {gloss_link('Writers', 'writers')}, or a tick marked <span "
+                "class='pill p-warn'>changes things</span>, asks first on a red confirm page; turning one off "
+                "doesn't. Read-only checks report " + gloss_link("findings", "findings") + ".</p>")
         jobs = v.get("jobs") or {}
         days = "".join(f"<option value={d}>{d.title()}</option>" for d in WEEKDAYS)
         rows = {}
@@ -48233,6 +48419,7 @@ def _render_config_tab(tab, v, auth):
         setup = v.get("writer_setup") if isinstance(v.get("writer_setup"), dict) else {}
         runs = v.get("job_runs") if isinstance(v.get("job_runs"), dict) else {}
         rec_off = {}                               # 5.F2: group -> recommended jobs that are off
+        offs = {}                                  # C18 (1.0.8): group -> every job in it that is off
 
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
@@ -48317,8 +48504,8 @@ def _render_config_tab(tab, v, auth):
                 extra = f"<div class=mut>{_e(REPAIR_IMPORTS_SWEEP_WORDS)}</div>"
             elif n == "leaving-soon" and (v.get("rules_on") or {}).get("leaving_soon") == "off":
                 # its switch is in the config file, not here: the link goes to the steps, not round in a circle
-                extra = ("<div class=mut>It also needs Leaving Soon itself turned on, in the config file: the steps "
-                         "are on <a href='/leaving-soon#ls-steps'>Leaving Soon</a>. Until then it writes nothing."
+                extra = ("<div class=mut>It also needs Leaving Soon itself turned on (Turn Leaving Soon on…): the "
+                         "steps are on <a href='/leaving-soon#ls-steps'>Leaving Soon</a>. Until then it writes nothing."
                          "</div>")
             elif n in PAUSE_JOB_NEEDS and setup.get(n):
                 extra = (f"<div class=mut>{_e(PAUSE_JOB_SET_UP)}</div><details class=hfold><summary>Config file "
@@ -48374,6 +48561,8 @@ def _render_config_tab(tab, v, auth):
                 "<td class=when>"
                 f"{cell}</td></tr>{pace_row}")
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
+            if not on:
+                offs.setdefault(grp, []).append(n)       # C18 (1.0.8): named in the group's summary line
             # Run these now (1.0.7): the fold's read-only checks that are on, not queued or running already
             rv_ = runs.get(n) or {}
             rows[grp + "#ra"] = rows.get(grp + "#ra", 0) + bool(
@@ -48409,12 +48598,21 @@ def _render_config_tab(tab, v, auth):
                 state = (f"{on_n - wait_n} running, {wait_n} not running (app not set up)" if wait_n
                          else f"{on_n} of {k} on")
             off = rec_off.get(grp) or []
+            # C18 (1.0.8): which jobs are off, by name, without opening the fold (a recommended one as before)
+            others = [x for x in offs.get(grp) or [] if x not in off] if grp != "Needs an app first" else []
+            o_names = [job_label(x)[0] for x in others[:SCHED_OFF_NAMES]] + (
+                [f"{len(others) - SCHED_OFF_NAMES} more"] if len(others) > SCHED_OFF_NAMES else [])
             if off:
                 # 5.F2: a recommended job that is off is named, and its fold opens
                 state += (f" · {plural(len(off), 'recommended job')} off: "
                           + ", ".join(job_label(x)[0] for x in off))
-            elif rec:
-                state += " · all of them recommended" if len(rec) == k else f" · {len(rec)} of them recommended"
+                if o_names:
+                    state += " · also off: " + ", ".join(o_names)
+            else:
+                if rec:
+                    state += " · all of them recommended" if len(rec) == k else f" · {len(rec)} of them recommended"
+                if o_names:
+                    state += " · off: " + ", ".join(o_names)
             # the one group a link asked for (?open=<job>, checked against the jobs) opens; without such a link, a
             # group with a recommended job off opens (5.F2)
             opened = " open" if (f"<tr id='job-{_e(want)}'>" in "".join(rows[grp]) if want else off) else ""
@@ -48434,7 +48632,7 @@ def _render_config_tab(tab, v, auth):
         # M30 (1.0.6): the page run by the clock says a UTC clock as Notifications does, the amber card with its
         # steps above the schedule, not a grey line inside it
         # L10b (1.0.6): the tab's one card stays a plain card (class=solo: auto_fold leaves it alone)
-        out.append(zone_card() + "<section class=solo><h2>Schedule</h2>" + note
+        out.append(zone_card() + "<section class=solo id=schedule-card><h2>Schedule</h2>" + note
                    + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=schedule>" + "".join(folds) +
                    _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form>"
@@ -48542,7 +48740,8 @@ def _render_config_tab(tab, v, auth):
             out.append(START_JOBS_BANNER)
         # the libraries' own form posts the same "general" section, with only these fields: a field it doesn't
         # send (host names, theme, server address) is left as it is
-        out.append("<section class=solo><h2>Libraries</h2>" + note + "<form method=post action='/settings/config'>"
+        out.append("<section class=solo id=libraries-card><h2>Libraries</h2>" + note +
+                   "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=general><input type=hidden name=tab value=libraries>")
         insts = v.get("instances") or {}
         modes = v.get("modes") or {}
@@ -48550,6 +48749,7 @@ def _render_config_tab(tab, v, auth):
         if insts:
             which = "address"
             rows = []
+            fourk = {}                     # C24 (1.0.8): a 4K row's grey line -> the libraries it was taken from
             for n, u in insts.items():
                 m = dict(modes.get(n) or {})
                 # a view built without the types (older callers): worked out from the mode here
@@ -48581,18 +48781,31 @@ def _render_config_tab(tab, v, auth):
                 if isinstance(vr, dict):
                     # an untested version or HolyArrs, said before the first Apply is refused
                     app_line += version_note_html(m.get("app"), vr.get("version"), vr.get("holyarrs"))
+                if m.get("is_4k"):
+                    # C24 (1.0.8): the 4K rows' shared grey lines are said once over the table (FOURK_ROW_NOTES)
+                    for w_ in FOURK_ROW_NOTES:
+                        hit = f"<div class='mut fhelp'>{_e(w_)}</div>"
+                        if hit in mode + lg:
+                            fourk.setdefault(w_, []).append(n)
+                            mode, lg = mode.replace(hit, ""), lg.replace(hit, "")
                 rows.append(f"<tr id='lib-{_e(n)}'><td><b>{_e(n)}</b>{app_line}</td><td>{mode}{lg}</td>"
                             f"<td>{sp_cell}</td>"
                             f"<td class=laddr>{libraries_address_cell(n, u, v.get('static'), (v.get('found_urls') or {}).get(n))}"
                             "</td></tr>")
             # M33 (1.0.6): what every row would repeat, said once over the table
-            legend = [f"<b>Language guards</b>: {_e(LG_HINT)}"]
+            legend = [f"<b>{gloss_link('Language guards', 'language-guards')}</b>: {_e(LG_HINT)}"]
             if not v.get("static"):
                 legend.append("<b>Found</b>: the address each library answered at, at the last Apps check.")
-            out.append("<p class='mut fhelp libleg'>" + "<br>".join(legend) + "</p>")
-            out.append(f"<table class=libs><tr><th>Library</th><th>Type</th><th>Quality profiles to score"
-                       f"</th><th>{_e(which.capitalize())}</th></tr>" +
-                       "".join(rows) + "</table>" + help_list(
+            for w_, libs_ in fourk.items():
+                legend.append(f"<b>{_e(', '.join(libs_))}</b>: {_e(w_)}")
+            ro_rows = [n for n in insts if ((modes.get(n) or {}).get("staged") or
+                                            ((modes.get(n) or {}).get("mode"),))[0] == "protect"]
+            if ro_rows:
+                # C24 (1.0.8): said once here, not in grey on every Read only row
+                legend.append(f"<b>{gloss_link('Read only', 'read-only-and-managed')}</b> rows: the profiles "
+                              "listed are scored only once the library is Managed. Pick another type to change them.")
+            # C4 (1.0.8): how saving works and what the types do come before the rows they explain, not under them
+            out.append(help_list(
                            # 5.14: what saves at once and what waits for Apply, said here only
                            [LIBRARIES_SAVE_WORDS,
                             "Per-title copies: a title staged as Keep is never upgraded away from the copy you "
@@ -48609,6 +48822,9 @@ def _render_config_tab(tab, v, auth):
                             "A fresh Radarr or Sonarr has no profile with format scores, so nothing uses the formats "
                             "until you name the profiles your titles use."],
                            lead="How saving works:") + MODE_HELP)
+            out.append("<p class='mut fhelp libleg'>" + "<br>".join(legend) + "</p>")
+            out.append(f"<table class=libs><tr><th>Library</th><th>Type</th><th>Quality profiles to score"
+                       f"</th><th>{_e(which.capitalize())}</th></tr>" + "".join(rows) + "</table>")
         if not (v.get("instances") or {}):
             out.append("<p class=mut>No library in the config yet: Find libraries, below, adds them.</p>")
         # M32 (1.0.6): each Save… names its card, so two forms on one tab are never mistaken for one save
@@ -48619,7 +48835,9 @@ def _render_config_tab(tab, v, auth):
         hosts = "\n".join(v.get("allowed_hosts") or [])
         # 6.2: the host names are an advanced setting, folded under the rest (open when some are set), with the
         # example under the field, not grey text in it that reads as filled in
-        out.append("<section><h2>General</h2>" + note + "<form method=post action='/settings/config'>"
+        # C19 (1.0.8): the switch that pauses every writer leads the tab, its state in words
+        out.append(render_report_only_switch(v, auth))
+        out.append("<section id=general-card><h2>General</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=general>")
         cur = v.get("ui_theme") if v.get("ui_theme") in UI_THEMES else "dark"
         out.append("<label>Theme <select name=ui_theme>" + "".join(
@@ -48627,6 +48845,9 @@ def _render_config_tab(tab, v, auth):
             for t, lbl in (("dark", "Dark"), ("light", "Light"), ("auto", "Auto (follow the browser)"))) +
             "</select>" + help_line("Dark is the default. Auto turns light when the browser or system asks for it.") +
             "</label>")
+        # C20 (1.0.8): Page width is a field of this card (one Save), not a card and a Set button of its own; it is
+        # kept in this browser only (a cookie), never in the config
+        out.append(width_field(getattr(PAGE_PREFS, "wide", False)))
         out.append("<input type=hidden name=update_check_shown value=1><label class=tick><input type=checkbox class=sw "
                    "name=update_check" + (" checked" if v.get("update_check") else "") + "> Look for a new release "
                    "once a day</label>" + help_line("One request a day to api.github.com for the latest release; "
@@ -48639,8 +48860,6 @@ def _render_config_tab(tab, v, auth):
                                                 "proxy's optimizearr.example.lan: one name a line. Blank: none.")
                    + "</label></details>")
         out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form></section>")
-        out.append(width_form(getattr(PAGE_PREFS, "wide", False)))
-        out.append(render_report_only_switch(v, auth))
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_quarantine_switch(v, auth))
@@ -50295,7 +50514,9 @@ def render_cloudflare_card(v):
         lines.append(f"<p class=help>{_e(CF_PROWLARR_WORDS)}</p>")
         return (head + "".join(lines) + "<form method=post action='/settings/config'>" + stamp
                 + "<input type=hidden name=section value=cloudflare><input type=hidden name=cf_action value=off>"
-                + _pw_field() + "<div class=saverow><button class=small>Turn the Cloudflare cache off…</button></div>"
+                # C13 (1.0.8): turning a working feature off is not the card's Save: a plain button row, not the
+                # filled save row
+                + _pw_field() + "<div class=btnrow><button class=small>Turn the Cloudflare cache off…</button></div>"
                 "</form></section>")
     name, url = sol
     return (head + f"<p>{_e(name)} found. <a href='/indexers'>Indexers</a> shows which indexers need it.</p>"
@@ -50498,10 +50719,11 @@ def render_integration_forms(v, rules=False):
              "file check, the Apps check, the watch audit and the subtitle check."],
             ["Queue removals and Leaving Soon's deleting each have their own button and danger confirm.",
              # the steps (and their #ls-steps anchor) are on Leaving Soon only while it is off
-             Html("Leaving Soon is on; its on setting is in the config file.")
+             # B31 (1.0.8): its own switch, at the foot of its card
+             Html("Leaving Soon is on; Turn off… is at the foot of its card.")
              if (v.get("rules_on") or {}).get("leaving_soon") in ("on", "delete") else
-             Html("Leaving Soon itself has no button yet: its on setting is in the config file. <a "
-                  "href='/leaving-soon#ls-steps'>Leaving Soon</a> lists the steps."),
+             Html("Leaving Soon itself is turned on with <b>Turn Leaving Soon on…</b> at the foot of its card (a red "
+                  "confirm). <a href='/leaving-soon#ls-steps'>Leaving Soon</a> lists the steps."),
              # 1.F25: both jobs named and linked, so "once their job is on" has somewhere to go
              Html(f"Their jobs: <a href='{schedule_href('queue-clean')}'>Queue cleaning</a> and <a "
                   f"href='{schedule_href('leaving-soon')}'>Leaving Soon</a>, on Settings → Schedule.")],
@@ -53997,7 +54219,8 @@ def variant_boxes(n, m):
     if why:
         return f"<div class='mut fhelp'>{_e(why)}</div>"
     have = m.get("variants") or []
-    boxes = "".join(f"<label class=nw><input type=checkbox name='vk~{_e(n)}~{k}' value='{_e(v)}'"
+    # F17 (1.0.8): an on/off choice is a switch, as language guards is (tick boxes are for picking from a list)
+    boxes = "".join(f"<label class=nw><input type=checkbox name='vk~{_e(n)}~{k}' value='{_e(v)}' class=sw"
                     f"{' checked' if v in have else ''}> {_e(v)}</label> " for k, v in enumerate(VARIANT_BOXES))
     # 5.15: Lossless has no tick box here (the setup wizard's What you want step sets it); said when it is on, so its copy in
     # the profiles list has a choice it belongs to
@@ -54063,9 +54286,12 @@ def libraries_profiles_cell(n, m, live):
         # M33 (1.0.6): the field's name over it, as every other field; a Read only row keeps what is saved in a
         # hidden field (the form sends the same value) and shows no box it can't use
         oth = (f"<input type=hidden name='sp_{_e(n)}' value='{_e(other)}'>" if ro else
-               f"<label class=othsp><span class='mut fhelp'>Other profiles to score</span><input "
-               f"name='sp_{_e(n)}' size=16 value='{_e(other)}' placeholder='comma separated' "
-               f"aria-label='{_e(n)}: other quality profiles to score'></label>")
+               # C24 (1.0.8): a real label over the field and a hint under it that stays while typing (a
+               # placeholder goes away)
+               f"<label class=othsp><span class=othl>Other profiles to score</span><input "
+               f"name='sp_{_e(n)}' size=16 value='{_e(other)}' "
+               f"aria-label='{_e(n)}: other quality profiles to score'><span class='mut fhelp othh'>Names not "
+               "ticked above, comma separated</span></label>")
         cell = f"<input type=hidden name='spshown~{_e(n)}' value=1>{''.join(parts)}{oth}"
     elif ro:
         cell = (f"<input type=hidden name='sp_{_e(n)}' value='{_e(', '.join(cur_sp))}'>"
@@ -54079,10 +54305,29 @@ def libraries_profiles_cell(n, m, live):
     if m.get("mode") == "tiered" and not cur_sp and not any(p.get("scored") for p in live) and not ro:
         cell += "<div><span class='pill p-find'>no profile: nothing scored</span></div>"
     if ro:
-        # 5.12: a Read only library scores nothing; the pick is kept for when it is made Managed
-        cell = (f"<span class='mut fhelp'>Used only if you make this library Managed.</span>"
-                f"<div class=rodim>{cell}</div>")
+        # 5.12: a Read only library scores nothing; the pick is kept for when it is made Managed. C24 (1.0.8): the
+        # pick as plain words, not greyed tick boxes that look broken; the same values go with the form as hidden
+        # fields (a field that didn't would empty the saved names), and why it waits is said once over the table
+        cell = ro_profiles_cell(n, cur_sp, live)
     return cell
+
+
+def ro_profiles_cell(n, cur_sp, live):
+    """C24 (1.0.8): a Read only row's profiles: hidden fields that send what is saved (the same names and values the
+    tick boxes would) and one plain line of the picked names"""
+    if live:
+        names = {p["name"] for p in live}
+        keep = "".join(f"<input type=hidden name='spk~{_e(n)}~{i}' value='{_e(p['name'])}'>"
+                       for i, p in enumerate(live) if p["name"] in cur_sp)
+        other = ", ".join(x for x in cur_sp if x not in names)
+        fields = (f"<input type=hidden name='spshown~{_e(n)}' value=1>{keep}"
+                  f"<input type=hidden name='sp_{_e(n)}' value='{_e(other)}'>")
+        found = f" <span class=mut>· {plural(len(live), 'profile')} found</span>"
+    else:
+        fields = f"<input type=hidden name='sp_{_e(n)}' value='{_e(', '.join(cur_sp))}'>"
+        found = " <span class=mut>· Not read yet: see <a href='/apps'>Apps</a>.</span>"
+    picked = _e(", ".join(cur_sp)) if cur_sp else "<span class=mut>none picked</span>"
+    return f"{fields}<div class=roprof>{picked}{found}</div>"
 
 
 def libraries_saved_words(before, after):
@@ -55084,6 +55329,46 @@ def settings_tab_row(tab):
         for k, lbl in SETTINGS_TABS) + "</div>")
 
 
+# ---- 1.0.8 (E2): Settings, Help and Leaving Soon forms. Rules for these pages' own classes only
+CSS += (
+    # C11: one Settings nav at a time. Where the sidebar shows (1024 px and up) it lists the tabs, so the page's own
+    # tab row is left out; below that the tab row is the nav, and it wraps onto a second line instead of scrolling
+    # off the edge (the shared rail rule scrolls other tab rows)
+    "\n@media (min-width:1024px){div.hub[aria-label='Settings pages']{display:none}}"
+    "\n@media (max-width:1023px){div.hub[aria-label='Settings pages']{flex-wrap:wrap;overflow:visible;"
+    "-webkit-mask-image:none;mask-image:none;padding-right:0}"
+    "div.hub[aria-label='Settings pages']>a{flex:0 0 auto;order:0}}"
+    # C5: the save row's "Saved at 14:05" and "Saves this card only"
+    "\nform .saverow .cardsaved{font-weight:600;font-size:13px}form .saverow .cardonly{font-size:12.5px}"
+    # C4: Libraries' Save… stays in view on a phone too (the card is long), at the foot of the card's form
+    # (the card is no scroll box of its own, or the row would stick to the card and never to the window)
+    "\n:is(section#libraries-card,section#schedule-card){overflow:visible}"
+    "\n@media (max-width:760px){:is(section#libraries-card,section#schedule-card) form .saverow{position:sticky;"
+    "bottom:0;z-index:3}}"
+    # C24, F17: the type select as wide as its words; Other profiles' label over its field, its hint under it
+    "\nsection#libraries-card table.libs select[name^=mode_]{width:auto;max-width:100%}"
+    "table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}"
+    "table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13.5px}"
+    # C19: Report only's state in its heading
+    "\nsection.rocard>h2 .pill{margin-left:8px;vertical-align:middle;font-size:12px}"
+    # C30: a backup's file name small under what replaced it
+    "\ntable.cfgbk .bkname{margin-top:2px}table.cfgbk .bkname code{font-size:12px}"
+    # C9, C15: the libraries' keys in one fold; Remove… in a row's More; Test beside the key's state
+    "\ntable.keyst details.klocs>summary{cursor:pointer;color:var(--mut)}table.keyst tr.klocal>td{grid-column:1/-1}"
+    "table.keyst ul.klist{margin:6px 0 0;padding-left:18px}table.keyst ul.klist li{margin:2px 0}"
+    "table.keyst .krm{margin:6px 0 0}table.keyst .ktest{display:inline-block;margin-left:6px}"
+    # C18: the Schedule groups read as section titles, not links
+    "\ndetails.sched>summary>b{color:var(--hi)}"
+    # C25: Torrent jobs' mover pause fields with their labels over them; its switches one list
+    "\n#int-torrent_jobs form.stackform>label{display:grid;grid-template-columns:minmax(0,560px);text-align:left;"
+    "row-gap:4px}#int-torrent_jobs form.stackform>label>*{grid-column:1}"
+    "\ntable.swlist td{vertical-align:middle}table.swlist td.act{white-space:nowrap}"
+    # C27: Help's words under a heading per letter, lines kept readable, a way back to the letters
+    "\nsection#words h3.glet{margin:18px 0 0;padding-top:6px;border-top:1px solid var(--line)}"
+    "section#words dl.gloss dd{max-width:min(100%,96ch)}section#words p.gtop{margin:8px 0 0;font-size:12.5px}"
+    "div.chips.gaz .chipoff{opacity:.4;cursor:default}")
+
+
 def local_arr_rows(view):
     """5.4: on a local (or ssh) connection the libraries' keys are read from each app's own settings: one greyed row
     per library says so, so the owner isn't left looking for a Radarr or Sonarr row. [(library, app)]"""
@@ -55112,7 +55397,7 @@ def key_container_words(r):
             "would not be used while it is set.")
 
 
-def key_row_acts(r):
+def key_row_acts(r, split=False):
     """a Settings → Keys row's buttons: the field and Save and test (Save for a notification secret, which nothing
     here tests), Test once something is saved or set, Remove… for a saved one. A key set in the container gets only
     Test (4.10); where to change it is text beside them (render_key_table), drawn with no page login too. The
@@ -55126,14 +55411,31 @@ def key_row_acts(r):
                 f"value='{_e(env)}'><input type=password name=value autocomplete=off required maxlength=512 "
                 f"aria-label='New value for the {_e(svc)}' placeholder='{_e(key_placeholder(r))}'>"
                 f"<button aria-label='{_e(save)}: the {_e(svc)}'>{_e(save)}</button></form>")
-    if key_is_notify(r):
-        if r.get("state") in ("env", "saved"):
-            out += "<a class='btn small' href='/settings?tab=notifications#notify-targets'>Send test…</a>"
-    elif r.get("state") in ("env", "saved"):
-        out += post_form("/settings/test", {"env": env}, "Test", aria=f"Test the {svc}")
-    if r.get("state") in ("saved", "moved"):
-        out += post_form("/settings/remove", {"env": env}, "Remove…", "small del", aria=f"Remove the saved {svc}…")
+    if split:
+        # C15 (1.0.8): Settings → Keys keeps only the field and Save and test here; Test goes beside the key's state
+        # (it tests the saved key) and Remove… into the row's More fold (key_row_test, key_row_remove)
+        return out
+    out += key_row_test(r)
+    out += key_row_remove(r)
     return out
+
+
+def key_row_test(r):
+    """a Keys row's Test (or Send test… for a notification secret), once something is saved or set"""
+    if r.get("state") not in ("env", "saved"):
+        return ""
+    if key_is_notify(r):
+        return "<a class='btn small' href='/settings?tab=notifications#notify-targets'>Send test…</a>"
+    return post_form("/settings/test", {"env": str(r.get("env") or "")}, "Test", "small",
+                     aria=f"Test the {key_service_name(r)}")
+
+
+def key_row_remove(r):
+    """a Keys row's Remove… for a saved key (its confirm page asks first)"""
+    if r.get("state") not in ("saved", "moved"):
+        return ""
+    return post_form("/settings/remove", {"env": str(r.get("env") or "")}, "Remove…", "small del",
+                     aria=f"Remove the saved {key_service_name(r)}…")
 
 
 def key_groups(rows):
@@ -55168,25 +55470,40 @@ def render_key_table(rows, auth, view):
             # the test's plain words first, the exact error after them (small, grey)
             what += f"<div class=errbox>{conn_test_html(t.get('words'), *key_row_scope(r))}</div>"
         where = key_where_words(r)
+        rm = key_row_remove(r) if auth else ""
         more = (f"<details class=kmore><summary>More</summary><p>Variable: <code>{_e(r['env'])}</code></p>"
                 "<p class=mut>The name it is saved under, and the container variable that would replace it.</p>"
-                "</details>")
+                + (f"<div class=krm>{rm} <span class=mut>forgets the saved key (asks first)</span></div>" if rm else "")
+                + "</details>")
+        if auth:
+            tb = key_row_test(r)
+            if tb:
+                what += f" <span class=ktest>{tb}</span>"
         svc_cell = ("<br>".join(_e(x) for x in r["labels"])
                     + (f"<span class='mut kwhere'>{_e(where)}</span>" if where else "") + more)
         addr = '<br>'.join(_e(u) for u in r['urls'] if u and not u.startswith('notify:')) or (
             '<span class=mut>its notification target</span>' if r.get('kind') == 'notify' else
             '<span class=mut>from the arrs</span>')
         acts = (f"<span class='mut kenv'>{_e(key_container_words(r))}</span>" if r.get("state") == "env" else "") \
-            + (key_row_acts(r) if auth else "")
+            + (key_row_acts(r, split=True) if auth else "")
         out.append(f"<tr id='key-{_e(r['env'])}'><td>{svc_cell}</td><td class=kaddr>{addr}</td>"
                    f"<td class='{cls} kst'>{what}</td><td class=act><div class=acts>{acts}</div></td></tr>")
     ssh = isinstance(view, dict) and view.get("method") == "ssh"
-    for n, app in local_arr_rows(view):
-        said = f"Read from {app.capitalize()}'s own settings: nothing to paste ✓" if app else \
-            "Read from the app's own settings: nothing to paste ✓"
-        out.append(f"<tr class=klocal id='key-local-{_e(n)}'><td>{_e(arrtool.arr_key_label(n, app))}</td>"
-                   f"<td class=kaddr><span class=mut>{'read over ssh' if ssh else 'found on this server'}</span></td>"
-                   f"<td class='mut kst' colspan=2>{_e(said)}</td></tr>")
+    loc = local_arr_rows(view)
+    if loc:
+        # C9 (1.0.8): the libraries' keys read from the apps themselves need nothing: one summary row and a fold
+        # with each, so the rows that need a key typed stand out
+        items = []
+        for n, app in loc:
+            said = f"Read from {app.capitalize()}'s own settings: nothing to paste ✓" if app else \
+                "Read from the app's own settings: nothing to paste ✓"
+            items.append(f"<li id='key-local-{_e(n)}'>{_e(arrtool.arr_key_label(n, app))} <span class=mut>· "
+                         f"{'read over ssh' if ssh else 'found on this server'} · {_e(said)}</span></li>")
+        apps = sorted({APP_NAMES.get(a, a.capitalize()) for _n, a in loc if a}) or ["Radarr and Sonarr"]
+        out.append(f"<tr class=klocal id=key-local><td colspan=4><details class=klocs><summary>"
+                   f"{_e(plural(len(loc), ' and '.join(apps) + ' key'))}: read from each app's own settings "
+                   f"{'over ssh' if ssh else 'on this server'}, nothing to paste ✓</summary><ul class=klist>"
+                   + "".join(items) + "</ul></details></td></tr>")
     out.append("</table>")
     return "".join(out)
 
@@ -63506,11 +63823,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         want = f.get("width")
         if want not in ("normal", "full"):
             return self._send(400, "width: normal or full\n")
-        secure = "; Secure" if self._https() else ""
-        cookie = (f"{WIDE_COOKIE}=1; Path=/; SameSite=Strict; Max-Age=31536000{secure}" if want == "full" else
-                  f"{WIDE_COOKIE}=; Path=/; SameSite=Strict; Max-Age=0{secure}")
         return self._send(303, "page width set", extra={"Location": "/settings?tab=general#page-width",
-                                                        "Set-Cookie": cookie})
+                                                        "Set-Cookie": width_cookie(want, self._https())})
 
     def _act_post(self):
         """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs)"""
@@ -64632,6 +64946,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 mode_edits = [e for e in mode_edits if e["instance"] not in ro_now]
                 mform = {k: v for k, v in f.items() if not (
                     stage_modes and k.startswith("mode_") and k[5:] not in ro_now)}
+                if f.get("section") == "general" and f.get("tab") != "libraries" and "width" in mform:
+                    # C20 (1.0.8): the General card's Page width is a cookie for this browser, never config: taken
+                    # out of the save, and set with its answer only when it changed (a refusal sets nothing)
+                    want_w = mform.pop("width")
+                    if want_w not in ("normal", "full"):
+                        raise ValueError("width: normal or full")
+                    if (want_w == "full") != cookie_wide(self.headers.get("Cookie")):
+                        extra["Set-Cookie"] = width_cookie(want_w, self._https())
                 try:
                     _m0, what = config_mutation(mform, svc.cfg)      # checked before the confirm page, too
                 except NothingToSave:
@@ -64746,6 +65068,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         sw, spec, srv = f.get("switch"), switch_spec(f), f.get("server")
                         card = spec[0]
                         sback = f"/settings?tab={tab}#int-{card}" + (f"-{srv}" if sw == QBIT_SERVER_SWITCH else "")
+                        if sw == "leaving_soon.enabled" and f.get("from") == "leaving-soon":
+                            sback = settings_form_back(f, tab)      # B31 (1.0.8): Cancel goes back to the steps
                         # 1.0.7: mover pause's own dry run (reads only) on its turn-on confirm
                         prev = (svc.mover_pause_preview() if sw == "qbit_writes.mover_pause.enabled" and sw_on
                                 and hasattr(svc, "mover_pause_preview") else None)
@@ -64820,6 +65144,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         # tab, not a page headed Confirm that asks nothing
                         return self._send(303, "ok", extra={"Location": back_with(
                             "/settings?tab=libraries", "note", svc.flash_error(NOTHING_TO_SAVE_WORDS)) + "#msg"})
+                    if nothing and "Set-Cookie" in extra:
+                        # C20 (1.0.8): only the page width changed: set, said, no confirm page (it is not config)
+                        return self._send(303, "ok", extra=dict(extra, Location=back_with(
+                            "/settings?tab=general", "msg", svc.flash_error(WIDTH_SET_WORDS)) + "#general-card"))
                     if nothing:
                         # K1: no question without a button: an info card that says so
                         sbody, slots = NOTHING_TO_SAVE_BODY, {}
@@ -64841,6 +65169,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cfg_before = copy.deepcopy(svc.cfg or {})
                 try:
                     saved = svc.save_config(mutate, what, expect_stamp=expect)
+                    if saved:
+                        # C5 (1.0.8): the card says when it was saved, so it is plain which card's edits went in
+                        if not isinstance(getattr(svc, "card_saved", None), dict):
+                            svc.card_saved = {}
+                        svc.card_saved[card_save_key(f, tab)] = datetime.datetime.now().isoformat(timespec="seconds")
                     if saved:            # the checks behind this card run again by themselves (RECHECK_SECTIONS)
                         svc.recheck_after("section", f.get("section"), scope=f.get("instance") or f.get("block"),
                                           block=f.get("block"))
@@ -64933,8 +65266,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif key_said and saved:
                     # R3: the pasted secrets' answer first, then what is left (a missing one, a test to press)
                     msg = f"Saved. {key_said} " + (f"Next: {nxt} " if nxt else "") + BACKUP_KEPT_WORDS
+                if saved and msg.startswith("Saved") and f.get("section") in CARD_ONLY_SECTIONS:
+                    # C5 (1.0.8): which card went in, said with the answer (the card itself says "Saved at …")
+                    nm = locked_form_name(f, tab)
+                    if nm:
+                        msg += (f" Only {nm if nm.startswith('the ') else 'the ' + nm + ' card'} was saved; "
+                                "other cards are as they were.")
                 if f.get("section") == "job_on":
                     return self._job_on_done(f, msg, html_)
+                if f.get("section") == "writer_switch" and f.get("switch") == "leaving_soon.enabled" and \
+                        f.get("from") == "leaving-soon" and html_:
+                    # B31 (1.0.8): back to Leaving Soon, its answer at the top
+                    return self._send(303, "ok", extra=dict(extra, Location=flash_to("/leaving-soon", "msg", svc.flash_error(
+                        ("Leaving Soon is on. Its job, Leaving Soon sync, writes the collection when it runs. "
+                         if f.get("enabled") == "on" else "Leaving Soon is off: nothing more is written. ")
+                        + BACKUP_KEPT_WORDS))))
                 if f.get("section") == "ls_delete" and html_:
                     return self._send(303, "ok", extra=dict(extra, Location=flash_to("/leaving-soon", "msg", svc.flash_error(
                         "Deleting is on: titles past their grace period get a tick box and Delete ticked…. Nothing is "
@@ -65044,6 +65390,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # K1: a save with no edits is a note (blue) back on its tab, the card it came from still open; the
                 # browser lands on the note (#msg), not the card's anchor below it, so the answer is in view
                 base_ = settings_form_back(f, tab).partition("#")[0]
+                if "Set-Cookie" in extra:      # C20 (1.0.8): the General card's page width changed, nothing else
+                    return self._send(303, "ok", extra=dict(extra, Location=back_with(
+                        base_, "msg", svc.flash_error(WIDTH_SET_WORDS)) + "#msg"))
                 return self._send(303, "ok", extra={"Location": back_with(base_, "note", svc.flash_error(e.words))
                                                     + "#msg"})
             # 3.3: an out-of-date form says so on its own tab, with a link that draws that tab again

@@ -950,7 +950,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   that isn't connected says so and links to its card on Settings → Integrations (with the config block when the
   example is there); its tab has no Check again, which would check the other server.
 - **Leaving Soon:** while it is off, the page says "Leaving Soon is off" once with the three steps that turn it on
-  (the config-file step folded, said plainly to have no button yet), and none of Turn delete on…, the empty Undo, the
+  (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm), and none of Turn delete on…, the empty Undo, the
   command to paste or a second status. Otherwise read-only, except **Keep this copy** (or **Hold out (this run only)** in a library that takes no
   Keep entry), **Stage selected: Keep this copy / Efficient** for ticked titles, **Undo this run…**, **Turn delete
   on…** (a confirm page; a Settings save) and, once delete is on, **Delete ticked…** and **Clear in Seerr…** under
@@ -1171,7 +1171,11 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
   something is refused ("Report only is on"); each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
-- **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only.
+- **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
+  a field of the General card (its one **Save general…** sets it; nothing goes into the config).
+- A tab with more than one Save says **Saves this card only** beside each: every card is its own form, so a Save
+  sends that card's fields alone and leaves every other card's settings as saved (edits typed into another card and
+  not saved are not kept). After a save the card says **Saved at 14:05**.
 - **Ignored downloads** (Rules): one list, a line each (`hash: …`, `tag: …`, `category: …`, `tracker: …`,
   `client: …`). Queue cleaning never removes a match, and the torrent buttons and torrent jobs leave it out. Each
   feature's own exceptions still apply.
@@ -1181,8 +1185,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 - **Keys:** a row for each key your config uses (Plex, Jellyfin, Emby, Tautulli, Seerr, each Bazarr, SABnzbd, NZBGet,
   qBittorrent, Transmission, Deluge, rTorrent, cross-seed, Unpackerr and each notification target's variable; with a
   static connection also Prowlarr and the arrs, named like *Radarr API key (library: radarr-4k)*). With the local
-  connection each library has a greyed row instead (*found on this server*; with ssh, *read over ssh*): its key is read
-  from Radarr's or Sonarr's own settings, so there is nothing to paste. Each row says where to find the key in its app (a grey line under its name); the variable it is
+  connection the libraries share one row instead, folded (*N Radarr and Sonarr keys: read from each app's own
+  settings on this server*; with ssh, *over ssh*): each key is read from Radarr's or Sonarr's own settings, so there
+  is nothing to paste. Each row says where to find the key in its app (a grey line under its name); the variable it is
   saved under is under **More**. A download client's rows sit under one heading (qBittorrent: an API key, which only
   qBittorrent 5.2 or later with a key set uses, or its user name and password). Paste a key and press **Save and
   test**: it is saved in `secrets.json` next to the config (mode 0600), tested at once with one read, and never shown
@@ -1199,7 +1204,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   name. A saved key is used only with the address it was saved for (a notification target's, with that target), so
   changing a url means saving its key again. Each variable belongs to one library, app or notification target: a
   form that names one already in use is refused, with a free name suggested. A download client's user name and
-  password are optional unless the client is known to ask for a login (the row says so). **Remove…** says which jobs
+  password are optional unless the client is known to ask for a login (the row says so). **Test** sits beside the
+  key's state (it tests the saved key); **Remove…** is in the row's **More** fold and says which jobs
   and pages read the key before it goes (the cross-seed search and the Unpackerr wait too). *Saved keys nothing uses* lists leftovers with the app their name points to.
   Keys can be saved only once the page has a login. Each integration card on Settings → Integrations has the same
   field, state and Test for its own keys, and the answer comes back to the card; the qBittorrent, SABnzbd and NZBGet
