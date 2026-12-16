@@ -321,3 +321,19 @@ class Page(SC.Page):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FixedJustNowLeftOut(unittest.TestCase):
+    """V4: a library fixed just now (its re-check not run yet) is not offered again by the Same fix box"""
+    def test_left_out_until_the_check(self):
+        libs = {"rad": LIBS["rad"], "tv": LIBS["tv"]}
+        old = S.RECHECK_STATE_FN
+        self.addCleanup(setattr, S, "RECHECK_STATE_FN", old)
+        S.RECHECK_STATE_FN = lambda job, scope=None, do=None, item=None, row=None: (
+            {"state": "checking"} if scope == "rad" and do == "mm-propers" else None)
+        g = {x["kind"]: x for x in S.apps_bulk_groups(fleet(), libs)}["mm-propers"]
+        self.assertEqual([x["lib"] for x in g["libs"]], ["tv"])
+        S.RECHECK_STATE_FN = lambda job, scope=None, do=None, item=None, row=None: (
+            {"state": "after"} if scope == "rad" else None)
+        g = {x["kind"]: x for x in S.apps_bulk_groups(fleet(), libs)}["mm-propers"]
+        self.assertEqual([x["lib"] for x in g["libs"]], ["rad", "tv"])

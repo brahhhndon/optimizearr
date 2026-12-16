@@ -37050,6 +37050,9 @@ def apps_bulk_groups(rep, libs):
             for a in fleet_acts("arr", n, f, libs, False):
                 if a.get("do") not in APPS_BULK_DOS:
                     continue
+                st_ = recheck_state("fleet", n, a.get("do"), a.get("target"))
+                if st_ and st_.get("state") == "checking":
+                    continue             # fixed just now: offered again only if the Apps check still finds it
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
                                           "libs": collections.OrderedDict()})
