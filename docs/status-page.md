@@ -776,6 +776,10 @@ no key enters the page). It starts with the way back to the page it was opened f
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.
+  Peers read *seeders / leechers*; *?* when the indexer did not report them, a dash for Usenet. A torrent with no
+  seeders gets a *no seeds* badge, a dimmed row and a sentence saying it will likely stall (1-2 seeders: *few seeds*);
+  its **Grab anyway…** asks first. Nothing is hidden or reordered unless you pick **Most seeders first** or **Hide no
+  seeds** above the list.
 - A series has one block per season (its counts and buttons in the header, *2 of 2 aired · 4 to come* while
   episodes are still to air, the episodes with their file's quality, codec, size and score inside, each aired one
   with Search and Interactive Search), and **Skip the whole series** (7, 30, 90

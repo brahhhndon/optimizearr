@@ -415,7 +415,7 @@ class Tables(unittest.TestCase):
         self.assertIn("<details class=pop><summary title='Rejected'", html)
         self.assertIn("<li>Size &lt;x&gt;</li>", html)
         self.assertIn("href='/explain?title=Movie.2019.1080p.BluRay.x265-GRP&amp;instance=radarr'", html)
-        self.assertIn("class=num><div class=v>31</div></td>", html)
+        self.assertIn("class=num><div class=v><span title='31 seeders; leechers not reported'>31</span></div></td>", html)
         self.assertIn(">Grab</button>", html)
         self.assertIn(">Grab anyway</button>", html)
 

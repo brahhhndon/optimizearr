@@ -641,6 +641,8 @@ These may act on any library in the config, protect mode included, unless noted.
   arrtool's `resume_target`; without `--client` only while there is exactly one server, never a guess). Grab's
   release guid reaches arrtool on stdin (`act --do=grab --guid-stdin`), never in the argument list other processes
   can read; arrtool checks it as it checks `--guid` (one line, at most `SAFE_GUID_MAX`, no control characters).
+  A Grab of a torrent the indexer reported with no seeders (the list's `seeds=0`) shows a confirm page first that
+  says so; the write is the same Grab.
 - **episode search** and **episode releases** (`POST /command {"name": "EpisodeSearch", "episodeIds": [one id]}`,
   `GET /release?episodeId=`; the episode is checked to be the series' own).
 - **queue Grab now** (`POST /queue/grab/<id>` for one item the arr lists as `delay` or `pending`, checked to be the
