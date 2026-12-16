@@ -187,6 +187,24 @@ Pages that belong together are one hub with tabs across the top:
 
 A few things work the same on every page:
 
+- **Buttons have one role each**, so you can tell at a glance what a press does:
+
+  | Role | Looks like | Used for |
+  |---|---|---|
+  | Primary | filled green | the one main step of a card or section (Save…, Apply…) |
+  | Secondary | outline | a row's own action (Rename…, Import…, Search now) |
+  | Quiet | words only, a box on hover | More, Run now, Check again, Explain |
+  | Danger | red outline; filled red only on the confirm page | anything that deletes or removes (Replace file…, Remove…) |
+  | Off | dashed outline, grey words | a button that can't be used yet; the line beside it or at the top of the page says why |
+  | Link | link colour, no fill (with → when it opens another page) | opens a page; never runs anything |
+
+  A label is a few words (verb first); the whole story is on the confirm page a … button opens.
+- A long page has a row of pills under its tabs that jumps to each section (with its count), and **Top ↑**; on a
+  wide screen it stays under the toolbar while you scroll: To fix's tabs, Settings → General and Notifications,
+  Ranks, Help and Apps.
+- The sidebar's foot (a wide screen) says the upgrade search's state, whether Report only is on (amber when it is)
+  and the free disk space, each a link to its page.
+
 - A page that isn't set up says so beside its name, *(not set up)* or *(off)*, and shows the config block to paste
   and where its key goes. Each page's short explanation is folded under **About this page**; opened, it pushes the
   page down instead of covering it.
@@ -234,7 +252,8 @@ A few things work the same on every page:
   (Suggestions and Storage ideas, when you have time), then a **Plan and apply** step (under *After that*, or
   *Next step* when nothing else is listed) when changes are staged or a plan is waiting to be read and applied.
   **Overnight** in the toolbar shows what ran and changed between 20:00 and 08:00.
-- **Problems** have their own colour (violet): red is Broken now, amber is To decide. Each To decide line under
+- **Problems** are amber (they need you), Broken now red, To decide grey (when you have time). Under the verdict,
+  **Review N problems →** opens To fix's Problems tab, with *See the N to decide →* beside it. Each To decide line under
   Suggestions and Storage ideas, and its *N more*, links to its rows on To fix. On a phone a To fix row's **Hide**
   buttons sit in its More menu.
 - **Problems** are listed most important first (downloads waiting, files that won't play, looping titles, mis-scored
@@ -253,8 +272,10 @@ A few things work the same on every page:
   closes such a "job failed" alert quietly (no push). Jobs that failed the
   same way (one arr down) are one card, such as "radarr isn't answering · 10 jobs failed", naming the jobs, with the fix
   line and **Open Apps**; each job's own **Run again** is on Tasks.
-- **Tiles:** the x265 share gauge, the config check, the upgrade search, app health, tasks and space saved, each
-  linking to its page. The Apps tile names the row that made it red (a library that isn't read, Prowlarr's or a
+- **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
+  library that fills first, with Trends' forecast of the weeks left, amber under about six months)
+  and space saved, each linking to its page (the → at a tile's top right). A tile's value is coloured only when
+  something isn't fine; a long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that isn't read, Prowlarr's or a
   client's error; a read-only Lidarr after the rest) and links to it; it is amber when only warnings are left. The
   upgrade search tile's value is one word (*waiting*, *held*), what it waits on on the line under it (*on the mover
   check: not set up*).
@@ -313,6 +334,9 @@ find anything.
   safety rules**, with why it matters for the Usenet, quarantine and login rules.
 - **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
   every file.
+- **The section pills** under the tabs name each section with its count (Problems' counts amber, an empty one
+  dashed and grey); a pill jumps to its section on the page (opening it if it is folded), and the row stays under
+  the toolbar while you scroll a wide screen. On one section's own page they open the other sections.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
   again, together; read-only, no confirm page). A row whose button you just pressed says **Fixed just now: checking
   again…** until its check has run again by itself.
@@ -341,8 +365,9 @@ find anything.
   the scan* when a newer import came in (left out of the counts).
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
-  section); each *What to do* band has **Select all N in this group** for just its rows on the page. The bar's
-  buttons are faded and it says *Tick rows to use these* until a row of that section is ticked. **Hidden** above the
+  section), which stays in view at the bottom of the window while you scroll a long section; each *What to do* band
+  has **Select all N in this group** for just its rows on the page. The bar's buttons are faded and it says *Tick
+  rows first* until a row of that section is ticked, then *N ticked*. **Hidden** above the
   list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New items send one quiet
   alert.
 - **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
