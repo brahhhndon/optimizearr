@@ -9742,6 +9742,24 @@ class Service:
             raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote=True))
         return res
 
+    def mover_pause_preview(self):
+        """1.0.7: mover pause's dry run for its turn-on confirm: `mover-pause` without --apply (reads only: the
+        schedule, the mover and the torrents) -> {"lines"} or {"error"}"""
+        if not self.act_slots.acquire(blocking=False):
+            return {"error": busy_words(None, ACT_AT_ONCE)}
+        try:
+            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["mover-pause"], MOVER_PREVIEW_TIMEOUT)
+        except Exception as e:                       # noqa: BLE001  the confirm still shows, saying why
+            return {"error": arrtool.redact(str(e))[:300]}
+        finally:
+            self.act_slots.release()
+        out = arrtool.redact(str(getattr(r, "stdout", "") or ""))
+        lines = [ln.rstrip() for ln in out.splitlines() if ln.strip() and not ln.startswith("=")][:40]
+        if getattr(r, "returncode", 1) not in (0, 1) or not lines:
+            return {"error": stop_words(out + str(getattr(r, "stderr", "") or ""), rc=getattr(r, "returncode", 1),
+                                        cmd="mover-pause")}
+        return {"lines": lines}
+
     def queue_bulk_preview(self):
         """the confirm page's list: queue-clean --preview (reads only, saves nothing) -> {"rows", "more", ...}"""
         off = self.queue_bulk_off()
@@ -40022,6 +40040,29 @@ def render_quarantine_switch(v, auth):
             + (f"<div>{btn}</div>" if btn else "") + "</section>")
 
 
+MOVER_PREVIEW_TIMEOUT = 90
+# 1.0.7: Settings → Rules → Torrent jobs: mover pause's settings (section mover_pause) and the three torrent jobs'
+# switches (PAGE_SWITCHES)
+TORRENT_JOBS_CARD = "torrent_jobs"
+TORRENT_JOB_SWITCHES = ("qbit_writes.mover_pause.enabled", "qbit_writes.space_pause.enabled",
+                        "qbit_writes.category_moves.enabled")
+# switch -> (its Schedule job, on words, off words)
+TORRENT_JOB_SWITCH_WORDS = {
+    "qbit_writes.mover_pause.enabled": (
+        "mover-pause", "on: before each mover run it stops the seeding torrents whose files are on the cache, and "
+        "starts them again once the mover is done (its job runs on Settings → Schedule).",
+        "off: it stops no torrent (a dry run shows what it would)."),
+    "qbit_writes.space_pause.enabled": (
+        "space-pause", "on: while free space is below its floor it stops downloading torrents, and starts them again "
+        "once there is room (its job runs on Settings → Schedule).",
+        "off: it stops no torrent."),
+    "qbit_writes.category_moves.enabled": (
+        "qbit-category", "on: finished torrents move to the category its rules name (its job runs on Settings → "
+        "Schedule, and writes only with its own write tick).",
+        "off: no torrent's category is changed."),
+}
+
+
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one
 # key: on is a red danger confirm with a tick box the service checks, off is one plain save. switch -> (card, label,
 # button word, the tick box's words)
@@ -40049,6 +40090,16 @@ PAGE_SWITCHES = {
     "integrity_scan.replace_corrupt": ("integrity_scan", "Replace corrupt file…", "Turn Replace corrupt file… on…",
                                        "I understand Replace file… then deletes a file that fails to decode and "
                                        "searches for it, each time after its own confirm"),
+    # 1.0.7: the torrent jobs' own switches, on Settings → Rules → Torrent jobs (they had only a config file key)
+    "qbit_writes.mover_pause.enabled": (TORRENT_JOBS_CARD, "Mover pause", "Turn mover pause on…",
+                                        "I understand mover pause stops seeding torrents on its own before the mover "
+                                        "runs and starts them again after"),
+    "qbit_writes.space_pause.enabled": (TORRENT_JOBS_CARD, "Space pause", "Turn space pause on…",
+                                        "I understand space pause stops downloading torrents on its own while free "
+                                        "space is low and starts them again after"),
+    "qbit_writes.category_moves.enabled": (TORRENT_JOBS_CARD, "Category moves", "Turn category moves on…",
+                                           "I understand category moves change finished torrents' categories on "
+                                           "their own"),
 }
 # the Rules card each of these switches' words come from (a switch of a Files and checks card)
 RULE_SWITCH_WORDS = {
@@ -40112,10 +40163,20 @@ def writer_switch_mutation(f, cfg):
     blk, key = sw.split(".", 1)
     if (cfg or {}).get(blk) is not None and not isinstance(cfg.get(blk), dict):
         raise ValueError(f"{blk} is not a block in the config: edit it in instances.json")
+    sub = key.split(".")[0] if "." in key else None
+    if sub and isinstance((cfg or {}).get(blk), dict) and cfg[blk].get(sub) is not None and \
+            not isinstance(cfg[blk].get(sub), dict):
+        raise ValueError(f"{blk}.{sub} is not a block in the config: edit it in instances.json")
 
     def mutate(c):
         b = c.get(blk) if isinstance(c.get(blk), dict) else {}
-        b[key] = want == "on"
+        if sub:
+            # a torrent job's switch (qbit_writes.mover_pause.enabled): only that one key of its own block
+            inner = b.get(sub) if isinstance(b.get(sub), dict) else {}
+            inner[key.split(".", 1)[1]] = want == "on"
+            b[sub] = inner
+        else:
+            b[key] = want == "on"
         c[blk] = b
     lbl = PAGE_SWITCHES[sw][1]
     return mutate, f"{lbl} " + ("ON (only by its button and danger confirm)" if want == "on" else "OFF")
@@ -40237,13 +40298,15 @@ def client_switch_confirm_text(kind, want, cfg):
                "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
 
 
-def writer_switch_confirm_text(sw, want, cfg, server=None):
+def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None):
     """the switch's confirm: on is what becomes possible, what is never touched and the undo; off is plain. server:
-    one qBittorrent server's switch (QBIT_SERVER_SWITCH)"""
+    one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview)"""
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
     if sw in RULE_SWITCH_WORDS:
         return rule_switch_confirm_text(sw, want, cfg)
+    if sw in TORRENT_JOB_SWITCH_WORDS:
+        return torrent_job_switch_confirm_text(sw, want, cfg, preview)
     if sw.endswith(".writes") and sw.split(".")[0] in arrtool.TORRENT_WRITE_KINDS:
         return client_switch_confirm_text(sw.split(".")[0], want, cfg)
     if sw == "qbit_writes.enabled":
@@ -40291,6 +40354,249 @@ def writer_switch_confirm_text(sw, want, cfg, server=None):
                "files deleted.</p>" if on_now else
                "<p>Queue cleaning's removals are off (Settings → Schedule → Queue cleaning), so nothing is deleted "
                "until you turn them on there.</p>"))
+
+
+MOVER_SCRIPT_WORDS = ("A mover user script (for example qbit_manage's mover.py in User Scripts) may run the mover "
+                      "itself, on its own schedule: Unraid's mover schedule (Settings → Scheduler → Mover) may then "
+                      "be weekly or off, and mover pause would stop torrents at the wrong time. Mover pause follows "
+                      "Unraid's schedule, or the Mover's schedule field here: set it to when the mover really runs "
+                      "(and stop the script's own torrent pausing, so they don't fight).")
+
+
+# the mover pause form's fields (section mover_pause): (form field, key in qbit_writes.mover_pause, label, help).
+# Never "enabled": that is its own switch (PAGE_SWITCHES) behind a red confirm
+MOVER_PAUSE_FIELDS = (("mp_lead_minutes", "lead_minutes", "Stop torrents this long before the mover (minutes)"),
+                      ("mp_max_per_run", "max_per_run", "Most torrents stopped a run"),
+                      ("mp_max_pause_hours", "max_pause_hours", "Start them again after at most (hours)"))
+MOVER_PAUSE_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "mp_cache_map", "mp_schedule"} |
+                                  {k for k, _c, _l in MOVER_PAUSE_FIELDS})
+_CRON_RX = re.compile(r"^[0-9*/,-]{1,40}( [0-9*/,-]{1,40}){4}\Z")
+
+
+def mover_pause_mutation(f, cfg):
+    """Settings → Rules → Torrent jobs → Mover pause -> (mutate, what): only qbit_writes.mover_pause's cache_map,
+    lead_minutes, max_per_run, max_pause_hours and schedule; never enabled (its own switch), never another key. Blank
+    takes a key out (its default)"""
+    extra = sorted(str(k) for k in f if k not in MOVER_PAUSE_FORM_KEYS)
+    if extra:
+        raise ValueError("the mover pause form sets only its own fields: " + ", ".join(extra[:5])
+                         + " refused; nothing was changed")
+    qw = (cfg or {}).get("qbit_writes")
+    if qw is not None and not isinstance(qw, dict) or isinstance(qw, dict) and qw.get("mover_pause") is not None \
+            and not isinstance(qw.get("mover_pause"), dict):
+        raise ValueError("qbit_writes.mover_pause isn't the usual shape: edit it in the config file")
+    want = {}
+    if "mp_cache_map" in f:
+        want["cache_map"] = parse_path_map(f.get("mp_cache_map"), "Cache map") or None
+    for fk, key, label in MOVER_PAUSE_FIELDS:
+        if fk not in f:
+            continue
+        raw = str(f.get(fk) or "").strip().replace(",", "")
+        if not raw:
+            want[key] = None
+            continue
+        lo, hi = arrtool.MOVER_PAUSE_LIMITS[key]
+        if not re.match(r"^\d{1,6}\Z", raw) or not lo <= int(raw) <= hi:
+            raise ValueError(f"{label}: a whole number from {lo} to {hi}")
+        want[key] = int(raw)
+    if "mp_schedule" in f:
+        sc = " ".join(str(f.get("mp_schedule") or "").split())
+        if sc and (not _CRON_RX.match(sc) or arrtool.cron_fields(sc) is None):
+            raise ValueError("The mover's schedule: five cron fields, e.g. 40 3 * * * (blank: read Unraid's own)")
+        want["schedule"] = sc or None
+    if not want:
+        raise ValueError("nothing to save: fill in a field; nothing was changed")
+    cur = ((qw or {}).get("mover_pause") or {}) if isinstance(qw, dict) else {}
+    changed = [k for k, v in want.items() if cur.get(k) != v and not (v is None and k not in cur)]
+    if not changed:
+        raise NothingToSave()
+
+    def mutate(c):
+        q = c.get("qbit_writes") if isinstance(c.get("qbit_writes"), dict) else collections.OrderedDict()
+        mp = q.get("mover_pause") if isinstance(q.get("mover_pause"), dict) else collections.OrderedDict()
+        for k, v in want.items():
+            if v is None:
+                mp.pop(k, None)
+            else:
+                mp[k] = v
+        if mp:
+            q["mover_pause"] = mp
+        else:
+            q.pop("mover_pause", None)
+        if q:
+            c["qbit_writes"] = q
+        else:
+            c.pop("qbit_writes", None)
+    words = {"cache_map": "cache map", "lead_minutes": "lead time", "max_per_run": "most a run",
+             "max_pause_hours": "longest hold", "schedule": "the mover's schedule"}
+    return mutate, "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
+        "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)"
+
+
+def cache_map_suggestion(state_dir, cfg, pools):
+    """{client path: the same folder on the cache pool as this container sees it} for a blank cache map: each torrent
+    client folder line (its Folders, else their suggestion) whose folder under the media share is also on a pool
+    (<pool>/<rest> or <pool>/<share>/<rest>, exactly one found). {} when it can't be told"""
+    det = read_json_or_none(os.path.join(state_dir, arrtool.FOLDER_DETECT_REPORT)) if isinstance(state_dir, str) \
+        else None
+    cl = (det or {}).get("clients") if isinstance(det, dict) else None
+    out = collections.OrderedDict()
+    for _cid, x in (cl or {}).items() if isinstance(cl, dict) else ():
+        if not isinstance(x, dict):
+            continue
+        pm = x.get("set") if isinstance(x.get("set"), dict) and x.get("set") else x.get("proposal")
+        for left, right in (pm or {}).items() if isinstance(pm, dict) else ():
+            if not isinstance(right, str) or left in out:
+                continue
+            rest = next((right[len(r.rstrip("/")):].strip("/") for r in arrtool.FOLDER_ROOTS
+                         if arrtool._under(right, [r])), None)
+            if rest is None:
+                continue
+            found = []
+            for p in pools or []:
+                base = str(p.get("path") or "")
+                if not base:
+                    continue
+                cands = [base.rstrip("/") + ("/" + rest if rest else "")]
+                try:
+                    cands += [base.rstrip("/") + "/" + n + ("/" + rest if rest else "")
+                              for n in sorted(os.listdir(base))[:60] if not n.startswith(".")]
+                except OSError:
+                    pass
+                found += [c for c in cands if container_readable(c)]
+            if len(found) == 1:
+                out[str(left)] = found[0]
+    return out
+
+
+def render_torrent_jobs(v):
+    """1.0.7: Settings → Rules → Torrent jobs: mover pause's settings (its cache map pre-filled from what was found,
+    each folder checked here), then the three torrent jobs' switches, each on behind its own red confirm"""
+    qw = v.get("qbit_writes") if isinstance(v.get("qbit_writes"), dict) else {}
+    mp = qw.get("mover_pause") if isinstance(qw.get("mover_pause"), dict) else {}
+    sw = v.get("switches") or {}
+    cmap = mp.get("cache_map") if isinstance(mp.get("cache_map"), dict) else {}
+    sug = v.get("cache_map_sug") if isinstance(v.get("cache_map_sug"), dict) else {}
+    shown = cmap or sug
+    checks = ""
+    if cmap:
+        checks = "<ul class=fcheck>" + "".join(
+            f"<li><code>{_e(k)} = {_e(r)}</code>: " + ("<span class=ok>exists ✓</span>" if container_readable(str(r))
+                                                     else f"<span class=warn>this container can't see {_e(r)}: "
+                                                          "nothing under it will be stopped</span>") + "</li>"
+            for k, r in list(cmap.items())[:50] if not str(k).startswith("_")) + "</ul>"
+    lead = ("" if cmap else
+            f"<p class=help>From the torrent client's folders and the pools this container sees: <code>"
+            f"{_e(path_map_text(sug))}</code> <span class=mut>(filled in below: press Save mover pause… to keep "
+            "it)</span></p>" if sug else
+            "<p class=warn>No cache map yet: with it empty, mover pause stops nothing. Each line is a folder as the "
+            "torrent client names it = the same folder on the cache pool, as this container sees it.</p>")
+    d = arrtool.MOVER_PAUSE_DEFAULTS
+    nums = "".join(
+        f"<label>{_e(label)} <input name={fk} type=number min={arrtool.MOVER_PAUSE_LIMITS[key][0]} "
+        f"max={arrtool.MOVER_PAUSE_LIMITS[key][1]} class=w5 value='{_e('' if mp.get(key) is None else mp.get(key))}'"
+        f"{default_placeholder(d[key])}></label>" for fk, key, label in MOVER_PAUSE_FIELDS)
+    form = ("<form method=post action='/settings/config'><input type=hidden name=section value=mover_pause>"
+            "<label>Cache map: the torrent client's path = the same folder on the cache pool<br><textarea "
+            f"name=mp_cache_map rows=3 cols=60 spellcheck=false>{_e(path_map_text(shown))}</textarea>"
+            + help_line("One folder a line, e.g. /data = /host/cache/library/torrents. Only torrents whose files "
+                        "are under a right-hand folder are stopped.") + "</label>" + checks + nums +
+            f"<label>The mover's schedule <input name=mp_schedule size=16 maxlength=60 "
+            f"value='{_e(mp.get('schedule') or '')}' placeholder='Unraid&#39;s own (default)'>"
+            + help_line("Five cron fields, e.g. 40 3 * * *. Blank reads Unraid's own mover schedule (share.cfg).")
+            + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
+    switches = "".join(render_writer_switch(s_, bool(sw.get(s_))) for s_ in TORRENT_JOB_SWITCHES)
+    return ("<h3 class=igrp id=int-torrent_jobs>Torrent jobs</h3><p class='mut igwhat'>Jobs that stop, start or "
+            "recategorize torrents on their own. Each needs a torrent client with its buttons on, its job on Settings "
+            "→ Schedule, and its own switch below (a red confirm).</p>"
+            "<section id=mover-pause class=tjobs><h3>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
+            "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
+            "</p><p class=help>" + _e(MOVER_SCRIPT_WORDS) + "</p>" + lead + form
+            + switches + "</section>")
+
+
+def mover_preview_html(preview):
+    """mover pause's dry run on its confirm page: the lines `mover-pause` prints without --apply (reads only), or why
+    it couldn't run"""
+    if not isinstance(preview, dict):
+        return ""
+    if preview.get("error"):
+        return (f"<p class=warn>The dry run couldn't run: {_e(friendly_error(preview['error']))}. Turning it on still "
+                "works; Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
+    lines = [str(x)[:300] for x in preview.get("lines") or []][:40]
+    if not lines:
+        return ""
+    return ("<p><b>What it would do now</b> (a dry run, just read: nothing was stopped):</p><pre class=cmd>"
+            + _e("\n".join(lines)) + "</pre>")
+
+
+def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
+    """1.0.7: Turn mover pause / space pause / category moves on… (red, with the tick box) and their plain Turn off…"""
+    job, _on, _off = TORRENT_JOB_SWITCH_WORDS[sw]
+    name = PAGE_SWITCHES[sw][1]
+    cfg = cfg if isinstance(cfg, dict) else {}
+    try:
+        job_on = service_config(cfg)["jobs"].get(job, {}).get("enabled") is True
+    except ValueError:
+        job_on = False
+    clients = bool(arrtool.qbit_writes_conf(cfg).get("kinds"))
+    if want != "on":
+        held = (" Torrents it stopped and still holds are started again at its next run, as long as its job is on."
+                if job in ("mover-pause", "space-pause") else "")
+        return (f"<h2>Turn {_e(name.lower())} off?</h2>" + confirm_lines(
+            does=f"{_e(name)} stops changing torrents." + held,
+            keeps="What it already changed stays changed; every other setting stays as it is.",
+            undo="turn it on again here at any time.", detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
+    if sw == "qbit_writes.mover_pause.enabled":
+        mp = arrtool.mover_pause_conf(cfg)
+        cmap = mp.get("cache_map") or {}
+        body = ("<h2>Turn mover pause on?</h2><p>Before each scheduled run of Unraid's mover, mover pause stops the "
+                "torrents seeding from the cache pool, so the mover can move their files to the array, and starts "
+                "them again once the mover is done.</p>"
+                + ("" if cmap else "<p class=bad>Its cache map is empty, so nothing will be stopped until you "
+                   "fill it in (Settings → Rules → Torrent jobs → Mover pause).</p>")
+                + mover_preview_html(preview) + confirm_lines(
+                    does=f"At most {mp['max_per_run']} torrents a run, from {mp['lead_minutes']} minutes before the "
+                         f"mover starts; each is started again once the mover is idle, or after "
+                         f"{mp['max_pause_hours']} hours whatever the mover says. Each one is journaled.",
+                    keeps="Usenet downloads, torrents still downloading, and torrents whose files aren't on the cache "
+                          "pool (by the cache map). A torrent past its seed goal stays seeding unless every arr has "
+                          "Remove Completed off: an arr removes a stopped torrent past its goal, files and all.",
+                    risk=_e(MOVER_SCRIPT_WORDS),
+                    undo="turn it off here. Torrents it holds: To fix → Storage ideas → Start the torrents paused for "
+                         "the mover… starts them now.",
+                    detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
+    elif sw == "qbit_writes.space_pause.enabled":
+        sp = arrtool.space_pause_conf(cfg)
+        body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
+                "downloading now, and starts them again once there is room.</p>" + confirm_lines(
+                    does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
+                         f"torrents a run; above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
+                         "journaled.",
+                    keeps="Seeding and finished torrents, forced ones, Usenet downloads, and SABnzbd and NZBGet.",
+                    undo="turn it off here (it then starts the ones it holds at its next run). To fix → Storage ideas "
+                         "→ Start the torrents paused for low space… starts them now.",
+                    detail="<code>qbit_writes.space_pause</code> (its floor and path are in the config file). "
+                           + CONFIG_SAVED_DETAIL))
+    else:
+        rules = arrtool.category_moves_conf(cfg).get("rules") or []
+        body = ("<h2>Turn category moves on?</h2><p>A finished torrent in a rule's category moves to the rule's new "
+                "category (for example, to the one your seeding limits use).</p>"
+                + ("" if rules else "<p class=bad>No rules yet, so nothing moves until they are in the config file "
+                   "(<code>qbit_writes.category_moves.rules</code>).</p>") + confirm_lines(
+                    does="Its job moves finished torrents' categories, one torrent a write, each journaled; it writes "
+                         "only with its own write tick on Settings → Schedule.",
+                    keeps="A torrent an arr still has in its queue, a cross-seed, and anything that would move its "
+                          "files.",
+                    undo="turn it off here. To fix offers Undo for each move (the old category back).",
+                    detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
+    if not clients:
+        body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "
+                 "(Settings → Integrations, on the client's card).</p>")
+    if not job_on:
+        body += (f"<p class=warn>Its job is off on Settings → Schedule ({_e(job_label(job)[0])}): it runs only once "
+                 "that is on too.</p>")
+    return body
 
 
 def rule_switch_confirm_text(sw, want, cfg):
@@ -40367,8 +40673,8 @@ def writer_switch_off_label(sw, server=None):
         return "Keep them in the client"
     if sw == "qbit_writes.enabled":
         return "Turn qBittorrent's buttons off"
-    if sw in RULE_SWITCH_WORDS:
-        return f"Turn {PAGE_SWITCHES[sw][1]} off"
+    if sw in RULE_SWITCH_WORDS or sw in TORRENT_JOB_SWITCH_WORDS:
+        return f"Turn {PAGE_SWITCHES[sw][1].lower() if sw in TORRENT_JOB_SWITCH_WORDS else PAGE_SWITCHES[sw][1]} off"
     if sw.endswith(".writes") and sw.split(".")[0] in arrtool.TORRENT_WRITE_KINDS:
         return f"Turn {arrtool.DL_CLIENT_LABELS[sw.split('.')[0]]}'s buttons off"
     return "Turn off"
@@ -40397,6 +40703,8 @@ def render_writer_switch(sw, on, auth=True, removals_on=None):
                 if on else "off: no button or job changes a qBittorrent torrent (they are read for the reports only).")
     elif sw in RULE_SWITCH_WORDS:
         what = RULE_SWITCH_WORDS[sw][0 if on else 1]
+    elif sw in TORRENT_JOB_SWITCH_WORDS:
+        what = TORRENT_JOB_SWITCH_WORDS[sw][1 if on else 2]
     else:
         # said as a setting for when queue cleaning removes something (its removals have their own switch), not
         # as a state that sounds live
@@ -41675,6 +41983,7 @@ SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection:
 SETTINGS_SECTION_TAB["writer_switch"] = "integrations"  # the cards' "Turn qBittorrent buttons on…" and the like
 SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only libraries: what may still reach them
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
+SETTINGS_SECTION_TAB["mover_pause"] = "rules"           # 1.0.7: Torrent jobs → Mover pause's settings
 SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="libraries", instance_remove="libraries",
                             integration="integrations", integration_remove="integrations", rules="rules",
                             integration_add="integrations", integration_server="integrations",
@@ -41723,6 +42032,10 @@ def settings_form_back(f, tab):
     tab = tab if tab in dict(SETTINGS_TABS) else SETTINGS_FIRST
     base = f"/settings?tab={tab}"          # always named: the card links below add &open=..., which needs a ?
     sec, blk = f.get("section"), f.get("block")
+    if sec == "mover_pause":
+        return f"{base}#mover-pause"
+    if sec == "writer_switch" and f.get("switch") in TORRENT_JOB_SWITCHES:
+        return f"{base}#int-torrent_jobs"
     if sec == "writer_switch" and f.get("switch") == QBIT_SERVER_SWITCH and switch_spec(f) is not None:
         return f"{base}&open=qbit#int-qbit-{f['server']}"
     if sec == "writer_switch" and f.get("switch") in PAGE_SWITCHES:
@@ -41734,6 +42047,7 @@ def settings_form_back(f, tab):
         return f"{base}&open={blk}#int-{blk}"
     if sec == "ls_libraries":
         return f"{base}&open=leaving_soon#ls-libraries"
+
     if sec == "ro_exceptions":
         return f"{base}#ro-exceptions"
     if sec == "instance_remove" and library_name_ok(f.get("instance") or ""):
@@ -42194,6 +42508,7 @@ def settings_view(svc):
             # 3.5: mover pausing, space pausing and category moves: is their config block finished?
             "writer_setup": writer_setup_state(cfg),
             "writer_parts": writer_setup_parts(cfg),
+            "qbit_writes": cfg.get("qbit_writes") if isinstance(cfg.get("qbit_writes"), dict) else {},
             "indexer_names": svc.indexer_names(),
             "public_indexers": sorted(svc.public_indexer_names()) if hasattr(svc, "public_indexer_names") else [],
             "ms_sections": media_known_sections(getattr(svc, "state_dir", None)),
@@ -42969,6 +43284,8 @@ def form_config_paths(form):
         return ["connection"]
     if sec == "storage_folders":
         return ["storage"]
+    if sec == "mover_pause":
+        return ["qbit_writes.mover_pause"]
     if sec == "host_guards":
         return [f"connection.{r[0]}" for r in HOST_GUARD_ROWS.values()] + ["sweep.skip_guards"]
     if sec == "instance_remove":
@@ -43053,7 +43370,7 @@ def locked_form_name(got, tab=""):
     if sec == "writer_switch" and switch_spec(got) is not None:
         return switch_spec(got)[1]
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
-            "storage_folders": "Folders", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
+            "storage_folders": "Folders", "mover_pause": "Mover pause", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions",
             "sweep_on": "the upgrade search", "job_on": "Turn on and run now", "notify_add": "Add a target",
@@ -43090,6 +43407,7 @@ def _render_config_tab(tab, v, auth):
         return "".join(out)
     if tab == "rules":
         out.append(render_integration_forms(v, rules=True))
+        out.append(render_torrent_jobs(v))      # 1.0.7: mover pause and the torrent jobs' switches
         return "".join(out)
     if tab == "schedule":
         note = ("<p class=mut>Turning on a job under Writers, or a tick marked <span class='pill p-warn'>changes "
@@ -47108,9 +47426,9 @@ APPLY_TICK_NEEDS = {"qbit-category": "It moves torrents only in a torrent client
 # mover-pause and space-pause have no page switch of their own: what else they need, said on their Schedule row
 PAUSE_JOB_NEEDS = {
     "mover-pause": "It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
-                   "(2) mover pausing set up in the config file.",
+                   "(2) mover pause set up and turned on (Settings → Rules → Torrent jobs).",
     "space-pause": "It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
-                   "(2) space pausing set up in the config file.",
+                   "(2) space pause turned on (Settings → Rules → Torrent jobs).",
 }
 # 3.5: said on the row once the block is finished (writer_setup_state)
 PAUSE_JOB_SET_UP = "Set up in the config file: it acts only in the torrent clients whose buttons are on."
@@ -47148,9 +47466,11 @@ def writer_setup_state(cfg):
 
 
 WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it needs to do anything)
-    "mover-pause": ("Mover pausing in the config file", "cache_map", "no list of the folders on the cache"),
-    "space-pause": ("Space pausing in the config file", None, ""),
-    "qbit-category": ("Category moves in the config file", "rules", "no rules"),
+    "mover-pause": ("Mover pause (Settings → Rules → Torrent jobs)", "cache_map",
+                    "no cache map (the folders on the cache) yet"),
+    "space-pause": ("Space pause (Settings → Rules → Torrent jobs)", None, ""),
+    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs; its rules in the config file)", "rules",
+                      "no rules"),
 }
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
 
@@ -47200,6 +47520,9 @@ def writer_not_set_up_html(n, parts=None):
     1.0.5: with the config's parts, each requirement says whether it is met"""
     what, anchor = WRITER_SETUP_GUIDE[n]
     guide = (f"<a href='{_e(DL_CLIENTS_GUIDE_URL)}#{_e(anchor)}' target=_blank rel=noopener>How to set it up ↗</a>")
+    # 1.0.7: its switch (and mover pause's settings) are on the page now
+    guide = (f"<a href='/settings?tab=rules#{'mover-pause' if n == 'mover-pause' else 'int-torrent_jobs'}'>Settings → "
+             f"Rules → Torrent jobs</a> · {guide}")
     if parts:
         return (f"<div class='mut wsetup'><b>Not set up: does nothing yet.</b> It needs both of these: {guide}"
                 f"{writer_parts_html(parts)}</div>")
@@ -48499,6 +48822,7 @@ SAVE_CONFIRM_WORDS = {
     "job_on": ("Turn on the {job} job?", "Turn it on and run it"),
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
+    "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
     "host_guards": ("Save the safety checks?", "Save the safety checks"),
@@ -49070,6 +49394,8 @@ def config_mutation(f, cfg):
         return mutate, f"turn on the {job_label(n)[0]} job ({n}) and run it once now"
     if sec == "storage_folders":
         return storage_folders_mutation(f, cfg)
+    if sec == "mover_pause":
+        return mover_pause_mutation(f, cfg)
     if sec == "connection":
         method = f.get("conn_method") or ""
         host = (f.get("conn_host") or "").strip().lower()
@@ -56234,6 +56560,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:
                         err = err or arrtool.redact(e)
+            mp_ = (view.get("qbit_writes") or {}).get("mover_pause")
+            if qtab == "rules" and not (isinstance(mp_, dict) and mp_.get("cache_map")):
+                # 1.0.7: a blank cache map pre-filled from the torrent client's folders and the pools seen here
+                view["cache_map_sug"] = cache_map_suggestion(getattr(svc, "state_dir", None), svc.cfg,
+                                                             arrtool.pool_candidates())
             if qtab == "libraries" and q.get("remove") in (view.get("modes") or {}):
                 view["remove"] = q["remove"]          # a library named by the config: its Remove… row opened
             if qtab == "libraries" and not view.get("static"):
@@ -57976,7 +58307,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "integration" and f.get("block") in RULE_CARDS:
                     tab = "rules"
                 if f.get("section") == "writer_switch" and \
-                        (switch_spec(f) or ("",))[0] in RULE_CARDS:
+                        (switch_spec(f) or ("",))[0] in RULE_CARDS + (TORRENT_JOBS_CARD,):
                     tab = "rules"
                 expect, drawn_now = None, False
                 if "cfg_stamp" in f:
@@ -58119,9 +58450,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         sw, spec, srv = f.get("switch"), switch_spec(f), f.get("server")
                         card = spec[0]
                         sback = f"/settings?tab={tab}#int-{card}" + (f"-{srv}" if sw == QBIT_SERVER_SWITCH else "")
+                        # 1.0.7: mover pause's own dry run (reads only) on its turn-on confirm
+                        prev = (svc.mover_pause_preview() if sw == "qbit_writes.mover_pause.enabled" and sw_on
+                                and hasattr(svc, "mover_pause_preview") else None)
                         return self._send(200, render_confirm(
                             "Confirm", writer_switch_confirm_text(sw, "on" if sw_on else "off", svc.cfg or {},
-                                                                  server=srv if sw == QBIT_SERVER_SWITCH else None),
+                                                                  server=srv if sw == QBIT_SERVER_SWITCH else None,
+                                                                  preview=prev),
                             CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
                             spec[2].rstrip("…") if sw_on else writer_switch_off_label(sw, srv), sback, danger=sw_on,
                             check=spec[3] if sw_on else None), "text/html; charset=utf-8")

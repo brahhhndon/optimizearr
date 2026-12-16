@@ -159,6 +159,14 @@ and starts exactly those again once the mover is done, in every torrent client w
 all three are on: a torrent client's buttons (`qbit_writes.enabled` for qBittorrent, `writes` in the Transmission,
 Deluge or rTorrent block), `qbit_writes.mover_pause.enabled` and Settings → Schedule → Pause torrents for the mover.
 
+On the page (1.0.7): **Settings → Rules → Torrent jobs → Mover pause** edits the cache map, the lead time, the caps and
+the schedule (a blank cache map is filled in from the torrent client's folders and the pools the container sees, and
+each saved line says whether the container sees its folder), and **Turn mover pause on…** is a red confirm that shows
+the job's dry run: which torrents it would stop at the mover's next start, and when that is. Space pause and category
+moves have their own Turn … on… there too. If a mover user script (qbit_manage's `mover.py` in User Scripts, for
+example) runs the mover itself, Unraid's own mover schedule may be weekly or off: set the schedule here to when the
+mover really runs, and stop the script's own torrent pausing so the two don't fight.
+
 ```json
 "qbit_writes": {"enabled": true, "mover_pause": {
   "enabled": true,
