@@ -609,3 +609,33 @@ class OddReport(unittest.TestCase):
             v = S.keep_fixed_view(sv, {})
             h = S.render_keep_fixed({"keep_fixed": v, "switches": {}})
             self.assertIn("id='int-keep_fixed'", h)
+
+
+class RecordedAndRechecked(unittest.TestCase):
+    """W2: a run that changed something: the decisions log (auto) and each fix's own re-check"""
+    def test_record(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, T.KEEP_FIXED_REPORT), "w") as fh:
+            json.dump({"switches": {"prefer_torrent": {"on": True, "rows": [
+                {"library": "rad", "id": 4, "name": "Default", "state": "set"},
+                {"library": "rad", "id": 5, "name": "Other", "state": "would"}]}}}, fh)
+        calls = []
+
+        class Svc:
+            state_dir = tmp
+
+            def recheck_after(self, kind, key, scope=None, block=None, refs=None, **kw):
+                calls.append((kind, key, scope or block, refs))
+        end = S.datetime.datetime(2026, 12, 15, 4, 30)
+        S.Service.keep_fixed_record(Svc(), "added Kids to the plex date fix's libraries", end)
+        led, _ = S.decisions_read(tmp)
+        self.assertEqual({k: v["state"] for k, v in led["items"].items()},
+                         {"keepfixed:prefer_torrent": "auto", "keepfixed:date_fix_libraries": "auto"})
+        self.assertIn("prefer torrents", led["items"]["keepfixed:prefer_torrent"]["what"])
+        self.assertEqual(calls[0], ("act", "delay-protocol", None,
+                                    [{"scope": "rad", "item": 4, "do": "delay-protocol"}]))
+        self.assertEqual(calls[1][:3], ("section", "integration", "plex"))
+        self.assertIn("(Keep it fixed)", S.render_decisions_log(led["log"]))
+        for _sw, (do, _w) in S.KEEP_FIXED_RECHECK.items():
+            self.assertIn(do, S.RECHECK_ACTS)

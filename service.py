@@ -2944,10 +2944,38 @@ class Service:
                                       f"{arrtool.redact(str(e))[:200]}\n")
         if added:
             done.append(added)
+        try:
+            self.keep_fixed_record(added, end)
+        except Exception as e:                # noqa: BLE001  the notice still goes out
+            self.log("service").write(f"{end:%m-%d %H:%M} keep fixed: the decisions log: "
+                                      f"{arrtool.redact(str(e))[:200]}\n")
         for s_ in stood + stood_df:
             self.alert("keep fixed stood down", SECRET_RX.sub("[redacted]", s_)[:400], "low")
         if done:
             self.alert("keep fixed", SECRET_RX.sub("[redacted]", "Keep it fixed " + "; ".join(done))[:400], "low")
+
+    def keep_fixed_record(self, added, end):
+        """after a keep-fixed run that changed something: each switch's changes in the decisions log (state "auto",
+        Activity log's "your decisions") and the check behind each fix queued again, its rows saying "Fixed just
+        now" (the single button's own re-check, RECHECK_ACTS)"""
+        sws = keep_fixed_view(self, {})["switches"]
+        entries = []
+        for sw, (do, _) in KEEP_FIXED_RECHECK.items():
+            rows = [r for r in (sws.get(sw) or {}).get("rows") or [] if r.get("state") == "set"]
+            if not rows:
+                continue
+            words = arrtool.kf_summary_words(sw, rows)
+            entries.append({"id": f"keepfixed:{sw}", "state": "auto", "fp": decision_fp([sw, iso(end)]),
+                            "what": f"Keep it fixed: {words}"})
+            self.recheck_after("act", do, refs=[{"scope": r.get("library"), "item": r.get("id"), "do": do}
+                                                for r in rows])
+        if added:
+            entries.append({"id": "keepfixed:date_fix_libraries", "state": "auto",
+                            "fp": decision_fp(["date_fix_libraries", iso(end)]), "what": f"Keep it fixed: {added}"})
+            for srv in DATE_FIX_SERVER_WORDS:
+                if f"the {srv} date fix" in added:
+                    self.recheck_after("section", "integration", scope=srv, block=srv)
+        decisions_record(self.state_dir, entries, end, via="keep-fixed")
 
     def keep_fixed_date_fix(self, now):
         """date_fix_libraries: add the libraries an arr newly feeds to the date fix's list, at most its cap a run.
@@ -37770,7 +37798,9 @@ def render_decisions_log(rows, now=None):
             "<th>decision</th></tr>" + "".join(
                 f"<tr><td>{when_text(r.get('at'), now)}</td><td>{_e(r.get('what'))}</td><td>"
                 f"{_e(LEDGER_WORDS.get(r.get('state'), r.get('state')))}"
-                f"{' <span class=mut>(Apps)</span>' if r.get('via') == 'apps' else ''}</td></tr>" for r in rows)
+                f"{' <span class=mut>(Apps)</span>' if r.get('via') == 'apps' else ''}"
+                f"{' <span class=mut>(Keep it fixed)</span>' if r.get('via') == 'keep-fixed' else ''}</td></tr>"
+                for r in rows)
             + f"</table><p class=mut>Change your mind on <a href='{RECOMMEND_PATH}'>Recommended setup</a>.</p></section>")
 
 
@@ -50899,6 +50929,13 @@ def date_fix_candidates(cfg, known):
 
 
 DATE_FIX_SERVER_WORDS = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}
+# each Keep it fixed switch that changes an arr: its single button's do (that button's re-check, RECHECK_ACTS, and the
+# Apps rows' "Fixed just now"), and what it is
+KEEP_FIXED_RECHECK = {"reject_blocklisted": ("indexer-reject-blocklisted", "Apps check"),
+                      "prefer_torrent": ("delay-protocol", "Apps check"),
+                      "indexer_priorities": ("indexer-priority", "Apps check and indexer scorecard"),
+                      "fake_4k_labels": ("reslabel", "4K HDR check"),
+                      "audio_language": ("replabel", "import check")}
 KEEP_FIXED_CONFIG_STATE = "keep-fixed-config.json"       # the service's own record for date_fix_libraries
 
 
