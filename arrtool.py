@@ -38167,15 +38167,22 @@ def arr_settings_diff(old, new):
         for i in sorted(set(a) | set(b), key=lambda x: (len(x), x)):
             ra, rb = a.get(i), b.get(i)
             name = str((rb or ra or {}).get("name") or (rb or ra or {}).get("path") or f"#{i}")[:200]
+            # 1.0.8: the record's id, protocol and kind ride along (the page's plain words and the own-writes match
+            # use them); _settings_change_words, and so the To fix row's id, never reads them
+            ref = {"id": str(i)[:20]}
+            for k in ("protocol", "implementation"):
+                v = (rb or ra or {}).get(k)
+                if isinstance(v, str) and re.match(r"^[A-Za-z0-9 _.-]{1,100}\Z", v):
+                    ref[k] = v
             if ra is None:
-                out.append({"section": labels[sec], "what": "added", "name": name, "fields": []})
+                out.append(dict({"section": labels[sec], "what": "added", "name": name, "fields": []}, **ref))
             elif rb is None:
-                out.append({"section": labels[sec], "what": "removed", "name": name, "fields": []})
+                out.append(dict({"section": labels[sec], "what": "removed", "name": name, "fields": []}, **ref))
             else:
                 d = _settings_diff_rec(ra, rb)
                 if d:
-                    out.append({"section": labels[sec], "what": "changed", "name": name,
-                                "fields": [[f, x, y] for f, x, y in d][:40]})
+                    out.append(dict({"section": labels[sec], "what": "changed", "name": name,
+                                     "fields": [[f, x, y] for f, x, y in d][:40]}, **ref))
     if isinstance(old.get("host"), dict) and isinstance(new.get("host"), dict) and old["host"] and new["host"]:
         d = _settings_diff_rec(old["host"], new["host"])
         if d:
@@ -38187,6 +38194,97 @@ def arr_settings_diff(old, new):
 def _settings_change_words(c):
     f = "; ".join(f"{x[0]}: {x[1]} → {x[2]}" for x in c.get("fields") or [])
     return f"{c['section']} {c['what']}: {c['name']}" + (f" ({f[:300]})" if f else "")
+
+
+# 1.0.8: the tool's own writes that land in what arr-settings snapshots: an Apps fix button, Indexers' Set the
+# suggested priorities…, or a Keep it fixed switch (all journaled as fix rows in journals/actions-*.jsonl). A change
+# they explain is filed as fine ("made by Optimizearr at …"), never reported as changed by someone else.
+#   indexer-reject-blocklisted: the arr's own indexer (instance, id or name), its fields entry
+#   indexer-priority / indexer-disable: a Prowlarr indexer, which Prowlarr's sync writes to each arr's copy named
+#     "<name> (Prowlarr)" (priority; enable or the three search switches, or the copy removed / added back)
+SETTINGS_OWN_DOS = ("indexer-reject-blocklisted", "indexer-priority", "indexer-disable")
+SETTINGS_OWN_SLACK = 86400          # a write up to a day before the last snapshot still counts (Prowlarr syncs later)
+SETTINGS_SEARCH_FIELDS = ("enableRss", "enableAutomaticSearch", "enableInteractiveSearch")
+
+
+def settings_own_writes(jdir, since_ts, until_ts):
+    """the fix rows (phase ok) of SETTINGS_OWN_DOS journaled between since_ts and until_ts -> [{"ts", "at", "do",
+    "via", "instance", "target", "name", "field", "after"}], oldest first. Only ids, names and values: what the
+    journal keeps"""
+    try:
+        first = datetime.datetime.fromtimestamp(since_ts).strftime("%Y%m%d")
+        names = sorted(f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f) and f[8:16] >= first)
+    except (OSError, ValueError, OverflowError):
+        return []
+    out = []
+    for f in names:
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                lines = [x for x in fh if '"fix"' in x and '"ok"' in x][-5000:]
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+            if not isinstance(fx, dict) or fx.get("do") not in SETTINGS_OWN_DOS or fx.get("preview"):
+                continue
+            try:
+                ts = datetime.datetime.fromisoformat(str(r.get("at") or "")).timestamp()
+            except (ValueError, OverflowError, OSError):
+                continue
+            if not since_ts <= ts <= until_ts:
+                continue
+            out.append({"ts": ts, "at": str(r.get("at"))[:19], "do": fx["do"], "via": str(fx.get("via") or "")[:40],
+                        "instance": str(fx.get("instance") or ""), "target": str(fx.get("target") or ""),
+                        "name": str(fx.get("name") or "")[:200], "field": str(fx.get("field") or ""),
+                        "after": fx.get("after")})
+    out.sort(key=lambda w: w["ts"])
+    return out
+
+
+def settings_change_own(c, inst, writes):
+    """the tool's own writes that explain change c of library inst -> {"all": every changed field explained,
+    "fields": [the fields explained], "at", "do", "via"} of the newest such write, or None"""
+    if not isinstance(c, dict) or c.get("section") != "Indexer" or not writes:
+        return None
+    name = str(c.get("name") or "")
+    mine = []
+    for w in writes:
+        if w["do"] == "indexer-reject-blocklisted":
+            if w["instance"] == inst and (w["target"] == str(c.get("id") or "") or w["name"] == name):
+                mine.append(w)
+        elif not w["instance"] and w["name"] and name == f"{w['name']} (Prowlarr)":
+            mine.append(w)
+    if not mine:
+        return None
+    hits = []
+    if c.get("what") in ("added", "removed"):
+        # Prowlarr takes an indexer it turned off out of its apps, and puts it back when it is on again
+        want = c["what"] == "added"
+        hits = [("", w) for w in mine if w["do"] == "indexer-disable" and w["after"] is want]
+        n_fields = 1
+    elif c.get("what") == "changed":
+        fields = [x for x in c.get("fields") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+        n_fields = len(fields)
+        for f, _old, new in fields:
+            for w in reversed(mine):
+                if (w["do"] == "indexer-reject-blocklisted" and f == "fields." + REJECT_BLOCKLISTED_FIELD
+                        and _same_typed(new, w["after"])) or \
+                        (w["do"] == "indexer-priority" and f == "priority" and _same_typed(new, w["after"])) or \
+                        (w["do"] == "indexer-disable" and f in ("enable",) + SETTINGS_SEARCH_FIELDS
+                         and isinstance(w["after"], bool) and new is w["after"]):
+                    hits.append((f, w))
+                    break
+    else:
+        return None
+    if not hits:
+        return None
+    w = max((h[1] for h in hits), key=lambda x: x["ts"])
+    return {"all": len(hits) >= n_fields, "fields": [f for f, _ in hits if f], "at": w["at"], "do": w["do"],
+            "via": w["via"]}
 
 
 def cmd_arr_settings(model, args):
@@ -38201,7 +38299,8 @@ def cmd_arr_settings(model, args):
     old_rep = read_json_quiet(rp)
     old_rep = old_rep if isinstance(old_rep, dict) else {}
     rep = {"at": now().isoformat(timespec="seconds"), "instances": {}, "recent_days": conf["recent_days"]}
-    found = 0
+    found = ours_n = 0
+    own_writes = None
     stamp = f"{now():%Y%m%d}"
     for n, ic in sorted((model.c.get("instances") or {}).items()):
         if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr") or (args.only and n not in args.only):
@@ -38217,20 +38316,32 @@ def cmd_arr_settings(model, args):
         lp = os.path.join(d, f"{n}.json")
         old = read_json_quiet(lp)
         changes = arr_settings_diff(old, snap) if isinstance(old, dict) else []
+        if changes:
+            # the tool's own writes since the last snapshot (Apps fixes, Keep it fixed): marked, filed as fine
+            since = float(old.get("at") or 0) if isinstance(old.get("at"), (int, float)) else 0
+            since = (since or now_ts - conf["recent_days"] * 86400) - SETTINGS_OWN_SLACK
+            if own_writes is None or own_writes[0] != since:
+                own_writes = (since, settings_own_writes(state_path(model, "journals"), since, now_ts + 60))
         for c in changes:
             c["at"] = int(now_ts)
+            ours = settings_change_own(c, n, own_writes[1]) if own_writes else None
+            if ours:
+                c["ours"] = ours
         write_json_atomic(lp, dict(snap, at=int(now_ts)))
         write_json_atomic(os.path.join(d, f"{n}-{stamp}.json"), dict(snap, at=int(now_ts)))
         rep["instances"][n] = {"app": app, "version": snap["version"], "first": not isinstance(old, dict),
                                "errors": snap["errors"], "changes": changes, "recent": (changes + recent)[:200],
                                "counts": {sec: len(v) for sec, v in snap["sections"].items()}}
-        found += len(changes)
+        mine = [c for c in changes if (c.get("ours") or {}).get("all")]
+        found += len(changes) - len(mine)
+        ours_n += len(mine)
         print(f"\n## {n} ({app} {snap['version'] or '?'})" + (": first snapshot, nothing to compare yet"
                                                                   if not isinstance(old, dict) else ""))
         for sec, why in sorted(snap["errors"].items()):
             print(f"  note: {sec} not read ({why})")
         for c in changes:
-            print(f"  CHANGED  {_settings_change_words(c)}")
+            print(f"  {'OURS   ' if c in mine else 'CHANGED'}  {_settings_change_words(c)}"
+                  + (f" (made by Optimizearr at {c['ours']['at'].replace('T', ' ')[:16]})" if c in mine else ""))
     cut = now_ts - conf["keep_days"] * 86400
     for f in os.listdir(d):
         m = re.match(r"^(.+)-(\d{8})\.json\Z", f)
@@ -38245,8 +38356,9 @@ def cmd_arr_settings(model, args):
                 except OSError:
                     pass
     write_json_atomic(rp, rep)
-    print(f"\nARR SETTINGS: {found} change(s) since the last run. Read-only: nothing was changed; no secret was "
-          "kept.")
+    print(f"\nARR SETTINGS: {found} change(s) since the last run"
+          + (f" ({ours_n} more made by Optimizearr itself, filed as fine)" if ours_n else "")
+          + ". Read-only: nothing was changed; no secret was kept.")
     return 1 if found else 0
 
 
