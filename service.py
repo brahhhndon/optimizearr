@@ -639,7 +639,9 @@ JOB_TIMEOUT_MIN["lidarr-report"] = 15
 REPORTS["lidarr"] = arrtool.LIDARR_REPORT
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS
 # load and whether it is idle (Indexers), the arrs' blocklists by reason and removals queue cleaning may regret
-# (Queue). Weekly, off until the owner turns them on; Run now works. Nothing is changed or unblocked by them.
+# (Queue). Weekly. Off by default for a config that doesn't name them (an existing one keeps what it has); 1.0.7: a new
+# config (the example the first start writes) turns them on, as they only read. Run now works. Nothing is changed or
+# unblocked by them.
 for _n, _at in (("load-report", "07:55"), ("blocklist-report", "08:00"), ("removal-regret", "08:05")):
     DEFAULTS["jobs"][_n] = {"enabled": False, "at": _at, "weekday": "sun"}
     JOB_ARGS[_n] = [_n]
@@ -48485,7 +48487,7 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
     if use:
         out.append("<div class='fhelp note' role=status>Filled in with the recommended searches a day: press Save "
                    "schedule… to keep them (turning a fix search on asks first). "
-                   "<a href='/settings?tab=schedule#job-sweep-pace'>Put back what is saved</a></div>")
+                   "<a href='/settings?tab=schedule&amp;lanes=saved#job-sweep-pace'>Put back what is saved</a></div>")
     for L in SWEEP_FIX_LANES:
         now_ = sweep_lane_now(sw, L)
         val = (str(typed.get(f"ln_{L}", "")) if typed else
