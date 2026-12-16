@@ -7430,10 +7430,11 @@ class Service:
         return recheck_ok_job(n) and self.job_spec(n).get("enabled") is not False and \
             job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None
 
-    def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None):
+    def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None, refs=None):
         """a page write or a save worked: queue the checks it names (recheck_jobs) in `delay` seconds; a check already
         due keeps its earlier time, so several presses in a row run it once. scope (a library or app) and item (an
-        arr id) are kept for the row's "Fixed just now" line. -> the jobs it will run"""
+        arr id) are kept for the row's "Fixed just now" line. refs: a slow or bulk button's confirmed rows instead,
+        [{"scope", "item", "do", "row"}] (row: a To fix row's id; do: the row's own button). -> the jobs"""
         if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
             return ()
         jobs = tuple(n for n in recheck_jobs(kind, key, block=block, back=back) if self._recheck_on(n))
@@ -7442,12 +7443,19 @@ class Service:
         now = self.clock()
         at = now + datetime.timedelta(seconds=RECHECK_DEBOUNCE if delay is None else delay)
         with self.lock:
+            do_ = f"{kind}:{key}" if kind != "act" else str(key)
+            rows = [r for r in refs if isinstance(r, dict)][:RECHECK_REFS_MAX] if refs is not None else \
+                [{"scope": scope, "item": item}]
             for n in jobs:
                 if n not in self.recheck_due or self.recheck_due[n] > at:
                     self.recheck_due[n] = at
-                self.recent_fixes.append({"job": n, "scope": str(scope)[:100] if scope else None,
-                                          "do": f"{kind}:{key}" if kind != "act" else str(key),
-                                          "item": str(item)[:20] if item else None, "at": iso(now)})
+                for r in rows:
+                    e = {"job": n, "scope": str(r["scope"])[:100] if r.get("scope") else None,
+                         "do": str(r.get("do") or do_)[:40],
+                         "item": str(r["item"])[:20] if r.get("item") else None, "at": iso(now)}
+                    if r.get("row"):
+                        e["row"] = str(r["row"])[:600]     # a To fix row, by its id
+                    self.recent_fixes.append(e)
             cut = now - datetime.timedelta(seconds=RECHECK_KEEP)
             self.recent_fixes = [e for e in self.recent_fixes if (parse_iso(e.get("at")) or cut) > cut or
                                  e.get("at") == iso(now)][-RECHECK_FIXES_MAX:]
@@ -7489,7 +7497,7 @@ class Service:
         if changed:
             self._recheck_save()
 
-    def fix_state(self, job, scope=None, do=None, item=None):
+    def fix_state(self, job, scope=None, do=None, item=None, row=None):
         """the newest recent fix of job (for scope, do and item when given): {"state": "checking"} until the job ran
         after it, then {"state": "after", "ran"}; None when there is none (or it is older than RECHECK_KEEP)"""
         now = self.clock()
@@ -7498,7 +7506,8 @@ class Service:
             for e in reversed(self.recent_fixes):
                 if e.get("job") != job or (scope is not None and e.get("scope") not in (None, scope)) or \
                         (do is not None and e.get("do") != do) or \
-                        (item is not None and str(e.get("item") or "") != str(item)):
+                        (item is not None and str(e.get("item") or "") != str(item)) or \
+                        (row is not None and e.get("row") != row):
                     continue
                 hit = e
                 break
@@ -10829,6 +10838,18 @@ class Service:
                 ok += 1
         return (f"Renamed {plural(ok, 'title')}." + (f" Not renamed ({len(bad)}): " + "; ".join(bad[:3]) if bad else ""))
 
+    def slow_recheck(self, f, res):
+        """a slow button's own re-check (RECHECK_ACTS) after it worked: the rows it changed (the result's refs, else
+        the rows it was pressed for), each with its own "Fixed just now" line; a bulk press with an error still
+        re-checks the rows it did change. Never fails the button"""
+        if not isinstance(res, dict) or not (res.get("ok") or res.get("refs")):
+            return
+        try:
+            self.recheck_after("act", f.get("do"),
+                               refs=res["refs"] if isinstance(res.get("refs"), list) else f.get("refs"))
+        except Exception:                          # noqa: BLE001  never the button's result
+            pass
+
     def act_start(self, f, back, fn=None):
         """a slow button (SLOW_ACTS, the Queue's bulk removal): run act() (or fn()) on its own thread. -> (token,
         done within ACT_WAIT_FIRST seconds)"""
@@ -10855,11 +10876,8 @@ class Service:
                     "it stopped on an error inside Optimizearr. Nothing more was sent; the service log has the details.",
                     f"{type(e).__name__} · service log {self.clock():%m-%d %H:%M}"))
                 self.log("service").write(f"button {f.get('do')} failed: {arrtool.redact(repr(e))}\n")
-            if fn and isinstance(res, dict) and res.get("ok"):
-                try:                                       # the slow buttons' own re-check (RECHECK_ACTS)
-                    self.recheck_after("act", f.get("do"))
-                except Exception:                          # noqa: BLE001  never the button's result
-                    pass
+            if fn:
+                self.slow_recheck(f, res)
             with self.lock:
                 job.update(res=res, err=err, done=True)
 
@@ -24325,9 +24343,11 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}", row=rid) if ref else _e(i["what"])
             if ref and sent and tuple(ref) in sent:
                 what += f" <span class='pill p-run'>{_e(sent_label(sent[tuple(ref)]))}</span>"
-            if ref and RECHECK_FIX_JOBS.get(a):
-                # a button pressed on this row: "Fixed just now: checking…" until its check ran again (1.0.7)
-                what += recheck_fix_line(recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]))
+            if RECHECK_FIX_JOBS.get(a):
+                # a button pressed on this row: "Fixed just now: checking…" until its check ran again (1.0.7); a
+                # bulk or slow button names the row by its id
+                what += recheck_fix_line((recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]) if ref else None)
+                                         or recheck_state(RECHECK_FIX_JOBS[a], row=i["id"]))
             o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
             cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa, i["what"]) if not i["ignored"] \
                 else ""
@@ -37146,7 +37166,7 @@ def apps_bulk_apply(svc, kind, picked, record=True):
     g, libs = apps_bulk_pick(svc, kind, picked)
     field = g["do"] in arrtool.FIX_FIELD_ACTIONS
     start = iso(svc.clock())
-    rows = []
+    rows, refs = [], []
     for x in libs:
         done, why, skipped = 0, "", 0
         for a in x["acts"]:
@@ -37171,6 +37191,8 @@ def apps_bulk_apply(svc, kind, picked, record=True):
                 why = str(res.get("message") or "refused")[:300]
                 break
             done += 1
+            # the Apps row this changed: its "Fixed just now" line until the Apps check ran again
+            refs.append({"scope": x["lib"], "do": a.get("do"), "item": a.get("target")})
         if why:
             out = ("error", why + (f" (changed before it in this library: {done})" if done else ""))
         elif done:
@@ -37192,17 +37214,13 @@ def apps_bulk_apply(svc, kind, picked, record=True):
                                                       f"{', '.join(ok)}"}], svc.clock(), via="apps")
         except (OSError, ValueError):
             pass
-    if ok:
-        try:
-            svc.run_now("fleet")                 # the Apps check again (read-only): the box and the rows catch up
-        except (ValueError, AttributeError):
-            pass
+    # the Apps check runs again by itself (RECHECK_ACTS: the button's re-check, queued once from these refs)
     n_ok, n_bad = len(ok), sum(1 for r in rows if r["outcome"] == "error")
     msg = (f"{APPS_BULK_DONE.get(g['do'], g['label'])}: {plural(n_ok, 'library', 'libraries')} done"
            + (f", {sum(1 for r in rows if r['outcome'] == 'skipped')} already set" if
               any(r["outcome"] == "skipped" for r in rows) else "")
            + (f", {n_bad} not done" if n_bad else "") + ".")
-    return {"ok": n_bad == 0, "message": msg, "rows": rows, "press": press}
+    return {"ok": n_bad == 0, "message": msg, "rows": rows, "press": press, "refs": refs}
 
 
 def apps_presses(svc):
@@ -37609,7 +37627,7 @@ def recommend_apply(svc, tick, dec, understood=False):
     the one the page offered), then the ledger: accepted (done), declined. One error doesn't stop the others."""
     if any(r["writer"] for r in tick) and not understood:
         raise ValueError(f"tick \"{RECOMMEND_UNDERSTOOD}\" first: nothing was changed")
-    rows, entries = [], []
+    rows, entries, refs = [], [], []
 
     def done(r, outcome, words):
         rows.append({"title": r["title"], "outcome": outcome, "words": words})
@@ -37619,6 +37637,7 @@ def recommend_apply(svc, tick, dec, understood=False):
         try:
             if r["kind"] == "apps":
                 res = apps_bulk_apply(svc, r["apps_kind"], r["libs"], record=False)
+                refs.extend(res.get("refs") or [])
                 bad = [x for x in res["rows"] if x["outcome"] == "error"]
                 done(r, "error" if bad else "ok", res["message"] + ("" if not bad else " " + "; ".join(
                     f"{x['lib']}: {x['words']}" for x in bad[:3])))
@@ -37654,6 +37673,10 @@ def recommend_apply(svc, tick, dec, understood=False):
                         raise ValueError("set per library in the config file: change it there")
                 svc.save_config(mutate, f"Recommended setup: {_ms_title(srv)} date fix + {sec}")
                 done(r, "ok", "added")
+                try:            # as the server's card save: its check reads the libraries again
+                    svc.recheck_after("section", "integration", scope=srv, block=srv)
+                except Exception:                          # noqa: BLE001  never the save's result
+                    pass
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired, arrtool.Abort, OSError) as e:
             done(r, "error", ("it took too long" if isinstance(e, subprocess.TimeoutExpired) else
                               arrtool.redact(e))[:300])
@@ -37666,7 +37689,7 @@ def recommend_apply(svc, tick, dec, understood=False):
         rows.append({"title": "Your choices", "outcome": "error", "words": f"not recorded: {arrtool.redact(e)}"[:300]})
     n_ok = sum(1 for x in rows if x["outcome"] == "ok")
     n_bad = sum(1 for x in rows if x["outcome"] == "error")
-    return {"ok": n_bad == 0, "rows": rows,
+    return {"ok": n_bad == 0, "rows": rows, "refs": refs,
             "message": f"{plural(n_ok, 'change')} applied" + (f", {n_bad} not done" if n_bad else "")
                        + (f", {plural(len(dec), 'declined')}" if dec else "") + "."}
 
@@ -58811,7 +58834,8 @@ RECHECK_DEBOUNCE = 60            # seconds between a fix or a save and its re-ch
 RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)
 RECHECK_CHECKING_MAX = 3 * 3600  # a re-check that never ran (its job turned off) stops saying "checking" after this
 RECHECK_FILE = "recent-fixes.json"
-RECHECK_FIXES_MAX = 60
+RECHECK_FIXES_MAX = 400          # entries kept (a bulk button keeps one a row it fixed)
+RECHECK_REFS_MAX = 200           # rows of one bulk press kept for their "Fixed just now" lines
 UPDATE_STAGGER = 60              # seconds between the re-runs of the reports from before an update
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
 # while it is on), and the other three are not checks (a backup, posters, the template lists)
@@ -58931,7 +58955,21 @@ for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/change
            "/changes/convert-tiers", "/changes/legacy"):
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
+RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)
 _FIX_BACK_AREA_RX = re.compile(r"^/fix(?:/review)?\?(?:.*&)?area=([a-z]{1,20})(?:[&#].*)?\Z")
+
+
+def fix_row_refs(ids, rows):
+    """a slow To fix button's confirmed rows -> [{"scope": library, "row": the To fix row id}], each row the service's
+    own report offers (rows: {id: {"library", "ok", ...}} or {id: (library, ...)}), for its "Fixed just now" line"""
+    out = []
+    for i in ids or ():
+        r = (rows or {}).get(str(i or "")[:600])
+        if isinstance(r, dict) and r.get("ok") is not False and r.get("library"):
+            out.append({"scope": str(r["library"]), "row": str(i)})
+        elif isinstance(r, tuple) and r and r[0]:
+            out.append({"scope": str(r[0]), "row": str(i)})
+    return out[:RECHECK_REFS_MAX]
 
 
 def recheck_ok_job(n):
@@ -58958,12 +58996,12 @@ def recheck_jobs(kind, key, block=None, back=None):
 
 # the page's view of the recent fixes (Service.fix_state): {"state": "checking" | "after", "at", "ran", "job"} or
 # None. A Service sets it; nothing is shown without one
-RECHECK_STATE_FN = lambda job, scope=None, do=None, item=None: None      # noqa: E731
+RECHECK_STATE_FN = lambda job, scope=None, do=None, item=None, row=None: None      # noqa: E731
 
 
-def recheck_state(job, scope=None, do=None, item=None):
+def recheck_state(job, scope=None, do=None, item=None, row=None):
     try:
-        st = RECHECK_STATE_FN(job, scope, do, item)
+        st = RECHECK_STATE_FN(job, scope, do, item, row) if row is not None else RECHECK_STATE_FN(job, scope, do, item)
     except Exception:                          # a page never fails over this line
         return None
     return st if isinstance(st, dict) and st.get("state") in ("checking", "after") else None
@@ -61035,7 +61073,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{RELABEL_UNDERSTOOD}\" first: nothing was changed")
-                job_f, fn = {"do": "relabel"}, (lambda: svc.relabel_apply(row, f))
+                job_f, fn = {"do": "relabel", "refs": fix_row_refs([row], svc.relabel_rows())}, \
+                    (lambda: svc.relabel_apply(row, f))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "relabel-preview"
                                                   else fn()), "application/json")
@@ -61070,7 +61109,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
-                job_f, fn = {"do": "remuxlabel"}, (lambda: svc.remuxlabel_apply(ids, f))
+                job_f, fn = {"do": "remuxlabel", "refs": fix_row_refs(ids, svc.remuxlabel_rows())}, \
+                    (lambda: svc.remuxlabel_apply(ids, f))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "remuxlabel-preview"
                                                   else fn()), "application/json")
@@ -61111,7 +61151,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{RESLABEL_UNDERSTOOD}\" first: nothing was changed")
-                job_f, fn = {"do": "reslabel"}, (lambda: svc.reslabel_apply(ids, f))
+                job_f, fn = {"do": "reslabel", "refs": fix_row_refs(ids, svc.reslabel_rows())}, \
+                    (lambda: svc.reslabel_apply(ids, f))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "reslabel-preview"
                                                   else fn()), "application/json")
@@ -61150,7 +61191,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{REPLABEL_UNDERSTOOD}\" first: nothing was changed")
                 replabel_shown(shown)              # a list the confirm page didn't make: refused before anything runs
-                job_f, fn = {"do": "replabel"}, (lambda: svc.replabel_apply(ids, f, shown))
+                job_f, fn = {"do": "replabel", "refs": fix_row_refs(ids, svc.replabel_rows())}, \
+                    (lambda: svc.replabel_apply(ids, f, shown))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "replabel-preview"
                                                   else fn()), "application/json")
@@ -61271,6 +61313,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 job_f, fn = {"do": "recommend-apply"}, (lambda: recommend_apply(svc, tick, dec, understood))
             if not html_:
                 res = fn()
+                svc.slow_recheck(job_f, res)
                 return self._send(200, json.dumps(res, default=str), "application/json")
             tok, done = svc.act_start(job_f, back, fn)
             if not done:

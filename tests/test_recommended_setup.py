@@ -47,7 +47,12 @@ class Svc:
         return NOW
 
     def run_now(self, name):
+        self.ran_now = getattr(self, "ran_now", []) + [name]
         return "queued"
+
+    def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None, refs=None):
+        self.rechecks = getattr(self, "rechecks", []) + [(kind, key, block)]
+        return S.recheck_jobs(kind, key, block=block)
 
     def act_preview(self, f):
         self.previews.append(dict(f))
@@ -228,6 +233,11 @@ class ApplyRecs(unittest.TestCase):
         self.assertEqual(self.svc.cfg["sweep"]["lanes"], {"badfile": 5})
         self.assertEqual(self.svc.cfg["plex"]["sections"], ["Movies", "TV <Shows>"])
         self.assertEqual(len(self.svc.saves), 2)
+        # the date fix save re-checks as the Plex card's save does; the Apps check isn't run twice (its re-check)
+        self.assertEqual(self.svc.rechecks, [("section", "integration", "plex")])
+        self.assertIn("plex-check", S.recheck_jobs("section", "integration", block="plex"))
+        self.assertEqual(getattr(self.svc, "ran_now", []), [])
+        self.assertEqual({r["scope"] for r in res["refs"]}, {"rad", "tv"})
         led, _ = S.decisions_read(self.tmp)
         self.assertEqual({k: v["state"] for k, v in led["items"].items()},
                          dict({p: "accepted" for p in picks[:4]}, **{p: "declined" for p in declined + ["notify:targets"]}))

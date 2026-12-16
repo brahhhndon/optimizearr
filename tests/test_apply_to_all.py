@@ -149,7 +149,10 @@ class Apply(AB.ActFixBase):
         # one journal row set per library: attempt then ok, each naming its own library
         self.assertEqual([(r["phase"], r["fix"]["instance"]) for r in rows if r.get("fix")],
                          [("attempt", "rad"), ("ok", "rad"), ("attempt", "tv"), ("ok", "tv")])
-        self.assertEqual(self.svc.queued, ["fleet"])                    # the Apps check reads again (read-only)
+        # the Apps check reads again by itself (the button's re-check, once, from these rows): no second run now
+        self.assertEqual(self.svc.queued, [])
+        self.assertEqual(res["refs"], [{"scope": "rad", "do": "mm-propers", "item": None},
+                                       {"scope": "tv", "do": "mm-propers", "item": None}])
         led, ok = S.decisions_read(self.tmp)
         self.assertTrue(ok)
         self.assertEqual(led["items"]["apps:mm-propers"]["state"], "accepted")

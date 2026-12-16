@@ -34,7 +34,7 @@ def page_posts():
 
 def bg_kinds():
     """the slow buttons' kinds act_start runs (job_f = {"do": ...})"""
-    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"\}', inspect.getsource(S.Handler)))
+    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"[,}]', inspect.getsource(S.Handler)))
 
 
 def sections():
@@ -188,6 +188,32 @@ class AfterAFix(Base):
                       "understood": "1"})
         self.assertIn("audit", self.svc.recheck_due)
         self.assertEqual(self.svc.fix_state("audit", "radarr", item="5")["state"], "checking")
+
+    def test_a_bulk_press_marks_each_row_it_changed(self):
+        # Apply to all's result names each library and button it changed: each Apps row says "Fixed just now"
+        res = {"ok": False, "refs": [{"scope": "radarr", "do": "mm-propers", "item": None}]}
+        self.svc.slow_recheck({"do": "apps-bulk"}, res)
+        self.assertEqual(sorted(self.svc.recheck_due), ["fleet"])
+        self.assertEqual(self.svc.fix_state("fleet", "radarr", "mm-propers")["state"], "checking")
+        self.assertIsNone(self.svc.fix_state("fleet", "sonarr", "mm-propers"))
+        # nothing changed and an error: nothing queued
+        self.svc.recheck_due.clear()
+        self.svc.slow_recheck({"do": "apps-bulk"}, {"ok": False, "refs": []})
+        self.assertEqual(self.svc.recheck_due, {})
+
+    def test_remux_label_rows_say_fixed_just_now(self):
+        rid = "mislabeled-remux:radarr:41"
+        refs = S.fix_row_refs([rid, "mislabeled-remux:radarr:99"],
+                              {rid: {"library": "radarr", "files": [(41, "Bluray-1080p")], "ok": True},
+                               "mislabeled-remux:radarr:99": {"library": "radarr", "files": [], "ok": False}})
+        self.assertEqual(refs, [{"scope": "radarr", "row": rid}])
+        self.svc.slow_recheck({"do": "remuxlabel", "refs": refs}, {"ok": True, "message": "done"})
+        self.assertIn("audit", self.svc.recheck_due)
+        self.assertEqual(S.RECHECK_FIX_JOBS["mislabeled-remux"], "audit")
+        self.assertEqual(S.recheck_state("audit", row=rid)["state"], "checking")
+        self.assertIsNone(S.recheck_state("audit", row="mislabeled-remux:radarr:42"))
+        self.assertIsNone(S.recheck_state("audit", "radarr", item="41"))      # a row id, not an arr id
+        self.assertIsNone(S.recheck_state("audit", row="misscored:radarr:41"))
 
     def test_a_failed_button_queues_nothing(self):
         class R:
