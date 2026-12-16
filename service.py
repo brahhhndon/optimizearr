@@ -50637,6 +50637,10 @@ def schedule_turning_on(f, cfg):
         if n in cur and f.get(f"en_{n}") == "on" and spec.get("enabled") is False and new_apply and \
                 spec.get("apply") is True:      # a tick turned on here is listed by its own key above
             out.append((n, job_label(n)[0]))
+    # 1.0.7: Keep it fixed's job off to on while a switch is on: it changes things from its next run
+    if "keep-fixed" in cur and f.get("en_keep-fixed") == "on" and (cur["keep-fixed"] or {}).get("enabled") is False \
+            and keep_fixed_any_on(cfg):
+        out.append(("keep-fixed", job_label("keep-fixed")[0]))
     # 1.0.5: a fix lane given searches a day (it searches from the upgrade search's next batch, if that is on)
     sw_off = f.get("en_sweep") != "on" and (cur.get("sweep") or {}).get("enabled") is not True
     out += [(k, lbl + (" (the upgrade search is off: this takes effect when you turn it on)" if sw_off else ""))
@@ -50708,6 +50712,15 @@ KEEP_FIXED_LINK_FOR = {"indexer-blocklist": "reject_blocklisted", "delay-profile
 def with_keep_fixed(btn, sw):
     """a To fix section's bulk button and, when it is there, the link to the switch that keeps it fixed"""
     return (btn + f"<a class='btn small' href='{_e(keep_fixed_href(sw))}'>Keep this fixed</a> ") if btn else ""
+
+
+KEEP_FIXED_JOB_DOES = "makes the fix of each Keep it fixed switch that is on, by itself, from its next run"
+SCHEDULE_WRITER_DOES["keep-fixed"] = KEEP_FIXED_JOB_DOES     # its turn-on line on the Schedule's danger confirm
+
+
+def keep_fixed_any_on(cfg):
+    """a Keep it fixed switch is on in this config (the job then changes things when it runs)"""
+    return any(arrtool.keep_fixed_on(cfg if isinstance(cfg, dict) else {}, k) for k in arrtool.KEEP_FIXED_SWITCHES)
 
 
 def keep_fixed_apply_hold(cfg, config_error=None):
@@ -50921,6 +50934,10 @@ def writers_turned_on(old, new):
         if _switch_on(new, blk, key) and not _switch_on(old, blk, key):
             lbl, does = ROLLBACK_SWITCH_WORDS.get((blk, key), (f"{blk}.{key}", ""))
             out.append((f"{blk}.{key}", lbl, does))
+    # 1.0.7: Keep it fixed's job off to on while a switch is on in the new config: it changes things again
+    if (b.get("keep-fixed") or {}).get("enabled") is not False and (a.get("keep-fixed") or {}).get("enabled") is False \
+            and keep_fixed_any_on(new):
+        out.append(("keep-fixed", job_label("keep-fixed")[0], KEEP_FIXED_JOB_DOES))
     # 1.0.7: Report only on before, off after: every writer that is on sends again
     if arrtool.report_only_conf_on(old if isinstance(old, dict) else {}) and \
             not arrtool.report_only_conf_on(new if isinstance(new, dict) else {}):

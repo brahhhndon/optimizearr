@@ -546,3 +546,29 @@ class DateFix(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JobTurnedOn(unittest.TestCase):
+    """the keep-fixed job off to on (Schedule, Roll back…) while a switch is on is a writer turning on: red confirm"""
+    OFF = {"service": {"jobs": {"keep-fixed": {"enabled": False}}}}
+
+    def test_schedule_save(self):
+        cfg = copy.deepcopy(self.OFF)
+        self.assertEqual(S.schedule_turning_on({"en_keep-fixed": "on"}, cfg), [])       # no switch on: reads only
+        cfg["keep_fixed"] = {"prefer_torrent": True}
+        got = S.schedule_turning_on({"en_keep-fixed": "on"}, cfg)
+        self.assertEqual([k for k, _ in got], ["keep-fixed"])
+        self.assertIn(S.KEEP_FIXED_JOB_DOES, S.schedule_danger_text(got))
+        self.assertEqual(S.schedule_turning_on({}, cfg), [])                            # stays off
+        self.assertEqual(S.schedule_turning_on({"en_keep-fixed": "on"}, {"keep_fixed": {"prefer_torrent": True}}),
+                         [])                                                           # already on
+
+    def test_roll_back(self):
+        old = copy.deepcopy(self.OFF)
+        old["keep_fixed"] = {"prefer_torrent": True}
+        new = {"keep_fixed": {"prefer_torrent": True}}
+        self.assertEqual([k for k, *_ in S.writers_turned_on(old, new)], ["keep-fixed"])
+        self.assertEqual(S.writers_turned_on(self.OFF, {}), [])
+        # the switch turns on too: listed once for the switch, once for the job
+        self.assertEqual([k for k, *_ in S.writers_turned_on(self.OFF, new)],
+                         ["keep_fixed.prefer_torrent", "keep-fixed"])
