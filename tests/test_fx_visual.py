@@ -117,3 +117,25 @@ class KeepThisFixedLink(unittest.TestCase):
         self.assertIn("<a class=kfl href=", h)
         self.assertNotIn("btn small' href", h)
         self.assertEqual(S.with_keep_fixed("", "fake_4k_labels"), "")
+
+
+class SmallWords(unittest.TestCase):
+    """V16: lower case after a colon, one count on the Recommended confirm, nowrap times and cron, one wording"""
+    def test_after_colon(self):
+        self.assertEqual(S.after_colon("A release you removed"), "a release you removed")
+        self.assertEqual(S.after_colon("SABnzbd says"), "SABnzbd says")
+        self.assertEqual(S.after_colon("HDR10 only"), "HDR10 only")
+
+    def test_recommend_count(self):
+        tick = [{"changes": ["a", "b", "c"]}, {"changes": ["d"]}]
+        self.assertEqual(S.recommend_count_words(tick), "2 recommendations (4 changes)")
+        self.assertEqual(S.recommend_count_words([{"changes": ["a"]}]), "1 recommendation")
+        t = [{"id": "apps:x", "title": "T", "group": S.RECOMMEND_GROUPS[0][0], "changes": ["a", "b"], "writer": False}]
+        text, _ = S.recommend_confirm(t, [], [])
+        self.assertIn("<h2>Apply 1 recommendation (2 changes)?</h2>", text)
+
+    def test_cron_nowrap(self):
+        self.assertIn("<code class=nw>40 3 * * *</code>", S.render_torrent_jobs({"switches": {}}))
+
+    def test_after_update_padding(self):
+        self.assertIn("section.afterup{padding-bottom:14px}", S.CSS if hasattr(S, "CSS") else S.SITE_CSS)

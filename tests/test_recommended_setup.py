@@ -354,7 +354,7 @@ class Page(SC.Page):
         code, body, _ = self.req("POST", S.RECOMMEND_POST, self.html(ck), form)
         page = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("Apply 1 recommendation?", page)
+        self.assertIn("Apply 1 recommendation (", page)                    # V16: and its changes
         self.assertIn("name='picks' value='apps:mm-propers'", page)
         self.assertIn("name='declined' value='indexers:suggested,notify:targets'", page)
         self.assertNotIn("name=understood", page)                       # no writer turned on: not red

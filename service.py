@@ -17289,6 +17289,7 @@ a.runpill,div.qjump a,a.opn,.gidx a{min-height:40px;display:inline-flex;align-it
 /* a field's "?" on a phone: a 40 px circle under its field (one column: never a column of its own) */
 @media (max-width:760px){form>label>:is(details.fq,.mut,.fhelp){grid-column:1}}
 @media (max-width:760px),(pointer:coarse){details.fq>summary{width:40px;height:40px;min-height:0}}
+section.afterup{padding-bottom:14px}section.afterup>:last-child{margin-bottom:0}a.kfl{margin-left:4px}
 /* a title page's six toolbar actions fit one row on a 390 px phone */
 @media (max-width:400px){.toolbar .tb a,.toolbar .tb form.tba>button{min-width:50px;padding-inline:2px}}
 /* text inside a card fills its card; only free-standing text (straight in the page, outside a box) keeps the
@@ -37116,6 +37117,16 @@ def apps_bulk_groups(rep, libs):
     return out
 
 
+def after_colon(t):
+    """a sentence put after a colon: its first letter lower case ("Turn it on: a release …"), unless the first word
+    is a name or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
+    t = str(t or "")
+    w = t.split(" ", 1)[0]
+    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()):
+        return t
+    return t[:1].lower() + t[1:]
+
+
 def apps_bulk_box(groups, led=None, presses=(), now=None):
     """Apps → Same fix in several libraries: one row per kind flagged in 2 or more libraries (not one the owner
     declined on Recommended setup for the same libraries), each library a tick box (all ticked, Read only ones said),
@@ -37132,7 +37143,7 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         btn = (f"<button class='small'>Apply to {n} libraries…</button>" if PAGE_AUTH_FN() else
                f"<button class=small disabled title='{_e(NOPASS_TIP)}'>Apply to {n} libraries…</button>")
         rows.append(f"<h3>{_e(APPS_BULK_CHECK.get(g['do'], g['do']))} <span class=mut>({len(g['libs'])})</span></h3>"
-                    f"<p class=mut>{_e(g['label'])}: {_e(APPS_BULK_WHY.get(g['do'], ''))}</p>"
+                    f"<p class=mut>{_e(g['label'])}: {_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}</p>"
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
                     f"value='{_e(g['kind'])}'><div role=group aria-label='Libraries'>{ticks}</div>"
                     f"<div class=acts>{btn}</div></form>")
@@ -37441,7 +37452,9 @@ def render_apps_bulk_result(res, undo_done=False):
             + ("<p class=mut>A library not done is left as it was; its row on Apps keeps its own button.</p>"
                if bad else "")
             + f"<div class=acts>{btn}<a class=btn href='/apps#changed'>Apps → Changed from this page</a></div>"
-            + "<p class=mut>The Apps check runs again now (it only reads), so Apps catches up in a minute.</p>"
+            # V16: the same words as each row's "Fixed just now" line
+            + "<p class=mut>The Apps check runs again by itself (it only reads), so Apps catches up within a few "
+              "minutes.</p>"
             + "</section>")
     # its own title: no toolbar and no auto-refresh (this address answers only the POST)
     return page("Apply to all", body, current="/apps", h1="Apps")
@@ -37730,11 +37743,17 @@ def recommend_pick(svc, picks, declined):
     return tick, dec, left
 
 
+def recommend_count_words(tick):
+    """V16: one count on the confirm's title and its button: "3 recommendations (9 changes)" """
+    n = sum(max(1, len(r.get("changes") or ())) for r in tick)
+    return plural(len(tick), "recommendation") + (f" ({plural(n, 'change')})" if n != len(tick) else "")
+
+
 def recommend_confirm(tick, dec, left):
     """Apply the ticked…'s confirm: every change, grouped, and what is recorded as declined. Red with a tick box when
     a ticked row turns a writer on (a fix search)"""
     writer = any(r["writer"] for r in tick)
-    parts = [f"<h2>Apply {plural(len(tick), 'recommendation')}?</h2>" if tick else
+    parts = [f"<h2>Apply {recommend_count_words(tick)}?</h2>" if tick else
              f"<h2>Note {plural(len(dec), 'recommendation')} as declined?</h2>"]
     if writer:
         parts.append("<div class='banner bad' role=alert><b>Fix searches start searching on their own</b>, inside the "
@@ -43064,7 +43083,8 @@ def render_torrent_jobs(v):
                         "are under a right-hand folder are stopped.") + "</label>" + checks + nums +
             f"<label>The mover's schedule <input name=mp_schedule size=16 maxlength=60 "
             f"value='{_e(mp.get('schedule') or '')}' placeholder='Unraid&#39;s own (default)'>"
-            + help_line("Five cron fields, e.g. 40 3 * * *. Blank reads Unraid's own mover schedule (share.cfg).")
+            + help_line(Html("Five cron fields, e.g. <code class=nw>40 3 * * *</code>. Blank reads Unraid's own mover "
+                             "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
     switches = "".join(render_writer_switch(s_, bool(sw.get(s_))) for s_ in TORRENT_JOB_SWITCHES)
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
@@ -51125,7 +51145,7 @@ def render_keep_fixed(v):
         "Each switch makes one fix again by itself when the same problem comes back, with the same change, gate and "
         "undo as its single button. It never changes a value someone set by hand, never touches a Read only library, "
         "and each run that changes something sends one notice. The dry run under each switch is what it would do now"
-        + (f" (read {_when(kv.get('at'))})." if kv.get("at") else
+        + (f" (read <span class=nw>{_when(kv.get('at'))}</span>)." if kv.get("at") else
            ": it shows after the job's first run (Settings → <a href='" + schedule_href("keep-fixed")
            + "'>Schedule</a> → Keep it fixed).")))]
     for k in arrtool.KEEP_FIXED_SWITCHES:
@@ -61502,7 +61522,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "declined": ",".join(r["id"] for r in dec)}
                     return self._send(200, render_confirm(
                         "Confirm", text, RECOMMEND_POST, fields,
-                        f"Apply {plural(len(tick), 'change')}" if tick else "Note them as declined", RECOMMEND_PATH,
+                        f"Apply {recommend_count_words(tick)}" if tick else "Note them as declined", RECOMMEND_PATH,
                         danger=writer, check=RECOMMEND_UNDERSTOOD if writer else None, **text.slots),
                         "text/html; charset=utf-8")
                 split = lambda v: [x for x in str(v or "").split(",") if x]                  # noqa: E731
