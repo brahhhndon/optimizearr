@@ -7052,11 +7052,31 @@ def _remux_candidate(it):
                                                or _is_remux_quality(mf.get("quality")))
 
 
+RENAME_HELD_LIST = 200       # rename-plan.json's tool_labels rows a library keeps
+RENAME_HELD_WHY = ("given the low score on purpose so the upgrade search replaces them; a rename would write that "
+                   "label into the file name")
+
+
+def rename_held_label(model, group):
+    """the file's stored group is a label the tool sets on purpose for a short time (LEGACYREPLACE), whose name
+    must not reach the file name at a rename (N15): the next copy replaces the file, and Undo puts the old label back
+    on a file whose name would still say LEGACYREPLACE"""
+    return str(group or "").strip().upper() == replace_label(model)[1].upper()
+
+
+def rename_held_rows(model, seen):
+    """rename-plan's tool_labels for one library, from misscored_files' collect list (no extra reads)"""
+    return [{"title": r.get("title"), "item": r.get("item"), "season": r.get("season"),
+             "group": r.get("group"), "why": RENAME_HELD_WHY}
+            for r in seen if isinstance(r, dict) and rename_held_label(model, r.get("group"))]
+
+
 def cmd_rename_plan(model, args):
     banner(model, "rename-plan")
     clients = connect(model, args.only)
     nm = model.dec.get("naming") or {}
-    report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {}}
+    report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {},
+              "tool_labels": {}}
     for n, (cli, app, ver) in clients.items():
         if not model.rename_ok(n):
             report["skipped"][n] = "read_only"           # the Naming fix page says why each library is left out
@@ -7085,8 +7105,16 @@ def cmd_rename_plan(model, args):
             print("  no tiers here (only the naming changes): every title is renamed with "
                   f"rename-apply --every-title --only {n}")
         elif model.inst(n)["mode"] == "tiered":
-            mis = misscored_files(model, n, cli, app)
+            seen = []
+            mis = misscored_files(model, n, cli, app, collect=seen)
             report["affected"] += mis
+            # N15: files the tool gave the low score on purpose (LEGACYREPLACE): the naming format carries
+            # {Release Group}, so a rename would write the label into the file name. rename-apply keeps their names
+            held = rename_held_rows(model, seen)
+            if held:
+                report["tool_labels"][n] = held[:RENAME_HELD_LIST]
+                print(f"  {len(held)} file(s) labelled {replace_label(model)[1]} keep their names: "
+                      f"{RENAME_HELD_WHY}")
             by = collections.Counter((m["title"], bool(m["monitored"])) for m in mis)
             print(f"  {len(mis)} mis-scored x265 files in {len(by)} titles "
                   f"({sum(1 for (t, mo) in by if mo)} monitored)")
@@ -7368,7 +7396,11 @@ def cmd_rename_apply(model, args):
                 f"add --only {n})")
         q = f"seriesId={t['id']}" if app == "sonarr" else f"movieId={t['id']}"
         preview = cli.get(f"/rename?{q}") or []
-        print(f"\n  {t['title']} ({n}): {len(preview)} file(s) to rename")
+        held = rename_held_ids(model, cli, app, t["id"], [p.get("episodeFileId") or p.get("movieFileId")
+                                                          for p in preview]) if preview else set()
+        preview = [p for p in preview if (p.get("episodeFileId") or p.get("movieFileId")) not in held]
+        print(f"\n  {t['title']} ({n}): {len(preview)} file(s) to rename"
+              + (f"; {len(held)} keep their names ({RENAME_HELD_WHY})" if held else ""))
         for p in preview[:3]:
             print(f"     {os.path.basename(p.get('existingPath', ''))}\n  -> {os.path.basename(p.get('newPath', ''))}")
         if preview:
@@ -7386,6 +7418,15 @@ def cmd_rename_apply(model, args):
         if not ids or not all(ids):
             print("     nothing left to rename after the rescan (or a file without an id); skipped")
             continue
+        held = rename_held_ids(model, cli, app, t["id"], ids)
+        if held:
+            # N15: a file labelled LEGACYREPLACE keeps its name (rename-plan's tool_labels say why)
+            print(f"     {len(held)} file(s) keep their names: {RENAME_HELD_WHY}")
+            preview = [p for p in preview if (p.get("episodeFileId") or p.get("movieFileId")) not in held]
+            ids = [i for i in ids if i not in held]
+            if not ids:
+                print("     nothing else to rename here; skipped")
+                continue
         for p in preview:
             journal.write(n, "RENAME", p.get("existingPath"), p.get("newPath"))
         body = {"name": "RenameFiles", "files": ids}
@@ -7410,6 +7451,16 @@ def cmd_rename_apply(model, args):
     if not args.apply:
         print("\ndry run (add --apply). Pilot first: check your media server's watch state and subtitles before --affected.")
     return 0
+
+
+def rename_held_ids(model, cli, app, item_id, ids):
+    """the file ids of one title's rename that keep their names (rename_held_label: LEGACYREPLACE), from the title's
+    files read now"""
+    files = cli.get(f"/episodefile?seriesId={item_id}") if app == "sonarr" else \
+        cli.get(f"/moviefile?movieId={item_id}")
+    want = set(ids)
+    return {f.get("id") for f in files or [] if isinstance(f, dict) and f.get("id") in want
+            and rename_held_label(model, f.get("releaseGroup"))}
 
 
 def score_snapshot(cli, app, item_id, tiers=None):
@@ -8755,16 +8806,10 @@ REPLABEL_KEY = "legacyreplace"
 REPLABEL_FROM = ("LEGACY264", "LEGACY265", "LEGACY264HQ", "LEGACY264LO")
 REPLABEL_FROM_KEYS = {"LEGACY264": "legacy264", "LEGACY265": "legacy265", "LEGACY264HQ": "legacy264hq",
                       "LEGACY264LO": "legacy264lo"}
-REPLABEL_REASONS = ("first-track", "no-language", "small")
-REPLABEL_REASON_WORDS = {"first-track": "a wanted language is in it, but not first",
-                         "no-language": "no audio track in a wanted language",
-                         "small": "far smaller than the library's other LEGACY265 files"}
-REPLABEL_SMALL_FROM = ("LEGACY265",)  # the size reason: x265 legacy files only (relabel-lo covers small x264)
 REPLABEL_MAX = 200                    # files one press may relabel (the page passes no more; arrtool refuses more)
 REPLABEL_UNDERSTOOD = "I read the list: give these files the low score, so the upgrade search replaces them"
 REPLABEL_KIND = "replace-label"
-REPLABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):(LEGACY26[45](?:HQ|LO)?):"
-                              r"(first-track|no-language|small)\Z")
+REPLABEL_GATE = "relabel-replace"     # the gate a reason belongs to (REPLABEL_REASON_TABLE "gate"): today's, legacy only
 REPLABEL_LIST = 200                   # rows the page's JSON lists (the cap: every row it would relabel)
 AUDIO_ORDER_RX = re.compile(r"^(first|default) audio track is ")
 
@@ -8800,19 +8845,65 @@ def small_legacy265(pairs):
     return {r["file_id"]: r for r in size_outliers(size_bands(own)) if r.get("file_id") is not None}
 
 
-def replace_reason_problem(reason, f, item, wanted, default_lang, small):
-    """the reason's problem in words when it still holds for this file, else None. small: small_legacy265's answer
-    for the file's library"""
-    if reason == "first-track":
-        return audio_order_problem(f, item, wanted, default_lang)
-    if reason == "no-language":
-        return audio_missing_problem(f, item, wanted, default_lang)
-    if reason == "small":
-        r = (small or {}).get(f.get("id"))
-        if r and (f.get("releaseGroup") or "").strip() in REPLABEL_SMALL_FROM:
-            return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
-                    f"({r['n']} files)")
+def _small_problem(f, item, wanted, default_lang, small):
+    """the "small" reason's re-check: small_legacy265's row for this file, while its label is still one it acts on"""
+    r = (small or {}).get(f.get("id"))
+    if r and (f.get("releaseGroup") or "").strip() in REPLABEL_REASON_TABLE["small"]["labels"]:
+        return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
+                f"({r['n']} files)")
     return None
+
+
+# The low-score path's reasons, one entry each (the one place a reason is described; 1.0.8 building block 1):
+#   words       the confirm table's "why" in a few words
+#   lead        the confirm's lead sentence for it ("… a problem a new copy would fix: <lead>")
+#   check       the re-check: (file, item, wanted languages, default audio language, small_legacy265's answer) ->
+#               the problem in words while it still holds, else None (the dry run and the apply both run it)
+#   gone        why a file is left as it is when its check no longer holds
+#   labels      the stored labels it may act on (the gate's own label check, REPLABEL_FILE_RX, comes on top)
+#   keep_fixed  whether Keep it fixed may use it under the owner's standing switch (default no: only no-language,
+#               keep_fixed.audio_language)
+#   area        the To fix area its rows come from (the confirm's way back)
+#   gate        which gate takes it: "relabel-replace" (legacy labels only, today's) is the only one; a reason for a
+#               file with a real release group needs a gate of its own (own POST, journal kind, cap and undo), never
+#               this one, and REPLABEL_FILE_RX takes only this gate's reasons
+REPLABEL_REASON_TABLE = collections.OrderedDict([
+    ("first-track", {"words": "a wanted language is in it, but not first",
+                     "lead": "the audio players start with isn't a language you want",
+                     "check": lambda f, it, w, dl, sm: audio_order_problem(f, it, w, dl),
+                     "gone": "its audio no longer has this problem",
+                     "labels": REPLABEL_FROM, "keep_fixed": False, "area": "language", "gate": REPLABEL_GATE}),
+    ("no-language", {"words": "no audio track in a wanted language",
+                     "lead": "there is no audio in a language you want",
+                     "check": lambda f, it, w, dl, sm: audio_missing_problem(f, it, w, dl),
+                     "gone": "its audio no longer has this problem",
+                     "labels": REPLABEL_FROM, "keep_fixed": True, "area": "language", "gate": REPLABEL_GATE}),
+    ("small", {"words": "far smaller than the library's other LEGACY265 files",
+               "lead": "the file is far smaller than your other legacy x265 files",
+               "check": _small_problem,
+               "gone": "it is no longer far smaller than the library's other LEGACY265 files",
+               # x265 legacy files only (relabel-lo covers small x264)
+               "labels": ("LEGACY265",), "keep_fixed": False, "area": "size", "gate": REPLABEL_GATE}),
+])
+REPLABEL_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"] == REPLABEL_GATE)
+REPLABEL_REASON_WORDS = {k: v["words"] for k, v in REPLABEL_REASON_TABLE.items()}
+REPLABEL_SMALL_FROM = REPLABEL_REASON_TABLE["small"]["labels"]
+REPLABEL_KEEP_FIXED = tuple(k for k in REPLABEL_REASONS if REPLABEL_REASON_TABLE[k]["keep_fixed"])
+REPLABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):(LEGACY26[45](?:HQ|LO)?):"
+                              r"(" + "|".join(REPLABEL_REASONS) + r")\Z")
+assert all(re.match(r"^[a-z][a-z-]{0,30}\Z", r) for r in REPLABEL_REASON_TABLE)   # a reason is a plain word
+
+
+def replace_reason_problem(reason, f, item, wanted, default_lang, small):
+    """the reason's problem in words when it still holds for this file, else None (its REPLABEL_REASON_TABLE
+    check). small: small_legacy265's answer for the file's library"""
+    spec = REPLABEL_REASON_TABLE.get(reason)
+    return spec["check"](f, item, wanted, default_lang, small) if spec else None
+
+
+def replace_reason_gone(reason):
+    """why a file is left as it is when its reason's check no longer holds"""
+    return (REPLABEL_REASON_TABLE.get(reason) or {}).get("gone") or "its problem is gone"
 
 
 def _replabel_item(cli, app, f, cache):
@@ -8836,31 +8927,65 @@ def _replabel_title(app, it, f):
     return t[:200]
 
 
-def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts):
-    """"" when relabel-replace may relabel this file, else why it is left as it is (plain words)"""
+def _replabel_eps(cli, app, f, cache):
+    """the episodes of the series an episode file belongs to (one /episode?seriesId= read per series, cached), or []
+    (Radarr, or not read: then the episode check has nothing to go on and says nothing)"""
+    sid = f.get("seriesId")
+    if app != "sonarr" or not isinstance(sid, int) or isinstance(sid, bool) or sid <= 0:
+        return []
+    if sid not in cache:
+        try:
+            got = cli.get(f"/episode?seriesId={sid}")
+            cache[sid] = [e for e in got if isinstance(e, dict)] if isinstance(got, list) else []
+        except RuntimeError:
+            cache[sid] = []
+    return cache[sid]
+
+
+# why relabel-replace leaves a file as it is, as a code the page maps to one next step (service REPLABEL_NEXT) and
+# the words it shows. Codes the command adds itself: "changed" (its label changed since the check), "problem-gone"
+REPLABEL_LEFT_CODES = ("not-legacy", "remux", "title-unmonitored", "season-unmonitored", "episode-unmonitored",
+                       "no-profile", "keep", "needs-plan", "changed", "problem-gone")
+
+
+def replabel_why_not_code(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps=None):
+    """("", "") when relabel-replace may relabel this file, else (code, why it is left as it is in plain words).
+    eps: the series' /episode list (Sonarr): a file whose episodes are all unmonitored is never searched by the
+    upgrade search (it asks the arr for monitored episodes only), even in a monitored season"""
     g = (f.get("releaseGroup") or "").strip()
     if g not in REPLABEL_FROM:
-        return f"its release group is {g or '(none)'}, not a legacy import label: the upgrade search already treats it " \
-               "by its group"
+        return "not-legacy", (f"its release group is {g or '(none)'}, not a legacy import label: the upgrade search "
+                              "already treats it by its group")
     q = f.get("quality") or {}
     if "remux" in json.dumps(q).lower():
-        return "a remux: Legacy remux keeps it on purpose, and a new copy would be an encode"
+        return "remux", "a remux: Legacy remux keeps it on purpose, and a new copy would be an encode"
     if not it.get("monitored"):
-        return "the title isn't monitored, so the upgrade search never looks for it"
+        return "title-unmonitored", "the title isn't monitored, so the upgrade search never looks for it"
     if app == "sonarr":
         sm = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
         if sm.get(f.get("seasonNumber")) is False:
-            return "its season isn't monitored, so the upgrade search never looks for it"
+            return "season-unmonitored", "its season isn't monitored, so the upgrade search never looks for it"
+        mine = [e for e in eps or [] if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")
+                and f.get("id") is not None]
+        if mine and not any(e.get("monitored") for e in mine):
+            return "episode-unmonitored", (("its episode isn't" if len(mine) == 1 else "none of its episodes is")
+                                           + " monitored (its season is), so the upgrade search never looks for it")
     if not prof:
-        return "its quality profile wasn't found in the arr"
+        return "no-profile", "its quality profile wasn't found in the arr"
     if prof.get("upgradeAllowed") is False:
-        return f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search replaces it"
+        return "keep", (f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search "
+                        "replaces it")
     new = pscore.get(fmt_id)
     old = pscore.get(label_fmts.get(g))
     if not isinstance(new, int) or not isinstance(old, int) or new >= old:
-        return (f"its profile '{prof.get('name')}' doesn't score the new label lower than {g} yet: apply the plan "
-                "first (Changes → Apply)")
-    return ""
+        return "needs-plan", (f"its profile '{prof.get('name')}' doesn't score the new label lower than {g} yet: "
+                              "apply the plan first (Changes → Apply)")
+    return "", ""
+
+
+def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps=None):
+    """"" when relabel-replace may relabel this file, else why it is left as it is (plain words)"""
+    return replabel_why_not_code(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps)[1]
 
 
 def cmd_relabel_replace(model, args):
@@ -8934,16 +9059,18 @@ def cmd_relabel_replace(model, args):
         if need_small:
             small = small_legacy265(lib_pairs)
 
+        eps_of = {}
+
         def judge(f, it, reason, fresh_small=None):
-            """(problem, why not) for one file now"""
+            """(problem, why not, its code) for one file now"""
             prob = replace_reason_problem(reason, f, it, wanted, default_audio_lang(tracks_of(it, f)),
                                           small if fresh_small is None else fresh_small)
             if not prob:
-                return None, ("its audio no longer has this problem" if reason != "small" else
-                              "it is no longer far smaller than the library's other LEGACY265 files")
+                return None, replace_reason_gone(reason), "problem-gone"
             pid = it.get("qualityProfileId")
-            return prob, replabel_why_not(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
-                                          label_fmts)
+            code, why = replabel_why_not_code(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
+                                              label_fmts, _replabel_eps(cli, app, f, eps_of))
+            return prob, why, code
         cands = []
         if picks:
             for ln, fid, grp, reason in picks:
@@ -8958,6 +9085,7 @@ def cmd_relabel_replace(model, args):
                     changed += 1
                     refused.append({"library": n, "file": fid, "title": _replabel_title(app, it, f),
                                     "name": os.path.basename(str(f.get("relativePath") or ""))[:200], "reason": reason,
+                                    "code": "changed",
                                     "why": "its label changed since the check that listed it (an upgrade, or by "
                                            "hand): left as it is"})
                     continue
@@ -8976,11 +9104,14 @@ def cmd_relabel_replace(model, args):
                    "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason,
                    "original": str((it.get("originalLanguage") or {}).get("name") or "")[:40]
                    if isinstance(it.get("originalLanguage"), dict) else ""}
-            prob, why = judge(f, it, reason)
+            sn = f.get("seasonNumber")
+            if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0:
+                row["season"] = sn            # the page's Monitor season N… next step names the season
+            prob, why, code = judge(f, it, reason)
             if prob:
                 row["problem"] = prob[:200]
             if why:
-                refused.append(dict(row, why=why))
+                refused.append(dict(row, why=why, code=code))
                 continue
             if len(rows) >= cap:
                 more += 1
@@ -9000,7 +9131,7 @@ def cmd_relabel_replace(model, args):
                 r["result"] = "gone"
                 continue
             it = _replabel_item(cli, app, f, items)
-            prob, why = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed")
+            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
             if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
                 changed += 1
                 r["result"] = "changed"
@@ -9033,7 +9164,7 @@ def cmd_relabel_replace(model, args):
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
         keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
-                "original")
+                "original", "code", "season")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:REPLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
@@ -33066,9 +33197,11 @@ def kf_files(model, sw, libs, sst, t):
     if sw == "fake_4k_labels":
         res = _kf_call(cmd_fix_resolution_label, model, only=libs, max=RESLABEL_MAX)
     else:
-        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=["no-language"])
+        # only the reasons Keep it fixed may use (REPLABEL_REASON_TABLE "keep_fixed": no-language alone)
+        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=list(REPLABEL_KEEP_FIXED))
     wanted = {str(x).strip().lower() for x in (model.c.get("import_check") or {}).get("languages") or ["English"]}
-    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))]
+    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))
+             and (sw == "fake_4k_labels" or r.get("reason", REPLABEL_KEEP_FIXED[0]) in REPLABEL_KEEP_FIXED)]
     keys = [f"{r.get('library')}:{r.get('file')}" for r in cands]
     at = t.isoformat(timespec="seconds")
     # first found: kept for the files still listed, so the oldest are fixed first across runs; gone ones drop out
@@ -33083,7 +33216,8 @@ def kf_files(model, sw, libs, sst, t):
         if sw == "fake_4k_labels":
             row.update(spec=f"{n}:{r['file']}:{r.get('from_id')}:{r.get('video')}", video=r.get("video"))
         else:
-            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:no-language", original=r.get("original"))
+            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:{r.get('reason') or REPLABEL_KEEP_FIXED[0]}",
+                       original=r.get("original"))
         if kf_changed(sst, n, k, now_v, t):
             row.update(state="left", why="put back by someone else since this switch set it: left alone")
         elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
@@ -33949,6 +34083,25 @@ def sub_row_extra(item, ok):
             "slug": item.get("titleSlug")}
 
 
+SUB_FILES_MAX = 50     # per-file entries a sub-audit row keeps (the rest counted in files_more)
+
+
+def sub_file_entries(files):
+    """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season"}] for the files
+    it counts (file id in the arr, the release group the arr stores for it, its season or None), at most
+    SUB_FILES_MAX -> (entries, how many more). A row without this key is from a report before 1.0.8: the page offers
+    no per-file button on it until the next check"""
+    out = []
+    for f in files:
+        fid = f.get("id")
+        if not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0:
+            continue
+        sn = f.get("seasonNumber")
+        out.append({"file_id": fid, "group": str(f.get("releaseGroup") or "").strip()[:100],
+                    "season": sn if isinstance(sn, int) and not isinstance(sn, bool) else None})
+    return out[:SUB_FILES_MAX], max(0, len(out) - SUB_FILES_MAX)
+
+
 def sub_languages(model, n):
     sa = model.c.get("sub_audit") or {}
     return ((sa.get("instances") or {}).get(n) or sa.get("languages") or
@@ -34366,9 +34519,11 @@ def sub_audit(model, clients, make_bazarr=None):
                         elif _lang_hit(side.get(it.get("id"), set()), ok):
                             res["sidecar"] += 1
                         else:
+                            ents, more = sub_file_entries([f])
                             res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
                                                         "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
-                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none"},
+                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
+                                                        "file_rows": ents, "files_more": more},
                                                        **sub_row_extra(it, ok)))
                 res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
                 continue
@@ -34400,7 +34555,11 @@ def sub_audit(model, clients, make_bazarr=None):
                     except (RuntimeError, AttributeError) as e:
                         res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
                 if lack:
+                    ents, more = sub_file_entries(sorted((f for f, _ in lack), key=lambda f: (
+                        f.get("seasonNumber") if isinstance(f.get("seasonNumber"), int) else -1,
+                        f.get("id") if isinstance(f.get("id"), int) else 0)))
                     res["missing"].append({**sub_row_extra(it, ok), "title": it.get("title"), "year": it.get("year"),
+                                           "file_rows": ents, "files_more": more,
                                            "id": it.get("id"),
                                            "audio": collections.Counter(a for _, a in lack).most_common(1)[0][0],
                                            "files": len(lack),
