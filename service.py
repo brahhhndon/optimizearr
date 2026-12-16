@@ -2627,8 +2627,9 @@ class Service:
         self.setup_lock = threading.Lock()
         self.key_test_lock = threading.Lock()
         self.key_runner = self._run_key_test
-        global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN
+        global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
+        VERIFY_STALE_FN = self.verify_stale
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
         STAGED_FN = lambda: len(self.pending_edits())    # noqa: E731  how many (0: none)
@@ -2970,6 +2971,32 @@ class Service:
         except (OSError, ValueError):
             return {}
         return ver if isinstance(ver, dict) else {}
+
+    def verify_stale(self):
+        """True when the last passing config check vouched for another tool/data/config/overlay than the one on disk
+        now (a Settings save, a staged change promoted, an update): the upgrade search refuses until a check passes
+        again (arrtool's sweep compares the same desired_hash). False when it matches, no check passed, or the stamp
+        has no hash (an older or hand-made one: nothing to compare); never fails a page"""
+        h = self.read_verified().get("desired_hash")
+        if not isinstance(h, str) or not h:
+            return False
+        key = [h]
+        for p in (self.config_path, self.overlay_path, self.data_path, self.moves_path, arrtool.TOOL_PATH):
+            try:
+                st_ = os.stat(p)
+                key.append((p, st_.st_mtime_ns, st_.st_size))
+            except (OSError, TypeError):
+                key.append((p, None))
+        c = getattr(self, "_verify_stale_cache", None)
+        if c and c[0] == key:
+            return c[1]
+        try:
+            cur = arrtool.desired_hash(self.load_model())
+            stale = cur != h
+        except (arrtool.Abort, Exception):           # noqa: BLE001  a config that won't load says so elsewhere
+            stale = False
+        self._verify_stale_cache = (key, stale)
+        return stale
 
     @property
     def verified_mtime(self):
@@ -3570,9 +3597,11 @@ class Service:
                 self._block(why.strip())
                 sw["state"], sw["reason"] = "error", sw["blocked"]
                 why = plain_error(sw["blocked"]).rstrip(".")
-                self.alert("sweep stopped on an error", f"The upgrade search stopped: {why}. It starts again after the "
-                                                        "next config check passes (Status → Check config again). "
-                                                        f"(exit {rc})")
+                # a settings save since the last check is a wait the pages show in amber, not an error to push
+                if not SWEEP_CONFIG_CHANGED_RX.match(str(sw["blocked"])):
+                    self.alert("sweep stopped on an error",
+                               f"The upgrade search stopped: {why}. It starts again after the next config check "
+                               f"passes (Status → Check config again). (exit {rc})")
             sw["wait_guard"] = sw["wait_since"] = None
             if os.path.exists(self.stop_file) and not sw["user_stopped"]:
                 os.remove(self.stop_file)
@@ -7847,6 +7876,7 @@ class Service:
                               backup=self.apply_backup_name(),
                               started=iso(self.apply_started) if getattr(self, "apply_started", None) and
                               self.running == "apply" else None,
+                              config_changed=self.verify_stale(), verify_job=vjob,
                               log=tail(os.path.join(self.state_dir, "logs", "apply.log"), 60)),
                 "plan_details": self.plan_details() if pr else None,
                 "simulate": self.simulate() if pr else None,
@@ -13079,6 +13109,9 @@ class Service:
             j["stale"] = self.drift_stale()
         # it stopped for missing folders (path_map) and they are saved now: probably fixed, runs again on its turn
         j["setup_fixed"] = self.setup_saved_since(j)
+        # the config check passed, but for settings (or a tool, tiers) that changed since: the upgrade search waits
+        if n == "verify" and j.get("rc") == 0:
+            j["config_changed"] = self.verify_stale()
         return j
 
     def result_is_old(self, n):
@@ -13366,6 +13399,8 @@ class Service:
             "versions": {"tool": arrtool.VERSION, "tool_sha": ti and ti["sha"], "data_version": ti and ti["data_version"],
                          "data_sha": ti and ti["data_sha"], "config_sha": ti and ti["config_sha"]},
             "verify_passed": ver.get("at"),
+            # it passed for other settings (a save since): the upgrade search waits for the next check
+            "verify_stale": bool(ver.get("at")) and self.verify_stale(),
             # Setup's step 6 when Apply left nothing to do but no config check passed: Run the check, not Changes
             "plan_nothing_left": False if ver.get("at") else self.plan_nothing_left(),
             "connection": (self.cfg.get("connection") or {}).get("method"),
@@ -18822,6 +18857,12 @@ SUMMARY_PREFIXES = (
 _GROUPS_SUM_RX = re.compile(r"GROUPS REPORT: (\d+) new group\(s\): (.*)\Z", re.S)
 
 
+# a passing config check whose settings changed since (Service.verify_stale): the upgrade search refuses until the
+# next one passes, so "may run" would not hold
+VERIFY_STALE_FN = lambda: False   # noqa: E731  the running Service's verify_stale()
+VERIFY_CHANGED_WORDS = "Config check passed, but the settings changed since: check again before the upgrade search runs."
+
+
 def summary_text(text):
     """a job's one-line report for the page: arrtool's shouting prefix ('GROUPS REPORT: ', 'FLEET: ', 'OK LEAVING
     SOON: ') dropped, the ones that say what happened (SAFETY STOP, TIMED OUT, CRASHED, STOP, BLOCKED) in words, a
@@ -18856,7 +18897,7 @@ def summary_text(text):
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
     if mv and t[mv.end():].strip():
         if mv.group(1) == "PASSED":
-            return "Config check passed: the upgrade search may run."
+            return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else "Config check passed: the upgrade search may run."
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")
@@ -24502,6 +24543,25 @@ def job_limit_url(name):
     return schedule_url(name).split("#")[0] + (f"#limit-{name}" if schedule_job_known(name) else "")
 
 
+VERIFY_CHANGED_PILL = ("<span class='pill p-find' title='It passed for the settings as they were then: the upgrade "
+                       "search waits for the next check'>settings changed</span>")
+
+
+def verify_changed(n, j):
+    """the config check's last run passed, but for settings that changed since (Service.verify_stale)"""
+    return n == "verify" and isinstance(j, dict) and j.get("rc") == 0 and bool(j.get("config_changed")) and \
+        not (j.get("running") or j.get("queued"))
+
+
+def verify_changed_html(n, j, back="/system/tasks"):
+    """under such a check: what it means, with Check config again (a read-only Run now)"""
+    if not verify_changed(n, j):
+        return ""
+    btn = run_now_cell(n, j, back, "Check config again", "small")
+    return ("<div class='warn oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
+            f"check. {btn}</div>")
+
+
 def old_result_html(n, j, back="/system/tasks"):
     """the line under a result that isn't current: from before the update (an older version made it) or, for Edits
     in the arrs, from before the last Apply; with Check again (a read-only Run now) or when it runs again"""
@@ -24541,6 +24601,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         miss = job_missing_app(n, configured)
         if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked"):
             kind, pill = "waiting", f"<span class='pill p-mut'>{_e(waiting_app_words(n))}</span>"
+        elif kind == "ok" and verify_changed(n, j):
+            pill = VERIFY_CHANGED_PILL
         live = j.get("enabled") and not miss
         (on if live else off).append((JOB_RANK.get(kind, 9), i, n, j, kind, pill))
     on.sort(key=lambda x: (x[0], x[1]))
@@ -24572,10 +24634,11 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
             act = ("<span class=mut title='It can write, so it runs on its schedule only: only a job that only reads "
                    "can be started from this page'>schedule only</span>")
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
-                  else job_result_html(j.get('summary')))
+                  else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}"
                 f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ''}"
+                + verify_changed_html(n, j)
                 + ("<div class=mut><b>Probably fixed:</b> a key was saved and tested since; it runs again on its "
                    "next turn.</div>" if j.get("key_fixed") else "")
                 + ("<div class=mut><b>Probably fixed:</b> "
@@ -25277,6 +25340,10 @@ def status_tiles(st):
         tile("/system/logs?job=verify&amp;level=error", "Config check", "failed", why[:60], "bad", why)
     elif va is None:
         tile("/system/tasks#job-verify", "Config check", "not run yet", "runs nightly and after Apply", "warn")
+    elif st.get("verify_stale"):
+        # it passed, for the settings as they were: the search refuses until the next one passes
+        tile("/system/tasks#job-verify", "Config check", "check again", "settings changed since it passed", "warn",
+             VERIFY_CHANGED_WORDS)
     else:
         tile("/system/tasks#job-verify", "Config check", "passed",
              hours_ago_words(va),
@@ -25486,6 +25553,11 @@ _SWEEP_PAUSE_REASONS = {
     "a restore or rename runs from the page": "Paused while a restore or rename runs from the page."}
 
 
+# arrtool's sweep refusing because the config (or the tool, the tiers) changed since the last passing config check
+SWEEP_CONFIG_CHANGED_RX = re.compile(r"(?:STOP:\s*)?verify passed for a different tool/data/config\b")
+SWEEP_CONFIG_CHANGED_WORDS = "Waiting for a config check: your settings changed since the last one."
+
+
 def sweep_reason_words(state, reason):
     """the upgrade search's state and the reason the service stored for it, in words: (pill word, plain sentence,
     detail). The stored state values ("off", "stopped", "paused", "error", "waiting", "running", "stopping") and the
@@ -25501,6 +25573,9 @@ def sweep_reason_words(state, reason):
         return ("stopping", "Finishing its batch before the nightly config check." if "verify" in raw
                 else "Finishing its current batch, then stopping.", "")
     if st == "error":
+        if SWEEP_CONFIG_CHANGED_RX.match(raw):
+            # arrtool's sweep refused: the last passing check was for other settings. A wait, not a failure
+            return "held", SWEEP_CONFIG_CHANGED_WORDS, raw
         mw = re.match(r"(?i:verify failed)(?: after Apply)?\s*\((.*)\)\s*\Z", raw, re.S)
         inner = mw.group(1).strip() if mw else raw
         if inner.startswith("VERIFY FAILED"):
@@ -25653,6 +25728,8 @@ def held_cause(reason):
         return "down"
     if re.fullmatch(r"exit -?\d+", inner):
         return "crash"
+    if SWEEP_CONFIG_CHANGED_RX.match(inner):
+        return "changed"
     if (inner.startswith("VERIFY FAILED") or re.search(r"didn't score|test release|not applied|wasn't applied", inner)
             or not inner):
         return "scores"
@@ -25663,6 +25740,11 @@ def held_todo(reason):
     """the held state's way out by cause: (the primary button (href, label), the "What to do" paragraph). Changes
     stays a second link where the cause isn't a score"""
     cause = held_cause(reason)
+    if cause == "changed":
+        return (("/system/tasks#job-verify", "Check config again"),
+                "<p><b>What to do:</b> nothing is wrong. Your settings changed since the last config check passed, so "
+                "the upgrade search waits for the next one: press Check config again on Tasks (it also runs on its own "
+                f"tonight). If that check finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
                 "<p><b>What to do:</b> a format or score in the arr differs from your config (someone edited it in "
@@ -29522,7 +29604,10 @@ def render_about(st, info):
                                                             str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),
             # A15: the relative style every other time on these pages uses (the exact time on hover)
-            ("Last config check passed", Html(when_rel_html(st["verify_passed"], st.get("now") or datetime.datetime.now()))
+            ("Last config check passed", Html(when_rel_html(st["verify_passed"], st.get("now") or datetime.datetime.now())
+                                              + (" <span class=warn>· the settings changed since: "
+                                                 "<a href='/system/tasks#job-verify'>check again</a></span>"
+                                                 if st.get("verify_stale") else ""))
              if st.get("verify_passed") else "never"),
             ("Python", info.get("python")),
             ("Server time", f"{when_plain(st.get('now'))} {zone_name()}".strip()
@@ -29637,6 +29722,14 @@ def apply_card(ap, nxt=None, libs=None):
     bk = str(ap.get("backup") or "")
     undo = (f"<p class=mut>Undo: Restore… on <a href='/backups?show={_e(bk)}#b-{_e(bk)}'>Undo an apply</a> (backup "
             f"<code>{_e(bk)}</code>), one library at a time.</p>" if BACKUP_DIR_RX.match(bk) else "")
+    if ap.get("config_changed"):
+        # the check vouched for the settings as they were: the upgrade search waits until one passes again
+        vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
+        again = run_now_cell("verify", vj, "/changes", "Check config again", "small") or \
+            "<a class='btn small nav' href='/system/tasks#job-verify'>Check config again →</a>"
+        line += (" <span class=warn>The settings changed since that check, so the upgrade search waits for the next "
+                 "one.</span>")
+        btn = again + " " + btn
     return (f"<div class=allclear role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
             f"<p>{line}</p>{undo}<p>{btn}</p></div></div>")
 
