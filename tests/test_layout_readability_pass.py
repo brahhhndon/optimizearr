@@ -31,7 +31,7 @@ class IntegrationCards(unittest.TestCase):
         self.assertNotIn("details.icard:nth-of-type(2n)", S.CSS)
         self.assertNotIn("details.icard{display:inline-block", S.CSS)
         rules = S.render_integration_forms(integ_view(), rules=True)
-        self.assertEqual(rules.count("<div class='igrid rgrid'>"), 2)            # download rules, files and checks
+        self.assertEqual(rules.count("<div class='igrid rgrid'>"), 3)    # download rules, files and checks, keep it fixed
 
     def test_a_groups_shared_sentence_is_said_once(self):
         html = S.render_integration_forms(integ_view())

@@ -695,6 +695,25 @@ def write_plex_check(sd):
                       "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/tv"]}}})
 
 
+def write_keep_fixed(sd):
+    """Settings → Rules → Keep it fixed: the keep-fixed job's dry run (every switch off, as a new install has them)"""
+    def row(sw, lib, i, name, b, a, state="would", why=""):
+        return {"switch": sw, "library": lib, "id": i, "name": name, "before": b, "after": a, "state": state, "why": why}
+    sw = {
+        "reject_blocklisted": [row("reject_blocklisted", "radarr", 3, "TorrentHub (Prowlarr)", False, True),
+                               row("reject_blocklisted", "sonarr", 5, "TorrentHub (Prowlarr)", False, True)],
+        "prefer_torrent": [row("prefer_torrent", "radarr-4k", 1, "delay profile 1", "usenet", "torrent", "left",
+                               "this library has a Usenet download client: preferring Usenet is a choice, left alone")],
+        "indexer_priorities": [row("indexer_priorities", "Prowlarr", 3, "TorrentHub", 25, 20),
+                               row("indexer_priorities", "Prowlarr", 4, "Orbit NZB", 20, 25)],
+        "fake_4k_labels": [row("fake_4k_labels", "radarr-4k", 41, "Inception (2010): Inception.2010.2160p.WEB-DL.mkv",
+                               "WEBDL-2160p", "WEBDL-1080p", "old", "there now: this switch leaves these to To fix's own "
+                               "button and fixes the new ones")],
+        "audio_language": []}
+    wj(os.path.join(sd, "keep-fixed-report.json"), {"at": at(0, 4)[:19], "apply": False, "switches": {
+        k: {"on": False, "rows": v, "note": "", "stood_down": []} for k, v in sw.items()}})
+
+
 def write_scorecard(sd):
     ix = [("UsenetPrime", 214, 92, 0.6, 3.1, 71, {}, 10, None),
           ("NZBVault", 167, 88, 0.8, 4.4, 66, {"failed": 3}, 15, None),
@@ -3518,6 +3537,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_storage(sd, ALL_FILES)
     write_fleet(sd)
     write_scorecard(sd)
+    write_keep_fixed(sd)
     write_plex_check(sd)
     write_leaving_soon(sd)
     write_sweep(sd, ALL_FILES)

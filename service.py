@@ -637,6 +637,16 @@ JOB_ORDER.append("lidarr-report")
 RUN_NOW += ("lidarr-report",)
 JOB_TIMEOUT_MIN["lidarr-report"] = 15
 REPORTS["lidarr"] = arrtool.LIDARR_REPORT
+# keep-fixed (1.0.7): Keep it fixed. It only reads (its dry run, shown beside each switch on Settings → Rules → Keep it
+# fixed) until the owner turns a switch on there, each with its red danger confirm; then the service adds --apply
+# (keep_fixed_apply_hold) and it applies that switch's fix to what is newly wrong, capped a run. date_fix_libraries is
+# the service's own config change, made after each run (Service.keep_fixed_date_fix). Never Run now, a webhook or Turn
+# on and run now; held while the config can't be read.
+DEFAULTS["jobs"]["keep-fixed"] = {"at": "04:20"}
+JOB_ARGS["keep-fixed"] = ["keep-fixed"]
+JOB_ORDER.append("keep-fixed")
+CONFIG_HELD_WRITERS += ("keep-fixed",)
+JOB_TIMEOUT_MIN["keep-fixed"] = 60
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS
 # load and whether it is idle (Indexers), the arrs' blocklists by reason and removals queue cleaning may regret
 # (Queue). Weekly, off until the owner turns them on; Run now works. Nothing is changed or unblocked by them.
@@ -1053,6 +1063,8 @@ def resolvable(key):
     return key in RESOLVED_BY_CHECK or key.startswith("job failed: ")
 
 
+# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
+EVERY_RUN_ALERTS = {"keep fixed"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
 NTFY_PRIORITY = {"high": "4", "low": "2", "resolved": "2", "digest": "2"}
@@ -1963,7 +1975,7 @@ def tail(path, n=30, size=64 * 1024):
 
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
                   "TIMED OUT:", "PLEX CHECK:", "PLEX SNAPSHOT:", "PLEX ADDEDAT:", "SUB AUDIT:", "REQUESTS AUDIT:",
-                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:")
+                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:")
 
 
 def summary_of(lines):
@@ -2820,6 +2832,71 @@ class Service:
         last = self.jobs.get("verify") or {}
         return os.path.exists(os.path.join(self.state_dir, "verified.json")) and last.get("rc") in (None, 0)
 
+    def keep_fixed_after(self, lines, end):
+        """after a keep-fixed run: date_fix_libraries (this service's own config save: the model check and backup
+        of every Settings save, journaled first), then one notice listing the run's changes, and a low alert for each
+        switch that stood down"""
+        done = [x.strip()[len("KEEP FIXED DONE:"):].strip() for x in lines if x.strip().startswith("KEEP FIXED DONE:")]
+        stood = [x.strip()[len("KEEP FIXED STOOD DOWN:"):].strip() for x in lines
+                 if x.strip().startswith("KEEP FIXED STOOD DOWN:")]
+        try:
+            added, stood_df = self.keep_fixed_date_fix(end)
+        except Exception as e:                # noqa: BLE001  the arr switches' notice still goes out
+            added, stood_df = "", []
+            self.log("service").write(f"{end:%m-%d %H:%M} keep fixed: the date fix's libraries: "
+                                      f"{arrtool.redact(str(e))[:200]}\n")
+        if added:
+            done.append(added)
+        for s_ in stood + stood_df:
+            self.alert("keep fixed stood down", SECRET_RX.sub("[redacted]", s_)[:400], "low")
+        if done:
+            self.alert("keep fixed", SECRET_RX.sub("[redacted]", "Keep it fixed " + "; ".join(done))[:400], "low")
+
+    def keep_fixed_date_fix(self, now):
+        """date_fix_libraries: add the libraries an arr newly feeds to the date fix's list, at most its cap a run.
+        -> (the change in words, or "", [the servers it stood down for this run])"""
+        cfg = self.cfg or {}
+        st = _kf_cfg_state(self.state_dir)
+        on = arrtool.keep_fixed_on(cfg, "date_fix_libraries")
+        before = set(st["stood_down"])
+        rows = date_fix_plan(cfg, media_known_libraries(self.state_dir), st, on)
+        stood = [f"Date fix: newly fed libraries in {DATE_FIX_SERVER_WORDS.get(k, k)}"
+                 for k in sorted(set(st["stood_down"]) - before)] if on else []
+        todo = [r for r in rows if r["state"] == "would"][:arrtool.KEEP_FIXED_CAPS["date_fix_libraries"]]
+        words = ""
+        if on and todo:
+            jr = arrtool.Journal(os.path.join(self.state_dir, "journals", f"keep-fixed-{now:%Y%m%d}.jsonl"))
+            add = {}
+            for r in todo:
+                add.setdefault(r["library"], []).append(r["id"])
+            what = "Keep it fixed: date fix libraries: " + "; ".join(f"{k} + {', '.join(v)}" for k, v in add.items())
+            for k, v in add.items():
+                jr.write("", "CONFIG", f"{k}.sections", {"add": v}, None, phase="attempt", what=what[:200])
+
+            def mutate(c):
+                for k, v in add.items():
+                    b = c.get(k)
+                    if not isinstance(b, dict) or not isinstance(b.get("sections"), list) or not b["sections"]:
+                        raise ValueError(f"{k}: the date fix's library list changed since this run read it")
+                    have = {str(x).strip().lower() for x in b["sections"]}
+                    b["sections"] = list(b["sections"]) + [t for t in v if t.strip().lower() not in have]
+            try:
+                backup = self.save_config(mutate, what)
+            except (ValueError, OSError) as e:
+                for k, v in add.items():
+                    jr.write("", "CONFIG", f"{k}.sections", {"add": v}, None, phase="error",
+                             error=str(e)[:200], what=what[:200])
+                raise
+            for k, v in add.items():
+                jr.write("", "CONFIG", f"{k}.sections", {"add": v}, None, phase="ok", what=what[:200],
+                         backup=backup or None)
+                for t in v:
+                    st["items"][f"{k}:{t.strip().lower()}"] = {"at": iso(now), "title": t}
+            words = "added " + "; ".join(f"{', '.join(v)} to the {k} date fix's libraries" for k, v in add.items())
+        tmp = os.path.join(self.state_dir, KEEP_FIXED_CONFIG_STATE)
+        arrtool.write_json_atomic(tmp, st, indent=1, sort_keys=True)
+        return words, stood
+
     def queue_apply_hold(self):
         """None when queue-clean may remove downloads this run; else why it runs report-only"""
         if self.job_spec("queue-clean").get("apply") is not True:
@@ -3242,7 +3319,7 @@ class Service:
                                   "sent_to": self._high_sent_to(key)}
         else:
             last = parse_iso(self.alerts.get(key))
-            if last and (now - last).total_seconds() < ALERT_EVERY:
+            if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
                 return False
         self.alerts[key] = iso(now)
         self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
@@ -3651,6 +3728,8 @@ class Service:
                 extra = ["--apply"]
             if name in ("qbit-signals", "qbit-category") and self.qbit_job_apply_hold(name) is None:
                 extra = ["--apply"]
+            if name == "keep-fixed" and keep_fixed_apply_hold(self.cfg, getattr(self, "config_error", None)) is None:
+                extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
             if extra and name == "queue-clean" and (self.jobs.get("drift") or {}).get("rc") == 1:
@@ -3714,6 +3793,8 @@ class Service:
                                                 "search waits until it passes.")
         elif name == "drift" and rc == 1:
             self.alert("drift found", summ or "live differs from the desired state")
+        elif name == "keep-fixed" and rc == 0:
+            self.keep_fixed_after(lines, end)
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
             self.alert("arr settings changed", summ)        # low: once a day per key; the list is on To fix
         elif name == "fleet" and rc == 1 and summ.startswith("FLEET:"):
@@ -15621,6 +15702,7 @@ CSS += ("section td:first-child,section th:first-child{padding-left:10px}"
         "@supports selector(:has(*)){form.addtarget:has(option[value=ntfy]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=ntfy]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=ntfy]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=ntfy]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-url{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-url{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-embed{display:none!important}}"
         "table.libs td :is(select,input:not([type=checkbox]):not([type=radio])){max-width:100%}"
         "details.icard input[type=number]{width:8.5em}"
+        "details.icard .kfrow{border-top:1px solid var(--line);padding:8px 0 10px}"
         "form.keyform{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}"
         "form.keyform input[type=password]{min-width:0;flex:1 1 12em}"
         "td.when{white-space:nowrap;width:1%}td.when label{display:block}"
@@ -20207,6 +20289,9 @@ ALERT_FIX = {
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
+    "keep fixed": ("Kept fixed by itself", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "Keep it fixed"),
+    "keep fixed stood down": ("A Keep it fixed switch stopped for a library",
+                              "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "Keep it fixed"),
     "new release groups": ("New release groups to rank", "/changes", "Changes"),
     "TRaSH lists changed": ("TRaSH's group lists changed", "/fix?area=trash", "To fix"),
     "Dictionarry lists changed": ("Dictionarry's group lists changed", "/fix?area=dict", "To fix"),
@@ -20229,6 +20314,9 @@ ALERT_DO = {
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",
     "arr settings changed": "Nothing to do if you made these changes; if not, see To fix.",
+    "keep fixed": "Each change has its Undo on the Activity log (Apps → Changed from this page for app settings).",
+    "keep fixed stood down": "Something keeps changing its fixes back: check which app does, then turn the switch off "
+                             "and on again on Settings → Rules → Keep it fixed.",
     "new release groups": "Place them on Changes.",
     "TRaSH lists changed": "Look at the differences on To fix; nothing changes on its own.",
     "Dictionarry lists changed": "Look at the differences on To fix; nothing changes on its own.",
@@ -23650,8 +23738,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
-                                 extra=reslabel_bulk_button(rows) if a == "hdr" else
-                                 replabel_bulk_button(rows) if a in ("language", "size") else ""))
+                                 extra=with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels") if a == "hdr"
+                                 else with_keep_fixed(replabel_bulk_button(rows), "audio_language")
+                                 if a == "language" else replabel_bulk_button(rows) if a == "size" else ""))
         out.append("</details></section>")
     if flash_at:                         # its area is empty now (the last row was hidden): the result above the list
         out.insert(bulk_at, flash_html(note))
@@ -35569,6 +35658,9 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
             if st_:
                 f["fixed"] = st_
                 break
+        kf = KEEP_FIXED_LINK_FOR.get(key) if kind == "arr" else None
+        if kf and f["acts"] and "link" not in f:
+            f["link"] = keep_fixed_href(kf), "Keep this fixed"
         if kind == "arr" and key == "cutoff-score" and not read_only:
             lib = (libs or {}).get(n) or {}
             if lib.get("mode") in ("tiered", "ladder"):
@@ -36712,7 +36804,7 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "sweep-repairs": "Upgrade search repairs", "import-as": "Import", "cross-seed": "Cross-seed",
                       "actions": "Page buttons", "res-label": "Quality label set",
                       "res-label-undo": "Quality label set undo", "replace-label": "Low score for a new copy",
-                      "replace-label-undo": "Low score for a new copy undo"}
+                      "replace-label-undo": "Low score for a new copy undo", "keep-fixed": "Keep it fixed"}
 
 
 def journal_words(name):
@@ -41239,6 +41331,47 @@ PAGE_SWITCHES = {
                                        "I understand Replace file… then deletes a file that fails to decode and "
                                        "searches for it, each time after its own confirm"),
 }
+# 1.0.7: Keep it fixed (Settings → Rules → Keep it fixed), one switch per kind of fix: on, the keep-fixed job applies
+# the same fix to what is newly wrong, by itself, capped a run. switch -> (label, what it does when on, the single fix
+# it repeats, where that fix's Undo is)
+KEEP_FIXED_CARD = "keep_fixed"
+KEEP_FIXED_WHERE = "/settings?tab=rules&open=keep_fixed"
+KEEP_FIXED_INFO = {
+    "reject_blocklisted": (
+        "Reject Blocklisted Torrent Hashes on new indexers",
+        "turns on Reject Blocklisted Torrent Hashes While Grabbing for torrent indexers that have it off (new ones "
+        "Prowlarr adds), at each run",
+        "Apps → Turn it on…", "Apps → Changed from this page"),
+    "prefer_torrent": (
+        "Prefer torrent while there is no Usenet client",
+        "sets delay profiles that prefer Usenet to prefer torrents, only in a library with no Usenet download "
+        "client at all",
+        "Apps → Prefer torrent…", "Apps → Changed from this page"),
+    "date_fix_libraries": (
+        "Date fix: add newly fed libraries",
+        "adds a Plex, Jellyfin or Emby library that a Radarr or Sonarr library newly feeds to the libraries the date "
+        "fix may change (this tool's own settings; the old file is kept under Config backups)",
+        "the media server card's Libraries the date fix may change", "untick it on that list (it then stays off)"),
+    "indexer_priorities": (
+        "Indexer priorities from the scorecard",
+        f"moves each Prowlarr indexer's priority toward the scorecard's suggestion once a week, at most "
+        f"{arrtool.KEEP_FIXED_STEP} a week, skipping indexers whose priority was set by hand",
+        "Indexers → Set the suggested priorities…", "Apps → Changed from this page"),
+    "fake_4k_labels": (
+        "Fake 4K labels on new imports",
+        "sets new imports labelled 2160p whose video is smaller than 4K to their real size",
+        "To fix → 4K HDR → Set to 1080p…", "Activity log → Undo → Undo this run…"),
+    "audio_language": (
+        "No audio in your language, on new titles first made in it",
+        "gives newly found files with no track in your language the low score, so the upgrade search replaces "
+        "them, only for titles whose original language is yours (never a title first made in another language)",
+        "To fix → Audio language → Let the upgrade search replace it…", "Activity log → Undo → Undo this run…"),
+}
+for _k in arrtool.KEEP_FIXED_SWITCHES:
+    PAGE_SWITCHES[f"keep_fixed.{_k}"] = (
+        KEEP_FIXED_CARD, KEEP_FIXED_INFO[_k][0], "Turn on…",
+        f"I understand Optimizearr then makes this change by itself, at most {arrtool.KEEP_FIXED_CAPS[_k]} a run, "
+        "each with its undo")
 # the Rules card each of these switches' words come from (a switch of a Files and checks card)
 RULE_SWITCH_WORDS = {
     "quarantine.cleanup_enabled": (
@@ -41431,6 +41564,8 @@ def writer_switch_confirm_text(sw, want, cfg, server=None):
     one qBittorrent server's switch (QBIT_SERVER_SWITCH)"""
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
+    if sw.startswith("keep_fixed."):
+        return keep_fixed_confirm_text(sw.split(".", 1)[1], want)
     if sw in RULE_SWITCH_WORDS:
         return rule_switch_confirm_text(sw, want, cfg)
     if sw.endswith(".writes") and sw.split(".")[0] in arrtool.TORRENT_WRITE_KINDS:
@@ -41554,6 +41689,8 @@ def writer_switch_off_label(sw, server=None):
         return f"Turn qBittorrent {server}'s buttons off"
     if sw == "queue_clean.remove_from_client":
         return "Keep them in the client"
+    if sw.startswith("keep_fixed."):
+        return "Turn it off"
     if sw == "qbit_writes.enabled":
         return "Turn qBittorrent's buttons off"
     if sw in RULE_SWITCH_WORDS:
@@ -41586,6 +41723,9 @@ def render_writer_switch(sw, on, auth=True, removals_on=None):
                 if on else "off: no button or job changes a qBittorrent torrent (they are read for the reports only).")
     elif sw in RULE_SWITCH_WORDS:
         what = RULE_SWITCH_WORDS[sw][0 if on else 1]
+    elif sw.startswith("keep_fixed."):
+        what = ("on: it " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + "." if on else
+                "off. Turned on, it " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + ".")
     else:
         # said as a setting for when queue cleaning removes something (its removals have their own switch), not
         # as a state that sounds live
@@ -42914,6 +43054,9 @@ def settings_form_back(f, tab):
     sec, blk = f.get("section"), f.get("block")
     if sec == "writer_switch" and f.get("switch") == QBIT_SERVER_SWITCH and switch_spec(f) is not None:
         return f"{base}&open=qbit#int-qbit-{f['server']}"
+    if sec == "writer_switch" and str(f.get("switch") or "").startswith("keep_fixed.") and \
+            f.get("switch") in PAGE_SWITCHES:
+        return f"/settings?tab=rules&open={KEEP_FIXED_CARD}#sw-{f['switch'].replace('.', '-')}"
     if sec == "writer_switch" and f.get("switch") in PAGE_SWITCHES:
         blk, sec = PAGE_SWITCHES[f["switch"]][0], "integration"
     if sec in INTEGRATION_SECTIONS and blk in INTEGRATION_ORDER:
@@ -43377,6 +43520,8 @@ def settings_view(svc):
             "arr_libs": sorted(n for n, i in (cfg.get("instances") or {}).items()
                                if isinstance(i, dict) and i.get("app") in INSTANCE_APPS),
             "switches": {sw: page_switch_on(cfg, sw) for sw in PAGE_SWITCHES},
+            # 1.0.7: Keep it fixed's dry run beside each switch (the keep-fixed job's last report, and the date fix's)
+            "keep_fixed": keep_fixed_view(svc, cfg),
             # the Rules cards' pill: what the rules do now, not whether the block has a setting
             "rules_on": {"queue_clean": queue_removals_on(cfg),
                          "leaving_soon": ls_rule_state(cfg)},
@@ -43980,7 +44125,7 @@ def schedule_group(n, missing=None):
     """the Schedule fold a job sits in"""
     if missing:
         return "Needs an app first"
-    if n in SCHEDULE_WRITERS or n == "queue-clean":
+    if n in SCHEDULE_WRITERS or n in ("queue-clean", "keep-fixed"):
         return SCHEDULE_WRITERS_GROUP
     if n in SCHEDULE_CORE:
         return "Core checks"
@@ -44789,7 +44934,7 @@ WRITER_SWITCH_KEYS = {("qbit_writes", "enabled"), ("qbit_writes", "mover_pause.e
                       ("queue_clean", "change_category"), ("qbit_writes", "remove_files_to_quarantine"),
                       ("cross_seed", "trigger_after_upgrade"), ("integrity_scan", "replace_corrupt"),
                       ("queue_clean", "remove_from_client"), ("transmission", "writes"), ("deluge", "writes"),
-                      ("rtorrent", "writes")}
+                      ("rtorrent", "writes")} | {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
 # the writer switches that are on when the config leaves them out (their default is on): off -> on is false -> unset
 WRITER_SWITCH_DEFAULT_ON = {("queue_clean", "remove_from_client")}
 # each card's defaults, shown as placeholders and "default (on)" (the values the tool uses when a field is blank)
@@ -46235,7 +46380,10 @@ def render_integration_forms(v, rules=False):
                                       typed=(v.get("typed") or {}).get(name),
                                       after=ls_libraries_html(v) if name == "leaving_soon" else "")
                     for name in names) + "</div>"
-                for gi, (gname, names) in enumerate(groups)) + "</section>")
+                for gi, (gname, names) in enumerate(groups))
+            + "<h3 class=igrp>Keep it fixed</h3><p class='mut igwhat'>Fixes you accepted once, made again by "
+              "themselves when the same problem comes back. Each is off until you turn it on.</p>"
+              "<div class='igrid rgrid'>" + render_keep_fixed(v) + "</div></section>")
     out = ["<section><h2>Integrations</h2>" + help_list(
         [Html("A key, token or password is asked for when you press <b>Save…</b>: paste it on the next page (a "
               "login only if the app asks for one: leave it blank if not). It is "
@@ -48742,6 +48890,8 @@ def schedule_turning_on(f, cfg):
 
 # Roll back…'s danger confirm: the writer switches outside the Schedule's jobs, in words (WRITER_SWITCH_KEYS)
 ROLLBACK_SWITCH_WORDS = {
+    **{("keep_fixed", k): ("Keep it fixed: " + KEEP_FIXED_INFO[k][0], KEEP_FIXED_INFO[k][1])
+       for k in arrtool.KEEP_FIXED_SWITCHES},
     ("qbit_writes", "enabled"): ("qBittorrent buttons", "lets the Queue page's qBittorrent buttons change torrents"),
     ("transmission", "writes"): ("Transmission buttons", "lets the torrent buttons and jobs change Transmission's "
                                  "torrents"),
@@ -48788,6 +48938,199 @@ def _switch_on(cfg, block, key):
     if (block, key) in WRITER_SWITCH_DEFAULT_ON:
         return v is not False
     return v is True
+
+
+def keep_fixed_href(sw):
+    """a single fix's "Keep this fixed" link: its switch on Settings → Rules → Keep it fixed"""
+    return f"{KEEP_FIXED_WHERE}#sw-keep_fixed-{sw}"
+
+
+# the Apps findings whose fix has a Keep it fixed switch
+KEEP_FIXED_LINK_FOR = {"indexer-blocklist": "reject_blocklisted", "delay-profile": "prefer_torrent"}
+
+
+def with_keep_fixed(btn, sw):
+    """a To fix section's bulk button and, when it is there, the link to the switch that keeps it fixed"""
+    return (btn + f"<a class='btn small' href='{_e(keep_fixed_href(sw))}'>Keep this fixed</a> ") if btn else ""
+
+
+def keep_fixed_apply_hold(cfg, config_error=None):
+    """None when the keep-fixed job may write this run (a switch that changes an arr is on); else why it only reads.
+    date_fix_libraries alone needs no --apply: that change is the service's own config save, after the run"""
+    if config_error:
+        return "writes paused: " + str(config_error)
+    if not any(arrtool.keep_fixed_on(cfg or {}, k) for k in arrtool.KEEP_FIXED_ARR_SWITCHES):
+        return "report only: no Keep it fixed switch is on (Settings → Rules → Keep it fixed)"
+    return None
+
+
+def keep_fixed_confirm_text(sw, want):
+    """Turn on… (red, with the tick box) and Turn it off… for one Keep it fixed switch"""
+    label, does, single, undo = KEEP_FIXED_INFO[sw]
+    cap = arrtool.KEEP_FIXED_CAPS[sw]
+    if want != "on":
+        return (f"<h2>Turn Keep it fixed off for {_e(label)}?</h2>" + confirm_lines(
+            does="It stops making this change by itself. The single fix stays a button you press.",
+            keeps="What it already changed stays as it is (the Activity log lists each change, with its undo).",
+            undo="turn it on again here at any time (it then starts fresh: only problems that appear after that).",
+            detail=f"<code>keep_fixed.{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
+    return (f"<h2>Keep it fixed: {_e(label)}?</h2><p>From its next run (every 6 hours; the file checks once a day), "
+            f"Optimizearr {_e(does)}. It is the same change as {_e(single)}, made without asking each time. Nothing "
+            "changes by turning this on.</p>" + confirm_lines(
+                does=f"At most {cap} changes a run, each written to the Activity log first and read back after. "
+                     "Each run that changes something sends one notice listing the changes.",
+                keeps="Read only libraries, and any value someone set by hand: when a value it set is changed back "
+                      "(by you, Prowlarr's sync or another tool), it leaves it alone and says so. If that happens "
+                      f"{arrtool.KEEP_FIXED_REVERTS} times in a row in one library, it stops there and tells you.",
+                undo=f"each change: {undo}. Turn this off here at any time.",
+                detail=f"<code>keep_fixed.{_e(sw)}</code>. Its dry run is under the switch. " + CONFIG_SAVED_DETAIL))
+
+
+KEEP_FIXED_STATE_WORDS = {"would": "would change", "set": "changed", "left": "left alone", "old": "already there",
+                          "over": "next run (over the cap)", "wait": "next week", "error": "not changed"}
+
+
+def date_fix_candidates(cfg, known):
+    """the media server libraries a Radarr/Sonarr library feeds that the date fix's list (a block's sections) doesn't
+    name -> [(server kind, library title, [feeding libraries])]. Only a list the owner already saved (a list, not
+    empty): a server with none chosen yet, or a per-library map, is the owner's to set"""
+    out = []
+    for kind in ("plex", "jellyfin", "emby"):
+        blk = (cfg or {}).get(kind)
+        secs = blk.get("sections") if isinstance(blk, dict) else None
+        k = (known or {}).get(kind)
+        if not isinstance(secs, list) or not secs or not isinstance(k, dict) or not k.get("feeds_known"):
+            continue
+        names = {str(x).strip().lower() for x in secs}
+        for lib in k.get("libs") or []:
+            if lib.get("feeds") and lib["title"].strip().lower() not in names and \
+                    not (lib.get("key") and lib["key"] in secs):
+                out.append((kind, lib["title"], list(lib["feeds"])))
+    return out
+
+
+DATE_FIX_SERVER_WORDS = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}
+KEEP_FIXED_CONFIG_STATE = "keep-fixed-config.json"       # the service's own record for date_fix_libraries
+
+
+def _kf_cfg_state(state_dir):
+    st = read_json_or_none(os.path.join(state_dir, KEEP_FIXED_CONFIG_STATE)) if isinstance(state_dir, str) else None
+    st = st if isinstance(st, dict) else {}
+    return {"items": st.get("items") if isinstance(st.get("items"), dict) else {},
+            "reverts": st.get("reverts") if isinstance(st.get("reverts"), dict) else {},
+            "stood_down": st.get("stood_down") if isinstance(st.get("stood_down"), dict) else {},
+            "baseline": st.get("baseline") if isinstance(st.get("baseline"), list) else None}
+
+
+def date_fix_plan(cfg, known, st, on):
+    """date_fix_libraries' rows from the candidates and the record (st, changed in place): the ones there when the
+    switch was turned on are the owner's (left), one it added that was taken out again is left alone (and counted),
+    a server where that happened twice in a row is stood down. -> rows as the keep-fixed report's"""
+    if not on:
+        st["baseline"], st["reverts"], st["stood_down"] = None, {}, {}
+    cands = date_fix_candidates(cfg, known)
+    keys = [f"{k}:{t.strip().lower()}" for k, t, _f in cands]
+    if on and st["baseline"] is None:
+        st["baseline"] = sorted(set(keys))
+    new_rev = set()
+    rows = []
+    for (kind, title, feeds), key in zip(cands, keys):
+        row = {"switch": "date_fix_libraries", "library": kind, "id": title, "name": f"{title} (fed by "
+               f"{', '.join(feeds)})", "before": "not ticked", "after": "ticked", "state": "would", "why": ""}
+        rec = st["items"].get(key)
+        if isinstance(rec, dict):
+            if not rec.get("reverted"):
+                rec["reverted"] = True
+                st["reverts"][kind] = _int(st["reverts"].get(kind)) + 1
+                new_rev.add(kind)
+            row.update(state="left", why="taken off the list since this switch added it: left alone")
+        elif st["baseline"] is None:
+            row.update(state="old", why="not ticked now: this switch leaves it to you and adds libraries fed later")
+        elif key in st["baseline"]:
+            row.update(state="old", why="not ticked when this switch was turned on: your choice, left alone")
+        elif kind in st["stood_down"]:
+            row.update(state="left", why="this switch stopped for this server: libraries it added were taken off "
+                                         f"{arrtool.KEEP_FIXED_REVERTS} times")
+        rows.append(row)
+    for kind in new_rev:
+        if st["reverts"].get(kind, 0) >= arrtool.KEEP_FIXED_REVERTS and kind not in st["stood_down"]:
+            st["stood_down"][kind] = "yes"
+            for r in rows:
+                if r["library"] == kind and r["state"] == "would":
+                    r.update(state="left", why="this switch stopped for this server")
+    todo = [r for r in rows if r["state"] == "would"]
+    cap = arrtool.KEEP_FIXED_CAPS["date_fix_libraries"]
+    for r in todo[cap:]:
+        r.update(state="over", why=f"over this run's cap of {cap}: the next run")
+    return rows
+
+
+def keep_fixed_view(svc, cfg):
+    """Settings → Rules → Keep it fixed: per switch, the last report's rows and note (the dry run), the libraries it
+    stood down for, and when it ran; date_fix_libraries is worked out here from the last media server checks"""
+    sd = getattr(svc, "state_dir", None)
+    rep_ = read_json_or_none(os.path.join(sd, arrtool.KEEP_FIXED_REPORT)) if isinstance(sd, str) else None
+    rep_ = rep_ if isinstance(rep_, dict) else {}
+    sws = rep_.get("switches") if isinstance(rep_.get("switches"), dict) else {}
+    out = {"at": rep_.get("at"), "switches": {k: v for k, v in sws.items() if isinstance(v, dict)}}
+    try:
+        st = _kf_cfg_state(sd)
+        on = arrtool.keep_fixed_on(cfg, "date_fix_libraries")
+        rows = date_fix_plan(cfg, media_known_libraries(sd), st, on)
+        out["switches"]["date_fix_libraries"] = {"on": on, "rows": rows, "stood_down": sorted(st["stood_down"]),
+                                                 "note": ""}
+    except Exception:                    # noqa: BLE001  the switch still shows, without its dry run
+        pass
+    return out
+
+
+def render_keep_fixed(v):
+    """Settings → Rules → Keep it fixed: one row per switch (what it does, its switch) and its dry run under it"""
+    kv = v.get("keep_fixed") if isinstance(v.get("keep_fixed"), dict) else {}
+    sws = kv.get("switches") if isinstance(kv.get("switches"), dict) else {}
+    switches = v.get("switches") or {}
+    on_n = sum(1 for k in arrtool.KEEP_FIXED_SWITCHES if switches.get(f"keep_fixed.{k}"))
+    pill = (f"<span class='pill p-ok'>{on_n} on</span>" if on_n else "<span class='pill p-mut'>Off</span>")
+    open_ = " open" if v_open_card() == KEEP_FIXED_CARD else ""
+    parts = [help_line(Html(
+        "Each switch makes one fix again by itself when the same problem comes back, with the same change, gate and "
+        "undo as its single button. It never changes a value someone set by hand, never touches a Read only library, "
+        "and each run that changes something sends one notice. The dry run under each switch is what it would do now"
+        + (f" (read {_when(kv.get('at'))})." if kv.get("at") else
+           ": it shows after the job's first run (Settings → <a href='" + schedule_href("keep-fixed")
+           + "'>Schedule</a> → Keep it fixed).")))]
+    for k in arrtool.KEEP_FIXED_SWITCHES:
+        sw = f"keep_fixed.{k}"
+        on = bool(switches.get(sw))
+        e = sws.get(k) if isinstance(sws.get(k), dict) else {}
+        rows = [r for r in e.get("rows") or [] if isinstance(r, dict)]
+        counts = {}
+        for r in rows:
+            counts[r.get("state")] = counts.get(r.get("state"), 0) + 1
+        said = ", ".join(f"{n} {KEEP_FIXED_STATE_WORDS.get(st_, st_)}" for st_, n in sorted(counts.items()))
+        dry = []
+        if e.get("note"):
+            dry.append(f"<p class=mut>{_e(e['note'])}</p>")
+        if e.get("stood_down"):
+            dry.append("<p class=warn>Stopped for " + _e(", ".join(str(x) for x in e["stood_down"])) + ": something "
+                       f"changed its fixes back {arrtool.KEEP_FIXED_REVERTS} times. Turn it off and on again to start "
+                       "again.</p>")
+        if rows:
+            dry.append("<details class='hmore flat'><summary>Dry run: " + _e(said) + "</summary><table><tr><th>where"
+                       "</th><th>what</th><th>now → after</th><th>this run</th></tr>"
+                       + "".join(f"<tr><td>{_e(r.get('library'))}</td><td>{_e(r.get('name'))}</td>"
+                                 f"<td class=mut>{_e(_fix_words(r.get('before')))} → {_e(_fix_words(r.get('after')))}"
+                                 f"</td><td>{_e(KEEP_FIXED_STATE_WORDS.get(r.get('state'), r.get('state')))}"
+                                 + (f"<div class=mut>{_e(r.get('why'))}</div>" if r.get("why") else "") + "</td></tr>"
+                                 for r in rows[:30])
+                       + "</table>" + (f"<p class=mut>and {len(rows) - 30} more</p>" if len(rows) > 30 else "")
+                       + "</details>")
+        elif e:
+            dry.append("<p class=mut>Dry run: nothing to change now.</p>")
+        parts.append("<div class=kfrow>" + render_writer_switch(sw, on, auth=True) + "".join(dry) + "</div>")
+    return (f"<details class=icard id='int-{KEEP_FIXED_CARD}'{open_}><summary><span class=iname>Keep it fixed</span>"
+            f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Make a fix you accepted "
+            "once again by itself</span></summary>" + "".join(parts) + "</details>")
 
 
 def writers_turned_on(old, new):
@@ -52323,6 +52666,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append("<div class=acts id=suggested>" + act_form({"do": "indexer-suggested", "target": stamp,
                                                   "label": f"Set the suggested priorities ({n_set})…"},
                                                  "/indexers", "small pri")
+                   + f" <a href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep this fixed</a>"
                    + (f" <span class=mut>sets all {plural(n_set, 'suggestion')}, also the ones the filter hides"
                       "</span>" if hid else "") + "</div>")
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
@@ -53875,6 +54219,8 @@ NOW_PLAYING_FN = lambda wait=False: None  # noqa: E731  the running Service's no
 # one friendly name and one plain sentence for every job: Tasks and Settings → Schedule show the name first, the id
 # (what the config and the logs use) second
 JOB_BLURB = {
+    "keep-fixed": ("Keep it fixed", "Reads only until you turn a Keep it fixed switch on; then it makes that fix "
+                                    "again by itself where the same problem comes back."),
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
@@ -53984,6 +54330,7 @@ SCHEDULE_LINKS = {
     "activity": "/activity", "status": "/", "folders": "/settings?tab=general#folders",
     "qrules": "/settings?tab=rules&open=queue_clean#int-queue_clean",
     "rssload": "/indexers#rss-load", "blrep": "/queue#q-blrep", "regret": "/queue#q-regret",
+    "keepfixed": "/settings?tab=rules&open=keep_fixed#int-keep_fixed",
 }
 SCHEDULE_GUIDES = {         # g:<key> -> (doc, anchor): the heading's GitHub anchor; a test checks each exists
     "tag": ("download-clients.md", "scheduled-tracker-tags-qbit-tag"),
@@ -54134,6 +54481,10 @@ JOB_WORDS = {
     "removal-regret": "Reads only. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
                       "[[regret|Queue → Removals you might regret]].",
+    "keep-fixed": "Reads only until you turn a switch on under [[keepfixed|Settings → Rules → Keep it fixed]]: each "
+                  "dry run lists what it would change. Turned on, it makes that one fix again by itself where the "
+                  "same problem comes back, at most a capped number a run, each change listed with its undo on "
+                  "[[apps|Apps]] → Changed from this page and the [[activity|Activity log]].",
 }
 _MARKER_RX = re.compile(r"\[\[([a-z0-9:_-]+)\|([^\]]+)\]\]")
 
@@ -57535,7 +57886,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a bare /settings (Help, /config, an old bookmark) opens the same tab as the gear and the sidebar;
                 # a refusal's /settings?error=…#key-… still opens Keys, where its row is
                 q = {"tab": SETTINGS_LANDING}
-            OPEN_CARD.v = q.get("open") if q.get("open") in INTEGRATION_ORDER else None
+            OPEN_CARD.v = q.get("open") if q.get("open") in INTEGRATION_ORDER + (KEEP_FIXED_CARD,) else None
             OPEN_JOB.v = q.get("open") if schedule_job_known(q.get("open")) else None
             svc.reload_if_changed()                     # a hand edit shows (and its forms' stamp matches) at once
             try:
@@ -59445,7 +59796,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "integration" and f.get("block") in RULE_CARDS:
                     tab = "rules"
                 if f.get("section") == "writer_switch" and \
-                        (switch_spec(f) or ("",))[0] in RULE_CARDS:
+                        (switch_spec(f) or ("",))[0] in RULE_CARDS + (KEEP_FIXED_CARD,):
                     tab = "rules"
                 expect, drawn_now = None, False
                 if "cfg_stamp" in f:

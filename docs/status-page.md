@@ -1288,6 +1288,12 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   confirm, `integrity_scan.replace_corrupt`), **Deleted file check** (`detect_deletions.max_per_run`, 1 to 200),
   **Apps check** (`fleet.file_loss_alarm`, `fleet.failing_hours`), **Watch audit** (`watch_audit.unwatched_days`,
   `rewatch_plays`) and **Subtitle check** (`sub_audit.languages`, one a line). Turning a switch off is a plain save.
+  Last, **Keep it fixed** (1.0.7): one switch per fix you accepted once (`keep_fixed.reject_blocklisted`,
+  `prefer_torrent`, `date_fix_libraries`, `indexer_priorities`, `fake_4k_labels`, `audio_language`). **Turn on…** is
+  a red confirm; the `keep-fixed` job (Settings → Schedule, daily at 04:20) then makes that fix again by itself where
+  the same problem comes back, capped a run, and each switch shows its dry run under it (what it would change now,
+  what it leaves alone and why). Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and
+  To fix's 4K HDR and Audio language bulk buttons have a **Keep this fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
   server's IP and the appdata folder, which show only under Local; one help line per option, linking Libraries and

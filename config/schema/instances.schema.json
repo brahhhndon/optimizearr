@@ -161,6 +161,33 @@
   "jellyfin": {
    "type": "object"
   },
+  "keep_fixed": {
+   "type": "object",
+   "properties": {
+    "audio_language": {
+     "type": "boolean"
+    },
+    "date_fix_libraries": {
+     "type": "boolean"
+    },
+    "fake_4k_labels": {
+     "type": "boolean"
+    },
+    "indexer_priorities": {
+     "type": "boolean"
+    },
+    "prefer_torrent": {
+     "type": "boolean"
+    },
+    "reject_blocklisted": {
+     "type": "boolean"
+    }
+   },
+   "patternProperties": {
+    "^_": {}
+   },
+   "additionalProperties": false
+  },
   "ladders": {
    "type": "object",
    "additionalProperties": {

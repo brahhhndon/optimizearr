@@ -583,7 +583,7 @@ class StatusServer(ServiceBase):
                                            "posters", "backup-check", "profile-templates", "hygiene-audit",
                                            "backup", "arr-settings", "mover-pause", "lidarr-report", "qbit-tag",
                                            "qbit-signals", "qbit-category", "space-pause", "load-report",
-                                           "blocklist-report", "removal-regret"})
+                                           "blocklist-report", "removal-regret", "keep-fixed"})
         for j in st["jobs"].values():
             self.assertTrue({"last", "rc", "duration", "summary", "next", "log", "enabled"} <= set(j), j)
         self.assertEqual(st["audit"]["libraries"]["radarr"]["misscored"], 12)

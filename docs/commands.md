@@ -77,6 +77,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `queue-review` | Queue downloads not worth keeping | Removes downloads | Queue |
 | `import-as` | Imports a stuck download as the title you name | Imports | Queue → **Import…** |
 | `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads | Queue → Blocklist, by reason / Removals you might regret |
+| `keep-fixed` | Keep it fixed: each switch's dry run, and with `--apply` its changes (only switches turned on) | Changes things when a switch is on | Settings → Rules → Keep it fixed |
 | `torrent-audit` | Orphaned, unregistered, cross-seeded and done-seeding torrents | Reads | Tasks and logs: Torrent check |
 | `qbit-tag` / `qbit-signals` | Tracker tags; dead, noHL and tracker-error tags | Writes torrent tags | Tasks and logs: Tag torrents by tracker / Tag dead and unlinked torrents |
 | `qbit-category` | Moves finished torrents to another category | Writes torrent categories | Tasks and logs: Move finished torrents' category |
