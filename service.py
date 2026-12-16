@@ -33415,7 +33415,8 @@ def render_import_check(ic, lib=None, tally=None):
                     f"lists {plural(files, 'file')} {noun}; To fix has them as {plural(t.get('rows'), 'row')}"
                     + (" (a season whose episodes are all short is one row)" if area == "import" else "")
                     + (f": {_e(rest)}" if rest else "") + ".</span></li>")
-        body = (line("import", FIX_AREAS["import"], total, "that look broken (runtime, audio, bitrate or resolution)")
+        body = (line("import", FIX_AREAS["import"], total, f"that {'looks' if total == 1 else 'look'} broken (runtime, "
+                     "audio, bitrate or resolution)")
                 + line("language", FIX_AREAS["language"], lang_n, "with only an audio-language note"))
         return f"<section id=broken><ul class=alist>{body}</ul></section>" if body else ""
     # not a naming problem: one line, and To fix has every file with its buttons
