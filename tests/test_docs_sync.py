@@ -41,7 +41,8 @@ class TiersDoc(unittest.TestCase):
         shown = {"t1": r"x264 Tier 1 \| (\d+)", "t2": r"x264 Tier 2 \| (\d+)", "t3": r"x264 Tier 3 \| (\d+)",
                  "large264": r"\*\*Large x264\*\* scores (\d+)", "legacy264": r"`LEGACY264` scores (\d+)",
                  "legacy264lo": r"`LEGACY264LO` scores (\d+)", "legacy265": r"`LEGACY265` scores (\d+)",
-                 "legacy264hq": r"`LEGACY264HQ` scores (\d+)", "legacy_remux": r"files score (\d+) \(`legacy_remux`\)"}
+                 "legacy264hq": r"`LEGACY264HQ` scores (\d+)", "legacy_remux": r"files score (\d+) \(`legacy_remux`\)",
+                 "legacyreplace": r"`LEGACYREPLACE` scores (\d+)"}
         missing = []
         for k, v in DATA["scores"].items():
             if k.startswith("_") or not isinstance(v, int):

@@ -111,17 +111,20 @@ class OneConsumer(unittest.TestCase):
         m(c)
         self.assertEqual(c["seerr"]["api_key_env"], "SEERR_API_KEY")
 
-    def test_a_blank_field_that_would_take_a_used_variable_is_refused_in_words(self):
+    def test_a_blank_field_whose_default_is_used_gets_a_free_name(self):
+        # 1.0.6 R3: the name is made for the owner, so a default another setting uses gives way to the next free one
+        # (one variable, one consumer still holds: kids keeps SAB_API_KEY alone)
         c = static_cfg()
         del c["sab"]
         c["instances"]["kids"] = {"app": "radarr", "mode": "protect", "url": TYPED, "api_key_env": "SAB_API_KEY"}
-        msg = refused(self, lambda: self.card(c, block="sab", url="http://10.0.0.5:8080"),
-                      "a blank variable field takes SAB_API_KEY", "already kids's key variable",
-                      "type another variable name, such as SAB_2_API_KEY")
-        self.assertNotIn("leave the field blank", msg)
-        m, _ = self.card(c, block="sab", url="http://10.0.0.5:8080", api_key_env="SAB_2_API_KEY")
+        m, _ = self.card(c, block="sab", url="http://10.0.0.5:8080")
         m(c)
         self.assertEqual(c["sab"]["api_key_env"], "SAB_2_API_KEY")
+        self.assertEqual(c["instances"]["kids"]["api_key_env"], "SAB_API_KEY")
+        # a name typed by hand that another setting uses is still refused in words
+        del c["sab"]
+        refused(self, lambda: self.card(c, block="sab", url="http://10.0.0.5:8080", api_key_env="SAB_API_KEY"),
+                "SAB_API_KEY is already", "already kids's key variable")
 
     def test_a_new_block_counts_its_default_variable_too(self):
         c = static_cfg()

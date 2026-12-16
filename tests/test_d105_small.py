@@ -50,7 +50,8 @@ class Split(unittest.TestCase):
 
     def test_badge_is_red_then_amber_with_one_sentence(self):
         h = S.fix_split_html((9, 11))
-        self.assertLess(h.index("class='n bad'>9<"), h.index("class='n warn'>11<"))
+        self.assertLess(h.index("class='n bad' title='9 broken now'>9<"),
+                        h.index("class='n warn' title='11 more problems'>11<"))      # 1.0.6 V6: a title each
         self.assertIn("title='9 broken now, 11 more problems'", h)
         self.assertIn("<span class=sr>9 broken now, 11 more problems</span>", h)
         self.assertIn("aria-hidden=true", h)                              # the pills aren't read twice
@@ -169,7 +170,7 @@ class ResLabelUndo(unittest.TestCase):
              "ids": ["hdr:radarr:x"]}
         h = S.render_reslabel_confirm(p)
         self.assertIn("dlg-warn", h)                                     # still amber, with its tick box and cap
-        self.assertIn(S._e(S.RESLABEL_UNDERSTOOD), h)
+        self.assertIn(S._e(S.reslabel_check_words(1)), h)        # M14: one file
         self.assertIn(f"At most {S.RESLABEL_MAX} files a press", h)
         self.assertIn("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a>", h)
         self.assertNotIn("not from the page", h)

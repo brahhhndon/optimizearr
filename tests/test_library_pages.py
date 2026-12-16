@@ -61,7 +61,7 @@ class Upgrades(unittest.TestCase):
     def test_minus_signs_and_size_colour(self):
         h = self.page()
         self.assertIn("<span class=bad>−1,900</span>", h)
-        self.assertIn("<span class=warn>+7.00 GB</span>", h)                    # the file grew
+        self.assertIn("<span class=sgrow>+7.00 GB</span>", h)                   # the file grew (slate, as its bar)
         self.assertIn("<span class=ok>−6.40 GB</span>", h)                      # smaller is good
         self.assertNotIn(">-1,900<", h)
         self.assertEqual(S.gb_signed(-1.5), "−1.50 GB")
@@ -148,7 +148,7 @@ class Mismatches(unittest.TestCase):
 
     def test_largest_cause_opens_and_sort_opens_one_library(self):
         h = S.render_mismatches(mm(), self.cmds, libs=LIBS)
-        self.assertIn("<details open><summary><b>2</b> ·", h)
+        self.assertIn("<details class=mmcause open><summary><b>2</b> ·", h)
         two = mm()
         two["instances"]["sonarr"] = dict(two["instances"]["radarr"])
         h = S.render_mismatches(two, self.cmds, q={"sort": "file", "open": "sonarr"}, libs=LIBS)
@@ -262,7 +262,8 @@ class Storage(unittest.TestCase):
         self.assertTrue(h.startswith("<section class=empty>"))
         self.assertNotIn("class=warn", h)
         self.assertIn("Quarantine keeps files this tool removes for 30 days so a mistake can be undone.", h)
-        self.assertEqual(h.count("<a class='btn pri' href='/settings?tab=general#folders'>Set up quarantine</a>"), 1)
+        self.assertEqual(h.count("<a class=btn href='/settings?tab=general#folders'>"
+                                     "Set up quarantine →</a>"), 1)
         self.assertNotIn("expired", h)
 
 

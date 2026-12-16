@@ -100,7 +100,7 @@ class Zone(unittest.TestCase):
             cal = S._calendar_html([("sonarr", "sonarr", dict(ep, title="Show", item=1))], "/wanted", {},
                                    today="2026-12-14")
             self.assertIn("Monday 14 December", cal)
-            self.assertIn("<p class=mut>Times in EST.</p>", cal)          # said once, above the table
+            self.assertIn("<p class=mut>Times in EST, 24-hour clock.</p>", cal)          # said once, above the table
             self.assertIn("<th>release</th>", cal)
             self.assertNotIn("are in UTC", cal)
         with tz("UTC"):
@@ -494,7 +494,7 @@ class ReviewFixes(C.ServiceBase):
         self.assertTrue(d["only_read_only"])
         h = S.render_weekly(d, 3)
         self.assertNotIn("No audit history for this week yet", h)
-        self.assertIn("Not checked: sonarr (Read only)", h)
+        self.assertIn("Not checked: sonarr (read-only)", h)
         self.assertEqual(S.history_weeks_back(self.state, now), 3)
 
     def test_no_free_space_reading(self):

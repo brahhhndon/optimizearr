@@ -173,10 +173,10 @@ class ToFixOtherClient(D.HttpBase):                      # 4-6, and the signals 
 class RtorrentScgiCard(unittest.TestCase):               # 4-8
     def test_no_secret_to_paste(self):
         rt = S._integration_card("rtorrent", {"url": "scgi://r:5000"}, None, None)
-        self.assertNotIn("paste the secret", rt)
+        self.assertNotIn("the next page asks for", rt)
         self.assertIn("there is no password to save", rt)
         rt = S._integration_card("rtorrent", {"url": "http://r/RPC2", "pass_env": "RT_PASS"}, None, None)
-        self.assertIn("paste the secret", rt)
+        self.assertNotIn("the next page asks for", rt)        # S12: said once, in the Integrations intro
 
 
 if __name__ == "__main__":

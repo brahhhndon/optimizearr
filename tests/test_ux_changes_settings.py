@@ -26,7 +26,7 @@ PLAN_LIB = {"instance": "radarr", "changes": 2, "text": "x",
 class ChangesInWords(unittest.TestCase):
     def test_staged_lines_read_as_sentences(self):
         self.assertEqual(S.describe_edit({"kind": "score", "instance": "radarr", "key": "legacy264lo", "value": 800}),
-                         "radarr: set Older import, x264 low bitrate to 800")
+                         "radarr: set Legacy import x264 (low bitrate, LEGACY264LO) to 800")
         self.assertEqual(S.describe_edit({"kind": "decision", "key": "require_x264_text", "enabled": True}),
                          "Turn on: Require x264 in the name")
 
@@ -275,7 +275,7 @@ class NotificationsTab(unittest.TestCase):
     def test_where_alerts_go_first_short_labels_and_one_line_when_empty(self):
         html = S.render_config_tab("notifications", {"notify": {}}, True)
         self.assertLess(html.index("<h2>Notification targets</h2>"), html.index("<h2>When and how</h2>"))
-        self.assertIn("<label class=f-token>Token variable <input name=token_env", html)
+        self.assertIn("<label class=f-token>Name for its token <input name=token_env", html)      # 1.0.6 R3: in Advanced
         self.assertIn("No notifications sent yet.", html)
         self.assertIn("<h2>Muted alerts</h2>", html)           # 5.F7: shown with an empty log too
 
@@ -374,9 +374,8 @@ class SettingsDaily(unittest.TestCase):
         seeded = S.render_settings([], "password", tab="libraries", view={"seeded": True})
         self.assertNotIn("Run the setup wizard", plain)
         self.assertIn("Run the setup wizard", seeded)
-        # on a phone the tabs wrap (a scrolling row hid the current tab off screen)
-        self.assertIn("div.hub[aria-label='Settings pages']{flex-wrap:wrap}", S.CSS)
-        self.assertNotIn("div.hub[aria-label='Settings pages']{flex-wrap:nowrap", S.CSS)
+        # on a phone the tabs are one scrolling rail with the current tab moved first (1.0.6 R6), not a wrap
+        self.assertNotIn("div.hub[aria-label='Settings pages']{flex-wrap:wrap}", S.CSS)
 
 
 class SetupPage(unittest.TestCase):
@@ -402,7 +401,7 @@ class SetupPage(unittest.TestCase):
         st = {"checklist": self.CL, "setup_na": {"guards working": "fixed addresses", "private trackers": "no client"},
               "jobs": {}}
         html = S.render_setup(st)
-        self.assertIn("3 of 6 done, 3 to go (and 2 steps not needed here)", html)                # not needed isn't counted
+        self.assertIn("3 of 6 needed steps done, 3 to go. 2 more steps aren't needed here.", html)                # not needed isn't counted
         self.assertIn("<span class='pill p-mut'>not needed</span>", html)
         self.assertIn("<span class=mut>after step 4</span>", html)
         self.assertEqual(html.count("class=cur"), 1)

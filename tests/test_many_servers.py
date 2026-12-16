@@ -363,10 +363,15 @@ class AddAnother(Base):
                   {"block": "nzbget", "url": "http://x"}):                                  # none set up yet
             with self.subTest(f), self.assertRaises(ValueError):
                 S.config_mutation(dict(f, section="integration_add"), c)
-        # a variable something else reads is refused (one variable, one consumer)
+        # a variable something else reads is never shared (one variable, one consumer): typed, it is refused...
         c["instances"][next(iter(c["instances"]))]["api_key_env"] = "SAB2_API_KEY"
         with self.assertRaisesRegex(ValueError, "SAB2_API_KEY"):
-            S.config_mutation({"section": "integration_add", "block": "sab", "url": "http://x:1"}, c)
+            S.config_mutation({"section": "integration_add", "block": "sab", "url": "http://x:1",
+                               "api_key_env": "SAB2_API_KEY"}, c)
+        # ...left blank, a free name is made instead (R3)
+        cc = json.loads(json.dumps(c))
+        self.save({"section": "integration_add", "block": "sab", "url": "http://x:1"}, cc)
+        self.assertNotIn(cc["sab"][1]["api_key_env"], ("SAB2_API_KEY", "SAB_API_KEY"))
         # ...and a free one typed instead goes through
         self.save({"section": "integration_add", "block": "sab", "url": "http://x:1", "api_key_env": "SAB_TWO_KEY"}, c)
         self.assertEqual(c["sab"][1]["api_key_env"], "SAB_TWO_KEY")

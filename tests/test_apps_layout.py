@@ -149,16 +149,17 @@ class SectionBars(unittest.TestCase):
     def test_mismatches_bar_per_section(self):
         libs = {"radarr": {"app": "radarr", "mode": "tiered"}, "radarr2": {"app": "radarr", "mode": "tiered"}}
         row = {"title": "Heat", "item": 5, "cause": "naming", "name": "Heat.mkv", "group": "G", "tier": "t1"}
-        mm = {"at": "x", "instances": {n: {"counts": {"naming": 1}, "rows": [dict(row)]} for n in libs}}
+        two = [dict(row), dict(row, title="Ronin", item=6, name="Ronin.mkv")]      # M19: the bar needs 2 rows
+        mm = {"at": "x", "instances": {n: {"counts": {"naming": 2}, "rows": [dict(r) for r in two]} for n in libs}}
         h = S.render_mismatches(mm, lambda *a: [], libs=libs, q={})
         for n in libs:
             fid = S.section_form_id("mm", n)
             self.assertEqual(h.count(f"<form id={fid} "), 1)
-            self.assertEqual(h.count(f"type=checkbox form={fid} "), 1)              # names only its own rows
-        self.assertEqual(h.count("Select all (1)"), 2)                           # one title each: all of them
+            self.assertEqual(h.count(f"type=checkbox form={fid} "), 2)              # names only its own rows
+        self.assertEqual(h.count("Select all (2)"), 2)                           # two titles each: all of them
         one = S.render_mismatches(mm, lambda *a: [], libs=libs, q={"select_all": "radarr2"})
         ticked = re.findall(r"type=checkbox form=([\w-]+) [^>]* checked>", one)
-        self.assertEqual(ticked, [S.section_form_id("mm", "radarr2")])            # Select all is per section
+        self.assertEqual(ticked, [S.section_form_id("mm", "radarr2")] * 2)            # Select all is per section
 
 
 class OldSubAudit(H.Hub):

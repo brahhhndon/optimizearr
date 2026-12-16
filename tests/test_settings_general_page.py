@@ -215,7 +215,7 @@ class BackupNow(C.ServiceBase):
             out = S.backup_now_html({"enabled": False})
         # one note that names the weekly job and why there is no button (7.15), no dangling "turns the … on"
         self.assertIn("Format and profile backup", out)
-        self.assertIn("staged edits", out)
+        self.assertIn("staged changes", out)
         self.assertNotIn("turns the weekly format", out)
 
 
@@ -241,8 +241,9 @@ class NotifyTargets(unittest.TestCase):
         v = {"notify": {"targets": [{"type": "ntfy", "url_env": "NTFY_URL", "token_env": "NTFY_TOKEN"}]},
              "target_saved": [{"url_env": True, "token_env": False}]}
         html = S.render_config_tab("notifications", v, "password")
-        self.assertIn("URL NTFY_URL: <span class='pill p-ok'>saved</span>", html)
-        self.assertIn("token NTFY_TOKEN: <span class='pill p-find'>not saved yet</span>", html)
+        # 1.0.6 R3: each secret by what it is, its variable's name on hover
+        self.assertIn("<div title='NTFY_URL'>URL: <span class='pill p-ok'>saved</span>", html)
+        self.assertIn("<div title='NTFY_TOKEN'>Token: <span class='pill p-find'>not saved yet</span>", html)
         self.assertNotIn("http", html.split("Notification targets")[1].split("Add a notification target")[0].replace("https://github",
                                                                                                     ""))
 

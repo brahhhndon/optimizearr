@@ -3,6 +3,113 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.6 (2026-12-15)
+
+A look-and-feel release, built from a page-by-page review at desktop and phone width. Buttons, colours and confirms
+follow one set of rules, Changes and To fix are quicker to act on, saving a key takes one step, and phones fit
+better. Nothing new turns itself on; the one new write is a label that lets the upgrade search replace a file.
+
+**Safer, clearer confirms**
+- Colours mean one thing each: amber asks you to look, red is broken or can't be undone, blue is information, green
+  is the one main action on a page. Discard staged changes…, removing a saved key, the webhook's and the viewer
+  token's Rotate… are amber now (each can be put right again). Every **Delete this copy…** has the red outline; the
+  blue *smaller* pill alone marks the suggested copy.
+- **Log out everywhere…** asks first, on an amber confirm.
+- A link button that goes to another page ends in **→** and is never filled green. *Use all N recommendations*,
+  *Fix addresses*, *Look for apps*, *Read the file*, *Check again* and *Open the title* are plain buttons, so a page's
+  one green button is its main action.
+- A file delete's confirm shows a bin, an amber confirm a warning sign; one-file confirms say "this file".
+- The setup wizard's step 2 shows a library that can't be reached, or a key refused, in red.
+- Indexers has its own amber sidebar badge; Apps' count and red no longer include them.
+
+**Keys in one step, no names to make up**
+- **Settings → Integrations, Notifications and Libraries → Add one by hand** ask for the key, token, password or URL
+  on the confirm page of **Save…**, **Add target…** and **Add…**, so you paste it in the same step. It is kept in
+  the saved keys (never in the settings) and tested. The name it is kept under is made for you (the app's usual
+  one, or the next free one); a name of your own sits in a closed **Advanced** fold. Existing names and container
+  variables work as before.
+- A saved key's field says so ("paste to replace (saved)"). Confirm pages that ask for a key or login show the
+  fields first, then Cancel and the button on one row.
+
+**Changes**
+- **Changes** opens with a summary strip: what the upgrade search may save over time, and **Apply…** (the same form,
+  confirm page and checks as the one under the table). With a warning, format deletes or held moves it says **Read
+  first, then Apply ↓**. With more than 3 libraries the per-library table folds under **What Apply changes, library
+  by library (N)**. The answer says when your staged changes are in the plan, and the Apply confirm says **Renamed**
+  (your formats taken over) apart from **Updated**. One green Apply… on the page.
+
+**Ranks and legacy labels**
+- **Move a legacy label by rank, not by number.** Ranks has a **Legacy labels** block: each label in words, its
+  score in every Managed library and where it sits on the ladder. **Rank it like** (never replaced, just above or
+  below a rank) works the score out and stages it on Changes; **Prefer legacy files over low ranks** keeps legacy
+  files against Tier 7 and lower. The Score override form on Changes names each label and links there.
+- Ranks, What if and Legacy labels name ranks as the ladder does ("x265 Tier 7 WEB (PiRaTeS, Sartre)"); a staged
+  legacy label says where it will sit after Apply. A colour legend for the bars; the reading guide is folded.
+
+**To fix**
+- **Let the upgrade search replace it…** for legacy-labelled files a new copy would fix: Audio language rows (the
+  first track isn't a language you want, or none is) and Encodes far smaller rows of a legacy x265 file. An amber
+  confirm lists each file and its reason, then puts the new label `LEGACYREPLACE` (scored 100, under every rank) on
+  it, so the upgrade search may replace it with a new copy. At most 200 files a press; only the files the confirm
+  listed are written; **Undo this run…** on Activity log → Undo puts the labels back. The plan adds its format:
+  apply it first. New CLI command `relabel-replace`.
+- **Audio language:** a title that names a wanted language, like *Johnny English* tagged English, is no longer
+  flagged. For "English is in the file, just not first" the advice leads with the fix that downloads nothing: the
+  preferred audio language in your media server (Plex, Jellyfin or Emby), per user; MKVToolNix stays in the Advanced
+  fold. The two "not first" bands say how they differ.
+- Every tab starts with **Review all N one by one**, counting the same rows as the tab. A row's own advice sits in
+  the row and a band only over rows that share it; shorter rename advice; advice names only buttons the row has;
+  the release group is named as one (*group NTb*); the bulk bar says *Tick rows to use these* until a row is
+  ticked; *Settings → …* places in the advice are links.
+- Review one by one: a narrower card, a progress bar you can see, one way back, a link to the hidden rows.
+
+**Status, Library and Wanted**
+- Status: To decide's two tiles share the row evenly; the Setup banner no longer repeats the *Next step* line (Hide
+  moved onto it); *Press Apply in Unraid*; the size bar in Recent upgrades says what it shows.
+- **Wanted**: **Check again** is in the toolbar; Calendar and Collection gaps have their own lead; on All libraries
+  each library's tab shows its count; the calendar's counts match its rows, and *The rest:* links to each library's
+  own list. A release kept in several libraries (HD, 4K, anime) is one calendar row with the libraries as pills, and
+  the calendar says it uses the 24-hour clock.
+- **Upgrades**: a title going back and forth has **Interactive Search** and **Skip in upgrade search** on its own
+  card (as on To fix).
+- **A title's seasons**: on a phone, Unmonitor…, Rename… and Skip fold under **Season N actions**.
+- **Storage**: Space hogs' phone card keeps the file's name, and the sorted pill shows its direction; Copies side by
+  side shows one library under the other on a phone.
+- **Mis-scored files** explains renaming in full once, then in a short line. **Trends** shows "not in the last
+  audit" for a library the audit didn't cover, not a flat 0.
+- **Setup** says "7 of 10 needed steps done, 3 to go." In the wizard a saved key's field says it is saved, helper
+  cards are blue, and Explain's and Add one by hand's labels sit left in a short column.
+
+**Settings and System**
+- Each Save button says what it saves (*Save libraries…*, *Save general…*, *Save queue rules…*); the forms send the
+  same fields as before. Other profiles to score on its own line; the language guards explained once above the
+  table; an open Integrations card has a Close button; Rules cards one to a row; the password form has a Save row.
+- Schedule: the upgrade search's pace sits under its row in two columns (Pace, Fix searches).
+- Media servers opens the server that has libraries picked.
+- Indexers: answer times over a second in seconds, the row buttons in their own column; an import rate under 70% is
+  amber. Tasks: each job's first sentence, the rest under More. Profiles: a one-line lead with the changes in a fold.
+- Weekly report: a To fix → link by Needs you; the storage counts match To fix's. The digest preview lists each open
+  alert once.
+- Plain words where file names and config keys were (Keys, Config backups, Schedule's torrent jobs, Profiles' Raw
+  JSON folds, the Transmission login); the exact names stay on hover.
+
+**Look and phone layout**
+- **Result banners close**: every banner (a button's "Done", an error, a note) has an **×**.
+- **About this page** opens in the page instead of covering its tabs and buttons; on a phone its chip is a round "i".
+- **Phones:** a tab row is one line that scrolls; the Queue's group chips wrap; To fix's area chips stay one line
+  each; long card values sit under their label; select arrows have room.
+- **Buttons:** a link button is the same size as a button beside it; one radius family; the sticky toolbar, Save row
+  and wizard bar have a soft edge.
+- **Charts:** an x265 share gauge is solid emerald; size bars start at their centre line, with the scale on hover;
+  sparklines fade; the codec caption has colour dots; Disk space marks 80% and 90%.
+- **Light theme:** pill and row-button hovers keep their contrast; bar tracks and code blocks show on white.
+
+**Safety**
+- The upgrade search's replace label writes only the files its confirm page listed; two files of one name are two
+  rows, and a legacy-labelled small file gets no red Replace file….
+- The size check keeps up to 300 legacy rows apart from the real groups' 300. Group-audit now compares legacy x265
+  files with each other.
+
 ## Version 1.0.5
 
 Built from running 1.0.4 on a real library and from a second page-by-page review at desktop and phone width. It fixes

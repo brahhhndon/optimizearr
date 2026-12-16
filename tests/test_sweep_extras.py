@@ -539,7 +539,7 @@ class ProwlarrSync(unittest.TestCase):
     def test_avg_ms_column(self):
         rep = {"prowlarr": {"indexer_health": {"days": 30, "rows": [
             {"name": "IdxA", "id": 1, "enable": True, "avg_ms": 812.4, "queries": 3, "grabs": 1, "flags": []}]}}}
-        self.assertIn("<td class=num>812</td>", S.render_fleet_indexers(rep))
+        self.assertIn("<td class=num>812 ms</td>", S.render_fleet_indexers(rep))
 
 
 class SearchCaps(unittest.TestCase):

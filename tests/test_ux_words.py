@@ -73,7 +73,7 @@ class Pickers(unittest.TestCase):
     def test_formats_grouped_in_words(self):
         html = S.score_key_options(["legacy264lo", "prof", "hdr_block", "made_up_key"])
         self.assertIn("<optgroup label='Ranks'><option value='prof'>x265 Prof · 5,200</option>", html)  # its default
-        self.assertIn("<option value='legacy264lo'>Older import, x264 low bitrate · 1,050</option>", html)
+        self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", html)
         self.assertIn("<optgroup label='Other'><option value='made_up_key'>Made up key</option>", html)
         self.assertEqual(S.decision_word("require_x264_text"), "Require x264 in the name")
         self.assertIn("What does each decision do?", S.decision_help())

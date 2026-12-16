@@ -27,7 +27,7 @@ class Flash(unittest.TestCase):
         h = S.flash_html(err=S.flash_text("x <b>", "config_backups"))
         self.assertIn("<section class=bad id=msg role=alert", h)
         self.assertIn("x &lt;b&gt;", h)
-        self.assertIn("<a class='btn small' href='/settings?tab=general#config-backups'>Config backups</a>", h)
+        self.assertIn("<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>", h)
         self.assertIn("href='/settings?tab=schedule&amp;open=audit#job-audit'", S.flash_html(err=S.flash_text("x", "schedule:audit")))
         self.assertNotIn("<a", S.flash_html(err="plain words"))          # a plain str carries nothing
 
@@ -132,7 +132,7 @@ class Pages(unittest.TestCase):
         h = S.render_wanted(None, None, ["radarr", "sonarr"], every=[("radarr", "timed out"), ("sonarr", ok)])
         self.assertIn("radarr took too long to answer", h)     # the library named, in words
         self.assertIn("without radarr", h)
-        self.assertIn("radarr <span class=warn>didn't answer</span>", h)
+        self.assertIn("<a href='/wanted?lib=radarr'>radarr</a>", h)   # its tab, with no count (ux106 M21)
 
     def test_queue_paused_has_its_button(self):
         rep = {"at": "2026-12-09T10:00:00", "rows": [], "qbit": {"configured": True, "ok": False,

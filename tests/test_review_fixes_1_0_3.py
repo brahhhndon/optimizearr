@@ -165,13 +165,13 @@ class IndexersWithoutScorecard(unittest.TestCase):
     def test_the_filter_box_shows(self):
         h = S.render_scorecard(None, fleet=F.Indexers.FLEET, q="open tracker")
         self.assertIn("placeholder='filter by indexer or library'", h)
-        self.assertIn("<a href='/indexers'>clear</a>", h)
+        self.assertIn("<a href='/indexers'>Clear</a>", h)
         self.assertNotIn("Harbour Index", h)
         self.assertIn("Open Tracker", h)
         self.assertLess(h.index("name=q"), h.index("<section id=health>"))
         h = S.render_scorecard(None, fleet=F.Indexers.FLEET)
         self.assertIn("filter by indexer or library", h)
-        self.assertNotIn(">clear</a>", h)
+        self.assertNotIn(">Clear</a>", h)
         self.assertNotIn("filter by indexer", S.render_scorecard(None, fleet=None))  # nothing to filter: no box
 
 

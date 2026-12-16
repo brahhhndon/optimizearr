@@ -143,7 +143,8 @@ class NoRankSplit(unittest.TestCase):
         self.assertNotIn("Renaming won't change that", t)
         self.assertIn("2 files matched no rank: 1 of them already carry the codec and the group; the rest lack the "
                       "codec in the name (Rename… adds it)", t)
-        self.assertIn("Select No Codec for Rename selected", h)
+        nc = h[h.index(">No Codec</a>"):]
+        self.assertIn(">Rename…</button>", nc[:nc.index("</tr>")])      # lacks the codec: Rename… on its row
 
     def test_all_with_both_keeps_the_old_words(self):
         mm = no_rank_report()

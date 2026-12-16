@@ -55,7 +55,7 @@ class Verdict(unittest.TestCase):
 
     def test_the_hero_gauge_is_the_x265_share(self):
         h = S.needs_you_html(status(pending_changes=1, strip={"x265_pct": 75.0}))
-        self.assertRegex(h, r"</div><svg class='gauge' viewBox='0 0 120 120' width=150 height=150 role=img "
+        self.assertRegex(h, r"</div><svg class='gauge share' viewBox='0 0 120 120' width=150 height=150 role=img "
                             r"aria-label='75% x265 share'>")
         self.assertIn("stroke-dasharray='75 100'", h)
         self.assertNotIn("x265 share", S.status_tiles(status(strip={"x265_pct": 75.0})))   # said once
@@ -97,11 +97,13 @@ class Sections(unittest.TestCase):
     def test_setup_is_one_line_with_hide(self):
         page = S.render(status(checklist=[("page password", True), ("config edited", False)]))
         # the next step's own page, and Setup beside it
-        self.assertIn("<section class='warn setup1'><div class=s1top><span><b>Setup 1 of 2 done:</b> next, <a href='/settings?tab=libraries'>Tell "
-                      "it about your libraries →</a> <a class='mut nw' href='/setup'>all steps</a>", page)
+        # the hero's Next step line says it once; Hide sits on that line (no separate setup banner)
+        self.assertIn("<div class=nsrow><p class=nextstep><b>Next step:</b> <a href='/settings?tab=libraries'>Tell "
+                      "it about your libraries →</a>", page)
+        self.assertIn("(Setup: 1 of 2 done)", page)
         self.assertIn(f"action='{S.SETUP_HIDE_POST}'><button class=small title='Hidden, it comes back", page)
-        # it sits right under the tiles, before the upgrade search
-        self.assertLess(page.index("class=tiles"), page.index("setup1"))
+        self.assertNotIn("setup1", page)
+        self.assertEqual(page.count(S.SETUP_HIDE_POST), 1)
         self.assertNotIn("id=sweep", page)                                   # the search's block: /search
 
     def test_recent_upgrades_shows_five(self):
@@ -109,7 +111,7 @@ class Sections(unittest.TestCase):
                 for i in range(12)]
         h = S.render_recent_upgrades(rows, "2026-12-04T12:00:00", limit=5)
         self.assertEqual(h.count("<tr>") - 1, 5)
-        self.assertIn("7 more · <a class=nw href='/upgrades'>All upgrades →</a>", h)
+        self.assertIn("<span class=nw>7 more ·</span> <a class=nw href='/upgrades'>All upgrades →</a>", h)
         self.assertIn("<section id=recent>", h)
         self.assertIn("#recent tr:nth-child(n+5){display:none}", S.CSS)      # 3 rows on a phone
         self.assertEqual(S.render_recent_upgrades(rows).count("<tr>") - 1, 12)   # Upgrades-style callers: all
@@ -172,7 +174,7 @@ class Labels(unittest.TestCase):
     def test_header_footer_and_toolbars(self):
         p = S.page("Status", "")
         self.assertNotIn("href='/system/tasks' title='Tasks'", p)          # Tasks is in the sidebar
-        self.assertIn("placeholder='Find a title or paste a release name'", p)
+        self.assertIn("placeholder='Find a title or release name'", p)
         self.assertIn(f"<span class=ver>Optimizearr {S.arrtool.VERSION} · <a href='/system/about'>About</a>", p)
         self.assertIn("href='/activity?kind=overnight'", p)
         self.assertNotIn("Settings", S.PAGE_TOOLS)

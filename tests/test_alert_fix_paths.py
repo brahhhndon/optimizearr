@@ -59,10 +59,13 @@ class IndexerHealth(Auth):
     def test_counted_on_the_apps_badge_and_summary_link(self):
         rep = fleet(self.ROWS)
         self.assertEqual(S.fleet_summary(rep)["prowlarr"]["indexers"], 1)
+        # M28: flagged indexers are Indexers' own count: not an Apps row, but an amber link in Apps' summary
         probs = S._fleet_problems(rep, {})
-        self.assertIn(("/indexers#health", "1 indexer to look at"), probs)
+        self.assertNotIn(("/indexers#health", "1 indexer to look at"), probs)
+        self.assertEqual(S.apps_look(rep, {})[2], 1)
         h = S.render_fleet(rep)
-        self.assertIn("<a href='/indexers#health'>Indexers</a></td><td class=warn>1 indexer to look at</td>", h)
+        self.assertNotIn("<a href='/indexers#health'>Indexers</a></td>", h)
+        self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
 
 
 class StoredTwice(D.HttpBase):

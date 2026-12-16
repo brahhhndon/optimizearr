@@ -62,6 +62,15 @@
       "fields": {
         "value": "^(LEGACY265)$"
       }
+    },
+    {
+      "name": "Not legacy (replace)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACYREPLACE)$"
+      }
     }
   ]
 }

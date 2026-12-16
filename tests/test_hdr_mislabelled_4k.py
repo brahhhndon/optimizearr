@@ -69,7 +69,7 @@ class MislabelRow(C.ServiceBase):
         self.assertIn("Set to 1080p… isn't offered here", row["fix"])
         self.assertNotIn(S.RESLABEL_POST, S.fix_actions(row, {}, {}, "/fix"))
         acts = S.fix_actions(row, {}, {}, "/fix")
-        self.assertIn(">Open the title</a>", acts)
+        self.assertIn(">Open the title →</a>", acts)
         self.assertIn("/title?lib=radarr&amp;id=7", acts)
 
     def test_a_season_with_two_sizes_gets_two_ids(self):

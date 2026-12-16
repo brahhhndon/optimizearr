@@ -52,8 +52,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   which holds the full records.
 - **Apply from the page** applies exactly the plan file whose summary the page rendered, by the id the page gave it,
   never a path from the request. It must:
-  - need the login (a session, as the arr apps: no second password prompt; Log out ends every session, on every
-    browser) and show a confirm page on every Apply that says what it
+  - need the login (a session, as the arr apps: no second password prompt; Log out everywhere…, after its amber
+    confirm page, ends every session, on every browser) and show a confirm page on every Apply that says what it
     will do;
   - refuse when no password or token is set, since the page is then open to anyone on the LAN;
   - never pass `--confirm-deletes`: a plan with a `FORMAT DELETES` block shows the CLI command instead;
@@ -187,14 +187,16 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
   `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade` and `integrity_scan.replace_corrupt` keep
-  their own buttons and danger confirms. Keys are never fields, only the names of the variables that hold them.
+  their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
+  hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
   The Prowlarr card (optional, also the wizard's step 5) holds only its address and `api_key_env`; the wizard, which
   sends only the address, names `PROWLARR_API_KEY`. The Transmission, Deluge and rTorrent cards hold only the keys
   `DL_CLIENT_KEYS` allows and run arrtool's own block check (`dl_client_conf_errors`) before the confirm page. None
   of their fields turns a writer on: each card's one writer switch (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`, below) is its own danger confirm, shown once the card is set up. A Name for its … field a block can't
   do without, left blank, gets the default name the line under it shows (`env_placeholder`, the same
-  `DEFAULT_KEY_ENV` name the wizard gives). Like every config save, the model check runs before the confirm page as well as in `save_config`;
+  `DEFAULT_KEY_ENV` name the wizard gives), or the next name nothing else uses (`free_key_env`) when another setting
+  holds that one; a download client's optional login is named only when one is pasted on the confirm page. Like every config save, the model check runs before the confirm page as well as in `save_config`;
   a refused card comes back open with what was typed (a variable name only if it is one, an address only with no
   `@` or `?`: never a key). An address can't be blanked on a configured card: **Remove X…** (`integration_remove`)
   takes the whole block out through the same config save (confirm page, staged-clash check, model check, backup,
@@ -302,7 +304,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   saved values are bound to that target (`notify:<type>:<url_env>`, `arrtool.notify_binding`), as an arr's key is
   bound to its address: a second target naming the same variable turns the saved value "moved" instead of sending
   it there. A value 1.0.2 saved (bound to `""`) stays in use while one target alone names its variable. Add a
-  notification target refuses a variable a library, an app or another target already uses.
+  notification target refuses a variable a library, an app or another target already uses; a blank name is made for
+  the target (`DISCORD_URL`, or `DISCORD_2_URL` when that one is used), and its URL is pasted on the confirm page.
 - **Turn on and run now…** saves `service.jobs.<job>` and then calls Run now, only where `turn_on_ok`
   allows it: jobs in `RUN_NOW`, with no `--apply`, not in `TURN_ON_NEVER` or `CONFIG_HELD_WRITERS` (never
   queue-clean, the sweep, apply, repair-imports, plex-addedat, media-addedat, leaving-soon or detect-deletions).
@@ -378,6 +381,25 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Libraries → Start the jobs** (`start_jobs`) is the same config save: it removes the first start's `_seeded_by`
   line and nothing else (refused when it is gone). Libraries stay in their modes and no writer switch changes. Undo:
   Config backups → Roll back.
+- **Secrets pasted on a save's confirm page** (1.0.6, R3) are not a new write either. The confirm page of an
+  Integrations card's Save… (not its `part` forms), **Add another X…**, **Add target…** and a library's **Add…** draws an
+  empty field (`paste~FIELD`, never a value) for each secret that save names and that has no key saved for it yet
+  and no container variable (`paste_slots`: only the block, server, target or library being saved). The handler takes
+  every `paste~` field out of the form before anything else reads it (no hidden field, typed-fields copy, redirect,
+  flash or log line holds it). Only the confirmed post uses them: each must be a field the page offered, and passes the
+  Keys gate's own value rules (`key_value_check`) before anything is written; while another key test runs the save is
+  refused. Then the config save runs as always (staged-clash check, model check, backup), and after it each secret
+  goes through `save_key` (`secrets.json`, 0600, bound to the address it was saved for), then one `test-key` for an
+  app (a notification secret is not tested: Send test sends one). A pasted optional login (a download client's user
+  name or password, an ntfy token, Apprise URLs) names its variable in that same save. A blank field changes nothing.
+  An optional one whose value is still saved for that address (its Advanced name blanked, a removed target added
+  again) is named again and gets no field (`_reuse_saved_env`), so a saved login or token is never dropped, asked for
+  again or replaced here; a re-added target says it sends to the one saved before (replace it on Keys). A secret the
+  store can't take after the config is saved (a full disk) is said by name, and the rest still go through; a save
+  that changes nothing says its pasted secrets were not saved.
+  A configured download-client card's Save… with nothing else to change and no login yet shows an info confirm
+  (**Save the login**) with only those login fields; it posts the same config save, which then names the login.
+  Undo: as for Keys → Save and test.
 - **Key fields in the integration cards and the wizard** are not a new write. A card's field is its own form posting
   to the Keys gate (`/settings/key`, `env` and `value`, plus `card`: the card's block name, checked against the fixed
   list of cards, which only says where the answer goes back to), which saves only a variable the config already uses.
@@ -482,7 +504,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   service and again in arrtool:
   one allowlisted version read through the client's read-only class. Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
-  danger confirm (`confirmed=1`); only a name already saved there. Keys also lists the saved keys no setting names
+  amber confirm (`confirmed=1`; the key can be saved again); only a name already saved there. Keys also lists the saved keys no setting names
   (`unused_key_rows`: a library or app taken out by hand, or one saved on the wizard's step 5 whose Save never ran),
   names and dates only, each with this same Remove…, so no saved key is out of the page's reach. Undo: save the key
   again on Keys.
@@ -712,9 +734,11 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
-  downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** is amber with the
-  same kind of tick box: the label can be put back), Changes to apply's **Discard staged changes…**, Keys' **Remove…** and
-  a webhook's **Remove…** / **Rotate…** (each described in its own section).
+  downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** and To fix's
+  **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back) and a
+  webhook's **Remove…** (each described in its own section). Amber, no tick box (1.0.6: the change can be put right
+  again): Changes to apply's **Discard staged changes…**, Keys' **Remove…**, a webhook's **Rotate…**, the viewer
+  token's **Rotate…** and Login's **Log out everywhere…**.
 
 ## Restore and rename from the page
 
@@ -864,10 +888,11 @@ an undo (`…-undo-…` journal).
 | Undo this run… | Media servers → Jellyfin / Emby (newest run), Activity log | `/undo/run` `journal=` | `media-addedat --server=<kind> --undo <journal> --page`, then `… --apply --understood` |
 | Undo this run… | Leaving Soon (newest run), Activity log | `/undo/run` `journal=` | `leaving-soon --undo <journal> --page`, then `… --apply --understood` |
 | Undo this run… | Activity log → Undo (each `res-label-*` journal; 1.0.5) | `/undo/run` `journal=` | `fix-resolution-label --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `replace-label-*` journal; 1.0.6) | `/undo/run` `journal=` | `relabel-replace --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, while that
   job is running, cross-origin, and for a viewer.
-- `journal` is a file name, never a path: it must match one of the four run-journal patterns (an undo's own
+- `journal` is a file name, never a path: it must match one of the five run-journal patterns (an undo's own
   journal never does) and be in the service's own journals folder, which the service lists itself.
 - The first press runs the undo's dry run (reads only) and shows every item it would put back (title, what, now →
   after) on a **danger confirm** (red banner) with the tick box *I read the list: undo these changes*. The service
@@ -1338,6 +1363,85 @@ it wrongly.
   RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A failed Refresh is
   retried next run. It never deletes, unmonitors or searches.
 
+### Give files a low score from To fix (the page's "Let the upgrade search replace…")
+
+Only files with a legacy label (`LEGACY264`, `LEGACY265`, `LEGACY264HQ`, `LEGACY264LO`; never a file with a real
+release group), whose score keeps the upgrade search from ever replacing them, for one of three reasons (`--reason`,
+named per file in the confirm, the journal and the undo):
+
+- `first-track`: To fix → **Audio language** (`area=language`, from import-check), the first (or default) audio track
+  is a language you don't want while a wanted one is in the file ("the first audio track is Hindi (tracks: Hindi,
+  English)"). The advice leads with the fix that downloads nothing (the media server's preferred audio language, per
+  user).
+- `no-language`: To fix → **Audio language**, no track in a wanted language ("audio is hin; wanted English"): only what
+  import-check's language check reports, its exclusions unchanged.
+- `small`: To fix → **Encodes far smaller** (`area=size`, group-audit's `size_outliers`), a `LEGACY265` file under 0.4 ×
+  the median GB/h of the library's other `LEGACY265` files at that resolution and codec (at least 5): group-audit's
+  own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
+  `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
+  cap of 300 as before. A legacy-labelled row there gets only this button, never the red **Replace file…** the
+  real groups' rows have.
+
+The button gives such a file the label `LEGACYREPLACE`: its own format (plan → apply, `data/tiers.json`
+`legacy_labels.legacyreplace`) scores 100, under every rank, so the upgrade search replaces the file at its normal
+pace.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labelled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
+| Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labelled file of the ticked rows |
+
+- Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
+  and for a viewer.
+- `id` is a To fix row id (an Encodes far smaller row's is `size:LIB:FILE_ID`, the file's id in the arr, so two files
+  of one name are two rows; the row gets the button only when its own file id is the gate's file). The service maps
+  it to the library and each file's id, stored label and reason from the import check's or group-audit's report it
+  read itself (`Service.replabel_rows`, the language rows grouped by `language_fix_groups` exactly as To fix shows
+  them); nothing else comes from the request. The confirm page carries the dry run's files back as hidden `file=`
+  fields (`LIB:FILE:LABEL:REASON`, each checked with `REPLABEL_FILE_RX`; none, more than 200 or one that doesn't
+  match refuses the press before anything runs): the apply writes only files that are both on that list and offered
+  by the reports now, so a report that changed between the confirm and the press can add nothing the owner didn't
+  see. Only files whose stored
+  label is one of the four legacy labels (`LEGACY265` alone for `small`), only a Radarr/Sonarr library in
+  the config that isn't read only (protect mode) or add-on. A ticked row it can't act on is left out and counted. A
+  report from before 1.0.6 has no label per file: no button until the next check. arrtool checks the same again
+  (`REPLABEL_FILE_RX`, ending in `\Z`, the reason one of the three; a protected or add-on library, or one not in the config, is refused).
+- **The format first:** `relabel-replace` reads the arr's custom formats and the title's profile; a file is left as it
+  is unless the arr has the `Legacy import (replace)` format and the profile scores it lower than the file's
+  current label. Before the plan is applied, the confirm says **Apply the plan first** (Changes → Apply), lists
+  nothing and has no button.
+- **Left as they are, with the reason:** a remux (`Legacy remux` keeps it on purpose), a title or season that isn't
+  monitored, a profile with upgrades off (a Keep title), a file whose label changed since the check or whose reason no
+  longer holds.
+- **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
+  before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete. The version gate applies.
+  The replacement happens later through the upgrade search's own searches and the arr's own upgrade, by the profile's
+  usual rules.
+- **Confirm:** the first press runs the dry run (reads only) and shows each file (title, file, library, its audio,
+  reason, label now → after) and the files left as they are with why, on an amber confirm (the label can be put back) with the
+  tick box *I read the list: give these files the low score, so the upgrade search replaces them*. It says what
+  happens later (new copies are downloaded at the upgrade search's pace and replace these files), what stays (nothing
+  is deleted, moved, renamed or searched now) and what can't be undone (a file already replaced). The service
+  refuses without the tick box, and arrtool refuses `relabel-replace --apply` without `--understood` before it reads
+  anything.
+- **Cap:** at most 200 files a press (`REPLABEL_MAX`): the service passes no more (the rest are counted, for another
+  press) and arrtool refuses more `--file`s and stops at `--max`.
+- **Re-check:** the dry run and the apply each read the file again and leave it alone when its id or label differs
+  from what the check saw, or its reason no longer holds (its audio, or for `small` the library's `LEGACY265` band
+  read again); the apply reads it once more right before its write.
+- **Journal:** `journals/replace-label-….jsonl`, an attempt then ok / error / unknown row per file with the library, the
+  file id, the title, the reason, `releaseGroup` after and before only, `kind: replace-label`; never the record.
+- **Undo:** **Undo this run…** on Activity log → Undo (Runs you can undo), the journal-undo gate of "Undo a
+  media-server run" above with this journal kind added (`undo_spec`: only `replace-label-YYYYmmdd-HHMMSS.jsonl` in the
+  service's own journals folder). Its first press runs `relabel-replace --undo JOURNAL --page` (a dry run) and lists
+  each file still labelled `LEGACYREPLACE`, now → after, on the danger confirm with *I read the list: undo these
+  changes*; the service and arrtool (`--page --apply` refuses without `--understood`) both check the tick box. The
+  apply reads each file again right before its write and leaves one whose label changed since (an upgrade replaced
+  it: a new file id, counted as no longer there); only back to a legacy label; at most 200 files a run; journaled in
+  `replace-label-undo-….jsonl`. On the command line: `relabel-replace --undo JOURNAL` (dry run), then `--apply`;
+  `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
+  one on import, into its Recycle Bin if one is set).
+
 ## CLI writers
 
 Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
@@ -1351,6 +1455,9 @@ starting app said it, and the arr may have applied the write.
   the run expected.
   - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files); `relabel-hq`: a big x264 file (at or above
     `hq_gbh` GB/h, under the Large x264 size, not a low-quality group) → `LEGACY264HQ`.
+  - `relabel-replace` (`replace-label-…jsonl`): a legacy-labelled file whose first audio track isn't a wanted language
+    (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
+    from To fix" above for the gate, cap, journal and undo).
   - `relabel-groups`: the instance's `group_relabel` map (e.g. `E` → `Wrath`), refused where any format would score
     the file differently. The one write a rename-only protected library takes (`Client._rename_write`: the body
     compared field by field, the new group one of its `group_relabel` names).
@@ -1438,7 +1545,7 @@ starting app said it, and the arr may have applied the write.
   `token_for` down for them (`"all"`, every page behind the login, is the default). A token shorter than
   `TOKEN_MIN` (16 characters) gets a warning on the status page.
 - **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
-  a danger confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
+  an amber confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
 - **Connection limits** (service.py; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers

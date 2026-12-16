@@ -102,6 +102,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 1050
+  - trash_ids: [e5e2c7eacc83869c8b0993231f28a2d8]  # Legacy import (replace)
+    assign_scores_to:
+      - name: 1080p
+        score: 100
   - trash_ids: [ec4cc9bef9f96a583d93be86cd4b417b]  # LQ
     assign_scores_to:
       - name: 1080p

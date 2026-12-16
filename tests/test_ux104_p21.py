@@ -181,8 +181,8 @@ class NoButtonReasons(unittest.TestCase):
         h = S._storage_hogs({"files": {"at": "x", "files": files}, "libs": LIBS, "ov": {}}, {})
         self.assertEqual(h.count("have no Stage: Efficient button"), 1)
         # A4 (round 26 check): the same "read more" fold as About this list, above the Download line
-        self.assertIn("<details class='hfold effmiss'><summary>Why some rows have no Stage: Efficient button in "
-                      "radarr and radarr-b<", h)
+        self.assertIn("<details class='hfold effmiss'><summary>Why rows in radarr and radarr-b have no Stage: "
+                      "Efficient button<", h)
         self.assertLess(h.index("effmiss"), h.index("Download this list"))
         self.assertLess(h.index("About this list"), h.index("effmiss"))
         self.assertNotIn("<p class=warn><b>No Stage", h)

@@ -227,7 +227,7 @@ class WhatIfRender(unittest.TestCase):
         self.assertNotIn("optgroup", flat)
         self.assertIn("<option value='t1' selected>", flat)
         form = S.whatif_form(["prof", "t1"], by_lib=[("radarr", ["prof"])])
-        self.assertIn("can't be picked here: they don't follow group lists", _html.unescape(form))
+        self.assertIn("can't be picked here: it takes its groups from the x264 ranks", _html.unescape(form))
 
 
 class WhatIfPage(C.ServiceBase):

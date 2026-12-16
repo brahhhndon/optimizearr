@@ -89,8 +89,9 @@ class ResolvedReachesHighOnly(unittest.TestCase):
 
 class Badge(unittest.TestCase):
     def test_indexer_not_counted_twice(self):
+        # 1.0.6 M28: Apps' number no longer holds the indexers, so System adds both
         nav = S.nav_html("/", 0, {"/apps": (2, "warn"), "/indexers": (1, "warn")})
-        self.assertIn("title='2 in System to look at'", nav)
+        self.assertIn("title='3 in System to look at'", nav)
         nav = S.nav_html("/", 0, {"/indexers": (1, "warn")})                # Indexers alone still shows
         self.assertIn("title='1 in System to look at'", nav)
 
@@ -359,7 +360,7 @@ class TrendsReadOnly(unittest.TestCase):
              "free_now": 7.9e12, "free": [8e12, 7.9e12], "days_left": 400}
         libs = {"radarr": dict(v), "radarr-4k": dict(v, x265_now=100.0, misscored_now=0)}
         h = S.render_trends(libs, [], None, "", read_only=["radarr-4k"])
-        self.assertIn("Not checked: radarr-4k (Read only)", h)
+        self.assertIn("Not checked: radarr-4k (read-only)", h)
         self.assertNotIn(">radarr-4k<", h)
         self.assertIn(">radarr<", h)
 

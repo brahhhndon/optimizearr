@@ -611,7 +611,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertNotIn("e.g. Some.Title.2023.1080p.WEB-DL.HEVC.x265-HEVC", t)
         # the 24 not released yet are one line, not counted (1.0.4, 4.F23)
         self.assertIn("Requests not in your media server yet (1 to do, 1 note)", area("requests"))
-        self.assertIn("Encodes far smaller than their group's norm (5)", area("size"))
+        self.assertIn("Encodes far smaller than their group's norm (7)", area("size"))
         # 169 Keep ideas in two libraries with no Keep: one line each (1.0.4, 4.11)
         self.assertIn("Often-watched titles to protect (0 to do, 2 notes)", area("keep"))
         self.assertIn("Looping titles: replaced with worse, or back and forth (18)", area("loops"))
@@ -704,7 +704,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         md = [f for f in os.listdir(APPLIED.svc.state_dir) if re.match(r"^audit-\d{8}-\d{6}\.md\Z", f)]
         self.assertEqual(md, [f"audit-{last:%Y%m%d-%H%M%S}.md"])
         t = text(get(APPLIED.port, "/trends")[1])
-        self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 of 8 libraries", t)
+        self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 of the 8 libraries it read", t)
         self.assertIn("Files 9,355 across libraries", t)
 
     def test_wizard_profiles_step_answers(self):

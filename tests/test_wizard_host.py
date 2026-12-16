@@ -614,7 +614,7 @@ class Step4NothingToPick(unittest.TestCase):
             v["mode"] = "protect"
         html = S._wiz_profiles(d, W.ctx(cfg))
         self.assertIn("Nothing to pick here: every library is Read only", html)
-        self.assertIn("href='/wizard?step=3'>Back to step 3</a>", html)
+        self.assertIn("href='/wizard?step=3'>‹ Back to step 3</a>", html)
         self.assertIn("Skip this step ›", html)
         self.assertNotIn("Read the profiles", html)
         self.assertIn("Read only libraries aren&#x27;t scored</summary><ul><li>", html)

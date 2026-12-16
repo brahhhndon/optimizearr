@@ -310,7 +310,7 @@ class Pages(C.ServiceBase):
                 nav = nav_of(body)
                 self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}' aria-current=page>", nav, u)
                 self.assertEqual(nav.count("aria-current"), 1, u)
-                # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge)
+                # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge; one pill alone has only the badge title)
                 self.assertIn("To fix <span class=nsp title='1 problem'><span class=nspi aria-hidden=true>"
                               "<span class='n warn'>1</span></span><span class=sr>1 problem</span></span>", nav, u)
                 self.assertNotIn("<script", body, u)
@@ -443,7 +443,7 @@ class PlexPage(C.ServiceBase):
         html = S.render_plex(d, self.svc.cli_line)
         self.assertIn("No snapshot yet", html)
         self.assertIn("No run recorded yet", html)
-        self.assertIn("nothing has been written to Plex", html)
+        self.assertIn("Nothing has been written to Plex yet, so there is nothing to undo", html)
         wj(os.path.join(self.sd, S.arrtool.ADDEDAT_REPORT), ["not", "a", "report"])
         wj(os.path.join(self.sd, S.arrtool.ADDEDAT_SNAPSHOT), {"sections": "junk"})
         self.assertIsNone(self.svc.plex_page()["last_run"])

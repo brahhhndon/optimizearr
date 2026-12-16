@@ -249,7 +249,7 @@ class WizardWords(unittest.TestCase):
     def test_footer_names_the_keys_saved_at_once(self):
         for i in (2, 3, 4, 5, 6):
             h = S._wiz_page(i, "<form id=wf%d></form>" % i)
-            self.assertIn("Keys you save on steps 2 and 5 are stored right away.", h)
+            self.assertIn("on step 2 when you press Save and test, on step 5 when you press Next.", h)
             self.assertIn("Nothing in the config changes until you press Save on the last step", h)
         self.assertNotIn("Keys you save", S._wiz_page(7, "x"))
 
@@ -337,7 +337,7 @@ class RiskLine(unittest.TestCase):
         self.assertFalse(danger)
         body, fields, label, danger, _ = S.viewer_confirm("token-rotate", {})
         self.assertIn("class=dlg-risk", body)
-        self.assertTrue(danger)                                             # the red confirm, as Remove… is
+        self.assertEqual(danger, "warn")                    # 1.0.6 H1: amber (a new token is there at once)
         self.assertEqual(fields, {"action": "token-rotate"})                # the same POST
         self.assertEqual(label, "Replace the token")
         self.assertIn("the old token can&#x27;t be brought back".replace("&#x27;", "'"), body)
@@ -362,7 +362,7 @@ class ServedViewerRotate(ST.D.HttpBase):
         c, body, _ = self.req("POST", S.VIEWER_POST, h, {"action": "token-rotate"})
         body = body.decode()
         self.assertEqual(c, 200)
-        self.assertIn("dlg dlg-bad", body)
+        self.assertIn("dlg dlg-warn", body)                                 # 1.0.6 H1: amber
         self.assertIn("name='action' value='token-rotate'", body)
 
 
@@ -382,7 +382,7 @@ class Login(ST.D.HttpBase):
         h0, h = self.start_pw()
         body = self.req("GET", "/settings?tab=login", h)[1].decode()
         self.assertIn("<h2>Sessions</h2>", body)
-        self.assertIn(">Log out everywhere</button>", body)
+        self.assertIn(">Log out everywhere…</button>", body)
         sess = body[body.index("<section id=sessions>"):]
         self.assertIn("action='/logout'", sess[:sess.index("</section>")])
         pw = body[body.index("<h2>Password</h2>"):body.index("<section id=sessions>")]

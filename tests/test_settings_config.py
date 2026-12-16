@@ -370,7 +370,8 @@ class Setup(Base):
         self.assertIn("open=tautulli", loc)                 # its card stays open
         self.assertTrue(loc.endswith("#msg"), loc)          # and the browser lands on the note, in view (K1)
         body = self.req("GET", loc.partition("#")[0], self.ck)[1].decode()
-        self.assertIn("<section class=note id=msg role=status tabindex=-1><p>" + S._e(S.NOTHING_TO_SAVE_WORDS), body)
+        self.assertIn("<section class=note id=msg role=status tabindex=-1>" + S.FLASH_CLOSE + "<p>"
+                      + S._e(S.NOTHING_TO_SAVE_WORDS), body)
 
     def test_libraries_save_with_no_edits_is_the_same_note(self):
         # K1b: the Libraries Save with no edits answers as a card Save does, not with a page headed Confirm

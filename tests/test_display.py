@@ -117,8 +117,8 @@ class ConfirmBeforeRemove(D.HttpBase):
         code, body, _ = self.req("POST", "/settings/remove", dict(ck, Accept="text/html"), {"env": "SEERR_API_KEY"})
         body = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("dlg-bad", body)                                          # the red confirm
-        self.assertRegex(body, "<button class='danger'>Remove the [^<]*</button>")
+        self.assertIn("dlg-warn", body)                     # 1.0.6 H1: the amber confirm (it can be saved again)
+        self.assertRegex(body, "<button class='amber'>Remove the [^<]*</button>")
         self.assertIn("name=confirmed value=1", body)
         # K25: said once (Undo: none), and Cancel goes back to the key's row on Keys
         self.assertNotIn("This can&#x27;t be undone.", body)
@@ -147,12 +147,13 @@ class ConfirmBeforeRemove(D.HttpBase):
         page = self.req("GET", "/settings?tab=integrations", ck)[1].decode()        # Webhooks: on Integrations
         self.assertIn(">Rotate…</button>", page)
         self.assertIn("<button class='del'>Remove…</button>", page)
-        for action, label in (("remove", "Remove the Radarr webhook"), ("rotate", "Make a new Radarr URL")):
+        for action, label, tone, cls in (("remove", "Remove the Radarr webhook", "dlg-bad", "danger"),
+                                         ("rotate", "Make a new Radarr URL", "dlg-warn", "amber")):   # 1.0.6 H1
             code, body, _ = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": action})
             body = body.decode()
             self.assertEqual(code, 200)
-            self.assertIn("dlg-bad", body)
-            self.assertIn(f"<button class='danger'>{label}</button>", body)
+            self.assertIn(tone, body)
+            self.assertIn(f"<button class='{cls}'>{label}</button>", body)
             self.assertNotIn("/api/webhooks/radarr/", body)                     # no new URL made yet
             self.assertEqual(json_dump(hooks()), before, action)               # nothing changed yet
             self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, {"source": "radarr", "action": action})[0], 400)

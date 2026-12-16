@@ -28,7 +28,7 @@ with your dataset path and time zone:
 ```yaml
 services:
   optimizearr:
-    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.0.5
+    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.0.6
     restart: unless-stopped
     stop_grace_period: 70s          # lets the upgrade search end its batch on a stop or update
     environment:

@@ -54,6 +54,15 @@
       }
     },
     {
+      "name": "Not legacy (replace)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACYREPLACE)$"
+      }
+    },
+    {
       "name": "Not legacy x264 LO",
       "implementation": "ReleaseGroupSpecification",
       "negate": true,

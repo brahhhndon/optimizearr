@@ -117,7 +117,7 @@ class Rows(C.ServiceBase):
                  "problems": ["audio is ita; wanted English"]}]}}})
         rows = {i["what"]: i for i in self.area(svc, "language")}
         a, b, c = rows["Film A (2001)"], rows["Film B (2002)"], rows["Show C S01"]
-        self.assertTrue(a["fix"].startswith("English is in the file, just not first"))
+        self.assertTrue(a["fix"].startswith(S.LANG_FIRST_PLAIN_LEAD + "English is in the file, just not first"))
         self.assertFalse(a.get("acts"))                                  # nothing to search for
         self.assertEqual(a.get("ref"), ("radarr", 5))
         self.assertIn("Spanish", a["detail"])
@@ -450,7 +450,8 @@ class ReviewTitleAndLinks(C.ServiceBase):
             {"title": "Film O", "year": 2003, "item_id": 8, "file_id": 80, "file": "Film.O.mkv",
              "problems": ["first audio track is rus (rus/jpn); players start with it"]}]}}})
         r = self.area(svc, "language")[0]
-        self.assertTrue(r["fix"].startswith("The original language is in the file, just not first"), r["fix"])
+        self.assertTrue(r["fix"].startswith(S.LANG_FIRST_PLAIN_LEAD + "The original language is in the file, just not first"),
+                        r["fix"])
         self.assertNotIn("isn't needed", r["fix"])
 
     def test_notes_only_tab_is_in_the_bar_and_notes_never_alert(self):
@@ -491,7 +492,8 @@ class BigDemo(unittest.TestCase):
     def test_language_rows_split_twelve_and_twelve(self):
         t = text(get(DEMO.port, "/fix?area=language")[1])
         self.assertIn("What to do: No track in English", t)          # no count in the band (R9)
-        self.assertIn("What to do: English is in the file, just not first", t)
+        self.assertIn("English is in the file, just not first", t)
+        self.assertIn("What to do: Legacy-labelled files", t)                # 1.0.6 V5: each band says which rows
         self.assertEqual(t.count("the first audio track is"), 12)
         self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
         self.assertNotIn("(spa/eng)", t)

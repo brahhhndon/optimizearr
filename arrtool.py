@@ -38,6 +38,11 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
   fix-resolution-label [--file LIB:FILE:QUALITY:WxH ...] [--page] [--apply --understood] [--undo JOURNAL]
                                files labelled 2160p whose video is smaller: the label alone becomes the same source
                                at the measured resolution (the page's Set to 1080p… on To fix → 4K HDR)
+  relabel-replace [--reason first-track|no-language|small] [--file LIB:FILE:LABEL:REASON ...] [--page]
+                  [--apply --understood] [--undo JOURNAL]
+                               legacy-labelled files a new copy would fix (first audio track not a wanted language,
+                               no wanted language, a LEGACY265 file far smaller than its band) -> LEGACYREPLACE,
+                               scored low, so the upgrade search replaces them
   relabel-groups [--apply]     group_relabel (e.g. "E" -> "Wrath"); refused where it would change any score
   relabel-files --library L --stored S --found F [--page] [--apply --understood] [--max N]
                                the page's Relabel…: files stored as S but named …-F (a known group) get F
@@ -69,7 +74,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -1157,7 +1162,8 @@ class Builder:
         S = self.scores()
         out = [("Large x264 (legacy import)", common + [spec("LEGACY264", "ReleaseGroupSpecification", "^(LEGACY264)$",
                                                            required=True)], S["legacy264"])]
-        known = {"LEGACY264", "LEGACY265", "LEGACY264LO", "LEGACY264HQ"} \
+        # every legacy label (LEGACY264, …HQ, …LO, LEGACY265, LEGACYREPLACE) scores as its own format, never as "other group"
+        known = {tag for _, tag in self.d["legacy_labels"].values()} \
             | {n for t in self.d["x265_tiers"].values() for n in t["names"]} \
             | set(self.d["lq_groups"]) | set(self.d["lq_soft"])
         tx = [spec("x264", "ReleaseTitleSpecification", self.m.rx("x264"), required=True)] if x264_text else []
@@ -1182,7 +1188,10 @@ class Builder:
     def not_legacy(self, lo=False):
         out = [spec("Not legacy x264", "ReleaseGroupSpecification", "^(LEGACY264)$", True, True),
                spec("Not legacy x264 HQ", "ReleaseGroupSpecification", "^(LEGACY264HQ)$", True, True),
-               spec("Not legacy x265", "ReleaseGroupSpecification", "^(LEGACY265)$", True, True)]
+               spec("Not legacy x265", "ReleaseGroupSpecification", "^(LEGACY265)$", True, True),
+               # relabel-replace's label: its own low score is what it scores (a guard's -10000 on top would let any
+               # release replace it, junk included)
+               spec("Not legacy (replace)", "ReleaseGroupSpecification", "^(LEGACYREPLACE)$", True, True)]
         if lo:
             out.append(spec("Not legacy x264 LO", "ReleaseGroupSpecification", "^(LEGACY264LO)$", True, True))
         return out
@@ -7342,7 +7351,7 @@ def hq_candidates(model, n, cli, app):
     out = []
     for it, f in iter_files(cli, app, [i for i in items if variant_of(profs.get(i["qualityProfileId"], "")) is None]):
         g = (f.get("releaseGroup") or "").strip()
-        if file_codec(f) != "x264" or g.upper() in ("LEGACY264HQ", "LEGACY264LO", "LEGACY265") or g.lower() in lq:
+        if file_codec(f) != "x264" or g.upper() in ("LEGACY264HQ", "LEGACY264LO", "LEGACY265", "LEGACYREPLACE") or g.lower() in lq:
             continue
         # the label's format matches on the group alone: only a 1080p non-Remux file is what "HQ x264" means (a
         # 720p or 2160p file, or a Remux, would be lifted to the label's score and never upgraded)
@@ -8371,6 +8380,393 @@ def reslabel_undo(model, args):
           + (f"; {over} more than this run's cap of {RESLABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
           + (f"; {gone} no longer exist" if gone else "")
+          + (f"; journal: {journal.path}" if journal else ""))
+    return 0
+
+
+# ================================================================= relabel-replace (To fix: "Let the upgrade search
+# replace it…")
+# A legacy-labelled file (LEGACY264 / LEGACY265 / LEGACY264HQ / LEGACY264LO, never a real release group) that has a
+# problem a new copy would fix, for one of three reasons (REPLABEL_REASONS):
+#   first-track  its first (or default) audio track is a language you don't want while a wanted one is in the file
+#                behind it ("the first audio track is Hindi (tracks: Hindi, English)"), language_problem's own sentence;
+#   no-language  no audio track in a wanted language or the original one ("audio is hin; wanted English"), only what
+#                language_problem reports (its 1.0.5 exclusions stay: subtitles, a foreign original, a wrong tag);
+#   small        a LEGACY265 file far smaller than the library's other LEGACY265 files at that resolution: group-audit's
+#                own size_outliers rule (under 0.4 x the band's median GB/h, at least 5 files), the x265 counterpart
+#                of relabel-lo.
+# Its legacy label scores it high (LEGACY265 5600, the cutoff), so the upgrade search never replaces it. relabel-replace
+# gives it LEGACYREPLACE (data/tiers.json legacy_labels.legacyreplace, scored 100: under every ranked tier), so the
+# upgrade search replaces it at its own pace. The write is write_label's (releaseGroup alone, the record read again
+# right before, the reason checked again), journaled first in its own kind (replace-label-….jsonl, each row with its
+# reason) with its own undo (--undo JOURNAL, also the page's Undo this run…). Never a protected or add-on library, never
+# a remux (Legacy remux keeps those), never a title whose profile doesn't upgrade, and never before the plan has put the
+# LEGACYREPLACE format in the arr with a lower score than the label it replaces.
+REPLABEL_KEY = "legacyreplace"
+REPLABEL_FROM = ("LEGACY264", "LEGACY265", "LEGACY264HQ", "LEGACY264LO")
+REPLABEL_FROM_KEYS = {"LEGACY264": "legacy264", "LEGACY265": "legacy265", "LEGACY264HQ": "legacy264hq",
+                      "LEGACY264LO": "legacy264lo"}
+REPLABEL_REASONS = ("first-track", "no-language", "small")
+REPLABEL_REASON_WORDS = {"first-track": "a wanted language is in it, but not first",
+                         "no-language": "no audio track in a wanted language",
+                         "small": "far smaller than the library's other LEGACY265 files"}
+REPLABEL_SMALL_FROM = ("LEGACY265",)  # the size reason: x265 legacy files only (relabel-lo covers small x264)
+REPLABEL_MAX = 200                    # files one press may relabel (the page passes no more; arrtool refuses more)
+REPLABEL_UNDERSTOOD = "I read the list: give these files the low score, so the upgrade search replaces them"
+REPLABEL_KIND = "replace-label"
+REPLABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):(LEGACY26[45](?:HQ|LO)?):"
+                              r"(first-track|no-language|small)\Z")
+REPLABEL_LIST = 200                   # rows the page's JSON lists (the cap: every row it would relabel)
+AUDIO_ORDER_RX = re.compile(r"^(first|default) audio track is ")
+
+
+def replace_label(model):
+    """(the format's name, the label) relabel-replace gives: data/tiers.json legacy_labels.legacyreplace"""
+    name, tag = model.d["legacy_labels"][REPLABEL_KEY]
+    return name, tag
+
+
+def audio_order_problem(f, item, wanted=("English",), default_lang=None):
+    """language_problem's "first / default audio track is X" sentence when a wanted language is in the file too (only
+    behind the track players start with), else None"""
+    lp = language_problem(f, item, wanted, default_lang)
+    if not lp or not AUDIO_ORDER_RX.match(lp):
+        return None
+    langs = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG]
+    return lp if _lang_hit(langs, _lang_set(list(wanted))) else None
+
+
+def audio_missing_problem(f, item, wanted=("English",), default_lang=None):
+    """language_problem's "audio is X; wanted Y" sentence (no track in a wanted or the original language), else None:
+    exactly what the import check reports, its exclusions included"""
+    lp = language_problem(f, item, wanted, default_lang)
+    return lp if lp and LANG_MISSING_RX.match(lp) else None
+
+
+def small_legacy265(pairs):
+    """{file id: size_outliers row} for the LEGACY265 files of one library that group-audit's size rule flags: the
+    library's own LEGACY265 band per resolution and codec, under 0.4 x its median GB/h, with at least 5 files.
+    pairs: [(item, file)] of the whole library"""
+    own = [(it, f) for it, f in pairs if (f.get("releaseGroup") or "").strip() in REPLABEL_SMALL_FROM]
+    return {r["file_id"]: r for r in size_outliers(size_bands(own)) if r.get("file_id") is not None}
+
+
+def replace_reason_problem(reason, f, item, wanted, default_lang, small):
+    """the reason's problem in words when it still holds for this file, else None. small: small_legacy265's answer
+    for the file's library"""
+    if reason == "first-track":
+        return audio_order_problem(f, item, wanted, default_lang)
+    if reason == "no-language":
+        return audio_missing_problem(f, item, wanted, default_lang)
+    if reason == "small":
+        r = (small or {}).get(f.get("id"))
+        if r and (f.get("releaseGroup") or "").strip() in REPLABEL_SMALL_FROM:
+            return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
+                    f"({r['n']} files)")
+    return None
+
+
+def _replabel_item(cli, app, f, cache):
+    """the movie or series a file belongs to (cached), or {}"""
+    item = f.get("movieId") if app == "radarr" else f.get("seriesId")
+    if not isinstance(item, int) or isinstance(item, bool) or item <= 0:
+        return {}
+    if item not in cache:
+        try:
+            cache[item] = cli.get(f"/movie/{item}" if app == "radarr" else f"/series/{item}") or {}
+        except RuntimeError:
+            cache[item] = {}
+    return cache[item]
+
+
+def _replabel_title(app, it, f):
+    t = str(it.get("title") or "?") + (f" ({it['year']})" if it.get("year") else "")
+    sn = f.get("seasonNumber")
+    if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool):
+        t += f" S{sn:02d}"
+    return t[:200]
+
+
+def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts):
+    """"" when relabel-replace may relabel this file, else why it is left as it is (plain words)"""
+    g = (f.get("releaseGroup") or "").strip()
+    if g not in REPLABEL_FROM:
+        return f"its release group is {g or '(none)'}, not a legacy import label: the upgrade search already treats it " \
+               "by its group"
+    q = f.get("quality") or {}
+    if "remux" in json.dumps(q).lower():
+        return "a remux: Legacy remux keeps it on purpose, and a new copy would be an encode"
+    if not it.get("monitored"):
+        return "the title isn't monitored, so the upgrade search never looks for it"
+    if app == "sonarr":
+        sm = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
+        if sm.get(f.get("seasonNumber")) is False:
+            return "its season isn't monitored, so the upgrade search never looks for it"
+    if not prof:
+        return "its quality profile wasn't found in the arr"
+    if prof.get("upgradeAllowed") is False:
+        return f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search replaces it"
+    new = pscore.get(fmt_id)
+    old = pscore.get(label_fmts.get(g))
+    if not isinstance(new, int) or not isinstance(old, int) or new >= old:
+        return (f"its profile '{prof.get('name')}' doesn't score the new label lower than {g} yet: apply the plan "
+                "first (Changes → Apply)")
+    return ""
+
+
+def cmd_relabel_replace(model, args):
+    """legacy-labelled files with a problem a new copy fixes (REPLABEL_REASONS: the first audio track isn't a wanted
+    language while one is in the file; no wanted audio language at all; a LEGACY265 file far smaller than its band)
+    get the LEGACYREPLACE label (scored low), so the upgrade search replaces them. --file=LIB:FILE:LABEL:REASON (the
+    page: the To fix rows' files as the import check or group-audit saw them; one whose label changed, or whose reason
+    no longer holds, is left alone), else every such file of the libraries (--only) for the --reason(s) asked (all
+    three by default). Without --apply: a dry run (reads only). --apply needs --understood (the confirm's tick box),
+    stops at REPLABEL_MAX files, reads each file again right before its write (label and reason) and journals first
+    (journals/replace-label-….jsonl; undo: --undo JOURNAL). Never a protected or add-on library. With --page the last
+    line is JSON for the page."""
+    if getattr(args, "undo", None):
+        return undo_page(args, lambda: replabel_undo(model, args))
+    if args.apply and not args.understood:
+        die(f"relabel-replace --apply needs --understood (the confirm page's tick box: \"{REPLABEL_UNDERSTOOD}\"); "
+            "nothing changed")
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = REPLABEL_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1):
+            die("relabel-replace: --file is LIBRARY:FILE_ID:LABEL:REASON (LABEL one of " + ", ".join(REPLABEL_FROM)
+                + "; REASON one of " + ", ".join(REPLABEL_REASONS) + ")")
+        p = (m.group(1), int(m.group(2)), m.group(3), m.group(4))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if len(picks) > REPLABEL_MAX:
+        die(f"relabel-replace: at most {REPLABEL_MAX} files at once ({len(picks)} asked); nothing changed")
+    reasons = [r for r in (getattr(args, "reason", None) or REPLABEL_REASONS)]
+    for r in reasons:
+        if r not in REPLABEL_REASONS:
+            die(f"relabel-replace: --reason is one of {', '.join(REPLABEL_REASONS)}")
+    cap = max(1, min(int(getattr(args, "max", None) or REPLABEL_MAX), REPLABEL_MAX))
+    libs = sorted({p[0] for p in picks}) if picks else list(args.only or [])
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"relabel-replace: {n} is not a Radarr or Sonarr library in the config")
+        if picks and model.protected(n):
+            die(f"relabel-replace: {n} is protected (read-only): its files' groups are never changed here")
+        if picks and cfg.get("mode") == "addon":
+            die(f"relabel-replace: {n} is an add-on library: the plan doesn't build the legacy labels' formats there")
+    fmt_name, label = replace_label(model)
+    wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf if args.page else sys.stdout):
+        banner(model, "relabel-replace")
+    clients = connect(model, libs or None)
+    tracks_of = probed_tracks(model)
+    journal = Journal(state_path(model, "journals", f"replace-label-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
+        else None
+    rows, refused, more, done, changed, gone, stopped, missing_fmt = [], [], 0, 0, 0, 0, None, []
+    for n, (cli, app, ver) in sorted(clients.items()):
+        cfg = model.inst(n) or {}
+        if model.protected(n) or cfg.get("mode") == "addon":
+            continue                          # the whole-library scan leaves these out (a --file for one dies above)
+        cfs = cli.get("/customformat") or []
+        fmt_id = next((c.get("id") for c in cfs if isinstance(c, dict) and c.get("name") == fmt_name), None)
+        label_fmts = {tag: next((c.get("id") for c in cfs if isinstance(c, dict) and
+                                 c.get("name") == model.d["legacy_labels"][key][0]), None)
+                      for tag, key in REPLABEL_FROM_KEYS.items()}
+        if fmt_id is None:
+            missing_fmt.append(n)
+        profs = {p.get("id"): p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+        pscores = {pid: {fi.get("format"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)}
+                   for pid, p in profs.items()}
+        items, lib_pairs, small = {}, None, None
+        need_small = any(p[3] == "small" for p in picks if p[0] == n) if picks else "small" in reasons
+        if not picks or need_small:
+            lib_pairs = list(iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series") or []))
+        if need_small:
+            small = small_legacy265(lib_pairs)
+
+        def judge(f, it, reason, fresh_small=None):
+            """(problem, why not) for one file now"""
+            prob = replace_reason_problem(reason, f, it, wanted, default_audio_lang(tracks_of(it, f)),
+                                          small if fresh_small is None else fresh_small)
+            if not prob:
+                return None, ("its audio no longer has this problem" if reason != "small" else
+                              "it is no longer far smaller than the library's other LEGACY265 files")
+            pid = it.get("qualityProfileId")
+            return prob, replabel_why_not(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
+                                          label_fmts)
+        cands = []
+        if picks:
+            for ln, fid, grp, reason in picks:
+                if ln != n:
+                    continue
+                f = _reslabel_read(cli, app, fid)
+                if f is None:
+                    gone += 1
+                    continue
+                it = _replabel_item(cli, app, f, items)
+                if f.get("id") != fid or (f.get("releaseGroup") or "").strip() != grp:
+                    changed += 1
+                    refused.append({"library": n, "file": fid, "title": _replabel_title(app, it, f),
+                                    "name": os.path.basename(str(f.get("relativePath") or ""))[:200], "reason": reason,
+                                    "why": "its label changed since the check that listed it (an upgrade, or by "
+                                           "hand): left as it is"})
+                    continue
+                cands.append((f, it, reason))
+        else:
+            for it, f in lib_pairs:
+                if (f.get("releaseGroup") or "").strip() not in REPLABEL_FROM:
+                    continue
+                dl = default_audio_lang(tracks_of(it, f))
+                reason = next((r for r in reasons if replace_reason_problem(r, f, it, wanted, dl, small)), None)
+                if reason:
+                    cands.append((f, it, reason))
+        for f, it, reason in cands:
+            row = {"library": n, "file": f.get("id"), "item": it.get("id"), "title": _replabel_title(app, it, f),
+                   "name": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200],
+                   "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason}
+            prob, why = judge(f, it, reason)
+            if prob:
+                row["problem"] = prob[:200]
+            if why:
+                refused.append(dict(row, why=why))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            rows.append(row)
+        if not args.apply or stopped or fmt_id is None:
+            continue
+        if any(r["reason"] == "small" for r in rows if r["library"] == n):
+            # the size band read again, so the reason is checked against the library as it is now
+            small = small_legacy265(list(iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series")
+                                                    or [])))
+        ep = "/episodefile" if app == "sonarr" else "/moviefile"
+        for r in [x for x in rows if x["library"] == n]:
+            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
+            if f is None:
+                gone += 1
+                r["result"] = "gone"
+                continue
+            it = _replabel_item(cli, app, f, items)
+            prob, why = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed")
+            if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
+                changed += 1
+                r["result"] = "changed"
+                continue
+            f["releaseGroup"] = label
+            try:
+                journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
+                                {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REPLABEL_KIND,
+                                reason=r["reason"])
+            except RuntimeError as e:
+                stopped = redact(str(e))[:160]
+                r["result"] = "error"
+                break
+            r["result"] = "set"
+            done += 1
+    summary = [f"{len(rows) + more} legacy-labelled file(s) can get {label}"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if missing_fmt:
+        summary.append(f"the format '{fmt_name}' isn't in {', '.join(missing_fmt)} yet: apply the plan first "
+                       "(Changes → Apply), then press this again")
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
+                       + (f"; {gone} no longer exist" if gone else ""))
+        if stopped:
+            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay relabeled")
+    elif gone:
+        summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    if args.page:
+        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why")
+        print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
+                                                          for r in rows[:REPLABEL_LIST]],
+                          "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
+                          "more": more, "needs_plan": sorted(missing_fmt), "format": fmt_name, "label": label,
+                          "summary": summary, "journal": jname}))
+    else:
+        for r in rows:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
+                  f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+        for r in refused:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
+        for s in summary:
+            print("  " + s)
+        if journal:
+            print(f"journal: {journal.path}\nundo: relabel-replace --undo {journal.path} (dry run), then add --apply")
+        else:
+            print("dry run: nothing was sent (add --apply --understood)")
+    if args.apply and missing_fmt and picks and not done:
+        return 1                              # nothing could be relabeled: the format isn't there yet
+    return 1 if stopped else 0
+
+
+def replabel_undo(model, args):
+    """put back the label a relabel-replace run replaced, for each file still at LEGACYREPLACE (one upgraded or changed
+    since stays): write_label's shape, journaled first (replace-label-undo-….jsonl). Only that run's own rows (kind
+    REPLABEL_KIND), only back to a legacy label. At most REPLABEL_MAX files a run; the rest are counted"""
+    try:
+        with open(args.undo) as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+    except (OSError, ValueError) as e:
+        die(f"cannot read the journal {args.undo}: {e}")
+    _, label = replace_label(model)
+    rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REPLABEL_KIND and r.get("method") == "PUT"
+            and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
+            and isinstance(r.get("body"), dict) and r["old"].get("releaseGroup") in REPLABEL_FROM
+            and r["body"].get("releaseGroup") == label
+            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
+            and (not args.only or r.get("instance") in args.only)]
+    if not rows:
+        print("nothing to undo in this journal (no label this command set)")
+        return 0
+    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    journal = Journal(state_path(model, "journals", f"replace-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
+        else None
+    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    for r in reversed(rows):                 # a file the journal holds twice is looked at once: its last row
+        n, path = r["instance"], r["path"]
+        if n not in clients or (n, path) in seen:
+            continue
+        seen.add((n, path))
+        cli, app, ver = clients[n]
+        if path.startswith("/episodefile/") != (app == "sonarr"):
+            continue
+        try:
+            f = cli.get(path) or {}
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):
+                raise
+            gone += 1                        # replaced (an upgrade gives a new id) or deleted: nothing to put back
+            continue
+        if (f.get("releaseGroup") or "").strip() != label:
+            changed += 1
+            continue
+        old = r["old"]["releaseGroup"]
+        if model.protected(n):
+            ronly += 1
+            continue
+        if k >= REPLABEL_MAX:
+            over += 1
+            continue
+        k += 1
+        title = str(r.get("title") or "")[:200]
+        if not getattr(args, "page", False):
+            print(f"  {n}: {title[:40]:40} {os.path.basename(str(f.get('relativePath') or ''))[-50:]}  {label} -> {old}")
+        undo_row(title, f"release group ({n}; {r.get('reason') or '?'})", label, old)
+        if args.apply:
+            f["releaseGroup"] = old
+            journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": label},
+                            file=r.get("file"), title=title, kind=REPLABEL_KIND + "-undo",
+                            undo_of=os.path.basename(args.undo))
+    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
+          + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
     return 0
 
@@ -22744,7 +23140,9 @@ def language_problem(f, item, wanted=("English",), default_lang=None):
     if not known:
         return None
     want = " or ".join(dict.fromkeys(x for x in [orig] + list(wanted) if x))
-    tagged = title_language_tag(f, known)
+    # a language word in the title explains a tag only when that tag is unwanted: "Johnny English" tagged eng is
+    # simply right (1.0.5 flagged it before checking)
+    tagged = None if _lang_hit(known, ok) else title_language_tag(f, known)
     if tagged:
         return (f"audio is tagged {tagged[0]}, and \"{tagged[1]}\" is a word in the title: probably a wrong tag, "
                 "not a dub")
@@ -22850,7 +23248,10 @@ def cmd_import_check(model, args):
             if probs:
                 rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                              "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
-                             "item_id": it.get("id"), "file_id": f.get("id"), "problems": probs})
+                             "item_id": it.get("id"), "file_id": f.get("id"), "problems": probs,
+                             # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
+                             # search replace these…" (relabel-replace) only for a legacy label
+                             "group": str(f.get("releaseGroup") or "").strip()[:100]})
         out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows}
         total += len(rows)
         print(f"\n===== {n}: {checked} file(s) checked, {len(rows)} suspect, {no_info} without media info yet")
@@ -22930,6 +23331,9 @@ def size_bands(files, skip=()):
     return out
 
 
+SIZE_OUTLIERS_MAX = 300    # group-audit's size_outliers rows a library keeps: the real groups', and LEGACY265's apart
+
+
 def size_outliers(bands, share=0.4, min_n=5):
     """files far below their own group's usual size (a fake, a retag, a broken encode): < share x the median"""
     out = []
@@ -22955,21 +23359,32 @@ def cmd_group_audit(model, args):
         items = cli.get("/movie" if app == "radarr" else "/series") or []
         files = list(iter_files(cli, app, items))
         rows, empty = group_audit_rows(model, app, items, files)
-        small = size_outliers(size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()]))
+        # 1.0.6: LEGACY265 files get a band of their own (the library's other LEGACY265 files): a starved one is
+        # listed, and To fix offers Let the upgrade search replace it… (relabel-replace --reason small); the other
+        # legacy labels stay out
+        small = size_outliers(size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
+                                                 if v[1] not in REPLABEL_SMALL_FROM]))
+        # the real groups' rows keep their 1.0.5 cap of 300 (the same rows and counts as before); the LEGACY265
+        # band's rows have a cap of their own, after them
+        real = [r for r in small if r.get("group_name") not in REPLABEL_SMALL_FROM]
+        leg = [r for r in small if r.get("group_name") in REPLABEL_SMALL_FROM]
+        small = real[:SIZE_OUTLIERS_MAX] + leg[:SIZE_OUTLIERS_MAX]
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
-                               "size_outliers": small[:300]}
+                               "size_outliers": small}
         total += len(rows)
         by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)
         print(f"\n===== {n}: {len(files)} file(s), {empty} with no release group stored, {len(rows)} where the name "
               f"shows a known group the arr didn't store")
         for (st, fd), c in by.most_common(15):
             print(f"  {c:5} x stored {st!r}, the name ends in {fd} ({known_groups(model).get(fd.lower())})")
-        if small:
-            print(f"  {len(small)} file(s) under 40% of their group's usual size (GB/h, same resolution and codec, "
+        if real:
+            print(f"  {len(real)} file(s) under 40% of their group's usual size (GB/h, same resolution and codec, "
                   "5+ files):")
-            for r in small[:15]:
+            for r in real[:15]:
                 print(f"    {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['gbh']} GB/h, "
                       f"{r['group']} usually {r['median']} (n={r['n']}, {r['res']}p {r['codec']})")
+        if leg:
+            print(f"  {len(leg)} LEGACY265 file(s) under 40% of the library's other LEGACY265 files' usual size")
     write_json_atomic(state_path(model, "group-audit.json"), out)
     print(f"\nGROUP AUDIT: {total} file(s) with a known group the arr didn't store")
     return 0
@@ -41262,6 +41677,19 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("relabel-replace", help="legacy-labelled files a new copy would fix (first audio track not a wanted language, "
+                                    "no wanted language, a starved LEGACY265 file): the LEGACYREPLACE label, so the "
+                                    "upgrade search replaces them (dry run unless --apply --understood)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:LABEL:REASON",
+                    help="one file as the check that listed it saw it (the page passes these); without it every such "
+                         "file")
+    sp.add_argument("--reason", action="append", choices=REPLABEL_REASONS,
+                    help="without --file: which reasons to look for (all three by default)")
+    sp.add_argument("--max", type=int, default=REPLABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
     sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
     sp.add_argument("dir", help="the backup folder to restore from")
     sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
@@ -41296,7 +41724,7 @@ def main(argv=None):
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
               "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
               "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
-              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,

@@ -138,7 +138,7 @@ class AfterAdding(unittest.TestCase):
         self.assertEqual(fix, "key:PO_TOKEN")
         self.assertIn("Pushover token", msg)
         self.assertIn("another value follows", msg)
-        self.assertIn("same variable name", S.SAVE_CONFIRM_DOES["notify_remove"])
+        self.assertIn("same kind of target again", S.SAVE_CONFIRM_DOES["notify_remove"])     # 1.0.6 R3
         self.assertIn("at most once a day per alert", S.what_sent_html({}))
         msg, fix = S.notify_added_words({"type": "telegram"})
         self.assertEqual(fix, "notify_test")

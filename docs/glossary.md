@@ -120,7 +120,7 @@ A collection in your media server of titles your rules say nobody watches. After
 
 ## Legacy import (LEGACY264, LEGACY265)
 
-A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labelled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. Nothing is wrong with these files: the label only sets their score.
+A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labelled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files), given a low score on purpose from To fix so the upgrade search replaces it. Otherwise nothing is wrong with these files: the label only sets their score.
 
 ## Library
 

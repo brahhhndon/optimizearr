@@ -143,7 +143,7 @@ class BrokenNow(C.ServiceBase):
         self.assertEqual(S.FIX_AREAS["problem"], "Broken now")
         self.assertIn("<h2>Broken now ", html)
         self.assertEqual(html.count("clears itself when its check passes"), 1)
-        self.assertLess(acts.index(">Apps</a>"), acts.index(">Check apps again</button>"))
+        self.assertLess(acts.index(">Apps →</a>"), acts.index(">Check apps again</button>"))
         self.assertNotIn("class=rmenu", acts.split(">Check apps again</button>")[0])
 
 
@@ -209,7 +209,8 @@ class BulkBar(unittest.TestCase):
     def test_tick_words_and_sort_label(self):
         # D10: the bar says what the tick boxes are for; one sort label on both widths
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("Tick rows to act on several at once (up to 200). <a ", html)
+        self.assertIn("<span class=tkoff>Tick rows to use these (up to 200 at once</span>", html)
+        self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
         self.assertIn("<th><span class=srts>Sort:</span> <a class='srt' href='/fix?area=hdr&amp;sort=what' "
                       "title='Sort by Title'>Title</a>", html)
         self.assertIn(">Library</a> · <a class='srt' href='/fix?area=hdr&amp;sort=new'>Newest</a> · "

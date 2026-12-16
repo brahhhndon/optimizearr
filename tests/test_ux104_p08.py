@@ -116,7 +116,7 @@ class BackupList(unittest.TestCase):
             arr = S.render_backup_check(None, {"enabled": False})
             h = S.render_backups(self.BS, job=bn_job, arr_backups=arr)
         t = text(h)
-        self.assertEqual(t.count("has staged edits"), 1)            # A7: the reason once, beside the greyed button
+        self.assertEqual(t.count("staged changes"), 1)            # A7: the reason once, beside the greyed button
         self.assertEqual(h.count("disabled>Turn on and run now…"), 1)
         self.assertIn("weekly Format and profile backup job", t)
         self.assertNotIn("No Take a backup now here", t)

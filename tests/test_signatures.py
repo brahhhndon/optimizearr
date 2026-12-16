@@ -18,7 +18,9 @@ class Signatures(unittest.TestCase):
 
     def test_gauge_clamps(self):
         self.assertIn("stroke-dasharray='100 100'", S.arc_gauge(140, "x"))
-        self.assertIn("stroke-dasharray='0 100'", S.arc_gauge(-5, "x"))
+        # 1.0.6: at 0 there is no value arc (its round cap drew a dot), only the track
+        self.assertNotIn("class=gv", S.arc_gauge(-5, "x"))
+        self.assertIn("class=gt", S.arc_gauge(-5, "x"))
 
     def test_release_name_colours_the_group_by_its_tier(self):
         h = S.release_name("Movie.2014.1080p.BluRay.x265-Prof.mkv")

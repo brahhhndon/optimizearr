@@ -87,7 +87,7 @@ class HeroNextStep(unittest.TestCase):
     def test_big_demo_status_leads_with_the_next_step(self):
         s, page = get(DEMO.port, "/")
         self.assertEqual(s, 200)
-        self.assertRegex(page, r"<div class=hmain><p class=nextstep><b>Next step:</b> <a href='[^']+'>")
+        self.assertRegex(page, r"<div class=hmain>(?:<div class=nsrow>)?<p class=nextstep><b>Next step:</b> <a href='[^']+'>")
 
     def test_about_leads_with_finish_setup(self):
         about, how = S.PAGE_INTRO["Status"]
@@ -162,7 +162,7 @@ class ProblemsAndDecide(unittest.TestCase):
         broken, *_ = S.status_lists(st(fleet=fleet))
         row = next(r for r in broken if "Prowlarr health" in r)
         self.assertEqual(row.count("<a "), 1)
-        self.assertIn(">Open Apps<", row)
+        self.assertIn(">Open Apps →<", row)
 
     def test_to_decide_sub_rows_and_more_are_links(self):
         areas = [a for a in S.FIX_AREAS if S.FIX_TAB_OF.get(a, "suggestions") == "suggestions"]
@@ -189,8 +189,7 @@ class ProblemsAndDecide(unittest.TestCase):
 class Toolbar(unittest.TestCase):
     def test_status_toolbar(self):
         tb = S.toolbar_links("Status")
-        self.assertIn(">Check for edits made in Radarr/Sonarr<", tb)
-        self.assertNotIn(">Check for edits<", tb)
+        self.assertIn(">Check for edits<span class=tbl> made in Radarr/Sonarr</span></span>", tb)   # phone: the short label
         self.assertNotIn("href='/fix'", tb)
         self.assertIn("<i></i>", tb)                       # jobs, then a divider, then links
         self.assertLess(tb.index("<i></i>"), tb.index("Overnight"))
@@ -210,7 +209,7 @@ class SetupPage(unittest.TestCase):
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}})
         warn = h.split("<section class=warn>", 1)[1].split("</section>", 1)[0]
         self.assertIn("The upgrade search is on before the naming step is done", warn)
-        self.assertIn(">Pause the upgrade search<", warn)                   # Round 26 J6: says what it does
+        self.assertIn(">Pause the upgrade search →<", warn)                   # Round 26 J6: says what it does
         self.assertIn("Settings → Schedule pauses it", warn)
         self.assertIn(">Start the naming fix →<", warn)
         self.assertIn(S._e(S.schedule_url("sweep")), warn)
@@ -227,7 +226,7 @@ class SetupPage(unittest.TestCase):
         cl = [["every library reachable", False, ""], ["sweep enabled", False, ""]]
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {"fleet": {"enabled": True}}})
         act = h.split("Connect to every library", 1)[1].split("</tr>", 1)[0]
-        self.assertIn(">Fix addresses</a>", act)                           # Round 26 J6: the place is in the link
+        self.assertIn(">Fix addresses →</a>", act)                           # Round 26 J6: the place is in the link
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", act)
         self.assertIn("href='/settings?tab=libraries'", act)
         if ">Check again<" in act:
@@ -293,7 +292,7 @@ class SetupTableWidths(unittest.TestCase):
         cl = [["page password", True, ""], ["sweep enabled", False, ""]]
         h = S.page("Setup", S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}}))
         self.assertEqual(h.count("<table class='cards setupt'"), 2)
-        self.assertIn("<td data-label='Step' class=stc>", h)
+        self.assertIn("<td data-label='Step' data-stk class=stc>", h)
 
 
 class SetupHintAndLineBreaks(unittest.TestCase):

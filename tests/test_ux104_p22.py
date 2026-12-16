@@ -83,12 +83,12 @@ class ServiceLogNotARun(unittest.TestCase):
     def test_apply_log_points_to_changes(self):
         h = S.log_what_to_do("apply", ["===== 2026-12-14 09:00:00 arrtool apply", "POST-APPLY CHECKS FAILED"])
         self.assertIn("What to do", h)
-        self.assertIn("href='/changes#plan'>Open Changes</a>", h)
+        self.assertIn("href='/changes#plan'>Open Changes →</a>", h)
         self.assertNotIn("Tasks", text(h))
 
     def test_job_log_keeps_its_tasks_button(self):
         h = S.log_what_to_do("audit", ["===== 2026-12-14 09:00:00 arrtool audit", "CRASHED: Traceback boom"])
-        self.assertIn("href='/system/tasks#job-audit'>Open it on Tasks</a>", h)
+        self.assertIn("href='/system/tasks#job-audit'>Open it on Tasks →</a>", h)
 
     def test_big_demo_service_log(self):
         st, page = get(DEMO.port, "/system/logs?job=service")

@@ -22,8 +22,10 @@ URLs, webhooks and a reverse proxy. Notifications are in [notifications.md](noti
 **The easy way:** Settings → Integrations → **Look for apps** (local or SSH connection) finds Plex, Jellyfin, Emby,
 Tautulli, Seerr, Bazarr, qBittorrent, Transmission, Deluge, rTorrent, SABnzbd and NZBGet on your server by their
 appdata folder's name, the addresses your Radarr and Sonarr connections name (rTorrent only there), and their usual ports, without a key or a login. Press **Use this address** on a found app: its form
-opens with the address filled in. **Save…** it (a confirm page; the old config is kept), then paste the app's key in
-the key field on its card (or on Settings → Keys) and press **Save and test**. The setup wizard's Apps step does the
+opens with the address filled in. **Save…** it: the confirm page asks for the app's key (a download client's login,
+if it has one), so you paste it in the same step; it is saved and tested with the card, and the old config is kept.
+You never pick a name for it (a name of your own goes in the card's **Advanced** fold). Later, a new key goes in the
+key field on its card (or on Settings → Keys) with **Save and test**. The setup wizard's Apps step does the
 same. With no server address set yet (Settings → General → Connection), Look for apps reads only the appdata folders
 and says so.
 
@@ -36,7 +38,7 @@ identifying GET (qBittorrent's `/api/v2/app/version`, and so on): the server add
 Connection (with a static connection, the host of the arr's own address), and the address as the arr names it. The
 one that answers is offered; when only the translated one does, the card says what the arr calls it. With a static
 connection nothing is looked around for: the wizard's Apps step and Settings → Integrations show **Suggest from
-Radarr and Sonarr** instead, which asks only the arrs whose key is set. A blank key variable on a card takes the name shown in it. Each variable belongs to one app, library or notification target: a card that names one already in use (or whose blank field would take one) is refused, with a free name to use instead. **Remove Plex…** (and so on) on a card takes
+Radarr and Sonarr** instead, which asks only the arrs whose key is set. A card's key name is made for you; a name of your own sits in its closed **Advanced** fold, and left blank there it takes the name shown in it. Each variable belongs to one app, library or notification target: a card that names one already in use (or whose blank field would take one) is refused, with a free name to use instead. **Remove Plex…** (and so on) on a card takes
 that app out of the config (a confirm page; the old file is kept).
 
 **By hand:** copy the block from `config/instances.example.json` (`_plex_example`, `_tautulli_example`,
@@ -373,11 +375,13 @@ Read-only viewer (**Make a token…**, after a confirm page; the page needs a pa
 It is shown once, when it is made; `secrets.json` keeps only its hash. Send it the same way (`Authorization: Bearer
 <viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page except Settings, and it reads `/api/*`
 and `/metrics`; every POST it sends gets 403. **Rotate…** makes a new one and the old one
-stops at once; **Remove…** ends it. Both use the red confirm, since both stop every dashboard using the old token.
+stops at once (an amber confirm: the new one is there at once); **Remove…** ends it (the red confirm). Both stop
+every dashboard using the old token.
 
 For people, **Set a password…** there adds a viewer password: logging in with it at `/login` shows every page except
 Settings with the buttons hidden, and the page refuses any write from that login. A viewer's **Log out** clears only
-its own cookie. A new or removed viewer password ends every viewer session; the owner's **Log out** ends them too.
+its own cookie. A new or removed viewer password ends every viewer session; the owner's **Log out everywhere…** (an
+amber confirm first) ends them too.
 
 ```yaml
 # Homepage: add the header to the customapi widget

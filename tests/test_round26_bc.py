@@ -196,7 +196,7 @@ class StatusSafetyCard(unittest.TestCase):
                       "more settings, restart the container", h)
         self.assertIn("<li>Or, if this server has no Unraid mover, pick <b>This server has none</b> there.</li>", h)
         self.assertEqual(h.count("class='btn small'"), 1)
-        self.assertIn(">Settings → General → Safety checks</a>", h)
+        self.assertIn("title='Settings → General → Safety checks'>Open Safety checks →</a>", h)   # 1.0.6 V11
         self.assertNotIn("Connection", h)
 
     def test_gaps_only_while_the_search_is_on(self):

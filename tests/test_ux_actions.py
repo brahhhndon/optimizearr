@@ -351,9 +351,9 @@ class Trackers(C.ServiceBase):
 class VariableFields(unittest.TestCase):
     def test_placeholder_hint_and_refusal(self):
         html = S.render_integration_forms({"blocks": {}})
-        self.assertIn("e.g. QBIT_PASSWORD. Blank: not used.", html)        # the example under the field (6.2)
-        self.assertIn("Blank: PLEX_TOKEN (the default).", html)
-        self.assertIn("never the password, token or key itself", html)
+        # 1.0.6 R3: the names sit in each card's Advanced fold, made for the owner when blank
+        self.assertIn("Blank: QBIT_PASSWORD, made for you when you paste one", html)
+        self.assertIn("Blank: PLEX_TOKEN, made for you.", html)
         for bad in ("hunter2", "abc-def", "Qbit_PASS", "QBIT PASS", "PATH"):
             with self.assertRaises(ValueError) as e:
                 S.integration_mutation({"block": "qbit", "url": "http://qb:8080", "pass_env": bad}, {})

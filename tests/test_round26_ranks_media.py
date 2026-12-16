@@ -148,9 +148,9 @@ class Profiles(unittest.TestCase):
 
 class Templates(unittest.TestCase):
     def test_h14_views_spaced_and_one_height(self):
-        self.assertIn("<p class='chips ttabs'>", S.templates_tabs(""))
-        self.assertTrue(css_has_rule("p.chips.ttabs", "margin"))
-        self.assertTrue(css_has_rule("p.chips.ttabs>a.chip", "min-height"))
+        # 1.0.6 §9.2: the segmented bar (div.qf, one height from its own rules), spaced 12 px above the view
+        self.assertIn("<div class='qf ttabs' aria-label='Template kinds'>", S.templates_tabs(""))
+        self.assertTrue(css_has_rule("div.qf.ttabs", "margin"))
 
 
 class PlexCard(unittest.TestCase):
@@ -252,7 +252,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("Tick them", lead)
         self.assertNotIn("settings?tab=schedule", lead)                  # the card owns the Schedule step
         self.assertIn("how to turn it on is under Plex date fix, below", lead)
-        card = h.split("<section class=empty>", 1)[1].split("</section>", 1)[0]
+        card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
         self.assertIn("Pick them on <a class=nw href='" + S._e(S.PLEX_SECTIONS_HREF)
                       + "'>Settings → Integrations → Plex</a>", card)
         self.assertNotIn("the card", card)                               # "the card" read as this card

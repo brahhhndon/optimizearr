@@ -1,0 +1,285 @@
+"""1.0.6, package H: Ranks → Legacy labels. Each legacy label in words, its score in each Managed library, where it
+sits on the ladder, a Rank it like picker and the Prefer legacy files over low ranks preset. Everything stages the
+existing score override (Service.stage, kind "score"); nothing new is written to an arr. Also the Changes form's
+legacy words and its link to the block. Offline: the test config (made-up names)."""
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_changes as CH  # noqa: E402
+import test_integration as I  # noqa: E402
+
+TIERS = os.path.join(os.path.dirname(HERE), "data", "tiers.json")
+
+
+def ladder(lib="radarr"):
+    return S.legacy_ladder(T.Model(data_path=TIERS, config_path=I.CONFIG), lib)
+
+
+class PlaceMath(unittest.TestCase):
+    """legacy_place_score against the real tiers.json numbers (radarr: the default ladder, no overrides)"""
+
+    def setUp(self):
+        self.L = ladder()
+        self.lv, self.cut, self.gap = self.L["levels"], self.L["cutoff"], self.L["gap"]
+
+    def place(self, p):
+        return S.legacy_place_score(self.lv, p, self.cut, self.gap)
+
+    def test_default_ladder_numbers(self):
+        self.assertEqual((self.cut, self.gap), (5600, 100))
+        self.assertEqual([lv["name"] for lv in self.lv],
+                         ["x265 Prof", "x265 SEV", "x265 Sartre", "x265 QxR", "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
+                          "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", S.LARGE264_LEVEL_NAME, "x265 Tier 7 (all three rows)",
+                          "x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "x265 fallback / x265 Tier 8 (both rows)"])
+        above = {"prof": 5500, "sev": 5100, "sartre": 4600, "qxr": 4100, "taoe": 3600, "tigole": 3100,
+                 "large264": 2600, "mid": 2350, "t1": 2100, "t2": 1700, "t3": 1350, "compact": 1000}
+        below = {"prof": 5100, "sev": 4600, "sartre": 4100, "qxr": 3600, "taoe": 3100, "tigole": 2600,
+                 "large264": 2350, "mid": 2100, "t1": 1700, "t2": 1350, "t3": 1000, "compact": 500}
+        for k, v in above.items():
+            self.assertEqual(self.place(f"above:{k}"), v, k)
+        for k, v in below.items():
+            self.assertEqual(self.place(f"below:{k}"), v, k)
+        # a rank that shares a level places the same (Tier 7's three formats, Tier 8's two)
+        self.assertEqual(self.place("above:midweb"), 2350)
+        self.assertEqual(self.place("above:compact2"), 1000)
+        self.assertEqual(self.place("never"), 5600)
+        self.assertIsNone(self.place("default"))
+
+    def test_upgrade_gap_holds_for_every_place(self):
+        """just above K: a plain K release doesn't replace the file, the rank above's does; just below: K's does,
+        the rank under's doesn't. Never over the cutoff, never into another rank's band"""
+        for i, lv in enumerate(self.lv):
+            k = lv["keys"][0]
+            a = self.place(f"above:{k}")
+            self.assertLess(lv["hi"] - a, self.gap, k)                        # K doesn't replace it
+            self.assertGreaterEqual(a, lv["hi"], k)                           # not inside K's band
+            if i:
+                self.assertGreaterEqual(self.lv[i - 1]["lo"] - a, self.gap, k)  # the rank above does
+                self.assertLess(a, self.lv[i - 1]["lo"], k)                    # and stays under its band
+                self.assertEqual(a, self.place(f"below:{self.lv[i - 1]['keys'][0]}"))
+            self.assertLess(a, self.cut, k)
+            b = self.place(f"below:{k}")
+            self.assertGreaterEqual(lv["lo"] - b, self.gap, k)                # K replaces it
+            if i + 1 < len(self.lv):
+                self.assertLess(self.lv[i + 1]["hi"] - b, self.gap, k)        # the rank under doesn't
+                self.assertGreaterEqual(b, self.lv[i + 1]["hi"], k)
+
+    def test_close_ranks_are_one_level(self):
+        # MeGusta/fallback 650 and Tier 8 600 are 50 apart: neither replaces the other, so one step
+        lv = S.legacy_levels([(650, "megusta", "x265 MeGusta"), (600, "compact", "Tier 8"), (1100, "t3", "x264 Tier 3")],
+                             100)
+        self.assertEqual([(x["hi"], x["lo"], x["name"]) for x in lv],
+                         [(1100, 1100, "x264 Tier 3"), (650, 600, "x265 MeGusta / Tier 8")])
+        self.assertEqual(S.legacy_place_score(lv, "below:megusta", 5600, 100), 500)   # both replace it
+        self.assertEqual(S.legacy_place_score(lv, "above:compact", 5600, 100), 1000)  # neither does
+
+    def test_refusals(self):
+        for bad in ("above:nope", "beside:mid", "", "above:", "above:MID"):
+            with self.assertRaises(ValueError):
+                self.place(bad)
+
+    def test_overridden_ladder(self):
+        # radarr-disney overrides its x264 tiers and Tier 8: the place follows that library's own scores
+        L = ladder("radarr-disney")
+        self.assertEqual(S.legacy_place_score(L["levels"], "above:t1", L["cutoff"], L["gap"]), 1700)  # under Tier 8b
+        self.assertEqual(L["scores"]["legacy264"], 1550)
+        self.assertIsNone(L["scores"]["legacy264hq"])                 # features.hq_label off: the format isn't built
+
+
+class WhereWords(unittest.TestCase):
+    def test_default_labels(self):
+        L = ladder()
+        w = {k: S.legacy_where_words(v, L["levels"], L["cutoff"], L["gap"]) for k, v in L["scores"].items()}
+        self.assertEqual(w["legacy264"], "sits above x264 Tier 1: a release ranked x265 Tier 7 (all three rows) or higher replaces it; "
+                                         "x264 Tier 1 doesn't")
+        self.assertEqual(w["legacy264hq"], f"sits above {S.LARGE264_LEVEL_NAME}: a release ranked x265 Tier 6 (Tigole, "
+                                           f"DarQ, LSt, HONE) or higher replaces it; {S.LARGE264_LEVEL_NAME} doesn't")
+        self.assertEqual(w["legacy265"], "never replaced: it is at the cutoff, where the arr stops upgrading")
+        self.assertIn("x264 Tier 2 or higher", w["legacy264lo"])
+        self.assertEqual(S.legacy_where_words(5500, L["levels"], 5600, 100), "above every rank: no ranked release "
+                                                                             "replaces it")
+        self.assertTrue(S.legacy_where_words(500, L["levels"], 5600, 100).startswith("below every rank"))
+        self.assertEqual(S.legacy_where_words(None, L["levels"], 5600, 100), "not used on this library")
+
+    def test_labels_from_the_data(self):
+        d = {"legacy_labels": {"legacy264": ["Legacy import x264", "LEGACY264"],
+                               "legacyreplace": ["Legacy import (replace me)", "LEGACYREPLACE"],
+                               "noscore": ["No score", "NOSCORE"]},
+             "scores": {"legacy264": 1950, "legacyreplace": 10}}
+        self.assertEqual(list(S.legacy_label_keys(d)), ["legacy264", "legacyreplace"])     # one with a score only
+        self.assertEqual(S.legacy_label_word(d, "legacyreplace"), "Legacy import (replace me, LEGACYREPLACE)")
+        self.assertEqual(S.legacy_label_word(d, "legacy264"), "Legacy import x264 (LEGACY264)")
+        self.assertIsNone(S.legacy_label_word(d, "prof"))
+
+
+class Staging(CH.Base):
+    def edits(self):
+        return self.svc.pending_edits()
+
+    def test_place_stages_the_score_override(self):
+        before = self.live_cfg()
+        words = self.svc.stage_legacy("legacy264", "radarr", "above:mid")
+        self.assertEqual(words, ["radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) (score 2,350)"])
+        self.assertEqual(self.edits(), [{"kind": "score", "instance": "radarr", "key": "legacy264", "value": 2350,
+                                         "place": "above:mid"}])
+        self.assertEqual(self.live_cfg(), before)                         # staged only: the live config is untouched
+        with open(self.svc.pending_files()["instances.json"]) as fh:
+            self.assertEqual(json.load(fh)["instances"]["radarr"]["score_overrides"], {"legacy264": 2350})
+        # the same edit key as Changes → Score override: a raw score replaces it, Unstage takes it away
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "legacy264", "value": "2000"})
+        self.assertEqual(self.edits(), [{"kind": "score", "instance": "radarr", "key": "legacy264", "value": 2000}])
+        self.svc.unstage(0)
+        self.assertEqual(self.edits(), [])
+
+    def test_never_and_all_libraries(self):
+        words = self.svc.stage_legacy("legacy264", "*", "never")
+        self.assertEqual({e["instance"] for e in self.edits()}, {"radarr", "radarr-disney", "sonarr", "sonarr-kids"})
+        self.assertTrue(all(e["value"] == 5600 and e["place"] == "never" for e in self.edits()))
+        self.assertIn("sonarr: Legacy import x264 (LEGACY264) is never replaced (score 5,600)", words)
+        # LEGACY265 is at 5600 by default: "never" is its default, so nothing is staged for it
+        self.assertEqual(self.svc.stage_legacy("legacy265", "radarr", "never"),
+                         ["radarr: Legacy import x265 (LEGACY265) is at its default already"])
+
+    def test_default_removes_or_unstages(self):
+        # radarr-disney has legacy264 1550 in its config: the default stages the override's removal
+        self.svc.stage_legacy("legacy264", "radarr-disney", "default")
+        self.assertEqual(self.edits(), [{"kind": "score", "instance": "radarr-disney", "key": "legacy264",
+                                         "value": None}])
+        # radarr has none: a staged place comes off the list, nothing else is staged
+        self.svc.stage_legacy("legacy264", "radarr", "above:t1")
+        self.svc.stage_legacy("legacy264", "radarr", "default")
+        self.assertEqual([e["instance"] for e in self.edits()], ["radarr-disney"])
+        self.assertEqual(self.svc.stage_legacy("legacy264", "radarr", "default"),
+                         ["radarr: Legacy import x264 (LEGACY264) is at its default already"])
+
+    def test_refusals(self):
+        for inst in ("radarr-4k", "radarr-archive", "sonarr-4k", "sonarr-cartoons", "nope"):   # read only, add-on,
+            with self.assertRaisesRegex(ValueError, "Managed libraries"):                       # ladder, unknown
+                self.svc.stage_legacy("legacy264", inst, "never")
+        with self.assertRaisesRegex(ValueError, "Label"):
+            self.svc.stage_legacy("prof", "radarr", "never")            # a rank, not a legacy label
+        with self.assertRaisesRegex(ValueError, "Place"):
+            self.svc.stage_legacy("legacy264", "radarr", "2350")         # a number is the raw form's, not this one's
+        with self.assertRaisesRegex(ValueError, "isn't on this library"):
+            self.svc.stage_legacy("legacy264", "radarr", "above:nope")
+        self.assertEqual(self.edits(), [])
+        # a "place" never comes from a form: stage() keeps it only on a legacy label, and only a known token
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750", "place": "never"})
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "legacy264", "value": "2000", "place": "<b>"})
+        self.assertTrue(all("place" not in e for e in self.edits()))
+
+    def test_preset_only_raises(self):
+        v = self.svc.legacy_view("radarr")
+        self.assertEqual(v["preset_at"], "x265 Tier 7 (all three rows)")
+        pre = {(n, k): (a, b) for n, k, a, b in v["preset"]}
+        self.assertEqual(pre[("radarr", "legacy264")], (1950, 2350))
+        self.assertNotIn(("radarr", "legacy265"), pre)                  # 5600: already higher, never lowered
+        self.assertNotIn(("radarr", "legacy264hq"), pre)                # 2450, like Large x264: already higher
+        self.assertNotIn(("radarr", "legacy264lo"), pre)                # low-bitrate files stay replaceable
+        words = self.svc.stage_legacy_preset("radarr")
+        self.assertEqual(words, ["radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) (score 2,350)"])
+        self.assertFalse([r for r in self.svc.legacy_view("radarr")["preset"] if r[0] == "radarr"])
+        with self.assertRaisesRegex(ValueError, "nothing was staged"):
+            self.svc.stage_legacy_preset("radarr")
+        self.svc.stage_legacy_preset("*")
+        self.assertEqual({e["instance"] for e in self.edits()}, {"radarr", "radarr-disney", "sonarr", "sonarr-kids"})
+        with self.assertRaisesRegex(ValueError, "Managed libraries"):
+            self.svc.stage_legacy_preset("radarr-4k")
+
+
+class Block(CH.Base):
+    def test_block_words(self):
+        h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
+        self.assertIn("<section id=legacy class=legacy><h2>Legacy labels</h2>", h)
+        self.assertIn("<b>Legacy import x265</b> <span class=mut>(LEGACY265)</span>", h)
+        self.assertIn("sits above x264 Tier 1: a release ranked x265 Tier 7 (all three rows) or higher replaces it", h)
+        self.assertIn("<option value='above:mid'>just above x265 Tier 7 (all three rows) · 2,350</option>", h)
+        self.assertIn("<option value='below:mid'>just below x265 Tier 7 (all three rows) · 2,100</option>", h)
+        self.assertIn("<option value='never'>never replaced · 5,600</option>", h)
+        self.assertIn("<option value=default>the default · 1,950</option>", h)
+        self.assertIn("<option value='*'>all Managed libraries</option>", h)
+        self.assertIn(f"action='{S.LEGACY_POST}'", h)
+        self.assertIn("radarr-disney 1,550 <span class=mut>your override</span>", h)
+        self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
+        self.assertIn("Prefer legacy files over low ranks", h)
+        self.assertIn("<li>radarr: Legacy import x264 (LEGACY264) 1,950 → 2,350</li>", h)
+        self.assertNotIn("<script", h)
+        self.svc.stage_legacy("legacy264", "radarr", "above:mid")
+        h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
+        self.assertIn("<span class='pill p-run'>staged: 2,350</span>", h)
+        self.assertNotIn("<li>radarr: Legacy", h)                        # the preset counts what is staged
+
+    def test_replace_label_has_no_control(self):
+        """LEGACYREPLACE (package G): shown with its words, no Rank it like, never in the preset, refused if posted"""
+        v = self.svc.legacy_view("radarr")
+        row = next(r for r in v["labels"] if r["key"] == "legacyreplace")
+        self.assertEqual(row["where"], "marked for replacement: any ranked release replaces it")
+        self.assertNotIn("legacyreplace", {k for _, k, _, _ in v["preset"]})
+        h = S.legacy_labels_html(v)
+        self.assertIn("(LEGACYREPLACE)", h)
+        self.assertNotIn("name=key value='legacyreplace'", h)
+        with self.assertRaisesRegex(ValueError, "marks files to be replaced"):
+            self.svc.stage_legacy("legacyreplace", "radarr", "never")
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_nothing_without_a_managed_library(self):
+        self.assertEqual(S.legacy_labels_html({}), "")
+
+
+class Pages(CH.Base):
+    def setUp(self):
+        super().setUp()
+        self.srv = S.make_server(self.svc, 0, "127.0.0.1")
+        self.port = self.srv.server_address[1]
+        _testenv.serve(self.srv)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    req = CH.Pages.req
+    origin = CH.Pages.origin
+
+    def test_post_and_changes_line(self):
+        code, _, r = self.req("POST", S.LEGACY_POST, {"key": "legacy264", "instance": "radarr", "place": "above:mid"},
+                              dict(self.origin, Accept="text/html"))
+        self.assertEqual(code, 303)
+        loc = r.getheader("Location")
+        self.assertRegex(loc, r"^/tiers\?lib=radarr&at=legacy&msg=[0-9a-f]{12}#legacy\Z")
+        body = self.req("GET", loc.split("#")[0])[1].decode()
+        blk = body[body.index("<section id=legacy"):]
+        self.assertIn("Staged on Changes: radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) "
+                      "(score 2,350).", blk)
+        self.assertEqual(body.count("id=msg"), 1)
+        ch = self.req("GET", "/changes")[1].decode()
+        self.assertIn("radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) (score 2,350) "
+                      "<a class=small href='/tiers?lib=radarr#legacy'>Ranks →</a>", ch)
+        # the preset button and a refusal (a read-only library) land back on the block
+        code, _, r = self.req("POST", S.LEGACY_POST, {"preset": "low", "instance": "radarr-4k"},
+                              dict(self.origin, Accept="text/html"))
+        self.assertRegex(r.getheader("Location"), r"^/tiers\?lib=radarr-4k&at=legacy&error=[0-9a-f]{12}#legacy\Z")
+        self.assertEqual(self.req("POST", S.LEGACY_POST, {"key": "legacy264", "instance": "radarr"}, self.origin)[0],
+                         400)                                            # no place picked
+        self.assertIn(S.LEGACY_POST, S.CHANGE_POSTS)
+
+    def test_changes_form_words_and_link(self):
+        h = self.req("GET", "/changes")[1].decode()
+        sc = h[h.index("action='/changes/score'"):]
+        sc = sc[:sc.index("</form>")]
+        self.assertIn("<optgroup label='Legacy labels (older files)'><option value='legacy264'>Legacy import x264 "
+                      "(LEGACY264) · 1,950</option>", sc)
+        self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", sc)
+        self.assertIn("<a href='/tiers#legacy'>Ranks → Legacy labels</a>", sc)
+
+
+if __name__ == "__main__":
+    unittest.main()

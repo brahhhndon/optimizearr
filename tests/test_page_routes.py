@@ -154,7 +154,7 @@ class Wizard(Base):
         code, _, h = self.go(go="find")
         self.assertEqual(code, 303)
         self.assertIn("error=", h["Location"])
-        self.assertIn("Method is Static", self.flash(h))
+        self.assertIn("connection type is Static", self.flash(h))
         self.assertEqual(self.ran, [])                          # no lookup started
         # Suggest from Radarr and Sonarr: only the read-only detect-apps, which asks the arrs and looks around nowhere
         code, _, h = self.go(go="detect")

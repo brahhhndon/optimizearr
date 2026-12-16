@@ -29,7 +29,7 @@ class WizardDoneReadOnly(unittest.TestCase):
                                                                             "protected": False})}
         h = S.render_wizard_done({"jobs": {}, "audit": a}, {}, None, [], managed=["radarr"])
         self.assertIn("3 files would score wrong today", h)
-        self.assertIn("Not checked: sonarr (Read only)", h)
+        self.assertIn("Not checked: sonarr (read-only)", h)
 
     def test_all_managed_has_no_note(self):
         a = {"file": RO["file"], "libraries": {"radarr": {"misscored": 0, "titles": 0, "protected": False}}}

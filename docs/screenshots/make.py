@@ -411,6 +411,48 @@ def demo_res_label_undo(args, rest):
                                                                   "would be put back (dry run; add --apply)")]})
 
 
+def demo_replace_label(args, rest):
+    """relabel-replace's page run: each --file of the demo's Audio language and Encodes far smaller rows gets
+    LEGACYREPLACE (the title and file from the import check's or group-audit's report). DEMO_REPLABEL_NEEDS_PLAN=1: the format isn't in radarr yet (no rows)"""
+    if "--undo" in rest[:-1]:
+        return _json_done(args, {"ok": True, "apply": "--apply" in rest, "busy": False, "rows": [], "more": 0,
+                                 "summary": ["0 file(s) would be put back (demo)"]})
+    ic = {}
+    for rep_, key in (("import-check.json", "rows"), ("group-audit.json", "size_outliers")):
+        try:
+            with open(os.path.join(DEMO[0].state_dir, rep_), encoding="utf-8") as fh:
+                for n, v in (json.load(fh).get("instances") or {}).items():
+                    for r in v.get(key) or []:
+                        ic[(n, r.get("file_id"))] = r
+        except (OSError, ValueError, IndexError):
+            pass
+    rows = []
+    for x in rest:
+        m = T.REPLABEL_FILE_RX.match(x[len("--file="):]) if x.startswith("--file=") else None
+        if not m:
+            continue
+        lib, fid, grp, why = m.group(1), int(m.group(2)), m.group(3), m.group(4)
+        r = ic.get((lib, fid)) or {}
+        prob = next((p for p in r.get("problems") or [] if "audio" in p), "") if why != "small" else \
+            f"{r.get('gbh')} GB/h; LEGACY265 files at {r.get('res')}p are usually {r.get('median')} GB/h ({r.get('n')} files)"
+        rows.append({"library": lib, "file": fid, "item": r.get("item_id"),
+                     "title": f"{r.get('title') or '?'}" + (f" ({r['year']})" if r.get("year") else ""),
+                     "name": str(r.get("file") or ""), "from": grp, "to": "LEGACYREPLACE", "reason": why,
+                     "problem": prob})
+    plan = ["radarr"] if os.environ.get("DEMO_REPLABEL_NEEDS_PLAN") else []
+    if plan:
+        rows = []
+    apply = "--apply" in rest
+    if apply:
+        rows = [dict(r, result="set") for r in rows]
+    summary = [f"{len(rows)} legacy-labelled file(s) can get LEGACYREPLACE"]
+    if apply:
+        summary.append(f"{len(rows)} relabeled (demo: nothing was sent)")
+    return _json_done(args, {"ok": True, "rows": rows, "refused": [], "more": 0, "needs_plan": plan,
+                             "format": "Legacy import (replace)", "label": "LEGACYREPLACE", "summary": summary,
+                             "journal": f"replace-label-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
+
+
 def write_groups(sd):
     wj(os.path.join(sd, "groups-report.json"), {"at": at(0, 9), "days": 30, "new": ["PixelForge", "QuietStorm"],
                                                 "groups": [
@@ -1477,6 +1519,8 @@ def demo_act(args, timeout=None, stdin=None):
                      "[Bluray-1080p] (demo)")
     if cmd == "fix-resolution-label":
         return demo_res_label(args, rest)
+    if cmd == "relabel-replace":
+        return demo_replace_label(args, rest)
     if cmd == "restore":
         inst = rest[rest.index("--only") + 1] if "--only" in rest[:-1] else "radarr"
         return _done(args, f"\n===== {inst}: 2 custom-format change(s) to restore; profiles, size floors, naming, "
@@ -2616,10 +2660,10 @@ def big_import_check(sd):
     title the Subtitles check lists as Dubbed"""
     inst = collections.defaultdict(lambda: {"checked": 0, "no_mediainfo": 0, "rows": []})
 
-    def add(lib, r, probs, name=None):
-        inst[lib]["rows"].append({"title": r["title"], "year": r["year"], "season": r["season"],
-                                  "file": name or os.path.basename(r["path"]), "item_id": r["item"],
-                                  "file_id": r["file"], "problems": probs})
+    def add(lib, r, probs, name=None, group=None):
+        inst[lib]["rows"].append(dict({"title": r["title"], "year": r["year"], "season": r["season"],
+                                       "file": name or os.path.basename(r["path"]), "item_id": r["item"],
+                                       "file_id": r["file"], "problems": probs}, **({"group": group} if group else {})))
     short = "runs 25 min, expected about 120 (cut short, or a sample)"
     shows = _big_titles("sonarr")
     for r in _big_eps("sonarr", shows[4]["item"], 2):            # the whole short season: one show, S02, 9 episodes
@@ -2639,12 +2683,14 @@ def big_import_check(sd):
     r = _big_titles("radarr-classics", "x265", 1)[0]
     add("radarr-classics", r, ["no runtime: the file may be unreadable"],
         name=os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv")
+    # 1.0.6: the stored group too; the legacy-labelled ones get To fix's Let the upgrade search replace… (relabel-replace)
     for i, r in enumerate(_big_titles("radarr", "x264", 12, skip=40)):
         add("radarr", r, [f"first audio track is {('spa', 'ita', 'fre', 'ger')[i % 4]} "
-                          f"({('spa', 'ita', 'fre', 'ger')[i % 4]}/eng); players start with it"])
+                          f"({('spa', 'ita', 'fre', 'ger')[i % 4]}/eng); players start with it"],
+            group=("LEGACY264", "LEGACY265", "LEGACY264HQ", "FLUX")[i % 4])
     langs = ["ita", "ger", "rus", "pol", "hun", "cze"]
     for i, r in enumerate(_big_titles("radarr", "x264", 11, skip=60)):
-        add("radarr", r, [f"audio is {langs[i % 6]}; wanted English"])
+        add("radarr", r, [f"audio is {langs[i % 6]}; wanted English"], group=("LEGACY264", "FLUX")[i % 2])
     # the long list, and the title the Subtitles check also lists as Dubbed (big_subs)
     r = _big_titles("radarr", "x264", 1, skip=80)[0]
     add("radarr", r, ["audio is fre/ger/ita/spa/por/rus/pol/cze/hun/tur/swe/dan; wanted English"])
@@ -2720,9 +2766,16 @@ def big_group_audit(sd):
              "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211,
              "file": os.path.basename(r["path"]), "item_id": r["item"], "file_id": r["file"]}
             for k, r in enumerate(_big_eps("sonarr", s["item"], 2)[:5])]
+    # and two starved LEGACY265 movies (1.0.6: Let the upgrade search replace it…)
+    leg = [{"title": r["title"], "year": r.get("year"), "group": "legacy265", "group_name": "LEGACY265", "res": 1080,
+            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64,
+            "file": os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv", "item_id": r["item"],
+            "file_id": r["file"]} for k, r in enumerate(_big_titles("radarr", "x265", n=2, skip=40))]
     wj(os.path.join(sd, "group-audit.json"), {"at": at(1, 2), "instances": {
         "sonarr": {"app": "sonarr", "files": sum(1 for f in ALL_FILES if f["lib"] == "sonarr"), "empty_group": 0,
-                   "rows": [], "size_outliers": rows}}})
+                   "rows": [], "size_outliers": rows},
+        "radarr": {"app": "radarr", "files": sum(1 for f in ALL_FILES if f["lib"] == "radarr"), "empty_group": 0,
+                   "rows": [], "size_outliers": leg}}})
 
 
 def big_watch(sd):

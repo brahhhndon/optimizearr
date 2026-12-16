@@ -1,0 +1,21 @@
+{
+  "trash_id": "e5e2c7eacc83869c8b0993231f28a2d8",
+  "trash_scores": {
+    "default": 100,
+    "keep": 100,
+    "efficient": 100
+  },
+  "name": "Legacy import (replace)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "LEGACYREPLACE",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(LEGACYREPLACE)$"
+      }
+    }
+  ]
+}

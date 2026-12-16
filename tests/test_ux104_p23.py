@@ -92,7 +92,7 @@ class StaleFormsComeBackToTheirTab(Served):
     def test_the_reload_link_is_drawn_with_the_error(self):
         code, _, h = self.save({"section": "schedule", "cfg_stamp": "drawn-before"})
         page = self.req("GET", h["Location"], self.ck)[1].decode()
-        self.assertIn("href='/settings?tab=schedule'>Reload this tab</a>", page)
+        self.assertIn("href='/settings?tab=schedule'>Reload this tab →</a>", page)
         self.assertIn("Something else changed these settings since you opened this page.", page)
 
     def test_a_card_that_keeps_what_was_typed_says_so(self):
@@ -142,7 +142,7 @@ class SavesComeBackWhereTheyWere(Served):
         card = card[:card.index("</details>")]
         self.assertIn("id='int-transmission' open>", card)
         self.assertIn("<p class=ok role=status>Saved. Next: press Test the connection", card)
-        self.assertIn("href='/settings?tab=general#config-backups'>Config backups</a>", page)
+        self.assertIn("href='/settings?tab=general#config-backups'>Config backups →</a>", page)
 
     def test_the_confirm_cancel_goes_back_to_the_card(self):
         code, body, _ = self.save({"section": "integration", "block": "transmission", "url": "http://10.0.0.9:9091"},
@@ -297,13 +297,13 @@ class LockedForms(unittest.TestCase):
         v = {"staged": True, "staged_n": 1, "staged_paths": ["transmission"], "blocks": {}}
         h = S.render_config_tab("integrations", v, True)
         card = h[h.index("id='int-transmission'"):]
-        card = card[:card.index("</details>")]
+        card = card[:card.index("</form>")]
         self.assertIn("<fieldset disabled class=locked>", card)
         self.assertIn("<span class='mut why'>Off: Changes holds a staged edit of the same setting (see above)</span>",
                       card)
         self.assertIn("The forms marked “Off” below (Transmission) set what", h)
         other = h[h.index("id='int-deluge'"):]
-        self.assertNotIn("Off: Changes holds", other[:other.index("</details>")])
+        self.assertNotIn("Off: Changes holds", other[:other.index("</form>")])
 
     def test_a_locked_remove_opens_its_fold_and_says_off(self):
         modes = {"radarr": {"mode": "tiered", "app": "radarr", "ladder": "standard"},
@@ -323,8 +323,10 @@ class LockedForms(unittest.TestCase):
         self.assertIn("Saving any one rule here (Save…) turns the Queue page&#x27;s bulk Remove on", h)
         self.assertNotIn("'>Off<", h)
         self.assertIn("pill p-mut'>Off<", S._integration_card("leaving_soon", None, None, None))
-        self.assertIn("removals by the job stay off", S._integration_card("queue_clean", None, None, None,
-                                                                          rule_on=False))
+        # 1.0.6 §9.3: "removals stay off" is said once, in the card's lead, not again in this line
+        off = S._integration_card("queue_clean", None, None, None, rule_on=False)
+        self.assertNotIn("removals by the job stay off", off)
+        self.assertEqual(off.count("Removals stay off until you turn them on"), 1)
 
     def test_queue_cleaning_without_a_block_while_the_job_removes(self):
         # the Schedule job's remove tick on: it removes by the defaults, and the card says so
@@ -417,7 +419,7 @@ class Words(unittest.TestCase):
         self.assertIn("Nothing has changed yet.", fresh)
         self.assertIn("<button class=pri>Stage these</button>", fresh)
         staged = S.render_import_tab({"import": rec, "import_staged": True}, True)
-        self.assertIn("<a class='btn pri' href='/changes'>Staged on Changes →</a>", staged)
+        self.assertIn("<a class=btn href='/changes'>Staged on Changes →</a>", staged)
         self.assertNotIn("Stage these</button>", staged)
         self.assertNotIn("name=part", staged)
         self.assertNotIn("Nothing has changed yet.", staged)

@@ -36,11 +36,12 @@ class FoldFade(unittest.TestCase):
         self.assertNotIn("details[open]>:not(summary){animation", CSS)
         self.assertNotIn("ia-rise", CSS)
         motion = media(CSS, "prefers-reduced-motion:no-preference")
-        self.assertIn("details::details-content{opacity:0}", motion)
-        self.assertIn("details[open]::details-content{opacity:1;transition:opacity .18s", motion)
+        # 1.0.6: from 82% over .12 s (at 0 a fold looked see-through mid-fade)
+        self.assertIn("details::details-content{opacity:.82}", motion)
+        self.assertIn("details[open]::details-content{opacity:1;transition:opacity .12s", motion)
         # only inside the no-preference block: off under prefers-reduced-motion
-        self.assertEqual(CSS.count("details::details-content{opacity:0}"),
-                         motion.count("details::details-content{opacity:0}"))
+        self.assertEqual(CSS.count("details::details-content{opacity:.82}"),
+                         motion.count("details::details-content{opacity:.82}"))
         self.assertIn("@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;"
                       "transition:none!important}}", CSS)
 
@@ -190,7 +191,7 @@ class States(unittest.TestCase):
         undo = S.render_confirm("Confirm", "<h2>Undo this run?</h2>", "/act", {"do": "undo"}, "Undo this run",
                                 "/activity?kind=undo", danger=True)
         self.assertIn("<section class='dlg dlg-bad' ", undo)
-        self.assertIn(".dlg-bad{--c:var(--bad);--ic:url(/ui/warning.svg)}.dlg-bad.dlg-del{--ic:url(/ui/trash.svg)}",
+        self.assertIn(".dlg-bad{--c:var(--bad);--ic:url(/ui/warning.svg)}.dlg-bad.dlg-del{--ic:url(/ui/discard.svg)}",
                       CSS)
         self.assertIn("warning", S.UI_ICONS)
         dele = S.render_confirm("Confirm", "<h2>Delete CleanTree?</h2>", "/act", {"do": "delete-file"},
@@ -216,8 +217,10 @@ class States(unittest.TestCase):
         self.assertNotIn("table,.tiles,a.tile,meter,.dbar,.bar{font-variant-numeric:tabular-nums}", CSS)
         self.assertIn("td.lib,td :is(.pill.lab,a.tl,code,.path){font-variant-numeric:normal}", CSS)
 
-    def test_settings_tabs_wrap_on_a_phone(self):
-        self.assertIn("div.hub[aria-label='Settings pages']{flex-wrap:wrap}", CSS)
+    def test_settings_tabs_are_one_rail_on_a_phone(self):
+        # 1.0.6 (R6): no wrapped rows of tabs (the current tab's line floated between them): one row that scrolls
+        self.assertNotIn("div.hub[aria-label='Settings pages']{flex-wrap:wrap}", CSS)
+        self.assertIn(":is(div.tabs,div.hub){display:flex;flex-wrap:nowrap;", CSS)
 
 
 if __name__ == "__main__":

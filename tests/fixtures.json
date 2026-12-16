@@ -104,6 +104,8 @@
   {"t": "Movie.2020.1080p.BluRay.x264-SomeGrp", "must": ["Large x264 (other group)", "Large x264 Bluray source"], "ctx": {"size_gib": 10}},
   {"t": "Movie (2010) [Bluray-1080p][h264]-LEGACY264HQ.mkv", "must": ["Legacy import x264 (high bitrate)"], "not": ["Large x264 (other group)", "Large x264 Bluray source"], "ctx": {"group": "LEGACY264HQ", "size_gib": 8}},
   {"t": "Movie.2010.1080p.BluRay.GER.DTS.x264-LEGACY264HQ.mkv", "must": ["Legacy import x264 (high bitrate)"], "not": ["Dual audio (extra language)", "Not original language", "Language code tag (not original)"], "ctx": {"group": "LEGACY264HQ", "size_gib": 5, "languages": ["German"]}},
+  {"t": "Movie (2010) [Bluray-1080p][h264]-LEGACYREPLACE.mkv", "must": ["Legacy import (replace)"], "not": ["Legacy import x264", "Large x264 (other group)", "Large x264 Bluray source", "Large x264 (legacy import)"], "ctx": {"group": "LEGACYREPLACE", "size_gib": 8}},
+  {"t": "Movie.2010.1080p.BluRay.HINDI.DTS.x264-LEGACYREPLACE.mkv", "must": ["Legacy import (replace)"], "not": ["Dual audio (extra language)", "Not original language", "Language code tag (not original)", "Large x264 (other group)"], "ctx": {"group": "LEGACYREPLACE", "size_gib": 8, "languages": ["Hindi"]}},
   {"t": "Winchester.2018.1080p.BluRay.X264-AMIABLE", "must": ["x264 Tier 2"], "not": ["Large x264 (other group)"], "ctx": {"size_gib": 6.6}},
   {"t": "Movie.2018.1080p.BluRay.x264-AMIABLE", "not": ["Large x264 (other group)"], "ctx": {"size_gib": 5.5}},
   {"t": "Movie.2018.1080p.BluRay.x265-QxR", "not": ["Large x264 (other group)", "Large x264 Bluray source"], "ctx": {"size_gib": 9}},

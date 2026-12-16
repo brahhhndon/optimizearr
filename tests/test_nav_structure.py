@@ -195,7 +195,7 @@ class Pages(AB.PageBase):
         body = self.req("GET", "/", self.html(ck))[1].decode()
         self.assertIn("<section class='needs hero ", body)
         self.assertIn("<p class=verdict>", body)
-        self.assertIn("<b>Setup ", body)
+        self.assertIn("<b>Next step:</b>", body)
         self.assertIn(f"action='{S.SETUP_HIDE_POST}'", body)
         code, _, h = self.req("POST", S.SETUP_HIDE_POST, self.html(ck), {})
         self.assertEqual(code, 303)
@@ -203,12 +203,12 @@ class Pages(AB.PageBase):
         self.assertIn("Setup banner hidden. Setup is still under System → Setup.",
                       self.req("GET", h.get("Location").split("#")[0], self.html(ck))[1].decode())
         body = self.req("GET", "/", self.html(ck))[1].decode()
-        self.assertNotIn("<b>Setup ", body)
+        self.assertNotIn(f"action='{S.SETUP_HIDE_POST}'", body)
         with open(os.path.join(self.svc.state_dir, S.SETUP_HIDE_FILE)) as fh:
             hidden = json.load(fh)["hidden_at"]
         with open(os.path.join(self.svc.state_dir, S.SETUP_HIDE_FILE), "w") as fh:
             json.dump({"hidden_at": [hidden[0] - 1, hidden[1]]}, fh)     # the progress moved: it shows again
-        self.assertIn("<b>Setup ", self.req("GET", "/", self.html(ck))[1].decode())
+        self.assertIn(f"action='{S.SETUP_HIDE_POST}'", self.req("GET", "/", self.html(ck))[1].decode())
         # cross-origin: refused like every other POST
         self.assertEqual(self.req("POST", S.SETUP_HIDE_POST, {"Accept": "text/html", "Cookie": ck["Cookie"],
                                                               "Origin": "http://evil.example"}, {})[0], 403)

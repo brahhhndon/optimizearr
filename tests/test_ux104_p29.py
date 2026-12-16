@@ -82,7 +82,8 @@ class Rows(unittest.TestCase):
     def test_5_13_found_address_as_text_override_folded(self):
         r = row(self.html, "films")
         # the fleet report's address for the library (the base its API was read at), dated to the check
-        self.assertIn("Found: <code>http://box:7878</code> <span class='mut nw'>(at the last Apps check)</span>", r)
+        # 1.0.6 M33: "at the last Apps check" is said once over the table, on hover here
+        self.assertIn("Found: <code title='at the last Apps check'>http://box:7878</code>", r)
         self.assertIn("<details class=hfold><summary>Use a different address</summary><input name='url_films'", r)
         # an override set: said, and the fold open
         r4 = row(self.html, "films-4k")
@@ -152,7 +153,9 @@ class Rows(unittest.TestCase):
 
     def test_5_16_language_guards_hint_under_the_box(self):
         r = row(self.html, "films")
-        self.assertIn("language guards</label><span class='mut fhelp'>" + S._e(S.LG_HINT) + "</span>", r)
+        # 1.0.6 M33: on hover here, and said once in the legend over the table
+        self.assertIn("<label class=nw title='" + S._e(S.LG_HINT) + "'><input type=checkbox name='lg~films'", r)
+        self.assertEqual(self.html.count("<b>Language guards</b>: " + S._e(S.LG_HINT)), 1)
 
     def test_6_21_formats_scored(self):
         r = row(self.html, "films")
@@ -162,8 +165,10 @@ class Rows(unittest.TestCase):
 
     def test_6_F9_library_not_read_says_so_with_a_wider_field(self):
         r = row(self.html, "films-4k")
-        self.assertIn("Not read yet: see <a href='/apps'>Apps</a>. Tick boxes appear", r)
-        self.assertIn("name='sp_films-4k' size=34", r)
+        # films-4k is Read only: 1.0.6 M33 keeps what is saved in a hidden field and shows no box it can't use
+        self.assertIn("Not read yet: see <a href='/apps'>Apps</a>.", r)
+        self.assertIn("<input type=hidden name='sp_films-4k'", r)
+        self.assertNotIn("name='sp_films-4k' size=34", r)
 
 
 class Types(unittest.TestCase):
@@ -283,7 +288,7 @@ class BigDemo(unittest.TestCase):
         self.assertEqual(st, 200)
         t = text(page)
         # 5.13: each library's found address, the override folded
-        self.assertRegex(t, r"Found: http://[0-9.]+:7878 \(at the last Apps check\) Use a different address")
+        self.assertRegex(t, r"Found: http://[0-9.]+:7878 Use a different address")
         # 5.15: the demo's Efficient copy sits under its profile with its words
         self.assertIn("1080p · Efficient copy made for Efficient", t)
         # 2.F10: the 4K libraries saved Read only carry no Suggested pill

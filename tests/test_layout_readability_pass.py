@@ -31,7 +31,7 @@ class IntegrationCards(unittest.TestCase):
         self.assertNotIn("details.icard:nth-of-type(2n)", S.CSS)
         self.assertNotIn("details.icard{display:inline-block", S.CSS)
         rules = S.render_integration_forms(integ_view(), rules=True)
-        self.assertEqual(rules.count("<div class=igrid>"), 2)            # download rules, files and checks
+        self.assertEqual(rules.count("<div class='igrid rgrid'>"), 2)            # download rules, files and checks
 
     def test_a_groups_shared_sentence_is_said_once(self):
         html = S.render_integration_forms(integ_view())
@@ -42,7 +42,8 @@ class IntegrationCards(unittest.TestCase):
 
     def test_the_variable_rule_is_in_the_lead_not_on_every_card(self):
         html = S.render_integration_forms(integ_view())
-        self.assertEqual(html.count("takes the <i>name</i> the secret is saved under"), 1)
+        # 1.0.6 R3: no name to pick; the lead says once where the secret goes (Save…'s next page)
+        self.assertEqual(html.count("paste it on the next page"), 1)
 
     def test_empty_number_fields_show_their_default(self):
         html = S.render_integration_forms(integ_view())
@@ -85,8 +86,9 @@ class SettingsForms(unittest.TestCase):
         self.assertEqual(S.sentence("qBittorrent removed from the config"), "qBittorrent removed from the config")
 
     def test_static_note_names_the_method_select(self):
-        self.assertIn("Method is Static", S.CONN_STATIC_WHY)
-        self.assertIn("switch Method to Local", S.CONN_STATIC_WHY)
+        # 1.0.6 V16: the connection type in plain words, its two choices as the select names them
+        self.assertIn("connection type is Static (a fixed address per app)", S.CONN_STATIC_WHY)
+        self.assertIn("switch it to Local (Unraid appdata folder)", S.CONN_STATIC_WHY)
 
     def test_schedule_writers_carry_no_pill_inside_their_group(self):
         self.assertEqual(S.schedule_group("plex-addedat"), S.SCHEDULE_WRITERS_GROUP)

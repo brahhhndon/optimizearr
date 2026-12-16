@@ -211,7 +211,7 @@ class PlexPage(unittest.TestCase):
         self.assertIn("Terminal", S.ms_dry_run_fold("docker exec optimizearr python3 /app/arrtool.py x", True))
         page = S.render_plex({"configured": True, "jobs": self.jobs(False, False)},
                              cmd=lambda a: "python3 /app/arrtool.py " + " ".join(a))
-        card = page.split("class=empty>", 1)[1].split("</section>", 1)[0]
+        card = page.split("class='empty msempty'>", 1)[1].split("</section>", 1)[0]
         self.assertEqual(card.count("<details"), 1)                         # no fold inside a fold
 
     def test_counts_use_to_fix_words(self):
@@ -404,7 +404,7 @@ class ReviewFixes(unittest.TestCase):
             self.assertNotIn("is picked yet", lead)
             self.assertNotIn("settings?tab=schedule", lead)
             self.assertIn(f"how to turn it on is under {sv} date fix, below", lead)
-            card = h.split("<section class=empty>", 1)[1].split("</section>", 1)[0]
+            card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
             self.assertIn(f"open={kind}#int-{kind}'>Settings → Integrations → {sv}</a>", card)
             # the library step comes before the Schedule step
             self.assertLess(card.index("is picked yet"), card.index("open=media-addedat"))
@@ -434,7 +434,7 @@ class ReviewFixes(unittest.TestCase):
         # with the card: the card says it, then its Schedule step; the lead neither
         page_lead = h.split("class=pans>", 1)[1].split("</p>", 1)[0]
         self.assertNotIn("is picked yet", page_lead)
-        card = h.split("<section class=empty>", 1)[1].split("</section>", 1)[0]
+        card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
         self.assertLess(card.index("is picked yet"), card.index("open=plex-snapshot"))
 
     def test_card_line_only_when_set_up(self):

@@ -155,7 +155,7 @@ class Shown(unittest.TestCase):
         # the lead points to the button; what it sets (and that the row's button sets 50) is said under the table
         # round 26 (I7): the lead names every priority the button sets, not only this indexer's
         self.assertIn("Suggested priorities for 2 indexers (", lead)
-        self.assertIn(": <a href='#suggested'>Set the suggested priorities…</a>", lead)
+        self.assertIn(": <a href='#suggested'>see them below ↓</a>.", lead)            # M24 (1.0.6)
         self.assertNotIn("…</a>.", lead)
         self.assertNotIn("Suggested: priority", lead)
         # Try it last… is explained once, under the health table, not again under the scorecard

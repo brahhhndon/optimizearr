@@ -138,7 +138,7 @@ class CardParts(unittest.TestCase):
         h = card({}, name="plex")
         self.assertNotIn("id='int-plex-libs'", h)
         self.assertNotIn("Date fix: ready?", h)
-        self.assertIn("Save its address first", h)
+        self.assertIn("Type its address above and press Save…: the next page asks for the secret.", h)
         # the variable's name rides with the address's own Save… until there is one
         self.assertIn("Advanced: the variable", h)
         self.assertNotIn("name=part value=login", h)

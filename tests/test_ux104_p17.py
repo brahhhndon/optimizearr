@@ -325,7 +325,7 @@ class LayoutAndLinks(unittest.TestCase):
         self.assertIn("Replaced with worse, or back and forth", todo)
         labels = [x[1] for x in S.PAGE_TOOLS["Upgrades"]]
         self.assertNotIn("Looping titles", labels)
-        self.assertIn("On To fix", labels)
+        self.assertIn("To fix", labels)
 
     def test_phone_shows_the_totals_only(self):
         self.assertIn("@media (max-width:760px){table.usum{display:none}p.uphone{display:block}", S.CSS)

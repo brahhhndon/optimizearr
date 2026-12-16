@@ -202,13 +202,12 @@ class IntegrationCards(Base):
             with self.subTest(blk):
                 cur = {"url": "http://192.168.1.10:1234"}
                 cfg = dict(self.base(), **{blk: cur})
-                # right after an address-only save there is no key slot yet: the card promises one
+                # right after an address-only save there is no key slot yet: the card says Save…'s confirm page
+                # asks for the secret (1.0.6 R3: no name to pick first)
                 before = S._integration_card(blk, cur, None, None, keys=[])
                 self.assertNotIn("class='inline keyform'", before, f"{blk}: a key field before any variable is named")
-                self.assertTrue(
-                    "the field that appears here" in before or "to get a field for the secret here" in before
-                    or "a field for the secret then appears here" in before,
-                    f"{blk}: the card no longer says a key field will appear")
+                # S12 (1.0.6 fix pass 2): that Save…'s next page asks for it is said once, in the tab's intro
+                self.assertNotIn("Press Save…: the next page asks for its", before, f"{blk}: the card repeats the intro")
                 # once the variable is named the field is there, and the card says to use it
                 named = dict(cur, **{k: S.env_placeholder(blk, k) for k, kind, *_x in fields if kind == "env"})
                 cfg = dict(self.base(), **{blk: named})

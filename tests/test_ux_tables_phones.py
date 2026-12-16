@@ -161,7 +161,7 @@ class Pages(unittest.TestCase):
         # LY43: Tasks' took, Space hogs' hours and GB/h; short numbers two to a line
         self.assertIn("table.cards td.m-hide", S.CSS)
         h = S.render_jobs({"audit": {"enabled": True, "duration": 12}}, None)
-        self.assertIn("<td class='num m-hide'>", h)
+        self.assertIn("<td class='num m-hide took'>", h)
         self.assertIn("table.cards td.sc{display:inline-grid", S.CSS)
 
     def test_settings_matrix_has_phone_cards(self):

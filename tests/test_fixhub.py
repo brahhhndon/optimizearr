@@ -266,7 +266,7 @@ class StorageWatch(Hub):
         self.assertIn("Keep isn't turned on for sonarr. Tick Keep for it on Settings → Libraries", row["fix"])
         self.assertTrue(row["info"])
         acts = S.fix_actions(row, {}, None, "/fix")
-        self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings</a>", acts)
+        self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings →</a>", acts)
         svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "protect"}}}
         row = next(i for i in svc.fix_items() if i["area"] == "keep")
         self.assertIn("is Read only", row["fix"])

@@ -95,7 +95,7 @@ class Components(unittest.TestCase):
         h = S.turn_on_off_html(2)
         self.assertNotIn("<form", h)
         self.assertIn("disabled", h)
-        self.assertIn("has 2 staged edits", h)
+        self.assertIn("has 2 staged changes", h)
         self.assertRegex(h, S.TURN_ON_OFF_RX)
 
     def test_verdict_counts_stay_whole(self):

@@ -96,7 +96,7 @@ class Summary(unittest.TestCase):
                                 "in 2 libraries: review them, then Apply.</h2>"), h.index("<section id=staged"))
         self.assertLess(h.index("<h3 class=applyhead>What Apply changes</h3>"), h.index("<section id=staged"))
         # the top's Apply… and step 3's copy of it (the same form, gate and confirm): the last step ends on it
-        self.assertEqual(h.count("<button class=pri>Apply…</button>"), 2)
+        self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)   # 1.0.6 V1: step 3's is secondary
         # the optional formats are no longer counted: only the unusual-library note is marked
         self.assertLess(h.index("<p class=golook><b>1 thing above is marked ⚠: read it first.</b></p>"),
                         h.index("<button class=pri>Apply…</button>"))
@@ -233,7 +233,7 @@ class BeforeAndAfterApply(unittest.TestCase):
 
     def test_one_apply_bar_with_what_apply_does_folded(self):
         h = page()
-        bar = h[h.index("<div class=applygo>"):]
+        bar = h[h.index("<div class=applygo id=applygo>"):]
         self.assertLess(bar.index("<button class=pri>Apply…</button>"), bar.index("What Apply does and doesn't do"))
         self.assertIn("<details class=applyfacts><summary>", bar)
         self.assertNotIn("nextsteps", h)

@@ -224,7 +224,7 @@ class Steps(unittest.TestCase):
         self.assertIn("binhex-radarr-4k, binhex-sonarr-4k", h)
         # with a table at the top, its last line says how many are left out and links to the note
         h = CS.page(read_only=["binhex-radarr-4k", "binhex-sonarr-4k"])
-        self.assertIn("2 Read only libraries are left out: <a href='#readonly'>why ↓</a>", top(h))
+        self.assertIn("2 read-only libraries are left out: <a href='#readonly'>why ↓</a>", top(h))
         self.assertEqual(h.count("id=readonly"), 1)
 
     def test_steps_that_need_the_owner_stay_open(self):

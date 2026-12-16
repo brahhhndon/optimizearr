@@ -27,7 +27,7 @@ from _csscheck import css_has_rule  # noqa: E402
 
 # a placeholder may only be a format hint or an instruction: nothing a first-time owner could read as filled in
 PLACEHOLDER_OK = (re.compile(r"^(paste|type|find|filter) ", re.I),   # an instruction: "paste the key", "type it to save"
-                  re.compile(r"^Find a title or paste a release name\Z"),
+                  re.compile(r"^Find a title or release name\Z"),
                   re.compile(r"^HH:MM\Z"),                            # a time field's format
                   re.compile(r"^comma separated\Z"),                  # a list field's format
                   re.compile(r"^blank: ", re.I),                      # what a blank does, said as such
@@ -85,14 +85,15 @@ class PlaceholderWalk(unittest.TestCase):
     def test_the_old_examples_are_lines_under_their_fields(self):
         st, page = get(DEMOS["big"].port, "/settings?tab=integrations")
         self.assertIn("e.g. http://192.168.1.10:8080", page)
-        self.assertIn("e.g. QBIT_USER. Blank: not used.", page)
-        self.assertIn("Blank: PROWLARR_API_KEY (the default).", page)
+        # 1.0.6 R3: the names, in the Advanced fold, are made for the owner
+        self.assertIn("Blank: QBIT_USER, made for you when you paste one", page)
+        self.assertIn("Blank: PROWLARR_API_KEY, made for you.", page)
         self.assertNotIn("placeholder='Movies", page)
         st, page = get(DEMOS["big"].port, "/settings?tab=schedule")
         self.assertIn("placeholder='5 (default)'", page)                 # 1.0.5: the default in the field, grey
         self.assertNotIn("5 titles a batch, 15 min between batches, no daily limit", page)
         st, page = get(DEMOS["big"].port, "/settings?tab=notifications")
-        self.assertIn("A name such as NTFY_TOKEN", page)
+        self.assertIn("Optimizearr makes the name (DISCORD_URL, NTFY_TOKEN, ...)", page)
         st, page = get(DEMOS["plain"].port, "/wizard?step=2")
         self.assertIn("<span class=fhelp>e.g. radarr-4k</span>", page)                 # Round 26 J5
 
@@ -149,7 +150,8 @@ class Prowlarr(unittest.TestCase):
 class CardWords(unittest.TestCase):
     def test_lead_uses_the_fields_word(self):                   # 6.F4
         h = S.render_integration_forms({"blocks": {}})
-        self.assertIn("A <b>Name for its …</b> field", h)
+        self.assertNotIn("A <b>Name for its …</b> field", h)        # 1.0.6 R3: no name to pick in the lead
+        self.assertIn("paste it on the next page", h)
         self.assertNotIn("<b>Variable</b>", h)
         self.assertIn(">Name for its password <input", h)
         self.assertNotIn("Variable field", h)

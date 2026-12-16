@@ -268,7 +268,7 @@ class Theme(C.ServiceBase):
         self.assertIn("html[data-theme=light]{color-scheme:light;", css)
         self.assertNotIn("data-theme=dark]", css)
         self.assertNotIn("@media (prefers-color-scheme:light){:root", css)
-        self.assertIn(":where(html[data-theme=light]) section,", css)
+        self.assertIn(":where(html[data-theme=light]) section:not(.empty),", css)
 
     def test_service_and_settings(self):
         self.cfg["service"] = {"ui_theme": "auto"}

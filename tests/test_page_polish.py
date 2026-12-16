@@ -55,8 +55,8 @@ class EscapeThenSlice(unittest.TestCase):
 class FilterBar(unittest.TestCase):
     def test_clear_keeps_the_kept_fields(self):
         html_ = S.filter_bar("/queue", {"q": "x"}, ["radarr"], keep={"proto": "usenet"})
-        self.assertIn("href='/queue?proto=usenet&amp;lib='>clear</a>", html_)     # lib= clears the remembered one
-        self.assertIn("href='/queue?lib='>clear</a>", S.filter_bar("/queue", {"q": "x"}, ["radarr"]))
+        self.assertIn("href='/queue?proto=usenet&amp;lib='>Clear</a>", html_)     # lib= clears the remembered one
+        self.assertIn("href='/queue?lib='>Clear</a>", S.filter_bar("/queue", {"q": "x"}, ["radarr"]))
 
 
 class Forms(unittest.TestCase):
@@ -234,7 +234,8 @@ class MismatchesTidy(unittest.TestCase):
     def test_each_library_folds_and_the_bar_finds_its_form(self):
         libs = {"radarr": {"app": "radarr", "mode": "tiered"}, "radarr2": {"app": "radarr", "mode": "tiered"}}
         row = {"title": "Heat", "item": 5, "cause": "naming", "name": "Heat.mkv", "group": "G", "tier": "t1"}
-        mm = {"at": "x", "instances": {n: {"counts": {"naming": 1}, "rows": [dict(row)]} for n in libs}}
+        two = [dict(row), dict(row, title="Ronin", item=6, name="Ronin.mkv")]      # M19: the bar needs 2 rows
+        mm = {"at": "x", "instances": {n: {"counts": {"naming": 2}, "rows": [dict(r) for r in two]} for n in libs}}
         h = S.render_mismatches(mm, lambda *a: [], ic=self.ic(), libs=libs, q={})
         for n in libs:
             fid = S.section_form_id("mm", n)
@@ -259,6 +260,15 @@ class ImportCheckAccuracy(C.ServiceBase):
         tagged = dict(f, relativePath="Chinese.Puzzle.2013.[Bluray-1080p].mkv",
                       mediaInfo=dict(mi, audioLanguages="chi/eng"))
         self.assertNotIn("wrong tag", A.language_problem(tagged, {"originalLanguage": {"name": "English"}}) or "")
+
+    def test_a_wanted_language_named_in_the_title_is_not_flagged(self):
+        """1.0.6: "Johnny English" tagged eng is right; the title-word check only explains an unwanted tag"""
+        import arrtool as A
+        for tag in ("eng", "en", "eng/eng"):
+            f = {"relativePath": "Johnny English (2003) [Bluray-1080p][x264]-Grp.mkv",
+                 "mediaInfo": {"audioLanguages": tag, "audioCodec": "AAC", "audioChannels": 2}}
+            self.assertIsNone(A.language_problem(f, {"originalLanguage": {"name": "English"}}), tag)
+            self.assertIsNone(A.language_problem(f, {"originalLanguage": {"name": "English"}}, wanted=("English",)), tag)
 
     def test_a_reunion_or_special_may_be_short(self):
         import arrtool as A

@@ -214,7 +214,7 @@ class Table(unittest.TestCase):
         row = h[h.index("id='fmt-lib-c-0'"):]
         self.assertIn("Staged: keep it scored as it is", row[:row.index("</tr>")])
         self.assertIn("<summary>Change…</summary>", row[:row.index("</tr>")])
-        self.assertIn(flash, row[:row.index("</tr><tr id='fmt-lib-c-1'")])   # the result right under its row
+        self.assertIn(S.flash_closable(flash), row[:row.index("</tr><tr id='fmt-lib-c-1'")])   # the result under its row
         self.assertIn("<div class=fkprog><p>1 of 6 decided</p>", h)
         self.assertNotIn("<button class=pri>Apply…</button>", h)
         self.assertNotIn("Run plan again</button></form></div><table", h)    # not yet: some are undecided
@@ -294,7 +294,7 @@ class NoLadderOnChanges(unittest.TestCase):
     def test_the_note_on_ranks_settings_and_setup(self):
         self.assertIn("this tool's ranking of release groups, best first", S.LADDER_NOTE)
         self.assertIn("<a href='/tiers'>Ranks</a>", S.LADDER_NOTE)
-        self.assertIn(S.LADDER_NOTE, S.render_tiers({}))
+        self.assertIn(S.LADDER_NOTE_HERE, S.render_tiers({}))           # on Ranks itself, no "see Ranks" (1.0.6 M26)
         self.assertIn(S.LADDER_NOTE, S.MODE_HELP)                              # Settings → Libraries
         self.assertIn(S.LADDER_NOTE, S.kinds_help(pick=False))                 # the wizard's types
         g = dict(S.GLOSSARY)["Ladder"]
@@ -679,7 +679,7 @@ class SafetyCheckFix(unittest.TestCase):
 
     def test_setup_step_9_names_the_one_open_check(self):
         h = S.setup_action("guards working", {"guards": self.guards()})
-        self.assertIn("<a class='btn pri' href='/settings?tab=general#guard-mover'>Fix the mover check →</a>", h)
+        self.assertIn("<a class=btn href='/settings?tab=general#guard-mover'>Fix the mover check →</a>", h)
         self.assertIn("<a href='/search#safety'>See them on Upgrade search</a>", h)
         self.assertNotIn("Set them up", h)
         words = S.guard_choices_words("mover")
@@ -689,7 +689,7 @@ class SafetyCheckFix(unittest.TestCase):
         # two open: the general button
         two = self.guards()
         two[0] = dict(MOVER_UNSET, guard="cache", detail="cannot read the cache: connection.cache_path is not set")
-        self.assertIn(">Set them up</a>", S.setup_action("guards working", {"guards": two}))
+        self.assertIn(">Set them up →</a>", S.setup_action("guards working", {"guards": two}))
 
     def test_upgrade_search_rows_link_to_their_fix(self):
         h = S.render_safety(self.guards(), {})
@@ -806,8 +806,8 @@ class FoldersHelp(unittest.TestCase):
             self.assertIn("></textarea>", h)                                # nothing filled until asked
             h = S.render_folders_form({"storage": None, "arr_roots": self.ROOTS, "folders_suggest": True})
             self.assertIn(">/data = /host/media</textarea>", h)
-            self.assertIn("press Save… to keep it", h)
-            self.assertIn("<button>Save…</button>", h)
+            self.assertIn("press Save folders… to keep it", h)
+            self.assertIn("<button>Save folders…</button>", h)              # M32 (1.0.6): scoped Save
 
     def test_no_suggestion_link_when_media_isnt_mounted(self):
         with Mounted():

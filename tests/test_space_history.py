@@ -295,7 +295,7 @@ class Phone(unittest.TestCase):
         self.assertEqual(len(r["rows"]), 1)
         self.assertIn("<option value='stalled' selected>Stalled</option>", bar)
         self.assertIn("value='five'", bar)
-        self.assertIn(">clear</a>", bar)
+        self.assertIn(">Clear</a>", bar)
         up = {"instances": {"radarr": {"flagged": [{"title": "A", "chain": [{"release": "A.2020-FIVE"}]},
                                                    {"title": "B", "chain": []}]}, "sonarr": {"flagged": []}}}
         r, _ = S.filter_upgrades(up, {"q": "five", "lib": "radarr"})

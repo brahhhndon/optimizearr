@@ -60,6 +60,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `repair-imports` | Recent imports that lost their release group | Writes groups, renames | Tasks and logs: Repair imports |
 | `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames | Command line only |
 | `fix-resolution-label` | Files labelled 2160p whose video is smaller | Writes quality labels | To fix → 4K HDR: Set to 1080p… |
+| `relabel-replace` | Legacy-labelled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Encodes far smaller: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
 | `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels | Command line only |
 | `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Command line only |
@@ -323,6 +324,21 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   libraries only report, and so do rename-only ones not listed in `quality_repair.rename_only_libraries`. The sweep
   checks recent imports after each batch and fixes them only with `sweep.repair_quality: true` (off by default).
   To fix shows them as **Encodes the arr holds as Remux**.
+- `relabel-replace [--reason first-track|no-language|small] [--file LIB:FILE:LABEL:REASON ...] [--only NAME]
+  [--apply --understood] [--undo JOURNAL]` finds files labelled `LEGACY264`, `LEGACY265`, `LEGACY264HQ` or
+  `LEGACY264LO` that a new copy would fix: `first-track`, the first (or default) audio track is a language you don't
+  want while a wanted one (`import_check.languages`, English by default) is in the file; `no-language`, no track in a
+  wanted language (as import-check reports it); `small`, a `LEGACY265` file far smaller than the library's other
+  `LEGACY265` files (group-audit's rule: under 0.4 × their median GB/h, at least 5 files). It lists each with its
+  reason and the label it becomes: `LEGACYREPLACE`, scored 100, so the upgrade search replaces it with a new copy. A
+  remux, a title or season that isn't monitored, a profile with upgrades off, and every file of a library whose arr
+  doesn't have the `Legacy import (replace)` format yet (run plan and apply first) are left as they are,
+  with the reason. Without `--apply` it sends nothing; `--apply` needs `--understood` (the confirm page's tick box),
+  reads each file again right before its write, changes the release group alone (no search, no rename, no delete)
+  and journals it first, with the reason (`journals/replace-label-….jsonl`). At most 200 files a run. Read only and add-on libraries are
+  never changed. `--undo JOURNAL` (a dry run first, then `--apply`) puts back each label still at `LEGACYREPLACE`. On the
+  page it is To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**, its undo **Undo this run…** on Activity
+  log → Undo.
 - `fix-resolution-label [--file LIB:FILE:QUALITY:WxH ...] [--only NAME] [--apply --understood] [--undo JOURNAL]`
   finds files the arr labels 2160p whose measured video is smaller (under 3000 wide and under 1700 high, such as
   1920x800) and lists each with the label it becomes: the same source at the measured size (1800 wide or 1000 high

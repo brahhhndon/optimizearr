@@ -27,7 +27,7 @@ class IntegrationWords(unittest.TestCase):
         self.assertIn("pill p-mut'>Not set up", off)
         self.assertIn("pill p-ok'>On<", rule)
         self.assertIn("pill p-mut'>Off<", rule_off)
-        self.assertNotIn("'>Set up</span><span class='btn", on + off)   # Set up is the button's word, never a pill's
+        self.assertNotRegex(on + off, r"class='pill[^']*'>Set up<")   # Set up is the button's word, never a pill's
         self.assertIn("iact'>Set up</span>", off)
 
 

@@ -248,7 +248,7 @@ class FixActions(unittest.TestCase):
     def test_row_buttons_open_the_fixing_page_and_the_arr(self):
         arrs = {"sonarr": {"ui": "http://192.168.1.10:8989/", "app": "sonarr"}}
         html = S.render_fix([item("queue", library="sonarr", link="/queue")], arrs=arrs)
-        self.assertIn("<a class=btn href='/queue'>Open Queue</a>", html)       # a link is never the primary
+        self.assertIn("<a class=btn href='/queue'>Open Queue →</a>", html)       # a link is never the primary
         self.assertIn("href='http://192.168.1.10:8989/activity/queue' target=_blank", html)
         self.assertIn(">Open in Sonarr ↗</a>", html)                         # words, never a bare icon
         self.assertIn("class=rmr", html)

@@ -156,11 +156,14 @@ class MediaConnectedLayout(unittest.TestCase):
         main = h[h.index("<div class=content>"):]         # below the toolbar (its own Check again stays too)
         at = {k: main.find(v) for k, v in (
             ("lead", "<p class=pans>"), ("snapshot", "<h2>Snapshot</h2>"), ("fix", "<h2>Last Jellyfin date fix run"),
-            ("check", "<h2>Jellyfin check</h2>"), ("again", ">Check again</button>"),
+            ("check", "<h2>Jellyfin check</h2>"),
             ("libs", ">not in Jellyfin</th>"), ("jobs", "<section class=fold id=jobs>"))}
         self.assertTrue(all(v >= 0 for v in at.values()), at)
         order = sorted(at, key=at.get)
-        self.assertEqual(order, ["lead", "snapshot", "fix", "check", "again", "libs", "jobs"])
+        self.assertEqual(order, ["lead", "snapshot", "fix", "check", "libs", "jobs"])
+        # S18 (1.0.6 fix pass 2): Check again is the toolbar's only, not a second one in the check card
+        self.assertNotIn(">Check again</button>", main)
+        self.assertIn("Check again", h[:h.index("<div class=content>")])
         self.assertIn("<details><summary><h2>Jobs", main)        # folded, as Plex's
 
     def test_headings_name_the_one_server(self):
@@ -257,7 +260,7 @@ class MediaConnectedLayout(unittest.TestCase):
         self.assertIn("errbox", sec)
         self.assertNotIn("<answered>", html)                      # escaped
         self.assertNotIn("not in Emby</th>", sec)                 # no libraries table from a report that failed
-        self.assertIn(">Check again</button>", sec)
+        self.assertNotIn(">Check again</button>", sec)            # S18: the toolbar's Check again only
 
     def test_lead_when_the_server_and_arrs_agree(self):
         chk = {"at": "2026-12-13T10:00:00", "counts": {"missing": 0, "stale": 0}, "watch_read": True,
@@ -267,7 +270,7 @@ class MediaConnectedLayout(unittest.TestCase):
         sec = self.check_section(html)
         self.assertIn("Clean: Emby and the arrs agree.", sec)
         self.assertIn("not in Emby</th>", sec)
-        self.assertIn(">Check again</button>", sec)
+        self.assertNotIn(">Check again</button>", sec)            # S18: the toolbar's Check again only
 
     def test_check_now_before_any_check(self):
         sec = self.check_section(self.run_media(self.unit()))

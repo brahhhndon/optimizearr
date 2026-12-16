@@ -254,10 +254,10 @@ class Storage(unittest.TestCase):
         h = self.hogs({"q": "nowhere"})
         self.assertIn("Nothing matches “nowhere”", h)
         self.assertIn("<a href='/storage?view=hogs&amp;lib='>Show all</a>", h)      # clears a remembered library too
-        self.assertIn("<a href='/storage?view=hogs&amp;lib='>clear</a></form>", h)
+        self.assertIn("<a href='/storage?view=hogs&amp;lib='>Clear</a></form>", h)
         h = self.hogs({"q": "nowhere", "lib": "radarr"})
         self.assertIn("Nothing matches “nowhere” in radarr", h)
-        self.assertNotIn(">clear</a>", self.hogs({}))
+        self.assertNotIn(">Clear</a>", self.hogs({}))
 
     def test_hogs_sort_by_score(self):
         h = self.hogs({"sort": "score", "dir": "desc"})
@@ -291,7 +291,7 @@ class Storage(unittest.TestCase):
         h = self.copies({"q": "nowhere"})
         self.assertIn("Nothing matches “nowhere”", h)
         self.assertIn("<a href='/storage?view=copies&amp;lib='>Show all</a>", h)       # clears a remembered library too
-        self.assertIn("<a href='/storage?view=copies&amp;lib='>clear</a></form>", h)
+        self.assertIn("<a href='/storage?view=copies&amp;lib='>Clear</a></form>", h)
 
 
 class Indexers(unittest.TestCase):

@@ -424,7 +424,8 @@ class Page(D.HttpBase):
         self.assertIn(f"action='{S.RESLABEL_POST}'", acts)
         self.assertIn("Set to 1080p…", acts)
         self.assertIn("Set to 720p…", S.fix_actions(items["hdr:radarr:Made Up Walk|None|"], back="/fix?area=hdr"))
-        self.assertTrue(items[self.ROW]["fix"].startswith("The arr counts this smaller video as 4K. Set to 1080p…"))
+        # 1.0.6 V5: one advice for every such row (the band is shared): the row's own button names the size
+        self.assertTrue(items[self.ROW]["fix"].startswith("The arr counts this smaller video as 4K. The row's Set to "))
         for rid in ("hdr:radarr-archive:Made Up Shelf|None|", "hdr:radarr:Made Up Old|None|",
                     "hdr:radarr:Made Up Vision|None|DV", "hdr:made-up-lib:Made Up Ghost|None|"):
             self.assertNotIn(S.RESLABEL_POST, S.fix_actions(items[rid], back="/fix?area=hdr"), rid)
@@ -453,7 +454,7 @@ class Page(D.HttpBase):
         self.assertIn("<span class=nw>Bluray-2160p</span> → <b class=nw>Bluray-1080p</b>", body)            # old → new, the library, the frame
         self.assertIn("<div class=v>radarr</div>", body)
         self.assertIn("<div class=v>1920x800</div>", body)
-        self.assertIn(S._e(S.RESLABEL_UNDERSTOOD), body)
+        self.assertIn(S._e(S.reslabel_check_words(1)), body)     # M14: one file
         self.assertIn("dlg-warn", body)
         self.assertIn("fix-resolution-label --undo", body)
         self.assertIn(f"name=id value='{S._e(self.ROW)}'", body)

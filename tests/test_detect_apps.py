@@ -372,7 +372,7 @@ class FindPanel(unittest.TestCase):
     def test_panel_button_and_count(self):
         html = S.render_instance_forms(self.view())
         self.assertIn("<div class=findpanel><h3>Find libraries on this server</h3>", html)
-        self.assertIn("<a class='btn pri' href='/settings?tab=libraries&amp;find=1#find'>Find libraries</a>", html)
+        self.assertIn("<a class=btn href='/settings?tab=libraries&amp;find=1#find'>Find libraries →</a>", html)
         self.assertIn("<details class=hfold><summary>Add one by hand</summary>", html)
         self.assertIn("<summary>Remove a library</summary>", html)
         self.assertLess(html.index("findpanel"), html.index("Add one by hand"))

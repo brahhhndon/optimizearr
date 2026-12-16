@@ -170,7 +170,7 @@ class ChangesPage(unittest.TestCase):
         h = S.render_apply_form(cs, pl, short=True)
         self.assertIn("<form method=post action='/changes/apply' class=applyform>", h)
         self.assertIn("name=plan value='2026-12-08T03:00:00'", h)
-        self.assertIn("<button class=pri>Apply…</button>", h)
+        self.assertIn("<button>Apply…</button>", h)        # 1.0.6 V1: secondary; the top holds the filled one
         self.assertNotIn("backups first", h)
         self.assertIn("backups first", S.render_apply_form(cs, pl))
         src = SRC
@@ -233,7 +233,7 @@ class WhatIfAndWhyNot(unittest.TestCase):
         h = S.why_not_form()
         self.assertNotIn("Nothing is searched or changed", h)
         self.assertIn("The buttons on the result act: Search now and Rescan files at once, Unmonitor… after a "
-                      "confirm, Stage: … on Changes.", h)
+                      "confirm, and the Stage buttons wait on Changes to apply.", h)
 
     def test_f7_buttons_in_two_named_rows_and_a_series_target(self):
         t = {"title": "Severance", "year": 2022, "instance": "sonarr", "id": 103, "app": "sonarr", "monitored": True,

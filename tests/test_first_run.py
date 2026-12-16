@@ -394,7 +394,7 @@ class NotNeededSteps(unittest.TestCase):
         cl = [["page password", True, ""], ["naming fixed", False, ""], ["x264 text required", False, ""],
               ["sweep enabled", False, ""]]
         h = S.render(self.st(cl))
-        self.assertIn("<b>Setup 1 of 2 done:</b>", h)
+        self.assertIn("(Setup: 1 of 2 done)", h)                       # on the hero's Next step line
         self.assertIn(S.SETUP_STEPS["sweep enabled"][0], h)
         self.assertNotIn(S.SETUP_STEPS["naming fixed"][0], h)
 

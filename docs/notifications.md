@@ -16,15 +16,18 @@ the weekly report would send now, built the same way and sent nowhere), or in th
 message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, read
 only: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
 messages carry no links, and the page says so. The target table says "Everything" or "High alerts only" in its Sends
-column. After **Add target…** the page says "Added. Next: paste your Discord webhook URL on Keys →" and the link goes
-to that variable's row; the confirm for adding or removing is one sentence (a removed target's saved URL stays on
-Keys).
+column. **Add target…** opens its confirm page, which asks for the URL (and the token, for the types that take one):
+paste it there and the target is added with it saved, in one step. Left blank, the page says "Added. Next: paste your
+Discord webhook URL on Keys →" and the link goes to its row. The confirm for adding or removing is one sentence (a
+removed target's saved URL stays on Keys, and the same kind of target added again uses it).
 
 ## Your first target
 
-1. **Settings → Notifications → Add a notification target**: pick the type (ntfy, Discord, …) and a variable name
-   for its URL, e.g. `NTFY_URL`, then **Add target…**.
-2. **Settings → Keys**: paste the URL into that variable's row and press **Save and test**.
+1. **Settings → Notifications → Add a notification target**: pick the type (ntfy, Discord, …), then **Add target…**.
+2. On the confirm page, paste the URL (the ntfy topic, the Discord or Slack webhook, the Gotify server; a token where
+   the type takes one) and press **Add target**. You never pick a name for it: Optimizearr names it (`DISCORD_URL`,
+   `NTFY_TOKEN`, …). A name of your own, for a variable you set on the container yourself, goes under the form's
+   **Advanced** fold.
 3. **Send test** on the target. If it doesn't arrive, the message under it and the **Delivery log** say why: HTTP 401
    or 403 means the token or webhook URL is wrong or was revoked, 404 that the webhook was deleted or the URL is cut
    short, 400 that the service didn't accept the message (Telegram: the chat id; Pushover: the user key), and an
@@ -35,7 +38,8 @@ Keys).
 ## Targets
 
 Each target names a *variable* for its URL (`url_env`) rather than holding the URL, so it never sits in the config.
-Save the value on **Settings → Keys** (the row appears once the target is added), or set the variable on the
+The page makes that name for you; the value is pasted on Add target…'s confirm page or later on **Settings → Keys**
+(the row appears once the target is added), or set the variable on the
 container (Unraid: *Add another Path, Port, Variable → Variable*); a container variable wins. `url_file` reads it from
 a file instead. The URL is hidden in every log and page. Tokens (`token_env`, `user_env`) work the same way.
 Each variable belongs to one target: Add a notification target refuses one another target, a library or an app

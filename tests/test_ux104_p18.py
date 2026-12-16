@@ -194,7 +194,7 @@ class ApplyPointer(unittest.TestCase):
         pd = {"libraries": [lib], "foreign": [], "deletes": []}
         on = S.render_changes(changes_cs(plan=pl, plan_details=pd, apply_command="arrtool apply p.json"), CHOICES)
         self.assertIn("what it changes ↑</a>", on)                     # step 3's own Apply… (round 26)
-        self.assertEqual(on.count("<button class=pri>Apply…</button>"), 2)
+        self.assertEqual(on.count("<button class=pri>Apply…</button>"), 1)   # 1.0.6 V1: one filled Apply
         off = S.render_changes(changes_cs(plan=pl, plan_details=pd, apply_command="arrtool apply p.json",
                                           apply_block="a settings file changed after this plan was made: run plan "
                                                       "again, then Apply"), CHOICES)

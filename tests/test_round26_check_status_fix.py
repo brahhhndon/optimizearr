@@ -18,7 +18,7 @@ class TabCounts(unittest.TestCase):
     def test_pill_stays_whole_on_a_phone(self):
         # R1: only the label wraps; the count pill is never split into "23/0"
         self.assertIn("div.tabs .c{margin-left:0;white-space:nowrap;flex:none}", S.CSS)
-        self.assertIn(":is(div.tabs,div.hub)>a{gap:2px 5px;flex-wrap:wrap}", S.CSS)
+        self.assertIn(":is(div.tabs,div.hub)>a{gap:2px 5px}", S.CSS)
 
 
 class BrokenNowAgrees(C.ServiceBase):
@@ -47,7 +47,7 @@ class BrokenNowAgrees(C.ServiceBase):
         self.assertEqual(S.alert_place("state not writable", ew, "/system/about", "About"), ("/storage", "Storage"))
         if ew.kind == "disk":
             _, btns = S.problem_html("state not writable", "[Errno 28] No space left on device")
-            self.assertIn("href='/storage'>Storage</a>", btns)
+            self.assertIn("href='/storage'>Storage →</a>", btns)
         self.assertEqual(S.alert_place("verify failed", ew, "/x", "X"), ("/x", "X"))
 
 
@@ -58,7 +58,7 @@ class NoReleaseName(unittest.TestCase):
                  open_title=["sonarr", 108])
         h = S.fix_actions(it, back="/fix")
         first = h.split("<span class=rmenu>")[0]
-        self.assertIn("<a class=btn href='/title?lib=sonarr&amp;id=108'>Open the title</a>", first)
+        self.assertIn("<a class=btn href='/title?lib=sonarr&amp;id=108'>Open the title →</a>", first)
         self.assertNotIn("Open Mis-scored files", first)
         self.assertIn("Open Mis-scored files", h)
 
@@ -133,7 +133,7 @@ class ReviewCardMain(unittest.TestCase):
         finally:
             S.PAGE_AUTH_FN = old
         self.assertRegex(h, r"^<form[^>]*>.*?<button class='pri'")
-        self.assertTrue(h2.startswith("<a class='btn pri' href='/title?lib=radarr&amp;id=4'>"))
+        self.assertTrue(h2.startswith("<a class=btn href='/title?lib=radarr&amp;id=4'>"))   # §9.2: a link stays secondary
 
 
 class ConfirmLead(unittest.TestCase):
@@ -179,7 +179,8 @@ class ReplaceLabel(C.ServiceBase):
 class JumpLinks(unittest.TestCase):
     def test_long_name_wraps_in_its_column(self):
         # R16
-        self.assertIn("ul.arealinks>li{min-width:0;white-space:normal;display:flex;align-items:baseline}", S.CSS)
+        # 1.0.6 V12: the label wraps in its column and its count follows the last word
+        self.assertIn("ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}", S.CSS)
         self.assertIn("ul.arealinks a{overflow-wrap:anywhere;white-space:normal;min-width:0}", S.CSS)
 
 

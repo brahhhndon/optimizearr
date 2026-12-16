@@ -159,7 +159,8 @@ class Lead(unittest.TestCase):
     def test_rename_is_hidden_where_the_name_has_group_and_codec(self):
         h = self.page({"lib": "radarr"})
         self.assertNotIn("Movie 0 for Rename", h)
-        self.assertIn("Select Plain Movie for Rename selected", h)       # lacks the codec: Rename… stays
+        plain = h[h.index("id=200'>Plain Movie"):]
+        self.assertIn(">Rename…</button>", plain[:plain.index("</tr>")])   # lacks the codec: Rename… stays
         self.assertTrue(S.name_has_group_codec(row("no_tier_match", "X", 1)))
         self.assertFalse(S.name_has_group_codec(row("x", "X", 1, name="X.1080p.HEVC-OTHER")))
         self.assertFalse(S.name_has_group_codec(row("x", "X", 1, name="X.1080p-SEV")))
@@ -174,7 +175,7 @@ class Lead(unittest.TestCase):
         self.assertIn("replace a file from its title page, or leave it (it still plays fine)", t)
         self.assertNotIn("this page has no button for it", t)
         self.assertNotIn("command line only", t)
-        self.assertIn(">Open title</a>", h)
+        self.assertIn(">Open title →</a>", h)
         self.assertIn("href='/title?lib=sonarr&amp;id=300' aria-label='Open Show A S1'", h)
         radarr = S.no_release_name_words("Radarr", [row("no_release_name", "Film", 1)])
         self.assertIn("open the title and use Replace file… on its file", text(radarr))
@@ -192,7 +193,7 @@ class Lead(unittest.TestCase):
 
     def test_tables_line_up_and_drop_an_empty_tick_column(self):
         h = self.page({"lib": "radarr"})
-        self.assertIn(S.MM_COLS, h)                               # Plain Movie has a tick box
+        self.assertIn(S.MM_COLS_NOSEL, h)                         # M19: one tickable row: no bulk bar, no tick column
         h = self.page({"lib": "radarr", "kind": "no_tier_match"})
         self.assertIn(S.MM_COLS_NOSEL, h)                         # no row has one: no tick-box column
         self.assertNotIn("<th class=sel>", h)

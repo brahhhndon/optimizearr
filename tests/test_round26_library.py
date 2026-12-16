@@ -78,7 +78,7 @@ class Copies(unittest.TestCase):
         self.assertIn("<span class='pill p-note'>smaller: 9.4\xa0GB back</span>", h)
         self.assertEqual(h.count("<span class='pill p-note'>smaller:"), 1)
         btns = re.findall(r"<button class='([^']*)'[^>]*>Delete this copy…</button>", h)
-        self.assertEqual(sorted(btns), ["small", "small del"])                # the radarr-b copy only is red
+        self.assertEqual(sorted(btns), ["small del", "small del"])            # H2: every delete is red; the pill marks the suggestion
         self.assertIn("The radarr-b copy: 9.4\xa0GB back", h)
         self.assertNotIn("Delete the radarr-b copy", h)                      # a fact, not a button's words
 
@@ -126,7 +126,7 @@ class TitlePage(unittest.TestCase):
 
     def test_queue_explain_is_a_word(self):
         h = S.queue_explain_words({"release": "Arrival.2016.1080p.x265-SEV", "instance": "radarr"})
-        self.assertIn("class='btn small'", h)
+        self.assertIn("<a class=xpl ", h)                                # M20: a plain link, not a button
         self.assertIn(">Explain</a>", h)
         self.assertNotIn("class=ib", h)
         self.assertEqual(S.queue_explain_words({}), "")
@@ -188,7 +188,7 @@ class Trends(unittest.TestCase):
         t = text(S.render_status_audit(a, unchecked={"sonarr-4k": "not_audited"}))
         self.assertIn("sonarr-4k (not in the last audit)", t)
         self.assertNotIn("sonarr-4k: none mis-scored", t)
-        self.assertIn("3 mis-scored files in 2 of 3 libraries", t)
+        self.assertIn("3 mis-scored files in 2 of the 3 libraries it read", t)
 
 
 class Wanted(unittest.TestCase):
@@ -199,7 +199,7 @@ class Wanted(unittest.TestCase):
         r = {"title": "Slow Horses", "item": 1, "date": tomorrow + "T01:48:00Z", "air": tomorrow + "T01:48:00Z"}
         with mock.patch.object(S, "zone_name", lambda: "EST"), mock.patch.object(S, "zone_is_utc", lambda: False):
             cal = S._calendar_html([("sonarr", "sonarr", r)], "/wanted", LIBS)
-        self.assertIn("<p class=mut>Times in EST. None of these is out yet, so they have no Search buttons.</p>", cal)
+        self.assertIn("<p class=mut>Times in EST, 24-hour clock. None of these is out yet, so they have no Search buttons.</p>", cal)
         self.assertNotIn("not out yet", cal)
         self.assertIn("<th>release</th>", cal)
         # G18-regression (round 26 check): no empty actions column, so the rows run as wide as the day bands
@@ -249,10 +249,11 @@ class CheckLibrary(unittest.TestCase):
 
     def mm(self):
         son = [self.row("name_lacks_group", "Dark", 107, name="Dark.S01.1080p.x265", season=1),
-               self.row("no_release_name", "Fargo", 108, season=2)]
+               self.row("name_lacks_group", "Mindhunter", 109, name="Mindhunter.S02.1080p.x265", season=2),
+               self.row("no_release_name", "Fargo", 108, season=2)]   # M19: two tickable rows, so the bulk bar shows
         rad = [self.row("no_tier_match", "Heat", 31)]
         return {"at": "2026-12-01T00:00:00+00:00", "instances": {
-            "sonarr": {"app": "sonarr", "counts": {"name_lacks_group": 1, "no_release_name": 1}, "rows": son},
+            "sonarr": {"app": "sonarr", "counts": {"name_lacks_group": 2, "no_release_name": 1}, "rows": son},
             "radarr": {"app": "radarr", "counts": {"no_tier_match": 1}, "rows": rad}}}
 
     def page(self, **kw):
@@ -284,7 +285,7 @@ class CheckLibrary(unittest.TestCase):
         self.assertLess(son.index("Dark"), bar)
         self.assertLess(bar, son.index("No stored release name"))     # before the fold without tick boxes
         self.assertRegex(son, r"<span class=nw><button[^>]*>Rename selected…</button>.*?<span class=mut><a [^>]*>"
-                              r"Select all \(1\)</a></span></span></form>")
+                              r"Select all \(2\)</a></span></span></form>")
 
     def test_sonarr_next_step_matches_the_bullet(self):
         t = text(self.card(self.page(), "sonarr"))

@@ -31,7 +31,7 @@ class FixRows(C.ServiceBase):
         self.assertNotIn("clears itself", it["fix"])
         self.assertEqual(it.get("run"), "verify")                                          # its own Run again
         html = S.render_fix([dict(it, ignored=False)])
-        self.assertIn(">Its log</a>", html)
+        self.assertIn(">Its log →</a>", html)
         self.assertNotIn("See it on Status", html)
 
     def test_a_problem_that_sums_up_an_area_is_said_once(self):
@@ -351,7 +351,7 @@ class Wanted(unittest.TestCase):
     def test_rows_without_buttons_say_where(self):
         # QW42
         # a series row with no episode to search opens the title's page (its Search buttons), never a dead end
-        self.assertIn("href='/title?lib=sonarr&amp;id=3'>Open the title</a>",
+        self.assertIn("href='/title?lib=sonarr&amp;id=3'>Open the title →</a>",
                       S.wanted_acts("sonarr", "sonarr", {"item": 3}, "/wanted", LIBS))
         self.assertIn("search it in Sonarr", S.wanted_acts("sonarr", "sonarr", {"item": 0}, "/wanted", LIBS))
 
@@ -366,7 +366,7 @@ class Wanted(unittest.TestCase):
              "cutoff": {"total": 1, "rows": [{"item": 3, "title": "Harbor Lights", "date": "2001-01-01"}]},
              "calendar": []}
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], LIBS, tab="cutoff")
-        self.assertIn("&amp;fresh=1'>Check again</a>", h)
+        self.assertRegex(h, r"&amp;fresh=1'[^>]*>(<[^>]+>)*Check again")      # a toolbar link now (ux106 M21)
         self.assertIn("<a href='/search'>upgrade search</a>", h)
 
     def test_all_libraries_heading_says_how_many_it_shows(self):

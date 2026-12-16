@@ -41,7 +41,7 @@ def sched(jobs, **extra):
 
 
 def row(h, n):
-    m = re.search(r"<tr\b[^>]*\bid='job-" + re.escape(n) + r"'>.*?</tr>", h, re.S)
+    m = re.search(r"<tr\b[^>]*\bid='job-" + re.escape(n) + r"'[^>]*>.*?</tr>", h, re.S)
     return m.group(0) if m else ""
 
 
@@ -223,7 +223,7 @@ class Served(SCF.Base):
         self.assertEqual(self.file(), before)                            # nothing written
         self.assertIn("What you typed is kept below.", str(self.svc.flash.get(self.query(h)["error"][0])))
         page = self.req("GET", loc.split("#")[0], self.ck)[1].decode()
-        r = row(page, "sweep")
+        r = row(page, "sweep-pace")                      # the pace has its own row (1.0.6 H9)
         self.assertIn("role=alert>Quiet hours: two times like 23:00-07:00, or leave it blank.</div>", r)
         self.assertIn("name=sw_quiet class=pace value='11pm to 7'", r)
         self.assertIn("name=sw_batch min=1 max=50 class=pace value='7'", r)
@@ -393,13 +393,13 @@ class WriterRequirementsEachSaid(unittest.TestCase):
         p = S.writer_setup_parts({})["mover-pause"]
         self.assertEqual([ok for ok, _ in p], [False, False])
         self.assertIn("none yet", p[0][1])
-        self.assertIn("off (<code>qbit_writes.mover_pause.enabled</code> isn't true)", p[1][1])
+        self.assertIn("off (<span title='qbit_writes.mover_pause.enabled'>not turned on there yet</span>)", p[1][1])
         c = {"qbit": {"url": "http://qb.example:8080"},
              "qbit_writes": {"enabled": True, "mover_pause": {"enabled": True}}}
         p = S.writer_setup_parts(c)["mover-pause"]
         self.assertEqual([ok for ok, _ in p], [True, False])
         self.assertIn("qBittorrent", p[0][1])
-        self.assertIn("on, but it has no cache_map (which folders are on the cache)", p[1][1])
+        self.assertIn("on, but it has <span title='qbit_writes.mover_pause.cache_map'>no list of the folders on the cache</span>", p[1][1])
         c["qbit_writes"]["mover_pause"]["cache_map"] = {"/data": "/mnt/cache/data"}
         self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["mover-pause"]], [True, True])
 

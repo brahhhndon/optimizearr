@@ -202,23 +202,26 @@ class NativeTargets(unittest.TestCase):
                {"type": "pushover", "token_env": "PO_TOKEN", "user_env": "PO_USER"}),
               ({"type": "telegram", "token_env": "TG_TOKEN", "chat_id": "@my_channel"},
                {"type": "telegram", "token_env": "TG_TOKEN", "chat_id": "@my_channel"}),
-              ({"type": "slack", "url_env": "SLACK_URL"}, {"type": "slack", "url_env": "SLACK_URL"})]
+              ({"type": "slack", "url_env": "SLACK_URL"}, {"type": "slack", "url_env": "SLACK_URL"}),
+              # 1.0.6 R3: a name the type can't do without is made, not asked for
+              ({"type": "pushover", "token_env": "PO_TOKEN"},
+               {"type": "pushover", "token_env": "PO_TOKEN", "user_env": "PUSHOVER_USER"}),
+              ({"type": "gotify", "url_env": "GOTIFY_URL"},
+               {"type": "gotify", "url_env": "GOTIFY_URL", "token_env": "GOTIFY_TOKEN"}),
+              ({"type": "slack"}, {"type": "slack", "url_env": "SLACK_URL"})]
         for f, want in ok:
             with self.subTest(f=f):
                 mutate, _ = S.config_mutation(dict(f, section="notify_add", min_level="low"), {})
                 c = {}
                 mutate(c)
                 self.assertEqual(c["notify"]["targets"], [dict(want, min_level="low")])
-        bad = [({"type": "pushover", "token_env": "PO_TOKEN"}, "User key variable: a Pushover target needs it"),
-               ({"type": "pushover", "url_env": "X_URL", "token_env": "A", "user_env": "B"}, "has none"),
+        bad = [({"type": "pushover", "url_env": "X_URL", "token_env": "A", "user_env": "B"}, "has none"),
                ({"type": "telegram", "token_env": "TG_TOKEN", "chat_id": "x y"}, "chat id"),
                ({"type": "telegram", "token_env": "TG_TOKEN"}, "chat id"),
-               ({"type": "gotify", "url_env": "GOTIFY_URL"}, "Token variable: a Gotify target needs it"),
                ({"type": "slack", "url_env": "SLACK_URL", "token_env": "T"}, "Token variable: for a"),
                ({"type": "slack", "url_env": "SLACK_URL", "chat_id": "1"}, "telegram target only"),
                ({"type": "ntfy", "url_env": "NTFY_URL", "user_env": "U"}, "Pushover target only"),
-               ({"type": "pushover", "token_env": "SAME", "user_env": "SAME"}, "already uses"),
-               ({"type": "slack"}, "URL variable: a Slack target needs the name")]
+               ({"type": "pushover", "token_env": "SAME", "user_env": "SAME"}, "already uses")]
         for f, why in bad:
             with self.subTest(f=f):
                 with self.assertRaisesRegex(ValueError, why):
@@ -236,7 +239,7 @@ class NativeTargets(unittest.TestCase):
             {"type": "telegram", "token_env": "TG_TOKEN", "chat_id": "1"}]}, "target_saved": [{"token_env": True}]},
             "password")
         self.assertIn("telegram&#x27;s own address", html)
-        self.assertIn("token TG_TOKEN", html)
+        self.assertIn("<div title='TG_TOKEN'>Token: ", html)      # 1.0.6 R3: the name on hover only
         for k in ("gotify", "pushover", "telegram", "slack"):
             self.assertIn(f"<option value={k}>", html)
 

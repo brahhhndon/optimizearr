@@ -19,8 +19,10 @@ mode), **To fix → Storage ideas** (`torrent-audit`) and **To fix** (`usenet-au
 
 Add any of them on **Settings → Integrations → Download clients** (or let **Look for apps** find it, or the setup
 wizard's apps step, which offers Transmission, Deluge and rTorrent when Radarr's or Sonarr's own download clients use
-one), then save its key or password on its card or on Settings → Keys and press **Save and test**. The Transmission,
-Deluge and rTorrent cards take the address, the variables with the login, `path_map`, `torrent_roots` and `timeout`;
+one). **Save…** asks on its confirm page for the login, if it has one (leave it blank if it doesn't); later, a new key or
+password goes on its card or on Settings → Keys with **Save and test**. The Transmission,
+Deluge and rTorrent cards take the address, `path_map`, `torrent_roots` and `timeout` (the login's variable names,
+made for you, are in an **Advanced** fold);
 their **Test the connection** reads the client's version, with or without a login (an `scgi://` rTorrent has none).
 The card refuses what the config check would: an `scgi://` address without a port, or with a login. One client of
 each kind. Each of the three is only read until you turn its buttons on, on its card (see

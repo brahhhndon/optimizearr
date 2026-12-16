@@ -203,7 +203,7 @@ class Steps(unittest.TestCase):
         cfg = fixture()
         d = S.wizard_draft_from_config(cfg)
         html = S._wiz_libraries(d, ctx(cfg, found=None))
-        self.assertIn("Method is Static", html)
+        self.assertIn("connection type is Static", html)
         self.assertIn("Add one by hand", html)
         self.assertNotIn("Find libraries", html)
         self.assertEqual(S.wizard_update(2, {"lib~binhex-radarr4k": "on"}, d, ctx(cfg)).get("libs", {}).get(
@@ -243,7 +243,7 @@ class Steps(unittest.TestCase):
                                "new_key_env": "SHARED_KEY"}, d, cfg2)
         self.assertIn("SHARED_KEY is already radarr's key variable", str(e.exception))
         apps = S._wiz_apps(d, ctx(cfg, detected=None))
-        self.assertIn("Method is Static", apps)
+        self.assertIn("connection type is Static", apps)
         self.assertNotIn("Look for apps</button>", apps)
 
     def test_profiles_step_preticks_the_most_used(self):

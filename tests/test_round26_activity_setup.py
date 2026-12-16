@@ -62,13 +62,14 @@ class Step5Rows(unittest.TestCase):
         self.assertEqual(r.count("Connected"), 1)
         self.assertNotIn("Saved ✓", r)
         self.assertIn("<span class=kl>API key</span>", r)              # the row names its app: no repeat
-        self.assertIn("placeholder='paste its key'", r)
+        # 1.0.6 M18: a saved key's field says it is saved (never the key)
+        self.assertIn("placeholder='paste to replace (saved)'", r)
 
     def test_refused_key_is_amber(self):
         rows = [{"env": "QBIT_KEY", "kind": "qbit", "labels": ["qBittorrent API key"], "state": "saved",
                  "test": {"ok": False, "at": "2026-12-01T00:00:00"}}]
         r = row_of(self.page(key_rows=rows, app_slots=[], app_slots_unpicked=[]), "id='app-qbit'")
-        self.assertIn("<span class='pill p-warn'>saved, refused</span>", r)
+        self.assertIn("<span class='pill p-bad'>saved, refused</span>", r)
         self.assertNotIn("Connected", r)
 
     def test_unpicked_row_says_when_the_key_is_saved(self):
@@ -105,7 +106,7 @@ class Step2(unittest.TestCase):
         c = W.ctx(cfg, reach={"radarr": "HTTP 401 Unauthorized", "sonarr": "connection refused"}, lib_keys=lk)
         h = S._wiz_libraries(d, c)
         r = row_of(h, "name='url~radarr'")
-        self.assertIn("<span class='pill p-warn'>saved, refused</span>", r)
+        self.assertIn("<span class='pill p-bad'>saved, refused</span>", r)
         self.assertIn("Paste the key again in this row and press Save and test.", r)
         self.assertNotIn("Settings → Keys", r)
         s_ = row_of(h, "name='url~sonarr'")
@@ -133,11 +134,11 @@ class SetupPage(unittest.TestCase):
 
     def test_labels_and_sentence(self):
         h = S.render_setup(self.ST)
-        self.assertIn(">Fix addresses</a>", h)
+        self.assertIn(">Fix addresses →</a>", h)
         self.assertNotIn("Fix addresses (Settings", h)
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", h)
         self.assertIn("Work down the list; start with the step marked next.", h)
-        self.assertIn(">Pause the upgrade search</a>", h)
+        self.assertIn(">Pause the upgrade search →</a>", h)
         self.assertNotIn("Pause it (Schedule)", h)
         self.assertIn("Settings → Schedule pauses it", h)
         self.assertIn("<span class='pill p-warn'>next</span>", h)          # J18: amber

@@ -659,6 +659,10 @@ class Page(Base):
         self.assertIn("Put the date back", html)
         self.assertIn("ms-fix-date", html)
         self.assertIn("Jellyfin / Emby check", html)
+        # S18 (1.0.6): the check card has no Check again of its own beside the toolbar's (same Run now)
+        card = html[html.index("<h2>Jellyfin check</h2>"):]
+        card = card[:card.index("</section>")]
+        self.assertNotIn("Check again", card)
         self.assertIn("/media", dict(S.NAV))
         self.assertNotIn(KEY["jellyfin"], html)
 
@@ -942,7 +946,8 @@ class RecentUpgrades(unittest.TestCase):
                 {"title": "B", "instance": "radarr", "date": "2026-12-06T10:00:00Z", "size_gb": 2.9}]
         html = S.render_recent_upgrades(rows, "2026-12-07T12:00:00")
         cells = re.findall(r"<td class=num>(.*?)</td>", html)
-        self.assertTrue(cells[0].startswith("<span class='sbar dn'"), cells[0])
+        self.assertTrue(cells[0].startswith("<span class=sbart title="), cells[0])   # the bar, in its hover-title span
+        self.assertIn("<span class='sbar dn'", cells[0])
         self.assertTrue(cells[0].endswith("smaller)</span>"), cells[0])
         self.assertNotIn("sbar", cells[2])
         self.assertIn("#recent .sbar{margin:0 8px 0 0}", S.CSS)

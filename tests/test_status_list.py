@@ -100,7 +100,7 @@ class OneList(unittest.TestCase):
         self.assertIn("Queue cleaning failed because of it too", broken)
         self.assertNotIn("<b>Queue cleaning failed</b>", broken)                         # said once
         self.assertIn("<b>Apply failed</b>: <span class=errp>1 of 5 changes failed", broken)
-        self.assertIn("href='/changes#plan'>Run plan again</a>", broken)
+        self.assertIn("href='/changes#plan'>Run plan again →</a>", broken)
         self.assertIn("cache is 96% full", broken)
         page = S.render(dict(s, sweep={"waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
         self.assertIn("The upgrade search is waiting since", page)
@@ -142,8 +142,8 @@ class Tiles(unittest.TestCase):
                                                          "queries": 100, "flags": ["SLOW"]}]}},
                "download_clients": [{"client": "qBittorrent", "ok": False, "error": DOWN}]}
         probs, bad, ix = S.apps_look(rep, {})
-        # the library, the flagged indexers (Apps' summary links them) and the client: one count
-        self.assertEqual(len(probs), 2 + (1 if S.indexers_to_look(rep) else 0))
+        # the library and the client: one count (M28: flagged indexers are Indexers' own count, not Apps')
+        self.assertEqual(len(probs), 2)
         self.assertTrue(bad)
         self.assertEqual(ix, S.indexers_to_look(rep))
         h = S.status_tiles(st(fleet=S.fleet_summary(rep), apps_look=(probs, bad, ix)))

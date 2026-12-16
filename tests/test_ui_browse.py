@@ -405,7 +405,7 @@ class Render(unittest.TestCase):
         self.assertIn("<div class='qf sortp'><span class=mut>Sort:</span>", h)
         # one row: nothing to sort, so no Sort: row (round 26, QC-6)
         self.assertNotIn("sortp", S.cardify(f"<table>{head}<tr><td>a</td><td>b</td></tr></table>"))
-        self.assertIn("aria-current=page>Download</a>", h)
+        self.assertIn("aria-current=page>Download <span aria-hidden=true>▲</span></a>", h)
         h = S.cardify("<table><tr><th>item <span class=srts>· sort by x</span></th></tr><tr><td>1</td></tr></table>")
         self.assertIn("data-label='Item'", h)
 

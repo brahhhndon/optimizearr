@@ -113,7 +113,7 @@ class StateWords(unittest.TestCase):
     def test_held_says_what_to_do_and_folds_the_line(self):
         st = st_for("error", VERIFY, blocked=VERIFY)
         block = S.render_sweep_block(st)
-        self.assertIn("<a class='btn small pri' href='/changes#plan'>Open Changes</a>", block)
+        self.assertIn("<a class='btn small' href='/changes#plan'>Open Changes →</a>", block)
         self.assertIn("<b>What to do:</b>", block)
         self.assertIn("<details class=hfold><summary>The exact line</summary>", block)
         fold = block[block.index("The exact line"):]
@@ -140,7 +140,7 @@ class StateWords(unittest.TestCase):
         self.assertNotIn("(None)", plain)
         self.assertNotIn("mover_pid", plain)
         block = S.render_sweep_block(st)
-        self.assertIn("href='/settings?tab=general#guard-mover'>Set up the mover check</a>", block)
+        self.assertIn("href='/settings?tab=general#guard-mover'>Set up the mover check →</a>", block)
         self.assertNotIn("1 in", S.search_summary_html(st, ACT))
         self.assertIn("once that check is set up", S.render_sweep_task(st))
         # the demo's "mover: …" lead (a guard name before the line) reads the same
@@ -195,7 +195,7 @@ class CapsAndBudget(unittest.TestCase):
         # 1.0.5: the fix kinds on Settings → Schedule (a field each), the upgrade kinds in the config file
         self.assertIn("The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>",
                       page)
-        self.assertIn("The upgrade kinds' limits are set in the config file", page)
+        self.assertIn("The upgrade kinds' limits are set in <span title='Config file: sweep.lanes'>the config file", page)
 
     def test_budget_table(self):
         b = {"wait": None, "stop_share": 0.8, "indexers": [
@@ -401,7 +401,7 @@ class ReviewFixes(unittest.TestCase):
         ]
         for reason, href, label, words in cases:
             b = self.held(reason)
-            self.assertIn(f"<a class='btn small pri' href='{href}'>{S._e(label)}</a>", b, reason)
+            self.assertIn(f"<a class='btn small' href='{href}'>{S._e(S.nav_words(label))}</a>", b, reason)
             self.assertIn(words, b, reason)
             if href != "/changes#plan":
                 self.assertNotIn("a format or score in the arr differs", b, reason)

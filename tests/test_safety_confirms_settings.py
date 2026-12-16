@@ -137,7 +137,7 @@ class StagedPaths(unittest.TestCase):
         self.assertNotIn("Some saves here are off", free)
         self.assertIn("Saving here is fine", free)
         # one next action: Review on Changes (Discard is on Changes, not a red button here)
-        self.assertIn("href='/changes'>Review on Changes</a>", locked)
+        self.assertIn("href='/changes'>Review on Changes →</a>", locked)
         self.assertNotIn("Discard staged changes…", locked)
 
 
@@ -225,7 +225,8 @@ class StagedSaves(Base):
         form = {"section": "instance_add", "new_name": "cleantree", "new_app": "radarr",
                 "new_url": "http://192.0.2.1:7878"}
         page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()
-        self.assertIn("Next: save its key under Settings → Keys", page)
+        self.assertIn("paste it below, or later on Settings → Keys", page)          # R3: asked on this page
+        self.assertIn("name='paste~api_key_env'", page)
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         flash = str(self.svc.flash[h["Location"].split("msg=")[1][:12]])
         self.assertIn("Added cleantree (read only). Next: save its key", flash)

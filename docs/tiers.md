@@ -134,13 +134,53 @@ With the `size_floor` feature, minimum sizes for HDTV-1080p, WEBDL-1080p, WEBRip
 
 ## Legacy labels
 
-Files imported before you had tiers carry no group. `relabel-lo`, `label-imports` and `label-fragments` write a group label so they score as `LEGACY264`, `LEGACY264LO` or `LEGACY265`:
+Files imported before you had tiers carry no group. `relabel-lo`, `label-imports` and `label-fragments` write a group label so they score as `LEGACY264`, `LEGACY264LO` or `LEGACY265` (`relabel-hq` and `relabel-replace` give the two below):
 
 - `LEGACY264` scores 1950.
 - `LEGACY264LO` scores 1050. It's for files under 2.0 GB per hour.
 - `LEGACY265` scores 5600, so it's never replaced.
 - `LEGACY264` or `LEGACY265` remux files score 3150 (`legacy_remux`), against the −3000 every remux gets (`remux_block_new`), on a Radarr library with `"remux": "replace"`: kept until a new release replaces them, while new remux releases are blocked (`remux_block_new`).
 - `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour) that are under the Large x264 size, when the instance sets `features.hq_label`. No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
+- `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**) gives it to a legacy-labelled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
+
+### Moving a legacy label on Ranks
+
+The scores above are defaults. To keep legacy files longer (or let them go sooner) in one library, open **Ranks**,
+pick the library, and use the **Legacy labels** block under the ladder. Each label is named in words (`Legacy import
+x265 (LEGACY265)`), with its score in every Managed library (default, your override, or staged) and where it sits on
+that library's ladder in words: which rank's releases replace a file with that label and which don't.
+
+**Rank it like** picks the place, and the score is worked out from that library's own ladder (its score overrides
+included):
+
+- **never replaced**: the cutoff (5600). The arr stops upgrading a file there.
+- **just above a rank**: 100 (the upgrade step) under the rank above it, so that rank's releases don't replace the
+  file and the rank above's do. On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+  3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1350, Tier 8 1000.
+- **just below a rank**: 100 under that rank, so its releases replace the file and the rank under it doesn't (the
+  same number as just above the rank under it; below Tier 8: 500).
+- **the default**: your override comes out.
+
+`LEGACYREPLACE` is listed too, as "marked for replacement: any ranked release replaces it", with no Rank it like:
+its low score is the point of the label, and the preset leaves it alone.
+
+Ranks less than 100 apart (MeGusta and fallback at 650, Tier 8 at 600) count as one step: no release of one replaces
+a file of the other. A place never goes over the cutoff and never lands inside another rank's band. Pick one library
+or all Managed libraries; Read only and Language guards only libraries keep their own scores and aren't listed.
+
+**Prefer legacy files over low ranks** does it for the common case: LEGACY264, LEGACY264HQ and LEGACY265 that score
+less than just above Tier 7 are staged there (2350 on the default ladder), so only a Large x264 or a Tier 6 or better
+release replaces them. Tier 7 is the line because the ladder already treats it as the mid tier a good big encode
+shouldn't be swapped for (Large x264 sits above it). It only raises: on the default ladder only LEGACY264 moves
+(1950 to 2350); LEGACY265 (5600) and LEGACY264HQ (2450) are already higher, and low-bitrate files (LEGACY264LO) stay
+easy to replace.
+
+Each place is staged as a score override on **Changes**, one line per library (`radarr: Legacy import x264
+(LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) (score 2,350)`); plan and Apply it there, or
+Unstage or Discard it. Ranks are named as the ladder names them; once a place is staged, its row says where the label
+will sit after Apply. It is the
+same score override as Changes → Add a change → Score override, so nothing reaches Radarr or Sonarr until you
+Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) whatever LEGACY264's score.
 
 `label-fragments` also catches files whose "group" is really a fragment of the episode title (e.g. `-Stabilized`): in tiered libraries x264 files get `LEGACY264`, in ladder libraries (cartoons) the group is cleared.
 

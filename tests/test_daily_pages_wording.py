@@ -28,12 +28,15 @@ class AppsCounts(unittest.TestCase):
     def test_every_surface_counts_the_table_rows(self):
         rep = fleet_rep()
         probs, bad, ix = S.apps_look(rep, {})
-        self.assertEqual(S.look_count(probs, rep["unreachable"]), 4)        # 3 libraries + the indexers row
+        # 1.0.6 M28: the 3 libraries; the flagged indexer is said apart (Indexers' own badge, an amber link)
+        self.assertEqual(S.look_count(probs, rep["unreachable"]), 3)
+        self.assertEqual(ix, 1)
         h = S.render_fleet(rep)
-        self.assertIn("4 things</span>".replace("</span>", "") + " to look at", h)
-        self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 4)
+        self.assertIn("3 things to look at", h)
+        self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
+        self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 3)
         st = {"fleet": S.fleet_summary(rep), "apps_look": (probs, bad, ix), "jobs": {}, "strip": {}}
-        self.assertIn("<b>4 to look at</b>", S.status_tiles(st))
+        self.assertIn("<b>3 to look at</b>", S.status_tiles(st))
 
     def test_an_answered_error_is_not_called_unreachable(self):
         h = S.fleet_summary_table(S.apps_look(fleet_rep(), {})[0], fleet_rep())
@@ -41,10 +44,10 @@ class AppsCounts(unittest.TestCase):
         self.assertIn("<td class=bad>not answering</td>", h)               # connection refused did not
 
     def test_system_badge_is_the_sum_of_the_badges_under_it(self):
-        nav = S.nav_html("/", 0, {"/apps": (4, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
+        nav = S.nav_html("/", 0, {"/apps": (3, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
         self.assertIn("title='9 in System to look at'", nav)
-        self.assertNotIn("indexer to look at'", nav)       # Apps' number holds the indexer: said once
-        self.assertIn("title='4 things to look at on Apps'", nav)
+        self.assertIn("title='1 indexer to look at'", nav)  # 1.0.6 M28: Indexers' own amber badge
+        self.assertIn("title='3 things to look at on Apps'", nav)
 
 
 class FixHints(C.ServiceBase):
@@ -143,11 +146,12 @@ class SmallWords(unittest.TestCase):
         finally:
             S.STAGED_FN, S.PAGE_AUTH_FN = old, oa
         if h:
-            self.assertNotIn("this button", h)
+            self.assertNotIn("Use this button", h)          # 1.0.6 M25: "Only this button waits" is meant
             self.assertNotIn("Turn on and run now… waits", h)
             # A7: the button is shown greyed, with why beside it; it sends nothing (no form)
             self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
-            self.assertIn("Off while <a href='/changes'>Changes</a> has staged edits: apply or discard them first.", h)
+            self.assertIn("Only this button waits while <a href='/changes'>Changes to apply</a> has staged changes "
+                          "(apply or discard them first); Settings → Schedule works as usual.", h)    # M25 (1.0.6)
             self.assertNotIn("<form", h)
 
     def test_empty_state_with_staged_edits_says_where_once(self):
@@ -164,8 +168,8 @@ class SmallWords(unittest.TestCase):
         self.assertNotIn("has to wait", h)
         self.assertIn("is off. Turn it on under", h)
         self.assertNotIn("one-press button", h)
-        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Off while <a href='/changes'>Changes</a> "
-                      "has staged edits: apply or discard them first.", h)
+        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Only this button waits while <a "
+                      "href='/changes'>Changes to apply</a> has staged changes (apply or discard them first)", h)
         self.assertEqual(h2.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
         self.assertIn("Turn on and run now…", h2)
 

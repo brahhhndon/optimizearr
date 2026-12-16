@@ -320,10 +320,10 @@ class OneCount(unittest.TestCase):
 
     def test_headline_colour_from_bad(self):
         h = S.render_fleet(self.rep())
-        self.assertRegex(h, r"<span class=bad>2 things to look at</span>")
+        self.assertRegex(h, r"<span class=nw>· 2 things to look at</span>")
         rep = self.rep()
         del rep["instances"]["bad"]
-        self.assertRegex(S.render_fleet(rep), r"<span class=warn>1 thing to look at</span>")
+        self.assertRegex(S.render_fleet(rep), r"<span class=nw>· 1 thing to look at</span>")
 
     def test_more_fold_says_its_worst(self):
         # more rows than FLEET_SUMMARY_ALL: the first FLEET_SUMMARY_SHOWN show and the rest fold

@@ -79,7 +79,7 @@ class Profiles(unittest.TestCase):
         html = S.render_profiles({"libraries": [lb]})
         self.assertIn("<th>In the arr now</th><th>Your config</th><th>Staged</th>", html)
         self.assertIn("<td class='chg'>WEB &lt;1080p&gt;</td>", html)
-        self.assertIn("<summary>Raw JSON: staged (the pending instances.json)</summary>", html)
+        self.assertIn("<summary title='the pending instances.json'>Raw JSON: staged on Changes</summary>", html)
         self.assertNotIn("<summary>instances.json asks for", html)
         forms = S.profile_forms(lb)
         self.assertIn("<label class='fl wide'>Allowed qualities, highest first<textarea name=qualities", forms)

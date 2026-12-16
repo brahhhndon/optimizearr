@@ -44,7 +44,7 @@ class Step2Reach(unittest.TestCase):
         c = W.ctx(cfg, reach={"radarr": "connection refused"})
         h = S._wiz_libraries(d, c)
         row = h[h.index("name='url~radarr'"):h.index("</tr>", h.index("name='url~radarr'"))]
-        self.assertIn("<span class='pill p-warn'>not reachable</span>", row)
+        self.assertIn("<span class='pill p-bad'>not reachable</span>", row)
         self.assertIn("isn&#x27;t answering", row)
         other = h[h.index("name='url~sonarr'"):h.index("</tr>", h.index("name='url~sonarr'"))]
         self.assertNotIn("not reachable", other)
@@ -68,8 +68,8 @@ class Step2Reach(unittest.TestCase):
         self.assertIn("The last Apps check couldn't read 2 libraries: the reason is on each row. Once they are fixed, "
                       "Check apps again on <a href='/apps'>Apps</a> reads them again.", h)
         self.assertNotIn("Save and test on each row", h)          # a local connection's rows have no key test
-        self.assertEqual(h.count("<span class='pill p-warn'>not reachable</span>"), 1)
-        self.assertEqual(h.count("<span class='pill p-warn'>couldn&#x27;t be read</span>"), 1)
+        self.assertEqual(h.count("<span class='pill p-bad'>not reachable</span>"), 1)
+        self.assertEqual(h.count("<span class='pill p-bad'>couldn&#x27;t be read</span>"), 1)
         # a library no longer in the config isn't listed
         self.assertEqual(S.wiz_unreached(d, W.ctx(cfg, reach={"gone-lib": "x"})), {})
         # nothing unreachable: step 2 not amber for it
