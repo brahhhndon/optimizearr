@@ -22,10 +22,10 @@ library that isn't read only: its media server (the only one you have is the def
 the last Plex or Jellyfin/Emby check read are suggested) and the two rules that put a title in (watched more than, and
 never played and added more than, in days). **Save libraries…** shows the change on a confirm page; it also adds the
 library to that server's **Libraries the date fix may change** when it isn't there. A blank library takes it out of Leaving
-Soon (only when the config file gives it no other rule). Leaving Soon itself has no on button yet: while it is off,
-the **Leaving Soon** page says so once and lists the three real steps (fill in the rules; set `"enabled": true` in
-the `leaving_soon` block of the config file, the one step with no button; turn on the Leaving Soon sync on
-Settings → Schedule, behind its red confirm). While it is off, the page shows no Turn delete on…, no empty Undo or
+Soon (only when the config file gives it no other rule). Leaving Soon itself is turned on with **Turn Leaving Soon
+on…** at the foot of its card (a red confirm; **Turn off…** is a plain save): while it is off, the **Leaving Soon**
+page says so once and lists the three steps (fill in the rules; **Turn Leaving Soon on…**, the same switch; turn on
+the Leaving Soon sync on Settings → Schedule, behind its red confirm). While it is off, the page shows no Turn delete on…, no empty Undo or
 Last run section and no command to paste, and the sync's state is said once ("never run"). The Rules card's pill
 reads both switches: **Off** (or **Off: no library set**), **On, deleting off**, **On, deleting on**. The steps
 below are the same settings in the config file.
