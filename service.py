@@ -2602,8 +2602,9 @@ class Service:
             self.cfg = safe_mode_config(self.config_path)
             self.svc = service_config(self.cfg)
             derived = config_derived(self.cfg, self.svc)
-        global SAFE_MODE_FN
+        global SAFE_MODE_FN, REPORT_ONLY_FN
         SAFE_MODE_FN = self.safe_mode_info
+        REPORT_ONLY_FN = self.report_only_on
         self.allowed_hosts = derived["allowed_hosts"]
         self.cfg = cfg_view(self.cfg)                # checked as read above; the pages read the view
         self.state_dir = os.path.expanduser(self.cfg.get("state_dir") or "~/arrtool-state")
@@ -2817,10 +2818,16 @@ class Service:
         last = self.jobs.get("verify") or {}
         return os.path.exists(os.path.join(self.state_dir, "verified.json")) and last.get("rc") in (None, 0)
 
+    def report_only_on(self):
+        """Settings → General → Report only: no writer sends anything while it is on"""
+        return arrtool.report_only_conf_on(self.cfg or {})
+
     def queue_apply_hold(self):
         """None when queue-clean may remove downloads this run; else why it runs report-only"""
         if self.job_spec("queue-clean").get("apply") is not True:
             return "report only: nothing is removed until you turn it on"
+        if self.report_only_on():
+            return REPORT_ONLY_HOLD
         if getattr(self, "config_error", None):
             return "removals paused: " + self.config_error
         last = self.jobs.get("verify") or {}
@@ -2836,6 +2843,8 @@ class Service:
         if self.job_spec("qbit-tag").get("apply") is not True:
             return ("report only: no tag is added until you tick “add the tags” on its row on Settings → "
                     "Schedule")
+        if self.report_only_on():
+            return REPORT_ONLY_HOLD
         if getattr(self, "config_error", None):
             return "tagging paused: " + self.config_error
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
@@ -2847,6 +2856,8 @@ class Service:
         if self.job_spec(name).get("apply") is not True:
             return (f"report only: nothing is written until you tick “{APPLY_TICK[name][0].split(' (')[0]}” on its "
                     "row on Settings → Schedule")
+        if self.report_only_on():
+            return REPORT_ONLY_HOLD
         if getattr(self, "config_error", None):
             return "writes paused: " + self.config_error
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
@@ -3579,6 +3590,14 @@ class Service:
         if not sw["enabled"]:
             sw["state"], sw["reason"] = "off", "turn it on under Settings → Schedule (it is off in the config)"
             return
+        if self.report_only_on():
+            # Report only: a running search ends after its current target (its own process read the config before
+            # report only went on), and none starts until it is off again
+            if sw["proc"] is not None and not os.path.exists(self.stop_file):
+                self.request_stop()
+            if sw["proc"] is None:
+                sw["state"], sw["reason"] = "paused", "Report only is on (Settings → General)"
+            return
         if sw["proc"] is not None or self.shutdown_at is not None:
             return
         if sw["user_stopped"]:
@@ -3652,7 +3671,13 @@ class Service:
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
             if extra and name == "queue-clean" and (self.jobs.get("drift") or {}).get("rc") == 1:
                 extra += ["--hold-not-upgrade", "the last Edits in the arrs check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
-            rc, lines = self.runner.run(name, self.flags() + JOB_ARGS[name] + extra, self.log(name),
+            argv = JOB_ARGS[name] + extra
+            if self.report_only_on() and "--apply" in argv:
+                # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
+                argv = [a for a in argv if a != "--apply"]
+                self.log(name).write(f"{start:%m-%d %H:%M} Report only is on: {name} runs as a report, nothing "
+                                     "is sent\n")
+            rc, lines = self.runner.run(name, self.flags() + argv, self.log(name),
                                         should_abort=should_abort)
         except Exception as e:
             rc, lines = 99, [f"{job_label(name)[0]} could not start: {e}"]
@@ -14339,6 +14364,24 @@ def help_line(text):
     return f"<span class=fhelp>{_help_h(text)}</span>" if text else ""
 
 
+FIELD_HELP_SHORT = 100     # characters: a field's help up to this stays inline under it; a longer one folds behind "?"
+_TAG_RX = re.compile(r"<[^>]{0,500}>")
+
+
+def field_help(text, block=False):
+    """a field's help (1.0.7): short, inline under the field as help_line; long, a "?" beside the field that opens
+    the same words in place (a <details>, no JavaScript). block: for a tick box's row or a table cell (a <div>, not a
+    <span> inside the field's label)"""
+    if not text:
+        return ""
+    plain = html.unescape(_TAG_RX.sub("", str(text))) if isinstance(text, Html) else str(text)
+    if len(plain) <= FIELD_HELP_SHORT:
+        return f"<div class=fhelp>{_help_h(text)}</div>" if block else help_line(text)
+    # the summary's words for a screen reader are "help" (a label holding it adds them to the field's name)
+    return (f"<details class='fq{' fqb' if block else ''}'><summary title='What this means'><span aria-hidden=true>?"
+            f"</span><span class=sr>help</span></summary><span class=fhelp>{_help_h(text)}</span></details>")
+
+
 def help_list(points, more=None, lead=None):
     """help text that stays readable: an optional lead sentence, then one point per line (the main point first), and
     the long tail folded under More. points, more: lists of plain text (escaped) or Html; lead: the same"""
@@ -18216,6 +18259,38 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"asks first</a>. Nothing deletes media on its own. "
             f"{_e(access_note())}<span class=ver>Optimizearr {_e(arrtool.VERSION)} · "
             f"<a href='/system/about'>About</a></span></footer></body></html>"))
+
+
+# 1.0.7: the page's own display choices, read from a cookie (no JavaScript): Full width for wide tables. Set by the
+# form on Settings → General (WIDTH_POST); the server reads the cookie on each page
+WIDE_COOKIE = "oa_wide"
+WIDTH_POST = "/ui/width"
+_WIDE_RX = re.compile(r"(?:^|;)\s*" + WIDE_COOKIE + r"=1\s*(?:;|$)")
+PAGE_PREFS = threading.local()
+
+
+def cookie_wide(cookie):
+    return bool(_WIDE_RX.search(str(cookie or "")))
+
+
+def page_prefs_html(body, cookie, report_only=False):
+    """an HTML page's last touches from the request: Full width (the cookie), and Report only's banner at the top of
+    the content while it is on (every page, a confirm too)"""
+    if cookie_wide(cookie):
+        body = body.replace("<body>", "<body class=wide>", 1)
+    if report_only and "id=report-only-on" not in body:
+        body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
+    return body
+
+
+def width_form(wide):
+    """Settings → General: Full width (a cookie for this browser only)"""
+    return ("<form method=post action='" + WIDTH_POST + "' class=inline id=page-width><input type=hidden name=back "
+            "value='/settings?tab=general'><label>Page width <select name=width>"
+            + "".join(f"<option value={k}{' selected' if (k == 'full') == bool(wide) else ''}>{w}</option>"
+                      for k, w in (("normal", "Normal"), ("full", "Full width (wide tables)"))) + "</select></label> "
+            "<button class=small>Set</button>" + help_line("For this browser only (a cookie): Full width lets "
+                                                         "long tables use a big screen.") + "</form>")
 
 
 # the Unraid template's folder for /config (unraid/optimizearr.xml) and the Compose example's (docs/install.md)
@@ -40001,6 +40076,73 @@ def render_quarantine_switch(v, auth):
             + (f"<div>{btn}</div>" if btn else "") + "</section>")
 
 
+# ================================================================= Settings → General: Report only
+# report_only.enabled: one switch that stops every writer at once (arrtool.report_only_gate is the check each write
+# gate passes through), while each job keeps its own setting. On is a plain save (it only stops things); off turns
+# every writer that is on back on, so it is a red danger confirm with a tick box the save checks.
+REPORT_ONLY_UNDERSTOOD = "I understand every writer that is on sends changes again"
+REPORT_ONLY_HOLD = "writes held: Report only is on (Settings → General)"
+REPORT_ONLY_REFUSAL = ("Report only is on (Settings → General): buttons that change things are off, so nothing was "
+                       "sent. Turn writers back on there first.")
+REPORT_ONLY_FN = lambda: False   # noqa: E731  the running Service's report_only_on(): every page's banner
+REPORT_ONLY_BANNER = ("<section class='warn robanner' id=report-only-on role=status><p><b>Report only is on:</b> no "
+                      "writer sends anything. Jobs run as reports, and buttons that change things are refused. Each "
+                      "job keeps its own setting. <a href='/settings?tab=general#report-only'>Settings → General</a>"
+                      "</p></section>")
+
+
+def report_only_mutation(f, cfg):
+    """Settings → General → Report only: sets only report_only.enabled (the confirm, backup and model check are the
+    usual config save's)"""
+    want = f.get("enabled")
+    if want not in ("on", "off"):
+        raise ValueError("enabled: on or off")
+
+    def mutate(c):
+        ro = c.get("report_only") if isinstance(c.get("report_only"), dict) else {}
+        ro["enabled"] = want == "on"
+        c["report_only"] = ro
+    return mutate, ("Report only: ON (no writer sends anything)" if want == "on" else
+                    "Report only: OFF (every writer that is on sends again)")
+
+
+def report_only_confirm_text(want):
+    """Turn report only on's plain confirm, and Turn writers back on's danger one"""
+    if want == "on":
+        return ("<h2>Turn report only on?</h2>" + confirm_lines(
+            does="No writer sends anything: scheduled jobs that change things run as reports, the upgrade search "
+                 "waits, and every button that would change an app, a torrent or a file is refused. A banner says "
+                 "so on every page.",
+            keeps="Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
+                  "stay stopped until report only is off again.",
+            undo="Turn writers back on here (a red confirm).",
+            detail="Saved in Optimizearr's own settings; the old file is kept under Settings → General → Config "
+                   "backups (<code>state/config-backups</code>)."))
+    return ("<h2>Turn writers back on?</h2><p>Every writer that is on starts sending again at its next run: the "
+            "upgrade search, queue cleaning's removals, the torrent jobs and buttons, and the page's buttons that "
+            "change things.</p>" + confirm_lines(
+                does="Report only goes off. Nothing is sent by this save itself; each job sends at its own next run.",
+                keeps="Each job's own setting, as it was before report only.",
+                undo="Turn report only on again here at any time (a plain save).",
+                detail="The old settings are kept under Settings → General → Config backups "
+                       "(<code>state/config-backups</code>)."))
+
+
+def render_report_only_switch(v, auth):
+    """Settings → General: the Report only switch, its state and the one button (off is a danger confirm)"""
+    on = v.get("report_only") is True
+    btn = ("" if not auth else post_form(CONFIG_POST, {"section": "report_only", "enabled": "off" if on else "on"},
+                                         "Turn writers back on…" if on else "Turn report only on…",
+                                         "small del" if on else "small"))
+    return ("<section id=report-only><h2>Report only</h2><p>Report only is <b>" + ("on" if on else "off") + "</b>: "
+            + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
+               "are refused. " if on else "writers that are on send as usual. ")
+            + "</p>" + field_help("A pause for every writer at once, for troubleshooting. Each job keeps its own "
+                                  "setting, so turning report only off brings back exactly what was on. Turning it "
+                                  "on is a plain save; turning writers back on asks first on a red confirm page.")
+            + (f"<div>{btn}</div>" if btn else "") + "</section>")
+
+
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one
 # key: on is a red danger confirm with a tick box the service checks, off is one plain save. switch -> (card, label,
 # button word, the tick box's words)
@@ -41650,6 +41792,8 @@ JOB_NOTES["mover-pause"] = ("writes to the torrent clients whose buttons are on:
                             "starts them again after (also needs Mover pausing set up in the config file)")
 SETTINGS_SECTION_TAB["ls_delete"] = "general"          # Leaving Soon's "Turn delete on/off…"
 SETTINGS_SECTION_TAB["quarantine_on"] = "general"      # General's "Turn quarantine on…" / "Turn off…"
+SETTINGS_SECTION_TAB["report_only"] = "general"        # General's "Turn report only on…" / "Turn writers back on…"
+SETTINGS_SECTION_TAB["ignored_downloads"] = "rules"    # Rules' "Ignored downloads"
 SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection: the cache, mover and parity rows
 SETTINGS_SECTION_TAB["writer_switch"] = "integrations"  # the cards' "Turn qBittorrent buttons on…" and the like
 SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only libraries: what may still reach them
@@ -42148,6 +42292,8 @@ def settings_view(svc):
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
+            "report_only": arrtool.report_only_conf_on(cfg),
+            "ignored": arrtool.ignored_conf(cfg) if not arrtool.ignored_downloads_errors(cfg) else {},
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
             "cfg_stamp": svc.drawn_stamp() if hasattr(svc, "drawn_stamp") else None,
             "modes": modes, "ladders": sorted(cfg.get("ladders") or {}),
@@ -42849,6 +42995,10 @@ def form_config_paths(form):
         return ["service.jobs"]
     if sec == "quarantine_on":
         return ["quarantine.enabled"]
+    if sec == "report_only":
+        return ["report_only"]
+    if sec == "ignored_downloads":
+        return ["ignored_downloads"]
     if sec == "writer_switch":
         sw = got.get("switch", "")
         return [sw] if sw in PAGE_SWITCHES else ["qbit"] if sw == QBIT_SERVER_SWITCH else ["*"]
@@ -42956,6 +43106,7 @@ def locked_form_name(got, tab=""):
         return switch_spec(got)[1]
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
             "storage_folders": "Folders", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
+            "report_only": "Report only", "ignored_downloads": "Ignored downloads",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions",
             "sweep_on": "the upgrade search", "job_on": "Turn on and run now", "notify_add": "Add a target",
@@ -43052,26 +43203,27 @@ def _render_config_tab(tab, v, auth):
             extra = ""
             if n == "queue-clean":
                 qc_t = ("qc_apply" in typed) if typed else bool(spec.get("apply"))
-                extra = (f"<label><input type=checkbox name=qc_apply{' checked' if qc_t else ''}> "
+                extra = (f"<label><input type=checkbox class=sw name=qc_apply{' checked' if qc_t else ''}> "
                          # SCH-pill: the pill inside the label, kept whole after its words, never alone on a line
                          "let it remove what it flags <span class=nw><span class='pill p-warn'>changes things</span>"
                          "</span></label>"
-                         f"<div class=mut>{QC_APPLY_WORDS}</div>")
+                         # 1.0.7: the long words behind a "?" beside the tick (field_help)
+                         + field_help(Html(QC_APPLY_WORDS), block=True))
             elif n in APPLY_TICK:
                 # the job's own write switch (service.jobs.<job>.apply): off, it only reports
                 ap_t = (f"ap_{n}" in typed) if typed else spec.get("apply") is True
-                extra = (f"<input type=hidden name='apshown_{n}' value=1><label><input type=checkbox name='ap_{n}'"
+                extra = (f"<input type=hidden name='apshown_{n}' value=1><label><input type=checkbox class=sw name='ap_{n}'"
                          f"{' checked' if ap_t else ''}> {_e(APPLY_TICK[n][0])} <span class=nw><span class='pill "
-                         f"p-warn'>changes things</span></span></label><div class=mut>"
-                         f"{marked_html(APPLY_TICK[n][1])}"
-                         + (" " + marked_html(APPLY_TICK_NEEDS[n]) if n in APPLY_TICK_NEEDS and
-                            not (n in WRITER_SETUP_GUIDE and not setup.get(n)) else "")
-                         + "</div>")
+                         f"p-warn'>changes things</span></span></label>"
+                         + field_help(Html(marked_html(APPLY_TICK[n][1])
+                                           + (" " + marked_html(APPLY_TICK_NEEDS[n]) if n in APPLY_TICK_NEEDS and
+                                              not (n in WRITER_SETUP_GUIDE and not setup.get(n)) else "")),
+                                      block=True))
             elif n == "posters":
                 extra = posters_night_cell(spec, typed)
             elif n == "sweep":
                 rep_on = sweep_repairs_on({"sweep": v.get("sweep")})
-                extra = (f"<div class=mut>{_e(SWEEP_REPAIRS_WORDS if rep_on else SWEEP_REPAIRS_OFF_WORDS)}</div>"
+                extra = (field_help(SWEEP_REPAIRS_WORDS if rep_on else SWEEP_REPAIRS_OFF_WORDS, block=True)
                          + sweep_repairs_fold(rep_on))
             elif n == "repair-imports" and sweep_repairs_on({"sweep": v.get("sweep")}):
                 extra = f"<div class=mut>{_e(REPAIR_IMPORTS_SWEEP_WORDS)}</div>"
@@ -43125,7 +43277,7 @@ def _render_config_tab(tab, v, auth):
             line = job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, "")
             line_h = marked_html(JOB_WORDS[n]) if n in JOB_WORDS else _e(line)
             rows.setdefault(grp, []).append(
-                f"<tr id='job-{_e(n)}'><td><label><input type=checkbox name='en_{n}'{' checked' if ticked else ''}"
+                f"<tr id='job-{_e(n)}'><td><label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
                 f"{' disabled' if locked else ''}> "
                 f"<b title='job id: {_e(n)}'>{_e(job_label(n)[0])}</b></label>{wpill}"
                 f"{REC_PILL if n in SCHEDULE_RECOMMENDED else ''}<div class=mut title='Config file: service.jobs.{_e(n)}'>"
@@ -43308,7 +43460,7 @@ def _render_config_tab(tab, v, auth):
                 lg = ""
                 if lg_settable(m):
                     lg = (f"<div><input type=hidden name='lgshown~{_e(n)}' value=1><label class=nw "
-                          f"title='{_e(LG_HINT)}'><input type=checkbox name='lg~{_e(n)}'"
+                          f"title='{_e(LG_HINT)}'><input type=checkbox class=sw name='lg~{_e(n)}'"
                           f"{' checked' if m.get('language_guards', True) else ''}> language guards</label>"
                           # 5.16: what the box does is said once, in the legend over the table (M33, 1.0.6)
                           "</div>")
@@ -43368,18 +43520,20 @@ def _render_config_tab(tab, v, auth):
             for t, lbl in (("dark", "Dark"), ("light", "Light"), ("auto", "Auto (follow the browser)"))) +
             "</select>" + help_line("Dark is the default. Auto turns light when the browser or system asks for it.") +
             "</label>")
-        out.append("<input type=hidden name=update_check_shown value=1><label class=tick><input type=checkbox "
+        out.append("<input type=hidden name=update_check_shown value=1><label class=tick><input type=checkbox class=sw "
                    "name=update_check" + (" checked" if v.get("update_check") else "") + "> Look for a new release "
-                   "once a day</label>" + help_line("One request a day to api.github.com for the latest release; "
-                                                    "nothing about your server is sent. About shows the answer.")
-                   .replace("<span class=fhelp>", "<p class='mut relhelp'>").replace("</span>", "</p>"))
+                   "once a day</label>" + field_help("One request a day to api.github.com for the latest release; "
+                                                     "nothing about your server is sent. About shows the answer.",
+                                                     block=True))
         out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other host names"
                    + (f" ({len(v.get('allowed_hosts') or [])} set)" if hosts else "") + "</summary>"
                    "<label>Other host names<br><textarea name=allowed_hosts rows=3 cols=40>" + _e(hosts)
-                   + "</textarea>" + help_line("Only when this page is reached by another name, e.g. a reverse "
-                                               "proxy's optimizearr.example.lan: one name a line. Blank: none.")
+                   + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "
+                                                "proxy's optimizearr.example.lan: one name a line. Blank: none.")
                    + "</label></details>")
-        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form></section>")
+        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form>"
+                   + width_form(getattr(PAGE_PREFS, "wide", False)) + "</section>")
+        out.append(render_report_only_switch(v, auth))
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_quarantine_switch(v, auth))
@@ -45706,19 +45860,19 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             out_rows.append(f"<label>{_e(shown)} <select name='{_e(key)}' id='{_e(fid)}'>" + "".join(
                 f"<option value={o}{' selected' if o == sel else ''}>{_e(dword if o == 'default' else o)}</option>"
                 for o in ("default", "on", "off")) + "</select>"
-                + help_line(integration_field_help(name, key, kind, dv) or (lim if isinstance(lim, str) else ""))
+                + field_help(integration_field_help(name, key, kind, dv) or (lim if isinstance(lim, str) else ""))
                 + "</label>")
         elif kind == "path_map":
             out_rows.append(f"<label>{_e(label)}<br><textarea name='{_e(key)}' rows=3 cols=60 spellcheck=false>"
                         f"{_e(val if isinstance(val, str) else path_map_text(val))}</textarea>"
-                        + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} sees "
+                        + field_help(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} sees "
                                     "the same paths as this machine.") + "</label>")
         elif kind == "paths":
             # 7.F11: what the folders are for, in plain words
             out_rows.append(f"<label id='{_e(fid)}'>{_e(label)}<br><textarea name='{_e(key)}' rows=2 cols=60 "
                         "spellcheck=false>"
                         f"{_e(chr(10).join(str(x) for x in val) if isinstance(val, list) else val if isinstance(val, str) else '')}</textarea>"
-                        + help_line("Other folders that hold your torrents' files, as this machine sees them (e.g. "
+                        + field_help("Other folders that hold your torrents' files, as this machine sees them (e.g. "
                                     "/mnt/user/data/torrents). They are searched for copies of a torrent's files "
                                     "that share its disk space (hardlinks), on top of the folders in the path map. "
                                     "Usually blank.") + "</label>")
@@ -45738,7 +45892,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                             "nothing.</p>")
             out_rows.append(f"<label id='{_e(fid)}'>{_e(label)}<br><textarea name='{_e(key)}' rows=2 cols=40 "
                         f"spellcheck=false>{_e(chr(10).join(vals))}</textarea>"
-                        + help_line("The date fix and Leaving Soon's collection change only these. Blank: none "
+                        + field_help("The date fix and Leaving Soon's collection change only these. Blank: none "
                                     "(watch history still reads every movie and TV library).") + "</label>"
                         + (f"<fieldset class=picks><legend>In {_e(title)} at its last check: tick to add</legend>"
                            + "".join(f"<label class=tick><input type=checkbox name='{_e(key)}~{i}' value='{_e(t)}'> "
@@ -45750,7 +45904,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             out_rows.append(f"<label id='{_e(fid)}'>{_e(label)}<br><textarea name='{_e(key)}' rows=2 cols=30 "
                             f"spellcheck=false placeholder='{_e(chr(10).join(map(str, dl)) + ' (default)' if dl else '')}'>"
                             f"{_e(chr(10).join(str(x) for x in val) if isinstance(val, list) else val or '')}"
-                            "</textarea>" + help_line(integration_field_help(name, key, kind, dv)) + "</label>")
+                            "</textarea>" + field_help(integration_field_help(name, key, kind, dv)) + "</label>")
         elif kind == "list":
             # a tracker Prowlarr marks public has no ratio to keep: never offered as a private one, only named
             pub_ = set(public or ())
@@ -45760,7 +45914,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             bare_ = lambda x: re.sub(r' [(]Prowlarr[)]$', '', x)   # noqa: E731
             out_rows.append(f"<label id='{_e(fid)}'>{_e(label)}<br><textarea name='{_e(key)}' rows=3 cols=60 "
                         f"spellcheck=false>{_e(chr(10).join(val or []))}</textarea>"
-                        + help_line(
+                        + field_help(
                             "Torrents already stay seeding when qBittorrent marks them private or Prowlarr lists "
                             "their indexer as private. List a private tracker here when it isn't in Prowlarr, so "
                             "queue cleaning only takes its downloads off the arr's queue. "
@@ -45793,7 +45947,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                 label.startswith("Variable with its ") else label
             out_rows.append(f"<label>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                         f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
-                        + help_line(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
+                        + field_help(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:
         # a long card's fields in groups, each under its own heading (every field lands in exactly one group)
         off = len(rows) - len(fields)
@@ -48485,6 +48639,10 @@ def config_mutation(f, cfg):
         return ls_libraries_mutation(f, cfg)
     if sec == "quarantine_on":
         return quarantine_on_mutation(f, cfg)
+    if sec == "report_only":
+        return report_only_mutation(f, cfg)
+    if sec == "ignored_downloads":
+        return ignored_downloads_mutation(f, cfg)
     if sec == "host_guards":
         return host_guards_mutation(f, cfg)
     if sec == "writer_switch":
@@ -54605,6 +54763,10 @@ CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decis
 # back needs a page login), Roll back… itself, and Discard (a staged change blocks a roll back). Nothing else, so no
 # button, Run now or webhook can start a job or an arrtool write until the service restarts on a config that loads
 SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/changes/discard")
+# Report only (Settings → General): the page POSTs that change an app, a torrent or a file, refused while it is on
+# (/act is checked by its action: its reads still work)
+REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
+                     RELABEL_POST, RESLABEL_POST, REPLABEL_POST)
 PROFILE_FORM_MAX = 24576           # bytes: two release-profile term lists (3000 chars each, percent-encoded up to
                                    # 3x) and a quality list fit
 ACT_FORM_MAX = 8192                # bytes: a Grab's release guid (SAFE_GUID_MAX 2000, percent-encoded) and the rest
@@ -55409,6 +55571,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cur = page_current(body) or cur     # a confirm page marks the page it came from
             body = nav_fill(body, cur, n, ns.get("badges"), ns.get("running"))
             body = table_roles(refresh_control(body, pu.path, pu.query))
+            body = page_prefs_html(body, self.headers.get("Cookie") or "",
+                                   bool(getattr(self.service, "report_only_on", lambda: False)()))
             if getattr(self, "_viewer", False):
                 body = viewer_html(body)            # a read-only viewer gets no form that writes
         base = self._url_base()
@@ -55789,6 +55953,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         PAGE_FLASH.v = self._flash_of(_fq)
         PAGE_FLASH.info = self._info_of(_fq)
+        PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
         if not self._host_ok():
             return
         path = urllib.parse.urlparse(self.path).path
@@ -56706,6 +56871,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._viewer = False
         PAGE_FLASH.v = None
         PAGE_FLASH.info = ""
+        PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
         self._admin_ok = False
         if not self._host_ok():
             return
@@ -56720,7 +56886,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST) + CHANGE_POSTS + \
+                        REPLABEL_POST, WIDTH_POST) + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
@@ -56729,7 +56895,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, WEBHOOK_POST, BUNDLE_POST, WIZARD_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
-                                                          RESLABEL_POST, REPLABEL_POST)
+                                                          RESLABEL_POST, REPLABEL_POST, WIDTH_POST)
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -56774,6 +56940,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if getattr(self.service, "safe_mode", None) and path not in SAFE_MODE_POSTS:
             # only logging in and out, the first password, Roll back… and Discard while the config is refused
             return self._refused_page(503, SAFE_MODE_REFUSAL, back="/settings?tab=general#config-backups")
+        if path in REPORT_ONLY_POSTS and self.service.report_only_on():
+            # Report only: every page button that changes an app, a torrent or a file is refused here (arrtool's
+            # report_only_gate refuses the write too)
+            return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
         if path == "/logout":
             if "text/html" in (self.headers.get("Accept") or ""):
                 try:
@@ -56794,6 +56964,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(303, "logged out: every session (every browser) has ended", extra={
                 "Location": "/login?out=1", "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
                                                + ("; Secure" if self._https() else "")})
+        if path == WIDTH_POST:
+            return self._width_post()
         if path in SETTINGS_POSTS:
             return self._settings_post(path)
         if path in OPS_POSTS:
@@ -56971,6 +57143,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(msg))})
 
+    def _width_post(self):
+        """Settings → General → Page width: a cookie for this browser only (Full width); nothing else is saved"""
+        try:
+            f = self._form(1024)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        want = f.get("width")
+        if want not in ("normal", "full"):
+            return self._send(400, "width: normal or full\n")
+        secure = "; Secure" if self._https() else ""
+        cookie = (f"{WIDE_COOKIE}=1; Path=/; SameSite=Strict; Max-Age=31536000{secure}" if want == "full" else
+                  f"{WIDE_COOKIE}=; Path=/; SameSite=Strict; Max-Age=0{secure}")
+        return self._send(303, "page width set", extra={"Location": "/settings?tab=general#page-width",
+                                                        "Set-Cookie": cookie})
+
     def _act_post(self):
         """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs)"""
         svc = self.service
@@ -56982,6 +57169,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
+            if svc.report_only_on() and f.get("do") not in ACT_READS:
+                return self._refused_page(409, REPORT_ONLY_REFUSAL, back=back or "/")
             if f.get("do") in CONFIRM_ACTS and f.get("confirmed") != "1":
                 f.pop("files", None)                         # a rename's files come from its preview, never the form
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
@@ -57884,6 +58073,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "quarantine_on" and f.get("enabled") == "on" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn quarantine on; nothing was changed")
+                if f.get("section") == "report_only" and f.get("enabled") == "off" and \
+                        f.get("confirmed") == "1" and f.get("understood") != "1":
+                    raise ValueError("tick the box on the confirm page to turn writers back on; nothing was changed")
                 if sw_on and f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn it on; nothing was changed")
                 # a cache, mover or parity check turned off (sweep.skip_guards): a red confirm and its tick box
@@ -57926,6 +58118,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
                             "Turn quarantine on" if on else "Turn quarantine off", back, danger=on,
                             check=QUARANTINE_UNDERSTOOD if on else None), "text/html; charset=utf-8")
+                    if f.get("section") == "report_only":
+                        off = f.get("enabled") == "off"
+                        return self._send(200, render_confirm(
+                            "Confirm", report_only_confirm_text(f.get("enabled")), CONFIG_POST,
+                            {k: v for k, v in f.items() if k != "understood"},
+                            "Turn writers back on" if off else "Turn report only on", back, danger=off,
+                            check=REPORT_ONLY_UNDERSTOOD if off else None), "text/html; charset=utf-8")
                     if ro_adding:
                         return self._send(200, render_confirm(
                             "Confirm", ro_exceptions_confirm_text(ro_adding, what), CONFIG_POST,
