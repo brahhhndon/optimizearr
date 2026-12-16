@@ -53,7 +53,10 @@ no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day`
 
 With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
 last. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
-recently waits. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
+recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
+replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Looping titles files it
+as "rested: pick a release yourself if you care". **Stop skipping** wakes it, and the same loop never puts it back to
+sleep; your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
 the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
 couldn't replace its file). The plan turns it on for the profiles a Managed library scores; Keep copies stay off on
 purpose.

@@ -11643,9 +11643,13 @@ class Service:
 
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
-                gate=None, go=None, arr_says=None, why=None, setup_variant=None):
+                gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None):
             items.append({"id": f"{area}:{lib or '-'}:{ident}", "area": area, "library": lib, "what": what,
                           "detail": detail, "fix": fix, "cmd": cmd, "link": link, "overlay": overlay})
+            if filed:
+                # 1.0.7: filed as fine, with the reason: shown in its section's "Filed as fine (N)" fold, never
+                # counted (a note), never hidden without a word
+                items[-1].update(filed=str(filed), info=True)
             for k_, v_ in (("files", files), ("kind", kind), ("path", path), ("arr_path", arr_path), ("ext", ext),
                            ("acts", acts), ("snooze", snooze), ("means", means), ("stage", stage), ("rule", rule),
                            ("gate", gate), ("go", go), ("arr_says", arr_says), ("why", why),
@@ -11842,9 +11846,24 @@ class Service:
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
         groups = language_fix_groups(ic, wanted, self.libs(), broken)
         audio_relabel = replace = self.replabel_rows(groups)
+        first_by = collections.OrderedDict()      # who -> the "first" rows with nothing but the tip to do
         for n, app, key, kind, grp, has_missing in groups:
-            lang_rows.append((("missing", "first", "tag").index(kind),
-                              self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel)))
+            kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel)
+            lang_rows.append((("missing", "first", "tag").index(kind), kw))
+            who = next((w for _, _, _, w in grp if w), "")
+            if kind == "first" and who and not kw.get("gate") and not kw.get("filed"):
+                first_by.setdefault(who, []).append(kw)
+        for who, kws in first_by.items():
+            if len(kws) < 2:
+                continue
+            # 1.0.7: one tip for them all (the media server's preferred audio language, one setting), the titles in
+            # its Filed as fine fold, not a row each
+            for kw in kws:
+                kw["filed"] = FILED_FIRST_TIP.format(who=who)
+            lang_rows.append((0.5, dict(area="language", lib=None, ident=f"first-tip:{who}"[:80],
+                                        what=f"{plural(len(kws), 'title')}: {who} is in the file, just not first",
+                                        detail="the titles are in Filed as fine below",
+                                        fix=LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(self.cfg, who)))))
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
             add(**kw)
@@ -11922,6 +11941,7 @@ class Service:
         up = self.report("upgrades") or {}
         ovc = self.safe_overlay_choices()
         skipped = self.sweep_skipped_keys()   # the sweep's skip state, so one title shows one state
+        loop_rest = self.loop_rested()
         for n, v in sorted((up.get("instances") or {}).items()):
             # Keep this copy is advised only where the library has a Keep profile
             has_keep = "Keep" in (ovc.get(n) or ())
@@ -11944,8 +11964,11 @@ class Service:
                 # the chain of grabs: a step with its link (Upgrades, filtered to this title), and the row's own link
                 grabs = page_url("/upgrades", lib=n, q=tname) + "#needs"
                 steps.append(("See the grabs", grabs, ": the chain of copies on Upgrades."))
+                lk = f"{sn['instance']}:{sn['item']}:{sn['season']}" if sn else None
+                rest_until = loop_rest.get(lk) if lk else None
                 add("loops", n, r.get("key") or _title(r), _title(r), "; ".join(_strs(r.get("flags"))) or
                     str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
+                    filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else None,
                     link=grabs,
                     acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
                     overlay={"instance": n, "item": r.get("item"), "title": tname,
@@ -11964,10 +11987,19 @@ class Service:
         newg.sort(key=lambda x: -_int((detail.get(str(x).lower()) or {}).get("grabs")))
         for name in newg:
             d = detail.get(str(name).lower()) or {}
-            add("newgroups", None, str(name).lower(), str(name), new_group_detail(d),
+            ai = new_group_ai_dub(d)
+            words = new_group_detail(d)
+            if ai:
+                # 1.0.7: a group whose grab is named as an AI dub starts on LQ, blocked, with the reason; staging it
+                # is still the owner's press (and nothing reaches the arrs until Apply)
+                d = dict(d, suggest="lq")
+            add("newgroups", None, str(name).lower(), str(name),
+                (f"its grab is named as an AI dub ({ai}): LQ, blocked is picked for you · " if ai else "") + words,
                 "Stage it in a rank or as LQ, blocked, or leave it unranked: that is fine, a group nothing ranks "
                 "scores 0.",
-                link="/changes", go="Open Changes", stage=new_group_stage(name, d) or new_group_pick(name, d))
+                link="/changes", go="Open Changes",
+                stage=(new_group_pick(name, d) or new_group_stage(name, d)) if ai else
+                new_group_stage(name, d) or new_group_pick(name, d))
             if str(name).lower() in moves:
                 items[-1]["staged"] = tier_word(moves[str(name).lower()])
                 items[-1].pop("stage", None)
@@ -12290,13 +12322,16 @@ class Service:
         elif kind == "first":
             fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
         ref = (n, item) if item > 0 else None
+        orig = orig_audio_fine(grp) if kind in ("missing", "first") else ""
+        filed = FILED_ORIG_AUDIO.format(orig=orig) if orig else None
         if len(grp) == 1:
             x, ws, fid, _ = grp[0]
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
-                        acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref)
+                        acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
+                        filed=filed)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
-        return dict(area="language", lib=n, ident=ident, gate=gate,
+        return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
@@ -12309,6 +12344,7 @@ class Service:
         function builds them, so a fold (a season's files as one row) has one place to go"""
         out = []
         broken, folded = fold_short_seasons(broken)
+        near = self.search_near_keys()
         for n, key, season, rows in folded:
             r0 = rows[0][1]
             mins = [m for m in (_SHORT_RX.match(str(o[0])) for _, _, o, _ in rows) if m]
@@ -12326,7 +12362,10 @@ class Service:
                      "whole, Hide this for good; if one stops early, its title page has Replace file… for that "
                      "episode."),
                 link=title_href(n, r0["item_id"]) if _int(r0.get("item_id")) > 0 else None,
-                files=files[:200] or None, acts=[], igroup="Shorter than expected")))
+                files=files[:200] or None, acts=[], igroup="Shorter than expected",
+                # 1.0.7: shown under Filed as fine, not counted: a whole season of the same length is the series'
+                # runtime in Sonarr, not cut-short files
+                filed=FILED_SHORT_SEASON.format(n=len(rows), run=run))))
         for n, r, other, fid in broken:
             acts = []
             if self._act_ok(n) and _int(r.get("item_id")) > 0 and _int(r.get("file_id")) > 0:
@@ -12335,8 +12374,9 @@ class Service:
                              path=str(r.get("file") or "")[:400], label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
             rank, kind = import_problem_kind(other)
+            filed = FILED_OLD_SD.format(year=FILED_OLD_SD_YEAR) if old_sd_best(n, r, other, near) else None
             # one advice per kind of problem, so the rows group under it; the file on its own line
-            out.append((rank, dict(area="import", lib=n, ident=fid, what=_title(r), detail="; ".join(other),
+            out.append((rank, dict(area="import", lib=n, ident=fid, what=_title(r), detail="; ".join(other), filed=filed,
                                    fix=import_problem_fix(other),
                                    why=[f"File: {r.get('file')}"] if r.get("file") else None,
                                    link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
@@ -13273,6 +13313,20 @@ class Service:
         return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": len(self.pending_edits()),
                 "jobs_off": sorted(n for n in TOOLBAR_JOBS if self.job_spec(n).get("enabled") is False),
                 "configured": sorted(k for k in JOB_NEEDS_APPS if cfg.get(k))}
+
+    def search_near_keys(self):
+        """the upgrade search's keys ("library:id:season") that a release turned up for and was turned down (a near
+        miss, in its last report): a better copy is known to exist for them"""
+        sr0 = self.report("search") or {}
+        return {str(x.get("key")) for x in list(sr0.get("snoozed") or []) + list(sr0.get("give_up") or [])
+                if isinstance(x, dict) and x.get("near")}
+
+    def loop_rested(self):
+        """{sweep key: until (epoch)} of the titles the upgrade search rests after looping (arrtool.rest_looping),
+        from its last report"""
+        sr0, now0 = self.report("search") or {}, time.time()
+        return {str(x.get("key")): _int(x.get("next")) for x in sr0.get("snoozed") or []
+                if isinstance(x, dict) and x.get("loop_rest") and _int(x.get("next")) > now0}
 
     def sweep_skipped_keys(self):
         """the upgrade search's keys ("library:id:season") skipped now (snoozed by you, or resting after it gave up),
@@ -19867,6 +19921,54 @@ IMPORT_KIND_RANK = {k: r for r, k in IMPORT_PROBLEM_KINDS + (IMPORT_KIND_OTHER,)
 
 
 _SHORT_RX = re.compile(r"^runs (\d+) min, expected about (\d+)")
+# 1.0.7: the To fix rows filed as fine on their own, each with its reason (shown in the section's Filed as fine fold)
+FILED_SHORT_SEASON = ("All {n} episodes of this season run {run}: Sonarr's runtime for this series is probably "
+                      "wrong, not the files.")
+FILED_OLD_SD = ("An SD file from before {year} and no better release has turned up: probably the best copy that "
+                "exists.")
+FILED_OLD_SD_YEAR = 2008
+FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as the arr says it should be."
+FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
+                   "the file, just not first\" in this section says which).")
+FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
+                   "yourself if you care (Interactive Search on its title page).")
+_LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
+
+
+def orig_audio_fine(grp):
+    """the original language of every file of an Audio language row (import-check's "orig") when the audio the row
+    is about is in it, as the arr says it should be: every known track of a "no track in" file, or the track a
+    player starts with; else "" (an older report without "orig" is never filed)"""
+    origs = {str(x.get("orig") or "") for x, _, _, _ in grp}
+    orig = next(iter(origs)) if len(origs) == 1 else ""
+    if orig not in arrtool.ISO639_2:
+        return ""
+    ok = arrtool._lang_set([orig])
+    for x, _, _, _ in grp:
+        for p_ in [t for t in _strs(x.get("problems")) if LANG_RX.search(t)]:
+            m, f = _LANG_MISSING_RX.match(p_), _LANG_FIRST_RX.match(p_)
+            if m:
+                known = [c for c in m.group(1).split("/") if c and c not in arrtool.UNKNOWN_LANG]
+                if not known or not all(arrtool._lang_hit([c], ok) for c in known):
+                    return ""
+            elif not (f and arrtool._lang_hit([f.group(2)], ok)):
+                return ""
+    return orig
+
+
+def old_sd_best(n, r, problems, near=()):
+    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), from a title released
+    before FILED_OLD_SD_YEAR, that the upgrade search has seen no better release for (no near miss): probably the best
+    copy that exists"""
+    if len(problems) != 1:
+        return False
+    m = _LOW_SD_RX.search(str(problems[0]))
+    yr = r.get("year")
+    if not m or int(m.group(1)) > 576 or not isinstance(yr, int) or isinstance(yr, bool) or not 1900 < yr < \
+            FILED_OLD_SD_YEAR:
+        return False
+    sn = r.get("season")
+    return f"{n}:{r.get('item_id')}:{'' if sn is None else sn}" not in near
 IMPORT_FOLD_MIN = 3          # a season with this many "shorter than expected" episodes is one row
 
 
@@ -23162,6 +23264,27 @@ def fix_kinds_line(area, ordered, cap, pg, srt, href=None):
     return (f"<p class=kinds>{len(c)} kinds here, worst first: " + " · ".join(parts) + "</p>")
 
 
+FILED_SHOWN = 200
+
+
+def filed_fold(rows, libs=None, a=""):
+    """a To fix section's "Filed as fine (N)" fold: the rows its checks filed on their own (1.0.7), each title with
+    its library and the reason. Nothing was changed for them; Hide and the other buttons stay on the title page"""
+    if not rows:
+        return ""
+    lis = []
+    for i in rows[:FILED_SHOWN]:
+        ref = fix_ref(i)
+        what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}") if ref else _e(i["what"])
+        lib = f" <span class=mut>· {_e(i['library'])}</span>" if i.get("library") else ""
+        det = f"<div class=mut>{_e(plural_fix(i['detail'])[:400])}</div>" if i.get("detail") else ""
+        lis.append(f"<li>{what}{lib}{det}<div>{_e(str(i.get('filed') or ''))}</div></li>")
+    more = (f"<li class=mut>… and {len(rows) - FILED_SHOWN} more</li>" if len(rows) > FILED_SHOWN else "")
+    return (f"<details class=filed><summary>Filed as fine ({len(rows)})</summary><p class=mut>The checks filed these "
+            "on their own, each with why. They aren't counted, and nothing was changed for them.</p><ul>"
+            + "".join(lis) + more + "</ul></details>")
+
+
 def head_n(rows):
     """an area's count in its heading: the number Status and the tab count (a staged row isn't counted: it waits on
     Changes), and the staged ones said apart"""
@@ -23379,6 +23502,15 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         rows = [i for i in in_tab if i["area"] == a]
         if not rows:
             continue
+        # 1.0.7: the rows a check filed as fine on its own go into one fold under the table, each with its reason
+        # (shown, never counted; a hidden one stays with the hidden rows)
+        filed_ = [i for i in rows if i.get("filed") and not i["ignored"]]
+        rows = [i for i in rows if not (i.get("filed") and not i["ignored"])]
+        fold_ = filed_fold(filed_, libs, a)
+        if not rows:
+            out.append(f"<section class=fold id='{_e(a)}'><h2>{_e(lbl)} <span class=mut>(0 to do)</span></h2>"
+                       f"{fold_}</section>")
+            continue
         sec_no += 1
         # a tab with many sections opens the first three; the rest fold to their heading and count
         open_ = bool(area) or n_sections <= 4 or sec_no <= 3 or a == at
@@ -23562,6 +23694,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         if area:
             out.append(pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
                 "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages))
+        out.append(fold_)
         if hideable or stageable:
             # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
             # name its form), and sticks to the bottom of the window only while this section is on screen
@@ -34829,6 +34962,15 @@ def suggested_rank_words(tier, source):
     """the Suggested ranks table's cell: 'x264 Tier 2 (TRaSH)' (its column header says Suggested), or ''"""
     w = suggestion_words(tier, source)
     return w[len("suggested: "):] if w.startswith("suggested: ") else w
+
+
+def new_group_ai_dub(d):
+    """the AI-dub marker of a new group's grabbed name ("MULTi.Ai"), from groups-report's "ai_dub" (the grab named as
+    one) or its example; "" for none"""
+    if not isinstance(d, dict):
+        return ""
+    return arrtool.ai_dub_marker(d.get("ai_dub") if isinstance(d.get("ai_dub"), str) else "") or \
+        arrtool.ai_dub_marker(d.get("example") if isinstance(d.get("example"), str) else "")
 
 
 def new_group_stage(name, d):

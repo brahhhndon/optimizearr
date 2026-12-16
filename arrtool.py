@@ -10189,6 +10189,18 @@ def not_a_group(g):
     return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 
 
+# the words a release name uses for an AI-made dub (1.0.7): "MULTi.Ai", "AI dub", "AI-Dubbed", or "AI" alone between
+# dots in capitals (".AI."); never "ai" inside a word or a title word like "Ai.no"
+AI_DUB_RX = re.compile(r"(?i:(?<![A-Za-z0-9])multi[ ._-]ai(?![A-Za-z0-9])|(?<![A-Za-z0-9])ai[ ._-]?dub(?:bed|s)?"
+                       r"(?![A-Za-z0-9]))|(?<=\.)AI(?=\.)")
+
+
+def ai_dub_marker(title):
+    """the AI-dub marker in a release name ("MULTi.Ai", "AI dub", ".AI."), or "" """
+    m = AI_DUB_RX.search(str(title or ""))
+    return m.group(0) if m else ""
+
+
 def unknown_groups(model, clients, days, collect=None):
     """{group: {"grabs", "example", "instances"}} for grabbed release groups no tier, alias or LQ list knows. Known
     means: a release of that group matches a group-identifying format built by Builder, judged by evaluate() - the
@@ -10225,6 +10237,10 @@ def unknown_groups(model, clients, days, collect=None):
                 continue
             e = res.setdefault(g, {"grabs": 0, "example": title, "instances": []})
             e["grabs"] += 1
+            if ai_dub_marker(title) and not e.get("ai_dub"):
+                # a grab named as an AI dub (1.0.7): To fix pre-selects LQ, blocked for the group, with this name
+                # as the reason (still the owner's Stage press)
+                e["ai_dub"] = title[:300]
             if n not in e["instances"]:
                 e["instances"].append(n)
     return res
@@ -11220,6 +11236,8 @@ FIX_CANT = {
                  "file…",
 }
 FIX_REST_WORDS = "the search didn't fix it ({why}): use Replace file…"
+LOOP_REST_DAYS = 90              # a title that looped (LOOP_REST_AFTER downgrades or swaps) rests this long
+LOOP_REST_AFTER = 2
 
 
 def profile_max_res(prof):
@@ -11734,7 +11752,7 @@ def load_meta(model, lenient=False):
         for k, v in m.items():
             # the owner's own snooze stays (the page's Snooze), and so does a bad file's rest (fix_rest): new rank
             # data doesn't mend a broken file
-            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest"):
+            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest") and not v.get("loop_rest"):
                 v.update(streak=0, next=0)
         m["_data_sha"] = sha
     return m
@@ -12291,6 +12309,61 @@ def naming_blocked(model, clients, sw):
     return {n for n, ok in tv_ok.items() if not ok} if sw.get("tv_requires_naming_fix") else set()
 
 
+def loop_events(chain):
+    """how often a title's import chain (upgrade-report's) went wrong: each import that scored lower than the file
+    it replaced, and each that brought back a copy it had before (A, B, then A again: a swap)"""
+    ev, seen = 0, []
+    for c in chain or []:
+        if not isinstance(c, dict):
+            continue
+        rel = str(c.get("release") or "")
+        key = (_parse_ctx(rel).get("group") or rel).lower() if rel else ""
+        if c.get("change") == "down":
+            ev += 1
+        elif key and key in seen[:-1]:
+            ev += 1
+        if key:
+            seen.append(key)
+    return ev
+
+
+def rest_looping(model, meta, now_ts):
+    """the upgrade search's rest for a looping title (1.0.7): a title the last upgrade report flagged with
+    LOOP_REST_AFTER or more downgrades or swaps sleeps LOOP_REST_DAYS from its last import, through the same
+    sweep-meta.json skip as an empty search (Stop skipping wakes it; the same loop never puts it back to sleep, a new
+    import that goes wrong does). The owner's own Skip stands. Reads upgrades.json; writes nothing itself (the
+    sweep saves meta). -> the keys put to rest"""
+    try:
+        with open(state_path(model, "upgrades.json")) as fh:
+            up = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for n, v in ((up or {}).get("instances") or {}).items() if isinstance(up, dict) else []:
+        for it in (v or {}).get("flagged") or [] if isinstance(v, dict) else []:
+            if not isinstance(it, dict) or not isinstance(it.get("item"), int) or isinstance(it.get("item"), bool):
+                continue
+            chain = it.get("chain") if isinstance(it.get("chain"), list) else []
+            ev = loop_events(chain)
+            if ev < LOOP_REST_AFTER:
+                continue
+            last = max((str(c.get("date") or "") for c in chain if isinstance(c, dict)), default="")
+            t0 = _iso_ts(last)
+            if not t0 or t0 + LOOP_REST_DAYS * 86400 <= now_ts:
+                continue
+            sn = it.get("season")
+            key = f"{n}:{it['item']}:{'' if sn is None else sn}"
+            m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+            if m.get("manual") or m.get("loop_at") == last:
+                continue
+            m["next"] = max(m.get("next") or 0, int(t0 + LOOP_REST_DAYS * 86400))
+            m["loop_rest"] = f"{ev} downgrades or swaps"
+            m["loop_at"] = last
+            meta[key] = m
+            out.append(key)
+    return out
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
@@ -12304,6 +12377,9 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
         nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
         return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
                 f"skipped by you until {nd:%b} {nd.day}")
+    if (m.get("next") or 0) > now_ts and m.get("loop_rest"):
+        nd = datetime.datetime.fromtimestamp(m["next"])
+        return f"rested until {nd:%b} {nd.day}: it looped ({m['loop_rest']}); pick a release yourself if you care"
     if (m.get("next") or 0) > now_ts:
         nd = datetime.datetime.fromtimestamp(m["next"])
         return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
@@ -12549,6 +12625,10 @@ def _cmd_sweep(model, args):
     st_path = state_path(model, "sweep-state.json")
     state = load_sweep_state(st_path, dry_run=not (args.apply or getattr(args, "probe", None)))
     meta = load_meta(model)
+    rested = rest_looping(model, meta, time.time())
+    if rested:
+        print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
+              + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
     lanes = sweep_lanes(sw)
     hist_failed = set()
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
@@ -12836,6 +12916,8 @@ def cmd_search_report(model, args):
             continue
         row = {"key": k, "lane": v.get("lane"), "streak": v.get("streak") or 0, "next": v.get("next"),
                "near": (near.get(k) or {}).get("reasons", [])[:3], "manual": bool(v.get("manual"))}
+        if v.get("loop_rest"):
+            row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
         if (v.get("next") or 0) > t:
             snoozed.append(row)
         if row["streak"] >= give_after:
@@ -23361,6 +23443,9 @@ def cmd_import_check(model, args):
                 rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                              "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
                              "item_id": it.get("id"), "file_id": f.get("id"), "problems": probs,
+                             # the arr's original language (1.0.7): To fix files an audio row whose every track is
+                             # in it as fine
+                             "orig": str((it.get("originalLanguage") or {}).get("name") or "")[:40],
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
@@ -30777,6 +30862,7 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
                 die(f"{label} is not snoozed")
             m.update(next=0, streak=0, pending=None)
             m.pop("manual", None)
+            m.pop("loop_rest", None)          # its loop_at stays: the same loop never puts it back to sleep
             what, msg = f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again"
         else:
             m["next"] = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)

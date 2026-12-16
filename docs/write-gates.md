@@ -714,7 +714,24 @@ the old value (`--value`), accepted only when it is the before of the newest jou
 - `mm-propers`: `PUT /api/v3/config/mediamanagement/{id}`, `downloadPropersAndRepacks` = `doNotPrefer`.
 - `mm-episode-title` (Sonarr): `PUT /api/v3/config/mediamanagement/{id}`, `episodeTitleRequired` =
   `bulkSeasonReleases`.
-- Not a button: a profile's cutoff score (`cutoff-score`): the row explains and links to Changes.
+- `cutoff-score` (1.0.7, **Set it to what the formats reach…**, Apps finding "Cutoff score out of reach"): `PUT
+  /api/v3/qualityprofile/{id}` in one arr, `cutoffFormatScore` set to the most the profile's own formats can reach
+  together (the sum of its positive format scores, worked out by arrtool from the profile it reads just before; never
+  a value from the request), only when Upgrades Allowed is on and the cutoff is above that sum. Offered only where the
+  plan doesn't set the cutoff itself: a Read only library (the Apps fix rule; the confirm page says so) or an add-on
+  library with no `cutoffFormatScore` in its thresholds; a Managed library's row keeps its link to Changes, and arrtool
+  refuses one whose plan owns the cutoff. The field gate refuses any other difference, as for every field button.
+  Undo: the old number, through the same gate.
+- `proxy-host` (1.0.7, **Point Prowlarr's proxy here…**, on Indexers → Prowlarr indexer health and the Apps
+  Cloudflare card): `PUT /api/v1/indexerproxy/{id}` in Prowlarr, only the `fields` entry `host` changed, for a
+  FlareSolverr indexer proxy whose host isn't this container's Cloudflare cache. Offered only when `cloudflare.proxy`
+  is on and the cache answers (the Apps check read its stats). arrtool picks the host itself (`http://optimizearr:PORT/`,
+  then the container's own hostname; never a value from the request) and first sends each to Prowlarr's own test,
+  `POST /api/v1/indexerproxy/test` with the record Prowlarr has now and only that host changed (gate kind
+  `proxytest`: exactly that body, nothing saved); the first that passes is written, none passing refuses with the
+  reason. The test is journaled too (`do: proxy-test`). Credentials, tags and every other field are refused by the
+  gate. The journal keeps the old host only when it is a plain address. Undo (**Put the old host back…**): the old
+  host, through the same gate, without a test.
 
 ## Danger confirms
 
@@ -952,6 +969,40 @@ stored group, so these score as the wrong group.
 - Undo: no button. The result names the journal; `undo-labels JOURNAL --apply` puts back each group still as this
   left it.
 
+### Fix a Remux label from To fix (the page's "Fix the label…")
+
+To fix → **Encodes the arr holds as Remux** (`area=mislabeled-remux`, from the audit's repair-quality rows): a file
+the arr labels Remux-1080p / Remux-2160p that is an encode.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Fix the label… | each row of a library the rule takes | `/fix/remux-label` `id=` | `repair-quality --page --max=200 --file=LIB:FILE:QUALITY …` (dry run), then `… --apply --understood` |
+| Fix the ticked labels… | the section's bar (its ticked rows) | `/fix/remux-label` `id=` (several) | the same, one `--file` per ticked row it can fix |
+
+- Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
+  and for a viewer.
+- `id` is a To fix row id; the service maps it to the library, the file id and the quality to set from the report it
+  read itself (`Service.remuxlabel_rows`). `QUALITY` is one of `Bluray`, `WEBDL`, `WEBRip` at 1080p or 2160p
+  (`REMUX_LABEL_FILE_RX`). A ticked row it can't fix is left out and counted.
+- **Library rule:** repair-quality's own (`quality_repair_writable`, in the service and in arrtool): managed
+  libraries, a rename-only one only when `quality_repair.rename_only_libraries` lists it, never a Read only one. A row
+  it excludes says why and how to allow it instead of the button.
+- **The write:** repair-quality's, its gate unchanged (`repair_quality_write`, `quality_editor_refusal`): the file
+  editor PUT, one file a call, the arr's own quality object with the revision kept, then `RenameFiles` for those
+  files only.
+- **Confirm:** the dry run (reads only) lists each file (title, file, library, label now → after) and the files left
+  as they are with why, on an amber confirm with the tick box *I read the list: set the quality label of these files
+  and rename them*; the service refuses without it, and arrtool refuses `--page --apply` without `--understood`
+  before it reads anything.
+- **Cap:** at most 200 files a press (`REMUX_LABEL_MAX`) in the service and in arrtool.
+- **Re-check:** each file is read again (`remux_mislabel` now) and left alone when it isn't held as that Remux any
+  more or the quality to set differs; repair-quality's write reads it once more right before.
+- **Journal:** `journals/quality-….jsonl`, as repair-quality's.
+- **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `quality-YYYYmmdd-HHMMSS.jsonl`, never an
+  undo's journal): `repair-quality --undo JOURNAL --page` (dry run), then `--apply --understood` behind the danger
+  confirm and its tick box; at most 200 files a run, each still at the quality the run set, then renamed. Journaled in
+  `quality-undo-….jsonl`.
+
 ### Set the quality label from To fix (the page's "Set to 1080p…")
 
 To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labelled
@@ -962,6 +1013,7 @@ it wrongly.
 |---|---|---|---|
 | Set to 1080p… (720p, 480p: the measured size) | To fix → 4K HDR, each such row of a library the rule takes; the title page's Diagnostics | `/fix/res-label` `id=` | `fix-resolution-label --page --max=200 --file=LIB:FILE:QUALITY:WxH …` (dry run), then `… --apply --understood` |
 | Set the ticked to their real size… | the 4K HDR section's bar (its ticked rows) | `/fix/res-label` `id=` (several) | the same, one `--file` per file of the ticked rows it can set |
+| Set all N to 1080p… (720p, 480p) | the 4K HDR section's bar, when two or more rows can be set to that size | `/fix/res-label` `all=1080` | the same, one `--file` per file of every row the report says can be set to that size (`Service.reslabel_all_ids`; the request carries only the size, one of `RESLABEL_ALL`); the confirm lists every file and carries their row ids |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.
