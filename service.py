@@ -35507,6 +35507,16 @@ APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blockl
                  "mm-propers": "A Repack can replace a better-ranked release; Optimizearr's scores decide instead.",
                  "mm-episode-title": "A preference: a fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
+# the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
+APPS_BULK_HEAD = {"indexer-reject-blocklisted": "Turn on Reject Blocklisted Torrent Hashes in {n}?",
+                  "delay-protocol": "{label} in the delay profiles of {n}?",
+                  "mm-propers": "Set Propers and Repacks to Do not Prefer in {n}?",
+                  "mm-episode-title": "Set Episode Title Required to Only for Bulk Season Releases in {n}?",
+                  "arr-retest": "Test the indexers again in {n}?"}
+APPS_BULK_DONE = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Hashes turned on",
+                  "delay-protocol": "Preferred protocol changed", "mm-propers": "Propers and Repacks set to Do not Prefer",
+                  "mm-episode-title": "Episode Title Required set to Only for Bulk Season Releases",
+                  "arr-retest": "Indexers tested"}
 # preferences: offered on Recommended setup, never pre-ticked
 APPS_BULK_PREFERENCE = ("mm-episode-title",)
 # kinds Recommended setup leaves to Apps (a test is no setting to recommend)
@@ -35615,6 +35625,20 @@ def decision_open(led, rid, fp):
     return not (isinstance(it, dict) and it.get("state") in ("declined", "custom") and it.get("fp") == fp)
 
 
+DECISION_PENDING_H = 24          # hours an accepted row waits for the checks to catch up before it is offered again
+
+
+def decision_pending(led, rid, fp, now=None):
+    """accepted for the same inputs within DECISION_PENDING_H hours: the change was sent and the report that would
+    drop the row hasn't run since. Shown as applied, never offered twice. -> when it was accepted, or None"""
+    it = ((led or {}).get("items") or {}).get(rid)
+    if not (isinstance(it, dict) and it.get("state") in ("accepted", "auto") and it.get("fp") == fp):
+        return None
+    d = local_dt(it.get("at"))
+    now = now or datetime.datetime.now()
+    return it.get("at") if d and (now - d).total_seconds() < DECISION_PENDING_H * 3600 else None
+
+
 def decisions_recent(state_dir, n=20):
     """the ledger's newest log lines, newest first (Activity log)"""
     led, _ = decisions_read(state_dir)
@@ -35677,11 +35701,11 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         n = min(len(g["libs"]), APPS_BULK_MAX)
         btn = (f"<button class='small'>Apply to {n} libraries…</button>" if PAGE_AUTH_FN() else
                f"<button class=small disabled title='{_e(NOPASS_TIP)}'>Apply to {n} libraries…</button>")
-        rows.append(f"<tr><td><b>{_e(APPS_BULK_CHECK.get(g['do'], g['do']))}</b><div class=mut>"
-                    f"{_e(g['label'])} · {_e(APPS_BULK_WHY.get(g['do'], ''))}</div></td><td>"
+        rows.append(f"<h3>{_e(APPS_BULK_CHECK.get(g['do'], g['do']))} <span class=mut>({len(g['libs'])})</span></h3>"
+                    f"<p class=mut>{_e(g['label'])}: {_e(APPS_BULK_WHY.get(g['do'], ''))}</p>"
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
-                    f"value='{_e(g['kind'])}'><fieldset class=mspicks><legend class=sr>Libraries</legend>{ticks}"
-                    f"</fieldset><div class=acts>{btn}</div></form></td></tr>")
+                    f"value='{_e(g['kind'])}'><div role=group aria-label='Libraries'>{ticks}</div>"
+                    f"<div class=acts>{btn}</div></form>")
     undo = []
     for p in presses or []:
         if p.get("undo") and p.get("ok"):
@@ -35693,8 +35717,7 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
     return ("<section id=bulk><h2>Same fix in several libraries</h2>"
             + ("<p class=mut>One press for the same fix in each library ticked. It asks first and shows every "
                "library's setting now and after; each library is written through its own fix button's check, one at "
-               "a time. The buttons in each library below still work on their own.</p><table><tr><th>check</th>"
-               "<th>libraries</th></tr>" + "".join(rows) + "</table>" if rows else "")
+               "a time. The buttons in each library below still work on their own.</p>" + "".join(rows) if rows else "")
             + ("<h3>Pressed from here</h3><ul class=alist>" + "".join(undo[:5]) + "</ul>" if undo else "")
             + "</section>")
 
@@ -35759,8 +35782,8 @@ def apps_bulk_confirm(p):
     spec = arrtool.FIX_FIELD_ACTIONS.get(do)
     todo = [x for x in p["libs"] if not x["set"] and not x["error"]]
     words = APPS_BULK_CHECK.get(do, do)
-    head = (f"Test the indexers again in {plural(len(todo), 'library', 'libraries')}?" if do == "arr-retest" else
-            f"{_e(p['label'])} in {plural(len(todo), 'library', 'libraries')}?")
+    head = APPS_BULK_HEAD.get(do, "{label} in {n}?").format(label=_e(p["label"]),
+                                                           n=plural(len(todo), "library", "libraries"))
     trs = []
     for x in p["libs"]:
         ro = " <span class=mut>Read only</span>" if x["ro"] else ""
@@ -35800,7 +35823,7 @@ def apps_bulk_confirm(p):
     return confirm_text(body, does=_e(does), keeps=_e(keeps), undo=undo, detail=detail), todo
 
 
-def apps_bulk_apply(svc, kind, picked):
+def apps_bulk_apply(svc, kind, picked, record=True):
     """the confirmed press: for each library ticked, its acts from the last Apps check (never from the request),
     re-checked with a fresh preview right before the send (already set: skipped, said), then the single button's own
     act (arrtool's exact-shape gate, its journal). One library's refusal or error doesn't stop the others.
@@ -35847,18 +35870,20 @@ def apps_bulk_apply(svc, kind, picked):
         apps_press_save(svc, press)
     except (OSError, ValueError):
         press["undo"] = False                    # no record: Undo all can't find the press; each library's Undo stays
-    if ok:
+    if ok and record:
         try:
             decisions_record(svc.state_dir, [{"id": f"apps:{g['kind']}", "state": "accepted", "fp": g["fp"],
-                                              "what": f"{g['label']} in {', '.join(ok)}"}], svc.clock(), via="apps")
+                                              "what": f"{APPS_BULK_DONE.get(g['do'], g['label'])} in "
+                                                      f"{', '.join(ok)}"}], svc.clock(), via="apps")
         except (OSError, ValueError):
             pass
+    if ok:
         try:
             svc.run_now("fleet")                 # the Apps check again (read-only): the box and the rows catch up
         except (ValueError, AttributeError):
             pass
     n_ok, n_bad = len(ok), sum(1 for r in rows if r["outcome"] == "error")
-    msg = (f"{g['label']}: {plural(n_ok, 'library', 'libraries')} done"
+    msg = (f"{APPS_BULK_DONE.get(g['do'], g['label'])}: {plural(n_ok, 'library', 'libraries')} done"
            + (f", {sum(1 for r in rows if r['outcome'] == 'skipped')} already set" if
               any(r["outcome"] == "skipped" for r in rows) else "")
            + (f", {n_bad} not done" if n_bad else "") + ".")
@@ -35990,7 +36015,8 @@ def render_apps_bulk_result(res, undo_done=False):
             + f"<div class=acts>{btn}<a class=btn href='/apps#changed'>Apps → Changed from this page</a></div>"
             + "<p class=mut>The Apps check runs again now (it only reads), so Apps catches up in a minute.</p>"
             + "</section>")
-    return page("Apps", body, current="/apps", h1="Apps")
+    # its own title: no toolbar and no auto-refresh (this address answers only the POST)
+    return page("Apply to all", body, current="/apps", h1="Apps")
 
 
 # ----- Recommended setup
@@ -36033,14 +36059,16 @@ def recommendations(svc):
         for x in g["libs"]:
             for a in x["acts"]:
                 n_ix = len(str(a.get("target") or "").split(",")) if g["do"] == "indexer-reject-blocklisted" else 0
-                ch.append(f"{x['lib']}{' (Read only)' if x['ro'] else ''}: {spec[4]} → "
-                          f"{_fix_words(a.get('value') or spec[2])}" + (f" on {plural(n_ix, 'indexer')}" if n_ix else
-                                                                       f" (delay profile {a.get('target')})"
-                                                                       if g["do"] == "delay-protocol" else ""))
+                lib_ = f"{x['lib']}{' (Read only)' if x['ro'] else ''}"
+                ch.append(f"{lib_}: {spec[4]} on for {plural(n_ix, 'indexer')}" if n_ix else
+                          f"{lib_}: delay profile {a.get('target')}: {spec[4]} → {a.get('value')}"
+                          if g["do"] == "delay-protocol" else
+                          f"{lib_}: {spec[4]} → {_fix_words(spec[2])}")
         out.append({"id": f"apps:{g['kind']}", "group": "apps", "kind": "apps", "apps_kind": g["kind"],
                     "libs": names, "fp": g["fp"], "ticked": g["do"] not in APPS_BULK_PREFERENCE,
-                    "title": f"{g['label']}: {', '.join(names[:6])}" + (f" and {len(names) - 6} more"
-                                                                         if len(names) > 6 else ""),
+                    "title": APPS_BULK_HEAD[g["do"]].rstrip("?").format(
+                        label=g["label"], n=", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4
+                                                                    else "")),
                     "reason": APPS_BULK_WHY.get(g["do"], ""), "changes": ch[:60], "writer": False})
     # (b) indexer priorities: Set the suggested priorities… (the Indexers page's button)
     sc = svc.report("scorecard")
@@ -36130,11 +36158,14 @@ def recommendations(svc):
 
 
 def recommend_open(svc, recs=None, led=None):
-    """the recommendations still offered: not declined or kept as the owner's own value for the same inputs"""
+    """the recommendations still offered: not declined or kept as the owner's own value for the same inputs, and
+    not applied in the last DECISION_PENDING_H hours (the check that drops it hasn't run yet)"""
     if led is None:
         led, _ = decisions_read(svc.state_dir)
     recs = recommendations(svc) if recs is None else recs
-    return [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])]
+    now = svc.clock() if hasattr(svc, "clock") else None
+    return [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])
+            and not decision_pending(led, r["id"], r["fp"], now)]
 
 
 def recommend_count(svc):
@@ -36151,8 +36182,9 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
     ticked… (its confirm lists every change) and Check my setup again"""
     seen = (led or {}).get("seen") or {}
     open_ = [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])]
+    pend = {r["id"]: decision_pending(led, r["id"], r["fp"], now) for r in open_}
     if new_only:
-        open_ = [r for r in open_ if seen.get(r["id"]) != r["fp"]]
+        open_ = [r for r in open_ if seen.get(r["id"]) != r["fp"] and not pend.get(r["id"])]
     out = [flash_html(note, err)]
     intro = ("<p class=mut>What Optimizearr would change, worked out from what it last read. Tick what you want, "
              "untick what you don't, then Apply: it asks first and lists every change. What you untick is remembered "
@@ -36163,7 +36195,7 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
                            "open</a>" if new_only else "") + ".</p>" if when else ""))
     recheck = (f"<form method=post action='{RECOMMEND_POST}' class=inline><input type=hidden name=op value=recheck>"
                "<button class=small>Check my setup again</button></form>")
-    if not open_:
+    if not [r for r in open_ if not pend.get(r["id"])]:
         out.append(all_clear("Nothing to recommend" + (" that's new" if new_only else ""),
                              "Every recommendation is done, declined or set your own way. The Apps check, the indexer "
                              "scorecard and the media server checks feed this page: after they run again, check "
@@ -36179,7 +36211,10 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
             for r in rows:
                 new = (" <span class='pill p-warn'>new</span>" if when and seen.get(r["id"]) != r["fp"] else "")
                 shown = f"<input type=hidden form=recf name=shown value='{_e(r['id'])}'>"
-                if r["kind"] == "link":
+                if pend.get(r["id"]):
+                    cell = (f"<b>{_e(r['title'])}</b> <span class='pill p-ok'>applied</span><div class=mut>Applied "
+                            f"{when_text(pend[r['id']], now)}: the next check confirms it, then this row goes.</div>")
+                elif r["kind"] == "link":
                     cell = (f"<a href='{_e(r['href'])}'><b>{_e(r['title'])}</b> →</a>{new}<div class=mut>"
                             f"{_e(r['reason'])}</div><label class='tick mut'><input type=checkbox form=recf "
                             f"name=quiet value='{_e(r['id'])}'> Don't suggest this again</label>")
@@ -36224,12 +36259,11 @@ def recommend_confirm(tick, dec, left):
     """Apply the ticked…'s confirm: every change, grouped, and what is recorded as declined. Red with a tick box when
     a ticked row turns a writer on (a fix search)"""
     writer = any(r["writer"] for r in tick)
-    parts = []
+    parts = [f"<h2>Apply {plural(len(tick), 'recommendation')}?</h2>" if tick else
+             f"<h2>Note {plural(len(dec), 'recommendation')} as declined?</h2>"]
     if writer:
         parts.append("<div class='banner bad' role=alert><b>Fix searches start searching on their own</b>, inside the "
                      "upgrade search, a few titles a day. They only search; they never delete.</div>")
-    parts.append(f"<h2>Apply {plural(len(tick), 'recommendation')}?</h2>" if tick else
-                 f"<h2>Note {plural(len(dec), 'recommendation')} as declined?</h2>")
     for gk, gname in RECOMMEND_GROUPS:
         rows = [r for r in tick if r["group"] == gk]
         if rows:
@@ -36269,7 +36303,7 @@ def recommend_apply(svc, tick, dec, understood=False):
     for r in tick:
         try:
             if r["kind"] == "apps":
-                res = apps_bulk_apply(svc, r["apps_kind"], r["libs"])
+                res = apps_bulk_apply(svc, r["apps_kind"], r["libs"], record=False)
                 bad = [x for x in res["rows"] if x["outcome"] == "error"]
                 done(r, "error" if bad else "ok", res["message"] + ("" if not bad else " " + "; ".join(
                     f"{x['lib']}: {x['words']}" for x in bad[:3])))
@@ -36328,7 +36362,7 @@ def render_recommend_result(res):
     body = (f"<section id=msg class='{'warn' if bad else 'ok'}' role=status><h2>{_e(res.get('message'))}</h2>"
             + outcome_rows_html(rows, "recommendation")
             + f"<div class=acts><a class=btn href='{RECOMMEND_PATH}'>Back to Recommended setup</a></div></section>")
-    return page("Recommended setup", body, current=RECOMMEND_PATH)
+    return page("Recommended setup: done", body, current=RECOMMEND_PATH, h1="Setup")
 
 
 def render_decisions_log(rows, now=None):
@@ -58214,7 +58248,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 led, _ = decisions_read(svc.state_dir)
                 # a value the owner set on their own: kept, and noted once in the ledger (never "corrected")
                 own = [{"id": r["id"], "state": "custom", "fp": r["fp"], "what": r["what"]} for r in recs
-                       if r.get("custom") and decision_open(led, r["id"], r["fp"])]
+                       if r.get("custom") and (((led.get("items") or {}).get(r["id"]) or {}).get("fp") != r["fp"])]
                 decisions_record(svc.state_dir, own, svc.clock(), via="recheck")
                 decisions_mark_seen(svc.state_dir, recommend_open(svc, recs), svc.clock())
                 try:
