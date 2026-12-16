@@ -173,10 +173,12 @@ class BlocklistView(unittest.TestCase):
         h = S.render_blocklist_report(BLOCK, {"enabled": True})
         t = words(h)
         self.assertIn("id='q-blrep'", h)
-        self.assertIn("<details open>", h)
+        self.assertIn("<details><summary>", h)          # 1.0.8 A15: information only, folded
         self.assertIn("Queue cleaning: stalled", t)
         self.assertIn("Manually marked as failed", t)
-        self.assertIn("4 entries came from OldTracker, which is no longer an indexer in radarr", t)
+        # A16: one table; the removed indexer in its column, what it means said once
+        self.assertIn("4 entries came from indexers you removed", t)
+        self.assertIn("OldTracker 4", t)
         self.assertIn("1 good release is blocked only because the download stalled", t)
         self.assertIn("href='#q-blocklisted'", h)
         self.assertIn("Unblocking is your call", t)

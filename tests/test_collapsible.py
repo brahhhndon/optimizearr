@@ -106,7 +106,9 @@ class Upgrades(unittest.TestCase):
 
     def test_each_library_folds_and_the_looping_list_too(self):
         out = S.render_upgrades(self.rep(40))
-        self.assertIn("<section class='fold' id='u-binhex-radarr'><details><summary><h2>binhex-radarr</h2>", out)
+        # 1.0.8 A25: a closed library fold says its figures in its heading
+        self.assertIn("<section class='fold' id='u-binhex-radarr'><details><summary><h2>binhex-radarr <span class=mut>"
+                      "3 imports · 1 upgrade</span></h2>", out)
         self.assertIn("<section class='fold' id='u-binhex-sonarr'>", out)
         self.assertIn("Replaced with worse, or back and forth <span class=mut>(40)</span>", out)
         self.assertIn("Show 20 more", out)

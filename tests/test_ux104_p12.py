@@ -293,7 +293,7 @@ class StatusWords(unittest.TestCase):
     def test_big_demo_status(self):
         t = text(get(DEMO.port, "/")[1])
         self.assertNotIn("Tags, import lists and new seasons failed", t)   # 1.1: no red broken now for findings
-        self.assertIn("213 more", t)
+        self.assertIn("211 more", t)                                       # 1.0.8 B27: five shown, not three
         self.assertIn("7.16 TB", t)
 
 
