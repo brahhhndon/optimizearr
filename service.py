@@ -10104,7 +10104,7 @@ class Service:
                     why = ("this library takes only renames. To let it take this fix too, tick Quality label fix "
                            f"for it on {RO_EXCEPTIONS_PLACE}"
                            if shim.rename_ok(n) else
-                           "this library is read-only (protect mode), so this page doesn't change its files")
+                           "this library is Read only, so this page doesn't change its files")
             files = []
             for r in rs:
                 fid, qid, video = r.get("file_id"), r.get("quality_id"), str(r.get("video") or "")
@@ -10212,7 +10212,7 @@ class Service:
             if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
                 return False, "this library is not a Radarr or Sonarr in the config"
             if ic.get("mode") == "protect":
-                return False, "this library is read-only (protect mode), so this page doesn't change its files"
+                return False, "this library is Read only, so this page doesn't change its files"
             if ic.get("mode") == "addon":
                 return False, "an add-on library: the plan doesn't build the legacy labels' formats there"
             return True, ""
@@ -50933,7 +50933,8 @@ KEEP_FIXED_LINK_FOR = {"indexer-blocklist": "reject_blocklisted", "delay-profile
 
 def with_keep_fixed(btn, sw):
     """a To fix section's bulk button and, when it is there, the link to the switch that keeps it fixed"""
-    return (btn + f"<a class='btn small' href='{_e(keep_fixed_href(sw))}'>Keep this fixed</a> ") if btn else ""
+    # a link, as on Apps (V14): it opens a setting, it is not a fix to press beside Set all
+    return (btn + f"<a class=kfl href='{_e(keep_fixed_href(sw))}'>Keep this fixed</a> ") if btn else ""
 
 
 KEEP_FIXED_JOB_DOES = "makes the fix of each Keep it fixed switch that is on, by itself, from its next run"
