@@ -593,3 +593,19 @@ class AgeAfterAZoneChange(unittest.TestCase):
         self.assertIsNone(T._kf_age_s("2026-12-15T15:00:00", t))      # the clock went back: expired, never "wait"
         self.assertIsNone(T._kf_age_s("", t))
         self.assertIsNone(T._kf_age_s("2026-12-15T09:00:00+00:00", t))   # aware vs naive: unreadable, expired
+
+
+class OddReport(unittest.TestCase):
+    """a keep-fixed-report.json of another shape (a hand edit, an older run) never fails Settings → Rules"""
+    def test_odd_shapes_render(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        sv = type("Svc", (), {"state_dir": tmp})()
+        for rep in ([], 5, {"switches": 5}, {"at": 3, "switches": {"reject_blocklisted": {"rows": 5}}},
+                    {"switches": {"reject_blocklisted": {"rows": [{"state": None}, {"state": "would"}, 3],
+                                                         "stood_down": "ab", "note": 4}}}):
+            with open(os.path.join(tmp, T.KEEP_FIXED_REPORT), "w") as fh:
+                json.dump(rep, fh)
+            v = S.keep_fixed_view(sv, {})
+            h = S.render_keep_fixed({"keep_fixed": v, "switches": {}})
+            self.assertIn("id='int-keep_fixed'", h)

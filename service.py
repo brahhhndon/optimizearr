@@ -50896,6 +50896,16 @@ def date_fix_plan(cfg, known, st, on):
     return rows
 
 
+def _kf_entry(v):
+    """one switch of keep-fixed-report.json as the page reads it, whatever a hand edit or an older run left: rows a
+    list of dicts (state a word), stood_down a list, note a string; a 500 never comes from this file"""
+    rows = v.get("rows") if isinstance(v.get("rows"), list) else []
+    rows = [dict(r, state=str(r.get("state") or "")) for r in rows if isinstance(r, dict)]
+    sd_ = v.get("stood_down")
+    return dict(v, rows=rows, stood_down=[str(x) for x in sd_] if isinstance(sd_, list) else [],
+                note=v.get("note") if isinstance(v.get("note"), str) else "")
+
+
 def keep_fixed_view(svc, cfg):
     """Settings → Rules → Keep it fixed: per switch, the last report's rows and note (the dry run), the libraries it
     stood down for, and when it ran; date_fix_libraries is worked out here from the last media server checks"""
@@ -50903,7 +50913,8 @@ def keep_fixed_view(svc, cfg):
     rep_ = read_json_or_none(os.path.join(sd, arrtool.KEEP_FIXED_REPORT)) if isinstance(sd, str) else None
     rep_ = rep_ if isinstance(rep_, dict) else {}
     sws = rep_.get("switches") if isinstance(rep_.get("switches"), dict) else {}
-    out = {"at": rep_.get("at"), "switches": {k: v for k, v in sws.items() if isinstance(v, dict)}}
+    out = {"at": rep_.get("at") if isinstance(rep_.get("at"), str) else None,
+           "switches": {k: _kf_entry(v) for k, v in sws.items() if isinstance(v, dict)}}
     try:
         st = _kf_cfg_state(sd)
         on = arrtool.keep_fixed_on(cfg, "date_fix_libraries")
