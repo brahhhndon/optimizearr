@@ -3791,8 +3791,9 @@ class Service:
         if p is not None:
             rc = p.poll()
             if rc is None:
-                if sw["wait_guard"] and sw["wait_since"] and \
+                if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on() and \
                         (now - sw["wait_since"]).total_seconds() > GUARD_WAIT_ALERT:
+                    # not while Report only is on: the search is being stopped for that, not held by the check
                     self.alert(f"sweep waiting: {sw['wait_guard']}",
                                f"The upgrade search has waited on the {sw['wait_guard']} safety check since "
                                f"{sw['wait_since']:%m-%d %H:%M}: {str(sw['reason']).rstrip('.')}. Nothing is "
@@ -16507,8 +16508,9 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "table.fixt td .kind{margin-left:6px;font-size:12px}"
         "tr.ign td{opacity:.6}tr.ign td .acts{opacity:1}"
         # nothing ticked: Rename selected… shows greyed with "tick titles to rename" (pressed anyway, the page says
-        # what to do); its cap goes: never an orphaned "up to 10 titles"
-        "section.fold:not(:has(input.bsel:checked)) form.bulk.stick button{opacity:.5;pointer-events:none}"
+        # what to do); its cap goes: never an orphaned "up to 10 titles". A button that acts on the whole list (class
+        # whole: Set all N to 1080p…) needs no tick, so it stays pressable
+        "section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;pointer-events:none}"
         "form.bulk.stick span.nohint{margin-left:8px;font-size:12.5px}"
         "section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}"
@@ -20624,6 +20626,10 @@ _SHORT_RX = re.compile(r"^runs (\d+) min, expected about (\d+)")
 # 1.0.7: the To fix rows filed as fine on their own, each with its reason (shown in the section's Filed as fine fold)
 FILED_SHORT_SEASON = ("All {n} episodes of this season run {run}: Sonarr's runtime for this series is probably "
                       "wrong, not the files.")
+# the same reason for a row of several seasons of one series (Filed as fine's grouped row): said once, for the series
+FILED_SHORT_SERIES = ("All {n} episodes of these {s} seasons run {run}: Sonarr's runtime for this series is probably "
+                      "wrong, not the files.")
+_FILED_SHORT_RX = re.compile(r"^All (\d+) episodes of this season run (?:about (\d+) min|(\d+) to (\d+) min):")
 FILED_OLD_SD = ("An SD file from before {year} and no better release has turned up: probably the best copy that "
                 "exists.")
 FILED_OLD_SD_YEAR = 2008
@@ -23577,11 +23583,11 @@ def reslabel_bulk_button(items):
     alls = [(r, by[r]) for r in RESLABEL_ALL if rows_by[r] >= 2]
     if not PAGE_AUTH_FN():
         return (f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
-                + "".join(f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set all {n} to {r}p…</button> "
+                + "".join(f"<button class=whole disabled title='{_e(NOPASS_TIP_ONE)}'>Set all {n} to {r}p…</button> "
                           for r, n in alls))
     return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labelled 2160p "
             "whose video is smaller; lists them and asks first'>Set the ticked to their real size…</button> "
-            + "".join(f"<button formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
+            + "".join(f"<button class=whole formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
                       f"video is {r}p; lists them and asks first (at most {RESLABEL_MAX} a press)'>Set all {n} to "
                       f"{r}p…</button> " for r, n in alls))
 
@@ -24001,7 +24007,8 @@ def filed_fold(rows, libs=None, a=""):
     for key in order:
         g = groups[key]
         i, ref, m = g[0]
-        if len(g) > 1 and all(x[2] for x in g):
+        if all(x[2] for x in g):
+            # one season or several: the series' name, then its seasons and episodes muted, the same on every row
             name = m.group(1)
             eps = sum(_int(x[2].group(3)) for x in g)
             tail = ", ".join(x[2].group(2) for x in g) + (f" · {plural(eps, 'episode')}" if eps else "")
@@ -24015,6 +24022,13 @@ def filed_fold(rows, libs=None, a=""):
             w = str(x[0].get("filed") or "")
             if w and w not in whys:
                 whys.append(w)
+        short = [_FILED_SHORT_RX.match(str(x[0].get("filed") or "")) for x in g]
+        if len(g) > 1 and all(short):
+            # several seasons, each filed for its short runtime: one reason for the series, not "this season"
+            mins = [int(v) for sm in short for v in sm.group(2, 3, 4) if v]
+            lo, hi = min(mins), max(mins)
+            whys = [FILED_SHORT_SERIES.format(n=sum(int(sm.group(1)) for sm in short), s=len(g),
+                                              run=f"about {lo} min" if hi - lo <= 3 else f"{lo} to {hi} min")]
         why = "<br>".join(_e(w[:400]) for w in whys[:3])
         trs.append(f"<tr><td>{what}" + (f" <span class=mut>{_e(tail)}</span>" if tail else "")
                    + f"</td><td class=mut>{_e(i.get('library') or '')}</td><td class=mut>{why}</td></tr>")
@@ -26426,6 +26440,10 @@ def status_tiles(st):
     elif not sw.get("enabled"):
         tile("/search#sweep", "Upgrade search", state, "Setup's last step turns it on" if setup_left(st) else
              "turn it on under Settings → Schedule", "warn")
+    elif sweep_report_only_now(sw):
+        # Report only first: a check that isn't set up or a failed config check comes after writers are back on
+        word, plain, _d = sweep_reason_words(state, sw.get("reason"))
+        tile("/search#sweep", "Upgrade search", word, "Report only is on", "warn", plain)
     elif sw.get("blocked"):
         word, plain, _d = sweep_reason_words("error", sw["blocked"])
         tile("/search#sweep", "Upgrade search", word, "until the config check passes", "warn" if word == "held" else "bad",
@@ -26565,8 +26583,11 @@ def render_sweep_task(st):
     now = st.get("now")
     state = "stopping" if sw.get("stop_requested") and sw.get("enabled") else str(sw.get("state") or "?")
     word, plain, detail = sweep_reason_words(state, sw.get("reason"))
+    ro = sweep_report_only_now(sw)
     if not sw.get("enabled"):
         nxt = f"<span class=mut>off</span> (<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>)"
+    elif ro:
+        nxt = "when writers are back on"
     elif word in ("held", "error", "stopped by you", "stopping"):
         # held, stopped or stopping: it starts only after a config check passes, never "continuously"
         nxt = "after the config check passes"
@@ -26586,7 +26607,7 @@ def render_sweep_task(st):
     return ("<section id=job-sweep><h2>Upgrade search</h2><table><tr><th>state</th><th>last search</th>"
             "<th class=num>searches (24 h)</th><th class=num>grabs (24 h)</th><th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, word)}'>{_e(word)}</b>"
-            f"<div class=mut>{_e(plain if sw.get('reason') else '')}"
+            f"<div class=mut>{_e(plain if sw.get('reason') or ro else '')}"
             + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" else "") + "</div></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
             f"<td class=num>{_int(day.get('searches'))}</td><td class=num>{_int(day.get('grabs'))}</td>"
@@ -26623,6 +26644,14 @@ _SWEEP_PAUSE_REASONS = {
     "Report only is on (Settings → General)": "Paused: Report only is on (Settings → General). It starts again when "
                                               "writers are turned back on there."}
 SWEEP_REPORT_ONLY = "Report only is on (Settings → General)"
+
+
+def sweep_report_only_now(sw):
+    """Report only holds this upgrade search (on, not stopping): every place that says why it isn't searching names
+    Report only first (Status tile, Tasks, Upgrade search, the waiting notice), whatever else it waited on before"""
+    sw = sw if isinstance(sw, dict) else {}
+    return bool(REPORT_ONLY_FN()) and bool(sw.get("enabled")) and not sw.get("stop_requested") \
+        and str(sw.get("state") or "") not in ("off", "stopping")
 
 
 # arrtool's sweep refusing because the config (or the tool, the tiers) changed since the last passing config check
@@ -26856,7 +26885,9 @@ def render_sweep_block(st, libs=None, lead_said=False):
     if sfix and shown == "paused" and sw.get("reason") in _SWEEP_PAUSE_REASONS:
         sfix = None                                  # a pause for the check or an apply needs nothing from the owner
     todo = ""
-    if word == "held":
+    if sweep_report_only_now(sw):
+        sfix = ("/settings?tab=general#report-only", "Settings → General")      # Report only first, whatever else
+    elif word == "held":
         # what to do follows what the check failed on: a score or a plan not applied → Changes; a library that
         # didn't answer → Apps; a key not saved → Keys; a check that stopped on an error → its log. The line folded
         sfix, todo = held_todo(sw.get("reason"))
@@ -26871,7 +26902,7 @@ def render_sweep_block(st, libs=None, lead_said=False):
                + (f"<details class=hfold><summary>The exact line</summary><p class=mut><code>{_e(detail)}</code>"
                   "</p></details>" if detail else ""))
     # a check that can't be read holds it until the owner acts: no pace or estimate then either
-    held_by_unset = shown == "waiting" and sweep_wait_unset(sw.get("reason"))
+    held_by_unset = shown == "waiting" and sweep_wait_unset(sw.get("reason")) and not sweep_report_only_now(sw)
     if sw.get("targets") is not None and not stopped_now(word) and not held_by_unset:
         out.append(f"<p class=swprog>{sweep_progress_html(sw, st.get('sweep_day'), eta=not lead_said)}</p>")
     elif sw.get("targets") is not None:
@@ -26881,7 +26912,8 @@ def render_sweep_block(st, libs=None, lead_said=False):
     elif sw.get("searches"):
         out.append(f"<details><summary>Last {plural(len(sw['searches']), 'search', 'searches')}</summary><pre>"
                    + _e("\n".join(sw["searches"])) + "</pre></details>")
-    if sw.get("state") in ("running", "waiting") and sw.get("enabled") and not sw.get("stop_requested"):
+    if sw.get("state") in ("running", "waiting") and sw.get("enabled") and not sw.get("stop_requested") \
+            and not sweep_report_only_now(sw):     # Report only stops it already
         # A10: the words, then the button on its own row; a neutral button (green means go)
         out.append("<p class=mut>Stop upgrade search ends it after the current batch; it stays stopped until the next "
                    "nightly config check passes. Nothing it already grabbed is undone. To stop it for good, turn it "
@@ -27050,7 +27082,9 @@ def render_safety(guards, sw):
     rows = "".join(f"<tr><td>{_e(g['guard'])}</td><td>{pill(g)}</td>"
                    f"<td class=mut>{_e(when(g))}</td>"
                    f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards)
-    if sw.get("waiting_on"):
+    if sweep_report_only_now(sw):
+        rows += ("<tr><td colspan=5 class=warn>upgrade search paused: Report only is on (Settings → General)</td></tr>")
+    elif sw.get("waiting_on"):
         rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(sw['waiting_on'])} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
@@ -27147,14 +27181,20 @@ GUARD_CARD_STEPS = {
                "Or, if this server has no Unraid parity, pick <b>This server has none</b> there.")}
 
 
-def guard_gaps_card(gaps):
+def guard_gaps_card(gaps, report_only=False):
     """Status: the upgrade search waits on checks that can't be read. A title naming them, each one's two ways out as
-    a short numbered list, and one button to Settings → General → Safety checks (HTML)"""
+    a short numbered list, and one button to Settings → General → Safety checks (HTML). report_only: Report only
+    pauses the search first, so the card names it first and the checks as what waits after it"""
     named = [GUARD_NAMES[str(g.get("guard"))] for g in gaps if str(g.get("guard")) in GUARD_NAMES]
     title = ("The upgrade search is waiting for the " + " and ".join(named)
              + (" checks" if len(named) > 1 else " check") if named else
              "The upgrade search waits on a check that isn't set up")
     body = []
+    if report_only:
+        title = ("Not set up: the " + " and ".join(named) + (" checks" if len(named) > 1 else " check") if named
+                 else "A safety check isn't set up")
+        body.append("<p>The upgrade search is paused first by Report only (Settings → General). Once writers are "
+                    "back on, it waits for this too:</p>")
     for g in gaps:
         name = str(g.get("guard") or "")
         lead = f"<p><b>{_e(GUARD_NAMES[name].capitalize())} check</b></p>" if len(gaps) > 1 and name in GUARD_NAMES \
@@ -27291,13 +27331,13 @@ def render(st, libs=None):
     sw_on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
     # a check that isn't set up (or can't be read) doesn't go on by itself: the banner below says so instead
     unset_wait = sw.get("state") == "waiting" and sweep_wait_unset(sw.get("reason"))
-    if (sw.get("waiting_on") and not unset_wait) or (sw_on and waits):
+    if ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)) and not sweep_report_only_now(sw):
         named = "; ".join(_e(str(g.get("detail") or g.get("guard"))) for g in waits) or _e(sw.get("waiting_on"))
         since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""
         out.append(f"<section class=warn><p>The upgrade search is waiting{since}: {named}. It goes on by itself when "
                    "that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
     if gaps:
-        out.append(guard_gaps_card(gaps))
+        out.append(guard_gaps_card(gaps, report_only=sweep_report_only_now(sw)))
     out.append(zone_card())               # a setup problem: every time on the site can be hours off
     out.append(render_recent_upgrades(st.get("recent_upgrades"), st.get("now"), libs, limit=RECENT_UPGRADES_SHOWN,
                                       total=st.get("recent_upgrades_total")))
@@ -48210,11 +48250,24 @@ def render_detect_bar(v):
                                    for a in silent[:12])
                        + ". <span class=mut>Stopped, or left over from a test? Enter an address on its card only if "
                        "it is in use.</span></p>")
+    # the apps counted in the heading are named under it, each linked to its card (Use this address is there)
+    answered_html = ""
+    if answered:
+        def one(a):
+            b = str(a.get("block") or "")
+            name = _e((INTEGRATION_EDITORS.get(b) or (a.get("title") or b,))[0])
+            return ((f"<a href='/settings?tab=integrations&amp;open={_e(b)}#int-{_e(b)}'>{name}</a>"
+                     if b in INTEGRATION_EDITORS else name)
+                    + f" <span class=mut>({_e(_found_addresses(a)[0]['address'])})</span>")
+        answered_html = ("<p class=help>" + ", ".join(one(a) for a in answered[:12])
+            + (f", and {len(answered) - 12} more" if len(answered) > 12 else "")
+            + ". <span class=mut>" + ("Its card" if len(answered) == 1 else "Each card")
+            + " below has Use this address.</span></p>")
     return ("<div class=findpanel><h3>Look for apps on this server</h3>" + nohost + "<p class=help><b>" +
             _e(plural(len(answered), "app") + " found, not set up yet" if answered else
                "No app folder found" if nohost and not hint and not silent else "No new app answered" if silent
                else "Nothing new found") +
-            f"</b> <span class=mut>· looked {when_text(d.get('at'))}</span></p>" + silent_html
+            f"</b> <span class=mut>· looked {when_text(d.get('at'))}</span></p>" + answered_html + silent_html
             + helpers_html(d, {"cloudflare": v.get("cloudflare")}) + "<a class=btn "
             "href='/settings?tab=integrations&amp;detect=fresh'>Look again</a></div>")
 
@@ -50466,7 +50519,12 @@ CSS += ("\ndetails.jmore{margin:2px 0 0}details.jmore>summary{font-size:12.5px;c
 # priorities… 12 px clear of the table they belong to
 CSS += ("\ntd.ixact{white-space:nowrap;width:1%}td.ixact div.acts{margin:0;flex-wrap:nowrap}td.ixact div.ok{white-space:normal}"
         "section#sync>div.acts{margin:4px 0 12px}div.acts#suggested{margin:12px 0}"
-        "@media (max-width:760px){td.ixact{white-space:normal;width:auto}td.ixact div.acts{flex-wrap:wrap}}")
+        "@media (max-width:760px){td.ixact{white-space:normal;width:auto}td.ixact div.acts{flex-wrap:wrap}}"
+        # 1.0.7: the long column names wrap, so a row's three buttons stay inside the card; a narrower window stacks
+        # the buttons instead of pushing them past its right edge
+        "table:has(td.ixact) th{white-space:normal}"
+        "@media (min-width:761px) and (max-width:1199px){td.ixact{white-space:normal;width:auto}"
+        "td.ixact div.acts{flex-wrap:wrap}}")
 # M33 (1.0.6): Settings → Libraries: "Other profiles to score" over its field; the legend over the table
 CSS += ("\ntable.libs label.othsp{display:block;margin-top:10px}table.libs label.othsp>.fhelp{display:block;margin:0 0 3px}"
         "p.libleg{margin:0 0 10px;max-width:none}"
@@ -51570,6 +51628,12 @@ def lanes_recommended(search_rep, cfg):
     return out
 
 
+def lanes_recommended_words(rec):
+    """Use recommended's values in words, one lane each: "Wrong audio language: 2 a day; 4K HDR fix: off" """
+    return "; ".join(f"{sweep_lane_words(L)}: " + (f"{_int(rec.get(L)):,} a day" if _int(rec.get(L)) else "off")
+                     for L in SWEEP_FIX_LANES)
+
+
 def sweep_lanes_cell(sw, typed=None, lanes=None):
     """1.0.5: the upgrade search's row: a field per fix lane, searches a day (blank or 0: off), each with what it
     searches; the link goes to the kinds on Upgrade search. lanes (1.0.7): {"rec": lanes_recommended, "use": whether
@@ -51602,11 +51666,10 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
                    + (f" <span class=warn>{_e(NO_4K_WORDS)}.</span>" if L == "hdr" and lanes.get("no4k") else "")
                    + "</div>")
     if rec and not use:
-        words = ", ".join(f"{sweep_lane_words(L)} {rec[L] or 'off'}" for L in SWEEP_FIX_LANES)
         out.append(f"<div class='mut fhelp'><a class='btn small' href='/settings?tab=schedule&amp;lanes="
-                   f"{LANES_RECOMMENDED_Q}#job-sweep-pace'>Use recommended</a> Fills in {_e(words)} a day, from "
-                   "what each would search now (Upgrade search → Fix searches); nothing is saved until you press "
-                   "Save schedule….</div>")
+                   f"{LANES_RECOMMENDED_Q}#job-sweep-pace'>Use recommended</a> Fills in what each would search now "
+                   f"(Upgrade search → Fix searches): {_e(lanes_recommended_words(rec))}. Nothing is saved until you "
+                   "press Save schedule…</div>")
     out.append(f"<div class='mut fhelp'>{_e(SCHED_LANES_WORDS)} <a href='/search#lanes'>See the kinds</a></div>")
     return "".join(out)
 

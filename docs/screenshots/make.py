@@ -3555,7 +3555,7 @@ def make_big(svc):
     fl = T.read_json_quiet(os.path.join(sd, "fleet.json")) or {}
     if isinstance(fl.get("prowlarr"), dict):
         fl["prowlarr"].setdefault("findings", []).append(T.finding(
-            "info", "prowlarr-proxy", "Prowlarr's FlareSolverr proxy FlareSolverr (1) sends to http://byparr:8191, "
+            "info", "prowlarr-proxy", "Prowlarr's proxy FlareSolverr sends to http://byparr:8191, "
             "not to this container's Cloudflare cache", "Point its Host at the cache: Prowlarr → Settings → Indexers → "
             "the proxy", ref={"proxy": 1}))
         wj(os.path.join(sd, "fleet.json"), fl)
@@ -3705,6 +3705,16 @@ def fill_job_logs(svc):
 SCRUB = []        # (this machine's temp and repo folders, what a container would show)
 
 
+def demo_open(body, path):
+    """?__open=<class> (a README shot only): the page's <details class=<class>> folds drawn open, as a click would
+    leave them (the page has no script to open one, and the real page ignores the parameter)"""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(str(path or "")).query)
+    for cls in q.get("__open", []):
+        if re.fullmatch(r"[\w-]{1,40}", cls):
+            body = body.replace(f"<details class={cls}>", f"<details class={cls} open>")
+    return body
+
+
 class DemoHandler(S.Handler):
     def _role(self):                     # the owner's login, so every button shows
         return "admin"
@@ -3763,6 +3773,7 @@ class DemoHandler(S.Handler):
             for old, new in getattr(self.service, "demo_scrub", SCRUB):
                 body = body.replace(old, new)
             body = inline_icons(body)
+            body = demo_open(body, self.path)
         return super()._send(code, body, *a, **kw)
 
 
@@ -3791,7 +3802,8 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("title-series.png", "/title?lib=sonarr&id=103", 1000, "dark", 1200),
          ("storage.png", "/storage?show=holdouts", 1180, "dark", 1440),
          ("leaving-soon.png", "/leaving-soon", 925, "dark", 1100),
-         ("leaving-soon-rules.png", "/__at?u=/leaving-soon&id=rules", 820, "dark", 1440),
+         # the rules fold shown open (demo_open: the page itself has no way to open it without a click)
+         ("leaving-soon-rules.png", "/__at?u=/leaving-soon%3F__open%3Dlsrules&id=rules", 820, "dark", 1440),
          ("title-movie.png", "/title?lib=radarr&id=5", 1150, "dark", 1440),
          ("title-movie-light.png", "/title?lib=radarr&id=5", 1150, "light", 1440),
          ("tiers.png", "/tiers", 1390, "dark", 1440),
