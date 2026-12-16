@@ -133,7 +133,9 @@ and makes a plan (all read-only), then shows how many files would score wrong an
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
 Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. One step is
-optional (1.0.7): **Get alerts on your phone**, done once Settings → Notifications has a target, or with **No thanks**.
+optional (1.0.7): **Get alerts on your phone**, done once Settings → Notifications has a target, or **skipped** (grey)
+with **No thanks**. **Turn on the upgrade search** follows the search's real state: on but stopped by you (or on an
+error) it shows that word in amber, as Status' Upgrade search tile does, and is not counted as done.
 
 ## Your first week
 
@@ -315,7 +317,9 @@ find anything.
 - **Three tabs:** **Problems** (wrong now; only these count on the sidebar badge), **Suggestions**, and **Storage
   ideas** (duplicates, untracked files grouped by title folder with one Hide per folder, watch-history ideas,
   qBittorrent torrents to tidy). A **New** tab lists what arrived since you last looked. **Library** (`/fix?lib=`)
-  shows one library's rows, on every tab.
+  shows one library's rows, on every tab; each tab then says *45 of 185* (the number in every library, the one the
+  sidebar badge and Status count). A list from before the update is left out of its tab's number (in every tab) and
+  said apart with its check's **Check again**.
 - **Each row** says what to do and shows its first button, with a **More** menu for the rest (one open at a time,
   with **Close ✕** inside; Skip in upgrade search and Hide sit in it as rows of small buttons, even when Hide is the
   only other action). A row that picks a rank (a new release group) has the rank list, starting on the suggested
@@ -987,7 +991,8 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
 - **Indexers** (`/indexers`): the indexer scorecard (each indexer's and group's share imported, hours to import,
   removals by cause, suggested Prowlarr priorities), Prowlarr's own counts, the indexers that need a look first, and
   **Prowlarr sync**: for each arr, the indexers Prowlarr should sync that it lacks, the ones Prowlarr no longer syncs,
-  its own non-Prowlarr indexers, and priorities that differ, as of the last Apps check. Under the Indexers table,
+  its own non-Prowlarr indexers, and priorities that differ, as of the last Apps check. Under the **Grab results by
+  indexer** table,
   **Set the suggested priorities (N)…** sets every suggested number in Prowlarr at once (it asks first; an indexer that is off in Prowlarr or has lost its definition is left out of the count and the
   batch; an indexer Prowlarr no longer has is skipped and named; each one has its Undo on Apps → Changed from this page); a row has
   **Set it to 50 (lowest)…** only when there is no such button. **Sync now…** above the Prowlarr sync table runs
@@ -998,7 +1003,7 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   suggested priorities waiting (linking the button); it says "nothing to do here" only when none of these is left.
   Each table names where its numbers come from and when: the health table is the Apps check's (failed queries as a
   count and a share, queries including RSS, the grabs Prowlarr counted; its flags and backoffs are the page's only
-  ones, a backoff on an indexer that is turned off grey), the Indexers table and the **All indexers** fold are the
+  ones, a backoff on an indexer that is turned off grey), the Grab results by indexer table and the **All indexers** fold are the
   scorecard's (the grabs the arrs recorded, which differ from Prowlarr's count). When the Apps check has no indexer
   rows (it couldn't read Prowlarr), the scorecard's copy keeps its own flags and backoffs, marked as of then.
   The suggested priority shows in a neutral colour beside the current one (lower is tried first). Rows with no
