@@ -12442,6 +12442,7 @@ class Service:
             lang_rows.append((0.5, dict(area="language", lib=None, ident=f"first-tip:{who}"[:80],
                                         what=f"{plural(len(kws), 'title')}: {who} is in the file, just not first",
                                         detail="the titles are in Filed as fine below",
+                                        link="#filed-language", go=f"See the {plural(len(kws), 'title')}",
                                         fix=LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(self.cfg, who)))))
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
@@ -15027,7 +15028,11 @@ th a.srt{display:inline-block;padding:4px 0;min-height:24px}th a.srt::first-lett
 /* numbers line up in every table */
 td{font-variant-numeric:tabular-nums}td.lib,td :is(.pill.lab,a.tl,code,.path){font-variant-numeric:normal}
 /* long release names and paths: one line and an ellipsis in the Storage list (the full path in a hover title) */
-table.hogs{table-layout:auto}table.hogs td:first-child .mut.hp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44ch}
+table.hogs{table-layout:auto}table.hogs td:first-child .mut.hp{max-width:44ch}
+table.hogs td:first-child .mut.hp>summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;list-style:none}
+table.hogs td:first-child .mut.hp>summary::-webkit-details-marker{display:none}
+table.hogs td:first-child .mut.hp:not([open])>.hpfull{display:none}
+table.hogs td:first-child .hpfull{white-space:normal;overflow-wrap:anywhere;margin:2px 0 4px}
 table.hogs th:first-child,table.hogs td:first-child{width:34%}
 /* the Queue's groups share their column widths, so Library, Why and State line up from group to group; the
    actions have a column of their own wide enough for two buttons, More and Explain */
@@ -18143,8 +18148,18 @@ def pager(href, p, pages):
     def btn(n, sym, lbl, on):
         return (f"<a href='{_e(href(n))}' title='{lbl}' aria-label='{lbl}'>{sym}</a>" if on
                 else f"<span class=off aria-hidden=true>{sym}</span>")
+    # 1.0.8: the numbers around this page and the first and last, so a long list can be jumped through (a phone
+    # keeps the arrows and "Page p of N")
+    shown = sorted({1, pages} | {n for n in range(p - 2, p + 3) if 1 <= n <= pages})
+    nums, last = [], 0
+    for n in shown:
+        if n - last > 1:
+            nums.append("<span class='pn gap' aria-hidden=true>…</span>")
+        nums.append(f"<span class='pn cur' aria-current=page>{n}</span>" if n == p else
+                    f"<a class=pn href='{_e(href(n))}' title='Page {n}' aria-label='Page {n}'>{n}</a>")
+        last = n
     return ("<div class=pager role=navigation aria-label=Pages>" + btn(1, "«", "First page", p > 1) +
-            btn(p - 1, "‹", "Previous page", p > 1) + f"<span class=at>Page {p} of {pages}</span>" +
+            btn(p - 1, "‹", "Previous page", p > 1) + f"<span class=at>Page {p} of {pages}</span>" + "".join(nums) +
             btn(p + 1, "›", "Next page", p < pages) + btn(pages, "»", "Last page", p < pages) + "</div>")
 
 
@@ -24074,7 +24089,7 @@ def filed_fold(rows, libs=None, a=""):
     more = (f"<p class=mut>… and {len(rows) - FILED_SHOWN} more</p>" if len(rows) > FILED_SHOWN else "")
     return (f"<details class=filed><summary>Filed as fine ({len(rows)})</summary><p class=mut>The checks filed these "
             "on their own, each with why. They aren't counted, and nothing was changed for them.</p>"
-            "<table class=filedt><tr><th>title</th><th>library</th><th>why it's fine</th></tr>" + "".join(trs)
+            f"<table class=filedt{(' id=' + chr(39) + 'filed-' + _e(a) + chr(39)) if a else ''}><tr><th>title</th><th>library</th><th>why it's fine</th></tr>" + "".join(trs)
             + "</table>" + more + "</details>")
 
 
@@ -24878,6 +24893,10 @@ def whatif_options(tiers, cur="", now="", by_lib=None):
     return "".join(out)
 
 
+ONE_LIBRARY_RANK_NOTE = ("To change one library only, override the rank's score on <a href='/changes'>Changes</a>; it moves "
+                         "every group in that rank.")
+
+
 def whatif_form(tiers, group="", tier="", now="", by_lib=None):
     opts = whatif_options(tiers, tier or now, now, by_lib)
     groups = "".join(f"<option value='{_e(g)}'>" for g in known_groups()[:400])
@@ -24891,7 +24910,8 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None):
             "<p class=mut>Read only: scores the files from the last library audit and the grabs from the last "
             "release-group report with the group moved. Nothing is changed. New groups the jobs found are on "
             "<a href='/fix?area=newgroups'>To fix → New release groups</a>; every rank is on "
-            "<a href='/tiers'>Ranks</a>.</p>" + (
+            "<a href='/tiers'>Ranks</a>.</p>"
+            f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>" + (
                 "<p class=mut>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
                 "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 releases, a size "
                 "rule; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
@@ -34430,7 +34450,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             trs.append(f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
                        f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
                        f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class=mut>{rels}</td>"
-                       f"<td class='act fx'><div class=acts>{acts}</div></td></tr>")
+                       f"<td class='act fx'><div class=acts>"
+                       + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
+                       + "</div></td></tr>")
         out.append(fold_section("q-grab-loops", "Grab loops", help_list(
             [Html("<b>Why</b> says what took each grab out of the queue, and what the arr said while it waited."),
              f"After {mx} failed grabs (Queue cleaning rules), a removal no longer searches again.",
@@ -34438,8 +34460,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              Html("Titles that import and then keep being replaced are on <a href='/upgrades#needs'>Upgrades → "
                   "Replaced with worse, or back and forth</a>.")],
             lead="Grabbed 3 or more times in the last days without an import.") + fold_rows(
-            ("queue", "loops"), "<tr><th>title</th><th>why</th><th>latest releases</th><th class=act><span class=sr>"
-                                "Actions</span></th></tr>", trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
+            ("queue", "loops"), "<tr><th>title</th><th>why</th><th>latest releases</th><th class=act>Actions</th></tr>", trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "
                                                                 "in qBittorrent and search again"),
@@ -34990,7 +35011,7 @@ def _storage_hogs(d, q):
                    + "".join(f"<li>{_e(n)}</li>" for n in ns) + "</ul></details>")
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
-    out.append("<section><table class=hogs><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
+    out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
                sort_th("hours", "hours", sort, dd, href, "num") + sort_th("GB/h", "gbh", sort, dd, href, "num") +
                sort_th("score", "score", sort, dd, href, "num")
@@ -35010,7 +35031,8 @@ def _storage_hogs(d, q):
         under = (f"<div class=mut>{_e(plural(r.get('files'), 'file'))}"
                  + (" · season not in the storage report (the next Storage check adds it)" if r.get("season_unknown")
                     else "") + "</div>" if by != "file" else
-                 f"<div class='mut hp' title='{_e(short_path(r.get('path')))}'>{wbr_path(short_path(r.get('path')))}</div>"
+                 (f"<details class='mut hp'><summary title='{_e(short_path(r.get('path')))}'>{_e(short_path(r.get('path')))}"
+                  f"</summary><div class=hpfull>{wbr_path(short_path(r.get('path')))}</div></details>" if r.get("path") else "")
                  # 1.0.6 H7: a phone card hides the path; the file's own name (its release group) stays, on its line
                  + (f"<div class='mut hpb'>{_e(os.path.basename(str(r.get('path'))))}</div>" if r.get("path") else ""))
         w_ = why_of.get(i, "")
@@ -39789,6 +39811,7 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
     notes = d.get("notes") or {}
     out.append(tiers_lead(d, lib, vs))
+    out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>")
     # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone
     guide = help_list(
         ["A file scores its rank's format plus the smaller formats: source, service, audio, repack."]
@@ -43828,6 +43851,18 @@ def stale_report_html(job, at):
             "acting on a row.</p>")
 
 
+def snapshot_row(x):
+    """a Media snapshot row: the counts right-aligned with thousands separators, the remembered count marked when it
+    differs from the items now (1.0.8)"""
+    seen, rem = _int(x.get("seen")), _int(x.get("remembered"))
+    diff = seen != rem
+    return (f"<tr{' class=snapdiff' if diff else ''}><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td>"
+            f"<td class=num>{seen:,}</td><td class=num>{rem:,}"
+            + (f" <span class='pill p-warn' title='{abs(seen - rem):,} {'fewer' if rem < seen else 'more'} dates "
+               f"remembered than items now'>{'-' if rem < seen else '+'}{abs(seen - rem):,}</span>" if diff else "")
+            + "</td></tr>")
+
+
 def snapshot_stale_html(n, j, app):
     """a snapshot over two days old: why, from what the page knows (the job off, or its last run failed), and where
     to fix it; never a question"""
@@ -44054,11 +44089,10 @@ def render_media(d, note="", err=""):
         cls = "bad" if age is not None and age > 48 else ""
         out.append(f"<p>Taken {_e((sn.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class='mut {cls}'>({_e(rel_time(sn.get('at'), now) or 'unknown age')})</span>: "
-                   f"<b>{_int(sn.get('items'))}</b> dates remembered</p><table><tr><th>library</th><th>type</th>"
-                   "<th>items now</th><th>remembered</th></tr>")
+                   f"<b>{_int(sn.get('items')):,}</b> dates remembered</p><table class=snapt><tr><th>library</th><th>type</th>"
+                   "<th class=num>items now</th><th class=num>remembered</th></tr>")
         for x in sn.get("sections") or []:
-            out.append(f"<tr><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td><td>{_int(x['seen'])}</td>"
-                       f"<td>{_int(x['remembered'])}</td></tr>")
+            out.append(snapshot_row(x))
         out.append("</table>")
         if cls:
             out.append(snapshot_stale_html("media-snapshot", jobs.get("media-snapshot") or {}, kind))
@@ -44224,11 +44258,10 @@ def render_plex(d, cmd=None, note="", err=""):
         cls = "bad" if age is not None and age > 48 else ""
         out.append(f"<p>Taken {_e((sn.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class='mut {cls}'>({_e(rel_time(sn.get('at'), now) or 'unknown age')})</span>: "
-                   f"<b>{_int(sn.get('items'))}</b> dates remembered</p><table><tr><th>section</th><th>type</th>"
-                   "<th>items now</th><th>remembered</th></tr>")
+                   f"<b>{_int(sn.get('items')):,}</b> dates remembered</p><table class=snapt><tr><th>section</th><th>type</th>"
+                   "<th class=num>items now</th><th class=num>remembered</th></tr>")
         for x in sn.get("sections") or []:
-            out.append(f"<tr><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td><td>{_int(x['seen'])}</td>"
-                       f"<td>{_int(x['remembered'])}</td></tr>")
+            out.append(snapshot_row(x))
         out.append("</table>")
         if cls:
             out.append(snapshot_stale_html("plex-snapshot", jobs.get("plex-snapshot") or {}, "plex"))
@@ -64305,6 +64338,35 @@ CSS += (
     # V6: the Setup banner's Hide and "until a step changes" keep room from its right edge; the extras-only banner
     "section.setup1{padding-right:20px}section.setup1.s1extra>p{margin:0 0 4px}"
     "section.setup1.s1extra>div.warn:first-child{margin-top:0}"
+)
+
+
+# 1.0.8 package A5: small page fixes (tables that fit their card, a pager that jumps, rows that line up)
+CSS += (
+    # item 8: a To fix row's rank list, Stage this rank and More sit on one level; an unpicked rank list is not an error
+    "\ntd.act.fx .acts{align-items:center}td.act.fx{vertical-align:middle}"
+    "form.stagepick select:user-invalid{border-color:var(--btnb);background:var(--input)}"
+    # B5/B6 Storage: the action column stacks its buttons, the bars shorten and the path is one line with a fold
+    "\ntable.hogs td.act .ovb{display:flex;flex-direction:column;align-items:flex-end;gap:4px}"
+    "table.hogs td.act .ovb form.inline{margin:0}"
+    "table.hogs td.num .vbar,table.hogs td.num .vbar>span{max-width:64px}table.hogs td.num .vbar{width:64px}"
+    "@media (min-width:761px) and (max-width:1279px){table.hogs tr>:nth-child(6):not([colspan]){display:none}}"
+    "table.hogs{width:100%}table.hogs td.lib{overflow-wrap:anywhere}"
+    "@media (min-width:761px) and (max-width:1279px){table.hogs td.lib{white-space:normal;max-width:9em}"
+    "table.hogs :is(th,td){padding-left:6px;padding-right:6px}}"
+    # B7: the pager's page numbers (a phone keeps the arrows and the words)
+    "\ndiv.pager{flex-wrap:wrap}div.pager .pn{min-width:30px}div.pager span.pn.cur{border:1px solid var(--accent);"
+    "color:var(--hi);font-weight:600}div.pager span.pn.gap{min-width:0;padding:4px 2px;color:var(--mut)}"
+    "@media (max-width:760px){div.pager .pn{display:none}}"
+    # B9: Ranks -> Legacy labels: the rank picker stacks inside its column, never past the card
+    "\nsection.legacy td.act,section.legacy th.act{white-space:normal;width:15em;text-align:left;min-width:15em}"
+    "section.legacy form.lgpick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;max-width:26em}"
+    "section.legacy form.lgpick select{width:100%;min-width:0}section.legacy form.lgpick select[name=place]{grid-column:1/-1}"
+    "section.legacy table{width:100%}"
+    # B22: Media's snapshot counts right-aligned; a row whose counts differ is marked
+    "\ntable.snapt :is(th,td).num{text-align:right}table.snapt tr.snapdiff td{background:color-mix(in srgb,var(--amber) 8%,transparent)}"
+    # A24: Upgrades' Latest imports: the old rank, the arrow and the new rank stay on one line
+    "\n@media (min-width:761px){#titles .tmove{flex-wrap:nowrap;white-space:nowrap}#titles .tmove>.nw{flex-wrap:nowrap}}"
 )
 
 
