@@ -75,7 +75,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
     is no longer read; until then it stays the tier data in use. Undo: stage the move back, or copy the kept file back
-    to `/config/tiers.json` and remove `/config/rank-moves.json`. No arr is called.
+    to `/config/tiers.json` and remove `/config/rank-moves.json`. No arr is called. A move for one library only
+    (1.0.8: `/changes/move` with `library`, a Managed library of the config, else refused) is the same staging into
+    the same file, under `libraries` (schema 2); it never replaces a move for every library, nor the other way round.
+    A file with no library move is written as schema 1, stamped `written_by`; a schema this version doesn't know is
+    refused in words, never rewritten. Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an

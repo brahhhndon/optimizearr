@@ -410,6 +410,7 @@ in three ways. They are not the same, and which one you use is your call:
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
 | **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Move a group in one library only:** the same, with **in LIBRARY only** picked in What if's (or Changes' Move a group) library list, or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)
 and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the pack's format names). An unknown key
@@ -430,6 +431,48 @@ each group whose rank changes; then plan and Apply so the arrs get the old score
 where the image's data had the group when you moved it. Every command loads `data/tiers.json` and lays the moves on
 top (`arrtool.load_tier_data`; `--rank-moves FILE` names another file). A move to a rank a later version no longer
 has is left out and said, never a stop. `tools/generate.py` exports the shipped ranks only.
+
+### Moving a group in one library only
+
+A library here is one Radarr or Sonarr in your config (a Managed one): its formats are its own, so a group can sit in
+another rank there. Say a Disney library should rank Edge2020 (shipped in `compact`, 600) with QxR (3,700): on
+**What if** pick Edge2020, `x265 QxR` and **in radarr-disney only**, read what changes in that library, then Stage,
+Run plan and Apply. Only that library's formats change: its QxR format lists Edge2020 and its compact format no longer
+does; every other library keeps the shipped rank. Scores don't move, so the ladder's promises (a Large x264 release
+stays under Tier 6, a block stays a block) hold as before. To lift every group of a rank in one library instead, set
+that rank's score with a Score override on Changes. A Disney *profile* inside one Radarr can't have its own ranks:
+the formats belong to the Radarr, so give it its own Radarr or use a per-title variant.
+
+The file then has schema 2, with the library's moves under `libraries`:
+
+```json
+{"schema": 2, "written_by": "1.0.8", "moves": {}, "libraries": {"radarr-disney": {"Edge2020": {"to": "qxr", "shipped": ["compact"]}}}}
+```
+
+How it works, and why it is safe:
+
+- **One more layer, laid on last.** The moves for every library are laid on the shipped data as before (`Model.d`);
+  a library's own moves are laid on that, only for that library (`Model.d_for`). Every format and score is built by
+  `Builder`, which takes its library's data, so plan, apply, verify and drift change only that library. The
+  library-aware reads that decide something (verify's invariants and parser cases, the audit's mis-scored files, the
+  queue review and queue clean, the upgrade search's minimum rank) use the library's data too. Pages that show the one
+  ladder (Ranks, TRaSH compare, Dictionarry) show the ranks every library uses; Ranks in use lists each library move.
+- **A library move wins in its library.** A move for every library never takes a library's own move out, and a
+  library move never changes the move for every library. **Stage: every library's rank** on Ranks in use takes a
+  library's move out.
+- **Old files keep working.** A schema-1 file loads and means what it did. A file with no library move is still
+  written as schema 1, so an older version reads it; `written_by` names the version that wrote it.
+- **A newer file stops in words.** A schema this version doesn't know stops every command with one sentence naming
+  the version that wrote it ("written by Optimizearr X (rank-moves schema N); this version reads schemas 1 and 2
+  only"), never a traceback, and the file is left as it is. Update, or Roll back… to an older copy on Settings →
+  General → Config backups; each Apply keeps the old file there, whichever schema.
+- **Fail closed.** Staging refuses a library that isn't Managed (Read only or Language guards only: its ranks are
+  never planned) and a move that would empty a rank in that library. A saved library move that can't be laid on (a
+  rank this version lacks, one that would empty a rank) is left out and said, and `verify` fails for that library
+  until you take it out, so the sweep stays locked. A move for a library the config no longer lists, or one made Read
+  only since, does nothing and is said at load.
+- **verify checks your moves.** Its built-in parser cases name groups at their shipped rank; a case that names a group
+  you moved (for every library, or for this one) is replaced by one that checks the rank you moved it to.
 
 **An old full copy.** Before rank-moves.json, a rank move saved a full copy of the tier data as `/config/tiers.json`,
 used in place of the image's. That copy is still read until you convert it: Changes to apply shows **Your rank moves
