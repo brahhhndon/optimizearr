@@ -498,7 +498,7 @@ class Page(D.HttpBase):
         self.assertEqual(rows["language:radarr:1013"]["files"], [(1013, "LEGACY264", "no-language")])
         self.assertTrue(rows["language:radarr:1011"]["ok"])
         self.assertFalse(rows["language:radarr-archive:2011"]["ok"])
-        self.assertIn("read-only", rows["language:radarr-archive:2011"]["why"])
+        self.assertIn("Read only", rows["language:radarr-archive:2011"]["why"])
         self.assertNotIn("language:radarr:1012", rows)                # FLUX
         with self.assertRaises(ValueError) as e:            # no page password yet: off
             self.svc.replabel_argv([self.ROW])

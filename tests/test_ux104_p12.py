@@ -217,7 +217,7 @@ class ImportFold(unittest.TestCase):
 
     def test_big_demo_short_season_is_one_row(self):
         t = text(get(DEMO.port, "/fix?area=import")[1])
-        self.assertIn("all 9 run about 25 min; Sonarr lists the series at 120 min per episode", t)
+        self.assertIn("All 9 episodes of this season run about 25 min", t)    # V13: the reason, once
         self.assertNotIn("S02E01 runs 25 min", t)
 
 
