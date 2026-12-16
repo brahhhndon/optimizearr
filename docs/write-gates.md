@@ -186,7 +186,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Integrations** reads only the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
-  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade` and `integrity_scan.replace_corrupt` keep
+  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
+  `sub_audit.low_score_real_groups` keep
   their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
   hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
   The Prowlarr card (optional, also the wizard's step 5) holds only its address and `api_key_env`; the wizard, which
@@ -270,7 +271,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`understood`), checked by the service (`rule_switch_confirm_text` says what becomes possible, what is never
   touched, and that emptied files can't be brought back); **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). They only offer the buttons: each Empty expired… and Replace file… press keeps its own danger
-  confirm (below). Undo: Turn off.
+  confirm (below). Undo: Turn off. **Subtitle check: Turn the low score for these files on…**
+  (`sub_audit.low_score_real_groups`, 1.0.8) is one more, the same way; it only offers To fix's real-group
+  Let the upgrade search replace… (see "Give a file with a real release group a low score").
 - **Settings → Integrations → Cloudflare cache** (1.0.7, `cloudflare`, `cloudflare_mutation`): the same config save
   (confirm page, staged-clash check on `cloudflare`, model check, backup). **Turn on the Cloudflare cache with …**
   sets only `cloudflare.proxy: true` and `cloudflare.solver_url` (an `http(s)://host[:port]` address, pre-filled from
@@ -1678,6 +1681,80 @@ pace.
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
 
+### Give a file with a real release group a low score (To fix → Dubbed and Foreign-language, 1.0.8)
+
+A gate of its own beside **Let the upgrade search replace…** above, which stays legacy labels only. It gives a file
+whose stored group is a real release group the same low label, `LEGACYREPLACE` (its format, `Legacy import
+(replace)`, is already built by the plan and scores 100), so the upgrade search replaces it, for two reasons only
+(`REPLABEL_REASON_TABLE`, gate `relabel-real`; never taken by Keep it fixed):
+
+- `dubbed`: To fix → **Dubbed** (`area=dubbed`, from sub-audit): the title's original language is one of the subtitle
+  check's languages and no audio track of the file is (`dub_problem`; one rule for both checks: sub-audit's dub and
+  import-check's "no track in a wanted language" on a title first made in it). Subtitles don't change it.
+- `no-subtitle`: To fix → **Foreign-language titles with no subtitle in your language** (`area=subs`), stronger
+  warning: the original language isn't wanted, no audio track is, no subtitle in the file is (`nosub_problem`), and
+  the Bazarr that serves the library (if any) knows no external one for it. The row's first action stays Bazarr's
+  **Search subtitles**; this button comes after it.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
+| Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
+
+- **Off by default:** `sub_audit.low_score_real_groups` (a writer switch, `PAGE_SWITCHES`, `WRITER_SWITCH_KEYS`: Settings
+  → Rules → Subtitle check → **Turn the low score for these files on…**, a red confirm with its tick box; **Turn
+  off…** is one plain save; Roll back… counts it in `writers_turned_on`; an import never proposes it, `IMPORT_NEVER`).
+  While it is off the rows still show the button: its confirm is the dry run, says the switch is off with a link to
+  turn it on, and has no button. The service refuses the confirmed press and arrtool refuses `relabel-real --apply`
+  (before it reads anything) while it is off. An agent never turns it on (AGENTS.md rule 8).
+- Owner-pressed only: never a schedule, Run now, webhook, job or Keep it fixed (`relabel-real` takes `--file` only, no
+  library scan); refused until a page password is set, cross-origin, for a viewer and while Report only is on
+  (`REPORT_ONLY_POSTS`).
+- `id` is a To fix row id (`dubbed:LIB:ID` / `subs:LIB:ID`); the service maps it to the library and each file's id,
+  reason and stored group from the subtitle check's report it read itself (`Service.realow_rows`, the row's
+  `file_rows`; a report from before 1.0.8 has none, and the row says so). Only a stored group `realow_group_ok`
+  takes (one name, `REALLOW_GROUP_RX`; never a legacy label, never `LEGACYREPLACE`, never empty). The confirm page
+  carries the dry run's files back as hidden `file=` fields (each checked with `REALLOW_FILE_RX`, ending in `\Z`);
+  the apply writes only files both on that list and offered by the report now. arrtool checks the same again, and
+  refuses a protected (Read only), add-on or unknown library with the reason; on To fix such a row says why it has no
+  button (N16).
+- **Left as they are, with the reason:** relabel-replace's codes where they mean the same (a remux, a title, season or
+  episode not monitored with the Monitor… next step, a Keep profile, the plan not applied: Apply the plan first,
+  changed since, problem gone), plus `already-low` (the file scores at or under the low score already: the upgrade
+  search replaces it as it is), `not-real` and `bazarr-unread` (the Bazarr that serves the library couldn't be read,
+  so a subtitle it found since can't be ruled out).
+- **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
+  before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete, no blocklist. The
+  version gate applies.
+- **Confirm:** a danger (red) confirm. The first press runs the dry run (reads only: each file, and the arr's history
+  for the release it came from, `own_grab_release`) and lists each file (title, file, library, reason and what the
+  check saw, the check that listed it, release group now → after), the files left as they are with why, the cap,
+  the undo, what happens later (new copies downloaded at the upgrade search's pace replace these files), and that
+  nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
+  blocklisted, it says the upgrade search can grab that same release again and that Looping titles shows it if so
+  (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
+  subtitles, so the new copy may arrive without them too (N4). The tick box is *I read the list and the warnings:
+  give these files the low score, so the upgrade search replaces them*; the service refuses without it, and arrtool
+  refuses `relabel-real --apply` without `--understood` before it reads anything.
+- **Cap:** at most 50 files a press (`REALLOW_MAX`): the service passes no more (the rest are counted) and arrtool
+  refuses more `--file`s and stops at `--max`.
+- **Re-check:** the dry run and the apply each read the file again and leave it alone when its id or group differs
+  from what the check saw, or its reason no longer holds (its audio, an embedded subtitle, or for `no-subtitle` an
+  external one Bazarr knows now), or any condition above; the apply reads it once more right before its write.
+- **Journal:** `journals/replace-real-….jsonl`, an attempt then ok / error / unknown row per file with the library, the
+  file id, the title, the reason, `releaseGroup` after and before only, `kind: replace-real`; never the record.
+- **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `replace-real-YYYYmmdd-HHMMSS.jsonl` in the
+  service's own journals folder): `relabel-real --undo JOURNAL --page` (a dry run), then `… --apply --understood` on
+  the danger confirm. It puts the journal's old release group back exactly, on each file still labelled
+  `LEGACYREPLACE` (a file whose label changed since, or that was replaced, is left), at most 200 files a run
+  (`REALLOW_UNDO_MAX`), journaled in `replace-real-undo-….jsonl`. A file already replaced stays replaced.
+- **The label is never undone or flagged** (building block 8, `tool_set_label`): group-audit never lists a
+  `LEGACYREPLACE` file as "Release group stored wrong" (so no Relabel… undoes it), Relabel… (`relabel-files` and the
+  page's `relabel_rows`) refuses it, repair-names skips it, relabel-groups never maps from or to it, and audit never
+  counts it as mis-scored. Every rename keeps its name: rename-apply, the per-title Rename… (`act rename`: its
+  preview lists it under "keeps its name" with the reason and leaves it out of `RenameFiles`), repair-quality and its
+  undo, and repair-imports (`rename_keep_held`). fix-resolution-label sends no rename.
+
 ## CLI writers
 
 Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
@@ -1694,6 +1771,10 @@ starting app said it, and the arr may have applied the write.
   - `relabel-replace` (`replace-label-…jsonl`): a legacy-labelled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
+  - `relabel-real` (`replace-real-…jsonl`): a file with a real release group that is dubbed, or foreign-language with
+    no subtitle in your language → `LEGACYREPLACE`; only the page's **Let the upgrade search replace…** on Dubbed and
+    Foreign-language rows, with `sub_audit.low_score_real_groups` on (see "Give a file with a real release group a
+    low score" above for the gate, cap, journal and undo).
   - `relabel-groups`: the instance's `group_relabel` map (e.g. `E` → `Wrath`), refused where any format would score
     the file differently. The one write a rename-only protected library takes (`Client._rename_write`: the body
     compared field by field, the new group one of its `group_relabel` names).

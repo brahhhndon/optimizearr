@@ -43,7 +43,7 @@ tests, regex fixes, pull requests and versions.
    that turns a writer on (a job's `enabled` or `apply`, `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
    `leaving_soon.plex_promote.*`, `qbit_writes.enabled`, `transmission.writes`, `deluge.writes`, `rtorrent.writes`,
    `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`, `qbit_writes.category_moves.enabled`,
-   `cross_seed.trigger_after_upgrade`,
+   `cross_seed.trigger_after_upgrade`, `sub_audit.low_score_real_groups`,
    `qbit_writes.remove_files_to_quarantine`, `queue_clean.change_category`, `queue_clean.remove_from_client`, `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`, `allow_protected`, `add_import_exclusion`, `service.jobs.sweep.enabled`,
    `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
    `sweep.repair_quality`, the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
