@@ -12448,7 +12448,7 @@ class Service:
             add(**kw)
             if ref:
                 items[-1]["ref"] = ref        # the title it is about, for a Dubbed row of the same file (1.F40)
-        for kw in self._import_fix_rows(broken, self.search_near_keys()):
+        for kw in self._import_fix_rows(broken, self.search_near_keys()) + import_filed_rows(ic):
             grp_ = kw.pop("igroup", None)
             add(**kw)
             items[-1]["igroup"] = grp_
@@ -20678,6 +20678,26 @@ def orig_audio_fine(grp):
             elif not (f and arrtool._lang_hit([f.group(2)], ok)):
                 return ""
     return orig
+
+
+def import_filed_rows(ic):
+    """the import check's "runs N min" rows a second measurement filed as fine (1.0.8: integrity-scan's ffprobe or
+    the media server reads the file full length, so the arr's stored runtime is what's wrong), as add()'s arguments:
+    each shown under Filed as fine with its note, never counted, never hidden without a word"""
+    out = []
+    ic = ic if isinstance(ic, dict) else {}
+    for n, v in sorted((ic.get("instances") or {}).items() if isinstance(ic.get("instances"), dict) else []):
+        for r in (v.get("filed") or []) if isinstance(v, dict) and isinstance(v.get("filed"), list) else []:
+            if not isinstance(r, dict) or not str(r.get("note") or "").strip():
+                continue
+            fid = r.get("file_id") or r.get("file")
+            out.append(dict(area="import", lib=n, ident=f"{fid}:runtime", what=_title(r),
+                            detail=str(r.get("problem") or "")[:300], filed=str(r["note"])[:400],
+                            fix="Rescan files on its title page updates the runtime the arr stored.",
+                            why=[f"File: {r.get('file')}"] if r.get("file") else None,
+                            link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
+                            igroup="Shorter than expected"))
+    return out
 
 
 def old_sd_best(n, r, problems, near=()):

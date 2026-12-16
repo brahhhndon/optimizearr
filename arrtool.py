@@ -24011,8 +24011,8 @@ def title_language_tag(f, known):
     return None
 
 
-def probed_tracks(model):
-    """-> lookup(item, file) giving integrity-scan's per-track data for an arr file, or None. Only a cached result of
+def _probed_entry(model):
+    """-> lookup(item, file) giving integrity-scan's cache entry for an arr file, or None. Only a cached result of
     the same size is used (a replaced file is not the one that was probed)."""
     sc = _storage_conf(model)
     cache = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if sc else None
@@ -24023,12 +24023,104 @@ def probed_tracks(model):
         ap = _arr_file_path(it, f)
         lp = _map_path(ap, sc["path_map"]) if ap else None
         c = cache.get(os.path.normpath(lp)) if lp else None
-        if not isinstance(c, dict) or not isinstance(c.get("tracks"), dict):
+        if not isinstance(c, dict) or str(c.get("key") or "").split(":")[0] != str(f.get("size")):
             return None
-        if str(c.get("key") or "").split(":")[0] != str(f.get("size")):
-            return None
-        return c["tracks"]
+        return c
     return look
+
+
+def probed_tracks(model):
+    """-> lookup(item, file) giving integrity-scan's per-track data for an arr file, or None (_probed_entry)"""
+    entry = _probed_entry(model)
+
+    def look(it, f):
+        c = entry(it, f)
+        return c["tracks"] if c is not None and isinstance(c.get("tracks"), dict) else None
+    return look
+
+
+def probed_seconds(model):
+    """-> lookup(item, file) giving the duration in seconds ffprobe measured for an arr file that integrity-scan read
+    cleanly, or None (_probed_entry: the same size only)"""
+    entry = _probed_entry(model)
+
+    def look(it, f):
+        c = entry(it, f)
+        d = c.get("duration") if c is not None and c.get("ok") else None
+        return float(d) if isinstance(d, (int, float)) and not isinstance(d, bool) and d > 0 else None
+    return look
+
+
+SHORT_PROBLEM_RX = re.compile(r"^runs \d+ min, expected about \d+ \(cut short")
+IMPORT_FILED_MAX = 500          # import-check's filed-as-fine rows a library keeps
+MS_DURATIONS_MAX = 2000         # a media server check's durations of files the arr says run short
+
+
+def clock_words(secs):
+    """seconds -> "21:30" or "1:02:03" """
+    s = int(round(secs))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def episode_runtime(eps, f):
+    """the arr's own runtime in minutes for the episode(s) one episode file holds (Sonarr 4 keeps a "runtime" per
+    episode record), summed for a multi-episode file; None when any of them has none"""
+    fid = f.get("id")
+    mine = [e for e in eps or [] if isinstance(e, dict) and fid is not None and e.get("episodeFileId") == fid]
+    rts = [e.get("runtime") for e in mine]
+    if not rts or not all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in rts):
+        return None
+    return sum(rts)
+
+
+def runtime_suspect(f, expected):
+    """does the arr's stored runtime of this file look cut short against expected minutes (file_problems' rule
+    without the season)? A media server check keeps its own duration of these files only"""
+    mins = file_runtime_min(f)
+    return bool(mins and mins >= 0.1 and expected and expected >= 15 and mins < expected * 0.5)
+
+
+def media_durations(model):
+    """{arr path: (seconds, server name, report time as a timestamp)} from the latest plex-check and media-check
+    reports: the media server's own duration of the files the arr said run short (plex_check keeps them)"""
+    out = {}
+    reps = [read_json_quiet(state_path(model, "plex-check.json"))]
+    mc = read_json_quiet(state_path(model, MS_CHECK_REPORT))
+    if isinstance(mc, dict) and isinstance(mc.get("servers"), dict):
+        reps += list(mc["servers"].values())
+    for rep in reps:
+        if not isinstance(rep, dict) or not isinstance(rep.get("durations"), dict):
+            continue
+        try:
+            at = datetime.datetime.fromisoformat(str(rep.get("at") or "")).timestamp()
+        except ValueError:
+            continue
+        who = str(rep.get("label") or "Plex")[:20]
+        for p, v in rep["durations"].items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and p not in out:
+                out[p] = (float(v), who, at)
+    return out
+
+
+def measured_full_length(f, expected, probed, ms):
+    """-> the note To fix files a "runs N min" row under Filed as fine with, or None: integrity-scan's ffprobe
+    duration (the same file: its size matched) or the media server's (read after the file was added) says the file
+    runs at least half the expected runtime, so the arr's stored runtime is what's wrong, not the file"""
+    if not expected:
+        return None
+    mins = file_runtime_min(f)
+    stored = f"{mins:.0f} min" if mins else "?"
+    if probed:
+        # the same file measured: it decides, and a media server can't overrule it
+        return (f"The integrity scan measured {clock_words(probed)}; the arr's stored runtime ({stored}) looks "
+                "wrong. Rescan files on its title page updates it.") if probed / 60 >= expected * 0.5 else None
+    if ms:
+        secs, who, at = ms
+        added = parse_utc(f.get("dateAdded"))
+        if added is not None and at > added and secs / 60 >= expected * 0.5:
+            return (f"{who} reads {clock_words(secs)}; the arr's stored runtime ({stored}) looks wrong. Rescan files "
+                    "on its title page updates it.")
+    return None
 
 
 def cmd_import_check(model, args):
@@ -24038,11 +24130,12 @@ def cmd_import_check(model, args):
         if args.days else ""
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     total = 0
+    probe_secs, ms_durs = probed_seconds(model), media_durations(model)
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
         items = cli.get("/movie" if app == "radarr" else "/series") or []
-        rows, checked, no_info = [], 0, 0
+        rows, checked, no_info, filed, eps_of = [], 0, 0, [], {}
         tracks_of = probed_tracks(model)
         pairs = list(iter_files(cli, app, items))
         seasons = season_files(pairs) if app == "sonarr" else {}
@@ -24055,8 +24148,31 @@ def cmd_import_check(model, args):
             if not f.get("mediaInfo"):
                 no_info += 1
                 continue
-            probs = file_problems(f, it.get("runtime") or 0, app,
-                                  *season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f))
+            typ = season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f)
+            expected = it.get("runtime") or 0
+            probs = file_problems(f, expected, app, *typ)
+            short = next((p for p in probs if SHORT_PROBLEM_RX.match(p)), None)
+            if short and app == "sonarr":
+                # 1.0.8: the episode's own runtime, when the arr has one, is a better "expected" than the series'
+                sid = it.get("id")
+                if sid not in eps_of:
+                    eps_of[sid] = _safe_get(cli, f"/episode?seriesId={sid}", []) or []
+                er = episode_runtime(eps_of[sid], f)
+                if er and er != expected:
+                    expected = er
+                    probs = file_problems(f, expected, app, *typ)
+                    short = next((p for p in probs if SHORT_PROBLEM_RX.match(p)), None)
+            if short:
+                # 1.0.8: a second measurement of the file (integrity-scan's ffprobe, or the media server's) that
+                # says it is full length: the arr's stored runtime is what's wrong. Filed as fine, with why
+                note = measured_full_length(f, expected, probe_secs(it, f), ms_durs.get(f.get("path") or ""))
+                if note:
+                    probs.remove(short)
+                    if len(filed) < IMPORT_FILED_MAX:
+                        filed.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                                      "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                                      "item_id": it.get("id"), "file_id": f.get("id"), "problem": short,
+                                      "note": note})
             lp = language_problem(f, it, (model.c.get("import_check") or {}).get("languages") or ["English"],
                                   default_audio_lang(tracks_of(it, f)))
             if lp:
@@ -24071,12 +24187,17 @@ def cmd_import_check(model, args):
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
-        out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows}
+        # filed: runtimes a second measurement says are right (1.0.8): To fix shows them under Filed as fine
+        out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows, "filed": filed}
         total += len(rows)
         print(f"\n===== {n}: {checked} file(s) checked, {len(rows)} suspect, {no_info} without media info yet")
         for r in rows[:40]:
             print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: "
                   f"{'; '.join(r['problems'])}\n         {r['file'][:100]}")
+        if filed:
+            print(f"  filed as fine: {len(filed)} file(s) whose stored runtime looks wrong (measured full length)")
+            for r in filed[:10]:
+                print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['note']}")
     write_json_atomic(state_path(model, "import-check.json"), out)
     print(f"\nIMPORT CHECK: {total} suspect file(s)")
     return 0
@@ -24433,6 +24554,11 @@ def plex_item_id(m):
     return (ext or ids or [f"rk:{m.get('ratingKey')}"])[0]
 
 
+def _ms_secs(v, per):
+    """a media server's duration (Plex: milliseconds, Jellyfin/Emby: 100 ns ticks) -> seconds, or None"""
+    return round(v / per, 1) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
 def plex_library(pc, pmap):
     """-> (sections [{key, title, type, roots}], files {arr path: item}, items [movie/episode dicts])"""
     if isinstance(pc, MediaServerClient):
@@ -24447,13 +24573,18 @@ def plex_library(pc, pmap):
                           includeGuids=1):
             media = m.get("Media") or []
             parts = [plex_map(p.get("file") or "", pmap) for x in media for p in x.get("Part") or [] if p.get("file")]
+            # 1.0.8: Plex's duration (ms) of each file: the part's, else its version's, else the item's
+            durs = {plex_map(p.get("file") or "", pmap): _ms_secs(p.get("duration") or x.get("duration")
+                                                                  or m.get("duration"), 1000)
+                    for x in media for p in x.get("Part") or [] if p.get("file")}
             it = {"id": plex_item_id(m), "kind": d["type"], "section": d.get("title"),
                   "rk": str(m.get("ratingKey") or ""), "section_key": str(d.get("key") or ""),
                   "title": m.get("grandparentTitle") or m.get("title"), "year": m.get("year"),
                   "episode": (f"S{m.get('parentIndex', 0):02d}E{m.get('index', 0):02d}" if d["type"] == "show"
                               else None),
                   "guid": m.get("guid") or "", "external": bool([g for g in m.get("Guid") or []]),
-                  "viewed": bool(m.get("viewCount")), "versions": len(media), "files": parts}
+                  "viewed": bool(m.get("viewCount")), "versions": len(media), "files": parts,
+                  "secs": {k: v for k, v in durs.items() if v}}
             items.append(it)
             for f in parts:
                 files[f] = it
@@ -24468,7 +24599,7 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     secs, pfiles, items = plex_library(pc, pmap)
     plex_roots = [r for s_ in secs for r in s_["roots"]]
     rep = {"at": now().isoformat(timespec="seconds"), "sections": secs, "instances": {}, "missing": [], "stale": [],
-           "duplicates": [], "unmatched": [], "watched_lost": []}
+           "duplicates": [], "unmatched": [], "watched_lost": [], "durations": {}}
     arr_files, arr_roots = set(), []
     for n, (cli, app, ver) in clients.items():
         if app not in ("radarr", "sonarr"):
@@ -24487,6 +24618,12 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
             if not covered or not _under(path, plex_roots):
                 continue
             added = parse_utc(f.get("dateAdded"))
+            pit = pfiles.get(path)
+            if pit is not None and runtime_suspect(f, item.get("runtime") or 0) and \
+                    len(rep["durations"]) < MS_DURATIONS_MAX and (pit.get("secs") or {}).get(path):
+                # 1.0.8: the server's duration of a file the arr says runs short: import-check files it as fine
+                # when the server reads it full length
+                rep["durations"][path] = pit["secs"][path]
             if path not in pfiles and (added is None or now_ts - added > min_age):
                 miss += 1
                 if len(rep["missing"]) < 500:
@@ -38524,6 +38661,11 @@ def ms_library(mc, pmap):
             srcs = [s.get("Path") for s in m.get("MediaSources") or [] if isinstance(s, dict) and s.get("Path")]
             srcs = srcs or ([m["Path"]] if m.get("Path") else [])
             parts = [plex_map(str(p), pmap) for p in dict.fromkeys(srcs)]
+            # 1.0.8: the duration of each file (RunTimeTicks: the version's, else the item's)
+            ticks = {str(s.get("Path")): s.get("RunTimeTicks") for s in m.get("MediaSources") or []
+                     if isinstance(s, dict) and s.get("Path")}
+            durs = {plex_map(str(p), pmap): _ms_secs(ticks.get(str(p)) or m.get("RunTimeTicks"), 1e7)
+                    for p in dict.fromkeys(srcs)}
             iid = str(m.get("Id") or "")
             idents = []
             show_year = None
@@ -38554,7 +38696,7 @@ def ms_library(mc, pmap):
                   "episode": None if movie else f"S{_int0(m.get('ParentIndexNumber')):02d}"
                                                 f"E{_int0(m.get('IndexNumber')):02d}",
                   "guid": "", "external": ext, "viewed": None if played is None else iid in played,
-                  "versions": max(1, len(parts)), "files": parts}
+                  "versions": max(1, len(parts)), "files": parts, "secs": {k: v for k, v in durs.items() if v}}
             items.append(it)
             if movie and ext and ident.startswith("tmdb:"):
                 by_tmdb[ident].append(it)
