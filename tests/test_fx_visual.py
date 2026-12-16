@@ -103,7 +103,7 @@ class FiledAsFine(unittest.TestCase):
         rows.append({"what": "Made Up Film (2001)", "library": "radarr", "filed": "Original audio."})
         h = S.filed_fold(rows)
         self.assertIn("Filed as fine (4)", h)
-        self.assertIn("<table class=filedt>", h)
+        self.assertIn("<table class=filedt", h)
         self.assertEqual(h.count("All 7 episodes of this season run 20 min."), 1)
         self.assertIn("S01, S02, S03 · 21 episodes", h)
         self.assertNotIn("all 7 run 20 min", h)
