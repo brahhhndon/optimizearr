@@ -25428,8 +25428,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 last = i["fix"]
             advice = f"<div class=mut><b>What to do:</b> {fix_advice_html(i['fix'])}</div>" if per_row else ""
             if alone and i["fix"]:
+                acmd = fix_area_cmd(a, i["fix"])
+                # Read more folds the words only: a row whose box holds a command fold too shows it whole
                 advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}"
-                          f"{fix_area_cmd(a, i['fix'])}</div>{read_more(i['fix'])}")
+                          f"{acmd}</div>{'' if acmd else read_more(i['fix'])}")
                 last = None
             if i.get("members") and i["id"] in members_of:
                 ms_ = members_of[i["id"]]
@@ -65990,9 +65992,6 @@ CSS += (
     "section:has(input.bsel:checked) form.bulk span.tksel,"
     "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.tksel{display:none}"
     "@media (min-width:761px){section.fold:has(input.bsel:checked){overflow:visible}}"
-    # sticky table headers on the long Storage table (its card lets the header out of its sideways scroller)
-    "\n@media (min-width:1024px) and (min-height:501px){section:has(table.hogs){overflow:visible}"
-    "table.hogs tr:first-child>th{position:sticky;top:calc(var(--headh) + 61px);z-index:2;background:var(--surf)}}"
     # (4) one guidance callout: a lifted box with a neutral bar, at most 90 characters a line (round 18 keeps running
     # text off a 75ch column on a wide page; a callout is narrower than the 120ch help text); a long one shows its first
     # two sentences and a Read more (the tick box after it, CSS only)
