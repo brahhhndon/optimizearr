@@ -365,6 +365,44 @@ def write_hdr(sd):
     wj(os.path.join(sd, "hdr-audit.json"), {"at": at(0, 6), "instances": insts})
 
 
+# the big demo's encodes held as Remux (big_mismatches), by (library, file id): Fix the label…'s dry run reads them
+DEMO_REMUX = {}
+
+
+def _int_or(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def demo_repair_quality(args, rest):
+    """repair-quality --page (To fix → Fix the label…): each --file=LIB:ID:QUALITY of the demo's Remux rows, its
+    label now → the one it would get; with --apply, each one set (nothing is sent)"""
+    rows, refused = [], []
+    for x in rest:
+        if not x.startswith("--file="):
+            continue
+        lib, _, tail = x[len("--file="):].partition(":")
+        fid, _, to = tail.partition(":")
+        r = DEMO_REMUX.get((lib, _int_or(fid)))
+        if not r:
+            refused.append({"library": lib, "file": _int_or(fid), "title": f"file {fid}",
+                            "why": "not found as the audit saw it (demo)"})
+            continue
+        rows.append({"library": lib, "file": _int_or(fid), "item": r.get("item"), "title": r.get("title"),
+                     "name": r.get("name"), "quality": r.get("quality") or "Remux-1080p", "to": to or r.get("to"),
+                     "why": r.get("why")})
+    apply = "--apply" in rest
+    if apply:
+        rows = [dict(r, result="set") for r in rows]
+    summary = [f"{len(rows)} file(s) held as Remux can be set to what they are"]
+    if apply:
+        summary.append(f"{len(rows)} set (demo: nothing was sent)")
+    return _json_done(args, {"ok": True, "rows": rows, "refused": refused, "more": 0, "summary": summary,
+                             "journal": f"quality-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
+
+
 def demo_res_label(args, rest):
     """fix-resolution-label's page run: each --file of the demo's 4K HDR rows, its label now → the measured size"""
     if "--undo" in rest[:-1]:
@@ -1551,6 +1589,8 @@ def demo_act(args, timeout=None, stdin=None):
                            "  The.Bear.S03.1080p.DSNP.WEB-DL.DDP5.1.H.264-DEMO")
     if cmd == "fix-resolution-label":
         return demo_res_label(args, rest)
+    if cmd == "repair-quality" and "--page" in rest and "--undo" not in rest:
+        return demo_repair_quality(args, rest)
     if cmd == "relabel-replace":
         return demo_replace_label(args, rest)
     if cmd == "restore":
@@ -2650,6 +2690,7 @@ def big_mismatches(svc, sd):
             f["sceneName"] = base[:-4]
         x = T.remux_row(model, "radarr", "radarr", f"{r['title']} ({r['year']})", r["item"], f)
         remux.append({k_: x.get(k_) for k_ in ("title", "item", "file", "season", "name", "quality", "to", "why")})
+        DEMO_REMUX[("radarr", _int_or(x.get("file")))] = remux[-1]
     # re-encode suspects: HEVC on disk under a name that says x264 (mismatch_report's own test)
     reenc = [{"title": r["title"], "item": r["item"], "season": None, "group": "LEGACY264",
               "name": os.path.basename(r["path"])} for r in ALL_FILES if (r["lib"], r["item"]) in BIG_REENCODED]

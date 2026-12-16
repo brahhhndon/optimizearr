@@ -585,6 +585,15 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual((len(fl), sum(1 for f in fl if f["imports"] == 2)), (18, 15))
         self.assertEqual(len(_rd("group-audit.json")["instances"]["sonarr"]["size_outliers"]), 5)
 
+    def test_fix_the_label_has_a_dry_run(self):
+        # V18: the demo answers repair-quality --page, so Fix the label… shows its confirm, not "nothing to fix"
+        rows = APPLIED.svc.remuxlabel_rows()
+        ids = [k for k, r in rows.items() if r["ok"]][:1]
+        self.assertTrue(ids)
+        res = APPLIED.svc.remuxlabel_preview(ids)
+        self.assertEqual(len(res["rows"]), 1)
+        self.assertIn("Remux", res["rows"][0]["quality"])
+
     def test_to_fix_pages_show_each_kind_of_row(self):
         def area(a):
             return text(get(APPLIED.port, f"/fix?area={a}")[1])
