@@ -31892,7 +31892,9 @@ def cmd_keep_fixed(model, args):
         try:
             if sw in ("fake_4k_labels", "audio_language"):
                 age = _kf_age_s(sst["files_at"], t)
-                if age is not None and age < KEEP_FIXED_FILES_S and isinstance(old_sw.get(sw), dict) and \
+                # on: about daily; off (the dry run only), weekly: both read every file of every library
+                every = KEEP_FIXED_FILES_S if on else KEEP_FIXED_WEEK_S
+                if age is not None and age < every and isinstance(old_sw.get(sw), dict) and \
                         old_sw[sw].get("on") == on:
                     rep["switches"][sw] = dict(old_sw[sw], skipped=True)
                     continue
@@ -31922,11 +31924,10 @@ def cmd_keep_fixed(model, args):
             rep["switches"][sw] = entry
             continue
         # two changes by someone else in a row: this switch stops for that library
-        for lib in sorted(sst.get("_new_reverts") or ()):
+        for lib in sorted(sst.get("_new_reverts") or ()) if on else ():
             if int(sst["reverts"].get(lib) or 0) >= KEEP_FIXED_REVERTS and lib not in sst["stood_down"]:
                 sst["stood_down"][lib] = t.isoformat(timespec="seconds")
-                if on:
-                    stood.append(f"{KEEP_FIXED_WORDS[sw]} in {lib}")
+                stood.append(f"{KEEP_FIXED_WORDS[sw]} in {lib}")
         for r in rows:
             if r["state"] == "would" and r["library"] in sst["stood_down"]:
                 r.update(state="left", why="this switch stopped for this library: something else changed its fixes "
@@ -31956,6 +31957,8 @@ def cmd_keep_fixed(model, args):
             sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again
         sst.pop("_new_reverts", None)
         sst.pop("_baseline_new", None)
+        if not on:
+            sst["reverts"], sst["stood_down"] = {}, {}      # counted only while it is on
         entry["rows"] = rows[:KEEP_FIXED_ROWS]
         entry["stood_down"] = sorted(sst["stood_down"])
         entry["counts"] = {s: sum(1 for r in rows if r["state"] == s)

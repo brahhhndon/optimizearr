@@ -15425,6 +15425,7 @@ CSS += ("section td:first-child,section th:first-child{padding-left:10px}"
         "@supports selector(:has(*)){form.addtarget:has(option[value=ntfy]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=ntfy]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=ntfy]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=ntfy]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=discord]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=apprise]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=webhook]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=gotify]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-url{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=pushover]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-url{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=telegram]:checked) label.f-embed{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-token{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-user{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-chat{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-urls{display:none!important}form.addtarget:has(option[value=slack]:checked) label.f-embed{display:none!important}}"
         "table.libs td :is(select,input:not([type=checkbox]):not([type=radio])){max-width:100%}"
         "details.icard input[type=number]{width:8.5em}"
+        "details.icard .kfrow{border-top:1px solid var(--line);padding:8px 0 10px}"
         "form.keyform{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}"
         "form.keyform input[type=password]{min-width:0;flex:1 1 12em}"
         "td.when{white-space:nowrap;width:1%}td.when label{display:block}"
@@ -40513,8 +40514,8 @@ def render_writer_switch(sw, on, auth=True, removals_on=None):
     elif sw in RULE_SWITCH_WORDS:
         what = RULE_SWITCH_WORDS[sw][0 if on else 1]
     elif sw.startswith("keep_fixed."):
-        what = ("on: " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + "." if on else
-                "off: nothing changes by itself; the single fix stays a button you press.")
+        what = ("on: it " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + "." if on else
+                "off. Turned on, it " + KEEP_FIXED_INFO[sw.split(".", 1)[1]][1] + ".")
     else:
         # said as a setting for when queue cleaning removes something (its removals have their own switch), not
         # as a state that sounds live
@@ -47901,8 +47902,7 @@ def render_keep_fixed(v):
                        + "</details>")
         elif e:
             dry.append("<p class=mut>Dry run: nothing to change now.</p>")
-        parts.append(f"<div class=kfrow><h4>{_e(KEEP_FIXED_INFO[k][0])}</h4>"
-                     + render_writer_switch(sw, on, auth=True) + "".join(dry) + "</div>")
+        parts.append("<div class=kfrow>" + render_writer_switch(sw, on, auth=True) + "".join(dry) + "</div>")
     return (f"<details class=icard id='int-{KEEP_FIXED_CARD}'{open_}><summary><span class=iname>Keep it fixed</span>"
             f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Make a fix you accepted "
             "once again by itself</span></summary>" + "".join(parts) + "</details>")

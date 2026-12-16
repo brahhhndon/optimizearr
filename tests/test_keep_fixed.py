@@ -380,8 +380,7 @@ class ServiceSide(unittest.TestCase):
             m, _w = S.config_mutation({"section": "writer_switch", "switch": sw, "enabled": "on"}, c)
             m(c)
             self.assertIs(c["keep_fixed"][s], True)
-            self.assertEqual(S.writers_turned_on({}, c)[-1][0] if False else
-                             [k for k, *_ in S.writers_turned_on({}, c) if k == sw], [sw])
+            self.assertEqual([k for k, *_ in S.writers_turned_on({}, c) if k == sw], [sw])
 
     def test_job_is_never_run_now_and_applies_only_with_a_switch_on(self):
         self.assertNotIn("keep-fixed", S.RUN_NOW)
@@ -394,6 +393,140 @@ class ServiceSide(unittest.TestCase):
         # date_fix_libraries is the service's own config change: on alone, the job needs no --apply
         self.assertIsNotNone(S.keep_fixed_apply_hold({"keep_fixed": {"date_fix_libraries": True}}, None))
 
+
+
+class Page(unittest.TestCase):
+    def view(self, on=(), rows=None):
+        return {"blocks": {}, "switches": {f"keep_fixed.{k}": k in on for k in T.KEEP_FIXED_SWITCHES},
+                "keep_fixed": {"at": "2026-12-15T10:00:00", "switches": {
+                    "reject_blocklisted": {"on": "reject_blocklisted" in on, "rows": rows or [], "stood_down": ["rad"],
+                                           "note": ""}}}}
+
+    def test_rules_tab_has_the_card_with_each_switch_and_its_dry_run(self):
+        rows = [{"library": "rad", "name": "<script>x</script>", "before": False, "after": True, "state": "would",
+                 "why": ""}]
+        h = S.render_integration_forms(self.view(rows=rows), rules=True)
+        self.assertIn("id='int-keep_fixed'", h)
+        for k in T.KEEP_FIXED_SWITCHES:
+            self.assertIn(f"id='sw-keep_fixed-{k}'", h)
+        self.assertEqual(h.count("Turn on…"), len(T.KEEP_FIXED_SWITCHES))
+        self.assertIn("Dry run: 1 would change", h)
+        self.assertNotIn("<script>x", h)
+        self.assertIn("&lt;script&gt;", h)
+        self.assertIn("Stopped for rad", h)
+
+    def test_an_on_switch_says_what_it_does_and_offers_turn_off(self):
+        h = S.render_integration_forms(self.view(on=("prefer_torrent",)), rules=True)
+        self.assertIn("1 on", h)
+        self.assertIn("Turn off…", h)
+
+    def test_keep_this_fixed_links(self):
+        libs = {"rad": {"app": "radarr", "mode": "tiered"}}
+        rows = S.fleet_rows("arr", "rad", [{"key": "indexer-blocklist", "ref": {"indexers": [3]}},
+                                          {"key": "delay-profile", "ref": {"delay": 1, "to": "torrent"}},
+                                          {"key": "propers"}], "", "radarr", libs)
+        self.assertEqual(rows[0]["link"], (S.keep_fixed_href("reject_blocklisted"), "Keep this fixed"))
+        self.assertEqual(rows[1]["link"], (S.keep_fixed_href("prefer_torrent"), "Keep this fixed"))
+        self.assertNotIn("link", rows[2])
+        self.assertTrue(S.keep_fixed_href("x").startswith("/settings?tab=rules"))
+        self.assertEqual(S.with_keep_fixed("", "fake_4k_labels"), "")
+        self.assertIn("Keep this fixed", S.with_keep_fixed("<button>b</button>", "fake_4k_labels"))
+        # a Read only library has no button, so no link either
+        self.assertNotIn("link", S.fleet_rows("arr", "rad", [{"key": "indexer-blocklist", "ref": {"indexers": [3]}}],
+                                              "", "radarr", libs, read_only=True)[0])
+
+    def test_form_goes_back_to_its_switch(self):
+        self.assertEqual(S.settings_form_back({"section": "writer_switch", "switch": "keep_fixed.prefer_torrent"},
+                                              "rules"),
+                         "/settings?tab=rules&open=keep_fixed#sw-keep_fixed-prefer_torrent")
+
+    def test_job_words_and_group(self):
+        self.assertEqual(S.job_label("keep-fixed")[0], "Keep it fixed")
+        self.assertEqual(S.schedule_group("keep-fixed"), S.SCHEDULE_WRITERS_GROUP)
+        self.assertIn("keep-fixed", S.CONFIG_HELD_WRITERS)
+
+
+class DateFix(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.write_check(["Movies", "TV"])
+        self.cfg = {"plex": {"url": "http://plex", "sections": ["Movies"]}, "keep_fixed": {}}
+
+    def write_check(self, fed):
+        secs = [{"title": t, "type": "movie", "key": str(i), "roots": [f"/m/{t}"]} for i, t in
+                enumerate(["Movies", "TV", "Kids"])]
+        with open(os.path.join(self.tmp, "plex-check.json"), "w") as fh:
+            json.dump({"sections": secs, "instances": {f"a{i}": {"roots": [f"/m/{t}"]} for i, t in enumerate(fed)}},
+                      fh)
+
+    def svc(self):
+        test = self
+
+        class Svc:
+            state_dir = self.tmp
+            cfg = self.cfg
+            saved = []
+
+            def save_config(self, mutate, what):
+                mutate(test.cfg)
+                self.saved.append(what)
+                return "instances-1.json"
+
+            def log(self, _n):
+                return io.StringIO()
+        return Svc()
+
+    def test_off_never_changes_the_config(self):
+        sv = self.svc()
+        words, _ = S.Service.keep_fixed_date_fix(sv, S.datetime.datetime(2026, 12, 15, 10))
+        self.assertEqual((words, sv.saved, self.cfg["plex"]["sections"]), ("", [], ["Movies"]))
+        rows = S.keep_fixed_view(sv, self.cfg)["switches"]["date_fix_libraries"]["rows"]
+        self.assertEqual([(r["id"], r["state"]) for r in rows], [("TV", "old")])
+
+    def test_baseline_then_newly_fed_is_added_journaled_and_a_removal_is_left_alone(self):
+        self.cfg["keep_fixed"]["date_fix_libraries"] = True
+        sv = self.svc()
+        t = S.datetime.datetime(2026, 12, 15, 10)
+        self.assertEqual(S.Service.keep_fixed_date_fix(sv, t)[0], "")          # TV unticked when turned on: yours
+        self.write_check(["Movies", "TV", "Kids"])                             # Kids is newly fed
+        words, _ = S.Service.keep_fixed_date_fix(sv, t)
+        self.assertIn("Kids", words)
+        self.assertEqual(self.cfg["plex"]["sections"], ["Movies", "Kids"])
+        with open(os.path.join(self.tmp, "journals", "keep-fixed-20261215.jsonl")) as fh:
+            phases = [json.loads(x)["phase"] for x in fh]
+        self.assertEqual(phases, ["attempt", "ok"])
+        # the owner unticks it: never added again
+        self.cfg["plex"]["sections"] = ["Movies"]
+        sv.saved.clear()
+        words, stood = S.Service.keep_fixed_date_fix(sv, t)
+        self.assertEqual((words, sv.saved, self.cfg["plex"]["sections"]), ("", [], ["Movies"]))
+
+    def test_a_server_with_none_chosen_is_left_to_the_owner(self):
+        self.cfg["plex"]["sections"] = []
+        self.cfg["keep_fixed"]["date_fix_libraries"] = True
+        self.assertEqual(S.date_fix_candidates(self.cfg, S.media_known_libraries(self.tmp)), [])
+
+    def test_the_notice_is_one_a_run_with_every_change(self):
+        got = []
+
+        class Stub:
+            def keep_fixed_date_fix(self, end):
+                return "added Kids to the plex date fix's libraries", []
+
+            def alert(self, key, msg, level=None):
+                got.append((key, msg, level))
+
+            def log(self, n):
+                return io.StringIO()
+        S.Service.keep_fixed_after(Stub(), ["KEEP FIXED STOOD DOWN: Fake 4K labels in rad: x",
+                                            "KEEP FIXED DONE: turned on Reject Blocklisted Torrent Hashes for 2 "
+                                            "indexers in rad", "KEEP IT FIXED: 1 switch on"],
+                                   S.datetime.datetime(2026, 12, 15))
+        self.assertEqual([g[0] for g in got], ["keep fixed stood down", "keep fixed"])
+        self.assertIn("2 indexers in rad; added Kids", got[1][1])
+        self.assertEqual(got[1][2], "low")
+        self.assertIn("keep fixed", S.EVERY_RUN_ALERTS)
 
 if __name__ == "__main__":
     unittest.main()
