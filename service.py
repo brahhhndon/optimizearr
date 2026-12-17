@@ -4795,6 +4795,8 @@ class Service:
                 materialize_import(cfg, e)
             elif e["kind"] == "cformat":
                 materialize_cformat(cfg["instances"][e["instance"]], e)
+            elif e["kind"] == "ctier":
+                materialize_ctier(cfg["instances"][e["instance"]], e)
             elif e["kind"] == "mode":
                 set_library_mode(cfg, e["instance"], e["mode"], e.get("ladder"), e.get("pack"))
             elif e["kind"] == "fmtkeep":
@@ -4878,6 +4880,8 @@ class Service:
             if isinstance(place, str) and LEGACY_PLACE_RX.match(place) and place != "default" \
                     and edit["value"] is not None and edit["key"] in legacy_label_keys(self._read_json(IMAGE_TIERS)):
                 edit["place"] = place
+        elif k == "ctier":
+            edit = self._ctier_edit(edit, choices)
         elif k == "overlay":
             edit = self._overlay_edit(edit)
         elif k == "profile":
@@ -9911,6 +9915,247 @@ class Service:
                 self._write_pending(before)
                 raise
         return out
+
+    # -- Ranks → Organise: one library's ladder with the owner's own ranks, the cutoff lines and before / after counts
+    def organiser_libs(self):
+        """the Managed libraries the Organise page shows (their ranks are planned); [] when the config doesn't load"""
+        try:
+            return [n for n, c in self.load_model().c["instances"].items() if c.get("mode") == "tiered"]
+        except Exception:
+            return []
+
+    def _organiser_staged(self):
+        """(the staged Model, the staged edits) when something is staged, else (None, [])"""
+        edits = self.pending_edits()
+        if not edits:
+            return None, []
+        with self.pending_lock:
+            return self._staged_model(edits), edits
+
+    def organiser_view(self, lib=None):
+        """the Organise page's data for one Managed library, offline (no arr call): every row of its ladder (this
+        version's ranks, its legacy labels, the owner's own ranks) by score, best first, with the staged score beside
+        the live one; each scored profile's cutoff (the arr's, from the last Apps check, and the one Apply sets);
+        the files on each row and under each cutoff, now and with the staged changes (the last audit's snapshot)"""
+        model = self.load_model()
+        libs = [n for n, c in model.c["instances"].items() if c.get("mode") == "tiered"]
+        if lib not in libs:
+            lib = libs[0] if libs else None
+        if lib is None:
+            return {"library": None, "libraries": []}
+        try:
+            staged, edits = self._organiser_staged()
+        except (arrtool.Abort, ValueError, OSError, KeyError, TypeError) as e:
+            staged, edits = None, []
+            stage_err = arrtool.redact(e)
+        else:
+            stage_err = None
+        if staged is not None and (staged.inst(lib) or {}).get("mode") != "tiered":
+            staged = None                          # a staged change makes it Read only: nothing of it to compare
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
+                      (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
+                       os.path.join(self.pending_dir, "pending.json")))
+        key = ("organise", lib, stamp)
+        with self.whatif_lock:
+            got = self.ladder_cache.get(key)
+        if got is None:
+            got = self._organiser_compute(model, staged, lib)
+            with self.whatif_lock:
+                if len(self.ladder_cache) > 10:
+                    self.ladder_cache.clear()
+                self.ladder_cache[key] = got
+        out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
+                   staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
+                                and e.get("kind") in ("move", "score", "ctier", "convert")])
+        return out
+
+    def _organiser_compute(self, model, staged, lib):
+        b = arrtool.Builder(model, lib)
+        R = b.build()
+        L = legacy_ladder(model, lib)
+        Rs = arrtool.Builder(staged, lib).build() if staged is not None else None
+        Ls = legacy_ladder(staged, lib) if staged is not None else None
+        d = model.d_for(lib)
+        rows = organiser_rows(d, R, b.cfg, L)
+        rows_s = organiser_rows(staged.d_for(lib), Rs, arrtool.Builder(staged, lib).cfg, Ls) \
+            if staged is not None else None
+        # the staged score beside the live one, row by row (a row only one side has is new or going)
+        if rows_s is not None:
+            by = {r["cf"]: r for r in rows_s}
+            for r in rows:
+                x = by.pop(r["cf"], None)
+                r["after"] = x["score"] if x else None
+                r["gone"] = x is None
+            for x in by.values():
+                rows.append(dict(x, score=None, after=x["score"], new=True))
+        rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None and r["score"] is None else
+                                  r["score"] if r["score"] is not None else -10 ** 9))
+        cuts = organiser_cutoffs(self.report("fleet"), lib, b.cfg, R, model.d)
+        files = ((self._files_snapshot().get("instances") or {}).get(lib) or {}).get("files") or []
+        now = arrtool.ladder_file_scores(model, lib, files) if files else []
+        after = arrtool.ladder_file_scores(staged, lib, files) if files and staged is not None else None
+        count = collections.Counter(lb for lb, _, _ in now)
+        count_s = collections.Counter(lb for lb, _, _ in after) if after is not None else None
+        for r in rows:
+            r["files"] = count.get(r["cf"], 0)
+            r["files_after"] = count_s.get(r["cf"], 0) if count_s is not None else None
+        for c in cuts:
+            c["below"] = sum(1 for _, sc, pr in now if pr in c["profiles"] and sc < c["arr"])
+            c["below_after"] = (sum(1 for _, sc, pr in after if pr in c["profiles"] and sc < (c["after"] or c["arr"]))
+                                if after is not None else None)
+            c["files"] = sum(1 for _, _, pr in now if pr in c["profiles"])
+        L_ = Ls or L
+        places = organiser_places(L_)
+        return {"rows": rows, "cutoffs": cuts, "places": places, "cutoff": L["cutoff"], "gap": L["gap"],
+                "levels": L_["levels"], "files_total": len(now), "files_at": (self._files_snapshot() or {}).get("at"),
+                "fleet_at": (self.report("fleet") or {}).get("at"), "staged": staged is not None,
+                "own": organiser_own(Rs if Rs is not None else R,
+                                     (arrtool.Builder(staged, lib) if staged is not None else b).custom_tiers())}
+
+    # -- the owner's own ranks (custom_tiers): the Organise page's gate, POST /changes/custom-tier
+    def _ctier_live(self, lib):
+        """the library's own ranks as the staged config has them (the live ones when nothing is staged)"""
+        cfg = self.materialize(self.pending_edits())[1]
+        ic = (cfg.get("instances") or {}).get(lib) or {}
+        cts = ic.get("custom_tiers")
+        return [ct for ct in cts if isinstance(ct, dict)] if isinstance(cts, list) else []
+
+    def custom_tier_request(self, f):
+        """the Organise page's form, checked, as what staging it would do: {do, instance, key, value (the new entry,
+        None for a removal), moves: [(group, where its rank data has it)], where (words)}. ValueError in words for
+        anything the gate refuses; nothing is written here"""
+        do = str(f.get("do") or "")
+        if do not in CTIER_DO:
+            raise ValueError(STALE_FORM)
+        lib = str(f.get("instance") or "")
+        model = self.load_model()
+        if (model.inst(lib) or {}).get("mode") != "tiered":
+            raise ValueError("Library: pick one of your Managed libraries. Your own ranks are only for a Managed "
+                             "library (a Read only or Language guards only library keeps its own formats). Nothing "
+                             "was staged.")
+        have = self._ctier_live(lib)
+        key = str(f.get("key") or "")
+        cur = next((ct for ct in have if str(ct.get("name") or "").lower() == key.lower()), None) if key else None
+        if do != "add" and cur is None:
+            raise ValueError(f"{lib} has no rank of yours named {key[:40] or '(none)'} (staged or live): open the "
+                             "Organise page again. Nothing was staged.")
+        if do == "add" and len(have) >= arrtool.CUSTOM_TIERS_MAX:
+            raise ValueError(f"{lib} has {arrtool.CUSTOM_TIERS_MAX} ranks of yours already, the most a library "
+                             "takes: remove one first. Nothing was staged.")
+        out = {"do": do, "instance": lib, "key": (cur or {}).get("name") or "", "moves": [], "old": cur}
+        if do == "remove":
+            out["value"] = None
+            return out
+        with self.pending_lock:
+            lad = legacy_ladder(self._staged_model(self.pending_edits()) if self.pending_edits() else model, lib)
+        new = dict(cur or {})
+        if do in ("add", "edit"):
+            name = str(f.get("name") or "").strip()
+            if not arrtool.CUSTOM_TIER_NAME_RX.match(name):
+                raise ValueError("Name: 1 to 40 letters, digits, spaces and . _ + - ( ), starting with a letter or "
+                                 "digit. Nothing was staged.")
+            if any(str(ct.get("name") or "").lower() == name.lower() for ct in have if ct is not cur):
+                raise ValueError(f"{lib} has a rank of yours named {name} already: pick another name. Nothing was "
+                                 "staged.")
+            groups = list(dict.fromkeys(g for g in re.split(r"[\s,]+", str(f.get("groups") or "")) if g))
+            if not groups or len(groups) > arrtool.CUSTOM_TIER_GROUPS_MAX or \
+                    not all(arrtool.CUSTOM_TIER_GROUP_RX.match(g) for g in groups):
+                raise ValueError(f"Groups: 1 to {arrtool.CUSTOM_TIER_GROUPS_MAX} release group names, separated by "
+                                 "commas or spaces (letters, digits and . _ + - only). Nothing was staged.")
+            others = {g.lower(): ct.get("name") for ct in have if ct is not cur for g in ct.get("groups") or []}
+            clash = next((g for g in groups if g.lower() in others), None)
+            if clash:
+                raise ValueError(f"{clash} is in your rank {others[clash.lower()]} already: a group goes in one rank. "
+                                 "Nothing was staged.")
+            tags = {t.lower() for _, t in legacy_label_keys(model.d).values()}
+            lab = next((g for g in groups if g.lower() in tags), None)
+            if lab:
+                raise ValueError(f"{lab} is a legacy label: place it with Up, Down or Place in the ladder above, not "
+                                 "in a rank of your own. Nothing was staged.")
+            codec = str(f.get("codec") or "any")
+            if codec not in arrtool.CUSTOM_TIER_CODECS:
+                raise ValueError("Codec: pick one from the list. Nothing was staged.")
+            new.update(name=name, groups=groups, codec=codec)
+            # a group the library's rank data still ranks goes out of that rank, in this library only (a staged move
+            # to no rank, the same as What if's): never a file scoring two ranks
+            mv = self.materialize_moves(self.pending_edits())
+            if mv is None:
+                raise ValueError("an old full copy of the tier data is in use: convert it on Changes first. Nothing "
+                                 "was staged.")
+            rd = self.library_rank_data(mv, lib)
+            for g in groups:
+                pos = arrtool.rank_positions(rd, g)
+                if pos:
+                    why = arrtool.move_refusal(rd, g, "none")
+                    if why:
+                        raise ValueError(why + ". Nothing was staged.")
+                    out["moves"].append((g, rank_pos_words(pos)))
+        place = str(f.get("place") or "")
+        if do in ("up", "down"):
+            sc = (cur or {}).get("score")
+            pts = sorted({v for _, _, v in organiser_places(lad)})
+            nxt = [v for v in pts if v > sc] if do == "up" else [v for v in pts if v < sc]
+            if not nxt:
+                raise ValueError(f"{key} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
+                                 "staged.")
+            new["score"] = nxt[0] if do == "up" else nxt[-1]
+        elif place:
+            if not LEGACY_PLACE_RX.match(place) or place == "default":
+                raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
+            new["score"] = legacy_place_score(lad["levels"], place, lad["cutoff"], lad["gap"])
+        elif do == "add" or do == "place":
+            raise ValueError("Place: pick where your rank sits on the ladder. Nothing was staged.")
+        new = collections.OrderedDict((k, new[k]) for k in ("name", "groups", "score", "codec") if k in new)
+        errs = arrtool.custom_tier_errors([new])
+        if errs:
+            raise ValueError("; ".join(errs[:3]) + ". Nothing was staged.")
+        out["value"] = new
+        out["where"] = legacy_where_words(new["score"], lad["levels"], lad["cutoff"], lad["gap"])
+        return out
+
+    def stage_custom_tier(self, req):
+        """stage what custom_tier_request worked out: a library move to no rank for each ranked group, then the rank
+        itself (kind "ctier", pending instances.json), all or nothing, journaled (attempt, then ok or error). Nothing
+        reaches an arr until Run plan and Apply. -> words for the page"""
+        lib, val = req["instance"], req.get("value")
+        what = f"{CTIER_DO_WORDS[req['do']]} your rank {(val or {}).get('name') or req['key']} in {lib}"
+        fix = {"do": "custom-tier:" + req["do"], "instance": lib, "name": (val or {}).get("name") or req["key"],
+               "score": (val or {}).get("score"), "moves": [g for g, _ in req.get("moves") or []]}
+        self._fix_journal(what, fix, "attempt", file="pending/instances.json")
+        try:
+            with self.pending_lock:
+                before = self.pending_edits()
+                try:
+                    for g, _ in req.get("moves") or []:
+                        self._stage({"kind": "move", "group": g, "tier": "none", "instance": lib})
+                    self._stage({"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(),
+                                 "value": val})
+                except (ValueError, arrtool.Abort):
+                    self._write_pending(before)
+                    raise
+        except (ValueError, arrtool.Abort, OSError) as e:
+            self._fix_journal(what, fix, "error", str(e), file="pending/instances.json")
+            raise ValueError(str(e))
+        self._fix_journal(what, fix, "ok", file="pending/instances.json")
+        return what
+
+    def _ctier_edit(self, edit, choices):
+        """a staged own-rank change, checked: a Managed library, the entry's shape (custom_tier_errors). The model
+        check in _write_pending then builds it (a group still ranked there stops it, in words)"""
+        lib = edit.get("instance")
+        if lib not in choices["libraries"]:
+            raise ValueError("Library: pick one of your Managed libraries. Nothing was staged.")
+        key = str(edit.get("key") or "").lower()[:40]
+        val = edit.get("value")
+        if val is not None:
+            errs = arrtool.custom_tier_errors([val])
+            if errs:
+                raise ValueError("; ".join(errs[:3]) + ". Nothing was staged.")
+            val = collections.OrderedDict((k, val[k]) for k in ("name", "groups", "score", "codec") if k in val)
+        elif not key:
+            raise ValueError(STALE_FORM)
+        return {"kind": "ctier", "instance": lib, "key": key or str(val["name"]).lower(), "value": val}
 
     # -- /profiles: the live quality, delay and release profiles (the fleet job reads them) next to the config
     def profiles_page(self):
@@ -16566,6 +16811,371 @@ def legacy_labels_html(v, flash=None):
     return "".join(out)
 
 
+# ------------------------------------------------------------ Ranks → Organise (/tiers/organise) and its gate
+ORGANISE_PATH = "/tiers/organise"
+CTIER_POST = "/changes/custom-tier"
+CTIER_DO = ("add", "edit", "remove", "up", "down", "place")
+# add, edit and remove show a confirm page first; up, down and place stage at once (only the rank's score changes),
+# like Legacy labels' Rank it like
+CTIER_CONFIRM_DO = ("add", "edit", "remove")
+CTIER_DO_WORDS = {"add": "Add", "edit": "Change", "remove": "Remove", "up": "Move up", "down": "Move down",
+                  "place": "Place"}
+ORGANISE_KIND_WORDS = {"rank": "this version's rank", "x264": "x264 rank", "large": "a size rule",
+                       "legacy": "legacy label", "own": "your rank", "none": "no rank"}
+CTIER_CODEC_WORDS = {"any": "any codec", "x265": "x265 releases only", "x264": "x264 releases only (not x265)"}
+
+
+def materialize_ctier(ic, e):
+    """one staged own-rank change into a library's config (in place): the entry whose name is e["key"] replaced by
+    e["value"], added when there is none, taken out when the value is None"""
+    cts = [ct for ct in ic.get("custom_tiers") or [] if isinstance(ct, dict)] \
+        if isinstance(ic.get("custom_tiers"), list) else []
+    i = next((n for n, ct in enumerate(cts) if str(ct.get("name") or "").lower() == str(e.get("key") or "")), None)
+    if e.get("value") is None:
+        if i is not None:
+            cts.pop(i)
+    elif i is None:
+        cts.append(collections.OrderedDict(e["value"]))
+    else:
+        cts[i] = collections.OrderedDict(e["value"])
+    if cts:
+        ic["custom_tiers"] = cts
+    else:
+        ic.pop("custom_tiers", None)
+
+
+def organiser_places(L):
+    """[(place token, words, score)] one library's ladder offers a row of the owner's (legacy_place_score's places):
+    the cutoff, then just above and just below each rank"""
+    out = [("never", "at the cutoff: never replaced", L["cutoff"])]
+    for side in ("above", "below"):
+        for lv in L["levels"]:
+            t = f"{side}:{lv['keys'][0]}"
+            out.append((t, f"just {side} {lv['name']}", legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])))
+    return out
+
+
+def organiser_step(places, score, up):
+    """the place one step up (or down) from a score: the nearest place scoring more (less) -> (token, score) or None"""
+    if not isinstance(score, int) or isinstance(score, bool):
+        return None
+    c = sorted(((v, t) for t, _, v in places if (v > score if up else v < score)), key=lambda x: x[0])
+    if not c:
+        return None
+    v, t = c[0] if up else c[-1]
+    return t, v
+
+
+def organiser_rows(d, R, cfg, L):
+    """one library's ladder rows, offline from its built formats: [{cf, name, kind, key, score, groups, tag, codec}]
+    for each rank this version builds there, the x264 ranks, Large x264, each legacy label it builds, each of the
+    owner's own ranks, and "(no rank)" (score 0)"""
+    S = R["scores"]
+    rows = []
+
+    def add(cf, name, kind, key=None, **kw):
+        sc = S.get(cf)
+        if isinstance(sc, int) and not isinstance(sc, bool):
+            rows.append(dict({"cf": cf, "name": name, "kind": kind, "key": key, "score": sc}, **kw))
+    b_names = {}
+    for t, cf in R["tier_cf"].items():
+        td = (d.get("x265_tiers") or {}).get(t) or {}
+        b_names[cf] = len([n for n in td.get("names") or [] if isinstance(n, str)])
+        add(cf, rank_level_name(d, t, cf), "rank", t, groups=b_names[cf])
+    for t in ("t1", "t2", "t3"):
+        cf = (d.get("x264_tier_cf") or {}).get(t)
+        if cf:
+            add(cf, rank_level_name(d, t), "x264", t)
+    add("Large x264 (other group)", "Large x264 (a size rule: a big x264 file from a group no list ranks)", "large",
+        "large264")
+    for k, (cf, tag) in legacy_label_keys(d).items():
+        if cf in R["cfs"]:
+            add(cf, legacy_label_word(d, k) or cf, "legacy", k, tag=tag, fixed=k in LEGACY_FIXED_KEYS)
+    own = {str(ct.get("name")): ct for ct in (cfg.get("custom_tiers") or []) if isinstance(ct, dict)} \
+        if isinstance(cfg.get("custom_tiers"), list) else {}
+    for cf in R.get("custom_cf") or []:
+        nm = cf[len(arrtool.CUSTOM_TIER_PREFIX):]
+        ct = own.get(nm) or {}
+        add(cf, nm, "own", nm, groups=list(ct.get("groups") or []), codec=ct.get("codec", "any"))
+    rows.append({"cf": "(no rank)", "name": "No rank (a group no list knows)", "kind": "none", "key": None,
+                 "score": 0})
+    rows.sort(key=lambda r: -r["score"])
+    return rows
+
+
+def organiser_own(R, cts):
+    """the owner's own ranks as the Organise page's forms show them: [{name, groups, codec, score}]"""
+    S = R["scores"] if R else {}
+    return [{"name": str(ct.get("name")), "groups": list(ct.get("groups") or []), "codec": ct.get("codec", "any"),
+             "score": S.get(arrtool.custom_tier_cf(str(ct.get("name"))), ct.get("score"))} for ct in cts]
+
+
+def organiser_cutoffs(fleet, lib, cfg, R, d):
+    """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
+    score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
+    read the profile); apply: what Apply sets there (a Keep or Efficient copy its own). Profiles with the same two
+    numbers share one line"""
+    th = (R.get("thresholds") or {}).get("cutoffFormatScore")
+    sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
+        if isinstance(cfg.get("score_profiles"), list) else []
+    inst = ((fleet or {}).get("instances") or {}).get(lib) if isinstance((fleet or {}).get("instances"), dict) else None
+    live = (((inst or {}).get("profiles") or {}).get("quality") or []) if isinstance(inst, dict) else []
+    live = [p for p in live if isinstance(p, dict) and isinstance(p.get("name"), str)]
+
+    def apply_of(name):
+        v = arrtool.variant_of(name)
+        vt = ((d.get("variants") or {}).get(v) or {}).get("thresholds") or {} if v else {}
+        return vt.get("cutoffFormatScore", th)
+    picked = [p for p in live if arrtool.base_of(p["name"]) in sp]
+    lines = collections.OrderedDict()
+    if picked:
+        for p in picked:
+            a = p.get("until_score")
+            a = a if isinstance(a, int) and not isinstance(a, bool) else None
+            ap = apply_of(p["name"])
+            lines.setdefault((a if a is not None else ap, ap, a is not None), []).append(p["name"])
+    else:
+        for n in sp:
+            lines.setdefault((th, th, False), []).append(n)
+        if not sp:                         # no profile named yet: the cutoff Apply sets in every scored profile
+            lines[(th, th, False)] = []
+    out = [{"arr": k[0], "apply": k[1], "read": k[2], "profiles": v, "differs": k[0] != k[1], "after": k[1]}
+           for k, v in lines.items() if isinstance(k[0], int)]
+    out.sort(key=lambda c: -c["arr"])
+    return out
+
+
+def _org_score_cell(r):
+    if r.get("new"):
+        return f"<span class='pill p-run'>new</span> {_e(fmt_n(r['after']))}"
+    if r.get("gone"):
+        return f"<s>{_e(fmt_n(r['score']))}</s> <span class='pill p-run'>goes</span>"
+    if r.get("after") is not None and r["after"] != r["score"]:
+        return f"{_e(fmt_n(r['score']))} → <b>{_e(fmt_n(r['after']))}</b> <span class='pill p-run'>staged</span>"
+    return _e(fmt_n(r["score"]))
+
+
+def _org_files_cell(r):
+    n, a = r.get("files"), r.get("files_after")
+    if a is None or a == n:
+        return _e(fmt_n(n or 0))
+    return f"{_e(fmt_n(n or 0))} → <b>{_e(fmt_n(a))}</b>"
+
+
+def _org_place_select(places, name, aria, current=None):
+    opts = "".join(f"<option value='{_e(t)}'>{_e(w)} · {_e(fmt_n(v))}</option>" for t, w, v in places)
+    first = ("<option value='' selected>keep its place</option>" if current is not None else
+             "<option value='' selected disabled>pick a place…</option>")
+    return f"<select name={name} aria-label='{_e(aria)}'{'' if current is not None else ' required'}>{first}{opts}</select>"
+
+
+def _org_actions(r, v):
+    """a row's buttons: Up, Down and Place for the owner's rows (their own ranks: the custom-tier gate; legacy labels:
+    the Rank it like staging), a link for this version's ranks"""
+    lib, places = v["library"], v["places"]
+    if r["kind"] == "own" and not r.get("gone"):
+        sc = r["after"] if r.get("after") is not None else r["score"]
+        out = []
+        for up in (True, False):
+            if organiser_step(places, sc, up):
+                out.append(post_form(CTIER_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
+                                     "Up" if up else "Down", "small",
+                                     aria=f"Move your rank {r['key']} {'up' if up else 'down'} one place"))
+        out.append(f"<form class='inline lgpick' method=post action='{CTIER_POST}'><input type=hidden name=do "
+                   f"value=place><input type=hidden name=instance value='{_e(lib)}'><input type=hidden name=key "
+                   f"value='{_e(r['key'])}'>{_org_place_select(places, 'place', 'place ' + r['key'])}"
+                   f"<button class=small aria-label='Stage the place of {_e(r['key'])}'>Place</button></form>")
+        out.append(f"<a class=small href='#own'>Edit…</a>")
+        return "<div class=btnrow>" + "".join(out) + "</div>"
+    if r["kind"] == "legacy" and not r.get("fixed"):
+        sc = r["after"] if r.get("after") is not None else r["score"]
+        out = []
+        for up in (True, False):
+            st = organiser_step(places, sc, up)
+            if st:
+                out.append(post_form(LEGACY_POST, {"key": r["key"], "instance": lib, "place": st[0], "back": "organise"},
+                                     "Up" if up else "Down", "small",
+                                     aria=f"Move {r.get('tag') or r['key']} {'up' if up else 'down'} one place"))
+        out.append(f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name=key "
+                   f"value='{_e(r['key'])}'><input type=hidden name=instance value='{_e(lib)}'>"
+                   "<input type=hidden name=back value=organise>"
+                   f"{_org_place_select(places, 'place', 'place ' + str(r.get('tag') or r['key']))}"
+                   f"<button class=small aria-label='Stage the place of {_e(r.get('tag') or r['key'])}'>Place</button>"
+                   "</form>")
+        return "<div class=btnrow>" + "".join(out) + "</div>"
+    if r["kind"] in ("rank", "x264"):
+        return (f"<a class=small href='{_e(page_url('/tiers', lib=lib, q=r['cf']))}'>Its groups on Ranks →</a>")
+    return ""
+
+
+def _org_cut_row(c, total_cols=5):
+    """one cutoff line across the ladder: where the arr stops upgrading, for which profiles, and how many files sit
+    under it (upgrade candidates) now and with the staged changes"""
+    who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
+           ) or "every profile this library scores"
+    head = f"<b>Upgrades stop at {_e(fmt_n(c['arr']))}</b> · {_e(who)}"
+    lines = []
+    if not c.get("read"):
+        lines.append("From your config: the Apps check hasn't read this profile yet.")
+    elif c.get("differs"):
+        lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])}; the next Apply sets {fmt_n(c['apply'])}.")
+    if c.get("files"):
+        b, a = c.get("below") or 0, c.get("below_after")
+        w = f"{fmt_n(b)} of {fmt_n(c['files'])} files are below it now (upgrade candidates)"
+        if a is not None and a != b:
+            w += f"; with the staged changes applied, {fmt_n(a)}"
+        lines.append(w + ".")
+    sub = "".join(f"<br><span class=mut>{_e(x)}</span>" for x in lines)
+    return f"<tr class=cutrow><td colspan={total_cols}><span class=cutl>{head}</span>{sub}</td></tr>"
+
+
+def render_organiser(v, note="", err=""):
+    """/tiers/organise: one Managed library's ladder, best first, with the owner's own rows movable (Up, Down,
+    Place: each a staged change), the cutoff lines and the files on each row, now and once the staged changes are
+    applied. Offline; every button stages (Changes → plan → Apply), never an arr call"""
+    out = [flash_html(note, err)]
+    lib = (v or {}).get("library")
+    if not lib:
+        out.append("<section class=empty><h2>No Managed library yet</h2><p>Organise shows one Managed library's "
+                   "ladder; none is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
+                   "Libraries</a>.</p></section>")
+        return page("Organise ranks", "".join(out))
+    libs = v.get("libraries") or []
+    if len(libs) > 1:
+        opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs)
+        out.append(f"<form class=filters method=get action='{ORGANISE_PATH}'><select name=lib aria-label=library>"
+                   f"{opts}</select><button>Show</button></form>")
+    out.append(help_list(
+        [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this version's ranks, your legacy labels and your own ranks, "
+              "each placed by its score."),
+         "The line across it is where Radarr/Sonarr stops upgrading (the cutoff). A file at or above it is never "
+         "replaced; a file below it is an upgrade candidate.",
+         Html("Move your own rows with Up, Down or Place. Each press is staged on <a href='/changes'>Changes</a>. "
+              "Nothing changes in Radarr or Sonarr until you plan and Apply there.")],
+        more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
+              "Up and Down go to the next place: just above or just below a rank, or the cutoff.",
+              "File counts come from the last library audit"
+              + (f" ({v['files_at']})" if v.get("files_at") else "") + "; cutoffs from the last Apps check"
+              + (f" ({v['fleet_at']})" if v.get("fleet_at") else "") + ". Nothing here calls Radarr or Sonarr."]))
+    if v.get("stage_error"):
+        out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
+    if v.get("staged"):
+        here = v.get("staged_here") or []
+        out.append("<section class=note><p><b>" + _e(plural(v.get("staged_count") or 0, "change")) + " staged.</b> "
+                   "The arrows show this ladder once they are applied.</p>"
+                   + (f"<p>For {_e(lib)} or every library:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in here[:12])
+                      + "</ul>" if here else "")
+                   + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
+    if not v.get("files_total"):
+        out.append("<p class=mut>No file counts yet: they come from the library audit. "
+                   + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANISE_PATH, lib=lib)},
+                               "Run the library audit", "small") + "</p>")
+    rows, cuts = v.get("rows") or [], list(v.get("cutoffs") or [])
+    out.append("<section class='ladder organise'><table><tr><th>rank</th><th>kind</th><th class=num>score</th>"
+               "<th class=num>files</th><th class=act><span class=sr>Actions</span></th></tr>")
+    for r in rows:
+        sc = r["after"] if r.get("after") is not None else r["score"]
+        while cuts and isinstance(sc, int) and sc < cuts[0]["arr"]:
+            out.append(_org_cut_row(cuts.pop(0)))
+        extra = ""
+        if r["kind"] == "own":
+            extra = (f"<br><span class=mut>{_e(', '.join(r.get('groups') or [])[:200])} · "
+                     f"{_e(CTIER_CODEC_WORDS.get(r.get('codec'), r.get('codec')))}</span>")
+        elif r["kind"] == "rank" and r.get("groups"):
+            extra = f"<br><span class=mut>{_e(plural(r['groups'], 'group'))}</span>"
+        kind = ORGANISE_KIND_WORDS.get(r["kind"], r["kind"])
+        cls = " class=own" if r["kind"] in ("own", "legacy") else ""
+        out.append(f"<tr{cls}><td><b>{_e(r['name'])}</b>{extra}</td><td>{_e(kind)}</td>"
+                   f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
+                   f"<td class=act>{_org_actions(r, v)}</td></tr>")
+    for c in cuts:
+        out.append(_org_cut_row(c))
+    out.append("</table></section>")
+    out.append(organiser_own_html(v))
+    out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "
+               "if</a> (move one group) · <a href='/changes'>Changes</a> (plan and Apply).</p>")
+    return page("Organise ranks", "".join(out))
+
+
+def organiser_own_html(v):
+    """Organise → Your own ranks: what one is, a form to add one, and each one's Change… and Remove… (each goes to a
+    confirm page, then stages on Changes)"""
+    lib, places = v["library"], v["places"]
+    own = v.get("own") or []
+    out = ["<section id=own><h2>Your own ranks</h2>", help_list(
+        ["A rank of your own puts release groups you pick at a score you pick, in this library only.",
+         "A group in it leaves the rank it had here (a rank move for this library), so a file never scores two "
+         "ranks at once.",
+         "Each rank becomes one format in Radarr/Sonarr, named “" + arrtool.CUSTOM_TIER_PREFIX + "…”, "
+         "after you plan and Apply on Changes."],
+        more=[f"Up to {arrtool.CUSTOM_TIERS_MAX} ranks a library, {arrtool.CUSTOM_TIER_GROUPS_MAX} groups a rank.",
+              "Taken out later, its format stops scoring at the next Apply. Its groups stay out of their old ranks "
+              "until you put them back (Ranks → Ranks in use).",
+              "Older versions of Optimizearr can't read a config with ranks of your own: to go back, roll the config "
+              "back on Settings → General → Config backups."])]
+    codecs = "".join(f"<option value='{k}'>{_e(w)}</option>" for k, w in CTIER_CODEC_WORDS.items())
+
+    def fields(ct=None):
+        nm, gs = (ct or {}).get("name", ""), ", ".join((ct or {}).get("groups") or [])
+        cd = "".join(f"<option value='{k}'{' selected' if ct and ct.get('codec', 'any') == k else ''}>{_e(w)}</option>"
+                     for k, w in CTIER_CODEC_WORDS.items()) if ct else codecs
+        return (f"<label>Name <input name=name maxlength=40 required value='{_e(nm)}'></label>"
+                f"<label>Release groups <input name=groups maxlength=1700 required value='{_e(gs)}' "
+                "placeholder='e.g. GroupA, GroupB'></label>"
+                f"<label>Codec <select name=codec>{cd}</select></label>"
+                f"<label>Place {_org_place_select(places, 'place', 'place', current=(ct or {}).get('score') if ct else None)}"
+                "</label>")
+    for ct in own:
+        out.append(f"<details class=fold><summary>{_e(ct['name'])} · score {_e(fmt_n(ct['score']))} · "
+                   f"{_e(plural(len(ct['groups']), 'group'))}</summary>"
+                   f"<form class=ctform method=post action='{CTIER_POST}'><input type=hidden name=do value=edit>"
+                   f"<input type=hidden name=instance value='{_e(lib)}'><input type=hidden name=key "
+                   f"value='{_e(ct['name'])}'>{fields(ct)}<button>Change…</button></form>"
+                   + post_form(CTIER_POST, {"do": "remove", "instance": lib, "key": ct["name"]}, "Remove…", "small",
+                               aria=f"Remove your rank {ct['name']}") + "</details>")
+    if len(own) < arrtool.CUSTOM_TIERS_MAX:
+        out.append(f"<h3>Add a rank of your own</h3><form class=ctform method=post action='{CTIER_POST}'>"
+                   f"<input type=hidden name=do value=add><input type=hidden name=instance value='{_e(lib)}'>"
+                   f"{fields()}<button class=pri>Add…</button></form>")
+    out.append("</section>")
+    return "".join(out)
+
+
+def ctier_confirm_text(req):
+    """the confirm page for adding, changing or removing one of the owner's own ranks: what is staged (the rank, the
+    groups that leave their rank in this library), what stays, the undo"""
+    lib, val, old = req["instance"], req.get("value"), req.get("old") or {}
+    if req["do"] == "remove":
+        body = f"<h2>Remove your rank {_e(req['key'])} from {_e(lib)}?</h2>"
+        does = (f"Stages taking <b>{_e(req['key'])}</b> out of {_e(lib)}'s config on Changes. At the next plan and "
+                f"Apply its format (“{_e(arrtool.custom_tier_cf(req['key']))}”) scores 0 in every profile.")
+        keeps = ("Its groups stay out of the ranks they had before (put one back on Ranks → Ranks in use). Every other "
+                 "library, rank and score. Nothing reaches Radarr or Sonarr until you Apply.")
+        detail = f"<p>Groups: {_e(', '.join(old.get('groups') or []))}. Score now: {_e(fmt_n(old.get('score')))}.</p>"
+    else:
+        what = "Add" if req["do"] == "add" else "Change"
+        body = (f"<h2>{what} your rank {_e(val['name'])} in {_e(lib)}?</h2>"
+                f"<p><b>Score {_e(fmt_n(val['score']))}</b>: {_e(req.get('where') or '')}.</p>"
+                f"<p>Groups: {_e(', '.join(val['groups']))} · {_e(CTIER_CODEC_WORDS.get(val['codec'], val['codec']))}"
+                "</p>")
+        if req["do"] == "edit" and old and old.get("name") != val["name"]:
+            body += f"<p>Renamed from {_e(old.get('name'))}: the old format stops scoring at the next Apply.</p>"
+        if req.get("moves"):
+            body += ("<p>These groups leave the rank they have in " + _e(lib) + " (a rank move for this library "
+                     "only, staged with it):</p><ul>"
+                     + "".join(f"<li>{_e(g)}: from {_e(w)}</li>" for g, w in req["moves"]) + "</ul>")
+        does = (f"Stages the rank on Changes ({_e(lib)}'s <code>custom_tiers</code> in instances.json"
+                + (f", and {_e(plural(len(req['moves']), 'rank move'))}" if req.get("moves") else "")
+                + "). Plan and Apply there put it in Radarr/Sonarr as one format, "
+                f"“{_e(arrtool.custom_tier_cf(val['name']))}”.")
+        keeps = "Every other library, rank and score. Nothing reaches Radarr or Sonarr until you Apply."
+        detail = (f"<p>Score {_e(str(val['score']))}; groups {_e(', '.join(val['groups']))}; codec "
+                  f"{_e(val['codec'])}.</p>")
+    undo = ("before Apply, Remove the line on Changes (or Discard). After Apply, Remove… here stages taking it out, "
+            "or Settings → General → Config backups → Roll back.")
+    return confirm_text(body, does=does, keeps=keeps, undo=undo, detail=detail)
+
+
 THRESHOLD_WORDS = {"cutoffFormatScore": "stops upgrading at score {x}", "minFormatScore": "grabs nothing under score {x}",
                    "minUpgradeFormatScore": "upgrades only for at least {x} more points"}
 
@@ -16694,6 +17304,13 @@ def _describe_edit(e):
         parts = list(e.get("blocks") or {}) + [f"{n}: {', '.join(v)}" for n, v in (e.get("instances") or {}).items()]
         return (f"Import from {arrtool.IMPORT_LABEL.get(e.get('source'), e.get('source'))}: "
                 f"{'; '.join(parts)} (instances.json)")
+    if e["kind"] == "ctier":
+        v = e.get("value")
+        if v is None:
+            return f"{e['instance']}: remove your rank {e['key']} (instances.json; its format stops scoring)"
+        return (f"{e['instance']}: your rank {v['name']} at score {fmt_n(v['score'])}: {', '.join(v['groups'][:8])}"
+                f"{' …' if len(v['groups']) > 8 else ''}{'' if v.get('codec', 'any') == 'any' else ', ' + v['codec'] + ' only'}"
+                f"{'' if str(e['key']) == str(v['name']).lower() else ' (was ' + str(e['key']) + ')'} (instances.json)")
     if e["kind"] == "cformat":
         v = e.get("value") or {}
         return (f"{e['instance']}: custom format {v.get('name')}, score {v.get('score')} "
@@ -16958,7 +17575,8 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes"), ("/backup
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Files"), ("/naming", "Naming fix"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
-            ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/what-if", "What if"), ("/explain", "Explain a release"),
+            ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/tiers/organise", "Organise"), ("/what-if", "What if"),
+                                 ("/explain", "Explain a release"),
                                  ("/trash", "TRaSH compare"), ("/dict", "Dictionarry"))),
             ("/profiles", "Profiles", (("/profiles", "Profiles"), ("/templates", "Templates"),
                                        ("/profiles/lidarr", "Lidarr"))),
@@ -16973,6 +17591,7 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes"), ("/backup
 HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Upgrades": "/upgrades", "Search": "/search",
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Rank ladder": "/tiers",
+                  "Organise ranks": "/tiers/organise",
                   "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
                   "Explain a release": "/explain", "Explain": "/explain", "Trends": "/trends",
                   "Weekly report": "/report/weekly", "Setup": "/setup", "Setup wizard": "/wizard",
@@ -19764,6 +20383,10 @@ PAGE_INTRO = {
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, TRaSH compare or To fix), run the plan, read it, then press Apply. "
                 "Nothing reaches the arrs before Apply."),
+    "Organise ranks": ("One library's ladder by score: this version's ranks, your legacy labels, your own ranks and "
+                       "the cutoff, with the files on each.",
+                       "Move your own rows with Up, Down or Place, or add a rank of your own. Each press is staged "
+                       "on Changes; nothing reaches the arrs before Apply."),
     "What if": ("A dry run: what would move if a release group had another rank. Read only.",
                 "Pick a group and a rank, press Show, and stage the move if you like what you see."),
     "Explain a release": ("How a release name scores, as your arr parses it. Use it when the arr grabbed something "
@@ -19864,6 +20487,7 @@ PAGE_GLOSS = {
     "Changes": (("stage", "stage"), ("plan and Apply", "plan-and-apply"), ("overlay", "overlay"),
                 ("Keep and Efficient", "keep-this-copy-and-efficient"), ("upgrade until score", "min-score")),
     "What if": (("rank", "release-group-rank"), ("ladder", "ladder")),
+    "Organise ranks": (("rank", "release-group-rank"), ("cutoff", "cutoff"), ("ladder", "ladder")),
     "Rank ladder": (("rank", "release-group-rank"), ("ladder", "ladder"), ("cutoff", "cutoff"),
                     ("variants", "variants")),
     "Dictionarry lists": (("rank", "release-group-rank"), ("low quality", "low-quality")),
@@ -26715,7 +27339,9 @@ def known_groups():
 # a name What if (and a rank move) takes: the one check apply_moves makes, as a page regex
 WHATIF_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
 WHATIF_INTRO = ("<p class=mut>Pick a release group and a rank to see which files would score up or down, before "
-                "staging anything.</p>")
+                "staging anything.</p>"
+                "<p class=mut>To see a library's whole ladder with your legacy labels, your own ranks and the cutoff, "
+                "and to move your own rows: <a href='/tiers/organise'>Organise →</a></p>")
 
 
 def whatif_options(tiers, cur="", now="", by_lib=None):
@@ -42232,6 +42858,8 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
     notes = d.get("notes") or {}
     out.append(tiers_lead(d, lib, vs))
     out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>")
+    out.append(f"<p class=mut>Your legacy labels, your own ranks and the cutoff, placed by score, with file counts "
+               f"before and after a staged change: <a href='{_e(page_url(ORGANISE_PATH, lib=lib))}'>Organise →</a></p>")
     # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone
     guide = help_list(
         ["A file scores its rank's format plus the smaller formats: source, service, audio, repack."]
@@ -42359,6 +42987,14 @@ CSS += ("\n@media (min-width:761px){section.legacy table td:first-child{min-widt
 
 
 # M26 (1.0.6): the ladder's legend swatches (a token colour each, as the rungs) and its Explain buttons with their word
+CSS += ("\nsection.organise tr.cutrow td{border-top:2px dashed var(--amber);border-bottom:2px dashed var(--amber);"
+        "background:var(--wash)}section.organise tr.cutrow .cutl{color:var(--amber)}"
+        "section.organise tr.own td:first-child{border-left:3px solid var(--accent)}"
+        "section.organise td.act .btnrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
+        "section.organise form.lgpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}"
+        "section.organise form.lgpick select{max-width:16em}"
+        "#own form.ctform{display:grid;gap:8px;max-width:34em;margin:8px 0}"
+        "#own form.ctform label{display:grid;gap:4px}#own form.ctform input,#own form.ctform select{max-width:100%}")
 CSS += ("\np.ladleg{margin:0 0 8px;font-size:13px}p.ladleg i{display:inline-block;width:14px;height:6px;border-radius:3px;"
         "background:var(--tc);margin:0 3px 1px 0;vertical-align:middle}p.ladleg i+i{margin-left:-1px}"
         "section.ladder a.ib.lab{width:auto;padding:0 8px;gap:5px}section.ladder a.ib.lab::after{content:attr(data-l);"
@@ -62288,7 +62924,7 @@ CONVERT_POST = "/changes/convert-tiers"
 FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
                 "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
-                "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST)
+                "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
 # back needs a page login), Roll back… itself, and Discard (a staged change blocks a roll back). Nothing else, so no
 # button, Run now or webhook can start a job or an arrtool write until the service restarts on a config that loads
@@ -63113,7 +63749,7 @@ RECHECK_POSTS = {
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
            "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
-           "/changes/convert-tiers", "/changes/legacy"):
+           "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier"):
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)
@@ -64508,6 +65144,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ranks_in_use_html(svc.tiers_source(), svc.tiers_diff(), svc.upstream_commands() if copy else None,
                                   svc.rank_moves_view(), svc.conversion_view())
             return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks), "text/html; charset=utf-8")
+        if path == ORGANISE_PATH:
+            svc = self.service
+            lib = q.get("lib") or None
+            try:
+                v = svc.organiser_view(lib)
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page("Organise ranks", f"<section class=warn><p>Can't build the ladder: "
+                                            f"{_e(arrtool.redact(e))}</p></section>"),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_organiser(v, svc.flash.get(q.get("msg", ""), ""),
+                                                    svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == "/profiles/lidarr":
             return self._send(200, render_lidarr_page(self.service.report("lidarr"),
                                                       self.service.job_brief("lidarr-report")),
@@ -67081,12 +67728,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     what = svc.stage_trash_sizes(f, svc.live_quality_names(str(f.get("instance") or "")))
                 msg = f"Staged {what} on Changes: plan, read it, then Apply to make it real."
                 f = {}
+            elif path == CTIER_POST:
+                # Organise → your own ranks (custom_tiers): add, change and remove go through a confirm page; up,
+                # down and place stage at once. Back to the Organise page, its result there
+                f = self._form()
+                inst = str(f.get("instance") or "")
+                dest = page_url(ORGANISE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                req = svc.custom_tier_request(f)
+                if req["do"] in CTIER_CONFIRM_DO and f.get("confirmed") != "1":
+                    if "text/html" not in (self.headers.get("Accept") or ""):
+                        raise ValueError("send confirmed=1 to stage it: nothing was staged")
+                    self._readable = True
+                    fields = {k: str(f.get(k) or "") for k in ("do", "instance", "key", "name", "groups", "codec",
+                                                                "place") if f.get(k) not in (None, "")}
+                    label = {"add": "Stage the new rank", "edit": "Stage the change",
+                             "remove": "Stage its removal"}[req["do"]]
+                    return self._send(200, render_confirm("Confirm", ctier_confirm_text(req), CTIER_POST, fields,
+                                                          label, dest, tone="warn" if req["do"] == "remove" else None,
+                                                          **ctier_confirm_text(req).slots),
+                                      "text/html; charset=utf-8")
+                done = svc.stage_custom_tier(req)
+                msg = f"Staged on Changes: {done}. Next: Run plan on Changes, read it, then Apply."
+                fixkey = "changes_review"
+                f = {}
             elif path == LEGACY_POST:
                 # Ranks → Legacy labels: a label's place, or the preset, staged as score overrides (stage(), the
                 # same edit as Changes → Score override); back to the block, its result there
                 f = self._form()
                 inst = str(f.get("instance") or "")
                 dest = page_url("/tiers", lib=inst if inst != "*" else None, at="legacy") + "#legacy"
+                if f.get("back") == "organise":         # Organise's Up, Down and Place: back to that page
+                    dest = page_url(ORGANISE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if f.get("preset") == "low":
                     done = svc.stage_legacy_preset(inst)
                 elif "preset" in f:

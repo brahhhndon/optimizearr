@@ -275,7 +275,7 @@ KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "s
                        "merge_qualities", "features", "url", "discovery_url", "api_key_env", "rename", "naming",
                        "score_profiles", "group_relabel", "pack", "quality_profiles", "delay_profiles",
                        "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "verify_cases", "archived", "uhd",
-                       "custom_formats"}
+                       "custom_formats", "custom_tiers"}
 KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions", "sweep", "ladders", "instances", "service",
                      "queue_clean", "fleet", "prowlarr", "qbit", "import_check", "trash_watch", "cloudflare",
                      "plex", "tautulli", "bazarr", "seerr", "sab", "sub_audit", "storage",
@@ -636,6 +636,13 @@ class Model:
                 cfe = custom_format_errors(cfg["custom_formats"])
                 if cfe:
                     die(f"config: instance {inst} custom_formats: " + "; ".join(cfe[:5]))
+            if cfg.get("custom_tiers") is not None:
+                if cfg["mode"] != "tiered":
+                    die(f"config: instance {inst} custom_tiers need a Managed (tiered) library: a {cfg['mode']} one "
+                        "has no ranks of yours to add to")
+                cte = custom_tier_errors(cfg["custom_tiers"])
+                if cte:
+                    die(f"config: instance {inst} custom_tiers: " + "; ".join(cte[:5]))
             if not isinstance(cfg.get("uhd", False), bool):
                 die(f"config: instance {inst} uhd must be true or false")
             if not isinstance(cfg.get("archived", False), bool):
@@ -877,6 +884,64 @@ def custom_format_errors(cfs):
                     except re.error as e:
                         errs.append(f"{sw_}: the regex doesn't compile ({e})")
     return errs
+
+
+# custom_tiers: ranks of the owner's own in one Managed library (the Organise page stages them; docs/tiers.md, "Your
+# own ranks"). Each is one format, "Your rank: NAME", matched by release group, scored like a rank (never a bonus)
+CUSTOM_TIER_PREFIX = "Your rank: "
+CUSTOM_TIERS_MAX, CUSTOM_TIER_GROUPS_MAX = 12, 40
+CUSTOM_TIER_SCORE_RANGE = (0, 10000)
+CUSTOM_TIER_CODECS = ("any", "x265", "x264")
+CUSTOM_TIER_NAME_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,39}\Z")
+CUSTOM_TIER_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
+
+
+def custom_tier_errors(cts):
+    """what is wrong with an instance's custom_tiers (empty when nothing): a list of {"name", "groups", "score",
+    "codec"}, names unique, a group in one tier only"""
+    if not isinstance(cts, list):
+        return ['must be a list of {"name": ..., "groups": [...], "score": ..., "codec": "any"}']
+    errs, seen, groups = [], set(), {}
+    if len(cts) > CUSTOM_TIERS_MAX:
+        errs.append(f"at most {CUSTOM_TIERS_MAX} ranks")
+    for i, ct in enumerate(cts):
+        w = f"entry {i + 1}"
+        if not isinstance(ct, dict):
+            errs.append(f"{w} is not an object")
+            continue
+        bad = set(ct) - {"name", "groups", "score", "codec"} - {k for k in ct if k.startswith("_")}
+        if bad:
+            errs.append(f"{w} has unknown keys {sorted(bad)}")
+        n = ct.get("name")
+        if not (isinstance(n, str) and CUSTOM_TIER_NAME_RX.match(n) and n.strip() == n):
+            errs.append(f"{w}: name is 1 to 40 letters, digits, spaces and . _ + - ( ), starting with a letter or digit")
+            continue
+        w = f"'{n}'"
+        if n.lower() in seen:
+            errs.append(f"{w} is named twice")
+        seen.add(n.lower())
+        sc = ct.get("score")
+        lo, hi = CUSTOM_TIER_SCORE_RANGE
+        if not (isinstance(sc, int) and not isinstance(sc, bool) and lo <= sc <= hi):
+            errs.append(f"{w}: score is a whole number from {lo} to {hi}")
+        if ct.get("codec", "any") not in CUSTOM_TIER_CODECS:
+            errs.append(f"{w}: codec is one of {', '.join(CUSTOM_TIER_CODECS)}")
+        gs = ct.get("groups")
+        if not (isinstance(gs, list) and 0 < len(gs) <= CUSTOM_TIER_GROUPS_MAX and
+                all(isinstance(g, str) and CUSTOM_TIER_GROUP_RX.match(g) for g in gs)):
+            errs.append(f"{w}: groups is a list of 1 to {CUSTOM_TIER_GROUPS_MAX} release group names (letters, digits "
+                        "and . _ + - only)")
+            continue
+        for g in gs:
+            if g.lower() in groups and groups[g.lower()] != n.lower():
+                errs.append(f"{w}: {g} is in another of your ranks too; a group goes in one")
+            groups[g.lower()] = n.lower()
+    return errs
+
+
+def custom_tier_cf(name):
+    """the format a custom tier builds"""
+    return CUSTOM_TIER_PREFIX + name
 
 
 def custom_format_body(cf):
@@ -1371,6 +1436,8 @@ class Builder:
         tx = [spec("x264", "ReleaseTitleSpecification", self.m.rx("x264"), required=True)] if x264_text else []
         for g in ("t1", "t2", "t3"):          # listed x264 groups keep their tier score: the size rule rescues the rest
             known |= set(lists[g])
+        # a group in one of the owner's own ranks keeps that rank's score, like a listed group
+        known |= {g for ct in self.custom_tiers() for g in ct["groups"]}
 
         # the Bluray tie-breaker goes with the rescue: never on a listed group (its tier score stands) or another
         # legacy label; a legacy import keeps it (its Large score is its own, "Large x264 (legacy import)")
@@ -1386,6 +1453,44 @@ class Builder:
                               spec("Not a listed group", "ReleaseGroupSpecification", self.group_alt(known),
                                    negate=True, required=True)], 0))
         return [(n, sp, S["large264"] - base) for n, sp, base in out]
+
+    def custom_tiers(self):
+        """the library's own ranks (custom_tiers), as the config has them; [] when none or not a Managed library"""
+        cts = self.cfg.get("custom_tiers") if self.cfg.get("mode") == "tiered" else None
+        return [ct for ct in cts if isinstance(ct, dict)] if isinstance(cts, list) else []
+
+    def custom_tier_refusal(self, groups):
+        """why these groups can't go in one of the owner's own ranks in this library, in words, or None: a group the
+        library's rank data still ranks (it would score two ranks at once) or a legacy label (it has its own place)"""
+        tags = {tag.lower() for _, tag in self.d["legacy_labels"].values()}
+        for g in groups:
+            if g.lower() in tags:
+                return (f"{g} is a legacy label: place it with Rank it like on Ranks → Legacy labels, not in a rank "
+                        "of your own")
+            pos = rank_positions(self.d, g)
+            if pos:
+                return (f"{g} is still ranked in {self.name} ({', '.join(pos)}): move it out first (What if → no "
+                        "rank, in this library only), or the Organise page's form does it for you")
+        return None
+
+    def custom_tier_formats(self):
+        """[(format name, conditions, score)] for the library's own ranks. A group its rank data still ranks, or a
+        legacy label, stops the build in words (fail closed: never a file scoring two ranks)"""
+        out = []
+        for ct in self.custom_tiers():
+            why = self.custom_tier_refusal(ct["groups"])
+            if why:
+                die(f"config: instance {self.name} custom_tiers '{ct['name']}': {why}")
+            specs = []
+            codec = ct.get("codec", "any")
+            if codec == "x265":
+                specs.append(spec("x265/HEVC", "ReleaseTitleSpecification", self.m.rx("x265"), required=True))
+            elif codec == "x264":
+                specs.append(spec("Not x265", "ReleaseTitleSpecification", self.m.rx("x265"), negate=True,
+                                  required=True))
+            specs += self.group_tier_specs("custom", ct["groups"])
+            out.append((custom_tier_cf(ct["name"]), specs, ct["score"]))
+        return out
 
     def not_legacy(self, lo=False):
         out = [spec("Not legacy x264", "ReleaseGroupSpecification", "^(LEGACY264)$", True, True),
@@ -1532,6 +1637,11 @@ class Builder:
             if key == "legacy264hq" and not self.m.feat(self.name, "hq_label"):
                 continue
             add(cfname, self.group_tier_specs("legacy", [tag]), S[key])
+        # the owner's own ranks (custom_tiers): one format each, by release group, scored like a rank
+        R["custom_cf"] = []
+        for cfname, specs, sc in self.custom_tier_formats():
+            add(cfname, specs, sc)
+            R["custom_cf"].append(cfname)
         lq = [g for g in d["lq_groups"] if g not in cfg.get("lq_exclude", [])]
         add("LQ", self.group_tier_specs("lq", lq), S["lq"])
         add("LQ groups (last resort)", self.group_tier_specs("lq", d["lq_soft"]), S["lq_soft"])
@@ -3119,6 +3229,12 @@ def profile_target(R, prof, builder):
         # scores, a planned change like any score; never a format of the tool's own
         for n in (builder.cfg.get("zero_formats") or []) if isinstance(builder.cfg.get("zero_formats"), list) else []:
             if isinstance(n, str) and n not in scores and n not in R["cfs"]:
+                scores[n] = 0
+        # one of the owner's own ranks taken out of the config (or renamed): its old format stops scoring, so no
+        # group keeps a rank's points after its rank is gone
+        for fi in prof.get("formatItems") or []:
+            n = fi.get("name") if isinstance(fi, dict) else None
+            if isinstance(n, str) and n.startswith(CUSTOM_TIER_PREFIX) and n not in R["cfs"] and n not in scores:
                 scores[n] = 0
     return scores, th, fields
 
@@ -4895,7 +5011,8 @@ def cf_score_headroom(model, name, R=None, fmt=None):
     stack = bonus_stack(R) - own
     floor = th.get("minFormatScore", 0)
     x264 = [d["x264_tier_cf"][g] for g in ("t1", "t2", "t3")] + ["Large x264 (other group)"]
-    top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] + [0])
+    top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] +
+              [S[c] for c in R.get("custom_cf") or () if c in S] + [0])
     lad = [t for t in ("prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid") if t in b.ladder()]
     gaps = [eff[a] - eff[b_] for a, b_ in zip(lad, lad[1:])]
     # a library whose rank scores are overridden on purpose (a compressed ladder) skips the gap rule, as
@@ -4917,7 +5034,8 @@ def tiered_score_invariants(model, name, R):
     mu, floor = th.get("minUpgradeFormatScore", 1), th.get("minFormatScore", 0)
     stack = bonus_stack(R)
     x264 = [d["x264_tier_cf"][g] for g in ("t1", "t2", "t3")] + ["Large x264 (other group)"]
-    top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] + [0])
+    top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] +
+              [S[c] for c in R.get("custom_cf") or () if c in S] + [0])
     fails = []
     lad = [t for t in ("prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid") if t in b.ladder()]
     gaps = [eff[a] - eff[b_] for a, b_ in zip(lad, lad[1:])]
@@ -10890,7 +11008,8 @@ def rank_moves_from_copy(copy_d, shipped):
 def _ranks(names, R):
     """the rank formats a file matches, best first: x265 ranks (ladder order), then x264 Tier 1-3 and LQ"""
     tiers = [c for c in dict.fromkeys(R["tier_cf"].values()) if c in names]
-    return tiers + sorted(c for c in names if c.startswith(("x264 Tier", "LQ")))
+    own = [c for c in R.get("custom_cf") or () if c in names]
+    return tiers + own + sorted(c for c in names if c.startswith(("x264 Tier", "LQ")))
 
 
 def _label(names, R):
@@ -10915,6 +11034,38 @@ def _whatif_score(builder, R, names, profile):
     if v and v in (R.get("variants") or []):
         sc.update(builder.variant_scores(R, v)[0])
     return sum(sc.get(c, 0) for c in names)
+
+
+def ladder_row_label(names, R):
+    """the ladder row a file sits on, for the Organise page: its rank (as _label: an x265 rank, one of the owner's own,
+    an x264 tier or LQ), else its legacy label's format, else a Large x264 format, else (no rank)"""
+    if _ranks(names, R):
+        return _label(names, R)
+    leg = sorted(c for c in names if c.startswith("Legacy import"))
+    return leg[0] if leg else _label(names, R)
+
+
+LADDER_FILES_MAX = 50000         # files one library's Organise counts read from the audit snapshot
+
+
+def ladder_file_scores(model, name, files):
+    """[(row label, score, profile)] for each file of Managed library `name` (the audit snapshot's file dicts), scored
+    offline with the library's formats as `model` builds them (no arr call). A file the snapshot can't describe (no
+    size) is left out"""
+    b = Builder(model, name)
+    R = b.build()
+    cfs = list(R["cfs"].values())
+    app = (model.inst(name) or {}).get("app")
+    out = []
+    for f in (files or [])[:LADDER_FILES_MAX]:
+        if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
+            continue
+        prof = str(f.get("profile") or "")
+        res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
+        names = evaluate(cfs, str(f.get("name") or ""), app, group=str(f.get("group") or ""),
+                         size_gib=f["size"] / 1024 ** 3, release_type=1, resolution=res or 1080)
+        out.append((ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof))
+    return out
 
 
 def what_if(model, moves, state_dir=None, limit=200, library=None):

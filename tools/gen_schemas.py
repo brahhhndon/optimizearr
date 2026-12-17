@@ -37,6 +37,13 @@ INSTANCE_TYPES = {"app": {"enum": ["radarr", "sonarr"]}, "mode": {"enum": ["tier
                       "properties": {"name": STR, "score": {"type": "integer", "minimum": -10000, "maximum": 10000},
                                      "includeCustomFormatWhenRenaming": BOOL,
                                      "specifications": {"type": "array", "minItems": 1, "maxItems": 20}}}},
+                  "custom_tiers": {"type": "array", "maxItems": T.CUSTOM_TIERS_MAX, "items": {
+                      "type": "object", "required": ["name", "groups", "score"],
+                      "properties": {"name": STR, "groups": {"type": "array", "minItems": 1,
+                                                             "maxItems": T.CUSTOM_TIER_GROUPS_MAX, "items": STR},
+                                     "score": {"type": "integer", "minimum": T.CUSTOM_TIER_SCORE_RANGE[0],
+                                               "maximum": T.CUSTOM_TIER_SCORE_RANGE[1]},
+                                     "codec": {"enum": list(T.CUSTOM_TIER_CODECS)}}}},
                   "verify_cases": {"type": "array", "items": {
                       "type": "object", "required": ["title"], "additionalProperties": False,
                       "properties": {"title": STR, "must": STRS, "not": STRS, "_why": {}}}}}

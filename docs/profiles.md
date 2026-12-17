@@ -27,6 +27,10 @@ Only the keys you write are managed. Every other field stays as the arr sent it 
 sizes inside a profile). Nothing is deleted: a delay or release profile the config doesn't name is left as it is and
 listed as a `note:` in the plan.
 
+To see where each profile's cutoff falls on a library's ladder, open **Ranks → Organise**: a dashed line per cutoff,
+read from the last Apps check, with the files below it (upgrade candidates) counted. See
+[tiers.md](tiers.md#organise-ranks-and-your-own-ranks).
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow

@@ -85,6 +85,22 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
     Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
     Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
+  - **Your own ranks** (Ranks → Organise, 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
+    remove | up | down | place, `key` (the rank's name, for all but add), `name`, `groups` (space or comma
+    separated), `codec` = any | x265 | x264, `place` (a place token of that library's ladder, as Rank it like)) stages
+    one entry of that library's `custom_tiers` into the pending `instances.json`, never an arr call. Only a Managed
+    library of the config; Read only, Language guards only and add-on libraries are refused. Name and groups are
+    checked by fixed patterns (`CUSTOM_TIER_NAME_RX`, `CUSTOM_TIER_GROUP_RX`, ending in `\Z`); a legacy label, a group
+    in another of the library's own ranks and a group that is the only one in its x265 rank are refused. Cap: 12
+    ranks a library, 40 groups a rank, score 0 to 10000 (`custom_tier_errors`, also the config check). A group the
+    library still ranks gets a staged library rank move to `none` in the same press (the usual `/changes/move` checks,
+    `move_refusal`); the moves and the rank are written together under the pending lock, and if any part fails (the
+    staged config must load in `arrtool.Model`, build and pass the ladder invariants) everything staged by that press
+    is put back. Add, edit and remove need a confirm page (`confirmed=1`; remove is amber); up, down and place stage
+    at once (a score change of one of the owner's own rows, as Rank it like does). Journaled before the write (`custom-tier:<do>`,
+    attempt → ok / error: library, rank name, score, the groups moved and the file only). Undo: Unstage on Changes before Apply; after Apply, stage the
+    old place or Remove…, or Roll back… (instances.json is kept in `state/config-backups/`). A removed rank's format
+    is scored 0 by the next plan, never deleted.
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
