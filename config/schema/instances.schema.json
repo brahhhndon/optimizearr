@@ -776,6 +776,9 @@
      "properties": {
       "codec_rules": {},
       "edition_traps": {},
+      "file_marker": {
+       "type": "boolean"
+      },
       "hq_label": {},
       "language_blocks": {},
       "language_guards": {},

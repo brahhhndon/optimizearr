@@ -66,7 +66,7 @@ INSTANCE_TYPES["naming"] = NAMING
 
 
 def instances_schema():
-    inst = closed(T.KNOWN_INSTANCE_KEYS, dict(INSTANCE_TYPES, features=closed(T.KNOWN_FEATURES)))
+    inst = closed(T.KNOWN_INSTANCE_KEYS, dict(INSTANCE_TYPES, features=closed(T.KNOWN_FEATURES, {"file_marker": BOOL})))
     inst["required"] = ["app", "mode"]
     inst["allOf"] = [{"if": {"properties": {"mode": {"const": "tiered"}}, "required": ["mode"]},
                       "then": {"required": ["ladder"]}},

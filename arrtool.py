@@ -268,7 +268,7 @@ def load_overlay(path):
 
 # ================================================================= model: data + config + overlay
 KNOWN_FEATURES = {"variants", "season_pack_bonus", "language_guards", "language_blocks", "lo_label", "hq_label", "codec_rules", "size_floor",
-                  "profile_language_any", "edition_traps"}
+                  "profile_language_any", "edition_traps", "file_marker"}
 KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "score_overrides", "adopt", "delete_profiles",
                        "fallback_season_pack", "drop_specs", "drop_release_type_specs", "set_spec_values", "delete_cfs", "bonus",
                        "tier_names", "extra_names", "lq_exclude", "large264", "streaming", "thresholds", "remux",
@@ -622,6 +622,9 @@ class Model:
             badf = set(feats) - KNOWN_FEATURES
             if badf:
                 die(f"config: instance {inst} has unknown features {sorted(badf)}")
+            if "file_marker" in feats and not isinstance(feats["file_marker"], bool):
+                die(f"config: instance {inst} features.file_marker must be true or false (false: no file marker and "
+                    "no x264 size rules)")
             for vc in cfg.get("verify_cases") or []:
                 if not (isinstance(vc, dict) and isinstance(vc.get("title"), str) and vc["title"].strip()
                         and all(isinstance(vc.get(k, []), list) and all(isinstance(x, str) for x in vc.get(k, []))
@@ -1965,10 +1968,49 @@ def cf_matches(cf, ctx, app):
     return True
 
 
-def evaluate(cfs, title, app, **over):
-    ctx = _parse_ctx(title)
+# the arrs' own media extensions (MediaFiles/FileExtensions.cs, plus .par2/.nzb): their parser strips one from the
+# end of a release title before any format sees it (Parser.ParseMovieTitle / ParseTitle -> RemoveFileExtension)
+ARR_MEDIA_EXT_RX = re.compile(
+    r"\.(?:mkv|mp4|m4v|avi|ts|m2ts|mts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|"
+    r"asf|m2v|strm|nuv|qt|par2|nzb)\Z", re.I)
+
+
+def release_title(title):
+    """a release title as the arr's formats see it: one trailing media extension stripped"""
+    t = str(title or "")
+    return ARR_MEDIA_EXT_RX.sub("", t) if ARR_MEDIA_EXT_RX.search(t) else t
+
+
+def evaluate(cfs, title, app, filename=None, **over):
+    """the formats `cfs` that match. A release (filename None): its title with a trailing media extension stripped,
+    as the arr parses it. A file on disk: its title (scene name, else file name) and its file name WITH the
+    extension (`filename`), which title conditions see too (ReleaseTitleSpecification matches either), as the
+    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath))."""
+    if filename:
+        ctx = _parse_ctx(title)
+        ctx["filename"] = str(filename)
+    else:
+        ctx = _parse_ctx(release_title(title))
     ctx.update(over)
     return {c["name"] for c in cfs if cf_matches(c, ctx, app)}
+
+
+def _base_name(p):
+    """the last part of a path the arr stores (either slash: an arr on Windows writes backslashes)"""
+    return re.split(r"[\\/]", str(p or ""))[-1]
+
+
+def stored_file_name(f):
+    """the file name, with its extension, of a file the audit snapshot saw (snapshot_file's "file"). A snapshot from
+    before 1.0.9 has none: its name is the file name when no scene name was kept, else the scene name, whose file
+    is taken as .mkv (the arrs' usual container)"""
+    v = f.get("file") if isinstance(f, dict) else None
+    if isinstance(v, str) and v:
+        return v
+    name = str((f or {}).get("name") or "") if isinstance(f, dict) else ""
+    if not name:
+        return ""
+    return name + ".mkv" if f.get("scene") else _base_name(name)
 
 
 # ================================================================= HTTP client (protected instances cannot write)
@@ -4287,8 +4329,264 @@ def cf_spec_diff(mine, ladder, app=None):
     return "differs", out[:3]
 
 
-def plan_instance(model, name, app, live):
-    """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure)."""
+# ================================================================= the file marker and its two-round rollout (1.0.9)
+# One 0-point format, "File on disk", tells a file on disk from a release: its Release Title condition matches a
+# media extension, which a stored file's name carries and a release title never does (the arr strips it). The
+# formats that rely on it are laid on in a second plan/apply round, only after plan has read, read-only, that the
+# live arr behaves: stored files list the marker, a test release does not.
+FILE_MARKER_CF = "File on disk"
+FILE_MARKER_KEPT_CF = "x264 kept (listed group)"
+FILE_MARKER_LARGE_CF = "Large x264 (other group)"
+# the formats a release must never list (verify X9 d)
+FILE_MARKER_FILE_ONLY = (FILE_MARKER_CF, FILE_MARKER_LARGE_CF, "Large x264 Bluray source", FILE_MARKER_KEPT_CF)
+FILE_MARKER_TEST = {"radarr": "Optimizearr.Marker.Check.2020.1080p.BluRay.x264-NOGRP",
+                    "sonarr": "Optimizearr.Marker.Check.S01E01.1080p.BluRay.x264-NOGRP"}
+FILE_MARKER_OFF_WORDS = ("set instances.{name}.features.file_marker: false to keep 1.0.9 without the size rules; "
+                         "nothing has changed")
+FILE_MARKER_SERIES_CAP = 80        # series whose file lists the check reads at most (as the size guard's check)
+
+
+def file_marker_on(model, name):
+    """features.file_marker: on unless set to false"""
+    f = (model.inst(name) or {}).get("features") or {}
+    return not (isinstance(f, dict) and f.get("file_marker") is False)
+
+
+def file_marker_rx(R):
+    """the media-extension regex of the desired 'File on disk' format, or None when the build has none"""
+    c = (R.get("cfs") or {}).get(FILE_MARKER_CF)
+    for s in (c or {}).get("specifications") or []:
+        if s.get("implementation") == "ReleaseTitleSpecification" and not s.get("negate"):
+            v = sval(s)
+            return v if isinstance(v, str) and v else None
+    return None
+
+
+def _has_marker_spec(cf, rx):
+    return any(isinstance(sval(s), str) and rx in sval(s) for s in (cf or {}).get("specifications") or [])
+
+
+def marker_formats(R):
+    """the desired formats (the marker itself left out) with a condition built on the marker's regex: the ones that
+    wait for round 2"""
+    rx = file_marker_rx(R)
+    if not rx:
+        return []
+    return sorted(n for n, c in (R.get("cfs") or {}).items() if n != FILE_MARKER_CF and _has_marker_spec(c, rx))
+
+
+def rollout_stage(model, name, R, live_cfs):
+    """None (no marker in this build: not Managed, or features.file_marker false), "P0" (the marker is missing or
+    differs), "P1" (the marker is in place, a format that relies on it is not), "P2" (everything is in place)"""
+    if R.get("mode") != "tiered" or not file_marker_on(model, name):
+        return None
+    probe, rx = (R.get("cfs") or {}).get(FILE_MARKER_CF), file_marker_rx(R)
+    if not probe or not rx:
+        return None
+    by = {c.get("name"): c for c in live_cfs or [] if isinstance(c, dict)}
+    have = by.get(FILE_MARKER_CF)
+    if have is None or norm(dict(have, **probe)) != norm(have):
+        return "P0"
+    for n in marker_formats(R):
+        if n not in by or not _has_marker_spec(by[n], rx):
+            return "P1"
+    return "P2"
+
+
+def hold_for_rollout(ops, stage, checked=False):
+    """round 1 of 2 (or the round-1 view of a library between rounds): only the ops that create or fix 'File on
+    disk' stay; every other change is held, counted in one note. ops["rollout"]["held"] makes execute() leave every
+    profile as it is too (it re-derives profiles from the desired state)."""
+    keep_c = [b for b in ops["cf_create"] if b.get("name") == FILE_MARKER_CF]
+    keep_u = [u for u in ops["cf_update"] if (u.get("body") or {}).get("name") == FILE_MARKER_CF
+              and u.get("old_name") == FILE_MARKER_CF]
+    held_f = len(ops["cf_create"]) + len(ops["cf_update"]) + len(ops["cf_delete"]) - len(keep_c) - len(keep_u)
+    held_p = len(ops["profile_create"]) + len(ops["profile_update"]) + len(ops["profile_delete"])
+    held_o = (1 if ops["qdef_update"] else 0) + (1 if ops["mm_update"] else 0) + len(ops["moves"]) + sum(
+        len(ops.get(k) or []) for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update",
+                                        "qsize_profile_update"))
+    ops["cf_create"], ops["cf_update"], ops["cf_delete"] = keep_c, keep_u, []
+    ops["profile_create"], ops["profile_update"], ops["profile_delete"] = [], [], []
+    ops["qdef_update"], ops["mm_update"], ops["moves"] = None, None, []
+    for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update", "qsize_profile_update"):
+        if k in ops:
+            ops[k] = []
+    ops["own_replaced"] = [r for r in ops.get("own_replaced") or [] if FILE_MARKER_CF in (r.get("name"), r.get("to"))]
+    ops["rollout"] = {"stage": stage, "held": True, "held_formats": held_f, "held_profiles": held_p,
+                      "held_other": held_o}
+    what = f"{held_f} format, {held_p} profile changes" + (f", {held_o} other change(s)" if held_o else "")
+    if stage == "P0":
+        ops["notes"].append(f"rollout round 1 of 2: only '{FILE_MARKER_CF}' (0 points) is planned; held until round "
+                            f"2: {what} (the file marker must be proven first). Apply, then plan again")
+    else:
+        ops["notes"].append(f"rollout round 2 of 2 pending: held until round 2: {what} (the file marker must be "
+                            "proven first: plan checks it, then Apply)")
+    return ops
+
+
+def rollout_words(ops):
+    """'' or the rollout state in a few words, for doctor and audit"""
+    ro = ops.get("rollout") or {}
+    if not ro.get("held"):
+        return ""
+    return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
+
+
+def held_invariant_filter(model, name, R, live, ops, fails):
+    """a held round is not the desired state by design (its scores are the old ones, a new library has none yet):
+    on it only the failures that the live state does not already have count, plus every failure of the desired
+    scores themselves (tiered_score_invariants), so a held round can't hide a broken score override"""
+    if not (ops.get("rollout") or {}).get("held"):
+        return fails
+    base = set(invariants(model, name, R, live["cfs"], live["profiles"]) + resource_invariants(name, R, live))
+    own = set(tiered_score_invariants(model, name, R)) if R.get("mode") == "tiered" else set()
+    return [f for f in fails if f not in base or f in own]
+
+
+def _library_files(cli, app, live):
+    """the library's file records (not scored): Radarr's from the movie list, Sonarr's per series (at most
+    FILE_MARKER_SERIES_CAP series with files). A generator: the gate stops once it has what it needs."""
+    if app == "radarr":
+        for m in live.get("items") or []:
+            if isinstance(m, dict) and isinstance(m.get("movieFile"), dict):
+                yield m["movieFile"]
+        return
+    n = 0
+    for sr in live.get("items") or []:
+        if not isinstance(sr, dict) or not sr.get("id"):
+            continue
+        st = sr.get("statistics") if isinstance(sr.get("statistics"), dict) else {}
+        if st.get("episodeFileCount") == 0:
+            continue
+        n += 1
+        if n > FILE_MARKER_SERIES_CAP:
+            return
+        for f in cli.get(f"/episodefile?seriesId={sr['id']}") or []:
+            if isinstance(f, dict):
+                yield f
+
+
+_QUALITY_SOURCE = {"bluray": "bluray", "blurayraw": "bluray", "webdl": "webdl", "web": "webdl", "webrip": "webrip",
+                   "tv": "hdtv", "television": "hdtv"}
+
+
+def _predicted_file_formats(cfs, f, app):
+    """what `cfs` should list on stored file `f` (an arr file record), scored offline as the arr scores a file"""
+    q = (f.get("quality") or {}).get("quality") or {}
+    kw = {"group": f.get("releaseGroup") or "", "size_gib": (f.get("size") or 0) / 1024 ** 3, "release_type": 1,
+          "resolution": q.get("resolution") or 1080}
+    src = _QUALITY_SOURCE.get(str(q.get("source") or "").lower())
+    if src:
+        kw["source"] = src
+        if str(q.get("source") or "").lower() == "blurayraw" or str(q.get("modifier") or "").lower() == "remux":
+            kw["modifier"] = 5
+    name = f.get("sceneName") or f.get("relativePath") or f.get("path") or ""
+    return evaluate(cfs, name, app, filename=_base_name(f.get("relativePath") or f.get("path") or ""), **kw)
+
+
+def file_marker_checks(model, name, cli, app, live, R, parts="abcdef"):
+    """verify X9 (parts a-f) and plan's round-2 gate (parts "bd"), read-only: GET /moviefile/{id},
+    /episodefile?seriesId= and /episodefile/{id}, /parse. -> {"checks": [(label, ok)], "notes": [...]}"""
+    rx = file_marker_rx(R)
+    out = {"checks": [], "notes": []}
+    if not rx:
+        return out
+    by = {c.get("name"): c for c in live.get("cfs") or [] if isinstance(c, dict)}
+
+    def scored(f):
+        return {cf.get("name") for cf in ((cli.get(f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{f['id']}")
+                                           or {}).get("customFormats") or []) if isinstance(cf, dict)}
+    if "a" in parts:
+        have, probe = by.get(FILE_MARKER_CF), R["cfs"][FILE_MARKER_CF]
+        out["checks"].append((f"'{FILE_MARKER_CF}' exists with its exact condition",
+                              have is not None and norm(dict(have, **probe)) == norm(have)))
+        bad = [p.get("name") for p in live.get("profiles") or []
+               if any(fi.get("score") for fi in p.get("formatItems") or [])
+               and next((fi.get("score") for fi in p.get("formatItems") or [] if fi.get("name") == FILE_MARKER_CF),
+                        None) != 0]
+        out["checks"].append((f"'{FILE_MARKER_CF}' scores 0 in every scored profile" +
+                              (f" (not in {', '.join(repr(x) for x in bad[:3])})" if bad else ""), not bad))
+    full = any(p in parts for p in "cef")
+    marked, outside, kept, big = [], 0, None, None
+    want = [c for c in (FILE_MARKER_KEPT_CF, FILE_MARKER_LARGE_CF) if c in R["cfs"]]
+    if "e" in parts and not (model.inst(name) or {}).get("large264", True):
+        want = [c for c in want if c != FILE_MARKER_LARGE_CF]
+    cfs = [R["cfs"][c] for c in want]
+    lim = (model.d.get("large264") or {}).get(app) or {}
+    if "b" in parts or full:
+        for f in _library_files(cli, app, live):
+            fn = _base_name(f.get("relativePath") or f.get("path") or "")
+            if not fn or f.get("id") is None:
+                continue
+            if _rx(rx).search(fn):
+                if len(marked) < 3:
+                    marked.append(f)
+            else:
+                outside += 1
+            if full and cfs and (kept is None or big is None) and file_codec(f) in ("x264", "?"):
+                got = _predicted_file_formats(cfs, f, app)
+                if kept is None and FILE_MARKER_KEPT_CF in got:
+                    kept = f
+                sz = (f.get("size") or 0) / 1024 ** 3
+                if big is None and FILE_MARKER_LARGE_CF in got and f.get("releaseGroup") and \
+                        (lim.get("min") is None or sz > lim["min"]) and (lim.get("max") is None or sz <= lim["max"]):
+                    big = f
+            if not full and len(marked) >= 3:
+                break
+    if "b" in parts:
+        for f in marked:
+            fn = _base_name(f.get("relativePath") or f.get("path") or "")
+            out["checks"].append((f"file '{fn[-60:]}' lists '{FILE_MARKER_CF}'", FILE_MARKER_CF in scored(f)))
+        if not marked:
+            out["notes"].append("no file to check yet; verify re-checks the marker once one exists")
+    if "d" in parts:
+        for t in (FILE_MARKER_TEST[app], FILE_MARKER_TEST[app] + ".mkv"):
+            res = cli.get("/parse?title=" + urllib.parse.quote(t)) or {}
+            info = res.get("parsedMovieInfo") or res.get("parsedEpisodeInfo")
+            hit = sorted({cf.get("name") for cf in res.get("customFormats") or [] if isinstance(cf, dict)}
+                         & set(FILE_MARKER_FILE_ONLY))
+            if not info:
+                out["checks"].append((f"test release '{t}': the arr's parser did not read it, so the marker "
+                                      "can't be proven", False))
+            else:
+                out["checks"].append((f"test release '{t}' lists " + (", ".join(repr(x) for x in hit) if hit else
+                                                                      "no file-only format"), not hit))
+    if "c" in parts and FILE_MARKER_KEPT_CF in R["cfs"]:
+        if kept is not None:
+            fn = _base_name(kept.get("relativePath") or kept.get("path") or "")
+            out["checks"].append((f"listed-group x264 file '{fn[-60:]}' lists '{FILE_MARKER_KEPT_CF}'",
+                                  FILE_MARKER_KEPT_CF in scored(kept)))
+        else:
+            out["notes"].append(f"no listed-group x264 1080p file to test '{FILE_MARKER_KEPT_CF}' on")
+    if "e" in parts and FILE_MARKER_LARGE_CF in [c for c in want]:
+        if big is not None:
+            fn = _base_name(big.get("relativePath") or big.get("path") or "")
+            out["checks"].append((f"big unknown-group x264 file {(big.get('size') or 0) / 1024 ** 3:.1f} GiB "
+                                  f"'{fn[-60:]}' lists '{FILE_MARKER_LARGE_CF}'", FILE_MARKER_LARGE_CF in scored(big)))
+        else:
+            out["notes"].append("no big unknown x264 file to test")
+    if "f" in parts and outside:
+        out["notes"].append(f"{outside} file(s) have an extension outside the media list: they score as releases")
+    return out
+
+
+def rollout_gate(model, name, cli, app, live, say=print):
+    """plan's (and apply's) round-2 check as plan_instance calls it: -> (ok, first failure). Prints what it read."""
+    def check(R):
+        x = file_marker_checks(model, name, cli, app, live, R, parts="bd")
+        for label, ok in x["checks"]:
+            say(f"  [{'ok' if ok else 'FAIL':4}] {name}: file marker: {label}")
+        for nt in x["notes"]:
+            say(f"  note: {name}: {nt}")
+        bad = [label for label, ok in x["checks"] if not ok]
+        return (not bad), (bad[0] if bad else "")
+    return check
+
+
+def plan_instance(model, name, app, live, rollout_check=None):
+    """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure, but for rollout_check: a read-only callable(R) ->
+    (ok, why) that proves the file marker before round 2. Without one, a library between rounds gets its round-1
+    view: verify, drift and the post-apply re-plan see it as done until round 2 is planned)."""
     if (model.inst(name) or {}).get("mode") == "tiered" and is_4k(name, model):
         die(TIERED_4K_MSG.format(inst=name))      # never build the 1080p HDR block into a 4K library
     b = Builder(model, name)
@@ -4591,6 +4889,20 @@ def plan_instance(model, name, app, live):
             if base not in live_names:
                 die(f"{name}: variant '{to}' needs base profile '{base}', which does not exist")
             ops["profile_create"].append({"name": to, "base": base, "variant": v})
+    # ---- the file marker's two rounds: round 1 writes only 'File on disk'; round 2 only after it is proven live
+    stage = rollout_stage(model, name, R, cfs)
+    if stage == "P0" or (stage == "P1" and rollout_check is None):
+        hold_for_rollout(ops, stage)
+    elif stage == "P1":
+        ok, why = rollout_check(R)
+        if not ok:
+            die(f"{name}: the file marker check failed ({why}): plan refuses round 2 of the 1.0.9 rollout. "
+                + FILE_MARKER_OFF_WORDS.format(name=name))
+        ops["rollout"] = {"stage": stage, "held": False}
+        ops["notes"].append(f"rollout round 2 of 2: the file marker was checked on the live library ('{FILE_MARKER_CF}' "
+                            "on stored files, not on a test release); every held change is planned now")
+    elif stage == "P2":
+        ops["rollout"] = {"stage": stage, "held": False}
     return ops, R
 
 
@@ -5192,10 +5504,12 @@ class MemArr:
         raise RuntimeError(f"{method} {path}: HTTP 404 ")
 
     def _scored_file(self, f):
-        """like the real apps: score the file on its scene name (or file name), group and size"""
+        """like the real apps: score the file on its scene name (or file name), its file name with the extension,
+        group and size"""
         name = f.get("sceneName") or f.get("relativePath") or f.get("path") or ""
         q = ((f.get("quality") or {}).get("quality") or {})
-        names = evaluate(self.cfs, name, self.app, group=f.get("releaseGroup") or "",
+        names = evaluate(self.cfs, name, self.app, filename=_base_name(f.get("relativePath") or f.get("path") or ""),
+                         group=f.get("releaseGroup") or "",
                          size_gib=(f.get("size") or 0) / 1024 ** 3, release_type=1,
                          resolution=q.get("resolution") or 1080)
         f["customFormats"] = [{"name": n} for n in sorted(names)]
@@ -5577,7 +5891,10 @@ def execute(model, cli, ops, R, log, readback=True):
     profiles = cli.get("/qualityprofile")
     want_scored = set(b.cfg.get("score_profiles") or [])
     settings = R.get("profile_settings") or {}
-    for p in profiles:
+    # rollout round 1 of 2 (hold_for_rollout): the profiles stay exactly as they are; the arr gives the new marker a
+    # 0 in every profile itself
+    held = bool((ops.get("rollout") or {}).get("held"))
+    for p in [] if held else profiles:
         if p["name"] in R["delete_profiles"]:
             continue
         if any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or p["name"] in want_scored:
@@ -6276,9 +6593,10 @@ def cmd_doctor(model, args):
             ops, R = plan_instance(model, n, app, live)
             cfs2, prof2, qd2 = simulate(model, n, app, live, ops, R)
             f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
+            f = held_invariant_filter(model, n, R, live, ops, f)
             if f:
                 bad += f
-            print(f"  plan    {n:30} {count_ops(ops)} change(s) pending; desired-state invariants "
+            print(f"  plan    {n:30} {count_ops(ops)} change(s) pending{rollout_words(ops)}; desired-state invariants "
                   f"{'FAIL' if f else 'ok'}")
             live_f = invariants(model, n, R, live["cfs"], live["profiles"])
             if live_f:
@@ -6310,7 +6628,7 @@ def cmd_plan(model, args):
             continue
         live = read_live(cli, app)
         all_profiles[n] = live["profiles"]
-        ops, R = plan_instance(model, n, app, live)
+        ops, R = plan_instance(model, n, app, live, rollout_check=rollout_gate(model, n, cli, app, live))
         if x264_loss.get(n):
             ops["notes"].append(f"Require x264 in the name is on: {x264_loss[n]} x264 file(s) in the last audit have "
                                 "no x264, h264 or AVC in their name and lose their x264 rank (Naming fix renames "
@@ -6326,7 +6644,7 @@ def cmd_plan(model, args):
         cfs2, prof2, qd2 = mem.cfs, mem.profiles, mem.qdefs
         f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
         f += resource_invariants(n, R, read_live(mem, app, with_items=False))
-        fails += f
+        fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
     if fails:
@@ -6462,17 +6780,21 @@ def cmd_apply(model, args):
     if prot:
         die(f"this plan writes to protected instance(s) {', '.join(prot)}; nothing was applied")
     clients = connect(model, names)
-    live_profiles = {}
+    live_profiles, live_before = {}, {}
     for n in names:
         cli, app, ver = clients[n]
         live = read_live(cli, app)
         live_profiles[n] = live["profiles"]
+        live_before[n] = live
         if fingerprint(live) != plan["instances"][n]["fingerprint"]:
             die(f"{n} changed since the plan was made. Run plan again.")
         # the ops are re-derived and must equal the file's: a plan edited by hand can't add or change a write.
         # Title moves are outside the fingerprint; a planned move whose title was moved by hand since is skipped at
         # execute, every other one must be one plan makes now.
-        now_ops = json.loads(json.dumps(plan_instance(model, n, app, live)[0], default=str))
+        # round 2 of the file marker's rollout: the same read-only check plan made, again now (a plan made before
+        # the marker broke can't write round 2)
+        now_ops = json.loads(json.dumps(plan_instance(model, n, app, live, rollout_check=rollout_gate(
+            model, n, cli, app, live))[0], default=str))
         ops_f = plan["instances"][n]["ops"]
         pname = {p["id"]: p["name"] for p in live["profiles"]}
         now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
@@ -6532,6 +6854,7 @@ def cmd_apply(model, args):
         live = read_live(cli, app)
         f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
         f += resource_invariants(n, R, live)
+        f = held_invariant_filter(model, n, R, live_before[n], ops, f)
         ops2, _ = plan_instance(model, n, app, live)
         if only_size_ops(ops2):
             # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
@@ -6889,6 +7212,7 @@ def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
+    rollout_pending = []
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -6905,6 +7229,23 @@ def cmd_verify(model, args):
         if count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
+        # X9, the file marker (1.0.9): between the rollout's rounds (P1) a, b and d; after round 2 (P2) all of them
+        stage = (ops.get("rollout") or {}).get("stage")
+        pending_cfs = set()
+        if stage in ("P1", "P2"):
+            print(f"\n===== {n} (file marker{', rollout round 2 of 2 pending' if stage == 'P1' else ''})")
+            x9 = file_marker_checks(model, n, cli, app, live, R, parts="abd" if stage == "P1" else "abcdef")
+            for label, ok in x9["checks"]:
+                checks += 1
+                print(f"  [{'ok' if ok else 'FAIL':4}] {label}")
+                if not ok:
+                    fails.append(f"{n}: file marker (X9) - {label}")
+            untested += [f"{n}: {x}" for x in x9["notes"]]
+            if stage == "P1":
+                rollout_pending.append(n)
+                warns.append(f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
+                # the formats round 2 adds aren't there yet: the parser cases don't ask for them
+                pending_cfs = set(marker_formats(R)) - {c.get("name") for c in live["cfs"] if isinstance(c, dict)}
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
@@ -6948,6 +7289,8 @@ def cmd_verify(model, args):
                           if must <= set(R["cfs"])]
         off = set(ADDON_LANGUAGE) - set(R["cfs"])          # features.language_guards: false
         for case in (base_cases + ([] if R.get("pack") else language_cases(app, lib)) + extra):
+            if pending_cfs and case[1] & pending_cfs:
+                case = (case[0], case[1] - pending_cfs, case[2])
             if off and case[1] & off:
                 continue
             if off:
@@ -7018,8 +7361,15 @@ def cmd_verify(model, args):
                                                                    if len(fails) + len(inconclusive) > 1 else ""))
         return 1
     checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon"))
+    # rollout_pending: libraries between the file marker's two rounds. Apply drops this file, so a pass from round 1
+    # never stands for round 2 (desired_hash is computed offline, without the live stage)
     write_json_atomic(state_path(model, "verified.json"),
-                      {"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked})
+                      dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked},
+                           **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
+    if rollout_pending:
+        print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
+              f"{', '.join(sorted(rollout_pending))})")
+        return 0
     print("VERIFY PASSED - sweep unlocked for this exact tool/data/config.")
     return 0
 
@@ -7083,6 +7433,11 @@ def cmd_drift(model, args):
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
+        ro = ops.get("rollout") or {}
+        if ro.get("held"):
+            # between the file marker's rounds: never "no drift" until round 2 is applied
+            problems.append(f"{n}: rollout round {'1 of 2' if ro.get('stage') == 'P0' else '2'} pending (changes "
+                            "pending: plan and Apply again)")
         # the same thing drifting back after every fix is another tool writing (Recyclarr's
         # reset_unmatched_scores, Configarr, Profilarr, Notifiarr sync)
         back = writer_suspects(hist, n, drift_keys(ops))
@@ -7172,7 +7527,7 @@ def file_misscored(model, tier_names, f):
     if not tr or tr[0] in ("fallback",):
         return False, tr, set()
     got = {c["name"] for c in (f.get("customFormats") or [])}
-    x264hit = {g for g in got if g.startswith(("x264 Tier", "Large x264", "x264 Bluray"))}
+    x264hit = {g for g in got if g.startswith(("x264 Tier", "Large x264", "x264 Bluray", "x264 kept"))}
     if not x264hit and not group_ranked_for_source(model, f.get("releaseGroup"), file_source(f)):
         # 1.0.5: the group is ranked only for other sources (Sartre: Blu-ray and WEB, not a DVD upscale): no rank is
         # meant to match, so the file scores as it should and isn't mis-scored
@@ -10472,7 +10827,8 @@ def cmd_audit(model, args):
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"])
-        rep.append(f"- drift: {count_ops(ops)} difference(s) from desired; {len(f)} invariant failure(s)")
+        rep.append(f"- drift: {count_ops(ops)} difference(s) from desired{rollout_words(ops)}; {len(f)} invariant "
+                   "failure(s)")
         rep += [f"  - {x}" for x in f[:20]]
         files, ep_files, remux = [], {}, []          # remux: files held as Remux that are encodes (repair-quality)
         mis = misscored_files(model, n, cli, app, live["items"], collect=files,
@@ -10553,6 +10909,8 @@ def snapshot_file(it, f, profiles):
     return {"item": it.get("id"), "title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
             "tvdbId": it.get("tvdbId"), "tmdbId": it.get("tmdbId"),
             "name": f.get("sceneName") or f.get("relativePath") or f.get("path") or "",
+            # the file name with its extension: offline scoring scores a file as the arr does (File on disk)
+            "file": _base_name(f.get("relativePath") or f.get("path") or ""),
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), "")}
@@ -11064,8 +11422,9 @@ def ladder_file_scores(model, name, files):
             continue
         prof = str(f.get("profile") or "")
         res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
-        names = evaluate(cfs, str(f.get("name") or ""), app, group=str(f.get("group") or ""),
-                         size_gib=f["size"] / 1024 ** 3, release_type=1, resolution=res or 1080)
+        names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
+                         group=str(f.get("group") or ""), size_gib=f["size"] / 1024 ** 3, release_type=1,
+                         resolution=res or 1080)
         out.append((ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof))
     return out
 
@@ -11127,7 +11486,8 @@ def what_if(model, moves, state_dir=None, limit=200, library=None):
             if not (hit.search(f["name"]) or hit.fullmatch(f["group"] or "")):
                 continue
             res["counts"]["files_checked"] += 1
-            kw = {"group": f["group"], "size_gib": f["size"] / 1024 ** 3, "release_type": 1, "resolution": f["res"]}
+            kw = {"group": f["group"], "size_gib": f["size"] / 1024 ** 3, "release_type": 1, "resolution": f["res"],
+                  "filename": stored_file_name(f)}
             mo, mn = evaluate(co, f["name"], app, **kw), evaluate(cn, f["name"], app, **kw)
             so, sn = _whatif_score(bo, Ro, mo, f["profile"]), _whatif_score(bn, Rn, mn, f["profile"])
             if so == sn and _label(mo, Ro) == _label(mn, Rn):
@@ -11291,7 +11651,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
             prof = moves.get(f.get("item")) or f.get("profile") or ""
             res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
             kw = {"group": str(f.get("group") or ""), "size_gib": f["size"] / 1024 ** 3, "release_type": 1,
-                  "resolution": res or 1080}
+                  "resolution": res or 1080, "filename": stored_file_name(f)}
             names = evaluate(cfs, str(f.get("name") or ""), app, **kw)
             label = _label(names, R)
             score = _whatif_score(b, R, names, prof)
