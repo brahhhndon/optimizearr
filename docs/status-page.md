@@ -210,7 +210,7 @@ A few things work the same on every page:
   page down instead of covering it.
 - A button's result shows in a banner at the top of the page it comes back to (with its Undo, when it has one). The
   **×** at the banner's top right closes it; reloading the page shows it again.
-- On a phone, a row of tabs is one line: with four tabs or more it scrolls sideways (a fade at its edge says there is
+- On a phone, a row of tabs (not a row of sort or filter pills, which wraps) is one line: with four tabs or more it scrolls sideways (a fade at its edge says there is
   more), and the tab you are on comes first when it would start off screen. In a card, a long value (a sentence, an
   error, a field) sits under its label instead of beside it.
 - **Help** (the header's book icon) explains the words the page uses. Its **Where is what** is built from the sidebar's own
@@ -1574,8 +1574,17 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   amber needs you, red act on it; blue is a note, grey is neutral: a read-only library, a plain wait, x264 bars, a
   rank score that differs from Standard is bold). Notes under a section are a lead line and a short list, with the longer tail
   folded under **More**; a form field's help sits under the field.
-- **On a phone** the sidebar folds behind a **Menu** button (the keyboard reaches it too), and a wide table becomes
-  one card per row, with its labels.
+- **On a phone** the sidebar folds behind a **Menu** button (the keyboard reaches it too), with the To fix count
+  beside it, and a wide table becomes one card per row, with its labels. A page's header actions get their own row
+  under its name. To fix keeps its filter, plain answer, Review all, Check all again and sort behind one line
+  (**Filter, sort and checks**; open while a filter is on), so the first screen shows rows. A row's buttons and its
+  More share one line, a long label wrapping inside its button; sort and filter pills wrap instead of running off the
+  edge. Status' Recent downloads and upgrades, Upgrades' Latest imports and the Tasks list are short rows, not a
+  label for every value.
+- **Empty lists** are one quiet dashed line that says so and, where there is one, the next step.
+- **Long tables** (16 rows or more) keep their header row in view while they scroll on a wide screen, and Help's A–Z
+  letters stay in view while the words scroll.
+- **Keyboard:** every link, button, fold and field shows a ring when the keyboard reaches it, and changes on hover.
 - **No JavaScript.** Every page works without a script.
 - **Old addresses** keep working: /fleet, /scorecard, /plex, /why-not, /history, /activity-log,
   `/settings?tab=backups` and the old queue-cleaning and Leaving Soon cards on `/settings?tab=integrations` redirect,
