@@ -157,6 +157,21 @@ files (`tool_labels` in `rename-plan.json`).
 
 Don't use the `{Custom Formats}` token: it changes names whenever scores change. Use `repair-names` as a fallback only, for files whose names still can't be parsed.
 
+### Green upgrade arrows on a file whose replacement is the same container
+
+Some formats match only a stored file. One named `MP4` whose condition is a name ending in `.mp4` is the usual one: a
+release title never has an extension, so no release ever matches it. Your `.mp4` file scores 500 lower than the same
+release would, the arr shows green upgrade arrows, the upgrade search finds the same release, and the copy it brings is
+a `.mp4` that scores the same low score again.
+
+`audit` lists these files under **Scored down by a file-only format** (To fix → Suggestions on the page), and
+`why-not --title` says it for one title. It compares the file's own score with the arr's `/parse` score of its release
+name (the scene name, else the file name without its extension). A file is listed when formats its profile scores below
+zero are on the file but not on the release, and the gap is at least the profile's upgrade step. The tool's own
+file-only formats (`File on disk`, `x264 kept`, `Large x264`) never score below zero and are never listed. The check only
+reads, and the upgrade search still searches these titles. Whether to keep that format is your call: if you don't mind
+the container, change its score or remove it in the arr.
+
 ### Naming presets and folder names
 
 The example `decisions.naming` follows TRaSH's naming guide without its `{Custom Formats}` token: `{Episode

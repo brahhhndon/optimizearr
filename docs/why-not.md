@@ -42,6 +42,11 @@ title, and **Stage: Keep this copy** stops upgrades for it altogether. How the l
 
 Since 1.0.9 the same name can score differently as a release (what Interactive Search shows) and as a file you own. A big x264 Bluray from a group no list knows scores about 1300 as a release and 2515 as your file; a listed group's x264 file scores the sweet-spot bonus (`x264 kept`) whatever its size, while its Bluray release scores by size. The tool tells them apart with the 0-point format `File on disk` (the file name ends in `.mkv` or another media extension). **Explain** on a history row scores the release; a title's files score as files. An owned file never scores lower than before, except one whose extension `File on disk` does not list, such as `.mts` ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
 
+A file can also score lower than any release of it because a format matches only stored files (an `MP4` format whose
+condition is the `.mp4` ending). The card then says **Scored down by a file-only format**: which format, how much higher
+a release scores, and that searching can't fix it because the new copy would carry the same penalty. Changing or
+removing that format in the arr is your call ([diagnostics.md](diagnostics.md#green-upgrade-arrows-on-a-file-whose-replacement-is-the-same-container)).
+
 ## What if
 
 The ranks are one person's taste in encoders ([tiers.md](tiers.md)). Before you move a release group to another

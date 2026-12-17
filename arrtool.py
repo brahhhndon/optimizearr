@@ -11077,11 +11077,12 @@ def cmd_audit(model, args):
     banner(model, "audit")
     clients = connect(model, args.only)
     rep = [f"# arrtool audit {now():%Y-%m-%d %H:%M}\n"]
-    snap, mism = {}, {}
+    snap, mism, fonly = {}, {}, {}
     n_mis, mis_titles = 0, set()
     for n, (cli, app, ver) in clients.items():
         rep.append(f"\n## {n} ({app} {ver}){' PROTECTED' if model.protected(n) else ''}")
         if model.protected(n):
+            rep += _audit_file_only(model, n, cli, app, fonly)        # reading only: a report
             continue
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
@@ -11098,6 +11099,7 @@ def cmd_audit(model, args):
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
+        rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"])
         if remux:
             rep.append(f"- held as Remux but encoded: {len(remux)} file(s) (repair-quality shows them, --apply fixes)")
         try:
@@ -11149,6 +11151,8 @@ def cmd_audit(model, args):
     write_snapshot(model, "snapshot-files.json.gz", snap)
     write_json_atomic(state_path(model, "mismatches.json"),
                       {"at": now().isoformat(timespec="seconds"), "instances": mism}, indent=1)
+    write_json_atomic(state_path(model, FILE_ONLY_FILE),
+                      {"at": now().isoformat(timespec="seconds"), "instances": fonly}, indent=1)
     path = state_path(model, f"audit-{now():%Y%m%d-%H%M%S}.md")
     write_text_atomic(path, "\n".join(rep) + "\n")
     print("\n".join(rep))
@@ -12025,6 +12029,222 @@ def mismatch_report(n, app, mis, files, remux=None):
              for r in remux or []]
     return {"app": app, "counts": dict(counts), "reencode_suspects": len(reenc), "rows": rows[:500],
             "reencode": reenc[:200], "remux_mislabeled": len(remux), "remux": remux[:200]}
+
+
+# ================================================================= scored down by a file-only format (1.0.9, read-only)
+# A format whose condition matches only a stored file (one whose name ends in .mp4: a release title never carries an
+# extension) can score a file down where no release ever is. The arr then shows a release of the same file as an
+# upgrade, the sweep searches for it, and the copy it imports scores the same again. These readers find such files and
+# say so. They only read: GET /qualityprofile, the file lists, /parse. They never write and never skip a search.
+FILE_ONLY_FILE = "file-only-penalty.json"
+FILE_ONLY_PARSE_MAX = 250        # /parse calls one library's audit makes at most (cached by name)
+FILE_ONLY_ITEM_PARSE_MAX = 40    # /parse calls why-not makes for one title at most
+FILE_ONLY_ROWS_MAX = 200         # rows a library keeps in file-only-penalty.json
+FILE_ONLY_TOP = 5                # titles the audit report names per library
+FILE_ONLY_MODES = ("tiered", "protect")
+FILE_ONLY_SECTION = "Scored down by a file-only format"
+_FILE_ONLY_EXT_RX = re.compile(r"\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|"
+                               r"wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)\Z", re.I)
+
+
+def _cf_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def file_release_name(f):
+    """the name a release of this stored file carries: its scene name, else its file name without the extension"""
+    s = str(f.get("sceneName") or "").strip()
+    if s:
+        return s
+    return _FILE_ONLY_EXT_RX.sub("", _base_name(f.get("relativePath") or f.get("path") or "")).strip()
+
+
+def profile_format_scores(prof):
+    """{format name: score} of one quality profile"""
+    return {fi.get("name"): fi["score"] for fi in (prof or {}).get("formatItems") or []
+            if isinstance(fi, dict) and fi.get("name") and _cf_int(fi.get("score"))}
+
+
+def profile_upgrade_step(prof):
+    """the arr's own upgrade step: a release must score at least this much more (minUpgradeFormatScore, at least 1)"""
+    mu = (prof or {}).get("minUpgradeFormatScore")
+    return max(1, mu if _cf_int(mu) else 1)
+
+
+def file_only_penalty(cli, f, prof, cache=None, budget=None):
+    """a stored file that lists formats its profile scores below zero which the same name as a release does not list
+    (the formats only a stored file carries), when they lower it by at least the upgrade step and a release scores at
+    least that step more: a search can never fix it. -> {formats: [[name, score]], penalty, file_score,
+    release_score, gap, step, name} or None. One GET /parse (cached by name), and only for a file that lists a format
+    its profile scores below zero. budget: [calls left]; at 0 a file is not checked (None, budget[1] counts it)."""
+    sc = f.get("customFormatScore")
+    if not _cf_int(sc):
+        return None
+    ps = profile_format_scores(prof)
+    names = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict) and c.get("name")}
+    # the tool's own file-only formats ("File on disk", the kept and Large x264 bonuses) never score below zero by
+    # design; a negative override on one is the owner's choice, not this
+    neg = {x for x in names if (ps.get(x) or 0) < 0 and x not in FILE_MARKER_FILE_ONLY}
+    if not neg:
+        return None
+    rel = file_release_name(f)
+    if not rel:
+        return None
+    cache = {} if cache is None else cache
+    if rel not in cache:
+        if budget is not None:
+            if budget[0] <= 0:
+                budget[1] += 1
+                return None
+            budget[0] -= 1
+        res = cli.get("/parse?title=" + urllib.parse.quote(rel))
+        cache[rel] = res if isinstance(res, dict) else {}
+    res = cache[rel]
+    if not (res.get("movie") or res.get("series")):
+        return None                                    # /parse scores a name only when it matches a title
+    rs = res.get("customFormatScore")
+    if not _cf_int(rs):
+        return None
+    got = {c.get("name") for c in res.get("customFormats") or [] if isinstance(c, dict)}
+    only = sorted(x for x in neg if x not in got)
+    pen = sum(ps[x] for x in only)
+    step = profile_upgrade_step(prof)
+    if not only or rs - sc < step or -pen < step:
+        return None
+    return {"formats": [[x, ps[x]] for x in only], "penalty": pen, "file_score": sc, "release_score": rs,
+            "gap": rs - sc, "step": step, "name": rel[:300]}
+
+
+def _file_only_row(it, f, hit):
+    return dict(hit, item=it.get("id"), title=it.get("title"), year=it.get("year"),
+                season=f.get("seasonNumber") if "seasonNumber" in f else "", file_id=f.get("id"),
+                file=_base_name(f.get("relativePath") or f.get("path") or "")[:200])
+
+
+def file_only_scan(model, n, cli, app, items=None, profiles=None, limit=FILE_ONLY_PARSE_MAX):
+    """every flagged file of one library (Managed or protected; reading only). -> {app, rows, unchecked} or None
+    for a library in another mode. items/profiles: the lists the caller already read (else read here)"""
+    if (model.inst(n) or {}).get("mode") not in FILE_ONLY_MODES or app not in ("radarr", "sonarr"):
+        return None
+    profiles = (cli.get("/qualityprofile") or []) if profiles is None else profiles
+    prof = {p.get("id"): p for p in profiles if isinstance(p, dict)}
+    out = {"app": app, "rows": [], "unchecked": 0}
+    if not any(s < 0 and k not in FILE_MARKER_FILE_ONLY for p in prof.values()
+               for k, s in profile_format_scores(p).items()):
+        return out                                     # no profile scores anything below zero: nothing to read
+    items = (cli.get("/movie" if app == "radarr" else "/series") or []) if items is None else items
+    cache, budget = {}, [limit, 0]
+
+    def look(it, f):
+        hit = file_only_penalty(cli, f, prof.get(it.get("qualityProfileId")), cache, budget)
+        if hit:
+            out["rows"].append(_file_only_row(it, f, hit))
+    if app == "radarr":
+        have = {it.get("id"): it for it in items if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
+        for f in scored_movie_files(cli, list(have)).values():
+            if f.get("movieId") in have:
+                look(have[f["movieId"]], f)
+    else:
+        for it in items:
+            if isinstance(it, dict) and (it.get("statistics") or {}).get("episodeFileCount", 1):
+                for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+                    if isinstance(f, dict):
+                        look(it, f)
+    out["unchecked"] = budget[1]
+    out["rows"].sort(key=lambda r: (r["gap"], -abs(r["penalty"])), reverse=True)
+    return out
+
+
+def file_only_for_item(model, n, cli, app, it, files):
+    """why-not's check of one title's files: [rows], [] when none is flagged or the library isn't Managed/protected"""
+    if (model.inst(n) or {}).get("mode") not in FILE_ONLY_MODES or not files:
+        return []
+    pid = it.get("qualityProfileId")
+    prof = cli.get(f"/qualityprofile/{int(pid)}") if _cf_int(pid) else None
+    if not isinstance(prof, dict):
+        return []
+    if app == "radarr":                                # the scored record (the /movie list scores nothing)
+        files = [f if isinstance(f.get("customFormats"), list) else (cli.get(f"/moviefile/{int(f['id'])}") or f)
+                 for f in files if isinstance(f, dict) and _cf_int(f.get("id"))]
+    cache, budget, rows = {}, [FILE_ONLY_ITEM_PARSE_MAX, 0], []
+    for f in files:
+        hit = file_only_penalty(cli, f, prof, cache, budget) if isinstance(f, dict) else None
+        if hit:
+            rows.append(_file_only_row(it, f, hit))
+    return rows
+
+
+def file_only_formats_words(row):
+    return " and ".join(f"{a} ({b:+})" if _cf_int(b) else str(a) for a, b in
+                        (x for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and len(x) == 2))
+
+
+def file_only_words(app, row):
+    """the plain lines why-not and the page say about one flagged file, one point per line"""
+    return [f"This file is scored down by {file_only_formats_words(row)}, which only a stored file can carry.",
+            f"A release scores {row.get('gap')} higher, so it looks like an upgrade, but the copy it brings would "
+            "carry the same penalty.",
+            "Searching can't fix it.",
+            f"If you don't mind what that format marks, change its score or remove it in "
+            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'the arr')}. "
+            "That is your call."]
+
+
+def file_only_audit_lines(n, res):
+    """audit's section for one library: the count and the top titles"""
+    if not res or not res["rows"]:
+        out = [f"- {FILE_ONLY_SECTION.lower()}: 0 files"] if res is not None else []
+    else:
+        by = collections.OrderedDict()
+        for r in res["rows"]:
+            by.setdefault(r["title"], r)
+        out = [f"- {FILE_ONLY_SECTION.lower()}: {len(res['rows'])} file(s) in {len(by)} title(s). A release scores "
+               "higher, but the copy it brings would carry the same penalty, so searching can't fix these "
+               "(why-not --title explains one)"]
+        out += [f"  - {t}: {file_only_formats_words(r)}, a release scores {r['gap']} higher"
+                for t, r in list(by.items())[:FILE_ONLY_TOP]]
+    if res and res.get("unchecked"):
+        out.append(f"  - {res['unchecked']} more file(s) not checked this time (at most {FILE_ONLY_PARSE_MAX} names "
+                   "a run)")
+    return out
+
+
+def _audit_file_only(model, n, cli, app, keep, items=None, profiles=None):
+    """audit's file-only check of one library: its report lines; its rows go into keep (file-only-penalty.json). A
+    failed read is said and never stops the audit"""
+    try:
+        res = file_only_scan(model, n, cli, app, items, profiles)
+    except Exception as e:                           # a side check: never let it stop the audit
+        return [f"- {FILE_ONLY_SECTION.lower()}: not checked ({str(e)[:100]})"]
+    if res is None:
+        return []
+    keep[n] = dict(res, count=len(res["rows"]), rows=res["rows"][:FILE_ONLY_ROWS_MAX])
+    return file_only_audit_lines(n, res)
+
+
+def file_only_flagged(model):
+    """{(library, item id): [rows]} from the last audit's file-only-penalty.json; {} when there is none"""
+    try:
+        with open(state_path(model, FILE_ONLY_FILE)) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for n, v in ((d.get("instances") or {}).items() if isinstance(d, dict) and
+                 isinstance(d.get("instances"), dict) else ()):
+        for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
+            if isinstance(r, dict) and _cf_int(r.get("item")):
+                out.setdefault((n, r["item"]), []).append(r)
+    return out
+
+
+def file_only_preview_tag(flagged, r):
+    """sweep --preview's words for a target the last audit flagged (it changes nothing: the target stays)"""
+    rows = flagged.get((r.get("instance"), r.get("id"))) if flagged else None
+    if not rows:
+        return ""
+    return (f" [scored down by {file_only_formats_words(rows[0])}, which only a stored file carries: a search can't "
+            "fix it (audit)]")
 
 
 def explain_title(model, n, cli, app, title):
@@ -14795,7 +15015,7 @@ def search_target(model, cli, app, r, near):
     return "searched", None, True
 
 
-def print_preview(plan, lanes, show, why, listed=None):
+def print_preview(plan, lanes, show, why, listed=None, flagged=None):
     print(f"\n  guards now: {why or 'all clear'}")
     for lane, rs in plan.items():
         ok = [r for r in rs if not r["skip"]]
@@ -14807,7 +15027,8 @@ def print_preview(plan, lanes, show, why, listed=None):
             s = f" [{r['skip']}]" if r["skip"] else ""
             extra = f" {r['gbh']:.1f} GB/h" if lane == "x264" else f" gain {r['gain']}" if r.get("gain") else ""
             w = f" ({r['watch']})" if r.get("watch") else ""
-            print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}")
+            print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}"
+                  + file_only_preview_tag(flagged, r))
     if listed:
         print(f"\n  == not searched: {len(listed)} file(s) a search can't fix (the fix lanes list them for Replace "
               "file…, which asks first)")
@@ -14920,7 +15141,7 @@ def _cmd_sweep(model, args):
         near = {}
     if getattr(args, "preview", None) is not None:
         why = sweep_guards(model, clients, sw, state)
-        print_preview(plan, lanes, args.preview or 10, why, fix_listed)
+        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model))
         return 0
     if getattr(args, "probe", None):
         k = 0
@@ -15489,6 +15710,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
             if season is not None:
                 files = [f for f in files if f.get("seasonNumber") == season]
         res["file"] = _file_line(app, it, files, ctx["R"])
+        try:
+            res["file_only"] = file_only_for_item(model, n, cli, app, it, files)
+        except Exception as e:                       # a side check (reading only): never stops why-not
+            res["notes"].append(f"the file-only format check could not read ({str(e)[:80]})")
         best = ctx["best"].get(it.get("qualityProfileId"))
         res["profile_best"] = best
         # an add-on library has only the missing and cutoff lanes (no tier formats to upgrade towards)
@@ -15611,6 +15836,11 @@ def cmd_why_not(model, args):
         elif f:
             print(f"  file      {f}" + (f"; best tier in its profile scores {t['profile_best']}"
                                        if t.get("profile_best") is not None else ""))
+        for row in (t.get("file_only") or [])[:5]:
+            sn = f"S{row['season']:02d} " if _cf_int(row.get("season")) else ""
+            print(f"  file-only {sn}{row.get('file') or ''}")
+            for w in file_only_words(t["app"], row):
+                print(f"            {w}")
         for x in t["notes"]:
             print(f"  note      {x}")
         for x in t["targets"]:
@@ -15635,6 +15865,8 @@ def cmd_why_not(model, args):
                         print(f"                     {rj[:100]}")
             if x.get("min_tier"):
                 print(f"            grabs only a release at tier {x['min_tier']} or better (decisions: sweep_min_tier)")
+            if t.get("file_only") and x["lane"] in ("x264", "cf_score"):
+                print("            flagged: scored down by a file-only format (above), so this search can't fix it")
         print(f"  WHY NOT   {t['verdict']}")
     if r["sweep_waiting"]:
         print(f"\nThe sweep's last entry ({str(r['sweep_waiting_at'])[:16]}) says it is waiting: {r['sweep_waiting']}")
