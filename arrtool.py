@@ -32907,6 +32907,24 @@ SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at 
 SNOOZE_DAYS = ("7", "30", "90", "forever")
 SNOOZE_FOREVER = 4102444800      # 2100-01-01: "forever" is a `next` no sweep reaches (plan_skip compares it)
 QUEUE_GRAB_STATES = ("delay", "pending")
+# The page's bulk forms of these one-title commands (To fix → a section's bar → "Search the ticked…" and its kin,
+# POST /fix/bulk-act, 1.0.9). Each title is still the single command above, sent once per title with its own checks and
+# journal line; --bulk=N says how many commands the press sends, and a press past the command's cap is refused here as
+# well as in the service. Never a delete, a move, a removal or a monitor turned on.
+BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
+                "snooze": 50, "snooze-series": 50}
+
+
+def bulk_act_refusal(do, n):
+    """None when act --do=DO may be one of N commands of one bulk press; else why not"""
+    if n is None:
+        return None
+    cap = BULK_ACT_MAX.get(do)
+    if cap is None:
+        return f"--bulk: {do} has no bulk form"
+    if not _plain_int(n) or not 1 <= n <= cap:
+        return f"--bulk: at most {cap} {do} commands a press"
+    return None
 
 
 def _plain_int(v):
@@ -35028,6 +35046,9 @@ def cmd_act_send(model, args):
     jpath = state_path(model, "journals", f"actions-{now():%Y%m%d}.jsonl")
     if getattr(args, "preview", False) and do not in PREVIEW_ACTIONS + ("delete-file",):
         die(f"--preview is for {', '.join(PREVIEW_ACTIONS)} only")
+    bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
+    if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
+        die(bulk_why or "--bulk: not with --preview")
     if do in FIX_ACTIONS:
         return act_fix(model, args, jpath, out)
     if do in QBIT_ACTIONS:
@@ -45055,6 +45076,8 @@ def main(argv=None):
                                      "which server, by its name in the config (sab/nzbget: needed "
                                      "when there are several)")
     sp.add_argument("--profile", type=int, help="add-title: the quality profile's id")
+    sp.add_argument("--bulk", type=int, help="the page's bulk form: how many commands this press sends (refused past "
+                                             "BULK_ACT_MAX for the command)")
     sp.add_argument("--monitored", choices=("yes", "no"), help="add-title: monitor the title or not")
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")

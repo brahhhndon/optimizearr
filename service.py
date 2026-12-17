@@ -182,7 +182,9 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (the arr's Int
                   "realow-preview": ("Reading which files would get the low score (a dry run)",
                                      "up to a few minutes"),
                   "realow": ("Giving the files you confirmed the low score, each file read again first",
-                             "up to a few minutes")}
+                             "up to a few minutes"),
+                  "fix-bulk": ("Sending the commands you confirmed, one after another, each checked again first",
+                               "up to a few minutes")}
 # the Working… page's heading: the action, as its button said it
 def act_error_words(f, e):
     """a row button's error leads with the button and the title, then the plain words, the exact error after them
@@ -568,7 +570,8 @@ REPLABEL_TIMEOUT = 900           # seconds: up to REPLABEL_MAX files, each read 
 REALLOW_POST = "/fix/replace-real"
 REALLOW_MAX = arrtool.REALLOW_MAX
 REALLOW_UNDERSTOOD = arrtool.REALLOW_UNDERSTOOD
-REALLOW_FORM_MAX = 32 * 1024     # bytes: a row id and the confirm's file list (at most REALLOW_MAX entries)
+REALLOW_FORM_MAX = 96 * 1024     # bytes: the ticked row ids (a section's bulk bar: up to BULK_HIDE_MAX, each at most
+                                 # 400 characters) and the confirm's file list (at most REALLOW_MAX entries)
 REALLOW_TIMEOUT = 900            # seconds: up to REALLOW_MAX files, each read again before its write
 # the labels the tool sets on purpose (arrtool.tool_set_label: data/tiers.json legacy_labels.legacyreplace; a test
 # keeps the two the same): never a "Release group stored wrong" row, never a Relabel… target
@@ -11908,6 +11911,14 @@ class Service:
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "add-title" and not (f.get("key") and f.get("profile") and f.get("monitored")):
             raise ValueError("pick a match, a quality profile and monitored or not on the confirm page first")
+        if f.get("bulk") not in (None, ""):
+            # one command of a To fix bulk press (FIX_BULK_ACT_POST): how many the press sends, checked here and by
+            # arrtool against the command's own cap (arrtool.BULK_ACT_MAX)
+            n_ = int(f["bulk"]) if re.match(r"^[1-9]\d{0,2}\Z", str(f["bulk"])) else 0
+            why_ = arrtool.bulk_act_refusal(do, n_) if n_ else "bulk: how many commands the press sends"
+            if why_:
+                raise ValueError(why_)
+            args = args + [f"--bulk={n_}"]
         now = self.clock()
 
         def limited():
@@ -14963,6 +14974,82 @@ class Service:
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
         self.save()
         return len(ids)
+
+    def fix_bulk_plan(self, kind, ids, only=None):
+        """a To fix bulk press (FIX_BULK_ACT_POST) -> {"kind", "ids", "cmds": [(row id, title, library, /act form)],
+        "left": [(title, why)], "over"}. Each ticked row's commands come from this service's own To fix list (its own
+        acts, fix_row_bulk_fs), never from the request; a group row stands for its titles. At most the kind's cap.
+        only: the confirmed press's command list (fix_bulk_key each): a command the list now offers but the confirm
+        page didn't show is left out (counted in over)"""
+        spec = FIX_BULK_ACTS.get(kind)
+        if not spec:
+            raise ValueError(STALE_FORM)
+        if not self.auth_on():
+            raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
+        ids = list(dict.fromkeys(str(i) for i in ids if i))
+        if not ids:
+            raise ValueError(FIX_BULK_NONE)
+        if len(ids) > BULK_HIDE_MAX or any(len(i) > 400 for i in ids):
+            raise ValueError(f"at most {BULK_HIDE_MAX} rows at once: untick some")
+        by = {i.get("id"): i for i in self.fix_items() if isinstance(i, dict)}
+        cmds, left, seen, over = [], [], set(), 0
+        for rid in self.fix_group_members(ids):
+            row = by.get(rid)
+            if row is None:
+                left.append(("", ROW_GONE_WORDS))
+                continue
+            title = str(row.get("what") or "")[:200]
+            fs = fix_row_bulk_fs(row, kind)
+            if not fs:
+                left.append((title, "this row has no " + spec["verb"] + " button" +
+                             (" (hidden rows and Broken now rows are left out)" if row.get("ignored") or
+                              row.get("area") == "problem" else "")))
+                continue
+            for f in fs:
+                k = fix_bulk_key(f)
+                if k in seen:
+                    continue                       # the same command under two rows (a group and its title): once
+                seen.add(k)
+                if (only is not None and k not in only) or len(cmds) >= spec["max"]:
+                    over += 1
+                    continue
+                cmds.append((rid, title, str(row.get("library") or "")[:100], f))
+        return {"kind": kind, "ids": ids, "cmds": cmds, "left": left[:50], "over": over}
+
+    def fix_bulk_send(self, kind, ids, only, back):
+        """the confirmed bulk press: plans again from this service's own To fix list (each row re-checked now), keeps
+        only the commands the confirm page listed, then sends each as the single command (act(): its own checks, rate
+        limits and arrtool's journal line, attempt first). One refusal doesn't stop the others. -> {"ok", "message",
+        "refs"}"""
+        only = {str(k) for k in only or () if FIX_BULK_ACT_KEY_RX.match(str(k))}
+        if not only or len(only) > FIX_BULK_ACTS.get(kind, {}).get("max", 0):
+            raise ValueError("this press didn't come from the confirm page's list: nothing was sent. Press the button "
+                             "again for a fresh list.")
+        p = self.fix_bulk_plan(kind, ids, only=only)
+        if not p["cmds"]:
+            raise ValueError("none of the commands the confirm page listed is on To fix now (fixed, hidden or gone "
+                             "since): nothing was sent")
+        spec, n = FIX_BULK_ACTS[kind], len(p["cmds"])
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} page bulk {kind}: {n} command(s) to send\n")
+        ok, bad = [], []
+        for _rid, title, _lib, f in p["cmds"]:
+            try:
+                res = self.act(dict(f, bulk=str(n), back=back))
+            except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+                bad.append(f"{title}: {split_said(arrtool.redact(e))[0]}"[:200])
+                continue
+            if isinstance(res, dict) and res.get("ok") is False:
+                bad.append(f"{title}: {str(res.get('message') or 'refused')[:150]}")
+            else:
+                ok.append(title)
+        msg = f"{spec['verb']}: {plural(len(ok), 'command')} sent."
+        if bad:
+            msg += f" Not sent ({len(bad)}): " + "; ".join(bad[:3]) + ("; …" if len(bad) > 3 else "") + "."
+        if p["over"]:
+            msg += f" {p['over']} more were left for another press."
+        msg += " The Activity log lists each one."
+        refs = [(f.get("instance"), _int(f.get("item"))) for _r, _t, _l, f in p["cmds"] if f.get("instance")]
+        return {"ok": bool(ok), "message": msg[:900], "refs": [list(r) for r in refs][:50]}
 
     def _fix_hide_members(self, ids):
         """{group row id: its members' ids} for the group rows among ids, from this service's own To fix list (never
@@ -23610,19 +23697,27 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     sel = (f"<a href='{_e(base + frag)}'{sec('Clear the ticks')}>Clear the ticks</a>" if select_all else
            f"<a href='{_e(base + sep + 'select_all=' + (area or '1') + frag)}'"
            f"{sec('Select all in this section')}>Select all in this section</a>")
-    return (f"<form id={_e(fid)} class='bulk inline stick' method=post action='{BULK_HIDE_POST}'><input type=hidden "
-            f"name=back value='{_e(back)}'><span class=tkn aria-hidden=true></span><span class='mut tksel'>Selected in "
-            "this section:</span> "
-            + ("<button name=days value=30>Hide selected for 30 days</button> <button name=days value=forever "
-               "title='Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)'>"
-               "Hide selected for good</button> " if hide else "") + stage + extra
-            # what the tick boxes are for, before any button shows (round 26, D10); while none is ticked the faded
-            # buttons say why (H4: they work once a row is ticked)
-            + f"<span class=mut><span class=tkoff>Tick rows first (up to {BULK_HIDE_MAX} at once</span>"
-            + f"<span class=tkon>Up to {BULK_HIDE_MAX} at once</span>"
+    hides = ("<button name=days value=30>Hide selected for 30 days</button> <button name=days value=forever "
+             "title='Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)'>"
+             "Hide selected for good</button> ") if hide else ""
+    # what the tick boxes are for, before any button shows (round 26, D10); while none is ticked the faded buttons say
+    # why (H4: they work once a row is ticked). Each other button names its own cap in its tip and on its confirm
+    note = (f"<span class=mut><span class=tkoff>Tick rows first (up to {BULK_HIDE_MAX} at once</span>"
+            f"<span class=tkon>Up to {BULK_HIDE_MAX} at once</span>"
             + (f"; staging takes {BULK_MAX} at a time, and nothing changes in the arrs until you Apply on Changes"
                if vs else "")
-            + f"<span class=tkoff>)</span>. {sel}</span></form>")
+            + f"<span class=tkoff>)</span>. {sel}</span>")
+    return bulk_bar(fid, BULK_HIDE_POST, back, [hides, stage, extra], note)
+
+
+def bulk_bar(fid, action, back, buttons, note="", lead="Selected in this section:", stick=True):
+    """the one bulk bar (1.0.9 item 15): the form a list's tick boxes belong to (their form=fid; no script, no nested
+    forms), sticky at the window's foot while its section is on screen and a row is ticked, "N ticked:" counted by
+    CSS (a counter over the section's ticked boxes), the list's buttons (each its own formaction and cap), then the
+    note (the caps, Select all in this section). A list adds a bulk action by adding one button to its list"""
+    return (f"<form id={_e(fid)} class='bulk inline{' stick' if stick else ''}' method=post action='{_e(action)}'>"
+            f"<input type=hidden name=back value='{_e(back)}'><span class=tkn aria-hidden=true></span>"
+            f"<span class='mut tksel'>{_e(lead)}</span> " + "".join(b for b in buttons if b) + note + "</form>")
 
 
 # M13: the review card as wide as a confirm page, so Next sits near Hide; a progress bar that reads at a glance
@@ -25844,6 +25939,189 @@ def replabel_bulk_button(items):
             "</button> ")
 
 
+def realow_bulk_button(items):
+    """the Dubbed and Foreign-language section bars' Let the upgrade search replace the ticked… (REALLOW_POST with the
+    ticked row ids, item 1 of 1.0.9): the same gate as the row's button, its red confirm listing every file (at most
+    REALLOW_MAX a press) and leaving out any ticked row it can't act on; off until a page password is set, and its
+    confirm has no button while sub_audit.low_score_real_groups is off"""
+    if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == REALLOW_POST and not i.get("ignored")
+               for i in items or ()):
+        return ""
+    subs = all(str(i.get("id", "")).startswith("subs:") for i in items or ()
+               if isinstance(i.get("gate"), dict) and i["gate"].get("action") == REALLOW_POST)
+    label = "Let the upgrade search try other copies of the ticked…" if subs else \
+        "Let the upgrade search replace the ticked…"
+    if not PAGE_AUTH_FN():
+        return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(label)}</button> "
+    return (f"<button formaction='{REALLOW_POST}' title='Gives the files of the ticked rows a low score, so the upgrade "
+            f"search replaces them; lists them and asks first (at most {REALLOW_MAX} files a press)'>{_e(label)}"
+            "</button> ")
+
+
+# 1.0.9 item 15: the bulk forms of a To fix row's one-title commands. A section's bar shows a button when a row of the
+# section offers that command; the press names the ticked rows only, and the service finds each row's own command in
+# its own To fix list (never from the request), shows them all on one confirm page, then sends each as the single
+# command (Service.act: the same checks, rate limits and journal line), at most "max" a press (arrtool.BULK_ACT_MAX
+# checks it again). Only commands that change nothing for good: never a delete, move, removal, grab or monitor on.
+FIX_BULK_ACT_POST = "/fix/bulk-act"
+FIX_BULK_ACT_FORM_MAX = BULK_HIDE_FORM_MAX + 16 * 1024   # bytes: the ticked row ids, and the confirm's command list
+FIX_BULK_NONE = "No rows ticked. Tick the rows first, then press the button again."
+FIX_BULK_ACT_KEY_RX = re.compile(r"^[a-z-]{1,20}\|[A-Za-z0-9_.-]{1,60}\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
+FIX_BULK_ACTS = collections.OrderedDict([
+    ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search",
+                "head": "Search {n}?", "go": "Search {n}",
+                "does": "The arr searches your indexers for each title, season or episode listed, as its Search "
+                        "button does, one after another. A release it finds is grabbed by your profiles' usual rules.",
+                "keeps": "Your files, settings and monitoring. Nothing is deleted.",
+                "undo": "none: a search can't be taken back. A download it starts shows on Queue, where you can "
+                        "remove it."}),
+    ("subs", {"dos": ("subs",), "button": "Search subtitles for the ticked…", "verb": "Search subtitles",
+              "head": "Search subtitles for {n}?", "go": "Search subtitles for {n}",
+              "does": "Bazarr searches its providers for the missing subtitles of each title listed, as its Search "
+                      "subtitles button does, one after another.",
+              "keeps": "The video files and the arrs. Nothing is deleted.",
+              "undo": "none here: a subtitle Bazarr saves stays; delete one in Bazarr."}),
+    ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan",
+                 "head": "Rescan {n}?", "go": "Rescan {n}",
+                 "does": "The arr reads each title's files again from disk (Refresh and Scan), as its Rescan button "
+                         "does.",
+                 "keeps": "Everything: a rescan only reads the files again.",
+                 "undo": "none needed: nothing changes but what the arr knows about the files."}),
+    ("plex-refresh", {"dos": ("plex-refresh",), "button": "Refresh the ticked in Plex…", "verb": "Refresh in Plex",
+                      "head": "Refresh {n} in Plex?", "go": "Refresh {n} in Plex",
+                      "does": "Plex reads each item's metadata and files again, as its Refresh button does.",
+                      "keeps": "Your files and the arrs.",
+                      "undo": "none needed: Plex only reads the item again."}),
+    ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "verb": "Unmonitor",
+                   "head": "Unmonitor {n}?", "go": "Unmonitor {n}",
+                   "does": "Each title (or season) listed is set to unmonitored in the arr, as its Unmonitor… "
+                           "button does: the arr stops searching for it, and the upgrade search skips it.",
+                   "keeps": "The files: unmonitoring deletes nothing.",
+                   "undo": "Monitor… on each title's page, one at a time (it also turns the arr's own search back "
+                           "on)."}),
+    ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…",
+                "verb": "Skip in upgrade search for 30 days",
+                "head": "Skip {n} in the upgrade search for 30 days?", "go": "Skip {n} for 30 days",
+                "does": "The upgrade search skips each title (or season, or whole series) listed for 30 days, as "
+                        "its Skip 30 days button does.",
+                "keeps": "Everything in the arrs: only this tool's own upgrade-search state changes.",
+                "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time; or wait 30 days."}),
+])
+for _k, _v in FIX_BULK_ACTS.items():
+    # the cap per press: the lowest arrtool allows for any of the kind's commands (arrtool checks it again)
+    _v["max"] = min(arrtool.BULK_ACT_MAX[d] for d in _v["dos"])
+del _k, _v
+
+
+def fix_row_bulk_fs(i, kind):
+    """the single commands a To fix row offers for a bulk kind, as /act forms (its own acts, or its Skip in upgrade
+    search for 30 days); [] when it offers none. Never a hidden row or a Broken now row"""
+    spec = FIX_BULK_ACTS.get(kind)
+    if not spec or not isinstance(i, dict) or i.get("ignored") or i.get("area") == "problem" or \
+            str(i.get("id") or "").startswith("problem:"):
+        return []
+    if kind == "snooze":
+        t = i.get("snooze")
+        if not isinstance(t, dict) or t.get("snoozed") or not t.get("instance") or _int(t.get("item")) <= 0:
+            return []
+        whole = bool(t.get("series"))
+        f = {"do": "snooze-series" if whole else "snooze", "instance": str(t["instance"]),
+             "item": str(_int(t["item"])), "title": str(t.get("title") or "")[:200], "days": "30"}
+        if t.get("season") not in (None, "", "*") and not whole:
+            f["season"] = str(t["season"])            # a series' season; a whole series and a movie name none
+        return [f]
+    out = []
+    for a in i.get("acts") or []:
+        if isinstance(a, dict) and a.get("do") in spec["dos"]:
+            out.append({k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title")
+                        if a.get(k) not in (None, "")})
+    return out
+
+
+def fix_bulk_key(f):
+    """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days"""
+    return "|".join(str(f.get(k) or "") for k in ("do", "instance", "item", "season", "episode",
+                                                                   "rk", "days"))
+
+
+def fix_bulk_act_buttons(items):
+    """a To fix section bar's bulk buttons for the one-title commands its rows offer (FIX_BULK_ACTS), each opening
+    the confirm page that lists every command first; off until a page password is set"""
+    out = []
+    for kind, spec in FIX_BULK_ACTS.items():
+        if not any(fix_row_bulk_fs(i, kind) for i in items or ()):
+            continue
+        tip = f"Lists the ticked rows' commands and asks first (at most {spec['max']} a press)"
+        if not PAGE_AUTH_FN():
+            out.append(f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(spec['button'])}</button> ")
+            continue
+        out.append(f"<button formaction='{FIX_BULK_ACT_POST}' name=kind value='{_e(kind)}' title='{_e(tip)}'>"
+                   f"{_e(spec['button'])}</button> ")
+    return "".join(out)
+
+
+# a To fix section bar's buttons beside Hide and Stage, by area (None: every area). Adding a bulk action to a list is
+# one line here; each function gets the section's rows and returns "" when no row offers it
+FIX_BULK_BUTTONS = (
+    (("hdr",), lambda rows: with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels")),
+    (("mislabeled-remux",), remuxlabel_bulk_button),
+    (("language",), lambda rows: with_keep_fixed(replabel_bulk_button(rows), "audio_language")),
+    (("size",), replabel_bulk_button),
+    (("dubbed", "subs"), realow_bulk_button),
+    (None, fix_bulk_act_buttons),
+)
+
+
+def fix_bulk_extra(area, rows):
+    """the section's own bulk buttons (FIX_BULK_BUTTONS), for its bar"""
+    return "".join(fn(rows) for areas, fn in FIX_BULK_BUTTONS if areas is None or area in areas)
+
+
+def fix_bulk_what(f):
+    """one bulk command in words: "Search season 2", "Skip the whole series for 30 days" """
+    do = f.get("do")
+    if do == "snooze-series":
+        return "Skip the whole series for 30 days"
+    if do == "episode-search":
+        return f"Search episode #{f.get('episode')}" if f.get("episode") else "Search the episode"
+    words = {"search": "Search", "subs": "Search subtitles", "refresh": "Rescan", "plex-refresh": "Refresh in Plex",
+             "unmonitor": "Unmonitor", "snooze": "Skip for 30 days"}.get(do, str(do))
+    sn = str(f.get("season") or "")
+    return words + (" Specials" if sn == "0" else f" season {sn}" if sn else "")
+
+
+def render_fix_bulk_confirm(p, back):
+    """the confirm page of a To fix bulk press: every command it sends (title, library, what), the rows it leaves out
+    and why, the cap, and the three fixed lines (what happens, what stays, undo). Blue: each command is one the row
+    sends with one click or after a blue confirm"""
+    spec = FIX_BULK_ACTS[p["kind"]]
+    cmds = p["cmds"]
+    n = len(cmds)
+    seasons = any(f.get("season") or f.get("episode") for _r, _t, _l, f in cmds)
+    noun = plural(n, "title or season", "titles or seasons") if seasons else plural(n, "title")
+    trs = "".join(f"<tr><td>{_e(t)}</td><td>{_e(lib)}</td><td>{_e(fix_bulk_what(f))}</td></tr>"
+                  for _r, t, lib, f in cmds)
+    left = "".join(f"<li>{_e(t) + ': ' if t else ''}{_e(w)}</li>" for t, w in p.get("left") or [])
+    body = (f"<h2>{_e(spec['head'].format(n=noun))}</h2>"
+            f"<p>{_e(plural(n, 'command'))}, sent one after another. At most {spec['max']} a press.</p>"
+            + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
+               if trs else "")
+            + (f"<p class=mut>{_int(p.get('over'))} more are not in this press: press again for them after this.</p>"
+               if p.get("over") else "")
+            + (f"<p><b>Left out:</b></p><ul class=rleft>{left}</ul>" if left else ""))
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + "".join(
+        f"<input type=hidden name=cmd value='{_e(fix_bulk_key(f))}'>" for _r, _t, _l, f in cmds)
+    return render_confirm(
+        "Confirm", body, FIX_BULK_ACT_POST, {"kind": p["kind"], "back": back},
+        spec["go"].format(n=noun) if n else None, back, tone="info", inputs=inputs,
+        does=_e(spec["does"]) + " Each one is checked again right before it is sent, and a row fixed since is left "
+                               "out.",
+        keeps=_e(spec["keeps"]), undo=_e(spec["undo"]),
+        detail=(f"<p class=mut>Each command is the row's own button (POST /act, do={_e(', '.join(spec['dos']))}), "
+                "logged first in the Activity log. The page sends at most 40 commands in 10 minutes, all buttons "
+                "together; one over that is named in the result.</p>"))
+
+
 def gate_form(action, fields, label, cls="del"):
     """a button that opens a gate's confirm page (its dry run); off until a page password is set"""
     if not PAGE_AUTH_FN():
@@ -26974,10 +27252,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
-                                 extra=with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels") if a == "hdr"
-                                 else remuxlabel_bulk_button(rows) if a == "mislabeled-remux"
-                                 else with_keep_fixed(replabel_bulk_button(rows), "audio_language")
-                                 if a == "language" else replabel_bulk_button(rows) if a == "size" else ""))
+                                 extra=fix_bulk_extra(a, rows)))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
         out.append(pager_)
         out.append(fold_)
@@ -63164,7 +63439,7 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 # (/act is checked by its action: its reads still work)
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
-                     REALLOW_POST)
+                     REALLOW_POST, FIX_BULK_ACT_POST)
 # RECOMMEND_POST is refused too while Report only is on, except its read-only op=recheck (_bulk_setup_post)
 PROFILE_FORM_MAX = 24576           # bytes: two release-profile term lists (3000 chars each, percent-encoded up to
                                    # 3x) and a quality list fit
@@ -63915,6 +64190,7 @@ RECHECK_ACTS = {
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
     "queue-bulk": ((), _QUEUE_MARKS),
+    "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
 # a Restore or naming step run from the page (run_page_write's kinds)
 RECHECK_PAGE_WRITES = {"restore": (("drift",), ""), "rename-format": (("fleet",), ""),
@@ -63962,6 +64238,7 @@ RECHECK_POSTS = {
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
     "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),
+    "/fix/bulk-act": ("act", ""),
     "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""),
     "/leaving-soon/delete": ((), "Leaving Soon is a writer; its page re-reads each title before a delete"),
     "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
@@ -65711,7 +65988,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, REALLOW_POST, WIDTH_POST) + BULK_SETUP_POSTS + CHANGE_POSTS + \
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST) + BULK_SETUP_POSTS + \
+                CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
@@ -65721,7 +65999,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
-                                                          WIDTH_POST) + BULK_SETUP_POSTS
+                                                          FIX_BULK_ACT_POST, WIDTH_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -65824,6 +66102,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._replabel_post()
         if path == REALLOW_POST:
             return self._realow_post()
+        if path == FIX_BULK_ACT_POST:
+            return self._fix_bulk_act_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -66134,7 +66414,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "realow-preview":
             self._readable = True
             return self._send(200, render_realow_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow"):
+        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
+                                  "fix-bulk"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
         if job["f"].get("do") in ("releases", "episode-releases"):
@@ -66400,6 +66681,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._act_result(svc.act_take(tok))
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             why = "it took too long; look at the Activity log for what it did" if isinstance(
+                e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _fix_bulk_act_post(self):
+        """To fix → a section's bar → Search the ticked… and its kin (FIX_BULK_ACTS): logged in, same origin, a page
+        password set. Without confirmed=1: the confirm page listing every command (read from this service's own To fix
+        list, nothing sent); with it: each command sent as the single one (Service.act), behind the Working… page."""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(FIX_BULK_ACT_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k not in ("id", "cmd")}
+        ids = [v for k, v in got if k == "id"]
+        back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
+        kind = f.get("kind", "")
+        try:
+            if kind not in FIX_BULK_ACTS:
+                raise ValueError(STALE_FORM)
+            if f.get("confirmed") != "1":
+                if not ids and html_:
+                    return self._send(303, "nothing", extra={"Location": flash_to(back, "note", svc.flash_error(
+                        FIX_BULK_NONE))})
+                p = svc.fix_bulk_plan(kind, ids)
+                if not p["cmds"]:
+                    raise ValueError("nothing to send: " + ("; ".join(
+                        (f"{t}: {w}" if t else w) for t, w in p["left"][:3]) or "no ticked row offers it"))
+                if not html_:
+                    return self._send(200, json.dumps({"ok": True, "commands": [
+                        dict(f_, row=r) for r, _t, _l, f_ in p["cmds"]], "left": p["left"], "over": p["over"]}),
+                        "application/json")
+                self._readable = True
+                return self._send(200, render_fix_bulk_confirm(p, back), "text/html; charset=utf-8")
+            only = [v for k, v in got if k == "cmd"]
+            job_f = {"do": "fix-bulk", "kind": kind}
+            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back))
+            if not html_:
+                return self._send(200, json.dumps(fn()), "application/json")
+            tok, done = svc.act_start(job_f, back, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long; look at the Activity log for what it sent" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})

@@ -369,7 +369,12 @@ find anything.
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
   section), which stays in view at the bottom of the window while you scroll a long section; each *What to do* band
   has **Select all N in this group** for just its rows on the page. The bar's buttons are faded and it says *Tick
-  rows first* until a row of that section is ticked, then *N ticked*. **Hidden** above the
+  rows first* until a row of that section is ticked, then *N ticked*. The bar also has a button for each one-title
+  command a row of that section offers: **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the
+  ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each
+  lists every command on a confirm page first, then sends each one as its row's own button would, with a cap a
+  press (10 searches, 20 rescans, 50 skips). Dubbed and Foreign-language have **Let the upgrade search replace the
+  ticked…** (the row button's red confirm, at most 50 files a press, off until you turn it on). **Hidden** above the
   list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New items send one quiet
   alert.
 - **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
@@ -1543,7 +1548,7 @@ With a confirm page that says what will happen:
 | **Stage: Keep this copy** / **Stage: Efficient** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50) | Stages the title into `overlay.json`'s Keep or Efficient list, for libraries that aren't Read only and take that variant. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
 
 Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
-own state only) and **Rename
+own state only), the To fix bulk forms of the one-title commands above, and **Rename
 selected…** on Mis-scored files. **Select all on this page** is a plain link (`?select_all=1`) that renders every
 tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); there is no script.
 

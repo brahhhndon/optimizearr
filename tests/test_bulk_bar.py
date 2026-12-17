@@ -1,0 +1,275 @@
+"""1.0.9 items 15 and 1: one shared bulk bar, the To fix bulk forms of the one-title commands (FIX_BULK_ACT_POST), and
+the bulk form of relabel-real (Dubbed / Foreign-language: Let the upgrade search replace the ticked…).
+
+Each bulk form keeps its single command's rules: the rows' commands come from the service's own To fix list, a
+confirm page lists them first, each is sent as the single command (Service.act: checks, rate limits, journal), at
+most a cap a press, checked in the service and in arrtool (--bulk). Offline; made-up titles only."""
+import inspect, json, os, re, subprocess, sys, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_decisions as D  # noqa: E402
+
+ROOT = os.path.dirname(HERE)
+
+
+def row(n, area="search", **kw):
+    base = {"id": f"{area}:radarr:{n}", "area": area, "library": "radarr", "what": f"Made Up {n}", "fix": "",
+            "detail": "", "ignored": False,
+            "acts": [{"do": "search", "instance": "radarr", "item": str(n), "title": f"Made Up {n}",
+                      "label": "Search now"},
+                     {"do": "unmonitor", "instance": "radarr", "item": str(n), "title": f"Made Up {n}",
+                      "label": "Unmonitor…"},
+                     {"do": "releases", "instance": "radarr", "item": str(n), "title": f"Made Up {n}",
+                      "label": "Interactive Search"}],
+            "snooze": {"instance": "radarr", "item": n, "season": "", "title": f"Made Up {n}"}}
+    base.update(kw)
+    return base
+
+
+class Units(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+
+    def test_caps_match_arrtool_and_stay_small(self):
+        for kind, spec in S.FIX_BULK_ACTS.items():
+            self.assertEqual(spec["max"], min(T.BULK_ACT_MAX[d] for d in spec["dos"]), kind)
+            self.assertLessEqual(spec["max"], 50)
+            for d in spec["dos"]:
+                self.assertIn(d, T.SAFE_ACTIONS)
+        # never a delete, a move, a removal, a grab or a monitor turned on
+        for d in T.BULK_ACT_MAX:
+            self.assertNotIn(d, ("delete-file", "queue-remove", "grab", "monitor", "quarantine", "import",
+                                 "force-import", "add-title") + T.DANGER_ACTIONS)
+        self.assertLessEqual(S.FIX_BULK_ACTS["search"]["max"], S.ACT_BURST[0])
+
+    def test_arrtool_refusal(self):
+        self.assertIsNone(T.bulk_act_refusal("search", None))
+        self.assertIsNone(T.bulk_act_refusal("search", 10))
+        self.assertIn("at most 10", T.bulk_act_refusal("search", 11))
+        self.assertIn("at most", T.bulk_act_refusal("search", 0))
+        self.assertIn("no bulk form", T.bulk_act_refusal("delete-file", 1))
+        self.assertIn("no bulk form", T.bulk_act_refusal("monitor", 1))
+        src = inspect.getsource(T.cmd_act_send)
+        # checked before anything is read, journaled or sent
+        self.assertLess(src.index("bulk_act_refusal("), src.index("act_fix(model"))
+
+    def test_row_commands_come_from_the_row(self):
+        r = row(5)
+        self.assertEqual(S.fix_row_bulk_fs(r, "search"),
+                         [{"do": "search", "instance": "radarr", "item": "5", "title": "Made Up 5"}])
+        self.assertEqual(S.fix_row_bulk_fs(r, "unmonitor")[0]["do"], "unmonitor")
+        self.assertEqual(S.fix_row_bulk_fs(r, "snooze"),
+                         [{"do": "snooze", "instance": "radarr", "item": "5", "title": "Made Up 5", "days": "30"}])
+        self.assertEqual(S.fix_row_bulk_fs(r, "subs"), [])
+        self.assertEqual(S.fix_row_bulk_fs(dict(r, ignored=True), "search"), [])          # hidden
+        self.assertEqual(S.fix_row_bulk_fs(dict(r, area="problem"), "search"), [])        # Broken now
+        self.assertEqual(S.fix_row_bulk_fs(dict(r, snooze=dict(r["snooze"], snoozed=True)), "snooze"), [])
+        whole = S.fix_row_bulk_fs(dict(r, snooze={"instance": "sonarr", "item": 7, "season": "*", "series": True,
+                                                  "title": "S"}), "snooze")
+        self.assertEqual(whole, [{"do": "snooze-series", "instance": "sonarr", "item": "7", "title": "S",
+                                  "days": "30"}])
+        season = S.fix_row_bulk_fs(dict(r, snooze={"instance": "sonarr", "item": 7, "season": 2, "title": "S"}),
+                                   "snooze")
+        self.assertEqual(season[0]["season"], "2")
+        self.assertRegex(S.fix_bulk_key(season[0]), S.FIX_BULK_ACT_KEY_RX)
+        self.assertEqual(S.fix_bulk_key(S.fix_row_bulk_fs(r, "search")[0]), "search|radarr|5||||")
+        self.assertTrue(S.FIX_BULK_ACT_KEY_RX.pattern.endswith("\\Z"))
+
+    def test_buttons_only_where_a_row_offers_them(self):
+        S.PAGE_AUTH_FN = lambda: True
+        h = S.fix_bulk_extra("search", [row(1)])
+        self.assertIn(f"formaction='{S.FIX_BULK_ACT_POST}' name=kind value='search'", h)
+        self.assertIn("Unmonitor the ticked…", h)
+        self.assertIn("Skip the ticked for 30 days…", h)
+        self.assertNotIn("Search subtitles", h)
+        self.assertNotIn("Rescan", h)
+        self.assertEqual(S.fix_bulk_extra("search", [dict(row(1), acts=[], snooze=None)]), "")
+        S.PAGE_AUTH_FN = lambda: None                              # no page password: shown, off
+        h = S.fix_bulk_extra("search", [row(1)])
+        self.assertIn("<button disabled", h)
+        self.assertNotIn("formaction", h)
+
+    def test_one_shared_bar(self):
+        S.PAGE_AUTH_FN = lambda: True
+        h = S.hide_form("/fix?area=search", "/fix?area=search#search", False, fid="bh-x", area="search",
+                        extra=S.fix_bulk_extra("search", [row(1)]))
+        self.assertTrue(h.startswith("<form id=bh-x class='bulk inline stick' method=post action='/fix/ignore-bulk'>"))
+        self.assertIn("<span class=tkn aria-hidden=true></span>", h)                    # "N ticked" by CSS
+        self.assertIn("Hide selected for good", h)
+        self.assertIn("Search the ticked…", h)
+        self.assertIn("select_all=search", h)                                           # select all in the section
+        b = S.bulk_bar("bx", "/x", "/fix", ["<button>A</button> ", "", "<button>B</button> "], "<span>n</span>")
+        self.assertEqual(b, "<form id=bx class='bulk inline stick' method=post action='/x'><input type=hidden "
+                            "name=back value='/fix'><span class=tkn aria-hidden=true></span><span class='mut tksel'>"
+                            "Selected in this section:</span> <button>A</button> <button>B</button> <span>n</span>"
+                            "</form>")
+        # adding a bulk action is one line: FIX_BULK_BUTTONS holds every section's extra buttons
+        self.assertEqual([a for a, _ in S.FIX_BULK_BUTTONS][-1], None)
+        self.assertIn(("dubbed", "subs"), [a for a, _ in S.FIX_BULK_BUTTONS])
+
+    def test_confirm_lists_every_command(self):
+        cmds = [(f"search:radarr:{n}", f"Made Up {n}", "radarr", S.fix_row_bulk_fs(row(n), "search")[0])
+                for n in (1, 2)]
+        p = {"kind": "search", "ids": ["search:radarr:1", "search:radarr:2", "x"], "cmds": cmds,
+             "left": [("Made Up 3", "this row has no Search button")], "over": 1}
+        h = S.render_fix_bulk_confirm(p, "/fix?area=search")
+        self.assertIn("Search 2 titles?", h)
+        self.assertIn("At most 10 a press", h)
+        self.assertRegex(h, r"Made Up 1</div></td><td [^>]*><div class=v>radarr</div></td><td [^>]*><div class=v>Search<")
+        self.assertIn("1 more are not in this press", h)
+        self.assertIn("Made Up 3: this row has no Search button", h)
+        self.assertIn("name=cmd value='search|radarr|1||||'", h)
+        self.assertIn("name=id value='x'", h)
+        self.assertIn("a search can&#x27;t be taken back", h)                               # the undo, said plainly
+        self.assertIn(">Search 2 titles</button>", h)
+        self.assertIn("dlg-info", h)
+        self.assertNotIn("dlg-bad", h)
+
+
+def act_ok(args, timeout, **kw):
+    return subprocess.CompletedProcess(args, 0, json.dumps({"ok": True, "message": "sent"}) + "\n", "")
+
+
+class Http(D.HttpBase):
+    PW = "correct horse battery"
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        self.ran = []
+        self.rows = [row(n) for n in range(1, 13)]
+        self.svc.fix_items = lambda: [dict(r) for r in self.rows]
+        self.svc.cfg.setdefault("instances", {}).setdefault("radarr", {"app": "radarr", "url": "http://r"})
+
+        def run(args, timeout, **kw):
+            self.ran.append(args)
+            return act_ok(args, timeout)
+        self.svc.act_runner = run
+
+    def html(self):
+        return dict(self.origin, Accept="text/html")
+
+    def login(self):
+        code, _, h = self.req("POST", "/settings/password", self.html(),
+                              {"code": self.svc.setup_code(), "new": self.PW, "again": self.PW})
+        self.assertEqual(code, 303)
+        return dict(self.html(), Cookie=h["Set-Cookie"].split(";")[0])
+
+    def post(self, hd, pairs):
+        return self.req("POST", S.FIX_BULK_ACT_POST, hd, pairs)
+
+    def test_preview_then_send_each_single_command(self):
+        code, _, h = self.post(self.html(), [("kind", "search"), ("id", "search:radarr:1")])
+        self.assertIn(code, (303, 401, 403))                     # no page password: refused
+        ck = self.login()
+        ids = [("id", f"search:radarr:{n}") for n in range(1, 13)]
+        code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search")] + ids)
+        body = body.decode()
+        self.assertEqual(code, 200, body)
+        self.assertEqual(self.ran, [])                            # the confirm page sends nothing
+        self.assertIn("Search 10 titles?", body)                  # the cap
+        self.assertIn("2 more are not in this press", body)
+        keys = re.findall(r"name=cmd value='([^']+)'", body)
+        self.assertEqual(len(keys), 10)
+        # a command the confirm didn't list is never sent; a row fixed since is left out
+        self.rows = [r for r in self.rows if r["id"] != "search:radarr:2"]
+        code, _, h = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1")] + ids +
+                               [("cmd", k) for k in keys if k != "search|radarr|3||||"])
+        self.assertEqual(code, 303)
+        self.assertTrue(h["Location"].startswith("/fix?area=search"), h["Location"])
+        self.assertEqual(len(self.ran), 8, (h["Location"], list(self.svc.flash.values())[-1:]))
+        for a in self.ran:
+            self.assertIn("--do=search", a)
+            self.assertIn("--bulk=8", a)                         # arrtool checks the press's size too
+        self.assertNotIn("--item=11", sum(self.ran, []))
+        self.assertNotIn("--item=2", sum(self.ran, []))
+        self.assertNotIn("--item=3", sum(self.ran, []))
+        msg = list(self.svc.flash.values())[-1]
+        self.assertIn("Search: 8 commands sent.", msg)
+
+    def test_refusals(self):
+        ck = self.login()
+        # a kind that isn't one, nothing ticked, a forged command list: nothing runs
+        for pairs in ([("kind", "delete-file"), ("id", "search:radarr:1")],
+                      [("kind", "search")],
+                      [("kind", "search"), ("id", "search:radarr:1"), ("confirmed", "1"), ("cmd", "../x")],
+                      [("kind", "search"), ("id", "search:radarr:1"), ("confirmed", "1")]):
+            code, _, h = self.post(ck, pairs)
+            self.assertEqual(code, 303, pairs)
+        self.assertEqual(self.ran, [])
+        # cross-origin
+        code, _, _ = self.post({"Cookie": ck["Cookie"], "Accept": "text/html", "Origin": "http://evil.example"},
+                               [("kind", "search"), ("id", "search:radarr:1")])
+        self.assertEqual(code, 403)
+        self.assertIn(S.FIX_BULK_ACT_POST, S.REPORT_ONLY_POSTS)
+
+    def test_snooze_and_unmonitor(self):
+        ck = self.login()
+        code, body, _ = self.post(ck, [("kind", "unmonitor"), ("id", "search:radarr:3")])
+        self.assertIn("Unmonitor 1 title?", body.decode())
+        self.assertIn("Monitor… on each title", body.decode())
+        code, body, _ = self.post(ck, [("kind", "snooze"), ("id", "search:radarr:3"), ("id", "search:radarr:4")])
+        keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
+        self.assertEqual(keys, ["snooze|radarr|3||||30", "snooze|radarr|4||||30"])
+        code, _, _ = self.post(ck, [("kind", "snooze"), ("confirmed", "1"), ("id", "search:radarr:3"),
+                                    ("id", "search:radarr:4")] + [("cmd", k) for k in keys])
+        self.assertEqual(code, 303)
+        self.assertEqual([a[a.index("act"):] for a in self.ran],
+                         [["act", "--do=snooze", "--instance=radarr", "--item=3", "--title=Made Up 3", "--days=30",
+                           "--bulk=2"],
+                          ["act", "--do=snooze", "--instance=radarr", "--item=4", "--title=Made Up 4", "--days=30",
+                           "--bulk=2"]])
+
+
+class RealowBulk(unittest.TestCase):
+    """item 1: the Dubbed / Foreign-language bars' button, the same gate as the row's (REALLOW_POST)"""
+
+    def setUp(self):
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+
+    def rows(self, area="dubbed"):
+        return [{"id": f"{area}:radarr:{n}", "area": area, "gate": S.realow_gate(f"{area}:radarr:{n}", 1)}
+                for n in (1, 2)]
+
+    def test_the_bar_button(self):
+        S.PAGE_AUTH_FN = lambda: True
+        h = S.fix_bulk_extra("dubbed", self.rows())
+        self.assertIn(f"formaction='{S.REALLOW_POST}'", h)
+        self.assertIn("Let the upgrade search replace the ticked…", h)
+        self.assertIn(f"at most {S.REALLOW_MAX} files a press", h)
+        self.assertIn("try other copies of the ticked…", S.fix_bulk_extra("subs", self.rows("subs")))
+        self.assertEqual(S.fix_bulk_extra("dubbed", [dict(r, ignored=True) for r in self.rows()]), "")
+        self.assertEqual(S.realow_bulk_button([{"id": "x", "gate": {"action": S.REPLABEL_POST}}]), "")
+        S.PAGE_AUTH_FN = lambda: None
+        self.assertIn("<button disabled", S.fix_bulk_extra("dubbed", self.rows()))
+
+    def test_the_gate_takes_a_bar_of_ticks(self):
+        # the bar sends up to BULK_HIDE_MAX row ids; the gate reads them all, caps files at REALLOW_MAX (50) in the
+        # service and arrtool, and its confirm stays red with the tick box and Undo this run…
+        self.assertGreaterEqual(S.REALLOW_FORM_MAX, S.BULK_HIDE_FORM_MAX)
+        self.assertLessEqual(S.REALLOW_MAX, 50)
+        self.assertEqual(S.REALLOW_MAX, T.REALLOW_MAX)
+        src = inspect.getsource(S.Handler._realow_post)
+        self.assertIn('[v for k, v in got if k == "id"][:BULK_HIDE_MAX]', src)
+        self.assertIn("realow_on(", src)                       # still behind sub_audit.low_score_real_groups
+        self.assertFalse(T.realow_on({}))
+
+
+class Docs(unittest.TestCase):
+    def test_write_gates(self):
+        with open(os.path.join(ROOT, "docs", "write-gates.md"), encoding="utf-8") as fh:
+            wg = fh.read()
+        for want in ("`/fix/bulk-act`", "BULK_ACT_MAX", "--bulk", "Let the upgrade search replace the ticked…",
+                     "Search the ticked…", "Unmonitor the ticked…", "Skip the ticked for 30 days…"):
+            self.assertIn(want, wg)
+
+
+if __name__ == "__main__":
+    unittest.main()
