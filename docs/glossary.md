@@ -62,6 +62,10 @@ A community database of custom formats and quality profiles, like TRaSH's. This 
 
 A format, score or profile was edited in the arr since the last apply. The next plan shows how to put it back, or you keep the edit. In logs and the config file: drift.
 
+## Filed as fine
+
+Titles To fix looked at and left alone on purpose, each with its reason (a short-runtime season, an old low-bitrate file, a change Optimizearr made itself). They are not counted as problems.
+
 ## Findings
 
 A job's result: it worked and found something for you to look at. Not a failure.
@@ -74,6 +78,10 @@ Grab: the arr sends a release to the download client. Import: the finished downl
 
 The days a title stays on Leaving Soon before anything is offered.
 
+## Group row (See the N titles)
+
+One finding that shows up in several places (the episodes of a season, a library's titles, one setting changed in several libraries) is one row, counted once. See the N titles opens the rows under it, each with its own buttons and tick box.
+
 ## Hardlink
 
 A second name for the same file on disk, so the same bytes are not stored twice. When the arr imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy exists without double the space. It only works inside one file system, so the arr containers should mount the media share as one bind.
@@ -84,7 +92,7 @@ Waiting on purpose because a rule or check says wait: a job that ran and did not
 
 ## Hide
 
-Takes a row off To fix for 30 days or for good. Nothing else changes.
+Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. Nothing else changes; Hidden above the list brings a row back.
 
 ## Indexer
 
@@ -120,7 +128,7 @@ A collection in your media server of titles your rules say nobody watches. After
 
 ## Legacy import (LEGACY264, LEGACY265)
 
-A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labelled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files), given a low score on purpose from To fix so the upgrade search replaces it. Otherwise nothing is wrong with these files: the label only sets their score.
+A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labelled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it; its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
 
 ## Library
 
@@ -157,6 +165,10 @@ Unraid's mover moves new files from the fast cache to the array (they leave the 
 ## Naming fix
 
 A library's file names must carry the codec and the release group, or this tool can't tell what a file is and scores it wrong. The Naming fix (on Mis-scored files) sets the arr's naming format, renames one pilot title for you to check in your media server, then renames the rest in batches. Each step asks first.
+
+## No seeds (Interactive Search)
+
+A torrent the indexer reports with no seeders will likely stall, so its row is dimmed and marked no seeds (1-2 seeders: few seeds). A ? means the indexer did not say, which is not the same as none. Grab anyway… asks first.
 
 ## Overlay
 
@@ -225,6 +237,10 @@ The arr checks each indexer's newest releases on a timer and grabs any that matc
 ## Safety checks
 
 Things that pause the upgrade search: too many downloads queued, and on Unraid the cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, those three don't run; the queue, free space, health, indexer and cap checks do). Each shows OK, says wait (it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards.
+
+## Saves this card only
+
+On a Settings tab with several cards, each card is its own form: its Save sends that card's fields and leaves every other card as saved. Edits typed into another card and not saved are not kept.
 
 ## Skip in upgrade search
 

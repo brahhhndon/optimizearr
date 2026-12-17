@@ -26101,8 +26101,9 @@ GLOSSARY = (
      "number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a "
      "Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. "
      "LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language "
-     "you don't want, or it is far smaller than your other LEGACY265 files), given a low score on purpose from To fix "
-     "so the upgrade search replaces it. Otherwise nothing is wrong with these files: the label "
+     "you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose "
+     "release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search "
+     "replaces it; its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label "
      "only sets their score."),
     ("Low quality (LQ)", "Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so the arr "
      "never grabs them; LQ, last resort scores just below zero, so the arr takes one only when nothing better is out."),
@@ -26152,7 +26153,18 @@ GLOSSARY = (
     ("Keep this copy and Hold out (Leaving Soon)", "Keep this copy takes a title off Leaving Soon for good: it is "
      "staged on Changes and stays once you Apply it. Hold out (this run only) is what a library with no Keep profile "
      "shows: the title leaves the list for now and can come back at the next run."),
-    ("Hide", "Takes a row off To fix for 30 days or for good. Nothing else changes."),
+    ("Hide", "Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. "
+     "Nothing else changes; Hidden above the list brings a row back."),
+    ("Filed as fine", "Titles To fix looked at and left alone on purpose, each with its reason (a short-runtime "
+     "season, an old low-bitrate file, a change Optimizearr made itself). They are not counted as problems."),
+    ("Group row (See the N titles)", "One finding that shows up in several places (the episodes of a season, "
+     "a library's titles, one setting changed in several libraries) is one row, counted once. See the N titles "
+     "opens the rows under it, each with its own buttons and tick box."),
+    ("No seeds (Interactive Search)", "A torrent the indexer reports with no seeders will likely stall, so its row "
+     "is dimmed and marked no seeds (1-2 seeders: few seeds). A ? means the indexer did not say, which is not the "
+     "same as none. Grab anyway… asks first."),
+    ("Saves this card only", "On a Settings tab with several cards, each card is its own form: its Save sends that "
+     "card's fields and leaves every other card as saved. Edits typed into another card and not saved are not kept."),
     ("Problems, suggestions, storage ideas", "The three tabs on To fix. Problems are wrong now and count on the "
      "sidebar badge; suggestions are worth a look; storage ideas are ways to get disk space back."),
     ("Strike", "One failed check on a stuck or stalled download. After the number of strikes the queue rules allow "

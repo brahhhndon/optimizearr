@@ -72,6 +72,10 @@
 - **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
   for you to confirm once; **Apply to all** does one fix in several libraries; read-only checks re-run by themselves
   after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
+- **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
+  titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
+  alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
+  it on, behind a red confirm).
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
   is a button you press.
 
