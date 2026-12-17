@@ -69,7 +69,7 @@ already makes.
   dated quarantine folder with its age, file count and size, open it to see the files, and **Move back…** beside a
   folder whose move is still inside the 30 days.
 - **Disk space:** free space now; the cache pool by its name, libraries on one disk sharing a row, the libraries with
-  no reading yet named, and the colours (green under 80% used, amber from 80%, red above 90%). The trend and the day
+  no reading yet named, and the colors (green under 80% used, amber from 80%, red above 90%). The trend and the day
   each disk fills are on [Trends](trends.md#disk-forecast).
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files (each untracked title folder with **Add to** *library*…, the arr's own lookup

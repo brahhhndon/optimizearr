@@ -210,7 +210,7 @@ class BackupNow(C.ServiceBase):
         self.assertIn("running", S.backup_now_html({"enabled": True, "running": True}))
 
     def test_backups_page_staged_note_stands_alone(self):
-        note = S.turn_on_off_html(2)               # round 26: the greyed button and its reason
+        note = S.turn_on_off_html(2)               # round 26: the grayed button and its reason
         with mock.patch.object(S, "turn_on_form", lambda n, back: note):
             out = S.backup_now_html({"enabled": False})
         # one note that names the weekly job and why there is no button (7.15), no dangling "turns the … on"

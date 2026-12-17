@@ -275,7 +275,7 @@ class Words(unittest.TestCase):
             m = S.snooze_menu({"instance": "r", "item": 1, "season": "", "title": "x"}, "/upgrades")
         self.assertIn("until you press Stop skipping", m)
 
-    def test_queue_headings_capitalised_once(self):
+    def test_queue_headings_capitalized_once(self):
         row = {"instance": "radarr", "queue_id": 1, "downloadId": "D1", "title": "Some Movie", "release": "r",
                "detail": "x", "strikes": 0, "act": False, "waiting": ""}
         rep = {"at": "x", "applied": False, "settings": {}, "safety_stop": [], "rows": [

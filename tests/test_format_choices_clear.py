@@ -761,7 +761,7 @@ class SafetyCheckValues(unittest.TestCase):
             h = S.render_host_guards_form(guard_view())
         mv = self.fieldset(h, "mover")
         self.assertIn("value=''", mv)
-        self.assertNotIn("placeholder=", mv)                 # a grey placeholder never stands in for a value
+        self.assertNotIn("placeholder=", mv)                 # a gray placeholder never stands in for a value
         self.assertIn("Usual value: <code>/host/run/mover.pid</code>", mv)
         self.assertIn("/host/run isn&#x27;t mounted in this container: on Unraid, Docker → optimizearr → Edit → Show "
                       "more settings → Host /var/run → /var/run, Apply; then come back and Save with "
@@ -802,7 +802,7 @@ class FoldersHelp(unittest.TestCase):
             h = S.render_folders_form({"storage": None})
         self.assertIn("Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data).", h)
         self.assertIn("Example: <code>/data = /host/media</code>", h)
-        self.assertNotIn("placeholder=", h)                  # a grey example in the box looks filled in
+        self.assertNotIn("placeholder=", h)                  # a gray example in the box looks filled in
 
     def test_suggestion_when_media_is_mounted(self):
         self.assertEqual(S.folder_suggestion(self.ROOTS), "/data = /host/media")

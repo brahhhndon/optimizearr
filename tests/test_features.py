@@ -409,8 +409,8 @@ class ImportCheck(RV.Base):
         thin = dict(ok, size=300e6)
         self.assertIn("Mbit/s", T.file_problems(thin, 120, "radarr")[0])
         sd = dict(ok, mediaInfo=dict(ok["mediaInfo"], resolution="720x480"))
-        self.assertIn("labelled 1080p", T.file_problems(sd, 120, "radarr")[0])
-        self.assertEqual(T.file_problems({"size": 1}, 120, "radarr"), [])   # not analysed: nothing to say
+        self.assertIn("labeled 1080p", T.file_problems(sd, 120, "radarr")[0])
+        self.assertEqual(T.file_problems({"size": 1}, 120, "radarr"), [])   # not analyzed: nothing to say
 
     def test_command_writes_report(self):
         f = self.radarr.files[0]

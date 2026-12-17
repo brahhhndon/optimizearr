@@ -4,7 +4,7 @@
 - 5.9: About this page leads with "Finish Setup first".
 - 2.3: the Apps tile names the row that made it red and links to it; amber when only warnings are left; a read-only
   Lidarr ranks last.
-- 2.8: the Problems header and rows share one colour of their own; the Prowlarr reason is text, one Open Apps button.
+- 2.8: the Problems header and rows share one color of their own; the Prowlarr reason is text, one Open Apps button.
 - 3.F39: To decide sub-rows and "N more" are links.
 - 2.14: counts never split from their words; on phones the Hide buttons are in a More menu.
 - 5.20: the toolbar renames Check for edits and has no second To fix link.
@@ -147,7 +147,7 @@ class ProblemsAndDecide(unittest.TestCase):
     def lists(self, **kw):
         return S.needs_you_html(st(to_fix=dict(self.TF, **kw)))
 
-    def test_problems_has_its_own_colour_header_and_rows_match(self):
+    def test_problems_has_its_own_color_header_and_rows_match(self):
         h = self.lists()
         self.assertIn("<li class='th prob'>Problems", h)
         self.assertNotIn("<li class='th bad'>Problems", h)

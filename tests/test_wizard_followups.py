@@ -18,7 +18,7 @@ SRC = _testenv.read(S.__file__)
 
 
 class NavButtons(unittest.TestCase):
-    def test_nav_class_is_the_link_colour_on_the_surface(self):
+    def test_nav_class_is_the_link_color_on_the_surface(self):
         self.assertIn("a.btn.nav,button.nav{background:var(--surf);border-color:var(--link);color:var(--link);", SRC)
 
     def test_every_forward_stepper_button_is_nav(self):
@@ -33,7 +33,7 @@ class NavButtons(unittest.TestCase):
                 continue
             self.assertFalse(re.match(r"\s*(Next\b|Done\b)", m.group(1)), m.group(0)[:120])
 
-    def test_wizard_step_has_nav_next_and_grey_back(self):
+    def test_wizard_step_has_nav_next_and_gray_back(self):
         html = S._wiz_form(3, "<p>x</p>", "Next", back=True)
         self.assertIn("class=pri name=go value=next>Next ›</button>", html)
         self.assertRegex(html, r"<button[^>]*name=go value=back>‹ Back</button>")

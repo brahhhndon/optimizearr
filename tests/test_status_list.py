@@ -119,7 +119,7 @@ class OneList(unittest.TestCase):
 
 
 class Tiles(unittest.TestCase):
-    def test_upgrade_search_tile_colour_and_count(self):
+    def test_upgrade_search_tile_color_and_count(self):
         h = S.status_tiles(st(sweep={"enabled": True, "state": "waiting", "waiting_on": "parity"},
                               sweep_day={"searches": 22}, strip={"searches_today": 25}))
         self.assertIn("<a class='tile warn' href='/search#sweep'", h)

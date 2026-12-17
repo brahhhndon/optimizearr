@@ -6,7 +6,7 @@
 - 2.7: the state says saved · works (tested …) / saved · not tested yet / last test failed; cards have Test.
 - 5.19: qBittorrent, SABnzbd and NZBGet cards show the Apps check's last word; NZBGet gets Test the connection.
 - 3.F8: Save and test and Test on a card come back to that card, the answer naming the service.
-- 5.4: on a local connection each library has a greyed row: its key is read from the app.
+- 5.4: on a local connection each library has a grayed row: its key is read from the app.
 - 6.7 / 6.8 / 6.15 / 6.16: where to find each key, the variable under More, the leftover keys' app guessed from their
   names, labels as "Radarr API key (library: radarr-4k)", a client's rows under one heading.
 - 6.F1 / 6.F2 / 7.F7 / 4.F32 / 7.21: a notification secret is saved, never "tested"; an empty field is refused by the
@@ -348,7 +348,7 @@ class Rows(unittest.TestCase):
     ROW = {"env": "SEERR_API_KEY", "kind": "seerr", "labels": ["Seerr API key"], "urls": ["http://s"]}
 
     def test_the_state_says_whether_the_key_works(self):
-        """2.7: green works (tested when), grey not tested yet, red last test failed"""
+        """2.7: green works (tested when), gray not tested yet, red last test failed"""
         now = S.datetime.datetime.now()
         t = (now - S.datetime.timedelta(hours=2)).isoformat()
         saved = dict(self.ROW, state="saved", saved=(now - S.datetime.timedelta(days=3)).isoformat())
@@ -393,7 +393,7 @@ class Rows(unittest.TestCase):
                                                        {"kind": "nzbget", "ok": False, "why": "HTTP 401"}]}
         self.assertEqual(set(S.client_checks(Svc())), {"qbit", "nzbget"})
 
-    def test_local_libraries_get_greyed_rows(self):
+    def test_local_libraries_get_grayed_rows(self):
         """5.4"""
         view = {"static": False, "modes": {"radarr-4k": {"app": "radarr"}, "sonarr": {"app": "sonarr"}}}
         out = S.render_settings([], "password", tab="keys", view=view)
@@ -402,7 +402,7 @@ class Rows(unittest.TestCase):
         self.assertNotIn("Nothing needs a key yet", out)
         self.assertNotIn("klocal", S.render_settings([], "password", tab="keys", view={"static": True}))
 
-    def test_ssh_greyed_rows_say_read_over_ssh(self):
+    def test_ssh_grayed_rows_say_read_over_ssh(self):
         """5.4: "this server" only for a local connection"""
         view = {"static": False, "method": "ssh", "modes": {"radarr": {"app": "radarr"}}}
         out = S.render_key_table([], "password", view)

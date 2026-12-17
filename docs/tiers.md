@@ -151,7 +151,7 @@ Files imported before you had tiers carry no group. `relabel-lo`, `label-imports
 - `LEGACY265` scores 5600, so it's never replaced.
 - `LEGACY264` or `LEGACY265` remux files score 3150 (`legacy_remux`), against the −3000 every remux gets (`remux_block_new`), on a Radarr library with `"remux": "replace"`: kept until a new release replaces them, while new remux releases are blocked (`remux_block_new`).
 - `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour) that are under the Large x264 size, when the instance sets `features.hq_label`. No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
-- `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**) gives it to a legacy-labelled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
+- `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**) gives it to a legacy-labeled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
 
 ### Moving a legacy label on Ranks
 
@@ -196,9 +196,9 @@ Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) wha
 
 `repair-imports` fixes recent imports that lost their release group (the group is stored but missing from the file name, or the reverse) and renames them. The upgrade search runs it after every batch.
 
-## Organise ranks and your own ranks
+## Organize ranks and your own ranks
 
-**Ranks → Organise** (`/tiers/organise`) shows one Managed library's whole ladder by score, worked out offline by
+**Ranks → Organize** (`/tiers/organize`) shows one Managed library's whole ladder by score, worked out offline by
 the same builder the plan uses:
 
 - this version's ranks (x265, x264, Large x264), each with a link to its groups on Ranks
@@ -221,7 +221,7 @@ a group with What if, or override a rank's score on Changes.
 ### Your own ranks
 
 A rank of your own puts release groups you pick at a score you pick, in one library. Add one at the foot of
-Organise (**Add a rank of your own**): a name, the groups, a codec (any, x265 only or x264 only) and a place on the
+Organize (**Add a rank of your own**): a name, the groups, a codec (any, x265 only or x264 only) and a place on the
 ladder (the same places as Rank it like). A confirm page shows what will be staged.
 
 - Each rank becomes one custom format, named `Your rank: NAME`, after you plan and Apply on Changes.
@@ -243,7 +243,7 @@ ladder (the same places as Rank it like). A confirm page shows what will be stag
 They are kept in `config/instances.json`, per library, under `custom_tiers`:
 
 ```json
-"custom_tiers": [{"name": "Favourites", "groups": ["GroupA", "GroupB"], "score": 4100, "codec": "x265"}]
+"custom_tiers": [{"name": "Favorites", "groups": ["GroupA", "GroupB"], "score": 4100, "codec": "x265"}]
 ```
 
 The upgrade search and Mis-scored files count your ranks by their score, like any format; they don't treat them as
@@ -265,7 +265,7 @@ managed through the same `plan` -> `apply` -> `verify` with a **pack**: a set of
 
 Templates: `radarr-4k-pack` and `sonarr-anime` in `config/examples/extra-libraries.json`. On the page they are library
 types: **Managed (4K)** (`addon` + `uhd`) and **Managed (anime)** (`addon` + `anime`) on the setup wizard's step 3 and
-Settings → Libraries. Managed (4K) is offered only for a 4K library (where plain Managed is greyed) and suggested there;
+Settings → Libraries. Managed (4K) is offered only for a 4K library (where plain Managed is grayed) and suggested there;
 Managed (anime) is offered for any other Radarr/Sonarr (an anime library isn't always named so) and suggested only for
 one whose name says anime. Neither is ever suggested as the 1080p ladder. Choosing one is staged on Changes: nothing is
 written until you plan and Apply.
@@ -324,7 +324,7 @@ Order of preference: **picture format first** (DV with an HDR10/HDR10+ layer +15
 profile's quality order, not by these scores), **then audio and repacks** as tie-breakers.
 
 - **Dolby Vision.** `DV Boost` +1000 on any DV; `HDR` +500 also matches DV *with* an HDR10 fallback. `DV (w/o HDR
-  fallback)` -10000 refuses a DV WEB release with no HDR10 layer (profile 5, wrong colours on a player without DV);
+  fallback)` -10000 refuses a DV WEB release with no HDR10 layer (profile 5, wrong colors on a player without DV);
   Hulu (whose DV WEB keeps HDR10) and Flights are excepted, as in TRaSH. `DV (Disk)` (FraMeSToR DV remuxes) is not
   included.
 - **HDR10+ / HDR10 / HLG / PQ.** `HDR` +500 for any of them, `HDR10+ Boost` +100 on top. `HLG` matches HLG without
@@ -363,7 +363,7 @@ Scores:
 | DV Boost | 1000 | 1000 | 1000 | `dv-boost.json` | TRaSH default: DV (with an HDR10/HDR10+ layer) above plain HDR, crosses group tiers on purpose |
 | HDR | 500 | 500 | 500 | `hdr.json` | TRaSH default: any HDR (HDR10, HDR10+, DV with HDR10 fallback, HLG, PQ) |
 | HDR10+ Boost | 100 | 100 | 100 | `hdr10plus-boost.json` | TRaSH default: HDR10+ a little above HDR10 |
-| DV (w/o HDR fallback) | -10000 | -10000 | -10000 | `dv-wo-hdr-fallback.json` | TRaSH default: DV WEB releases with no HDR10 layer (profile 5) play with wrong colours on players without DV. Set 0 only if every player supports DV |
+| DV (w/o HDR fallback) | -10000 | -10000 | -10000 | `dv-wo-hdr-fallback.json` | TRaSH default: DV WEB releases with no HDR10 layer (profile 5) play with wrong colors on players without DV. Set 0 only if every player supports DV |
 | HLG | -500 | -500 | -10000 | `hlg.json` | POLICY: TRaSH -10000. Here -500 cancels the +500 HDR gives HLG, so an HLG-only release ranks like SDR instead of being refused (mostly BBC/broadcast 4K, often the only 4K there is) |
 | SDR (no WEBDL) | -10000 | -10000 | -10000 | `sdr-no-webdl.json` | TRaSH default (its 'SDR (no WEBDL)' variant, not 'SDR'): refuses 2160p SDR Bluray encodes and remuxes, still allows a 2160p SDR WEB-DL when that is all a title has |
 | Generated Dynamic HDR | -10000 | - | -10000 | `generated-dynamic-hdr.json` | TRaSH default (Radarr only in TRaSH): DV/HDR10+ metadata made by a tool, not the studio |

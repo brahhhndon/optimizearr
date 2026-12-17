@@ -1,5 +1,5 @@
 {
- "_about": "TRaSH Guides: the test names on the regex101 page each TRaSH custom format links (published by the TRaSH maintainers with their MIT guide; see NOTICE), labelled by its MATCH / NO MATCH headings. Factual release names, used only as test input",
+ "_about": "TRaSH Guides: the test names on the regex101 page each TRaSH custom format links (published by the TRaSH maintainers with their MIT guide; see NOTICE), labeled by its MATCH / NO MATCH headings. Factual release names, used only as test input",
  "fetched": "2026-12-05",
  "cases": [
   {

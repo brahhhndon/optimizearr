@@ -316,7 +316,7 @@ class Steps(unittest.TestCase):
         self.assertNotIn("10.0.0.2", html.split("line by line", 1)[1])       # the raw diff is scrubbed
         html = S.render_wizard(7, S.wizard_draft_from_config(cfg), ctx(cfg, staged=False))
         self.assertIn("Nothing to change", html)
-        # 3.F40: nothing to save, so the way on is Done: back to Setup (no greyed Save beside it)
+        # 3.F40: nothing to save, so the way on is Done: back to Setup (no grayed Save beside it)
         self.assertNotIn("value=save", html)
         self.assertIn("<input type=hidden name='to' value='setup'><button class='pri'>Done: back to Setup</button>", html)   # Round 26 J11
 

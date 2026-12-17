@@ -293,7 +293,7 @@ class GeneralTab(SCF.Base):
 
     def test_placeholder_is_not_a_value(self):
         h = S.render_connection_form({"method": "static"})
-        # 6.2 (P30): no grey example in the field at all; the template's folder is named in the line under it
+        # 6.2 (P30): no gray example in the field at all; the template's folder is named in the line under it
         self.assertNotIn("placeholder=", h)
         self.assertNotIn("value='/host/appdata'", h)
         self.assertIn("read-only at /host/appdata: type that", h)

@@ -28,7 +28,7 @@ Queue cleaning (`queue-clean`) does the same job: it sorts stuck downloads (malw
 
 ### Queue says "marked failed … by another tool or by hand". Which tool?
 
-Open **Apps → Recommendations** (the grab loop row links there). It lists the other tools it recognises from what
+Open **Apps → Recommendations** (the grab loop row links there). It lists the other tools it recognizes from what
 Optimizearr already reads (each arr's connections, Look for apps, the warnings on Queue and To fix), with:
 
 - what the tool is

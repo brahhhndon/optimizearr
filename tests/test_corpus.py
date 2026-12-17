@@ -1,4 +1,4 @@
-"""Regression corpus: labelled names from TRaSH Guides (tests/corpus/trash.json, committed) and, when
+"""Regression corpus: labeled names from TRaSH Guides (tests/corpus/trash.json, committed) and, when
 fetched locally, Dictionarry (tests/corpus/local/dictionarry.json, gitignored), checked against the matching regex in
 data/tiers.json. Intended disagreements are in tests/corpus/allow.json with the reason. Offline.
 Refresh: python3 tools/import_corpus.py trash dictionarry"""

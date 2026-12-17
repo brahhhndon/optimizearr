@@ -90,7 +90,7 @@ class PlaceholderWalk(unittest.TestCase):
         self.assertIn("Blank: PROWLARR_API_KEY, made for you.", page)
         self.assertNotIn("placeholder='Movies", page)
         st, page = get(DEMOS["big"].port, "/settings?tab=schedule")
-        self.assertIn("placeholder='5 (default)'", page)                 # 1.0.5: the default in the field, grey
+        self.assertIn("placeholder='5 (default)'", page)                 # 1.0.5: the default in the field, gray
         self.assertNotIn("5 titles a batch, 15 min between batches, no daily limit", page)
         st, page = get(DEMOS["big"].port, "/settings?tab=notifications")
         self.assertIn("Optimizearr makes the name (DISCORD_URL, NTFY_TOKEN, ...)", page)
@@ -100,14 +100,14 @@ class PlaceholderWalk(unittest.TestCase):
     def test_general_host_names_are_folded(self):
         h = S.render_config_tab("general", {"allowed_hosts": []}, True)
         self.assertIn("<details class='hmore flat hosts'><summary>Advanced: other host names</summary>", h)
-        self.assertNotIn("optimizearr.example.lan'", h)                    # not a grey value in the field
+        self.assertNotIn("optimizearr.example.lan'", h)                    # not a gray value in the field
         h = S.render_config_tab("general", {"allowed_hosts": ["media.example.lan"]}, True)
         self.assertIn("<details class='hmore flat hosts' open><summary>Advanced: other host names (1 set)", h)
         self.assertIn(">media.example.lan</textarea>", h)
 
     def test_plex_libraries_and_leaving_soon_rows_say_blank_in_words(self):
         card = S._integration_card("plex", {"url": "http://192.168.1.10:32400"}, None, None)
-        # only the number fields' defaults (1.0.5), never a grey library name
+        # only the number fields' defaults (1.0.5), never a gray library name
         self.assertEqual(re.findall(r"placeholder='([^']*)'", card), ["24 (default)", "60 (default)"])
         self.assertIn("No library chosen yet", card)
         v = {"blocks": {"plex": {"url": "http://p:32400"}},
@@ -119,7 +119,7 @@ class PlaceholderWalk(unittest.TestCase):
         self.assertNotIn("placeholder=", h)
         self.assertEqual(h.count("Not in Leaving Soon yet."), 1)          # only the blank row
 
-    def test_connection_and_wizard_host_have_no_grey_example(self):
+    def test_connection_and_wizard_host_have_no_gray_example(self):
         self.assertNotIn("placeholder=", S.render_connection_form({"method": "local"}))
         self.assertNotIn("placeholder=", S._wiz_host_field({"host": "x"}, {"cfg": {}}))
 
@@ -164,7 +164,7 @@ class CardWords(unittest.TestCase):
             card = S._integration_card(b, None, None, None)
             self.assertIn(f"Not-in-{srv} check: wait (hours) <input name='min_age_hours'", card)
             self.assertIn("Only that library check uses it.", card)
-            self.assertIn("placeholder='24 (default)'", card)          # 1.0.5: the default, grey in the field
+            self.assertIn("placeholder='24 (default)'", card)          # 1.0.5: the default, gray in the field
 
     def test_every_yes_no_default_says_on_or_off(self):          # 6.F13
         for b in S.INTEGRATION_ORDER:
@@ -299,7 +299,7 @@ class NoBareDocsPath(unittest.TestCase):
 class LibrariesTab(unittest.TestCase):
     """6.2 and 7.7 on Settings → Libraries (P29's form, merged after P30): the walks above cover it; these name it"""
 
-    def test_libraries_tab_has_no_grey_example(self):
+    def test_libraries_tab_has_no_gray_example(self):
         bad = [(kind, name, ph) for kind, demo in DEMOS.items()
                for name, ph in placeholders(get(demo.port, "/settings?tab=libraries")[1])
                if not any(rx.search(ph) for rx in PLACEHOLDER_OK)]

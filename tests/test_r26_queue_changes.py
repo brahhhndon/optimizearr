@@ -250,7 +250,7 @@ class WhatIfAndWhyNot(unittest.TestCase):
 
 class Round26Check(unittest.TestCase):
     """the round 26 screenshot check of Queue and Changes (QC-1 to QC-12)"""
-    def test_qc1_the_greyed_turn_on_is_not_a_green_button(self):
+    def test_qc1_the_grayed_turn_on_is_not_a_green_button(self):
         h = S.turn_on_off_html(2)
         self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
         self.assertNotIn("class=pri", h)

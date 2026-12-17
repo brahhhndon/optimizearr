@@ -199,8 +199,8 @@ to change.
 
 - **On a new, empty Radarr or Sonarr** it fails with "no plain library title to test with". Add one movie or series
   with a plain English title (unmonitored is fine) and run it again.
-- **A `note` line saying "no file labelled LEGACY264 over N GiB to test the size guard on"** is fine: that check needs
-  one big file labelled `LEGACY264` (`label-imports` makes these), and verify still passes without it.
+- **A `note` line saying "no file labeled LEGACY264 over N GiB to test the size guard on"** is fine: that check needs
+  one big file labeled `LEGACY264` (`label-imports` makes these), and verify still passes without it.
 
 Then work in this order:
 
@@ -246,7 +246,7 @@ Each library has a mode. The page and the docs use the page's names; the config 
 
 Making a library **Read only** on Settings → Libraries is saved at once (nothing to plan; its formats stay in the
 arr). Any other type is staged on **Changes to apply** and takes effect with the next plan and Apply. The setup
-wizard's step 3 offers **Read only**, **Language guards only**, **Managed** (the app's usual ladder; greyed on a 4K
+wizard's step 3 offers **Read only**, **Language guards only**, **Managed** (the app's usual ladder; grayed on a 4K
 library) and **Managed (4K)** on a 4K library or **Managed (anime)** on any other; its Save sets the mode, and the formats change only with the next plan and Apply. Own ladders and a second ladder are set here, in
 the config file.
 

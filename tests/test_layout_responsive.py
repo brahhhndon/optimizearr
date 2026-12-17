@@ -151,7 +151,7 @@ class Tablets(unittest.TestCase):
         self.assertIn("nav input.mtog:checked~.links{display:block}", tab)
         self.assertIn("nav input.mtog:checked~label.mbtn{font-size:0}", tab)
         self.assertNotIn("body{padding-left:0}", media(CSS, "max-width:760px"))
-        # the Menu button keeps the ink band's colours in both themes
+        # the Menu button keeps the ink band's colors in both themes
         self.assertIn("border:1px solid var(--sideline2);background:transparent;\nborder-radius:4px;"
                       "color:var(--sidehi)", tab)
 

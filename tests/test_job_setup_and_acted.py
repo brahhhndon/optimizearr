@@ -33,7 +33,7 @@ class Jobs(unittest.TestCase):
         m = re.search(r"(\d+) jobs on: ([^.]*)\.", h)
         self.assertEqual(sum(int(x) for x in re.findall(r"(\d+) \w", m.group(2))), int(m.group(1)))
         self.assertIn("1 need setup", m.group(2))
-        # no run dots here (no runs), so no dots legend; with runs it explains the colours
+        # no run dots here (no runs), so no dots legend; with runs it explains the colors
         self.assertNotIn("blue found something", h)
         tile = S.status_tiles({"jobs": jobs, "strip": {}})
         self.assertIn("1 needs setup", tile)

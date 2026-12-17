@@ -1,4 +1,4 @@
-"""1.0.9 item 12: Ranks → Organise. One Managed library's ladder (this version's ranks, legacy labels and the owner's
+"""1.0.9 item 12: Ranks → Organize. One Managed library's ladder (this version's ranks, legacy labels and the owner's
 own ranks) by score, the cutoff lines from the Apps check, file counts now and with the staged changes, and the
 owner's own ranks (custom_tiers): built as "Your rank: NAME" formats, staged through POST /changes/custom-tier (a
 confirm page for add, change and remove; journaled; never an arr call). Offline: the test config (made-up names)."""
@@ -21,7 +21,7 @@ import test_changes as CH  # noqa: E402
 import test_integration as I  # noqa: E402
 
 TIERS = os.path.join(os.path.dirname(HERE), "data", "tiers.json")
-OWN = {"name": "Favourites", "groups": ["ZZTOP", "Foo"], "score": 3450, "codec": "x265"}
+OWN = {"name": "Favorites", "groups": ["ZZTOP", "Foo"], "score": 3450, "codec": "x265"}
 
 
 def model_with(tmp, tiers=None, inst="radarr", mode=None):
@@ -76,7 +76,7 @@ class Build(unittest.TestCase):
     def test_built_as_a_rank(self):
         m = model_with(self.tmp, [OWN])
         R = T.Builder(m, "radarr").build()
-        cf = "Your rank: Favourites"
+        cf = "Your rank: Favorites"
         self.assertEqual(R["custom_cf"], [cf])
         self.assertEqual(R["scores"][cf], 3450)
         specs = R["cfs"][cf]["specifications"]
@@ -98,8 +98,8 @@ class Build(unittest.TestCase):
     def test_codecs(self):
         m = model_with(self.tmp, [dict(OWN, codec="x264"), dict(OWN, name="Any", groups=["Bar"], codec="any")])
         R = T.Builder(m, "radarr").build()
-        self.assertEqual(R["cfs"]["Your rank: Favourites"]["specifications"][0]["name"], "Not x265")
-        self.assertTrue(R["cfs"]["Your rank: Favourites"]["specifications"][0]["negate"])
+        self.assertEqual(R["cfs"]["Your rank: Favorites"]["specifications"][0]["name"], "Not x265")
+        self.assertTrue(R["cfs"]["Your rank: Favorites"]["specifications"][0]["negate"])
         self.assertEqual(R["cfs"]["Your rank: Any"]["specifications"][0]["name"], "Bar")
         # a big x264 from a group in a rank of yours keeps that rank's score, not Large x264 (other group)'s
         names = T.evaluate(list(R["cfs"].values()), "Movie.2020.1080p.BluRay.x264-Bar.mkv", "radarr", group="Bar",
@@ -137,8 +137,8 @@ class Build(unittest.TestCase):
                   "res": 1080, "profile": "HD-1080p"},
                  {"name": "No.size.mkv", "group": "x"}]
         rows = T.ladder_file_scores(m, "radarr", files)
-        self.assertEqual(rows[0][:2], ("Your rank: Favourites", T.Builder(m, "radarr").build()["scores"]
-                                       ["Your rank: Favourites"] + rows[0][1] - 3450))
+        self.assertEqual(rows[0][:2], ("Your rank: Favorites", T.Builder(m, "radarr").build()["scores"]
+                                       ["Your rank: Favorites"] + rows[0][1] - 3450))
         self.assertEqual(rows[1][0], "Legacy import x265")
         self.assertEqual(len(rows), 2)
 
@@ -156,25 +156,25 @@ class Staging(CH.Base):
 
     def test_add_stages_the_rank_and_its_moves(self):
         before = self.live_cfg()
-        r = self.req(do="add", name="Favourites", groups="ZZTOP, NTb", codec="x265", place="above:qxr")
-        self.assertEqual(r["value"], {"name": "Favourites", "groups": ["ZZTOP", "NTb"], "score": 4100,
+        r = self.req(do="add", name="Favorites", groups="ZZTOP, NTb", codec="x265", place="above:qxr")
+        self.assertEqual(r["value"], {"name": "Favorites", "groups": ["ZZTOP", "NTb"], "score": 4100,
                                       "codec": "x265"})
         self.assertEqual([g for g, _ in r["moves"]], ["NTb"])             # NTb is ranked: it leaves its rank
         self.assertIn("sits above x265 QxR", r["where"])
         self.assertEqual(self.svc.pending_edits(), [])                    # the request alone stages nothing
         words = self.svc.stage_custom_tier(r)
-        self.assertEqual(words, "Add your rank Favourites in radarr")
+        self.assertEqual(words, "Add your rank Favorites in radarr")
         ed = self.svc.pending_edits()
         self.assertEqual(ed[0], {"kind": "move", "group": "NTb", "tier": "none", "instance": "radarr"})
         self.assertEqual(ed[1]["kind"], "ctier")
-        self.assertEqual(ed[1]["key"], "favourites")
+        self.assertEqual(ed[1]["key"], "favorites")
         with open(self.svc.pending_files()["instances.json"]) as fh:
             self.assertEqual(json.load(fh)["instances"]["radarr"]["custom_tiers"], [r["value"]])
         self.assertEqual(self.live_cfg(), before)                         # staged only
         self.assertEqual(self.runner.calls, [])                           # no arr, no arrtool run
-        j = [x for x in self.journal() if "Favourites" in json.dumps(x)]
+        j = [x for x in self.journal() if "Favorites" in json.dumps(x)]
         self.assertEqual([x.get("phase") for x in j], ["attempt", "ok"])
-        self.assertIn("your rank Favourites at score 4,100: ZZTOP, NTb, x265 only", S.describe_edit(ed[1]))
+        self.assertIn("your rank Favorites at score 4,100: ZZTOP, NTb, x265 only", S.describe_edit(ed[1]))
 
     def test_up_down_place_edit_remove(self):
         self.svc.stage_custom_tier(self.req(do="add", name="Fav", groups="ZZTOP", place="above:qxr"))
@@ -241,7 +241,7 @@ class Staging(CH.Base):
         f = {"title": "Movie", "year": 2020, "season": None, "group": "ZZTOP", "size": 3 * 1024 ** 3, "res": 1080,
              "profile": "1080p", "name": "Movie.2020.1080p.BluRay.x265-ZZTOP.mkv", "codec": "x265"}
         T.write_snapshot(st, "snapshot-files.json.gz", {"radarr": {"files": [f]}})
-        v = self.svc.organiser_view("radarr")
+        v = self.svc.organizer_view("radarr")
         self.assertEqual(v["library"], "radarr")
         self.assertNotIn("radarr-4k", v["libraries"])
         kinds = {r["kind"] for r in v["rows"]}
@@ -253,14 +253,14 @@ class Staging(CH.Base):
         self.assertEqual(scores, sorted(scores, reverse=True))
         # staged: the new rank shows as new, the file moves onto it
         self.svc.stage_custom_tier(self.req(do="add", name="Fav", groups="ZZTOP", place="above:qxr"))
-        v = self.svc.organiser_view("radarr")
+        v = self.svc.organizer_view("radarr")
         own = next(r for r in v["rows"] if r["kind"] == "own")
         self.assertTrue(own.get("new"))
         self.assertEqual((own["files"], own["files_after"]), (0, 1))
         none = next(r for r in v["rows"] if r["kind"] == "none")
         self.assertEqual((none["files"], none["files_after"]), (1, 0))
         self.assertEqual([o["name"] for o in v["own"]], ["Fav"])
-        h = S.render_organiser(v)
+        h = S.render_organizer(v)
         self.assertIn("<b>Fav</b>", h)
         self.assertIn("<span class='pill p-run'>new</span> 4,100", h)
         self.assertIn(f"action='{S.CTIER_POST}'", h)
@@ -274,12 +274,12 @@ class Staging(CH.Base):
             {"name": "Other", "until_score": 5}]}}}}
         R = {"thresholds": {"cutoffFormatScore": 5600}}
         d = _testenv.load_json(TIERS)
-        c = S.organiser_cutoffs(fleet, "radarr", {"score_profiles": ["HD-1080p"]}, R, d)
+        c = S.organizer_cutoffs(fleet, "radarr", {"score_profiles": ["HD-1080p"]}, R, d)
         self.assertEqual([(x["arr"], x["apply"], x["profiles"]) for x in c],
                          [(10000, 5600, ["HD-1080p"]), (2200, 2200, ["HD-1080p · Efficient"])])
         self.assertTrue(c[0]["differs"] and not c[1]["differs"])
         # before the Apps check: the config's own cutoff, said so
-        c = S.organiser_cutoffs(None, "radarr", {"score_profiles": ["HD-1080p"]}, R, d)
+        c = S.organizer_cutoffs(None, "radarr", {"score_profiles": ["HD-1080p"]}, R, d)
         self.assertEqual([(x["arr"], x["read"]) for x in c], [(5600, False)])
         self.assertIn("hasn&#x27;t read this profile", S._org_cut_row(dict(c[0], files=0)))
 
@@ -314,11 +314,11 @@ class Pages(CH.Base):
     origin = CH.Pages.origin
 
     def test_page_and_gate(self):
-        code, body, _ = self.req("GET", "/tiers/organise?lib=radarr")
+        code, body, _ = self.req("GET", "/tiers/organize?lib=radarr")
         h = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Your own ranks", h)
-        self.assertIn("href='/tiers/organise'", h)                       # the Ranks hub's tab
+        self.assertIn("href='/tiers/organize'", h)                       # the Ranks hub's tab
         self.assertNotIn("<script", h)
         self.assertIn(S.CTIER_POST, S.CHANGE_POSTS)
         form = {"do": "add", "instance": "radarr", "name": "Fav", "groups": "ZZTOP", "codec": "any",
@@ -332,7 +332,7 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         code, _, r = self.req("POST", S.CTIER_POST, dict(form, confirmed="1"), dict(self.origin, Accept="text/html"))
         self.assertEqual(code, 303)
-        self.assertRegex(r.getheader("Location"), r"^/tiers/organise\?lib=radarr&msg=[0-9a-f]{12}")
+        self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr&msg=[0-9a-f]{12}")
         self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["ctier"])
         ch = self.req("GET", "/changes")[1].decode()
         self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP (instances.json)", ch)
@@ -343,7 +343,7 @@ class Pages(CH.Base):
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "add", "instance": "radarr-4k", "name": "X",
                                                      "groups": "Y", "place": "never", "confirmed": "1"},
                               dict(self.origin, Accept="text/html"))
-        self.assertRegex(r.getheader("Location"), r"^/tiers/organise\?lib=radarr-4k&error=")
+        self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr-4k&error=")
         # without a browser's Accept, add needs confirmed=1
         self.assertEqual(self.req("POST", S.CTIER_POST, dict(form, name="Other", groups="QQ"), self.origin)[0], 400)
 

@@ -85,7 +85,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
     Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
     Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
-  - **Your own ranks** (Ranks → Organise, 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
+  - **Your own ranks** (Ranks → Organize, 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
     remove | up | down | place, `key` (the rank's name, for all but add), `name`, `groups` (space or comma
     separated), `codec` = any | x265 | x264, `place` (a place token of that library's ladder, as Rank it like)) stages
     one entry of that library's `custom_tiers` into the pending `instances.json`, never an arr call. Only a Managed
@@ -997,7 +997,7 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 | `keep_fixed.prefer_torrent` | Delay profiles preferring Usenet → torrent, only in a library with no Usenet download client at all and a torrent one on (read again before each write) | `delay-protocol`'s field shape (`PUT /api/v3/delayprofile/{id}`, `preferredProtocol`) | 20 | Apps → Changed from this page |
 | `keep_fixed.date_fix_libraries` | A Plex/Jellyfin/Emby library a Radarr/Sonarr library newly feeds (`media_known_libraries`) is added to that server's `sections` list. Only a list the owner already saved; the ones not ticked when the switch was turned on stay the owner's | the service's own config save (`save_config`: model check, the old file in `state/config-backups/`), journaled in `journals/keep-fixed-*.jsonl` | 10 | untick it on the server card's library list (it then stays off), or Config backups → Roll back |
 | `keep_fixed.indexer_priorities` | Weekly, each Prowlarr indexer's priority moves toward the scorecard's suggestion, at most 5 a week (`KEEP_FIXED_STEP`); one changed in Prowlarr since the scorecard, or since this switch set it, stays | `indexer-priority`'s field shape (`PUT /api/v1/indexer/{id}`, `priority`), journaled as that fix with `via: keep-fixed` | 20 | Apps → Changed from this page |
-| `keep_fixed.fake_4k_labels` | Files labelled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
+| `keep_fixed.fake_4k_labels` | Files labeled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
 | `keep_fixed.audio_language` | Files with no track in a wanted language get the low score (the ones there now, oldest found first, then new ones), only when the title's original language (as the arr reports it) is a wanted one; a title first made in another language never | `relabel-replace --file LIB:FILE:LABEL:no-language … --apply --understood --max=50` | 50 | Activity log → Undo this run… (`replace-label-*` journal) |
 
 The page links each single fix to its switch: **Keep this fixed** beside Apps' Turn it on… and Prefer torrent…,
@@ -1057,7 +1057,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
     request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
-  - A file labelled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
+  - A file labeled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
     naming format carries `{Release Group}`, so a rename would write the label into the file name. `rename-plan`
     lists such files in `rename-plan.json` (`tool_labels`) with that reason; they are never in its mis-scored list.
   - **I checked the pilot**: a required tick box; it records the pilot's naming hash in
@@ -1280,7 +1280,7 @@ the arr labels Remux-1080p / Remux-2160p that is an encode.
 
 ### Set the quality label from To fix (the page's "Set to 1080p…")
 
-To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labelled
+To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labeled
 2160p but the video is 1920x800: not a 4K file"). The arr counts it as 4K, so the profile's cutoff and upgrades treat
 it wrongly.
 
@@ -1706,7 +1706,7 @@ named per file in the confirm, the journal and the undo):
   the median GB/h of the library's other `LEGACY265` files at that resolution and codec (at least 5): group-audit's
   own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
   `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
-  cap of 300 as before. A legacy-labelled row there gets only this button, never the red **Replace file…** the
+  cap of 300 as before. A legacy-labeled row there gets only this button, never the red **Replace file…** the
   real groups' rows have.
 
 The button gives such a file the label `LEGACYREPLACE`: its own format (plan → apply, `data/tiers.json`
@@ -1715,9 +1715,9 @@ pace.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labelled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
-| Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labelled file of the ticked rows |
-| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labelled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
+| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labeled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
+| Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labeled file of the ticked rows |
+| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labeled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.
@@ -1774,7 +1774,7 @@ pace.
 - **Undo:** **Undo this run…** on Activity log → Undo (Runs you can undo), the journal-undo gate of "Undo a
   media-server run" above with this journal kind added (`undo_spec`: only `replace-label-YYYYmmdd-HHMMSS.jsonl` in the
   service's own journals folder). Its first press runs `relabel-replace --undo JOURNAL --page` (a dry run) and lists
-  each file still labelled `LEGACYREPLACE`, now → after, on the danger confirm with *I read the list: undo these
+  each file still labeled `LEGACYREPLACE`, now → after, on the danger confirm with *I read the list: undo these
   changes*; the service and arrtool (`--page --apply` refuses without `--understood`) both check the tick box. The
   apply reads each file again right before its write and leaves one whose label changed since (an upgrade replaced
   it: a new file id, counted as no longer there); only back to a legacy label; at most 200 files a run; journaled in
@@ -1850,7 +1850,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   file id, the title, the reason, `releaseGroup` after and before only, `kind: replace-real`; never the record.
 - **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `replace-real-YYYYmmdd-HHMMSS.jsonl` in the
   service's own journals folder): `relabel-real --undo JOURNAL --page` (a dry run), then `… --apply --understood` on
-  the danger confirm. It puts the journal's old release group back exactly, on each file still labelled
+  the danger confirm. It puts the journal's old release group back exactly, on each file still labeled
   `LEGACYREPLACE` (a file whose label changed since, or that was replaced, is left), at most 200 files a run
   (`REALLOW_UNDO_MAX`), journaled in `replace-real-undo-….jsonl`. A file already replaced stays replaced.
 - **The label is never undone or flagged** (building block 8, `tool_set_label`): group-audit never lists a
@@ -1873,7 +1873,7 @@ starting app said it, and the arr may have applied the write.
   the run expected.
   - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files); `relabel-hq`: a big x264 file (at or above
     `hq_gbh` GB/h, under the Large x264 size, not a low-quality group) → `LEGACY264HQ`.
-  - `relabel-replace` (`replace-label-…jsonl`): a legacy-labelled file whose first audio track isn't a wanted language
+  - `relabel-replace` (`replace-label-…jsonl`): a legacy-labeled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
   - `relabel-real` (`replace-real-…jsonl`): a file with a real release group that is dubbed, or foreign-language with
@@ -1933,7 +1933,7 @@ starting app said it, and the arr may have applied the write.
   - Undo: `repair-quality --undo JOURNAL` (dry run), then `--apply`: puts back the old quality of each file still at
     the quality the run set (one changed since stays), then renames them. Its writes go in `quality-undo-…jsonl`.
     `undo-labels` leaves these rows alone and says so.
-- **fix-resolution-label** (`res-label-…jsonl`): files labelled 2160p whose video is smaller get the label of the
+- **fix-resolution-label** (`res-label-…jsonl`): files labeled 2160p whose video is smaller get the label of the
   same source at the measured size, through repair-quality's editor shape; the page's **Set to 1080p…** (see "Set the
   quality label from To fix" above for the gate, cap, journal and undo).
 - **restore BACKUP --apply --understood** (`--understood` required: the dry run was read): refused while the sweep

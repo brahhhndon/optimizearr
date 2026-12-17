@@ -588,7 +588,7 @@ class Step3Help(unittest.TestCase):
                 self.assertIn(f"<dt>{k}</dt>", html)                       # when to pick it, said once, in the fold
         self.assertNotIn("<ul class=wpick>", html)
         self.assertIn("value=tiered checked> Managed</label> <span class='pill p-ok'>Suggested</span>", html)
-        self.assertIn(S._e(S.WIZ_4K_GREY), html)
+        self.assertIn(S._e(S.WIZ_4K_GRAY), html)
         self.assertIn("<button name=go value=suggest>Use the suggestions (", html)
         # a seeded config: Read only stays picked, the pill only points
         seeded = W.local(_seeded_by="x")
@@ -693,7 +693,7 @@ class FourKRow(unittest.TestCase):
         cfg = W.local()
         html = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn("<input type=radio name='mode~radarr-4k' value=tiered disabled> Managed", html)
-        self.assertIn(S._e(S.WIZ_4K_GREY), html)                                 # Round 26 J9: beside the greyed box
+        self.assertIn(S._e(S.WIZ_4K_GRAY), html)                                 # Round 26 J9: beside the grayed box
         with self.assertRaisesRegex(ValueError, "1080p ladder would block HDR"):
             S.wizard_update(3, {"files": "small", "originals": "no", "mode~radarr-4k": "tiered"},
                             S.wizard_draft_from_config(cfg), W.ctx(cfg))

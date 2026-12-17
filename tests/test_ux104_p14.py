@@ -7,7 +7,7 @@
 - 2.4 (+ext) one row per indexer with one severity for a missing definition; About says rows with a fix button.
 - 1.8 "Couldn't read" split into not answering and answered with an error; every configured library has a row; the
   header counts checked and couldn't be read.
-- 1.9 / 2.9 (+ext) one warning count per library everywhere, no OK beside a count, sources labelled, headline colour
+- 1.9 / 2.9 (+ext) one warning count per library everywhere, no OK beside a count, sources labeled, headline color
   from apps_look's bad flag, the "N more" fold says its worst.
 - 1.F28 Lidarr only in its own section; archived copies of Lidarr, Readarr and Prowlarr left out.
 - 1.33 the same indexer-tags cause is one row with numbered steps and the indexers folded.
@@ -322,7 +322,7 @@ class OneCount(unittest.TestCase):
         self.assertIn("<th>to look at</th><th>app's own health</th></tr>", h)
         self.assertNotIn("Optimizearr's checks", h)
 
-    def test_headline_colour_from_bad(self):
+    def test_headline_color_from_bad(self):
         h = S.render_fleet(self.rep())
         self.assertRegex(h, r"<span class=nw>· 2 things to look at</span>")
         rep = self.rep()
@@ -458,7 +458,7 @@ class Siblings(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<td class='warn'[^>]*>[^<]*<span[^>]*>\u2248", h)), 1)   # only the flagged one
         self.assertIn("a check on this page flags this one", h)
 
-    def test_matrix_help_says_what_it_colours(self):
+    def test_matrix_help_says_what_it_colors(self):
         h = S.render_matrix({"instances": {"a": {"app": "radarr", "matrix": {"rssSyncInterval": 15}},
                                            "b": {"app": "radarr", "matrix": {"rssSyncInterval": 15}}}})
         self.assertNotIn("or one a check on this page flags", h)

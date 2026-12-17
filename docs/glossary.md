@@ -24,7 +24,7 @@ The arr's list of releases it must not grab again.
 
 ## Buttons (… asks first)
 
-A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A grey button is off; the line at the top of the page says why (most often: the page has no password yet, and these buttons reach the arrs).
+A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A gray button is off; the line at the top of the page says why (most often: the page has no password yet, and these buttons reach the arrs).
 
 ## Config check
 
@@ -128,7 +128,7 @@ A collection in your media server of titles your rules say nobody watches. After
 
 ## Legacy import (LEGACY264, LEGACY265)
 
-A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labelled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it; its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
+A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an old x264 file small for its run time. LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it; its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
 
 ## Library
 
@@ -170,9 +170,9 @@ A library's file names must carry the codec and the release group, or this tool 
 
 A torrent the indexer reports with no seeders will likely stall, so its row is dimmed and marked no seeds (1-2 seeders: few seeds). A ? means the indexer did not say, which is not the same as none. Grab anyway… asks first.
 
-## Organise
+## Organize
 
-Ranks → Organise: one library's whole ladder by score (this version's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on Changes.
+Ranks → Organize: one library's whole ladder by score (this version's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on Changes.
 
 ## Overlay
 
@@ -300,4 +300,4 @@ How many of a library's files are x265 (HEVC), the smaller format, as a share of
 
 ## Your own rank
 
-A rank you make on Ranks → Organise: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library; if you remove the rank later, they stay on no rank until you move them back.
+A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library; if you remove the rank later, they stay on no rank until you move them back.

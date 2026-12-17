@@ -76,7 +76,7 @@ class SubtitledForYou(unittest.TestCase):
 
 
 class CopiesByMeasuredFrame(unittest.TestCase):
-    """1.0.5: Cowboys & Aliens: 1920x800 labelled Bluray-2160p beside a real 3840x1606: an HD + 4K pair"""
+    """1.0.5: Cowboys & Aliens: 1920x800 labeled Bluray-2160p beside a real 3840x1606: an HD + 4K pair"""
 
     def test_measured_frame_beats_the_label(self):
         self.assertFalse(T.storage_rows_uhd([{"res": "1920x800", "quality": "Bluray-2160p"}]))

@@ -126,7 +126,7 @@ That means something besides Optimizearr took it out of the queue: another queue
   qbit_manage, the other upgrade searchers and the format syncers.
 - Each card says what the tool is, which warnings it can cause, what turning it off would change, and how to turn it
   off in that tool's own settings.
-- When no tool is recognised, a generic card says the same in general words.
+- When no tool is recognized, a generic card says the same in general words.
 - It is read only and suggestion only. Optimizearr never changes another app's settings or logins.
 - If the tool is yours on purpose, press **This is mine, stop telling me** on its card. **Show again** under
   *Hidden* brings it back.

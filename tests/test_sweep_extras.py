@@ -1,4 +1,4 @@
-"""Build 5, the upgrade search's extras and two neighbours: sweep.max_searches_per_hour, Sonarr's season search for
+"""Build 5, the upgrade search's extras and two neighbors: sweep.max_searches_per_hour, Sonarr's season search for
 the cutoff lane, the retry window after release, tag excludes per lane, Skip the whole series, Unpackerr's state for
 queue-clean, the cross-seed doctor check and its one write (the trigger after an upgrade), and Prowlarr's sync drift
 on the Indexers page. Offline: fake arrs, a fake cross-seed, no network. Run: python3 -m unittest discover -s tests"""

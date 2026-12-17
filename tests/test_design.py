@@ -1,5 +1,5 @@
 """The design pass: hubs with tabs, the folded intro, poster boxes, the season accordion, the profile
-comparison and the labelled staging forms. Layout only: the buttons and endpoints are the ones the other tests check.
+comparison and the labeled staging forms. Layout only: the buttons and endpoints are the ones the other tests check.
 Run: python3 -m unittest discover -s tests -v"""
 import os, re, sys, unittest
 

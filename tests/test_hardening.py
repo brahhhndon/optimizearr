@@ -286,7 +286,7 @@ class GuardsFailClosed(RV.Base):
 
 
 # ---------------------------------------------------------------- 8. --only
-class OnlyIsHonoured(RV.Base):
+class OnlyIsHonored(RV.Base):
     def test_apply_refuses_only(self):
         path, _, _ = self.plan()
         with self.assertRaisesRegex(T.Abort, "does not take --only"):
@@ -363,7 +363,7 @@ class AuditRelabelEdges(RV.Base):
                 f["quality"] = {"quality": {"name": "Bluray-2160p", "resolution": 2160}}
         res, note = T.large264_file_checks(self.model, "radarr", self.radarr, "radarr",
                                            self.radarr.get("/movie"))
-        self.assertTrue(note and "no file labelled LEGACY264" in note, (res, note))
+        self.assertTrue(note and "no file labeled LEGACY264" in note, (res, note))
 
     def test_hq_relabel_skips_720p(self):
         self.radarr.items.append({"id": 5, "title": "Heat", "year": 1995, "qualityProfileId": 1, "monitored": True,

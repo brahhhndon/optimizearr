@@ -155,7 +155,7 @@ class ConfigKeysInDocs(unittest.TestCase):
         self.assertTrue(_resolve(SCHEMA, ["service", "jobs", "sweep", "enabled"]))
         self.assertTrue(_resolve(SCHEMA["$defs"]["instance"], ["features", "language_guards"]))
         self.assertFalse(_resolve(SCHEMA["$defs"]["instance"], ["features", "language_guard"]))
-        # open blocks: a misspelt nested key is caught against arrtool's own key sets
+        # open blocks: a misspelled nested key is caught against arrtool's own key sets
         self.assertFalse(_open_ok(["queue_clean", "strike_rule"]))
         self.assertTrue(_open_ok(["queue_clean", "strike_rules"]))
         self.assertFalse(_open_ok(["qbit_writes", "signals", "nohl_tags"]))

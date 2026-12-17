@@ -317,7 +317,7 @@ class ProfilesPage(unittest.TestCase):
 class LidarrTab(unittest.TestCase):
     """5.F10"""
 
-    def test_about_and_toolbar_like_its_neighbours(self):
+    def test_about_and_toolbar_like_its_neighbors(self):
         st, h = get(DEMO.port, "/profiles/lidarr")
         self.assertEqual(st, 200)
         self.assertIn("<details class=intro><summary><b>About this page</b></summary>", h)

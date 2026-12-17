@@ -109,7 +109,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn('gh release view "v${VER}"', wf)  # the step re-checks: one release only
 
     def test_values_schema_covers_every_value(self):
-        """values.schema.json refuses a misspelt key; every top-level and nested key of values.yaml must be in it,
+        """values.schema.json refuses a misspelled key; every top-level and nested key of values.yaml must be in it,
         or the chart's own defaults would fail to install"""
         schema = json.loads(read(CHART, "values.schema.json"))
         self.assertFalse(schema.get("additionalProperties", True))

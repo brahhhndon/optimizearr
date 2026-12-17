@@ -56,7 +56,7 @@ def fix_item(i, what, library="radarr", area="group", **kw):
 
 
 class Fix(unittest.TestCase):
-    ITEMS = [fix_item(1, "Quiet Orchard"), fix_item(2, "Long Harbour", "sonarr", detail="Long.Harbour.x264-GRP.mkv"),
+    ITEMS = [fix_item(1, "Quiet Orchard"), fix_item(2, "Long Harbor", "sonarr", detail="Long.Harbor.x264-GRP.mkv"),
              fix_item(3, "Pale River", path="/media/movies/Pale River (2020)/pale.mkv")]
 
     def test_every_tab_stays_while_searching(self):
@@ -70,11 +70,11 @@ class Fix(unittest.TestCase):
     def test_q_matches_what_detail_path_and_library(self):
         h = S.render_fix(self.ITEMS, "group", libs=LIBS, q="orchard")
         self.assertIn("Quiet Orchard", h)
-        self.assertNotIn("Long Harbour", h)
-        self.assertIn("Long Harbour", S.render_fix(self.ITEMS, "group", libs=LIBS, q="x264-grp"))
+        self.assertNotIn("Long Harbor", h)
+        self.assertIn("Long Harbor", S.render_fix(self.ITEMS, "group", libs=LIBS, q="x264-grp"))
         self.assertIn("Pale River", S.render_fix(self.ITEMS, "group", libs=LIBS, q="pale river (2020)"))
         h = S.render_fix(self.ITEMS, "group", libs=LIBS, q="sonarr")
-        self.assertIn("Long Harbour", h)
+        self.assertIn("Long Harbor", h)
         self.assertNotIn("Quiet Orchard", h)
 
     def test_links_buttons_and_export_keep_q_and_lib(self):
@@ -166,8 +166,8 @@ def ls_page(q=None, delete=False, past=True):
          "past_grace": [{"key": "tmdb:101", "id": 3, "title": "Pale River", "status": "in", "deadline": NOW - DAY,
                          "size": 4e9, "path": "/movies/Pale River", "reason": "last played 800 d ago", "ok": True,
                          "why": ""},
-                        {"key": "tmdb:102", "id": 4, "title": "Long Harbour", "status": "in", "deadline": NOW - DAY,
-                         "size": 9e9, "path": "/movies/Long Harbour", "reason": "never played", "ok": True,
+                        {"key": "tmdb:102", "id": 4, "title": "Long Harbor", "status": "in", "deadline": NOW - DAY,
+                         "size": 9e9, "path": "/movies/Long Harbor", "reason": "never played", "ok": True,
                          "why": ""}]},
         {"instance": "sonarr", "section": "TV", "added": [], "removed": [], "waiting": [], "failed": [],
          "skipped": {}, "past_grace": [],
@@ -190,7 +190,7 @@ class LeavingSoon(unittest.TestCase):
         self.assertIn("Nothing matches “orchard”", h)                         # past the grace period: none match
         self.assertIn("href='/leaving-soon#past-grace'>Show all", h)
         h = ls_page({"q": "/movies/long"})
-        self.assertIn("Long Harbour", h)
+        self.assertIn("Long Harbor", h)
         self.assertNotIn("Pale River", h)
 
     def test_lib_keeps_one_library(self):
@@ -211,7 +211,7 @@ class LeavingSoon(unittest.TestCase):
         h = ls_page_({"sort": "deadline", "dir": "desc"})
         self.assertLess(h.index("Quiet Orchard"), h.index("Amber Field"))
         h = ls_page_({"sort": "size"})
-        self.assertLess(h.index("Long Harbour"), h.index("Pale River"))            # biggest first
+        self.assertLess(h.index("Long Harbor"), h.index("Pale River"))            # biggest first
         self.assertIn("<option value='size' selected>Order: size</option>", h)
         h = ls_page_({"sort": "<x>"})
         self.assertLess(h.index("Quiet Orchard"), h.index("Amber Field"))           # unknown: as the sync left them
@@ -239,17 +239,17 @@ def hog(i, title, lib="radarr", size=9e9, score=10, codec="x264"):
 
 
 class Storage(unittest.TestCase):
-    FILES = [hog(1, "Quiet Orchard", score=50), hog(2, "Long Harbour", score=-20, size=5e9),
+    FILES = [hog(1, "Quiet Orchard", score=50), hog(2, "Long Harbor", score=-20, size=5e9),
              hog(3, "Pale River", "sonarr", score=200, codec="x265")]
 
     def hogs(self, q):
         return S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": self.FILES}, "libs": LIBS, "ov": {}}, q)
 
     def test_hogs_q_and_export_keep_it(self):
-        h = self.hogs({"q": "harbour"})
-        self.assertIn("Long Harbour", h)
+        h = self.hogs({"q": "harbor"})
+        self.assertIn("Long Harbor", h)
         self.assertNotIn("Quiet Orchard", h)
-        self.assertIn("/storage/export?view=hogs&amp;q=harbour", h)
+        self.assertIn("/storage/export?view=hogs&amp;q=harbor", h)
         self.assertIn("Pale River", self.hogs({"q": "x265"}))
         h = self.hogs({"q": "nowhere"})
         self.assertIn("Nothing matches “nowhere”", h)
@@ -262,7 +262,7 @@ class Storage(unittest.TestCase):
     def test_hogs_sort_by_score(self):
         h = self.hogs({"sort": "score", "dir": "desc"})
         self.assertLess(h.index("Pale River"), h.index("Quiet Orchard"))
-        self.assertLess(h.index("Quiet Orchard"), h.index("Long Harbour"))
+        self.assertLess(h.index("Quiet Orchard"), h.index("Long Harbor"))
         self.assertIn("aria-sort=descending><a class='srt desc' href='/storage?view=hogs&amp;show=largest&amp;"
                       "sort=score&amp;dir=asc'", h)
         rows = S.storage_hog_rows(self.FILES + [dict(hog(4, "No Score"), score=None)], {"sort": "score", "dir": "asc"})[0]
@@ -296,7 +296,7 @@ class Storage(unittest.TestCase):
 
 class Indexers(unittest.TestCase):
     REP = {"at": "2026-12-08T03:00:00", "grabs": 30, "days": 30,
-           "indexers": [{"indexer": "Harbour Index", "grabs": 10, "success": 90, "x265": 50, "priority": 25},
+           "indexers": [{"indexer": "Harbor Index", "grabs": 10, "success": 90, "x265": 50, "priority": 25},
                         {"indexer": "Orchard Feed", "grabs": 20, "success": 40, "x265": 10, "priority": 25}],
            "groups": [{"group": "GRPA", "grabs": 3, "success": 100, "x265": 100},
                       {"group": "ZEBRA", "grabs": 9, "success": 50, "x265": 0}]}
@@ -304,7 +304,7 @@ class Indexers(unittest.TestCase):
     def test_q_filters_both_tables(self):
         h = S.render_scorecard(self.REP, q="orchard")
         self.assertIn("Orchard Feed", h)
-        self.assertNotIn("Harbour Index", h)
+        self.assertNotIn("Harbor Index", h)
         self.assertIn("Nothing matches “orchard” among the groups", h)
         self.assertIn("href='/indexers?q=orchard&amp;sort=indexer&amp;dir=asc'", h)
         h = S.render_scorecard(self.REP, q="zebra")
@@ -319,17 +319,17 @@ class Indexers(unittest.TestCase):
         self.assertNotIn("class='qf sortp'", h)
 
     FLEET = {"prowlarr": {"indexer_health": {"days": 7, "rows": [
-        {"id": 1, "name": "Harbour Index", "enable": True}, {"id": 2, "name": "Open Tracker", "enable": True}]},
+        {"id": 1, "name": "Harbor Index", "enable": True}, {"id": 2, "name": "Open Tracker", "enable": True}]},
         "sync": [{"arr": "radarr", "state": "drift", "missing": ["Open Tracker"], "extra": [], "local": []},
                  {"arr": "sonarr", "state": "ok", "missing": [], "extra": [], "local": []}]}}
 
     def test_q_filters_every_section(self):
-        rep = dict(self.REP, indexer_health={"rows": [{"id": 1, "name": "Harbour Index"},
+        rep = dict(self.REP, indexer_health={"rows": [{"id": 1, "name": "Harbor Index"},
                                                       {"id": 2, "name": "Open Tracker"}]})
         h = S.render_scorecard(rep, fleet=self.FLEET, q="open tracker")
         health = h[h.index("<section id=health>"):h.index("<section id=sync>")]
         self.assertIn("Open Tracker", health)
-        self.assertNotIn("Harbour Index", health)
+        self.assertNotIn("Harbor Index", health)
         sync = h[h.index("<section id=sync>"):]
         sync = sync[:sync.index("</section>")]
         self.assertIn("radarr", sync)
@@ -355,7 +355,7 @@ class Indexers(unittest.TestCase):
         self.assertLess(h.index("<div class=v>ZEBRA</div>"), h.index("<div class=v>GRPA</div>"))
         self.assertIn("href='/indexers?sort=group&amp;dir=asc#groups'", h)
         h = S.render_scorecard(self.REP, "grabs", "desc")                          # the indexers' own column
-        self.assertLess(h.index("Orchard Feed"), h.index("Harbour Index"))
+        self.assertLess(h.index("Orchard Feed"), h.index("Harbor Index"))
         self.assertIn("<section id=groups><details>", h)
 
 
@@ -396,7 +396,7 @@ class UpgradesFiltered(unittest.TestCase):
         "radarr": {"app": "radarr", "imports": 2, "counts": {"up": 1},
                    "recent": [{"title": "Quiet Orchard", "date": "2026-12-05T10:00:00", "release": "Q.x265-G",
                                "change": "up"}],
-                   "flagged": [{"title": "Long Harbour", "flags": ["score went down"], "item": 4, "chain": []}]},
+                   "flagged": [{"title": "Long Harbor", "flags": ["score went down"], "item": 4, "chain": []}]},
         "sonarr": {"app": "sonarr", "imports": 0, "counts": {}}}}
 
     def page(self, q):

@@ -110,7 +110,7 @@ class NotificationsTab(unittest.TestCase):
     def tab(self):
         return S.render_config_tab("notifications", {"notify": {}}, True)
 
-    def test_a17_tick_boxes_capitalised_and_field_wide(self):
+    def test_a17_tick_boxes_capitalized_and_field_wide(self):
         h = self.tab()
         self.assertIn("<input type=checkbox name=details> Include titles and details", h)
         self.assertIn("><span class=fhelp>Two times like 22:00-07:00;", h)

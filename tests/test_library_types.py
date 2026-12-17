@@ -47,7 +47,7 @@ class Kinds(unittest.TestCase):
     def test_offered_where_it_fits(self):
         self.assertEqual([k for k, _ in S.kinds_offered("radarr-4k", {"app": "radarr"})],
                          ["protect", "addon", "tiered", "uhd"])
-        self.assertTrue(dict(S.kinds_offered("radarr-4k", {"app": "radarr"}))["tiered"])     # greyed, with why
+        self.assertTrue(dict(S.kinds_offered("radarr-4k", {"app": "radarr"}))["tiered"])     # grayed, with why
         self.assertEqual([k for k, _ in S.kinds_offered("sonarr-anime", {"app": "sonarr"})],
                          ["protect", "addon", "tiered", "anime"])
         # anime is offered on any 1080p library (a library holding anime may have any name), suggested only by name

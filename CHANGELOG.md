@@ -9,8 +9,8 @@ Ranks you can see and arrange, other tools that cause warnings named for you, ac
 Tasks page that shows what is running. One new page write that stages only (your own ranks); every bulk action is the
 same write you already had, one press for several titles, behind a confirm page and a cap. Nothing turns itself on.
 
-**Organise ranks**
-- **Ranks → Organise** shows a library's whole ladder by score: this version's ranks, the legacy labels (LEGACY264,
+**Organize ranks**
+- **Ranks → Organize** shows a library's whole ladder by score: this version's ranks, the legacy labels (LEGACY264,
   LEGACYREPLACE and the rest), your own ranks and *no rank*, with the file count on each row.
 - A dashed line marks each profile's **cutoff**, read from the last Apps check. It says "Radarr has X; the next Apply
   sets Y" when they differ. After a staged change the counts show how many files sit above and below it.
@@ -61,11 +61,13 @@ same write you already had, one press for several titles, behind a confirm page 
   each, the names as chips), Status' grouped job failures and a restored library, a roll back's message, and the
   Upgrades space lines (one window a line). The words are the same.
 - **Replaced with a worse file** and Looping titles: one card per title with a plain verdict, a Was / Now pair with the
-  score change as a coloured number, a timeline for three or more imports, one **Explain**, and one recommended button.
-- Phone layout fixes on Organise, Tasks and Dubbed / Subtitles To fix.
+  score change as a colored number, a timeline for three or more imports, one **Explain**, and one recommended button.
+- Phone layout fixes on Organize, Tasks and Dubbed / Subtitles To fix.
 - **No count without its items:** the sidebar badges (Tasks, Apps, Indexers, a closed group's sum) name what they
   count on hover; Status' Tasks tile names its jobs; the Apps summary lists its libraries as chips; Changes to apply
   counts the planned changes, and says *1 step to do* when its 1 is a step.
+- **American spelling throughout:** the page, docs and code say color, gray, organize, labeled and the rest (Organize is
+  at `/tiers/organize`). Names from other apps keep theirs, such as Radarr's *Analyse video files*.
 
 **Fixes**
 - **4K and 1080p coverage** listed X-Men (2000) as 4K-only although a 1080p copy existed, because Radarr had matched
@@ -77,14 +79,14 @@ same write you already had, one press for several titles, behind a confirm page 
   reads each episode back and deletes nothing if one is still monitored (and says how to fix it).
 
 **Docs**
-- tiers.md (Organise ranks and your own ranks), profiles.md (studio libraries), queue-cleaning.md (another tool marks
+- tiers.md (Organize ranks and your own ranks), profiles.md (studio libraries), queue-cleaning.md (another tool marks
   downloads failed), upgrade-search.md, safety.md, leaving-soon.md, FAQ.md, glossary (Recommendation, Your own rank,
-  Organise) and write-gates.md for the new gates (`/changes/custom-tier`, `/fix/bulk-act`, `/apps/recommendation`).
+  Organize) and write-gates.md for the new gates (`/changes/custom-tier`, `/fix/bulk-act`, `/apps/recommendation`).
 
 ## Version 1.0.8 (2026-12-16)
 
 A page that is easier to read and work through, and a few more things To fix can do. Every list sorts and filters
-with plain links, one finding that repeats is one row, buttons and colours follow one set of rules, and numbers agree
+with plain links, one finding that repeats is one row, buttons and colors follow one set of rules, and numbers agree
 from page to page. One new writer, off until you turn it on through a red confirm; nothing else turns itself on.
 
 **Numbers that agree**
@@ -92,12 +94,12 @@ from page to page. One new writer, off until you turn it on through a red confir
   quantity. A To fix tab says *45 of 185* when a library filter is on (the 185 is what the sidebar and Status count).
   A report from before the update is left out of a tab's number and said apart, with its **Check again**.
 - Setup's *Turn on the upgrade search* follows the search's real state: on but stopped by you shows amber and is not
-  counted as done. An optional step that was skipped is grey; the step circles no longer overflow at 10 and 11.
+  counted as done. An optional step that was skipped is gray; the step circles no longer overflow at 10 and 11.
 
 **To fix you can work through**
 - **Sort and filter links** on every tab (Suggested order, Title A-Z, Newest first, Biggest saving, Library); Storage
   ideas start at the biggest saving; Suggestions put what waits on a decision first.
-- **Group rows:** one finding in several places (a season's episodes, a library's legacy-labelled *just not first*
+- **Group rows:** one finding in several places (a season's episodes, a library's legacy-labeled *just not first*
   titles, one arr setting changed in several libraries) is one row with **See the N titles**, counted once. Each
   *What to do* band has **Select all N in this group**.
 - **Bulk bar** under each section, kept in view while you scroll, counting *N ticked*, with **Hide selected for 30
@@ -136,7 +138,7 @@ from page to page. One new writer, off until you turn it on through a red confir
   episode (the check now looks at episodes), or **Apply the plan first**. A Monitor… confirm says that monitoring
   turns on the arr's own search and that a title Leaving Soon unmonitored counts as kept once monitored again.
   Read only and add-on libraries say why a row has no button.
-- A file labelled `LEGACYREPLACE` keeps its name in every rename (`rename-apply`, the title page's Rename…), and
+- A file labeled `LEGACYREPLACE` keeps its name in every rename (`rename-apply`, the title page's Rename…), and
   `rename-plan` lists such files apart. The subtitle check's report keeps one row per file.
 
 **Checks that read more**
@@ -163,14 +165,14 @@ from page to page. One new writer, off until you turn it on through a red confir
 
 **Look and feel**
 - **Button roles:** primary (filled green, one per card), secondary (outline), quiet (words only), danger (red
-  outline), off (dashed), link (with → when it opens a page). A colour meaning each: amber needs you, red is broken
-  or can't be undone, grey is when you have time. Status' verdict is **Review N problems →**; tiles colour only when
+  outline), off (dashed), link (with → when it opens a page). A color meaning each: amber needs you, red is broken
+  or can't be undone, gray is when you have time. Status' verdict is **Review N problems →**; tiles color only when
   something isn't fine; a **Disk** tile shows the free space of the library that fills first and the weeks left.
   The sidebar's foot says the upgrade search's state, Report only and free space.
 - **Status:** Recent upgrades lists the newest five (it was three). **Problems** are amber now (they were violet) and
-  **To decide** is grey (it was amber).
-- **Tasks:** each job carries a badge: amber **Changes things** for a writer that writes when it runs, grey **Reads
-  only (its writing switch is off)** for a writer that only reports now, grey **Reads only** for the rest.
+  **To decide** is gray (it was amber).
+- **Tasks:** each job carries a badge: amber **Changes things** for a writer that writes when it runs, gray **Reads
+  only (its writing switch is off)** for a writer that only reports now, gray **Reads only** for the rest.
   Sortable headings (Job, Result, Last run, Took, Next), filter chips (Findings, Failed or needs a
   setting, Writers, Off), one short line a job, Took right-aligned.
 - **Activity log:** a write is one row (attempt and outcome together), named by its title with what changed, a run's
@@ -285,12 +287,12 @@ re-checks turn themselves on; every new writer is off until you turn it on throu
 
 ## Version 1.0.6 (2026-12-15)
 
-A look-and-feel release, built from a page-by-page review at desktop and phone width. Buttons, colours and confirms
+A look-and-feel release, built from a page-by-page review at desktop and phone width. Buttons, colors and confirms
 follow one set of rules, Changes and To fix are quicker to act on, saving a key takes one step, and phones fit
 better. Nothing new turns itself on; the one new write is a label that lets the upgrade search replace a file.
 
 **Safer, clearer confirms**
-- Colours mean one thing each: amber asks you to look, red is broken or can't be undone, blue is information, green
+- Colors mean one thing each: amber asks you to look, red is broken or can't be undone, blue is information, green
   is the one main action on a page. Discard staged changes…, removing a saved key, the webhook's and the viewer
   token's Rotate… are amber now (each can be put right again). Every **Delete this copy…** has the red outline; the
   blue *smaller* pill alone marks the suggested copy.
@@ -324,10 +326,10 @@ better. Nothing new turns itself on; the one new write is a label that lets the 
   below a rank) works the score out and stages it on Changes; **Prefer legacy files over low ranks** keeps legacy
   files against Tier 7 and lower. The Score override form on Changes names each label and links there.
 - Ranks, What if and Legacy labels name ranks as the ladder does ("x265 Tier 7 WEB (PiRaTeS, Sartre)"); a staged
-  legacy label says where it will sit after Apply. A colour legend for the bars; the reading guide is folded.
+  legacy label says where it will sit after Apply. A color legend for the bars; the reading guide is folded.
 
 **To fix**
-- **Let the upgrade search replace it…** for legacy-labelled files a new copy would fix: Audio language rows (the
+- **Let the upgrade search replace it…** for legacy-labeled files a new copy would fix: Audio language rows (the
   first track isn't a language you want, or none is) and Encodes far smaller rows of a legacy x265 file. An amber
   confirm lists each file and its reason, then puts the new label `LEGACYREPLACE` (scored 100, under every rank) on
   it, so the upgrade search may replace it with a new copy. At most 200 files a press; only the files the confirm
@@ -380,13 +382,13 @@ better. Nothing new turns itself on; the one new write is a label that lets the 
   each; long card values sit under their label; select arrows have room.
 - **Buttons:** a link button is the same size as a button beside it; one radius family; the sticky toolbar, Save row
   and wizard bar have a soft edge.
-- **Charts:** an x265 share gauge is solid emerald; size bars start at their centre line, with the scale on hover;
-  sparklines fade; the codec caption has colour dots; Disk space marks 80% and 90%.
+- **Charts:** an x265 share gauge is solid emerald; size bars start at their center line, with the scale on hover;
+  sparklines fade; the codec caption has color dots; Disk space marks 80% and 90%.
 - **Light theme:** pill and row-button hovers keep their contrast; bar tracks and code blocks show on white.
 
 **Safety**
 - The upgrade search's replace label writes only the files its confirm page listed; two files of one name are two
-  rows, and a legacy-labelled small file gets no red Replace file….
+  rows, and a legacy-labeled small file gets no red Replace file….
 - The size check keeps up to 300 legacy rows apart from the real groups' 300. Group-audit now compares legacy x265
   files with each other.
 
@@ -482,7 +484,7 @@ makes every page read and fit better. Nothing new turns itself on.
 
 **More settings on the page**
 - **A job's time limit is a field.** Settings → Schedule → a job's **Change** fold has its **time limit** in minutes
-  (blank: the built-in limit, shown grey in the field). A job that ran out of time on Tasks links to it, instead of
+  (blank: the built-in limit, shown gray in the field). A job that ran out of time on Tasks links to it, instead of
   JSON to paste into the config file.
 - **Read only libraries: what may still reach them** on Settings → Libraries: per Read only library, tick boxes for
   **Renames**, **Quality label fix** (To fix → 4K HDR's Set to 1080p… on a rename-only library links here now),
@@ -542,7 +544,7 @@ makes every page read and fit better. Nothing new turns itself on.
   amber for the other problems (*9 broken now, 11 more problems* on hover and for a screen reader), and To fix's
   headline uses the same two numbers. Status, the badge and To fix share one count.
 - **Number fields show their default.** A blank number field on Settings (Integrations, Rules, Schedule) shows its
-  default in grey, such as *3 (default)*, instead of a "Blank: 3 (the default)" line under it.
+  default in gray, such as *3 (default)*, instead of a "Blank: 3 (the default)" line under it.
 - **Set to 1080p… can be undone on the page.** Its run is listed under Activity log → Undo with **Undo this run…**:
   a dry run lists each label still as the run left it, then a red confirm with a tick box puts them back (at most
   200 a press, journaled). The Set to 1080p… confirm names that button, and says a file name such as
@@ -577,8 +579,8 @@ now, every suggestion has a button or a plain reason why not, and nothing new tu
   links, folds and fix confirms, and says which libraries are set to Read only.
 - **Time and reports.** With no `TZ` the container runs on UTC and the pages say so. The weekly report, Trends and the
   Activity log use one time zone, and an earlier week reads its numbers at the end of that week.
-- **Colour and phone layout.** Amber means only "needs you". Findings has its own blue pill, waits and Read only
-  libraries are grey, a selected filter is the accent colour, and on a phone Wanted's library tabs fold into one
+- **Color and phone layout.** Amber means only "needs you". Findings has its own blue pill, waits and Read only
+  libraries are gray, a selected filter is the accent color, and on a phone Wanted's library tabs fold into one
   select. The sidebar's Settings link has its gear again.
 
 **Changes, Profiles and plans**
@@ -616,7 +618,7 @@ now, every suggestion has a button or a plain reason why not, and nothing new tu
 **Settings and Setup**
 - **Settings says what is true, and a save comes back where you were.** A form opened before something else changed is
   refused with a reason. Libraries show what each row does and, with discovery, the address found at the last Apps
-  check. Integrations and Rules are cards, grey placeholders are only format hints, and Schedule says what each job
+  check. Integrations and Rules are cards, gray placeholders are only format hints, and Schedule says what each job
   does now. Notifications, General and Import read plainly.
 - **Safety checks.** One way to the fix when a cache, mover or parity check can't be read, each row says whether this
   container can see what it reads, Folders explains both sides with an example, and Save… no longer always fails.
@@ -698,7 +700,7 @@ now, every suggestion has a button or a plain reason why not, and nothing new tu
 - **To fix groups broken imports by problem:** short, low bitrate, no sound, unreadable and wrong resolution label
   each have their own advice, so "by advice" puts them together; the file name is its own line.
 - **4K HDR: a 1080p file held as 2160p is no longer "SDR at 2160p".** The check reads the video's real size: a file
-  under 3000 pixels wide *and* under 1700 high is said as "labelled 2160p but the video is 1920x1040: not a 4K file"
+  under 3000 pixels wide *and* under 1700 high is said as "labeled 2160p but the video is 1920x1040: not a 4K file"
   (a 4:3 4K file such as 2880x2160 still counts as 4K), with the same advice as the import check's wrong label
   (Interactive Search, or Replace file… on the title page, or Hide it) and an Open the title link.
 - **Settings → Libraries: Keep and Efficient tick boxes.** Each Managed library with a ladder (not 4K, not anime or
@@ -757,7 +759,7 @@ now, every suggestion has a button or a plain reason why not, and nothing new tu
   integrity scan with no folder map names Folders on Settings → General; Setup's hints link the Settings place they
   name.
 - **Negative scores are red again** on Upgrades, and in light mode the codec, quality and protocol tags stay outlined.
-- **Light mode: the dark sidebar and header use their own colours** for "off" words, focus rings and lines, so they
+- **Light mode: the dark sidebar and header use their own colors** for "off" words, focus rings and lines, so they
   stay readable.
 - **Changes: the format table's buttons wrap inside their column** on wide screens; the Apply box and each library's
   row in the table read as bands.
@@ -805,7 +807,7 @@ now, every suggestion has a button or a plain reason why not, and nothing new tu
 - **Settings → General → Folders keeps the `_` comment lines** in `storage.path_map` when it saves.
 - **Settings → Libraries: a type change and the Keep/Efficient tick boxes in one save** follow the new type: a
   library switched to Read only or Language guards only keeps its per-title copies setting as it was.
-- **4K HDR: one season with files of two sizes labelled 2160p** gives two rows that hide on their own, not two rows
+- **4K HDR: one season with files of two sizes labeled 2160p** gives two rows that hide on their own, not two rows
   with one Hide.
 - **Indexers: Set the suggested priorities… with more than 20 suggestions** sets the first 20, then the rest on the
   next press (before, the second press was refused until the scorecard ran again). The lead says how many numbers
@@ -1071,11 +1073,11 @@ Errors and refusals, in plain words
   SABnzbd, Plex, Jellyfin or Emby is said as "A web page answered", not as a JSON error; a qBittorrent 403 on login
   names its ban after failed logins. The address is shown without any login in it, and no key is ever printed. The
   refused-key line in doctor, plan and verify gives the real code (401 or 403) and the same instruction as Test.
-- **Settings → Keys shows a failed test plain first**, the exact error under it in small grey (folded when long), with
+- **Settings → Keys shows a failed test plain first**, the exact error under it in small gray (folded when long), with
   a link to the address when that is what to check; the setup wizard's key rows do the same. A missing token or key
   reads "No key is saved for it" for arrtool's "environment variable … is not set" too (Plex, Tautulli, Seerr), and
   the jobs that stopped on it run again once a key tests OK.
-- **Every app or library error leads with what happened and what to do**, then the exact error: one small grey line
+- **Every app or library error leads with what happened and what to do**, then the exact error: one small gray line
   when it is short, a fold named "The exact error" when it is long (kept whole, not cut at 300 characters). Status,
   Tasks, To fix, the logs' What to do, the red banner after a button and every page panel that reads an app use the
   same words, with a "Check its address · its key" link where it helps. A refusal the page wrote itself reads as before.
@@ -1394,11 +1396,11 @@ Settings forms and error messages outside the wizard:
 - **Plain "Managed"** everywhere (Settings → Libraries, step 3, the Remove list, the docs): the ladder is named only
   when a config has more than one.
 - **Forward buttons are blue.** Every Next ›, Done and "Next: …" link in a stepper is a blue `btn nav`; green is kept
-  for what saves, applies or changes something, grey for Back, Cancel and Not now.
+  for what saves, applies or changes something, gray for Back, Cancel and Not now.
 - **Hide this row** shows as its own button on a To fix row whose only other action is one button.
 - **What each type writes, said before Save.** Step 3 says what to pick each type for and, per library, which of its
   own formats (TRaSH, Recyclarr) Managed would replace and that Recyclarr must stop syncing it. Language guards only
-  says its exact formats, scores and profiles (an already-scored profile gets them too), honours the Languages answer
+  says its exact formats, scores and profiles (an already-scored profile gets them too), honors the Languages answer
   (dubs wanted: the guards are off, and the page says it then adds nothing), and Review says it in the same words.
 - **The anime rule is one rule.** The first start, the wizard and Settings → Libraries all turn the language guards
   and codec rules off for a library named anime; Settings → Libraries can tick the guards for a Language guards only

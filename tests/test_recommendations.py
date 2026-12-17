@@ -1,4 +1,4 @@
-"""1.0.9 (backlog item 9): Apps → Recommendations. Other tools that do one of Optimizearr's jobs, recognised from local
+"""1.0.9 (backlog item 9): Apps → Recommendations. Other tools that do one of Optimizearr's jobs, recognized from local
 data only (each arr's connections in the arr-settings snapshot, Look for apps' folders and addresses, the warnings the
 queue and Check for edits already wrote) against a curated list; each card says what it is, the warnings it can
 cause, what turning it off changes and how (in that app). Suggestions only: no network, no write to any app.
@@ -53,7 +53,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(S.rec_seen_words("format-drift", {"a": 1}), "seen now in a")
 
 
-class Recognise(unittest.TestCase):
+class Recognize(unittest.TestCase):
     def test_from_connections_and_look_for_apps_only(self):
         snaps = {"sonarr-a": snap({"name": "Cleaner", "implementation": "Webhook",
                                    "fields": {"url": "http://cleanuparr:11011"}},
@@ -132,12 +132,12 @@ class Pick(unittest.TestCase):
         self.assertEqual([(c["name"], c["seen"]) for c in r["shown"]], [("Rangarr", False), ("Cleanuparr", False)])
         self.assertEqual(r["shown"][0]["parts"], ["upgrade search"])
 
-    def test_generic_card_when_no_tool_is_recognised(self):
+    def test_generic_card_when_no_tool_is_recognized(self):
         r = S.app_recs(self.CFG_Q, LIBS, queue_rep(loop("sonarr-a", (MARKED, 4))), {}, None,
                               "sonarr-a: another tool is probably writing this library: x came back")
         self.assertEqual([c["key"] for c in r["shown"]], ["other-queue", "other-formats"])
         self.assertTrue(all(c["seen"] and not c["found"] for c in r["shown"]))
-        # a recognised queue cleaner, even one hidden as "mine", answers for the warning: no generic card
+        # a recognized queue cleaner, even one hidden as "mine", answers for the warning: no generic card
         snaps = {"sonarr-a": snap({"name": "Decluttarr"})}
         r = S.app_recs(self.CFG_Q, LIBS, queue_rep(loop("sonarr-a", (MARKED, 4))), snaps, None,
                               hidden=["decluttarr"])
@@ -231,7 +231,7 @@ class Http(AB.PageBase):
         self.assertIn("Hidden: Cleanuparr is yours", body)
         self.assertNotIn("id='rec-cleanuparr'", body)
         self.assertIn("Hidden: 1 recommendation you marked as yours", body)
-        self.assertNotIn("id='rec-other-queue'", body)           # it was recognised: no generic card
+        self.assertNotIn("id='rec-other-queue'", body)           # it was recognized: no generic card
         jd = os.path.join(st, "journals")
         rows = []
         for f in os.listdir(jd):

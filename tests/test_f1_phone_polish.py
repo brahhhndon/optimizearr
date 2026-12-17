@@ -57,7 +57,7 @@ class MenuCount(unittest.TestCase):
         self.assertEqual(S.menu_fix_count(0), "")
         self.assertEqual(S.menu_fix_count(None), "")
 
-    def test_status_split_gives_the_colour(self):
+    def test_status_split_gives_the_color(self):
         h = S.menu_fix_count(None, {"fix_split": (0, 12)})
         self.assertIn("mfix warn", h)
         self.assertIn(">12</span>", h)
@@ -184,7 +184,7 @@ class HoverFocus(unittest.TestCase):
         self.assertIn("details>summary:hover,details>summary:hover :is(h2,h3,b){color:var(--hi)}", c)
         self.assertIn("nav a.brand:hover{", c)
 
-    def test_focus_colour_contrast_on_dark(self):
+    def test_focus_color_contrast_on_dark(self):
         # --focus on the page and on a card, at least 3:1 (WCAG 1.4.11)
         def lum(hx):
             r, g, b = (int(hx[i:i + 2], 16) / 255 for i in (1, 3, 5))

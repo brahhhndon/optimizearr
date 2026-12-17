@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression corpus: labelled release names from TRaSH Guides and Dictionarry, each tied to the one
+"""Regression corpus: labeled release names from TRaSH Guides and Dictionarry, each tied to the one
 regex in data/tiers.json that covers the same thing. tests/test_corpus.py checks that ours agrees.
 
   python3 tools/import_corpus.py trash          -> tests/corpus/trash.json (committed: the test names TRaSH
@@ -83,7 +83,7 @@ def regex101(link):
         d.get("testString")
 
 
-def labelled(text):
+def labeled(text):
     """'# MATCH' / '# NO MATCH' sections -> [(line, expected)]; lines before any heading are skipped"""
     out, cur = [], None
     for ln in (text or "").splitlines():
@@ -109,13 +109,13 @@ def cmd_trash():
             if not raw:
                 continue
             link = json.loads(raw).get("trash_regex")
-            for t, exp in labelled(regex101(link)):
+            for t, exp in labeled(regex101(link)):
                 if (target, t) not in seen:
                     seen.add((target, t))
                     cases.append({"target": target, "src": f"{app}/{f}", "t": t, "match": exp})
             print(f"  {app}/{f}: {link or 'no regex101 link'}")
     write(os.path.join(OUT, "trash.json"), "TRaSH Guides: the test names on the regex101 page each TRaSH custom "
-          "format links (published by the TRaSH maintainers with their MIT guide; see NOTICE), labelled by its MATCH "
+          "format links (published by the TRaSH maintainers with their MIT guide; see NOTICE), labeled by its MATCH "
           "/ NO MATCH headings. Factual release names, used only as test input", cases)
 
 

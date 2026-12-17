@@ -35,7 +35,7 @@ CLASSES = {
     "notfound": ("GET /api: HTTP 404", "Something answered at http://apps.test:1234, but not {a}'s API.", None),
     "apperror": ("GET /api: HTTP 500 boom", "{a} answered with an error of its own.", None),
     "unknown": ("fault -506: method not found", "{a} didn't pass the test, for a reason Optimizearr doesn't "
-                "recognise.", None),
+                "recognize.", None),
 }
 
 

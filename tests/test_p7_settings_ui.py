@@ -186,7 +186,7 @@ class Ignored(unittest.TestCase):
         mut, _ = S.ignored_downloads_mutation({"ignored": ""}, c)
         mut(c)
         self.assertNotIn("ignored_downloads", c)
-        for bad in ("keep", "colour: red", "tag: a,b"):
+        for bad in ("keep", "color: red", "tag: a,b"):
             with self.assertRaises(ValueError, msg=bad):
                 S.ignored_downloads_mutation({"ignored": bad}, {})
         self.assertEqual(S.ignored_text({"tags": {"keep"}, "hashes": {"ab"}}), "hash: ab\ntag: keep")

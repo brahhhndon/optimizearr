@@ -41,12 +41,12 @@ class Sidebar(unittest.TestCase):
         self.assertIn("<a href='/search' aria-current=page>", S.hub_tabs("Why not"))   # a Why not answer: its tab
         # Explain a release is a tab of Ranks, with the Rank ladder, What if and TRaSH compare
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")),
-                         ["/tiers", "/tiers/organise", "/what-if", "/explain", "/trash", "/dict"])
+                         ["/tiers", "/tiers/organize", "/what-if", "/explain", "/trash", "/dict"])
         self.assertIn("<a href='/tiers'>Ranks</a>", S.nav_html())
 
     def test_setup_badge(self):
         nav = S.nav_html("/", 0, {"setup": (9, 10)})
-        # progress is grey, not amber: it isn't a problem
+        # progress is gray, not amber: it isn't a problem
         self.assertIn("<a href='/setup'>Setup <span class='n mut' title='9 of 10 setup steps done'><span class=ring "
                       "style='--p:90' aria-hidden=true></span>9/10</span></a>",
                       nav)
@@ -70,7 +70,7 @@ class Sidebar(unittest.TestCase):
             nav = S.nav_html("/")
         finally:
             S.NAV_OFF_FN = old
-        # a small grey word a phone shows too (the full reason is the hover text)
+        # a small gray word a phone shows too (the full reason is the hover text)
         self.assertIn("Media servers <span class=offw>not set up</span></a>", nav)
         self.assertIn("Leaving Soon <span class=offw>off</span></a>", nav)
 

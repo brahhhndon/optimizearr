@@ -233,7 +233,7 @@ class Round26Check(unittest.TestCase):
         h = S.render_lidarr_report(None, {"enabled": False})
         self.assertIn("<a class=nw href='" + S.schedule_href("lidarr-report") + "'>Settings → Schedule</a>", h)
 
-    def test_a7_greyed_turn_on_is_grey_everywhere(self):
+    def test_a7_grayed_turn_on_is_gray_everywhere(self):
         h = S.turn_on_off_html(2)
         self.assertNotIn("pri", h.split("</button>", 1)[0])
         self.assertTrue(css_has_rule("div.offbtn button[disabled]", "background"))

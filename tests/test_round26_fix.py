@@ -200,7 +200,7 @@ class HdrWords(C.ServiceBase):
         wj(svc.state_dir, S.REPORTS["hdr"], {"instances": {"radarr": {"rows": [
             {"title": "Harbor Lights", "year": 2001, "range": "SDR", "group": "X", "item_id": 12, "file_id": 34,
              "quality_id": 19, "video": "1920x800",
-             "problems": ["labelled 2160p but the video is 1920x800: not a 4K file (under 3000 wide)"]}]}}})
+             "problems": ["labeled 2160p but the video is 1920x800: not a 4K file (under 3000 wide)"]}]}}})
         why = [r["why"] for r in svc.reslabel_rows().values()]
         self.assertEqual(why, ["this library is Read only, so this page doesn't change its files"])
 

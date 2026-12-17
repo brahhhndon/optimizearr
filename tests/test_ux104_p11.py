@@ -277,7 +277,7 @@ class TitleTables(unittest.TestCase):
         self.assertEqual(S.codec_detail("x265", "HEVC"), "")
         self.assertEqual(S.codec_detail("x264", "x264"), "")
 
-    def test_scores_are_labelled(self):
+    def test_scores_are_labeled(self):
         h = S.render_title(movie(history=[{"date": ago(1), "event": "grabbed", "release": "Oak.x265-QxR",
                                            "score": 3700}]))
         self.assertIn(">score then</th>", h)

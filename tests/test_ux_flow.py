@@ -289,7 +289,7 @@ class TasksAndLogs(unittest.TestCase):
         self.assertIn("#run-20261204-0400", S.render_jobs({"audit": dict(j, enabled=True, rc=2, last="x")}, None,
                                                          log_links=True))
 
-    def test_every_run_dot_kind_but_ok_has_its_own_colour(self):
+    def test_every_run_dot_kind_but_ok_has_its_own_color(self):
         # a.rdot sets the OK green (0-1-1): each other kind's rule must be at least as specific, after it
         for k in S.RUN_DOT_WORDS:
             if k != "ok":

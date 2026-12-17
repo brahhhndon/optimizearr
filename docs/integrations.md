@@ -114,7 +114,7 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   fix then read nothing and save nothing, and their run shows **needs setup** on Tasks and Media servers (never a
   green OK). Choosing libraries turns it into **probably fixed** until the next run. After a failed Apps check the
   pill reads **Set up · libraries not picked**. The libraries chosen don't change what the check compares: a library
-  no Plex library covers is fixed by **Folders**; the check then says **nothing compared** (a grey pill, never a green
+  no Plex library covers is fixed by **Folders**; the check then says **nothing compared** (a gray pill, never a green
   OK) until one is covered.
 - `plex-check` runs weekly and reads only. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See

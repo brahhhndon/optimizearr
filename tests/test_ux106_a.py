@@ -1,4 +1,4 @@
-"""1.0.6 UI/UX round, package A: confirms, buttons and colour grammar.
+"""1.0.6 UI/UX round, package A: confirms, buttons and color grammar.
 
 - H1: Discard staged changes…, Remove a saved key, a webhook's and the viewer token's Rotate… are amber confirms (no
   new tick box); Remove a webhook stays red.
@@ -11,7 +11,7 @@
 - M14: a one-file confirm's tick box says "this file".
 - M19: a Mis-scored library with one title to rename has no bulk bar (the note is blue, one full stop).
 - M20: Explain is a link in a title page's Files table and queue rows.
-- M28: Indexers has its own amber badge; Apps' summary colours only the failing count red.
+- M28: Indexers has its own amber badge; Apps' summary colors only the failing count red.
 - §9.2: read-only helpers (Look for apps, Read the file, Check again, Open the title) are not filled green;
   Templates' views are the segmented bar.
 """

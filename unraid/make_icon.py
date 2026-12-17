@@ -123,7 +123,7 @@ def _in_play(px, py):
     return False
 
 
-def colour(x, y):
+def color(x, y):
     d2 = (x - CX) ** 2 + (y - CY) ** 2
     if d2 > BADGE_OUT_R2:
         return None
@@ -161,7 +161,7 @@ def render():
             acc, hit = [0.0, 0.0, 0.0], 0
             for sy in range(SS):
                 for sx in range(SS):
-                    c = colour(px + (sx + 0.5) / SS, py + (sy + 0.5) / SS)
+                    c = color(px + (sx + 0.5) / SS, py + (sy + 0.5) / SS)
                     if c:
                         hit += 1
                         acc[0] += c[0]

@@ -118,7 +118,7 @@ class Layout(unittest.TestCase):
         self.assertEqual(S.hub_tabs("Settings"), "")
         self.assertIn("<details class='grp g0'><summary class='gp gi-g-library'>Library</summary>", nav)
         self.assertIn("href='/upgrades'>Upgrades", nav)                     # closed, but there to open (no JS)
-        self.assertNotIn("nav .grp.g0{--gc:", S.CSS)                         # Ink & Arc: no group colours
+        self.assertNotIn("nav .grp.g0{--gc:", S.CSS)                         # Ink & Arc: no group colors
         self.assertEqual(S.nav_section("/fix/review"), None)
         self.assertEqual(S.nav_section("/settings?tab=keys"), None)          # Settings: a link of its own
         self.assertEqual(S.nav_section("/report/weekly"), "Library")         # the Trends hub
@@ -127,7 +127,7 @@ class Layout(unittest.TestCase):
         self.assertEqual(S.nav_section("/find"), None)
         self.assertNotIn(" open>", S.nav_html("/find"))                    # a page outside the sidebar: all closed
         warn_bad = S.nav_html("/", 0, {"/apps": (1, "warn"), "/system/tasks": (2, "bad")})
-        self.assertIn("System <span class='n bad' title='3 in System to look at: ", warn_bad)   # worst colour, sum
+        self.assertIn("System <span class='n bad' title='3 in System to look at: ", warn_bad)   # worst color, sum
 
     def test_settings_is_a_sidebar_group(self):
         """1.0.7: Settings folds like System, one link a tab, open on a Settings page with its tab marked"""

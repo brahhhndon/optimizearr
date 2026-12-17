@@ -600,7 +600,7 @@ class TemplatesScores(TF.P3.Base):
 
 class BigDemo(unittest.TestCase):
     """the [demo hides it] states on the big demo (built here, not per module: while it serves, no other test
-    server may be dialled)"""
+    server may be dialed)"""
     @classmethod
     def setUpClass(cls):
         from _bigdemo import big_demo

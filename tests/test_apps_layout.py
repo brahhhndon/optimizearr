@@ -71,7 +71,7 @@ class Wrap(unittest.TestCase):
             self.assertIn(f"<code class=tok>{t}</code>", p)
         self.assertNotIn("<code class=tok>e.g</code>", p)
 
-    def test_fold_chevrons_centred(self):
+    def test_fold_chevrons_centered(self):
         self.assertIn("section.fold>details>summary{display:flex;align-items:center", S.CSS)
 
 

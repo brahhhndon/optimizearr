@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Optimizearr chart values",
-  "description": "helm install and upgrade check values against this: a misspelt key is an error, not silently ignored",
+  "description": "helm install and upgrade check values against this: a misspelled key is an error, not silently ignored",
   "type": "object",
   "additionalProperties": false,
   "properties": {

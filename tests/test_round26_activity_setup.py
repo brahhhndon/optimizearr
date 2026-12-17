@@ -8,7 +8,7 @@
 - J6: Setup's action labels say what they do; the key's way out is one sentence; the head sentence.
 - J7: one staged-changes note (count, two buttons), on Setup, step 1 and Review only.
 - J8: the runs table on This tool's changes, Writes and Undo only; Run / Changes / Undo; Undo without a fold.
-- J9: step 3's lead with nothing marked; one explanation of the types; the 4K reason beside its greyed Managed.
+- J9: step 3's lead with nothing marked; one explanation of the types; the 4K reason beside its grayed Managed.
 - J10: step 6's backup words, its lead, the static sentence on its own amber line, linked To fix references.
 - J11: Next is the primary button; helpers secondary; Update a plain button; the About chip; the page's width.
 - J12: step 2's couldn't-read summary is an amber box.
@@ -198,7 +198,7 @@ class Step3(unittest.TestCase):
         self.assertIn("<fieldset><legend>Languages</legend><p class=mut>For Managed and Language guards only "
                       "libraries.</p>", h)
         if "Managed (4K)" in h:
-            self.assertIn(S._e(S.WIZ_4K_GREY), h)
+            self.assertIn(S._e(S.WIZ_4K_GRAY), h)
             self.assertNotIn(": the 1080p ladder would block HDR", h)
 
 

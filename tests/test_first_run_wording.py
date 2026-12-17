@@ -28,7 +28,7 @@ class Words(unittest.TestCase):
         cfg = {"connection": {"method": "static"}, "instances": {
             n: dict(i, url="") for n, i in STATIC["instances"].items()}}
         h = S._wiz_libraries({}, {"auth": "password", "cfg": cfg})
-        # 6.2: the example is a line under the empty field, never grey text in it
+        # 6.2: the example is a line under the empty field, never gray text in it
         self.assertIn("aria-label='sonarr address'><span class=fhelp>e.g. http://192.168.1.10:8989</span>", h)
         self.assertIn("aria-label='radarr address'><span class=fhelp>e.g. http://192.168.1.10:7878</span>", h)
 

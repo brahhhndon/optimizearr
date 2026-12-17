@@ -118,7 +118,7 @@ class SmallText(unittest.TestCase):
         self.assertIn("p-warn", S.sev_pill_html("warn"))
         self.assertIn(">warning<", S.sev_pill_html("warn"))
         self.assertIn("p-mut", S.sev_pill_html("info"))
-        self.assertIn("p-mut", S.sev_pill_html("warn", checking=True))                       # grey while its fix is checked
+        self.assertIn("p-mut", S.sev_pill_html("warn", checking=True))                       # gray while its fix is checked
         self.assertIn(">note<", S.sev_pill_html(None))
         h = S.sev_pill_html("<img src=x>")
         self.assertNotIn("<img", h)

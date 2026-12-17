@@ -1,5 +1,5 @@
 """1.0.9 review: the page's own words (About this page, Help's Where is what, the glossary) and the docs name the new
-parts (Running and queued, Recommendations, the To fix bulk bar, Probably fine, Organise, your own ranks), and the
+parts (Running and queued, Recommendations, the To fix bulk bar, Probably fine, Organize, your own ranks), and the
 docs say the bulk caps as the code has them. Offline."""
 import os, re, sys, unittest
 
@@ -29,23 +29,23 @@ class PageWords(unittest.TestCase):
         self.assertIn("Probably fine", " ".join(S.PAGE_INTRO["Upgrades"]))
 
     def test_help_where(self):
-        self.assertIn("Organise", S.HELP_PAGE_WORDS["/tiers"])
+        self.assertIn("Organize", S.HELP_PAGE_WORDS["/tiers"])
         self.assertIn("Recommendations", S.HELP_PAGE_WORDS["/apps"])
         self.assertIn("running and queued", S.HELP_PAGE_WORDS["/system/tasks"])
 
     def test_glossary_and_page_gloss(self):
         g = dict(S.GLOSSARY)
-        for term in ("Recommendation", "Your own rank", "Organise"):
+        for term in ("Recommendation", "Your own rank", "Organize"):
             self.assertIn(term, g)
         self.assertIn("no rank", g["Your own rank"])
         heads = set(re.findall(r"^## (.+)$", _read("docs", "glossary.md"), re.M))
-        self.assertTrue({"Recommendation", "Your own rank", "Organise"} <= heads)
+        self.assertTrue({"Recommendation", "Your own rank", "Organize"} <= heads)
         self.assertIn(("recommendation", "recommendation"), S.PAGE_GLOSS["Apps"])
-        self.assertIn(("your own rank", "your-own-rank"), S.PAGE_GLOSS["Organise ranks"])
-        for title in ("Apps", "Organise ranks", "What if"):
+        self.assertIn(("your own rank", "your-own-rank"), S.PAGE_GLOSS["Organize ranks"])
+        for title in ("Apps", "Organize ranks", "What if"):
             for _, gid in S.PAGE_GLOSS[title]:
                 self.assertIn(gid, S.GLOSSARY_IDS, (title, gid))
-        self.assertIn("href='/help#your-own-rank'", S.intro_html("Organise ranks"))
+        self.assertIn("href='/help#your-own-rank'", S.intro_html("Organize ranks"))
 
 
 class Docs(unittest.TestCase):

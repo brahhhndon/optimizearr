@@ -166,7 +166,7 @@ class IndexersWithoutScorecard(unittest.TestCase):
         h = S.render_scorecard(None, fleet=F.Indexers.FLEET, q="open tracker")
         self.assertIn("placeholder='filter by indexer or library'", h)
         self.assertIn("<a href='/indexers'>Clear</a>", h)
-        self.assertNotIn("Harbour Index", h)
+        self.assertNotIn("Harbor Index", h)
         self.assertIn("Open Tracker", h)
         self.assertLess(h.index("name=q"), h.index("<section id=health>"))
         h = S.render_scorecard(None, fleet=F.Indexers.FLEET)

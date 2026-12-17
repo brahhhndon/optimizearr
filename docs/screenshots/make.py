@@ -51,7 +51,7 @@ def wj(path, data):
         json.dump(data, fh, indent=1)
 
 
-# ------------------------------------------------------------------------------------------------ the catalogue
+# ------------------------------------------------------------------------------------------------ the catalog
 # (arr id, title, year, tmdb id, runtime minutes)
 MOVIES = [(1, "Heat", 1995, 949, 170), (2, "The Matrix", 1999, 603, 136), (3, "Inception", 2010, 27205, 148),
           (4, "Interstellar", 2014, 157336, 169), (5, "Blade Runner 2049", 2017, 335984, 164),
@@ -342,7 +342,7 @@ def write_import_check(sd):
              "problems": ["first audio track is Spanish; the original language is English"]}]}}})
 
 
-# the 4K HDR check: files labelled 2160p whose video is smaller (To fix → 4K HDR: Set to 1080p…), one in the
+# the 4K HDR check: files labeled 2160p whose video is smaller (To fix → 4K HDR: Set to 1080p…), one in the
 # rename-only radarr-4k (no button there: its row says why) and a Dolby Vision file without a fallback
 DEMO_HDR = {"radarr": [(11, "1920x800"), (26, "1920x1080"), (29, "1280x692")], "radarr-4k": [(13, "1920x1040")]}
 
@@ -353,7 +353,7 @@ def demo_hdr_row(lib, mid, video):
     return {"title": title, "year": year, "season": None, "range": "", "group": "GRP", "item_id": item,
             "file_id": fid, "quality": "Bluray-2160p", "quality_id": 19, "video": video,
             "file": f"{dotted(title)}.{year}.2160p.BluRay.x264-GRP.mkv",
-            "problems": [f"labelled 2160p but the video is {video}: not a 4K file (under 3000 wide and under 1700 high)"]}
+            "problems": [f"labeled 2160p but the video is {video}: not a 4K file (under 3000 wide and under 1700 high)"]}
 
 
 def write_hdr(sd):
@@ -421,7 +421,7 @@ def demo_res_label(args, rest):
     apply = "--apply" in rest
     if apply:
         rows = [dict(r, result="set") for r in rows]
-    summary = [f"{len(rows)} file(s) labelled 2160p whose video is smaller can be set"]
+    summary = [f"{len(rows)} file(s) labeled 2160p whose video is smaller can be set"]
     if apply:
         summary.append(f"{len(rows)} set (demo: nothing was sent)")
     return _json_done(args, {"ok": True, "rows": rows, "refused": [], "more": 0, "summary": summary,
@@ -483,7 +483,7 @@ def demo_replace_label(args, rest):
     apply = "--apply" in rest
     if apply:
         rows = [dict(r, result="set") for r in rows]
-    summary = [f"{len(rows)} legacy-labelled file(s) can get LEGACYREPLACE"]
+    summary = [f"{len(rows)} legacy-labeled file(s) can get LEGACYREPLACE"]
     if apply:
         summary.append(f"{len(rows)} relabeled (demo: nothing was sent)")
     return _json_done(args, {"ok": True, "rows": rows, "refused": [], "more": 0, "needs_plan": plan,
@@ -986,7 +986,7 @@ def demo_fix_lanes():
                   "reason": T.FIX_CANT["language"] + " (audio is fre; wanted Japanese or English)"}]}
     hdr = {"per_day": 0, "targets": 1, "cant_n": 0, "cant": [], "rows": [
         {"instance": "radarr", "id": 9, "season": "", "title": "Dune", "year": 2021, "episodes": 0,
-         "reason": "Dolby Vision with no HDR10 fallback: wrong colours on players without DV; its profile scores a "
+         "reason": "Dolby Vision with no HDR10 fallback: wrong colors on players without DV; its profile scores a "
                    "clean HDR release +1600, this file's HDR formats -9000", "skip": off(lane="hdr")}]}
     bad = {"per_day": 0, "targets": 0, "cant_n": 1, "rows": [], "cant": [
         {"instance": "radarr", "id": 17, "season": "", "title": "Drive", "year": 2011,
@@ -2171,7 +2171,7 @@ def big_files():
             ext = 900000 + salt * 10000 + i
             x265 = br.random() < (0.9 if lib in BIG_READ_ONLY else 0.62)
             g = ("Prof", "SEV", "QxR", "TAoE")[i % 4] if x265 else ("FLUX", "NTb", "CtrlHD")[i % 3]
-            # 8.3: files Optimizearr labelled itself (no release group when the naming fix ran; a big x264 file)
+            # 8.3: files Optimizearr labeled itself (no release group when the naming fix ran; a big x264 file)
             if lib in ("radarr", "sonarr", "radarr-classics") and i % 19 == 7:
                 g = "LEGACY265" if x265 else ("LEGACY264HQ" if lib == "radarr-classics" else "LEGACY264")
             codec = "x265" if x265 else "x264"
@@ -2181,7 +2181,7 @@ def big_files():
                 size = int(rt * (0.05 if x265 else 0.1) * GB * (0.8 + 0.4 * br.random()))
                 name = f"{dotted(title)}.{year}.1080p.BluRay.{codec}-{g}.mkv"
                 if lib == "radarr" and g == "LEGACY264" and len(BIG_REENCODED) < 2:
-                    # re-encoded to HEVC in place after label-imports labelled it: the name (and its score) still
+                    # re-encoded to HEVC in place after label-imports labeled it: the name (and its score) still
                     # say x264, the video is x265 (the audit's re-encode suspects: big_mismatches)
                     codec = "x265"
                     BIG_REENCODED.append((lib, item))
@@ -2702,7 +2702,7 @@ def big_fix(svc, sd):
     unreadable file), audio-language rows of both kinds, 349 mis-scored files from an audit made before the Apply,
     two encodes held as Remux, 18 looping titles (15 a single downgrade), new groups that are only tokens, 18
     suggested ranks, 25 requests, Dubbed and Subtitles rows over several seasons, encodes far smaller than their group,
-    169 Keep ideas, and files labelled LEGACY264 / LEGACY265 / LEGACY264HQ (the legacy import tag). 8.3 for 9.x, 7.x,
+    169 Keep ideas, and files labeled LEGACY264 / LEGACY265 / LEGACY264HQ (the legacy import tag). 8.3 for 9.x, 7.x,
     4.x (To fix, Mismatches, Ranks)"""
     big_mismatches(svc, sd)
     big_rename_plan(svc, sd)
@@ -2718,11 +2718,11 @@ def big_mismatches(svc, sd):
     """the audit 10 hours ago (before the Apply): 349 mis-scored x265 files from the ranked groups, names that
     already carry codec and group (the formats the Apply sent score them right; the audit hasn't run since): radarr
     121, sonarr 226 (206 with no stored release name, as season packs leave them), sonarr-anime 2; two encodes
-    radarr holds as Remux-1080p (their reasons from arrtool's own remux_row); and two re-encode suspects labelled
-    LEGACY264 (label-imports labelled the x264 file, then it was re-encoded to HEVC in place, keeping its name).
+    radarr holds as Remux-1080p (their reasons from arrtool's own remux_row); and two re-encode suspects labeled
+    LEGACY264 (label-imports labeled the x264 file, then it was re-encoded to HEVC in place, keeping its name).
     Each row is about its file as the title page shows it (the file's own group and name), and the title pages with
     special states (BIG_TITLE_*) are left out, so the audit and those pages never disagree. A file Optimizearr
-    labelled LEGACY26x is never a mis-scored row: arrtool's audit counts only groups with an x265 rank"""
+    labeled LEGACY26x is never a mis-scored row: arrtool's audit counts only groups with an x265 rank"""
     special = {BIG_TITLE_UNREACHABLE, BIG_TITLE_ANNOUNCED, BIG_TITLE_HISTORY, BIG_TITLE_AT_CUTOFF}
 
     def ranked(r):
@@ -2825,7 +2825,7 @@ def big_import_check(sd):
     r = _big_titles("radarr-classics", "x265", 1)[0]
     add("radarr-classics", r, ["no runtime: the file may be unreadable"],
         name=os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv")
-    # 1.0.6: the stored group too; the legacy-labelled ones get To fix's Let the upgrade search replace… (relabel-replace)
+    # 1.0.6: the stored group too; the legacy-labeled ones get To fix's Let the upgrade search replace… (relabel-replace)
     for i, r in enumerate(_big_titles("radarr", "x264", 12, skip=40)):
         add("radarr", r, [f"first audio track is {('spa', 'ita', 'fre', 'ger')[i % 4]} "
                           f"({('spa', 'ita', 'fre', 'ger')[i % 4]}/eng); players start with it"],

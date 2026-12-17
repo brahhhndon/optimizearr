@@ -217,7 +217,7 @@ def first_number(page, phrase):
         rx = re.escape(re.sub(r"\s+", " ", before)) + _NUM + re.escape(re.sub(r"\s+", " ", after))
         m = re.search(rx, t, re.I)
         return int(m.group(1).replace(",", "")) if m else None
-    want = re.sub(r"\s+", " ", phrase).lower()          # the page text is normalised the same way
+    want = re.sub(r"\s+", " ", phrase).lower()          # the page text is normalized the same way
     i = t.lower().find(want)
     if i < 0:
         return None

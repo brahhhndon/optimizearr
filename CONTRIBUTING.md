@@ -101,7 +101,7 @@ the weekly check with two movies it lacks (`big_demo(jellyfin=True)` in tests). 
 Their data is made up but written in the exact shapes arrtool writes, mostly by arrtool's own functions, and the
 jobs' summaries are worked out from those reports, so Tasks and the report pages agree: an Apps check with 21
 warnings and one app health error, a Prowlarr of 13 indexers (five off, two with no definition, one the page turned
-off), hundreds of To fix rows of every kind, files labelled `LEGACY264`/`LEGACY265`/`LEGACY264HQ` (two of them
+off), hundreds of To fix rows of every kind, files labeled `LEGACY264`/`LEGACY265`/`LEGACY264HQ` (two of them
 re-encode suspects), a plan with note lines and six undecided formats, long Wanted lists
 and collection gaps, title pages with hard states, 30 days of upgrades, a 19-hour-old scorecard, five days of Trends
 and a weekly report for this week only. `tests/test_big_demo.py` checks each of these states on its page.

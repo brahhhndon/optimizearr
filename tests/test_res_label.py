@@ -54,7 +54,7 @@ class Target(unittest.TestCase):
 
     def test_the_owners_examples_become_1080p(self):
         # Cowboys & Aliens 1920x800, Four Lions 1920x1040, Molly's Game 1920x808, She's Having a Baby 1920x1080,
-        # St. Elmo's Fire 1920x800: all labelled Bluray-2160p
+        # St. Elmo's Fire 1920x800: all labeled Bluray-2160p
         for v in ("1920x800", "1920x1040", "1920x808", "1920x1080", "1920x800"):
             self.assertEqual(self.to(BR4K, v), ("Bluray-1080p", ""), v)
 
@@ -77,7 +77,7 @@ class Target(unittest.TestCase):
         self.assertIn("no measured resolution", why)
         name, why = self.to(BR1080, "1280x536")                    # never from a label under 2160p (never upward)
         self.assertIsNone(name)
-        self.assertIn("not labelled 2160p", why)
+        self.assertIn("not labeled 2160p", why)
         name, why = self.to(RMX4K, "1280x536")                     # no Remux-720p: no guess
         self.assertIsNone(name)
         self.assertIn("has no Remux-2160p quality at 720p", why)
@@ -349,7 +349,7 @@ def hdr_row(title, fid, video="1920x800", qid=19, item=7, **kw):
     return dict({"title": title, "year": 2010, "season": None, "range": "", "group": "GRP", "item_id": item,
                  "file_id": fid, "quality": "Bluray-2160p", "quality_id": qid, "video": video,
                  "file": f"{title} [Bluray-2160p]-GRP.mkv",
-                 "problems": [f"labelled 2160p but the video is {video}: not a 4K file (under 3000 wide and under "
+                 "problems": [f"labeled 2160p but the video is {video}: not a 4K file (under 3000 wide and under "
                               "1700 high)"]}, **kw)
 
 
@@ -380,7 +380,7 @@ class Page(D.HttpBase):
         self.out = {"ok": True, "rows": [{"library": "radarr", "file": 12, "title": "Made Up Ride (2010)",
                                           "name": "Made Up Ride [Bluray-2160p]-GRP.mkv", "from": "Bluray-2160p",
                                           "to": "Bluray-1080p", "video": "1920x800"}],
-                    "refused": [], "more": 0, "summary": ["1 file(s) labelled 2160p whose video is smaller can be set"],
+                    "refused": [], "more": 0, "summary": ["1 file(s) labeled 2160p whose video is smaller can be set"],
                     "journal": None}
 
         def run(args, timeout):

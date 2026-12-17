@@ -38,11 +38,11 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
   repair-quality [--apply] [--undo JOURNAL]  files held as Remux-1080p/2160p that are encodes (Radarr trusted the
                                MKV's embedded title): set the quality (Bluray/WEB-<res>) alone, rename those files
   fix-resolution-label [--file LIB:FILE:QUALITY:WxH ...] [--page] [--apply --understood] [--undo JOURNAL]
-                               files labelled 2160p whose video is smaller: the label alone becomes the same source
+                               files labeled 2160p whose video is smaller: the label alone becomes the same source
                                at the measured resolution (the page's Set to 1080p… on To fix → 4K HDR)
   relabel-replace [--reason first-track|no-language|small] [--file LIB:FILE:LABEL:REASON ...] [--page]
                   [--apply --understood] [--undo JOURNAL]
-                               legacy-labelled files a new copy would fix (first audio track not a wanted language,
+                               legacy-labeled files a new copy would fix (first audio track not a wanted language,
                                no wanted language, a LEGACY265 file far smaller than its band) -> LEGACYREPLACE,
                                scored low, so the upgrade search replaces them
   relabel-groups [--apply]     group_relabel (e.g. "E" -> "Wrath"); refused where it would change any score
@@ -886,7 +886,7 @@ def custom_format_errors(cfs):
     return errs
 
 
-# custom_tiers: ranks of the owner's own in one Managed library (the Organise page stages them; docs/tiers.md, "Your
+# custom_tiers: ranks of the owner's own in one Managed library (the Organize page stages them; docs/tiers.md, "Your
 # own ranks"). Each is one format, "Your rank: NAME", matched by release group, scored like a rank (never a bonus)
 CUSTOM_TIER_PREFIX = "Your rank: "
 CUSTOM_TIERS_MAX, CUSTOM_TIER_GROUPS_MAX = 12, 40
@@ -1470,7 +1470,7 @@ class Builder:
             pos = rank_positions(self.d, g)
             if pos:
                 return (f"{g} is still ranked in {self.name} ({', '.join(pos)}): move it out first (What if → no "
-                        "rank, in this library only), or the Organise page's form does it for you")
+                        "rank, in this library only), or the Organize page's form does it for you")
         return None
 
     def custom_tier_formats(self):
@@ -4723,7 +4723,7 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
                 continue
             mi = mf.get("mediaInfo") or {}
             if not (mi.get("videoCodec") and audio_info(mi)["codec"]):
-                continue                  # not analysed yet: no evidence either way, so don't move it
+                continue                  # not analyzed yet: no evidence either way, so don't move it
             ll = is_lossless_x264(model, mf)
             v = variant_of(cur["name"])
             if ll and v is None:
@@ -6053,7 +6053,7 @@ def conn_words(app_label, err, url=None, kind=None):
     if _CONN_NOTJSON_RX.search(t):
         return (f"{app} answered{at}, but not with what its API sends: a proxy may be in front, or the answer was "
                 f"cut short. Use {own} and test again.{tail}")
-    return (f"{app} didn't pass the test, for a reason Optimizearr doesn't recognise. The exact error is in the "
+    return (f"{app} didn't pass the test, for a reason Optimizearr doesn't recognize. The exact error is in the "
             f"brackets.{tail}")
 
 
@@ -6848,7 +6848,7 @@ def large264_file_checks(model, name, cli, app, lib):
         has = "Large x264 (legacy import)" in {cf["name"] for cf in (fr.get("customFormats") or [])}
         out.append((f"{label} legacy x264 file {(f.get('size') or 0) / 1024 ** 3:.1f} GiB "
                     f"'{(f.get('relativePath') or '')[-60:]}' -> Large x264 {'yes' if has else 'no'}", has == want))
-    return out, (None if big else f"no file labelled LEGACY264 over {model.d['large264'][app]['min']} GiB to test the "
+    return out, (None if big else f"no file labeled LEGACY264 over {model.d['large264'][app]['min']} GiB to test the "
                  "size guard on (label-imports labels files with no release group; run it, then verify again)")
 
 
@@ -7375,7 +7375,7 @@ def cmd_rename_plan(model, args):
             held = rename_held_rows(model, seen)
             if held:
                 report["tool_labels"][n] = held[:RENAME_HELD_LIST]
-                print(f"  {len(held)} file(s) labelled {replace_label(model)[1]} keep their names: "
+                print(f"  {len(held)} file(s) labeled {replace_label(model)[1]} keep their names: "
                       f"{RENAME_HELD_WHY}")
             by = collections.Counter((m["title"], bool(m["monitored"])) for m in mis)
             print(f"  {len(mis)} mis-scored x265 files in {len(by)} titles "
@@ -7682,7 +7682,7 @@ def cmd_rename_apply(model, args):
             continue
         held = rename_held_ids(model, cli, app, t["id"], ids)
         if held:
-            # N15: a file labelled LEGACYREPLACE keeps its name (rename-plan's tool_labels say why)
+            # N15: a file labeled LEGACYREPLACE keeps its name (rename-plan's tool_labels say why)
             print(f"     {len(held)} file(s) keep their names: {RENAME_HELD_WHY}")
             preview = [p for p in preview if (p.get("episodeFileId") or p.get("movieFileId")) not in held]
             ids = [i for i in ids if i not in held]
@@ -8806,14 +8806,14 @@ def reslabel_video(f):
 
 
 def reslabel_target(f, quals):
-    """(the arr's own quality object to set, "") for a file labelled 2160p whose measured video is smaller: the same
+    """(the arr's own quality object to set, "") for a file labeled 2160p whose measured video is smaller: the same
     source (and modifier) at the measured resolution (measured_res: w>=1800 or h>=1000 -> 1080p; w>=1200 or h>=700 ->
     720p; else 480p), looked up in the arr's quality list (quals); else (None, why it is left as it is). Never upward,
     never a 4K-sized frame, never a file without a measured resolution, never a guess between two qualities."""
     q = (f.get("quality") or {}).get("quality") or {}
     lab = q.get("resolution")
     if not isinstance(lab, int) or isinstance(lab, bool) or lab < 2160:
-        return None, f"not labelled 2160p (it is {q.get('name') or '?'})"
+        return None, f"not labeled 2160p (it is {q.get('name') or '?'})"
     v = reslabel_video(f)
     if not v:
         return None, "the arr has no measured resolution for it (no media info yet): left as it is"
@@ -8821,7 +8821,7 @@ def reslabel_target(f, quals):
     if res >= 2160:
         return None, f"the video is {v}, a 4K frame: its 2160p label is right"
     if res >= lab:
-        return None, "never relabelled upward"
+        return None, "never relabeled upward"
     src, mod = q.get("source"), str(q.get("modifier") or "none")
     hits = [x for x in quals if isinstance(x, dict) and x.get("source") == src and x.get("resolution") == res
             and str(x.get("modifier") or "none") == mod and isinstance(x.get("id"), int)]
@@ -8875,7 +8875,7 @@ def _reslabel_same(f, fid, qid, video):
 
 
 def cmd_fix_resolution_label(model, args):
-    """files labelled 2160p whose measured video is smaller get the label of the same source at the measured
+    """files labeled 2160p whose measured video is smaller get the label of the same source at the measured
     resolution. --file=LIB:FILE:QUALITY:WxH (the page: the To fix rows' files, as the 4K HDR check saw them; a file
     whose label or frame differs now is left alone), else every such file of the libraries (--only). Without --apply:
     a dry run (reads only). --apply needs --understood (the confirm's tick box), stops at RESLABEL_MAX files, reads
@@ -8975,7 +8975,7 @@ def cmd_fix_resolution_label(model, args):
                 break
             r["result"] = "set"
             done += 1
-    summary = [f"{len(rows) + more} file(s) labelled 2160p whose video is smaller can be set"
+    summary = [f"{len(rows) + more} file(s) labeled 2160p whose video is smaller can be set"
                + (f"; {len(refused)} left as they are (said why)" if refused else "")]
     if more:
         summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
@@ -9081,7 +9081,7 @@ def reslabel_undo(model, args):
 
 # ================================================================= relabel-replace (To fix: "Let the upgrade search
 # replace it…")
-# A legacy-labelled file (LEGACY264 / LEGACY265 / LEGACY264HQ / LEGACY264LO, never a real release group) that has a
+# A legacy-labeled file (LEGACY264 / LEGACY265 / LEGACY264HQ / LEGACY264LO, never a real release group) that has a
 # problem a new copy would fix, for one of three reasons (REPLABEL_REASONS):
 #   first-track  its first (or default) audio track is a language you don't want while a wanted one is in the file
 #                behind it ("the first audio track is Hindi (tracks: Hindi, English)"), language_problem's own sentence;
@@ -9297,7 +9297,7 @@ def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps=No
 
 
 def cmd_relabel_replace(model, args):
-    """legacy-labelled files with a problem a new copy fixes (REPLABEL_REASONS: the first audio track isn't a wanted
+    """legacy-labeled files with a problem a new copy fixes (REPLABEL_REASONS: the first audio track isn't a wanted
     language while one is in the file; no wanted audio language at all; a LEGACY265 file far smaller than its band)
     get the LEGACYREPLACE label (scored low), so the upgrade search replaces them. --file=LIB:FILE:LABEL:REASON (the
     page: the To fix rows' files as the import check or group-audit saw them; one whose label changed, or whose reason
@@ -9455,7 +9455,7 @@ def cmd_relabel_replace(model, args):
                 break
             r["result"] = "set"
             done += 1
-    summary = [f"{len(rows) + more} legacy-labelled file(s) can get {label}"
+    summary = [f"{len(rows) + more} legacy-labeled file(s) can get {label}"
                + (f"; {len(refused)} left as they are (said why)" if refused else "")]
     if missing_fmt:
         summary.append(f"the format '{fmt_name}' isn't in {', '.join(missing_fmt)} yet: apply the plan first "
@@ -11037,7 +11037,7 @@ def _whatif_score(builder, R, names, profile):
 
 
 def ladder_row_label(names, R):
-    """the ladder row a file sits on, for the Organise page: its rank (as _label: an x265 rank, one of the owner's own,
+    """the ladder row a file sits on, for the Organize page: its rank (as _label: an x265 rank, one of the owner's own,
     an x264 tier or LQ), else its legacy label's format, else a Large x264 format, else (no rank)"""
     if _ranks(names, R):
         return _label(names, R)
@@ -11045,7 +11045,7 @@ def ladder_row_label(names, R):
     return leg[0] if leg else _label(names, R)
 
 
-LADDER_FILES_MAX = 50000         # files one library's Organise counts read from the audit snapshot
+LADDER_FILES_MAX = 50000         # files one library's Organize counts read from the audit snapshot
 
 
 def ladder_file_scores(model, name, files):
@@ -12975,7 +12975,9 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
         if bp and "badfile" in want:
             bad_f[r["file_id"]] = (r["item_id"], bp)
     for r in _fix_findings(ha, n) if "hdr" in want else []:
-        ps = [str(p) for p in r.get("problems") or [] if isinstance(p, str) and not str(p).startswith("labelled ")]
+        # "labelled" is how reports from 1.0.8 and before say it
+        ps = [str(p) for p in r.get("problems") or []
+              if isinstance(p, str) and not str(p).startswith(("labeled ", "labelled "))]
         if ps:
             hdr_f[r["file_id"]] = (r["item_id"], ps)
     # the bad-file lane's memories in this library: their titles are read too, so a release that came back is seen
@@ -13736,7 +13738,7 @@ def search_min_tier(model, cli, app, r, min_tier, near=None):
     # "approved", not "not rejected": a release with only temporary rejections (delay profile, pending, queue full)
     # has rejected=false and approved=false, and grabbing it by hand overrides what the arr is waiting for
     rels = [x for x in allr if x.get("approved") is True]
-    # ties: the arr's own order (releaseWeight is the position in its prioritised list; lower is preferred)
+    # ties: the arr's own order (releaseWeight is the position in its prioritized list; lower is preferred)
     rels.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
     for x in rels:
         if release_rank(model, x.get("title") or "") >= rank_min:
@@ -19241,7 +19243,7 @@ def usenet_client_dirs(c):
 
 
 def _sab_forbid(model):
-    """the Usenet clients' local folders, normalised (the Usenet side: never touched)"""
+    """the Usenet clients' local folders, normalized (the Usenet side: never touched)"""
     return [os.path.normpath(v) for v in usenet_client_dirs(model.c) if v.startswith("/")]
 
 
@@ -22066,7 +22068,7 @@ class TransmissionClient(_TorrentReader):
     """Transmission RPC (Transmission's docs/rpc-spec.md): JSON POSTs to /transmission/rpc. The first answer is HTTP 409 carrying
     X-Transmission-Session-Id; the same request goes once more with that header. Login: HTTP Basic.
     This is the legacy RPC (method names like torrent-get, camelCase fields). Transmission 4.1's rpc-spec marks it
-    deprecated in favour of JSON-RPC 2.0 with snake_case names; 4.x still answers it. Move when a release drops it."""
+    deprecated in favor of JSON-RPC 2.0 with snake_case names; 4.x still answers it. Move when a release drops it."""
     what = "Transmission"
     READ_METHODS = frozenset({"session-get", "session-stats", "torrent-get"})
     FIELDS = ["hashString", "name", "status", "percentDone", "isPrivate", "downloadDir", "uploadRatio", "secondsSeeding",
@@ -23078,7 +23080,7 @@ class TransmissionWriter(_DlWriterMixin, TransmissionClient):
                     raise TorrentClientError("it has no label: the first label reads as its category (the arrs add "
                                              "theirs as one), so a tag would read as its category")
                 if tag in old:
-                    raise TorrentClientError(f"already labelled {tag}")
+                    raise TorrentClientError(f"already labeled {tag}")
                 new = old + [tag]
             else:
                 if tag not in old:
@@ -24530,7 +24532,7 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
             if lp:
                 save_dirs.add(os.path.normpath(lp))
     roots = [os.path.normpath(r) for r in (roots or sorted(save_dirs))]
-    # never the Usenet folders, however they are capitalised ("/Usenet/")
+    # never the Usenet folders, however they are capitalized ("/Usenet/")
     roots = [r for r in roots if "/usenet/" not in (r + "/").lower() and os.path.isdir(r)]
     rep["roots"] = roots
     hashes = set(snap["torrents"])
@@ -25349,7 +25351,7 @@ def file_problems(f, expected_min, app, season_min=None, season_mbps=None):
         out.append("no audio track")
     mbps = file_mbps(f)
     if mbps:
-        # the measured frame, not the arr's label (a mislabelled file is its own problem below)
+        # the measured frame, not the arr's label (a mislabeled file is its own problem below)
         res = measured_res(mi, ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0)
         floor = LOW_MBPS_HD_HEVC_MOVIE if app == "radarr" and file_codec(f) == "x265" else LOW_MBPS_HD
         if (res >= 1080 and mbps < floor or mbps < LOW_MBPS_ANY) and not (season_mbps and mbps >= season_mbps * 0.5):
@@ -25357,7 +25359,7 @@ def file_problems(f, expected_min, app, season_min=None, season_mbps=None):
     m = re.match(r"^(\d+)x(\d+)\Z", (mi.get("resolution") or "").strip())
     res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
     if m and res >= 1080 and int(m.group(1)) < 1200 and int(m.group(2)) < 700:
-        out.append(f"labelled {res}p but the video is {m.group(1)}x{m.group(2)}")
+        out.append(f"labeled {res}p but the video is {m.group(1)}x{m.group(2)}")
     return out
 
 
@@ -25788,7 +25790,7 @@ def cmd_group_audit(model, args):
 
 # a video is 4K when it is at least this wide or this high (hdr_rows): 4:3 and 1.37:1 UHD films are 2880-2960 wide
 UHD_MIN_WIDTH, UHD_MIN_HEIGHT = 3000, 1700
-HDR_FLAGS = {"DV": "Dolby Vision with no HDR10 fallback: wrong colours on players without DV"}
+HDR_FLAGS = {"DV": "Dolby Vision with no HDR10 fallback: wrong colors on players without DV"}
 
 
 def hdr_rows(model, items, files):
@@ -25810,7 +25812,7 @@ def hdr_rows(model, items, files):
             rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                          "file": os.path.basename(f.get("relativePath") or f.get("path") or ""), "range": "",
                          "group": (f.get("releaseGroup") or "").strip(),
-                         "problems": [f"labelled {res}p but the video is {m.group(1)}x{m.group(2)}: not a 4K file "
+                         "problems": [f"labeled {res}p but the video is {m.group(1)}x{m.group(2)}: not a 4K file "
                                       f"(under {UHD_MIN_WIDTH} wide and under {UHD_MIN_HEIGHT} high)"],
                          "item_id": it.get("id"), "file_id": f.get("id"),
                          # what fix-resolution-label checks the file against before it sets the label (the page's
@@ -34667,7 +34669,7 @@ def kf_summary_words(sw, rows):
         return "moved the priority of " + ", ".join(f"{r['name']} {r['before']} → {r['after']}" for r in done[:6]) \
             + (" …" if len(done) > 6 else "") + " in Prowlarr"
     if sw == "fake_4k_labels":
-        return f"set {plural_n(len(done), 'file')} labelled 2160p to their real size in {where}"
+        return f"set {plural_n(len(done), 'file')} labeled 2160p to their real size in {where}"
     return f"gave {plural_n(len(done), 'file')} with no audio in your language the low score in {where}"
 
 
@@ -41921,7 +41923,7 @@ def yaml_load(text, dropped=None):
     """A small, restricted YAML reader (Python's standard library has none): block mappings and lists, flow [..] and
     {..}, plain, single- and double-quoted scalars, | and > blocks, comments. Anchors, aliases and merge keys are
     refused with a clear message, as are several documents in one file. !secret / !env_var / !ENV / !file values are
-    recognised and dropped; so is every field _IMPORT_SECRET_RX names and every address (scheme://...), each listed
+    recognized and dropped; so is every field _IMPORT_SECRET_RX names and every address (scheme://...), each listed
     in `dropped` by its path. Raises YamlError (with the line) on anything else it can't read."""
     return _Yaml(text, dropped if dropped is not None else []).load()
 
@@ -43746,7 +43748,7 @@ def import_qbit_manage(res, obj, opts):
             if s[k]:
                 res.miss(f"settings.{k}", "no signal tag of this kind here (qbit-signals tags dead, noHL and tracker "
                          "error torrents)", s[k])
-    _imp_left(res, s, used, "settings.", "a qbit_manage behaviour with no counterpart here")
+    _imp_left(res, s, used, "settings.", "a qbit_manage behavior with no counterpart here")
     c = obj.get("commands") or {}
     if "dry_run" in c:
         res.mapped.append({"from": "commands.dry_run", "to": "(the default)", "value": c["dry_run"],
@@ -45237,7 +45239,7 @@ def main(argv=None):
     sp.add_argument("--max", type=int, default=REMUX_LABEL_MAX)
     sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
     sp.add_argument("--understood", action="store_true", help="with --page --apply: the confirm page's tick box")
-    sp = p("fix-resolution-label", help="files labelled 2160p whose video is smaller: set the label to the same "
+    sp = p("fix-resolution-label", help="files labeled 2160p whose video is smaller: set the label to the same "
                                          "source at the measured resolution (dry run unless --apply --understood)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY:WxH",
                     help="one file as the 4K HDR check saw it (the page passes these); without it every such file")
@@ -45246,7 +45248,7 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
-    sp = p("relabel-replace", help="legacy-labelled files a new copy would fix (first audio track not a wanted language, "
+    sp = p("relabel-replace", help="legacy-labeled files a new copy would fix (first audio track not a wanted language, "
                                     "no wanted language, a starved LEGACY265 file): the LEGACYREPLACE label, so the "
                                     "upgrade search replaces them (dry run unless --apply --understood)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:LABEL:REASON",

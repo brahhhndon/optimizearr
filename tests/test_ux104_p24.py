@@ -12,7 +12,7 @@
 - 5.22: step 3 gives one answer to "not sure".
 - 5.6: step 5's key field is in every row from the start.
 - 5.7 / 6.F17: step 4's words before the profiles are read, its plain error, and a wide names field.
-- 5.F5: step 6's rows line up: a report already on has a ticked, greyed box; the boxes are read-only reports only.
+- 5.F5: step 6's rows line up: a report already on has a ticked, grayed box; the boxes are read-only reports only.
 - 5.F6: on a static connection "Add one by hand" sits above Back and Next.
 - 3.F40: Review with nothing to change offers "Done: back to Setup"."""
 import copy

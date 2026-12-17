@@ -65,12 +65,12 @@ class Rows(unittest.TestCase):
 
     def test_5_12_read_only_row_says_its_pick_waits_for_managed(self):
         ro = row(self.html, "films-4k")
-        # C24 (1.0.8): the pick as plain words (no greyed tick boxes), why it waits said once over the table
+        # C24 (1.0.8): the pick as plain words (no grayed tick boxes), why it waits said once over the table
         self.assertIn("<div class=roprof>UHD", ro)
         self.assertNotIn("Used only if you make this library Managed", ro)
         self.assertEqual(self.html.count("rows: the profiles listed are scored only once the library is Managed"), 1)
         self.assertNotIn("type=checkbox name='spk~films-4k", ro)
-        # the field still goes with the form (a greyed field that didn't would empty the saved names)
+        # the field still goes with the form (a grayed field that didn't would empty the saved names)
         self.assertIn("<input type=hidden name='sp_films-4k' value='UHD'>", ro)
         cell = next((c.split("</td>", 1)[0] for c in ro.split("<td>") if "name='sp_films-4k'" in c), None)
         self.assertIsNotNone(cell, "the cell that holds the hidden field was not found")     # not a fixed cell number
@@ -92,7 +92,7 @@ class Rows(unittest.TestCase):
         self.assertNotIn("value='Any'", ro)
         self.assertIn("UHD <span class=mut>· 2 profiles found</span>", ro)
 
-    def test_c24_4k_rows_grey_lines_said_once(self):
+    def test_c24_4k_rows_gray_lines_said_once(self):
         h = self.html
         self.assertNotIn(S.WIZ_4K_NO_MANAGED, row(h, "films-4k"))
         self.assertIn("<b>films-4k</b>: " + S._e(S.WIZ_4K_NO_MANAGED), h)
@@ -208,11 +208,11 @@ class Types(unittest.TestCase):
         self.assertNotIn("Pick this for", S.kinds_help(pick=False))
         self.assertIn("What it changes", S.kinds_help(pick=False))
 
-    def test_7_9_managed_greyed_on_4k_in_words(self):
+    def test_7_9_managed_grayed_on_4k_in_words(self):
         m = view()["modes"]["films-4k"]
         h = S.libraries_mode_select("films-4k", m, ["standard"])
         self.assertIn("disabled>Managed (1080p only, not for 4K)</option>", h)
-        self.assertNotIn("greyed", h)
+        self.assertNotIn("grayed", h)
         self.assertIn(S.WIZ_4K_NO_MANAGED, words(h))                # the one-line reason
 
     def test_2_11_and_2_F10_suggested_neutral_and_not_on_saved_read_only(self):
@@ -314,7 +314,7 @@ class BigDemo(unittest.TestCase):
         for n in ("radarr-4k", "sonarr-4k"):
             self.assertNotIn("Suggested", row(page, n))
             self.assertIn("class=roprof", row(page, n))                   # C24 (1.0.8): plain words
-        self.assertNotIn("(greyed: 4K)", page)
+        self.assertNotIn("(grayed: 4K)", page)
         self.assertNotIn("p-ok'>Suggested", page)
 
     def test_find_libraries_on_the_big_demo(self):

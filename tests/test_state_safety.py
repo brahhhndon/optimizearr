@@ -278,7 +278,7 @@ class FullDisk(C.ServiceBase):
     def test_main_loop_survives_a_raising_tick(self):
         with open(S.__file__, encoding="utf-8") as fh:
             src = fh.read()
-        i = src.index("    while svc.shutdown_at is None and not svc.signalled and not svc.restart_wanted:")
+        i = src.index("    while svc.shutdown_at is None and not svc.signaled and not svc.restart_wanted:")
         self.assertIn("except Exception as e:", src[i:i + 400])
 
 

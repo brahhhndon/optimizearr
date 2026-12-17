@@ -148,7 +148,7 @@ class SmallWords(unittest.TestCase):
         if h:
             self.assertNotIn("Use this button", h)          # 1.0.6 M25: "Only this button waits" is meant
             self.assertNotIn("Turn on and run now… waits", h)
-            # A7: the button is shown greyed, with why beside it; it sends nothing (no form)
+            # A7: the button is shown grayed, with why beside it; it sends nothing (no form)
             self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
             self.assertIn("Only this button waits while <a href='/changes'>Changes to apply</a> has staged changes "
                           "(apply or discard them first); Settings → Schedule works as usual.", h)    # M25 (1.0.6)
@@ -184,7 +184,7 @@ class SmallWords(unittest.TestCase):
         self.assertIn("Stage: Keep this copy", h)
         self.assertNotIn("added to Changes", h)
 
-    def test_leaving_soon_keep_is_labelled_as_staging(self):
+    def test_leaving_soon_keep_is_labeled_as_staging(self):
         x = {"key": "tmdb:7", "id": 7, "title": "Arrival", "year": 2016}
         h = S.ls_keep_btn("radarr", x, {"radarr": {}}, {"radarr": ["Keep"]})
         self.assertIn(">Stage: Keep this copy</button>", h)

@@ -147,13 +147,13 @@ class DemoIsHermetic(unittest.TestCase):
         self.stop = threading.Event()
         threading.Thread(target=M.demo_worker, args=(self.svc, self.stop), daemon=True).start()
         self.addCleanup(self.stop.set)
-        self.spawned, self.dialled = [], []
+        self.spawned, self.dialed = [], []
         own = ("127.0.0.1", self.port)
         real_connect = socket.socket.connect
 
         def connect(sock, addr):
             if tuple(addr[:2]) != own:
-                self.dialled.append(addr)
+                self.dialed.append(addr)
                 raise OSError("the demo must not open a connection")
             return real_connect(sock, addr)
 
@@ -236,7 +236,7 @@ class DemoIsHermetic(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertEqual(self.spawned, [])
-        self.assertEqual(self.dialled, [])
+        self.assertEqual(self.dialed, [])
 
     def test_run_plan_and_apply_finish(self):
         self.svc.queue.append("plan")
@@ -256,7 +256,7 @@ class DemoIsHermetic(unittest.TestCase):
         self.assertEqual(self.svc.apply_result["verify_rc"], 0)
         self.assertEqual(self.svc.pending_edits(), [])          # promoted: nothing staged any more
         self.assertEqual(self.spawned, [])
-        self.assertEqual(self.dialled, [])
+        self.assertEqual(self.dialed, [])
 
     def test_check_again_and_previews_come_back(self):
         self.svc.run_now("drift")
@@ -317,7 +317,7 @@ class DemoIsHermetic(unittest.TestCase):
         self.assertTrue(M.steady([100000, 100500]))
         self.assertFalse(M.steady([100000, 97000]))                            # a render that lost icons
 
-    def test_the_theme_switch_is_honoured(self):
+    def test_the_theme_switch_is_honored(self):
         st, _, _ = self.req("/__theme?t=light")
         self.assertEqual(st, 204)
         _, _, body = self.req("/")
@@ -381,7 +381,7 @@ class DemoIsHermeticBroken(DemoIsHermetic):
         self.assertTrue(self.svc.apply_failed())
         self.assertTrue(self.svc.notify_log())
         self.assertEqual(self.spawned, [])
-        self.assertEqual(self.dialled, [])
+        self.assertEqual(self.dialed, [])
 
 
 class DemoStaysWhole(unittest.TestCase):

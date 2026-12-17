@@ -120,7 +120,7 @@ class Rules(unittest.TestCase):
         row["cells"][1]["w"] = 400                     # a fair share of the row
         self.assertEqual(L.rule_squeezed({"cells": [row]}), [])
         row = json.loads(json.dumps(SETUP_ROW))
-        row["cells"][0]["lines"] = 6                   # the wide neighbour needs its room too
+        row["cells"][0]["lines"] = 6                   # the wide neighbor needs its room too
         self.assertEqual(L.rule_squeezed({"cells": [row]}), [])
 
     def test_sideways_scroll_and_boxes_past_the_edge(self):

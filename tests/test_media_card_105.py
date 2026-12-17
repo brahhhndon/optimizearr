@@ -1,6 +1,6 @@
 """1.0.5: the Plex, Jellyfin and Emby cards on Settings → Integrations. What the card is for (the libraries check and the
 date fix), How does it log in? (only the ways each server's client really signs in), the date fix's ✓/✗ checklist and
-Libraries the date fix may change: every library the server listed at its last check, labelled with the Radarr/Sonarr
+Libraries the date fix may change: every library the server listed at its last check, labeled with the Radarr/Sonarr
 library that feeds it, the fed ones ticked while none is chosen, typed names in a fold. Save libraries… writes only
 <server>.sections through the same config save; it never depends on Leaving Soon and never turns a writer on.
 Offline. Run: python3 -m unittest discover -s tests -v"""

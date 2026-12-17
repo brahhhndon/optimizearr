@@ -22,7 +22,7 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              of a crowded row is narrow on a phone. Also a table cell holding COLUMN_MIN_CHARS+ characters wrapped to COLUMN_MIN_LINES+
              lines that is under COLUMN_MAX_SHARE of its row's width while a sibling cell in that row is at least
              COLUMN_RATIO times wider and fits its own text in COLUMN_SIBLING_LINES lines or fewer (a text column
-             starved by its neighbours). Only the outermost squeezed box of a nest is reported.
+             starved by its neighbors). Only the outermost squeezed box of a nest is reported.
   overflow   The document scrolls sideways (scrollWidth wider than the viewport), or a visible element's box runs past
              the viewport's left or right edge by more than OVERFLOW_TOL px while no ancestor scrolls or clips it
              sideways. Elements entirely off screen (skip links, visually hidden text) are not counted; only the

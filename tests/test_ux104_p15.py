@@ -2,14 +2,14 @@
 
 - 1.7 / 1.F4 the lead counts what was checked: enabled indexers that work normally, the ones turned off (and how many
   can't work: definition gone, linked to Apps), enabled ones whose grabs seldom import, suggested priorities waiting
-  (linked to #suggested); never "nothing to do here" while any of these is left. Disabled till grey when it's off.
+  (linked to #suggested); never "nothing to do here" while any of these is left. Disabled till gray when it's off.
 - 1.F3 / 1.F35 each table names its source and time; flags from one source (the Apps check's table); "queries (incl.
   RSS)"; failures as a count with its %; "grabs the arrs recorded" vs "grabs Prowlarr counted"; whole days.
 - 1.F30 the scorecard's backoff time through _when, marked "as of the scorecard"; dropped when the Apps check is shown.
 - 1.F31 "⚠ failing" only with the failing flag. 1.F32 empty values sort last both ways. 1.F33 codec tags and cut-off
   pieces of a group's name are left out, and the page says so. 1.F34 "1 of 13 shown" and the bulk button covers all.
-- 2.F3 the suggested priority in a neutral colour, header "(lower is tried first)". 2.F11 the groups' imported OK %
-  coloured and named like the indexer table. 2.F17 in-step sync rows folded into one line of names.
+- 2.F3 the suggested priority in a neutral color, header "(lower is tried first)". 2.F11 the groups' imported OK %
+  colored and named like the indexer table. 2.F17 in-step sync rows folded into one line of names.
 - 3.F24 the buttons are named only when a row has them. 3.F36 "Fakes on To fix" only while there are fake-senders.
   7.F15 the Cleanuparr note sits with the release groups' table."""
 import os
@@ -92,7 +92,7 @@ class Lead(unittest.TestCase):
         # the anchor it links to is on the page
         self.assertIn("id=suggested", S.render_scorecard(rep, fleet=fleet([dict(ON), dict(ON, name="Poor", id=2)])))
 
-    def test_disabled_till_is_grey_when_turned_off(self):
+    def test_disabled_till_is_gray_when_turned_off(self):
         rows = [{"name": "Was", "id": 5, "enable": False, "disabled_till": "2026-12-13T06:35:17Z"},
                 {"name": "Now", "id": 6, "enable": True, "disabled_till": "2026-12-13T06:35:17Z", "flags": ["DISABLED"]}]
         h = S.render_fleet_indexers(fleet(rows))
@@ -211,7 +211,7 @@ class Look(unittest.TestCase):
         with open(S.__file__, encoding="utf-8") as fh:
             self.assertIn("b.sugp{color:var(--info)", fh.read())
 
-    def test_group_ok_is_coloured_and_named_like_the_indexer_table(self):
+    def test_group_ok_is_colored_and_named_like_the_indexer_table(self):
         rep = {"days": 30, "grabs": 10, "indexers": [{"indexer": "X", "success": 90}],
                "groups": [{"group": "Bad", "success": 20, "grabs": 5}, {"group": "Good", "success": 95, "grabs": 5}]}
         h = S.render_scorecard(rep)

@@ -11,7 +11,7 @@
 - 1.4: the Apps check's and Upgrade report's counts are Findings with their links. 7.3: "difference(s)" in words.
 - 1.11 rows on To fix beside a report's count; 4K copies as inventory. 1.13 digest says alerts. 1.14 bytes. 1.36 "just
   now". 1.28 / 1.F63 Recent downloads and upgrades, no rank linked, a 0 explained, the real "N more". 1.F56 probably
-  fixed after Folders are saved. 1.F57 waiting for an app (grey). 1.37 Find at word starts."""
+  fixed after Folders are saved. 1.F57 waiting for an app (gray). 1.37 Find at word starts."""
 import datetime
 import json
 import os
@@ -156,7 +156,7 @@ class VersionChange(C.ServiceBase):
 class OldResultsShown(unittest.TestCase):
     """1.2 / 1.3 on Tasks and Status"""
 
-    def test_old_findings_are_grey_with_check_again(self):
+    def test_old_findings_are_gray_with_check_again(self):
         j = dict(HYG, fails=0, old=True, run_now=True, enabled=True)
         kind, pill = S.job_pill("hygiene-audit", j)
         self.assertEqual(kind, "old")
@@ -323,7 +323,7 @@ class SetupAndWaiting(unittest.TestCase):
         self.assertNotIn("No Plex library", lead)
         self.assertEqual(S.job_pill("integrity-scan", dict(j, setup_fixed=False))[0], "setup")
 
-    def test_waiting_for_an_app_is_grey(self):
+    def test_waiting_for_an_app_is_gray(self):
         j = {"rc": 0, "summary": 'usenet-audit needs a sab block: {"url": "http://sabnzbd:8080"}', "enabled": True}
         kind, pill = S.job_pill("usenet-audit", j)
         self.assertEqual(kind, "waiting")

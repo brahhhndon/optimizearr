@@ -7,7 +7,7 @@ building block 8).
    right before its write, journaled first in its own kind, an undo that puts the old group back exactly, protect and
    add-on libraries refused.
 2. Building block 8: one helper (tool_set_label) keeps the label from being flagged or undone: group-audit, Relabel…,
-   repair-names, relabel-groups and audit; renames keep a labelled file's name (act rename, repair-quality and its
+   repair-names, relabel-groups and audit; renames keep a labeled file's name (act rename, repair-quality and its
    undo, repair-imports).
 3. The page: the To fix rows' button (after the row's first action), why a row has none (N16), which check listed it
    (N3), the red confirm with the release it came from (N5), the no-subtitle warning (N4), the switch proposed, never
@@ -478,7 +478,7 @@ class PageRows(unittest.TestCase):
         it = by["dubbed:radarr-4k:5"]
         self.assertNotIn("gate", it)
         self.assertIn("No Let the upgrade search replace… button here: this library is Read only", it["fix"])
-        # a legacy-labelled file (its own button lives on Audio language) or no group: no button, no N16 line
+        # a legacy-labeled file (its own button lives on Audio language) or no group: no button, no N16 line
         by, rows, _ = self.items(sub_rep(file_rows=[{"file_id": 51, "group": "LEGACY264", "season": None},
                                                      {"file_id": 52, "group": "", "season": None}]))
         self.assertNotIn("gate", by["dubbed:radarr:5"])

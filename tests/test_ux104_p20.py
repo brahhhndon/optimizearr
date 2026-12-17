@@ -361,7 +361,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("p-ok'>OK", row)
         self.assertIn("1 job on: 1 with nothing compared", text(h))
 
-    def test_jobs_fold_grey_for_an_older_clean_headline(self):
+    def test_jobs_fold_gray_for_an_older_clean_headline(self):
         pc = {"at": "2026-12-10T10:00:00", "counts": {},
               "instances": {"radarr": {"files": 3, "missing": 0, "in_plex_roots": False}}}
         jobs = {"plex-check": {"enabled": True, "rc": 0, "summary": "PLEX CHECK: clean"}}

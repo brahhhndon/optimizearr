@@ -1,5 +1,5 @@
 """1.0.7: Settings → Schedule → upgrade search: Use recommended fills the fix searches' searches a day from what each
-would search now (capped), staged into the form only; the 4K HDR lane is greyed when no Managed 4K library would ever
+would search now (capped), staged into the form only; the 4K HDR lane is grayed when no Managed 4K library would ever
 search."""
 import json, os, sys, unittest
 

@@ -323,7 +323,7 @@ class TitleFragments(RV.Base):
 
 
 class ServiceAndSourceOrder(unittest.TestCase):
-    """service ranked, Hulu penalised, Bluray edges a top-service WEB of the same tier, and a large
+    """service ranked, Hulu penalized, Bluray edges a top-service WEB of the same tier, and a large
     release still cannot replace a protected Large / high-bitrate x264 file (no name bonuses on the file, 100-point gap)"""
 
     def setUp(self):

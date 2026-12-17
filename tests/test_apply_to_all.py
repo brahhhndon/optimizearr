@@ -255,7 +255,7 @@ class Confirm(unittest.TestCase):
         html = S.render_confirm("Confirm", text, S.APPS_BULK_POST, {"kind": p["kind"]}, "Apply", "/apps",
                                 form_id="bulkf", **text.slots)
         self.assertIn("<form id=bulkf class=inline method=post action='/apps/apply-all'>", html)
-        self.assertIn("dlg-info", html)                                         # the single button's colour
+        self.assertIn("dlg-info", html)                                         # the single button's color
 
 
 class Page(SC.Page):

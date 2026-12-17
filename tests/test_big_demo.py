@@ -162,7 +162,7 @@ class EveryPageAnswers(unittest.TestCase):
             with self.subTest(state=name):
                 self.assertEqual(self.crawl(demo), [])
                 self.assertEqual(demo.spawned, [])
-                self.assertEqual(demo.dialled, [])
+                self.assertEqual(demo.dialed, [])
 
     def test_no_owner_words_on_any_page(self):
         # the contributor's own list when there is one (OPTIMIZEARR_CLEAN_WORDS), and always the shapes no demo may
@@ -304,7 +304,7 @@ class TheBigInstall(unittest.TestCase):
         st, page = get(APPLIED.port, "/title?lib=radarr-kids&id=999999")
         self.assertEqual(st, 502)                               # not found, answered from memory
         self.assertIn("no title with id 999999", text(page))
-        self.assertEqual(APPLIED.dialled, [])
+        self.assertEqual(APPLIED.dialed, [])
 
     def test_area_hooks_are_laid_out(self):
         for area in ("fleet", "prowlarr", "tasks", "fix", "wanted", "title", "upgrades", "search", "storage", "media",
@@ -623,7 +623,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("no runtime: the file may be unreadable", t)           # the unreadable file
         t = area("language")
         # 1.0.7: the 3 "English is in the file, just not first" titles share one tip row; 1.0.8: a group row with
-        # them in its fold, and the 9 legacy-labelled ones one group row with one button (22 rows before)
+        # them in its fold, and the 9 legacy-labeled ones one group row with one button (22 rows before)
         self.assertIn("Audio language (14)", t)
         self.assertIn("3 titles: English is in the file, just not first", t)
         self.assertIn("9 titles: English is in the file, just not first", t)

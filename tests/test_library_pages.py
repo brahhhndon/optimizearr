@@ -59,7 +59,7 @@ class Upgrades(unittest.TestCase):
         self.assertIn("titles=Glass.Harbor.2019.x265-AAA%0AGlass.Harbor.2019.x264-BBB", h)
         self.assertIn("<span class=wnl>Was</span>", h)
 
-    def test_minus_signs_and_size_colour(self):
+    def test_minus_signs_and_size_color(self):
         h = self.page()
         self.assertIn("<span class=bad>−1,900</span>", h)
         self.assertIn("<span class=sgrow>+7.00 GB</span>", h)                   # the file grew (slate, as its bar)
@@ -382,7 +382,7 @@ class TitlePage(unittest.TestCase):
     def test_episode_rows_show_only_what_differs(self):
         h = S.render_seasons(series(), "/title?lib=sonarr&id=9", LIBS)
         self.assertNotIn(">has file<", h)
-        # below cutoff in a Managed library: the upgrade search works on it, so the row is calm grey, not amber
+        # below cutoff in a Managed library: the upgrade search works on it, so the row is calm gray, not amber
         self.assertNotIn("class=eps-cut", h)
         self.assertIn("<span class=mut>not at target yet</span>", h)
         self.assertIn("class=eps-cut", S.render_seasons(series(), "/title?lib=sonarr&id=9"))   # nothing searches it

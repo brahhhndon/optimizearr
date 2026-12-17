@@ -26,7 +26,7 @@ class Signatures(unittest.TestCase):
         self.assertNotIn("class=gv", S.arc_gauge(-5, "x"))
         self.assertIn("class=gt", S.arc_gauge(-5, "x"))
 
-    def test_release_name_colours_the_group_by_its_tier(self):
+    def test_release_name_colors_the_group_by_its_tier(self):
         h = S.release_name("Movie.2014.1080p.BluRay.x265-Prof.mkv")
         self.assertIn("<span class='grp lt-t1'>-Prof</span>.mkv", h)
         self.assertNotIn("<span", S.release_name("no group here"))

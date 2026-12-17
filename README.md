@@ -78,7 +78,7 @@
   it on, behind a red confirm).
   Tick rows and run **Search the ticked…**, **Rescan the ticked…**, **Skip the ticked for 30 days…** and more on the
   bar, each with a confirm page and a cap.
-- **A ladder you can see and arrange.** **Ranks → Organise** shows every rank by score with each profile's cutoff from
+- **A ladder you can see and arrange.** **Ranks → Organize** shows every rank by score with each profile's cutoff from
   Radarr and Sonarr, and lets you add ranks of your own (staged until you Apply).
 - **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
   searchers, format syncers) from local data and says how to turn each off. It never changes another app.

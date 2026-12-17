@@ -70,7 +70,7 @@ class Detection(unittest.TestCase):
         # a known name that doesn't say Remux, on a file whose codec reads untouched: most likely a short-named Remux
         self.assertIsNone(self.judge(releaseGroup="", mediaInfo=I.mi("h264", "DTS"),
                                      sceneName="Harbor.Lights.2001.1080p.BluRay.DTS-HD.MA-NOGRP"))
-        # with no codec read, a name without "Remux" alone isn't enough (an unanalysed short-named Remux) ...
+        # with no codec read, a name without "Remux" alone isn't enough (an unanalyzed short-named Remux) ...
         self.assertIsNone(self.judge(releaseGroup="", mediaInfo={},
                                      sceneName="Harbor.Lights.2001.1080p.BluRay.DTS-NOGRP"))
         # ... only with an encode group behind it
@@ -635,7 +635,7 @@ class FixArea(C.ServiceBase):
         self.assertEqual(len(it), 1)
         it = it[0]
         self.assertEqual(it["library"], "radarr")
-        self.assertIn("labelled Remux-1080p; it is an encode, so it should be Bluray-1080p", it["detail"])
+        self.assertIn("labeled Remux-1080p; it is an encode, so it should be Bluray-1080p", it["detail"])
         self.assertIn("encoded with x265", " ".join(it["why"]))      # the reason on its own line
         self.assertIn("repair-quality", " ".join(map(str, it["cmd"] if isinstance(it["cmd"], list) else [it["cmd"]])))
         self.assertEqual(it["link"], "/title?lib=radarr&id=2")

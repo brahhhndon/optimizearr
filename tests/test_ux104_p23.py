@@ -5,7 +5,7 @@
 - 3.F7: a save comes back with its card (or Schedule fold) open, says "Saved. Next: …" and links Config backups; a
   confirm page's Cancel goes back to the open card. 3.F1: a passing Test the connection shows on its card, by the
   card's name. 3.F9: a Rules card's confirm names Settings → Rules.
-- 3.8: Read only for a library Leaving Soon lists (while it is on) is greyed with the reason and a link; a refused
+- 3.8: Read only for a library Leaving Soon lists (while it is on) is grayed with the reason and a link; a refused
   save says the rule once. 3.13: Remove… for a library another setting names shows those places as links; a refusal
   comes back to its row, the fold open.
 - 3.F10: a locked form shows "Off: …" beside its button; the banner names what is locked. 1.F65: Queue cleaning with
@@ -239,7 +239,7 @@ class LibraryRefusals(Served):
         self.assertEqual(code, 200)
         self.assertIn("href='/settings?tab=libraries&amp;remove=sonarr-kids#rmlib-sonarr-kids'>Cancel", body.decode())
 
-    def test_read_only_greyed_for_a_leaving_soon_library(self):
+    def test_read_only_grayed_for_a_leaving_soon_library(self):
         m = {"mode": "tiered", "ladder": "standard", "app": "radarr", "kind": "tiered", "ls_listed": True,
              "offered": [("protect", ""), ("addon", ""), ("tiered", ""), ("anime", "")]}
         h = S.libraries_mode_select("radarr", m, ["standard"])
@@ -271,7 +271,7 @@ class LibraryRefusals(Served):
         self.assertIn("a library can't be both", S.config_refusal_words(
             "config: leaving_soon.libraries names 'radarr', a protected library", mode="file"))
 
-    def test_served_read_only_greyed_and_a_scripted_pick_refused_on_libraries(self):
+    def test_served_read_only_grayed_and_a_scripted_pick_refused_on_libraries(self):
         c = self.file()
         lib = next(n for n, i in c["instances"].items() if i.get("mode") != "protect")
         c["leaving_soon"] = {"enabled": True, "libraries": {lib: {}}}

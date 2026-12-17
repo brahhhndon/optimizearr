@@ -2,7 +2,7 @@
 
 - B1: a long table's sticky header never applies inside a card that keeps its own scroll (an actions column).
 - B2: a confirm page never prints a Python list: a list of reasons reads as one sentence.
-- S1: Tasks' badge follows what a job does now (a writer whose switch is off reads "Reads only (…)", grey).
+- S1: Tasks' badge follows what a job does now (a writer whose switch is off reads "Reads only (…)", gray).
 - S2-S4: numbers two pages show agree (x265 share and Cutoff unmet on Status, Trends and Wanted; the broken-file rows
   add up; Profiles and Changes say which read is newer).
 - S5-S14 and the small ones: the Suggestions count, the rank picker, Unblock…, Check again in the heading row, one

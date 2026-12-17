@@ -1,9 +1,9 @@
 """1.0.6 UX, package E: Ranks, Media, System and Settings (not the key fields).
 
 H8 Media opens the server with libraries picked; H9 the sweep's pace under its Schedule row in two columns; M24
-Indexers' answer time in seconds and buttons in their own column; M25 the greyed Turn on and run now says only it
-waits; M26 / L9 / R5 Ranks: no "see Ranks" on Ranks, a colour legend, the reading guide folded, Explain labelled;
-M29 the weekly report's To fix link, storage counts that add up, the gauge centred on a phone; M30 one zone card on
+Indexers' answer time in seconds and buttons in their own column; M25 the grayed Turn on and run now says only it
+waits; M26 / L9 / R5 Ranks: no "see Ranks" on Ranks, a color legend, the reading guide folded, Explain labeled;
+M29 the weekly report's To fix link, storage counts that add up, the gauge centered on a phone; M30 one zone card on
 Schedule; M31 Suggested amber only for Managed; M32 Save buttons say what they save (and submit the same fields);
 M33 Other profiles to score on its own line, the language guards legend once; L9 Leaving Soon, About, Tasks; L10
 field labels, no auto fold, Close on an open card, one rule card a row, the password form's Save row; P2-4 Profiles'
@@ -83,7 +83,7 @@ class Schedule(unittest.TestCase):
         self.assertLessEqual(h.count("id=tz>"), 1, "one zone card")
         self.assertNotIn("class='mut zone'", h, "no second zone note")
 
-    def test_m25_turn_on_greyed_words(self):
+    def test_m25_turn_on_grayed_words(self):
         h = S.turn_on_off_html(2)
         self.assertIn("Only this button waits", h)
         self.assertIn("Settings → Schedule works as usual", h)

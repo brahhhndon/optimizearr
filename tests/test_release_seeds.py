@@ -1,6 +1,6 @@
 """1.0.8 backlog 5 and 42: Interactive Search's peer counts. arrtool keeps seeders and leechers apart from "unknown"
 (the indexer left it out) and Usenet (no peers to count); the page marks a torrent with no seeders (a "no seeds"
-badge, a dimmed row and a sentence, never colour alone), notes 1-2 seeds, never hides or reorders by default, offers
+badge, a dimmed row and a sentence, never color alone), notes 1-2 seeds, never hides or reorders by default, offers
 "Most seeders first" and "Hide no seeds" as plain GET links on the result's /act/wait page (fixed allow-lists), and
 sends a no-seed Grab anyway… through a confirm page. The Grab write itself is unchanged.
 Run: python3 -m unittest discover -s tests -v"""

@@ -284,7 +284,7 @@ class StaleDrift(C.ServiceBase):
     def drift_row(self, svc):
         return next((i for i in svc.fix_items() if i["area"] == "drift"), None)
 
-    def test_unreachable_is_labelled_as_reachability(self):
+    def test_unreachable_is_labeled_as_reachability(self):
         svc = self.service(rcs={"drift": 1})
         self.runner.lines = {"drift": ["DRIFT:", "  radarr: configured but not reachable"]}
         svc.run_job("drift")

@@ -326,7 +326,7 @@ class Staging(TC.Base):
         self.assertEqual(self.runner.calls, [])                         # nothing ran, nothing reached an arr
 
 
-class PlanHonoursChoices(RV.Base):
+class PlanHonorsChoices(RV.Base):
     def live_with(self, name, score):
         path, _, _ = self.plan()
         rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
