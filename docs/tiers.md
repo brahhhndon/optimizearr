@@ -196,6 +196,56 @@ Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) wha
 
 `repair-imports` fixes recent imports that lost their release group (the group is stored but missing from the file name, or the reverse) and renames them. The upgrade search runs it after every batch.
 
+## Organise ranks and your own ranks
+
+**Ranks → Organise** (`/tiers/organise`) shows one Managed library's whole ladder by score, worked out offline by
+the same builder the plan uses:
+
+- this version's ranks (x265, x264, Large x264), each with a link to its groups on Ranks
+- your legacy labels (LEGACY264, LEGACY265, LEGACYREPLACE …), at the score this library gives them
+- your own ranks (below)
+- the cutoff: a dashed line where Radarr/Sonarr stops upgrading, one line per cutoff when profiles differ
+
+Each row counts the files on it, from the last audit. With changes staged on Changes, each row also shows the count
+once they are applied (`4 → 6`), and a row that would come or go says so.
+
+The cutoff comes from the last Apps check: each scored profile's "Upgrade until score" in Radarr/Sonarr. Profiles
+with the same cutoff share one line. When the arr's number differs from what the next Apply sets, the line says
+both. Before the first Apps check it shows your config's cutoff and says so.
+
+Only your own rows move here. A legacy label's **Up**, **Down** and **Place** stage the same score override as
+**Rank it like** (above); your own rank's stage its new score. Each press is staged on Changes at once, with no
+confirm page, and nothing reaches the arr before you plan and Apply. This version's own ranks don't move here: move
+a group with What if, or override a rank's score on Changes.
+
+### Your own ranks
+
+A rank of your own puts release groups you pick at a score you pick, in one library. Add one at the foot of
+Organise (**Add a rank of your own**): a name, the groups, a codec (any, x265 only or x264 only) and a place on the
+ladder (the same places as Rank it like). A confirm page shows what will be staged.
+
+- Each rank becomes one custom format, named `Your rank: NAME`, after you plan and Apply on Changes.
+- It is a rank, not a bonus: it counts in the ladder's checks (a block still blocks, the cutoff still holds), so a
+  place the checks refuse is refused when you stage it.
+- A group in it leaves the rank it had in that library: the staged change adds a rank move to "no rank" for that
+  library, so a file never scores two ranks. The move stays when you remove your rank later; move the group back
+  with What if.
+- Legacy labels can't go in one. A group that is the only one in its x265 rank can't either (the rank would be
+  empty).
+- Up to 12 ranks a library and 40 groups a rank; a score from 0 to 10000; a group in one of your ranks only.
+- Managed libraries only. Read only, Language guards only and add-on libraries refuse it.
+- Remove one with **Remove…** (a confirm page). The next plan scores its format 0 in every profile; the format
+  itself stays in the arr until you delete it there.
+
+They are kept in `config/instances.json`, per library, under `custom_tiers`:
+
+```json
+"custom_tiers": [{"name": "Favourites", "groups": ["GroupA", "GroupB"], "score": 4100, "codec": "x265"}]
+```
+
+The upgrade search and Mis-scored files count your ranks by their score, like any format; they don't treat them as
+x265 ranks. A version before 1.0.9 refuses a config with `custom_tiers` (roll back by removing the key).
+
 ## 4K and anime packs (opt-in)
 
 > Every score below is a policy choice. Nothing here runs unless a library names a

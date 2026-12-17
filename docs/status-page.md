@@ -179,7 +179,7 @@ Pages that belong together are one hub with tabs across the top:
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Files · Naming fix |
 | Trends | Trends · Weekly report |
-| Ranks | Ranks (headed Rank ladder) · What if · Explain a release · TRaSH compare · Dictionarry |
+| Ranks | Ranks (headed Rank ladder) · Organise · What if · Explain a release · TRaSH compare · Dictionarry |
 | Profiles | Profiles · Templates · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
 | Setup | Steps · Setup wizard · Recommended setup |
@@ -892,6 +892,11 @@ no key enters the page). It starts with the way back to the page it was opened f
     version's rank**; until then the group has this version's rank.
   - **Ranks in use:** the image's ranks or your edited copy in `/config` (see
     [What a rank move writes](#changes-to-apply)).
+- **Organise** (`/tiers/organise`): one Managed library's ladder by score, with this version's ranks, your legacy
+  labels, your own ranks and a dashed line for each cutoff read from the last Apps check. Each row counts its files
+  from the last audit, and the count once staged changes are applied. Your own rows have **Up**, **Down** and
+  **Place** (staged at once); **Add a rank of your own**, **Edit** and **Remove…** go through a confirm page. Nothing
+  reaches the arr before plan and Apply. See [tiers.md](tiers.md#organise-ranks-and-your-own-ranks).
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with a
   button to stage it. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
   same rank says **Nothing would change** and offers no Stage. The rank list starts with the ranks every Managed
