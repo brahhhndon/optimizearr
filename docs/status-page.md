@@ -6,7 +6,9 @@ every button that writes (the short version: [safety.md](safety.md)). The [READM
 screenshots. New here? Read [Setup wizard](#setup-wizard) and [Finding your way around](#finding-your-way-around); the
 rest is for looking things up.
 
-> **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
+> **Commands in this guide:** in the container, run a command like this (here `doctor`;
+> `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`.
+> Most commands have a page button; [commands.md](commands.md) says where.
 
 **On this page:** [Setup wizard](#setup-wizard) · [Finding your way around](#finding-your-way-around) ·
 [Status](#status) · [To fix](#to-fix) · [Queue](#queue) · [Changes to apply](#changes-to-apply) ·
@@ -379,22 +381,24 @@ find anything.
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
   section), which stays in view at the bottom of the window while you scroll a long section, ticked or not, on a
-  phone too; each *What to do* band has **Select all N in this group** for just its rows on the page. The bar's
-  buttons are faded and it says *Tick
-  rows first* until a row of that section is ticked, then counts them as you tick (*4 ticked:*; ticks in a folded list
-  can't be counted, so the bar says *more in a closed one*). A line under the buttons gives each button's cap, from
-  the numbers the confirm pages check (*Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip*);
-  over a cap, a command's confirm lists only the first ones and says how many are left (Hide selected and Stage
-  selected refuse a press over theirs and change nothing). The bar also has a button for each one-title
-  command a row of that section offers: **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the
-  ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each
-  lists every command on a confirm page first, then sends each one as its row's own button would, with a cap a
-  press (10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips). Its button needs the tick box *I checked
-  the list: search these 3 titles*; without it nothing is sent. Dubbed and Foreign-language have **Let the upgrade
-  search replace the
-  ticked…** (the row button's red confirm, at most 50 files a press, off until you turn it on). **Hidden** above the
-  list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New items send one quiet
-  alert.
+  phone too; each *What to do* band has **Select all N in this group** for just its rows on the page.
+  - **Counts and caps.** The bar's buttons are faded and it says *Tick rows first* until a row of that section is
+    ticked, then counts them as you tick (*4 ticked:*; ticks in a folded list can't be counted, so the bar says
+    *more in a closed one*). A line under the buttons gives each button's cap, from the numbers the confirm pages
+    check (*Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip*); over a cap, a command's
+    confirm lists only the first ones and says how many are left (Hide selected and Stage selected refuse a press
+    over theirs and change nothing).
+  - **Bulk commands on the bar.** The bar also has a button for each one-title command a row of that section offers:
+    **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in
+    Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every command on a confirm
+    page first, then sends each one as its row's own button would, with a cap a press (10 searches or unmonitors, 20
+    rescans or Plex refreshes, 40 skips). Its button needs the tick box *I checked the list: search these 3 titles*;
+    without it nothing is sent. While Report only is on, only **Skip the ticked for 30 days…** works (it writes
+    only this tool's own state); the others are refused. Dubbed and Foreign-language have
+    **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
+    until you turn it on).
+  - **Hidden** above the list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New
+    items send one quiet alert.
 - **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
   libraries) opening its list of rows underneath, each with its own buttons and tick box: the *just not first* tip,
   a library's legacy-labeled *just not first* titles (one row per language in the file, with **Let the upgrade
@@ -467,10 +471,10 @@ find anything.
   another copy…** (Subtitles, after Search subtitles): a red confirm that gives the file the low score so the upgrade
   search replaces it, says whether the arr's history shows the same release could come back, and (for Subtitles) that
   the new copy may have no subtitles either. It is off until **Subtitle check → Turn the low score for these files
-  on…** on Settings → Rules; a Read only or add-on library's row says why it has none. **Mis-scored files** rows name their titles (up to three, else the first
-  two and *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
-  **Encodes the arr holds as Remux** says in plain words that they are safe to
-  leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Looping titles: replaced with
+  on…** on Settings → Rules; a Read only or add-on library's row says why it has none. **Mis-scored files** rows
+  name their titles (up to three, else the first two and *+N more*); a row with no Rename… (its names already carry
+  the group and codec) says what helps instead. **Encodes the arr holds as Remux** says in plain words that they are
+  safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Looping titles: replaced with
   worse, or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
   Review one by one and the title page. Each row is laid out as the card on Upgrades (below): a one-line verdict, a
   *Was* / *Now* pair and one **Explain**, with Interactive Search filled. A title whose "worse" copy only beat a
@@ -811,11 +815,11 @@ backups, where Optimizearr's own settings are kept.
   off, shown there and under step 2 once set), **Rename this one…** (one title from the plan, from a library whose
   format is set), then open it in your media server (a search link when its address is under Settings →
   Integrations: the link uses that address, the one Optimizearr reaches the server on, so if it doesn't open from
-  your browser, search for the title the page names yourself) and tick **I checked the pilot**. Only then **Rename the next batch…** (10, 25 or 50 titles, a red
-  confirm with a tick box), in the libraries whose pilot you checked under the current format. Each step runs as a
-  queued arrtool command, one at a time and never during the upgrade search; while one waits or runs, the buttons
-  are grayed and the box shows only that step. Step 2 stays done after later steps (arrtool keeps it in
-  `state/rename-format.json`), until a preview made after it still finds the format different (you set the old one
+  your browser, search for the title the page names yourself) and tick **I checked the pilot**. Only then
+  **Rename the next batch…** (10, 25 or 50 titles, a red confirm with a tick box), in the libraries whose pilot you
+  checked under the current format. Each step runs as a queued arrtool command, one at a time and never during the
+  upgrade search; while one waits or runs, the buttons are grayed and the box shows only that step. Step 2 stays done
+  after later steps (arrtool keeps it in `state/rename-format.json`), until a preview made after it still finds the format different (you set the old one
   back): then Set the format… is offered again.
 - **Storage** (`/storage`, read-only): **Space hogs** lists every library file from the weekly `storage-audit`:
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
@@ -1224,9 +1228,9 @@ The jobs in detail:
 - **Run checks now** (a card above the jobs) lists the checks that are new or out of date, each with its reason on
   one line. After an update it has the update bar's button, **Run new and out of date checks (N)**, with the same
   checks and count as Status; otherwise **Run all out of date (N)**. **Run all read-only checks (N)** sits beside
-  it. **Run all out of date (N)** and **Run all read-only checks (N)**: the first queues every
-  read-only check whose result is from before the update or the last Apply, or stopped on a setting saved since; the
-  second every read-only check that is on, with a rough time from their last runs. No confirm page (nothing changes),
+  it. Run all out of date queues every read-only check whose result is from before the update or the last Apply, or
+  stopped on a setting saved since; Run all read-only checks queues every read-only check that is on, with a rough
+  time from their last runs. No confirm page (nothing changes),
   and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
   minutes, are left out and named. Writers are never in a Run all, and neither are detect-deletions (Run now only),
   backups, posters or the template lists.
@@ -1267,10 +1271,14 @@ The jobs in detail:
   on To fix: files with no subtitle in your language and Bazarr's problems, open requests with their reason (a link
   to Why not for a title in an arr), and SABnzbd or NZBGet findings. **storage-audit** (Sundays 07:15) and
   **watch-audit** (Sundays 07:30) fill To fix → Storage ideas. The weekly report counts each.
-- **Missed runs:** verify, drift, fleet, audit, groups-report, upgrade-report, import-check, trash-watch, backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while it was down. The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time. Writers never catch up on their own.
-- The service keeps running when its state disk is full or read-only: the problem shows on Status as **Its own state can't be saved**
-  (the alert is called "state not writable"; it is pushed) until it can write again. One service uses a state folder at a time: a second container on the same
-  `/config` stops at start.
+- **Missed runs:** verify, drift, fleet, audit, groups-report, upgrade-report, import-check, trash-watch,
+  backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while
+  it was down.
+  - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
+  - Writers never catch up on their own.
+- The service keeps running when its state disk is full or read-only: the problem shows on Status as
+  **Its own state can't be saved** (the alert is called "state not writable"; it is pushed) until it can write
+  again. One service uses a state folder at a time: a second container on the same `/config` stops at start.
 
 ## Settings
 
@@ -1292,7 +1300,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 
 - **Report only** (General): one switch that holds every writer at once, for troubleshooting. While it is on, a
   banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
-  something is refused ("Report only is on"); each job keeps its own setting. Turning it on is a plain save; turning
+  something is refused ("Report only is on"), except To fix's **Skip the ticked for 30 days…** (it only hides rows
+  here); each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
   a field of the General card (its one **Save general…** sets it; nothing goes into the config).

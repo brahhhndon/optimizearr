@@ -590,8 +590,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   loads the config (`REPORT_ONLY`), so a CLI run reads it too.
 - The service: the page's write POSTs (`REPORT_ONLY_POSTS`, Apply to all and its Undo all included), Recommended
   setup's Apply the ticked… (its Check my setup again still runs: it only reads), Keep it fixed's date fix config
-  save, and every `/act` that isn't a read are refused (409, "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list (a report); the
-  upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's holds say
+  save, To fix's bulk commands except Skip the ticked for 30 days… (it writes only this tool's own state; see To fix's
+  bulk forms below), and every `/act` that isn't a read are refused (409, "Report only is on"); the scheduled jobs
+  run with `--apply` taken off their argument list (a report); the upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's holds say
   "writes held: Report only is on". A banner on every page says it is on.
 - Turning it **on** is a plain config save (backup, model check). Turning it **off** is a red danger confirm with
   its own tick box (`REPORT_ONLY_UNDERSTOOD`), checked by the service; Roll back to a config that has it off when the
@@ -830,8 +831,14 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
 - **Journal:** each command is journaled by `arrtool act` as the single one is (attempt, then ok / error), and the
   service log notes the press first.
 - **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
-- Refused without a page password (the buttons show, off), for a viewer, cross-origin, and while Report only is on
-  (`REPORT_ONLY_POSTS`). Never a schedule, Run now or webhook. Never a delete, move, removal, grab, import or monitor
+- Refused without a page password (the buttons show, off), for a viewer and cross-origin.
+- **Report only:** while it is on, every kind that sends to an app (search, subs, refresh, plex-refresh, unmonitor)
+  and any kind that isn't one is refused, its confirm page included (409, checked by kind in `_fix_bulk_act_post` and
+  `fix_bulk_send`, `FIX_BULK_REPORT_ONLY_KINDS`). Only **Skip the ticked for 30 days…** (`snooze`) still works (owner
+  decision, 1.0.9): it writes only this tool's own state, never an app, with the same cap, tick box, journal and rate
+  limits. `arrtool act` checks it too: an `--bulk` command other than `snooze` / `snooze-series`
+  (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
+- Never a schedule, Run now or webhook. Never a delete, move, removal, grab, import or monitor
   turned on: those stay one at a time (or on their own bulk pages).
 
 ## Apps fix buttons

@@ -26,8 +26,9 @@ same write you already had, one press for several titles, behind a confirm page 
   ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**,
   **Unmonitor the ticked…** and **Skip the ticked for 30 days…**, each only where a row has that single button.
 - Each press lists every command on a confirm page first, sends only what it listed, re-checks each title, and is capped
-  (40 skips, 10 searches or unmonitors, 20 rescans or Plex refreshes). It needs a page password, never runs while
-  Report only is on, and never deletes or moves a file.
+  (40 skips, 10 searches or unmonitors, 20 rescans or Plex refreshes). It needs a page password set and you logged in
+  (nothing to type per press), the buttons that write to an app never run while Report only is on (Skip only hides
+  rows here and still works), and none of them deletes or moves a file.
 - So a bulk button can't be pressed by accident, its confirm has a tick box with the count (*I checked the list: search
   these 3 titles*) and the button names it too (**Search 3 titles**). Nothing to type. Without the tick nothing is sent
   and the confirm shows again with one line saying so; arrtool refuses a bulk command without it as well.
@@ -50,8 +51,9 @@ same write you already had, one press for several titles, behind a confirm page 
   **Recommendation:** instead of amber prose. Look for apps knows eight more tools by folder name.
 
 **Tasks**
-- **Running and queued**, always at the top: every job that is running or waiting, what started it (Run all, Run now,
-  the schedule, a re-check, a webhook), its place in the queue, how long it has run, and a rough time left.
+- **Running and queued**, always shown under the Run all buttons: every job that is running or waiting, what started
+  it (Run all, Run now, the schedule, a re-check, a webhook), its place in the queue, how long it has run, and a rough
+  time left.
 - Jobs that are **out of date** carry a badge with the reason (from before the update, before the last Apply, or a
   setting changed), an **Out of date** filter chip, and are named next to **Run all out of date**.
 - After an update, Status offers **Run new and out of date checks**: read-only jobs, one after another. Jobs that

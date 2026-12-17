@@ -60,6 +60,36 @@ class Units(unittest.TestCase):
                 T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
         self.assertIn("--understood", die.call_args[0][0])
 
+    def test_arrtool_report_only_refuses_every_bulk_but_skip(self):
+        # owner decision 1.0.9: arrtool checks it too, before anything is read, journaled or sent
+        src = inspect.getsource(T.cmd_act_send)
+        self.assertLess(src.index("BULK_REPORT_ONLY_OK"), src.index("act_fix(model"))
+        self.assertEqual(T.BULK_REPORT_ONLY_OK, ("snooze", "snooze-series"))
+        self.addCleanup(T.REPORT_ONLY.__setitem__, "on", T.REPORT_ONLY["on"])
+        T.REPORT_ONLY["on"] = True
+        for do in [d for d in T.BULK_ACT_MAX if d not in T.BULK_REPORT_ONLY_OK]:
+            with self.subTest(do=do):
+                args = mock.Mock(do=do, instance=None, item=1, bulk=2, understood=True, preview=False)
+                with mock.patch.object(T, "state_path", lambda *a: "/nonexistent/actions.jsonl"), \
+                        mock.patch.object(T, "act_fix", side_effect=AssertionError("went past the check")), \
+                        mock.patch.object(T, "die", side_effect=SystemExit) as die:
+                    with self.assertRaises(SystemExit):
+                        T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
+                self.assertIn("BLOCKED", die.call_args[0][0])
+                self.assertIn("Report only", die.call_args[0][0])
+        for do in T.BULK_REPORT_ONLY_OK:
+            with self.subTest(do=do):
+                args = mock.Mock(do=do, instance=None, item=1, bulk=2, understood=True, preview=False)
+                with mock.patch.object(T, "state_path", lambda *a: "/nonexistent/actions.jsonl"), \
+                        mock.patch.object(T, "act_fix", side_effect=SystemExit), \
+                        mock.patch.object(T, "die", side_effect=SystemExit) as die:
+                    try:
+                        T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
+                    except (SystemExit, Exception):     # noqa: BLE001  past the gate; the mock model stops it later
+                        pass
+                for c in die.call_args_list:
+                    self.assertNotIn("BLOCKED", str(c[0][0]))
+
     def test_arrtool_refusal(self):
         self.assertIsNone(T.bulk_act_refusal("search", None))
         self.assertIsNone(T.bulk_act_refusal("search", 10))
@@ -304,7 +334,43 @@ class Http(D.HttpBase):
         code, _, _ = self.post({"Cookie": ck["Cookie"], "Accept": "text/html", "Origin": "http://evil.example"},
                                [("kind", "search"), ("id", "search:radarr:1")])
         self.assertEqual(code, 403)
-        self.assertIn(S.FIX_BULK_ACT_POST, S.REPORT_ONLY_POSTS)
+        # Report only is checked by kind in the handler (owner decision 1.0.9: Skip still works), not by path
+        self.assertNotIn(S.FIX_BULK_ACT_POST, S.REPORT_ONLY_POSTS)
+        self.assertEqual(S.FIX_BULK_REPORT_ONLY_KINDS, {"snooze"})
+
+    def test_report_only_lets_only_skip_through(self):
+        # owner decision 1.0.9: under Report only, Skip the ticked for 30 days… works (it writes only this tool's
+        # own state, never an app); every other kind, and a kind that isn't one, is refused, confirm page included
+        ck = self.login()
+        self.svc.cfg["report_only"] = {"enabled": True}
+        self.assertTrue(self.svc.report_only_on())
+        ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
+        for kind in [k for k in S.FIX_BULK_ACTS if k != "snooze"] + ["delete-file", ""]:
+            with self.subTest(kind=kind):
+                for extra in ([], [("confirmed", "1"), ("understood", "1"), ("cmd", "search|radarr|1||||")]):
+                    code, body, _ = self.post(ck, [("kind", kind)] + ids + extra)
+                    self.assertEqual(code, 409, kind)
+                    self.assertIn("Report only is on", body.decode())
+                with self.assertRaisesRegex(ValueError, "Report only is on"):
+                    self.svc.fix_bulk_send(kind, ["search:radarr:1"], ["search|radarr|1||||"], "/fix",
+                                           understood=True)
+        self.assertEqual(self.ran, [])
+        # Skip: the confirm page, then each listed command, with the tick box, cap and --bulk as ever
+        code, body, _ = self.post(ck, [("kind", "snooze")] + ids)
+        self.assertEqual(code, 200)
+        keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
+        self.assertEqual(len(keys), 2)
+        code, _, _ = self.post(ck, [("kind", "snooze"), ("confirmed", "1")] + ids + [("cmd", k) for k in keys])
+        self.assertEqual(code, 200)                                       # unticked: the confirm again
+        self.assertEqual(self.ran, [])
+        code, _, _ = self.post(ck, [("kind", "snooze"), ("confirmed", "1"), ("understood", "1")] + ids +
+                               [("cmd", k) for k in keys])
+        self.assertEqual(code, 303)
+        self.assertEqual(len(self.ran), 2)
+        for a in self.ran:
+            self.assertIn("--do=snooze", a)
+            self.assertIn("--bulk=2", a)
+            self.assertIn("--understood", a)
 
     def test_snooze_and_unmonitor(self):
         ck = self.login()

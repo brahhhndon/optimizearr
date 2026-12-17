@@ -290,6 +290,36 @@ class LibraryRefusals(Served):
         self.assertIn(f"Not saved: {lib} is Read only and is in Leaving Soon's libraries", str(t))
         self.assertEqual(self.raw(), before)
 
+    def test_ranks_of_your_own_say_remove_them_on_organize_first(self):
+        # final review 1.0.9 L4: a Managed library with ranks of its own (custom_tiers) made Read only or Language
+        # guards only stays refused (fail closed), and the refusal says what to do, with a link to Organize
+        c = self.file()
+        lib = next(n for n, i in c["instances"].items() if i.get("mode") == "tiered")
+        c["instances"][lib]["custom_tiers"] = [{"name": "Favorites", "groups": ["ZZTOP"], "score": 3450}]
+        self.write(c)
+        before = self.raw()
+        for mode in ("protect", "addon"):
+            with self.subTest(mode=mode):
+                code, _, h = self.save({"section": "general", "tab": "libraries", f"mode_{lib}": mode})
+                self.assertEqual(code, 303)
+                self.assertTrue(h["Location"].startswith("/settings?tab=libraries&error="), h["Location"])
+                t = self.flash(h)
+                self.assertEqual(str(t), f"Not saved: {lib} has ranks of your own, and only a Managed library can "
+                                         "have them. To make it Read only or Language guards only, first remove its "
+                                         "ranks on Ranks → Organize (Remove… on each) and apply that on Changes to "
+                                         "apply, then change its type here. Your other changes weren't saved either: "
+                                         "make them again.")
+                self.assertEqual(t.fix, "organize")
+                self.assertEqual(S.FLASH_FIXES[t.fix][0], "/tiers/organize")
+                self.assertNotIn("custom_tiers", str(t))                  # the config word only in the exact line
+                self.assertIn("custom_tiers", t.detail)
+                self.assertEqual(self.raw(), before)
+        # a hand edit to Read only: the file's words say to set it back, then remove the ranks
+        w = S.config_refusal_words(f"config: instance {lib} has ranks of your own (custom_tiers), which only a "
+                                   "Managed (tiered) library can have, not a protect one", mode="file")
+        self.assertIn(f"Library {lib} has ranks of your own", w)
+        self.assertIn("Set it back to Managed, remove its ranks on Ranks → Organize", w)
+
 
 class LockedForms(unittest.TestCase):
     """3.F10, 1.F65"""

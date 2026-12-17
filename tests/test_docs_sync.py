@@ -170,8 +170,15 @@ class StatusPageDoc(unittest.TestCase):
         """docs/status-page.md names exactly the jobs that run once at start after a missed time"""
         import service as S
         doc = _testenv.read(os.path.join(ROOT, "docs", "status-page.md"))
-        line = next(x for x in doc.splitlines() if x.startswith("- **Missed runs:**"))
-        named = line.split(" run once when")[0]
+        lines = doc.splitlines()
+        i = next(k for k, x in enumerate(lines) if x.startswith("- **Missed runs:**"))
+        # the bullet's own text, wrapped over its lines (up to the next bullet or sub-bullet)
+        para = [lines[i]]
+        for x in lines[i + 1:]:
+            if not x.startswith("  ") or x.lstrip().startswith("- "):
+                break
+            para.append(x.strip())
+        named = " ".join(para).split(" run once when")[0]
         for n in S.CATCH_UP_JOBS:
             self.assertIn(n, named, n)
         for n in ("scorecard", "hdr-audit", "storage-audit"):

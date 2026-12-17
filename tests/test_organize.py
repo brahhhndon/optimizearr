@@ -58,7 +58,7 @@ class Shape(unittest.TestCase):
     def test_config_check(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        with self.assertRaisesRegex(T.Abort, "custom_tiers need a Managed"):
+        with self.assertRaisesRegex(T.Abort, r"has ranks of your own \(custom_tiers\).*remove them first \(Ranks → Organize"):
             model_with(tmp, [OWN], inst="radarr-4k")                   # Read only
         with self.assertRaisesRegex(T.Abort, "custom_tiers: .*score"):
             model_with(tmp, [dict(OWN, score=-5)])
@@ -283,6 +283,23 @@ class Staging(CH.Base):
         self.assertEqual([(x["arr"], x["read"]) for x in c], [(5600, False)])
         self.assertIn("hasn&#x27;t read this profile", S._org_cut_row(dict(c[0], files=0)))
 
+    def test_upgrades_off_today_that_apply_turns_on_keeps_its_line(self):
+        # final review 1.0.9 L3: a scored profile with Upgrades Allowed off in the arr today, which the next Apply
+        # turns on, still shows where upgrades stop; a Keep copy never does, nor a profile the owner keeps off
+        fleet = {"instances": {"radarr": {"profiles": {"quality": [
+            {"name": "HD-1080p", "until_score": 5600, "upgrades": False},
+            {"name": "HD-1080p · Keep", "until_score": 9000, "upgrades": True}]}}}}
+        d = _testenv.load_json(TIERS)
+        cfg = {"score_profiles": ["HD-1080p"]}
+        R = {"upgrades_on": ["HD-1080p"], "profile_settings": {}, "thresholds": {"cutoffFormatScore": 5600}}
+        self.assertTrue(T.plan_turns_upgrades_on(R, "HD-1080p"))
+        self.assertEqual([x["profiles"] for x in S.organizer_cutoffs(fleet, "radarr", cfg, R, d)], [["HD-1080p"]])
+        # the owner's own upgrade_allowed: Apply leaves it off, so no line
+        R2 = dict(R, profile_settings={"HD-1080p": {"upgrade_allowed": False}})
+        self.assertEqual(S.organizer_cutoffs(fleet, "radarr", cfg, R2, d), [])
+        self.assertIn("Upgrades stop at", S._org_cut_html(S._org_cut_lines(
+            S.organizer_cutoffs(fleet, "radarr", cfg, R, d))[0]))
+
     def test_ghost_cutoff_line(self):
         # a cutoff the next Apply moves: the line where it is now, and a faint one where it will be
         cuts = [{"arr": 10000, "apply": 5600, "read": True, "differs": True, "profiles": ["HD-1080p"]},
@@ -346,6 +363,24 @@ class Pages(CH.Base):
         self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr-4k&error=")
         # without a browser's Accept, add needs confirmed=1
         self.assertEqual(self.req("POST", S.CTIER_POST, dict(form, name="Other", groups="QQ"), self.origin)[0], 400)
+
+    def test_run_the_audit_comes_back_to_organize(self):
+        # final review 1.0.9 L1: Organize's Run the library audit posts back=/tiers/organize?lib=X; it lands there,
+        # with the library still picked, not on Tasks (a run refused by the once-a-minute limit too). Anything else past
+        # that shape still goes to Tasks.
+        h = self.req("GET", "/tiers/organize?lib=radarr")[1].decode()
+        self.assertIn("name='back' value='/tiers/organize?lib=radarr'", h)
+        for back, want in (("/tiers/organize?lib=radarr", r"^/tiers/organize\?lib=radarr&(?:msg|error)="),
+                           ("/tiers/organize", r"^/tiers/organize\?(?:msg|error)="),
+                           ("/tiers/organize?lib=radarr&x=1", r"^/system/tasks\?(?:msg|error)="),
+                           ("/tiers/organize?lib=a/b", r"^/system/tasks\?(?:msg|error)="),
+                           ("//evil.example/tiers/organize", r"^/system/tasks\?(?:msg|error)=")):
+            with self.subTest(back=back):
+                code, _, r = self.req("POST", "/jobs/run", {"job": "audit", "back": back},
+                                      dict(self.origin, Accept="text/html"))
+                self.assertEqual(code, 303)
+                self.assertRegex(r.getheader("Location"), want)
+        self.assertTrue(S.ORGANIZE_BACK_RX.pattern.endswith(r"\Z"))
 
 
 if __name__ == "__main__":

@@ -638,8 +638,10 @@ class Model:
                     die(f"config: instance {inst} custom_formats: " + "; ".join(cfe[:5]))
             if cfg.get("custom_tiers") is not None:
                 if cfg["mode"] != "tiered":
-                    die(f"config: instance {inst} custom_tiers need a Managed (tiered) library: a {cfg['mode']} one "
-                        "has no ranks of yours to add to")
+                    # fail closed, but say what to do (final review 1.0.9 L4): the page reads this line back
+                    die(f"config: instance {inst} has ranks of your own (custom_tiers), which only a Managed (tiered) "
+                        f"library can have, not this {cfg['mode']} one: remove them first (Ranks → Organize, Remove… on "
+                        "each, then apply on Changes; or take custom_tiers out of the config), then change its type")
                 cte = custom_tier_errors(cfg["custom_tiers"])
                 if cte:
                     die(f"config: instance {inst} custom_tiers: " + "; ".join(cte[:5]))
@@ -32941,6 +32943,9 @@ BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10,
                 "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
 # --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
+# Report only: a bulk press may send only these (Skip: this tool's own state, never an app); any other --bulk
+# command is refused here before anything is read or journaled, as well as in the service
+BULK_REPORT_ONLY_OK = ("snooze", "snooze-series")
 BULK_ACT_UNTICKED = ("--bulk needs --understood (the confirm page's tick box \"I checked the list: …\"); "
                      "nothing was sent")
 
@@ -35081,6 +35086,8 @@ def cmd_act_send(model, args):
         die(bulk_why or "--bulk: not with --preview")
     if getattr(args, "bulk", None) is not None and not getattr(args, "understood", False):
         die(BULK_ACT_UNTICKED)
+    if getattr(args, "bulk", None) is not None and do not in BULK_REPORT_ONLY_OK:
+        report_only_gate(f"act --do={do} --bulk")
     if do in FIX_ACTIONS:
         return act_fix(model, args, jpath, out)
     if do in QBIT_ACTIONS:

@@ -5693,7 +5693,7 @@ class Service:
                     if c["mode"] == "tiered":
                         broken |= set(arrtool.tiered_score_invariants(m, n, R))
         except arrtool.Abort as e:
-            raise ValueError(f"that change doesn't build: {e}")
+            raise ValueError(ctier_type_refusal(e) or f"that change doesn't build: {e}")
         # a staged score must keep the ladder's promises (verify checks the same): only problems this change adds
         # are refused, so a config that already breaks one can still take an unrelated change
         new = broken - self._ladder_problems()
@@ -15143,6 +15143,8 @@ class Service:
         -> {"ok", "message", "refs"}"""
         if understood is not True:
             raise ValueError(FIX_BULK_UNTICKED)
+        if kind not in FIX_BULK_REPORT_ONLY_KINDS and self.report_only_on():
+            raise ValueError(REPORT_ONLY_REFUSAL)
         only = fix_bulk_only(kind, only, "this press didn't come from the confirm page's list: nothing was sent. "
                                          "Press the button again for a fresh list.")
         p = self.fix_bulk_plan(kind, ids, only=only)
@@ -17036,6 +17038,8 @@ def legacy_labels_html(v, flash=None):
 
 # ------------------------------------------------------------ Ranks → Organize (/tiers/organize) and its gate
 ORGANIZE_PATH = "/tiers/organize"
+# Organize's own Run the library audit comes back to Organize with its library still picked (/jobs/run's back)
+ORGANIZE_BACK_RX = re.compile(r"/tiers/organize(?:\?lib=" + arrtool.INSTANCE_NAME_RX.pattern[:-2] + r")?\Z")
 CTIER_POST = "/changes/custom-tier"
 CTIER_DO = ("add", "edit", "remove", "up", "down", "place")
 # add, edit and remove show a confirm page first; up, down and place stage at once (only the rank's score changes),
@@ -17151,9 +17155,11 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
         vt = ((d.get("variants") or {}).get(v) or {}).get("thresholds") or {} if v else {}
         return vt.get("cutoffFormatScore", th)
     matched = [p for p in live if arrtool.base_of(p["name"]) in sp]
-    # a profile with Upgrades Allowed off (a Keep copy) never upgrades: no cutoff line, and its files are no
-    # upgrade candidates
-    picked = [p for p in matched if p.get("upgrades") is not False]
+    # a Keep copy never upgrades (Apply keeps its Upgrades Allowed off), nor does a profile with it off that Apply
+    # won't turn on (the owner's own upgrade_allowed): no cutoff line, and its files are no upgrade candidates. A
+    # scored profile with it off today that the next Apply turns on keeps its line (final review 1.0.9 L3)
+    picked = [p for p in matched if arrtool.variant_of(p["name"]) != "Keep"
+              and (p.get("upgrades") is not False or arrtool.plan_turns_upgrades_on(R, p["name"]))]
     lines = collections.OrderedDict()
     if matched:
         for p in picked:
@@ -22649,7 +22655,13 @@ _CFG_JOB_FIELDS = {"at": "the time must be HH:MM, for example 03:30",
                    "every_hours": "the hours between runs must be above 0",
                    "timeout_min": "the time limit must be a number of minutes above 0"}
 _CFG_LS_RO_RX = re.compile(r"^leaving_soon\.libraries names '([^']+)', a protected library")
+# final review 1.0.9 L4: a library with ranks of your own (custom_tiers) made Read only or Language guards only
+_CFG_CTIER_RX = re.compile(r"^instance (\S+) has ranks of your own \(custom_tiers\)")
 _CFG_RULES = (
+    (_CFG_CTIER_RX,
+     lambda m: f"library {m.group(1)} has ranks of your own, and only a Managed library can have them. Set it back "
+               "to Managed, remove its ranks on Ranks → Organize (Remove… on each) and apply that on Changes to "
+               "apply, then change its type."),
     # 3.8: a library Leaving Soon lists made Read only while it is on: where to take it out, said once
     (_CFG_LS_RO_RX,
      lambda m: f"{m.group(1)} is Read only and is in Leaving Soon's libraries (Settings → Rules): a library can't be "
@@ -22675,6 +22687,20 @@ _CFG_RULES = (
     (re.compile(r"^service\.jobs: unknown job '([^']*)'"),
      lambda m: f"the settings name a job Optimizearr doesn't have: '{m.group(1)}'."),
 )
+
+
+def ctier_type_refusal(msg):
+    """final review 1.0.9 L4: a Settings change of a library with ranks of its own (custom_tiers) to Read only or
+    Language guards only, refused by the model check (fail closed): the one rule, plainly, and where to go first; the
+    tool's line kept under it. None for any other message"""
+    raw = re.sub(r"^(STOP:\s*)", "", " ".join(str(msg or "").split())).strip()
+    m = _CFG_CTIER_RX.match(re.sub(r"^config:\s*", "", raw))
+    if not m:
+        return None
+    return said_with(f"Not saved: {m.group(1)} has ranks of your own, and only a Managed library can have them. To "
+                     "make it Read only or Language guards only, first remove its ranks on Ranks → Organize (Remove… "
+                     "on each) and apply that on Changes to apply, then change its type here. Your other changes "
+                     "weren't saved either: make them again.", raw)
 
 
 def config_refusal_words(msg, mode="save"):
@@ -22708,6 +22734,8 @@ def config_refusal_words(msg, mode="save"):
         return said_with(f"Not saved: {m_ls.group(1)} is Read only and is in Leaving Soon's libraries (Settings → "
                          "Rules): a library can't be both. Take it out there first. Your other changes weren't saved "
                          "either: make them again.", raw)
+    if mode == "save" and _CFG_CTIER_RX.match(line):
+        return ctier_type_refusal(raw)
     exact = "" if specific.rstrip(".") == raw.rstrip(".") else f" The exact line: {raw}"
     return f"{CFG_LEADS.get(mode, CFG_SAVE_LEAD)} {specific}{exact}"
 
@@ -38217,12 +38245,13 @@ FLASH_FIXES = {
     "tasks": ("/system/tasks", "Tasks"),
     "notify_test": ("/settings?tab=notifications#notify-targets", "Notifications → Send test"),
     "ls_libraries": ("/settings?tab=rules&open=leaving_soon#ls-libraries", "Leaving Soon's libraries"),
+    "organize": (ORGANIZE_PATH, "Ranks → Organize"),
 }
 # a flash's one button instead of a link: an existing read-only POST, fixed path and no fields (Run plan only reads
 # the arrs and writes a plan file)
 FLASH_FIX_BUTTONS = {"replan": ("/changes/plan", "Run plan again")}
 # words in a message that name one of those places (the code's own wording), for messages raised without a fix key
-FLASH_FIX_WORDS = (("Leaving Soon's libraries (Settings → Rules)", "ls_libraries"), ("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
+FLASH_FIX_WORDS = (("Leaving Soon's libraries (Settings → Rules)", "ls_libraries"), ("on Ranks → Organize", "organize"), ("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
                    ("Config backups", "config_backups"),
                    ("Settings → Schedule", "schedule"),
                    ("service.jobs.", "schedule"), ("password first", "login"), ("page password", "login"),
@@ -64383,7 +64412,11 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 # (/act is checked by its action: its reads still work)
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
-                     REALLOW_POST, FIX_BULK_ACT_POST)
+                     REALLOW_POST)
+# FIX_BULK_ACT_POST is checked by its kind (_fix_bulk_act_post, fix_bulk_send): only Skip the ticked for 30 days…
+# (snooze: this tool's own state, never an app) works while Report only is on; every other
+# kind is refused, and arrtool refuses an act --bulk of any other command too (BULK_REPORT_ONLY_OK)
+FIX_BULK_REPORT_ONLY_KINDS = frozenset({"snooze"})
 # RECOMMEND_POST is refused too while Report only is on, except its read-only op=recheck (_bulk_setup_post)
 PROFILE_FORM_MAX = 24576           # bytes: two release-profile term lists (3000 chars each, percent-encoded up to
                                    # 3x) and a quality list fit
@@ -67111,6 +67144,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     back = f["back"]
                 elif f.get("back") in PAGE_ALIASES:          # a page opened at its old address
                     back = PAGE_ALIASES[f["back"]].split("?", 1)[0]
+                elif ORGANIZE_BACK_RX.match(f.get("back") or ""):    # Organize, with its library picked
+                    back = f["back"]
                 # a page toolbar's Refresh: that page's own job; the same limit as Run now
                 every = TOOLBAR_REFRESH_EVERY if f.get("via") == "toolbar" and f.get("job") in TOOLBAR_JOBS \
                     else RUN_NOW_EVERY
@@ -67692,6 +67727,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ids = [v for k, v in got if k == "id"]
         back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
         kind = f.get("kind", "")
+        if kind not in FIX_BULK_REPORT_ONLY_KINDS and svc.report_only_on():
+            # Report only: every bulk kind that sends to an app is refused, the confirm page included (Skip only
+            # hides rows in this tool and still works)
+            return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
         try:
             if kind not in FIX_BULK_ACTS:
                 raise ValueError(STALE_FORM)
