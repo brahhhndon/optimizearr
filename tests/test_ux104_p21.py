@@ -481,7 +481,8 @@ class QuarantineConfirmsAndCard(unittest.TestCase):
         self.assertIn("a holding folder for files no Radarr or Sonarr title uses, so a removal can be undone", w)
         self.assertIn("Fill in Folders first", w)
         self.assertIn("href='/settings?tab=general#folders'", h)
-        self.assertNotIn("amber", h)
+        # G1 S11: the one amber on the card is the writer-switch button's shared style
+        self.assertNotIn("amber", h.replace(f"<button class='{S.WRITER_ON_BTN}'>", ""))
         h = S.render_quarantine_switch({"quarantine": {"enabled": False, "roots": ["/media"]}}, True)
         self.assertNotIn("Fill in Folders first", h)
         self.assertIn("Turn quarantine on…", h)
