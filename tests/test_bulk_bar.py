@@ -267,6 +267,29 @@ class Http(D.HttpBase):
             self.svc.act({"do": "search", "instance": "radarr", "item": "1", "title": "Made Up 1", "bulk": "1"})
         self.assertEqual(str(e.exception), S.FIX_BULK_UNTICKED)
 
+    def test_a_forged_or_oversized_cmd_list_refuses_the_whole_press(self):
+        # 1.0.9 review (M1): docs/write-gates.md promises it; one good fingerprint beside junk, a fingerprint twice,
+        # or more than the cap sends nothing (it used to drop the bad ones and send the rest)
+        ck = self.login()
+        ids = [("id", f"search:radarr:{n}") for n in range(1, 13)]
+        code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search")] + ids)
+        keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
+        self.assertEqual(len(keys), 10)
+        go = [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1"), ("understood", "1")] + ids
+        for bad in ([keys[0], "../x"], [keys[0], keys[0]], keys + ["search|radarr|11||||"]):
+            code, _, h = self.post(ck, go + [("cmd", k) for k in bad])
+            self.assertEqual(code, 303, bad)
+            self.assertIn("error=", h["Location"])
+            self.assertEqual(self.ran, [], bad)
+            # unticked: the same strict check (back to To fix, not the confirm again)
+            code, _, h = self.post(ck, go[:3] + ids + [("cmd", k) for k in bad])
+            self.assertEqual(code, 303, bad)
+            self.assertEqual(self.ran, [], bad)
+        for bad in ([keys[0], "../x"], [keys[0], keys[0]]):
+            with self.assertRaisesRegex(ValueError, "didn't come from the confirm page"):
+                self.svc.fix_bulk_send("search", ["search:radarr:1"], bad, "/fix", understood=True)
+        self.assertEqual(self.ran, [])
+
     def test_refusals(self):
         ck = self.login()
         # a kind that isn't one, nothing ticked, a forged command list: nothing runs

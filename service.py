@@ -15134,10 +15134,8 @@ class Service:
         -> {"ok", "message", "refs"}"""
         if understood is not True:
             raise ValueError(FIX_BULK_UNTICKED)
-        only = {str(k) for k in only or () if FIX_BULK_ACT_KEY_RX.match(str(k))}
-        if not only or len(only) > FIX_BULK_ACTS.get(kind, {}).get("max", 0):
-            raise ValueError("this press didn't come from the confirm page's list: nothing was sent. Press the button "
-                             "again for a fresh list.")
+        only = fix_bulk_only(kind, only, "this press didn't come from the confirm page's list: nothing was sent. "
+                                         "Press the button again for a fresh list.")
         p = self.fix_bulk_plan(kind, ids, only=only)
         if not p["cmds"]:
             raise ValueError("none of the commands the confirm page listed is on To fix now (fixed, hidden or gone "
@@ -26220,6 +26218,17 @@ FIX_BULK_UNTICKED = "Nothing was sent: tick “I checked the list” beside the 
 # Plex names no library (a Plex item is its ratingKey alone), so only its fingerprint may leave the library empty
 FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
                                  r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
+def fix_bulk_only(kind, raw, err):
+    """the confirm page's cmd= list, strict (docs/write-gates.md: a forged or oversized list refuses the whole
+    press): any entry that isn't a fingerprint, any entry twice, none, or more than the kind's cap raises
+    ValueError(err). -> the set of fingerprints"""
+    raw = [str(k) for k in raw or ()]
+    if (not raw or len(raw) > (FIX_BULK_ACTS.get(kind) or {}).get("max", 0) or len(set(raw)) != len(raw)
+            or not all(FIX_BULK_ACT_KEY_RX.match(k) for k in raw)):
+        raise ValueError(err)
+    return set(raw)
+
+
 FIX_BULK_ACTS = collections.OrderedDict([
     ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search",
                 "head": "Search {n}?", "go": "Search {n}", "check": "search {these}",
@@ -26347,9 +26356,13 @@ def fix_bulk_what(f):
 
 
 def fix_bulk_noun(cmds):
-    """a bulk press's count in words: "3 titles", "2 titles or seasons" """
-    seasons = any(f.get("season") or f.get("episode") for _r, _t, _l, f in cmds)
+    """a bulk press's count in words: "3 titles", "2 titles or seasons"; one command names what it is: "1 season",
+    "1 episode", "1 title" """
     n = len(cmds)
+    if n == 1:
+        f = cmds[0][3]
+        return "1 episode" if f.get("episode") else "1 season" if f.get("season") else "1 title"
+    seasons = any(f.get("season") or f.get("episode") for _r, _t, _l, f in cmds)
     return plural(n, "title or season", "titles or seasons") if seasons else plural(n, "title")
 
 
@@ -26374,7 +26387,8 @@ def render_fix_bulk_confirm(p, back, error=None):
     left = "".join(f"<li>{_e(t) + ': ' if t else ''}{_e(w)}</li>" for t, w in p.get("left") or [])
     body = (f"<h2>{_e(spec['head'].format(n=noun))}</h2>"
             + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "")
-            + f"<p>{_e(plural(n, 'command'))}, sent one after another. At most {spec['max']} a press.</p>"
+            + f"<p>{_e(plural(n, 'command'))}{', sent one after another' if n != 1 else ''}. At most {spec['max']} a "
+              "press.</p>"
             + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
                if trs else "")
             + (f"<p class=mut>{_int(p.get('over'))} more are not in this press: press again for them after this.</p>"
@@ -67615,8 +67629,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             only = [v for k, v in got if k == "cmd"]
             if f.get("understood") != "1":
                 # confirmed=1 alone isn't enough: the confirm page again, as it listed, with one line saying why
-                keys = {str(k) for k in only if FIX_BULK_ACT_KEY_RX.match(str(k))}
-                if not html_ or not keys or len(keys) > FIX_BULK_ACTS[kind]["max"]:
+                keys = fix_bulk_only(kind, only, FIX_BULK_UNTICKED)
+                if not html_:
                     raise ValueError(FIX_BULK_UNTICKED)
                 p = svc.fix_bulk_plan(kind, ids, only=keys)
                 if not p["cmds"]:
