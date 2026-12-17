@@ -119,8 +119,9 @@ class Words(unittest.TestCase):
             self.assertTrue(re.fullmatch(r"imported \d+ times in \d+ days", f) or f'"{f}"' in src, f)
         words = text(get(DEMO.port, "/upgrades")[1])
         self.assertNotIn("3700 → 1800", words)
-        self.assertIn("imported 3 times in 30 days; score went down; x265 replaced by x264", words)
-        self.assertNotIn("replaced ?", words)            # each import names the file it replaced (the big demo has one)
+        # 1.0.9 item 10: each card says its verdict in plain words, not the report's flags
+        self.assertIn("Going back and forth: imported 3 times in 30 days", words)
+        self.assertNotIn("imported 3 times in 30 days; score went down", words)
 
     def test_captures_take_reduced_motion(self):
         self.assertIn('"--force-prefers-reduced-motion"', inspect.getsource(M.shoot))
