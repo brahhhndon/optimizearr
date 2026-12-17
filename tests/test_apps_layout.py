@@ -34,7 +34,7 @@ class AppsOrder(unittest.TestCase):
         order = ["arrs", "matrix", "prowlarr", "clients"]
         got = [i for i in ids if i in order]
         self.assertEqual(got, sorted(got, key=order.index))
-        self.assertLess(h.index("class=fleetsum"), h.index("id='arrs'"))        # the summary strip first
+        self.assertLess(h.index("class='fleetsum sc'"), h.index("id='arrs'"))        # the summary strip first
         self.assertIn("href='#prowlarr'", h)                                     # a warning links to its section
         opened = dict(sections(h))
         self.assertTrue(opened["arrs"])
