@@ -1,10 +1,14 @@
 """1.0.9 items 5 and 7: one summary card pattern (a headline, each fact on its own line, the amber note apart,
 names as chips, optional notes quiet, a quiet footer) for Applied and checked and the Apps summary"""
+import os
 import re
+import sys
 import unittest
 
-import _testenv  # noqa: F401
-import service as S
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _testenv  # noqa: E402,F401
+import service as S  # noqa: E402
 
 AP = {"at": "2026-12-14T19:51:00", "rc": 0, "verify_rc": 0, "backup": "pre-apply-20261214-195100",
       "promoted": ["instances.json"]}
