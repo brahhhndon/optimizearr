@@ -751,9 +751,50 @@ These may act on any library in the config, protect mode included, unless noted.
   `plex-addedat-*.jsonl` journal so `plex-addedat --undo` covers it) or one Jellyfin/Emby item (`ms-fix-date`).
 
 Never add a delete of a title or more than one file, a profile, format, tag, path or settings change (beyond the Apps
-fix buttons), a bulk search, monitor change, rename or unblock, a Usenet blocklist or client delete, or another app
-to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent, quarantine) and in
-Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), each with its own cap and confirm. They have no undo apart from the date fixes, Stop skipping and the Apps fix buttons.
+fix buttons), a bulk monitor-on, rename beyond Rename selected… or unblock, a Usenet blocklist or client delete, or
+another app to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent,
+quarantine), in Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), and in To fix's
+bulk forms of the one-title commands below, each with its own cap and confirm. They have no undo apart from the date
+fixes, Stop skipping and the Apps fix buttons.
+
+### To fix's bulk forms of the one-title commands (`/fix/bulk-act`, 1.0.9)
+
+Each To fix section has one bulk bar (`bulk_bar`: the form its tick boxes belong to, sticky while a row is ticked, "N
+ticked" counted by CSS, Select all in this section and Select all N in this group). Beside Hide selected and Stage
+selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at least one row of the section offers
+(`FIX_BULK_BUTTONS`: one line a list). Each is the bulk form of a single command above, and nothing else:
+
+| Button | The single command | Cap a press (`arrtool.BULK_ACT_MAX`) | Undo |
+|---|---|---|---|
+| **Search the ticked…** | Search now / Search season N / Search episode (`search`, `episode-search`) | 10 | none: a search can't be taken back; a download it starts shows on Queue |
+| **Search subtitles for the ticked…** | Bazarr's Search subtitles (`subs`) | 10 | none here: delete a subtitle in Bazarr |
+| **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
+| **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
+| **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
+| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 50 | Stop skipping on each title, or wait 30 days |
+
+- **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
+  each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
+  (`fix_row_bulk_fs`), never from the request; a group row stands for its titles; a hidden row and a Broken now row
+  have none. A ticked row without that button is listed as left out, with why.
+- **Confirm:** the first press shows a blue confirm page (`render_fix_bulk_confirm`) listing every command (title,
+  library, what is sent), the rows left out, the cap and the commands past it, and the three lines (what happens,
+  what stays, undo). It sends nothing. The confirm carries each listed command's fingerprint (`cmd=`,
+  `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
+- **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
+  didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
+  Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
+  `ACT_BURST` rate limits, `act_slots`), one after another, behind the Working… page; one refusal doesn't stop the
+  others, and the result names each one not sent.
+- **Cap, in the service and in arrtool:** at most the kind's cap a press (the rest are counted on the confirm).
+  Each command passes `--bulk=N` (how many the press sends); `arrtool act` refuses a command with no bulk form or a
+  press past `BULK_ACT_MAX` for it (`bulk_act_refusal`) before it reads or writes anything.
+- **Journal:** each command is journaled by `arrtool act` as the single one is (attempt, then ok / error), and the
+  service log notes the press first.
+- **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
+- Refused without a page password (the buttons show, off), for a viewer, cross-origin, and while Report only is on
+  (`REPORT_ONLY_POSTS`). Never a schedule, Run now or webhook. Never a delete, move, removal, grab, import or monitor
+  turned on: those stay one at a time (or on their own bulk pages).
 
 ## Apps fix buttons
 
@@ -1722,6 +1763,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 |---|---|---|---|
 | Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
 | Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
+| Let the upgrade search replace the ticked… / try other copies of the ticked… (1.0.9) | the Dubbed and Foreign-language sections' bulk bar, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row (up to 200 row ids, `REALLOW_FORM_MAX`) | the same, with every ticked row's files: at most 50 files a press |
 
 - **Off by default:** `sub_audit.low_score_real_groups` (a writer switch, `PAGE_SWITCHES`, `WRITER_SWITCH_KEYS`: Settings
   → Rules → Subtitle check → **Turn the low score for these files on…**, a red confirm with its tick box; **Turn
@@ -1759,7 +1801,9 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   give these files the low score, so the upgrade search replaces them*; the service refuses without it, and arrtool
   refuses `relabel-real --apply` without `--understood` before it reads anything.
 - **Cap:** at most 50 files a press (`REALLOW_MAX`): the service passes no more (the rest are counted) and arrtool
-  refuses more `--file`s and stops at `--max`.
+  refuses more `--file`s and stops at `--max`. The bar's bulk press is the same gate with more row ids: the same cap,
+  confirm, switch, re-check, journal and Undo this run…; the files past 50 are counted on the confirm ("press again
+  for them after this"), and a ticked row it can't act on is listed under Left as they are with why.
 - **Re-check:** the dry run and the apply each read the file again and leave it alone when its id or group differs
   from what the check saw, or its reason no longer holds (its audio, an embedded subtitle, or for `no-subtitle` an
   external one Bazarr knows now), or any condition above; the apply reads it once more right before its write.

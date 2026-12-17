@@ -63142,6 +63142,7 @@ RECHECK_ACTS = {
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
     "queue-bulk": ((), _QUEUE_MARKS),
+    "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
 # a Restore or naming step run from the page (run_page_write's kinds)
 RECHECK_PAGE_WRITES = {"restore": (("drift",), ""), "rename-format": (("fleet",), ""),
@@ -63189,6 +63190,7 @@ RECHECK_POSTS = {
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
     "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),
+    "/fix/bulk-act": ("act", ""),
     "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""),
     "/leaving-soon/delete": ((), "Leaving Soon is a writer; its page re-reads each title before a delete"),
     "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
