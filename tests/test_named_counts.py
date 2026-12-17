@@ -1,0 +1,110 @@
+"""1.0.9 item 16: a count never stands alone. The sidebar badges, the Status Tasks tile and the Apps summary each say
+(or list) which items they count"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+
+
+class Words(unittest.TestCase):
+    def test_named_count_words(self):
+        self.assertEqual(S.named_count_words(2, "job failing", "jobs failing", ["Audit", "Verify"]),
+                         "2 jobs failing: Audit, Verify")
+        self.assertEqual(S.named_count_words(1, "job failing", "jobs failing", []), "1 job failing")
+        many = [f"j{i}" for i in range(11)]
+        self.assertEqual(S.named_count_words(11, "x", "xs", many, cap=3), "11 xs: j0, j1, j2 and 8 more")
+
+    def test_look_names_match_look_count(self):
+        probs = [("unreachable", "2 not reachable"), ("i-radarr4k", "radarr4k: 2 warnings"),
+                 ("prowlarr", "Prowlarr: 1 problem"), ("/indexers#health", "2 indexers to look at")]
+        names = S.look_names(probs, ["sonarr", "sonarr-anime"])
+        self.assertEqual(names, ["sonarr", "sonarr-anime", "radarr4k", "Prowlarr", "Indexers"])
+        self.assertEqual(len(names), S.look_count(probs, ["sonarr", "sonarr-anime"]))
+        self.assertEqual(S.look_names([("unreachable", "x")], []), ["a library not reachable"])
+
+    def test_indexer_names(self):
+        rep = {"prowlarr": {"indexer_health": {"rows": [
+            {"name": "Good", "enable": True, "flags": []},
+            {"name": "Slow", "enable": True, "flags": ["failing"]},
+            {"name": "Off", "enable": False, "flags": ["failing"]},
+            {"name": "Held", "enable": True, "flags": [], "disabled_till": "2026-12-18"}]}}}
+        self.assertEqual(S.indexers_to_look_names(rep), ["Slow", "Held"])
+        self.assertEqual(len(S.indexers_to_look_names(rep)), S.indexers_to_look(rep))
+        self.assertEqual(S.indexers_to_look_names(None), [])
+
+
+class Sidebar(unittest.TestCase):
+    def test_badges_say_their_own_words(self):
+        nav = S.nav_html("/", 0, {"/system/tasks": (2, "bad", "2 jobs failing: Library audit, Config check"),
+                                  "/apps": (1, "warn", "1 thing to look at on Apps: radarr4k")})
+        self.assertIn("title='2 jobs failing: Library audit, Config check'", nav)
+        self.assertIn("<span class=sr>1 thing to look at on Apps: radarr4k</span>", nav)
+        # the closed System group's sum says which pages it adds up
+        self.assertIn("title='3 in System to look at: 1 thing to look at on Apps: radarr4k; 2 jobs failing: "
+                      "Library audit, Config check'", nav)
+
+    def test_plain_words_without_names(self):
+        nav = S.nav_html("/", 0, {"/system/tasks": (1, "bad")})
+        self.assertIn("title='1 job failing'", nav)
+
+
+class StatusTasksTile(unittest.TestCase):
+    def test_scheduled_names_the_jobs(self):
+        jobs = {"audit": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
+                "verify": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
+                "fleet": {"enabled": False}}
+        h = S.status_tiles({"jobs": jobs, "strip": {}})
+        want = f"2 reports scheduled: {S.job_label('audit')[0]}, {S.job_label('verify')[0]}"
+        self.assertIn(S._e(want), h)
+        self.assertNotIn(S.job_label("fleet")[0] + "<", h)
+
+    def test_more_than_three_failing_named_on_hover(self):
+        names = ["audit", "verify", "fleet", "drift"]
+        jobs = {n: {"enabled": True, "rc": 2, "last": "2026-12-10T03:00:00", "summary": "x"} for n in names}
+        h = S.status_tiles({"jobs": jobs, "strip": {}})
+        self.assertIn("4 failing", h)
+        self.assertIn("+1 more", h)
+        self.assertIn(S._e("Failing: " + ", ".join(S.job_label(n)[0] for n in sorted(names))), h)
+
+
+class AppsSummary(unittest.TestCase):
+    def test_libraries_named_as_chips(self):
+        h = S.apps_summary_html([("i-radarr4k", "radarr4k: 2 warnings"), ("i-sonarr", "sonarr: 1 warning")], {})
+        self.assertIn("2 Radarr/Sonarr libraries with something to look at", h)
+        self.assertIn("<ul class=sc-chips><li><span class=chip>radarr4k</span></li>"
+                      "<li><span class=chip>sonarr</span></li></ul>", h)
+
+
+class Badges(C.ServiceBase):
+    def test_failing_badge_names_the_jobs(self):
+        svc = self.service(jobs={"audit": {"every_hours": 24}})
+        svc.jobs["audit"] = {"rc": 2, "summary": "x"}
+        b = svc.nav_state()["badges"]["/system/tasks"]
+        self.assertEqual(b[:2], (1, "bad"))
+        self.assertEqual(b[2], "1 job failing: " + S.job_label("audit")[0])
+
+    def test_changes_badge_counts_planned_changes(self):
+        svc = self.service(jobs={})
+        svc.plan_result = {"rc": 0, "at": "2026-12-10T03:00:00", "changes": "3 change(s) planned"}
+        svc.apply_result = {}
+        svc.plan_tool_moved = lambda: False
+        svc.after_update = lambda: None
+        self.assertEqual(svc.changes_badge(), (3, "warn", "3 changes planned, not applied yet"))
+
+    def test_changes_badge_one_step_says_so(self):
+        svc = self.service(jobs={})
+        svc.plan_result = {}
+        svc.after_update = lambda: {"plan": True}
+        n, _c, words = svc.changes_badge()
+        self.assertEqual(n, 1)
+        self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan and Apply")
+
+
+if __name__ == "__main__":
+    unittest.main()

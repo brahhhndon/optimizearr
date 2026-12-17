@@ -56,7 +56,9 @@ class Sidebar(unittest.TestCase):
         # a failing job: Tasks and logs gets a red badge, and System adds up exactly what it holds
         nav = S.nav_html("/", 0, {"setup": (9, 10), "/system/tasks": (1, "bad"), "/indexers": (1, "warn")})
         self.assertIn("Tasks and logs <span class='n bad' title='1 job failing'>", nav)
-        self.assertIn("System <span class='n bad' title='2 in System to look at'>", nav)
+        # 1.0.9 (16): the closed group's hover says which pages its sum adds up
+        self.assertIn("System <span class='n bad' title='2 in System to look at: 1 indexer to look at; 1 job failing'>",
+                      nav)
         done = S.nav_html("/", 0, {"setup": (10, 10)})
         self.assertIn("<a href='/setup'>Setup</a>", done)
         self.assertNotIn("9/10", S.nav_html("/", 0, {"setup": ("9'", 10)}))

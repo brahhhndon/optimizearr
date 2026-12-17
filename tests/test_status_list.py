@@ -189,7 +189,8 @@ class Service(C.ServiceBase):
     def test_tasks_badge_and_no_setup_in_system(self):
         svc = self.service(jobs={"audit": {"every_hours": 24}})
         svc.jobs["audit"] = {"rc": 2, "summary": "x"}
-        self.assertEqual(svc.nav_state()["badges"].get("/system/tasks"), (1, "bad"))
+        # 1.0.9 (16): its words name the job it counts
+        self.assertEqual(svc.nav_state()["badges"].get("/system/tasks"), (1, "bad", "1 job failing: Library audit"))
 
     def test_would_be_removed_downloads_reach_to_fix(self):
         svc = self.service(jobs={})

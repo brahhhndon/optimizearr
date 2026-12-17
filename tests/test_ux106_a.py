@@ -184,7 +184,7 @@ class M28Indexers(unittest.TestCase):
     def test_indexers_badge_is_its_own(self):
         nav = S.nav_html("/apps", 0, {"/apps": (3, "bad"), "/indexers": (1, "warn")})
         self.assertIn("<span class='n warn' title='1 indexer to look at'>", nav)
-        self.assertIn("title='4 in System to look at'", nav)
+        self.assertIn("title='4 in System to look at: ", nav)
 
     def test_only_the_failing_count_is_red(self):
         import test_daily_pages_wording as DW

@@ -230,6 +230,13 @@ A few things work the same on every page:
   sums them). To fix's badge is Status' own count, in
   two small pills: red for broken now, amber for the more problems, written *9 +11* (hover, or a screen reader: *9
   broken now, 11 more problems*); with nothing broken it is one amber count. Setup shows a badge such as *9/10* until every step is done.
+- Every badge names what it counts, on hover and for a screen reader: Tasks' the failing jobs (*2 jobs failing: Library
+  audit, Config check*), Apps' the apps, Indexers' the indexers. A closed group's sum lists each page's part.
+- Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
+  (*1 step to do: updated to 1.0.9, so run plan and Apply*).
+- Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the
+  jobs scheduled (*6 reports scheduled: Library audit, Config check, …*, whole on hover).
+- The Apps summary lists the Radarr and Sonarr libraries it counts as chips, above the link to their table.
 - A page whose report hasn't been written yet says what it will show, when its job runs next, and offers **Run
   now**. An empty page whose job is off offers **Turn on and run now…** (a Settings save, confirm page first), only
   for jobs that only read. While Changes to apply holds staged changes that button shows greyed, with why beside it

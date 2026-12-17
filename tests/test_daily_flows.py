@@ -91,9 +91,9 @@ class Badge(unittest.TestCase):
     def test_indexer_not_counted_twice(self):
         # 1.0.6 M28: Apps' number no longer holds the indexers, so System adds both
         nav = S.nav_html("/", 0, {"/apps": (2, "warn"), "/indexers": (1, "warn")})
-        self.assertIn("title='3 in System to look at'", nav)
+        self.assertIn("title='3 in System to look at: ", nav)
         nav = S.nav_html("/", 0, {"/indexers": (1, "warn")})                # Indexers alone still shows
-        self.assertIn("title='1 in System to look at'", nav)
+        self.assertIn("title='1 in System to look at: ", nav)
 
 
 class ProwlarrOptional(unittest.TestCase):

@@ -45,7 +45,7 @@ class AppsCounts(unittest.TestCase):
 
     def test_system_badge_is_the_sum_of_the_badges_under_it(self):
         nav = S.nav_html("/", 0, {"/apps": (3, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
-        self.assertIn("title='9 in System to look at'", nav)
+        self.assertIn("title='9 in System to look at: ", nav)
         self.assertIn("title='1 indexer to look at'", nav)  # 1.0.6 M28: Indexers' own amber badge
         self.assertIn("title='3 things to look at on Apps'", nav)
 

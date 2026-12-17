@@ -54,6 +54,9 @@ same write you already had, one press for several titles, behind a confirm page 
 - **Replaced with a worse file** and Looping titles: one card per title with a plain verdict, a Was / Now pair with the
   score change as a coloured number, a timeline for three or more imports, one **Explain**, and one recommended button.
 - Phone layout fixes on Organise, Tasks and Dubbed / Subtitles To fix.
+- **No count without its items:** the sidebar badges (Tasks, Apps, Indexers, a closed group's sum) name what they
+  count on hover; Status' Tasks tile names its jobs; the Apps summary lists its libraries as chips; Changes to apply
+  counts the planned changes, and says *1 step to do* when its 1 is a step.
 
 **Fixes**
 - **4K and 1080p coverage** listed X-Men (2000) as 4K-only although a 1080p copy existed, because Radarr had matched

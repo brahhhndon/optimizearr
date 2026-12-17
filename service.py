@@ -8148,16 +8148,17 @@ class Service:
             return staged, "warn", plural(staged, "change") + " staged, not applied yet"
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
+            # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
             if pr.get("config_moved") or self.plan_tool_moved():
-                return 1, "warn", "the plan is out of date: run plan and Apply"
+                return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply"
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
             ap = self.apply_result or {}
             applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
             if m and not applied:
-                return 1, "warn", "a plan holds changes not applied yet"
+                return _int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet"
         au = self.after_update()
         if au and au.get("plan"):
-            return 1, "warn", f"updated to {arrtool.VERSION}: run plan and Apply"
+            return 1, "warn", f"1 step to do: updated to {arrtool.VERSION}, so run plan and Apply"
         return None
 
     def run_plan(self):
@@ -15314,15 +15315,21 @@ class Service:
         # the same number Apps' heading and Status' Apps tile say (one per app); System's sum is the sum of what shows
         n_look = look_count(probs, (self.report("fleet") or {}).get("unreachable"))
         if n_look:
-            badges["/apps"] = (n_look, "bad" if bad else "warn")
+            # 1.0.9 (16): the words name the apps it counts, as Apps' summary does
+            badges["/apps"] = (n_look, "bad" if bad else "warn", named_count_words(
+                n_look, "thing to look at on Apps", "things to look at on Apps",
+                look_names(probs, (self.report("fleet") or {}).get("unreachable"))))
         if ix:
-            badges["/indexers"] = (ix, "warn")
+            badges["/indexers"] = (ix, "warn", named_count_words(ix, "indexer to look at", "indexers to look at",
+                                                                 indexers_to_look_names(self.report("fleet"))))
         with self.lock:
             views = {n: self._job_view(n) for n in JOB_ORDER}
-            failing = sum(1 for n, v in views.items() if (v["enabled"] or n == "verify")
-                          and job_pill(n, v)[0] == "failed" and not v.get("key_fixed"))
+            failing = sorted(n for n, v in views.items() if (v["enabled"] or n == "verify")
+                             and job_pill(n, v)[0] == "failed" and not v.get("key_fixed"))
         if failing:
-            badges["/system/tasks"] = (failing, "bad")
+            # 1.0.9 (16): the words name the jobs it counts (Tasks lists them first, in the same order)
+            badges["/system/tasks"] = (len(failing), "bad", named_count_words(
+                len(failing), "job failing", "jobs failing", [job_label(n)[0] for n in failing]))
         # To fix's badge: Status' split, broken now (red) and the more problems beside it (1.0.5)
         split = self.problem_split_now()
         if split is not None and any(split):
@@ -19564,6 +19571,27 @@ BADGE_WORDS = {"/changes": ("change staged, not applied yet", "changes staged, n
                "/queue": ("download to look at", "downloads to look at")}
 
 
+def badge_words(u, raw, b):
+    """a sidebar badge's words (its hover text and what a screen reader hears): its own words when nav_state gave
+    them (they name what it counts), else BADGE_WORDS' plain count"""
+    own = raw[2] if isinstance(raw, tuple) and len(raw) > 2 and isinstance(raw[2], str) else ""
+    one, many = BADGE_WORDS.get(u, ("thing to look at", "things to look at"))
+    return own or plural(b[0], one, many)
+
+
+NAMED_COUNT_MAX = 8          # names a count's words list before "and N more"
+
+
+def named_count_words(n, one, many, names, cap=NAMED_COUNT_MAX):
+    """a count and the items it counts, by name: "2 jobs failing: Audit, Verify" (past cap: "and N more")"""
+    names = [str(x) for x in names or [] if str(x)]
+    head = plural(n, one, many)
+    if not names:
+        return head
+    more = f" and {len(names) - cap} more" if len(names) > cap else ""
+    return f"{head}: {', '.join(names[:cap])}{more}"
+
+
 def fix_split_html(split):
     """the sidebar's To fix badge as Status counts it (1.0.5): a red pill for broken now, then an amber one for the more
     problems (amber: wrong, not broken), side by side, the second written "+11" so "11 +11" reads as broken and more
@@ -19614,9 +19642,7 @@ def nav_html(current=None, fix_count=None, badges=None):
             n = fix_split_html(badges["fix_split"])        # Status' own split replaces the one number (1.0.5)
         b = badge(u)
         if b:
-            one, many = BADGE_WORDS.get(u, ("thing to look at", "things to look at"))
-            own = badges.get(u)[2] if len(badges.get(u)) > 2 and isinstance(badges.get(u)[2], str) else ""
-            n = bspan(b[0], b[1], own or plural(b[0], one, many))
+            n = bspan(b[0], b[1], badge_words(u, badges.get(u), b))
         # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
         sp = badges.get("setup") if u == "/setup" else None
         if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
@@ -19641,7 +19667,9 @@ def nav_html(current=None, fix_count=None, badges=None):
         if bs:
             worst = max((b[1] for b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
             k = sum(b[0] for b in bs)
-            n = bspan(k, worst, f"{k} in {g} to look at")
+            # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
+            n = bspan(k, worst, f"{k} in {g} to look at: " + "; ".join(
+                badge_words(u, badges.get(u), b) for u, b in ((u, badge(u)) for u in urls) if b))
         op = " open" if current is None or g == sec else ""
         cur = " cur" if g == sec else ""
         return (f"<details class='grp g{i}{cur}'{op}><summary class='gp gi-{icon}'>{_e(g)}{n}</summary>"
@@ -29786,13 +29814,19 @@ def status_tiles(st):
     word = "report" if not any(n in SCHEDULE_WRITERS or n == "sweep" for n in on) else "job"
     # a job the owner turned on that stops for a missing setting has never done its work: not "all OK"
     setup = sorted(n for n in on if job_pill(n, jobs[n])[0] == "setup")
+    # 1.0.9 (16): every count here names its jobs: the first three under the value, all of them on hover; the jobs
+    # scheduled by name too (cut at a word, whole on hover), never a bare "6 reports scheduled"
+    named = [job_label(n)[0] for n in (failing or setup)]
+    sched = plural(n_on, word) + " scheduled" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
     tile(f"/system/tasks#job-{_e(failing[0])}" if failing else f"/system/tasks#job-{_e(setup[0])}" if setup
          else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else "all OK" if ran else "not run yet",
-         ", ".join(job_label(n)[0] for n in (failing or setup)[:3]) if failing or setup else
-         plural(n_on, word) + " scheduled" if n_on or not jobs else "all jobs off",
-         "bad" if failing else "warn" if setup else "ok" if ran else "warn")
+         ", ".join(named[:3]) + (f" +{len(named) - 3} more" if len(named) > 3 else "") if named else
+         sched if n_on or not jobs else "all jobs off",
+         "bad" if failing else "warn" if setup else "ok" if ran else "warn",
+         (("Failing: " if failing else "Need setup: ") + ", ".join(named)) if len(named) > 3 else
+         sched if on and not named else "")
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:
@@ -60976,6 +61010,14 @@ def indexers_to_look(rep):
         if isinstance(ih.get("rows"), list) else 0
 
 
+def indexers_to_look_names(rep):
+    """the names of the indexers indexers_to_look counts, in Indexers' order"""
+    pr = (rep or {}).get("prowlarr") if isinstance((rep or {}).get("prowlarr"), dict) else {}
+    ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
+    rows = ih.get("rows") if isinstance(ih.get("rows"), list) else []
+    return [str(r.get("name") or "?") for r in rows if isinstance(r, dict) and _indexer_needs_look(r)]
+
+
 FLEET_SUMMARY_SHOWN = 8       # the Apps summary's rows before "N more"
 FLEET_SUMMARY_ALL = 12        # up to this many rows, every one shows (a fold of one or two rows hides more than it saves)
 
@@ -61027,6 +61069,23 @@ def look_count(probs, unreachable=None):
     own row in the Apps summary), so its heading, its sidebar badge and Status' Apps tile say the same number"""
     n = sum(1 for a, _ in probs if str(a) != "unreachable")
     return n + (len(unreachable or []) or 1 if any(str(a) == "unreachable" for a, _ in probs) else 0)
+
+
+def look_names(probs, unreachable=None):
+    """the names of the things look_count counts, in its order: each app by name (a library not reachable each on its
+    own), as the Apps summary's table names them"""
+    out = []
+    for a, t in probs or []:
+        if str(a) == "unreachable":
+            out += [str(n) for n in unreachable or []] or ["a library not reachable"]
+            continue
+        name, sep, _what = str(t).partition(": ")
+        if str(a).startswith("i-"):
+            name = str(a)[2:]
+        elif not sep:
+            name = "Indexers" if "indexer" in str(t) else str(t)
+        out.append(name)
+    return out
 
 
 def apps_look(rep, libs):
@@ -61154,8 +61213,9 @@ def apps_summary_html(probs, rep):
     rest = [(a, t) for a, t in probs if not str(a).startswith("i-")]
     # the libraries are under Radarr and Sonarr: named as that section, so the short table here (the other apps)
     # isn't read as theirs
+    # 1.0.9 (16): the libraries it counts, by name (chips), before the link to their table
     line = (f"<p>{plural(len(libs_), 'Radarr/Sonarr library', 'Radarr/Sonarr libraries')} with something to look at: "
-            f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>" if libs_ else "")
+            f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>{sc_chips(look_names(libs_))}" if libs_ else "")
     tab = fleet_summary_table(rest, rep)
     body = line + (f"<p class=sclab>Other apps:</p>{tab}" if tab and line else tab)
     return f"<div class=sc-block>{body}</div>" if body else ""
