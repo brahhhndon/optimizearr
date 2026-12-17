@@ -449,9 +449,12 @@ find anything.
   **Encodes the arr holds as Remux** says in plain words that they are safe to
   leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Looping titles: replaced with
   worse, or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
-  Review one by one and the title page; each row of the list says what replaced what ("LQ -7,930 ▼ · replaced Tier 1
-  2,000"), marked *replaced a legacy label* when the file it replaced scored only from its legacy import label (Upgrades
-  marks those too, lists real downgrades first and can show either kind alone); the title page's *Open on To fix →* lands on the row (its library is in the address, so
+  Review one by one and the title page; each row of the list says its verdict in one plain line ("Replaced 3 h ago
+  with a lower-scoring copy, x265 by x264"), then a *Was* / *Now* pair (rank, score, and the change as a red or green
+  signed number, each name on its own quiet line) and one **Explain** for the releases; Interactive Search is the row's
+  filled button. A title whose "worse" copy only beat a legacy import label says *Probably fine* instead, with no
+  filled button (Upgrades marks those *replaced a legacy label*, lists real downgrades first and can show either kind
+  alone); the title page's *Open on To fix →* lands on the row (its library is in the address, so
   the library To fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps,
   Command line fold and folded list).
   **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to do" for, and *Review on TRaSH* opens its
@@ -685,9 +688,14 @@ backups, where Optimizearr's own settings are kept.
   (or grew), and counts the titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
   *going back and forth* or *replaced with a lower-scoring copy*. Each of those titles has **Interactive Search** and
   **Skip in upgrade search** on its card (the same buttons as To fix's row; Stage and Hide are on To fix, behind
-  **More ways to fix them on To fix →**) and lists its imports, newest last;
-  every import that replaced a file says *replaced <rank> <score>*, with ▲ / ▼ / = for higher, lower or the same
-  score, **?** when the old score isn't on record and *new* for a first copy (a key under the list says so).
+  **More ways to fix them on To fix →**). Each title is one card: a plain one-line verdict first; a *Was* / *Now*
+  pair in two aligned columns (rank, score, and the score change as a green + or red − number; the file and release
+  names on quiet lines under them); the next step beside the buttons, with **Interactive Search** filled as the
+  recommended one (none is filled when the title only lost to a legacy label: nothing is needed); and one **Explain**
+  that puts the title's releases side by side. A title with three imports or more also has a small timeline of them,
+  oldest first (the earliest behind a fold past three). Why each kind matters is said once above the cards, with a
+  one-line key to the marks (*new* for a first copy, **?** when the old score isn't on record). A title flagged in more
+  than one library, or a series with several flagged episodes, says so on a quiet line.
   **Imports** lists one row per import the report keeps (each library's newest 50; every import is in the arr's
   Activity → History), with Any time / Last 24 h / Last 7 days and Every import / Downgrades / File grew filters,
   sortable columns and a CSV/JSON download in plain values (*upgrade*, *downgrade*, *same score*, *unknown*, *first

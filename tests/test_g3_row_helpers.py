@@ -1,5 +1,5 @@
-"""1.0.8 test review M14: page helpers that only ever ran inside a whole page: Looping titles' chain line and its
-legacy chip, the steps said once, a journal row's title, the Keys row's buttons, an Activity run's result words,
+"""1.0.8 test review M14: page helpers that only ever ran inside a whole page: Looping titles' Was / Now pair, verdict
+and signed score change (1.0.9 item 10), the steps said once, a journal row's title, the Keys row's buttons, an Activity run's result words,
 the new-group estimate check, Changes' profiles note and the legacy-label "no button" sentence. Each on odd input:
 nothing raises, nothing is echoed unescaped. Offline."""
 import os
@@ -17,34 +17,62 @@ class Chain(unittest.TestCase):
     FULL = {"date": "2026-12-10T00:00:00", "tier": "LQ", "score": 1950, "change": "down", "old_tier": "no rank",
             "old_score": 2000, "old": "/a/b/old<x>.mkv"}
 
-    def test_the_line_names_both_scores_the_arrow_and_only_the_file_name_escaped(self):
-        h = S.loop_chain_html(self.FULL)
-        self.assertIn("LQ 1,950", h)
-        self.assertIn("replaced no rank 2,000", h)
-        self.assertIn("▼", h)
-        self.assertIn("(old&lt;x&gt;.mkv)", h)
+    def test_the_pair_names_both_scores_the_change_and_only_the_file_name_escaped(self):
+        h = S.loop_pair_html(self.FULL)
+        self.assertIn("<span class=wnl>Was</span>", h)
+        self.assertIn("<b class=wnsc>2,000</b>", h)
+        self.assertIn("<b class=wnsc>1,950</b>", h)
+        self.assertIn(">−50</span>", h)                                       # the change, signed
+        self.assertIn("old&lt;x&gt;.<wbr>mkv", h)
         self.assertNotIn("/a/b", h)                                           # the folder is never shown
         self.assertNotIn("<x>", h)
 
-    def test_each_direction_has_its_arrow_and_an_unknown_one_none(self):
-        for change, mark in (("down", "▼"), ("up", "▲"), ("same", "=")):
-            self.assertIn(mark, S.loop_chain_html(dict(self.FULL, change=change)), change)
-        h = S.loop_chain_html(dict(self.FULL, change="sideways"))
-        self.assertNotIn("▼", h)
-        self.assertNotIn("▲", h)
+    def test_each_direction_has_its_signed_number_and_an_unknown_one_a_question_mark(self):
+        for change, sc, mark in (("down", 1950, "−50"), ("up", 2500, "+500"), ("same", 2000, "±0")):
+            self.assertIn(mark, S.score_change_html(dict(self.FULL, change=change, score=sc)), change)
+        self.assertIn(">?</b>", S.score_change_html(dict(self.FULL, change="?", old_score=None)))
+        self.assertIn(">new</span>", S.score_change_html({"change": "new", "score": 5}))
+        self.assertEqual(S.score_change_html({"score": 5}), "")
+        self.assertEqual(S.score_change_html(None), "")
 
     def test_odd_values_never_raise(self):
         for c in (None, 5, "x", [], {}, {"score": "x", "old_score": None, "old": "a.mkv"}, {"score": True},
                   {"date": "garbage", "tier": "<b>"}, {"old_score": "?", "old_tier": ""}):
-            h = S.loop_chain_html(c)
+            h = S.loop_pair_html(c)
             self.assertIsInstance(h, str)
             self.assertNotIn("<b>", h)
-        self.assertEqual(S.loop_chain_html(None), "")
-        self.assertEqual(S.loop_chain_html(5), "")
+            self.assertIsInstance(S.loop_verdict(["<b>"], c), str)
+            self.assertNotIn("<b>", S.loop_verdict(["<b>"], c))
+        self.assertEqual(S.loop_pair_html(None), "")
+        self.assertEqual(S.loop_pair_html(5), "")
 
-    def test_the_legacy_chip_only_with_the_legacy_flag(self):
-        self.assertNotIn("replaced a legacy label", S.loop_chain_html(self.FULL))
-        self.assertIn("replaced a legacy label", S.loop_chain_html(dict(self.FULL, legacy=True)))
+    def test_the_verdict_says_the_kind_in_plain_words(self):
+        self.assertIn("lower-scoring copy", S.loop_verdict(["score went down"], self.FULL))
+        self.assertIn("x265 by x264", S.loop_verdict(["score went down", "x265 replaced by x264"], self.FULL))
+        self.assertIn("Going back and forth: imported 3 times", S.loop_verdict(["imported 3 times in 30 days"], {}))
+        self.assertTrue(S.loop_verdict(["score went down"], dict(self.FULL, legacy=True)).startswith("Probably fine"))
+        self.assertEqual(S.loop_kind(["imported 3 times"], dict(self.FULL, legacy=True)), "loop")   # a loop stays one
+
+    def test_the_row_item_fills_the_first_button_unless_a_legacy_label(self):
+        row = {"detail": "score went down", "library": "radarr", "chain": dict(self.FULL, release="new.x264-GRP"),
+               "acts": [{"do": "releases", "label": "Interactive Search"}]}
+        i, h = S.loop_row_item(row)
+        self.assertEqual(i["detail"], "")
+        self.assertTrue(i["acts"][0]["pri"])
+        self.assertNotIn("pri", row["acts"][0])                              # the row itself is left alone
+        self.assertIn("class=wasnow", h)
+        self.assertIn("Explain both", h)
+        i, h = S.loop_row_item(dict(row, chain=dict(self.FULL, legacy=True)))
+        self.assertNotIn("pri", i["acts"][0])
+        self.assertIn("Probably fine", h)
+        self.assertEqual(S.loop_row_item({"detail": "x"}), ({"detail": "x"}, ""))
+
+    def test_one_explain_per_title(self):
+        it = {"chain": [{"release": "a"}, {"release": "b"}, {"release": "c"}]}
+        self.assertIn("Explain all 4", S.loop_explain_link(it, {"old": "old.mkv"}, "radarr"))
+        self.assertIn("Explain both", S.loop_explain_link({"chain": [{"release": "a"}]}, {"old": "o"}))
+        self.assertIn(">Explain</a>", S.loop_explain_link({"chain": [{"release": "a"}]}, {}))
+        self.assertEqual(S.loop_explain_link({}, {}), "")
 
     def test_chain_replaced_legacy(self):
         for c, want in (({"old": "LEGACY265"}, True), ({"old_tier": "LEGACY264HQ"}, True), ({"old": "Edge2020"}, False),
