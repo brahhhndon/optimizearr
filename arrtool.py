@@ -71,7 +71,7 @@ Suggestions only (read-only, nothing is changed)
 Standard library only (Python 3.9+). Run: python3 arrtool.py doctor
 """
 import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
-    socket, stat, subprocess, sys, tarfile, threading, time
+    socket, stat, subprocess, sys, tarfile, threading, time, unicodedata
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
@@ -29672,8 +29672,10 @@ def season_episodes_monitored(cli, series_id, seasons):
     a season's own monitored flag is not taken to say what its episodes are (Sonarr's series PUT sets them to match
     when the season's flag changes, and only then; see docs/leaving-soon.md). Raises on a read that fails."""
     want = set(seasons or [])
-    return sorted(e.get("id") for e in cli.get(f"/episode?seriesId={int(series_id)}") or []
-                  if isinstance(e, dict) and e.get("seasonNumber") in want and e.get("monitored") is True)
+    ids = [e.get("id") for e in cli.get(f"/episode?seriesId={int(series_id)}") or []
+           if isinstance(e, dict) and e.get("seasonNumber") in want and e.get("monitored") is True]
+    # an episode without a number id still counts (it is monitored): sorted after the numbered ones, never a TypeError
+    return sorted(ids, key=lambda x: (not _plain_int(x), x if _plain_int(x) else 0))
 
 
 def execute_unmonitor_seasons(cli, cur, rows, log, readback=True):
@@ -30289,10 +30291,14 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     # unmonitored first, so a delete that stops part way never leaves a season monitored with files gone (the arr
     # would search it again); what was deleted is recorded whatever happens
     cli.monitor_target = ipath                  # the client takes a monitored PUT for this one series only
-    for s in seasons:
-        rec = cli.get(ipath) or {}
-        if any(x.get("seasonNumber") == s and x.get("monitored") for x in rec.get("seasons") or []):
-            set_monitored(cli, app, r["id"], False, s, n, r["title"])
+    try:
+        for s in seasons:
+            rec = cli.get(ipath) or {}
+            if any(x.get("seasonNumber") == s and x.get("monitored") for x in rec.get("seasons") or []):
+                set_monitored(cli, app, r["id"], False, s, n, r["title"])
+    except BaseException:
+        cli.monitor_target = None               # a failed unmonitor never leaves the PUT allowed
+        raise
     # the season flag is not enough: each episode's own flag is read, and a monitored one stops the delete (the arr
     # would search for it as soon as its file is gone)
     try:
@@ -31428,14 +31434,15 @@ def fleet_pairs(model, names):
 
 
 def _cov_folder(i):
-    """a title's own folder name, case folded: the arr's path without the root folder ("X-Men (2000)")"""
+    """a title's own folder name, case folded and NFC-normalized (two arrs may report one name in different Unicode
+    forms): the arr's path without the root folder ("X-Men (2000)")"""
     p = str(i.get("path") or "").replace("\\", "/").rstrip("/")
-    return p.rsplit("/", 1)[-1].casefold() if p else ""
+    return unicodedata.normalize("NFC", p.rsplit("/", 1)[-1]).casefold() if p else ""
 
 
 def _cov_title(i):
     """(title, year) with only letters and digits kept, for the last lookup step"""
-    t = re.sub(r"[\W_]+", "", str(i.get("title") or "").casefold())
+    t = re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", str(i.get("title") or "")).casefold())
     return (t, i.get("year")) if t and i.get("year") else None
 
 

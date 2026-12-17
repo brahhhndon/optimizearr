@@ -4255,6 +4255,10 @@ class Service:
         if name == "drift":          # a fresh arr: Setup and To fix say which profiles to name, not just "DRIFT"
             job["score_profiles"] = [ln.strip()[:400] for ln in lines
                                      if "no quality profile carries format scores" in ln][:4]
+            # (1.0.9 review, M2) every library "another tool is probably writing", from the whole output: the
+            # summary keeps a few lines only, and Apps' Recommendations need each one
+            job["writers"] = list(dict.fromkeys(m.group(1) for ln in lines for m in [DRIFT_WRITER_RX.search(ln)]
+                                                if m))[:50]
         job["fails"] = fails
         with self.lock:
             self.jobs[name] = job
@@ -9449,6 +9453,10 @@ class Service:
         try:
             if dj.get("rc") == 1 and not self.drift_stale():
                 drift = str(dj.get("summary") or "")
+                ws = [w for w in dj.get("writers") or [] if isinstance(w, str)] \
+                    if isinstance(dj.get("writers"), list) else []
+                if ws:                        # every library the whole output named (the summary keeps a few)
+                    drift = "; ".join(f"{w}: another tool is probably writing" for w in ws)
         except Exception:                     # noqa: BLE001  no drift evidence then
             drift = ""
         with self.lock:
@@ -11349,6 +11357,7 @@ class Service:
 
     def realow_preview(self, ids):
         """the confirm page's list: relabel-real --page without --apply (reads only, writes nothing)"""
+        ids = list(dict.fromkeys(str(i)[:600] for i in ids or ()))      # an id twice counts once (its "more" too)
         argv, left, over = self.realow_argv(ids)
         res = self._undo_exec(argv, REALLOW_TIMEOUT)
         rows = [x for x in res.get("rows") or [] if isinstance(x, dict)]
@@ -20704,7 +20713,8 @@ PAGE_INTRO = {
                  "row gets Retest…, Try it last… (priority 50) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
-                "Stage a change below (or from What if, TRaSH compare or To fix), run the plan, read it, then press Apply. "
+                "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "
+                "press Apply. "
                 "Nothing reaches the arrs before Apply."),
     "Organize ranks": ("One library's ladder by score: this version's ranks, your legacy labels, your own ranks and "
                        "the cutoff, with the files on each.",
@@ -52924,20 +52934,24 @@ REC_TOOLS = collections.OrderedDict([
                    "how": "Take each Managed library out of Configarr's config, or stop its schedule."}),
     ("profilarr", {"name": "Profilarr", "rx": r"profilarr", "roles": ("formats",), "guide": "profilarr",
                    "what": "Syncs formats and quality profiles from its own database.",
-                   "how": "Stop Profilarr syncing the profiles Optimizearr scores (score_profiles)."}),
+                   "how": "Stop Profilarr syncing the profiles Optimizearr scores (the profiles named for each "
+                          "library under Settings → Libraries)."}),
     ("notifiarr", {"name": "Notifiarr", "rx": r"notifiarr", "roles": ("formats",), "guide": "", "evidence_only": True,
                    "what": "Notifications and monitoring. Its TRaSH sync (Patron only) syncs formats and profiles too.",
                    "how": "Turn off its TRaSH Guides sync for the Managed libraries. Its notifications can stay."}),
 ])
 # a warning seen with no tool recognized for it: the generic card, in the same shape
 REC_UNKNOWN = collections.OrderedDict([
-    ("other-queue", {"name": "Something else marks downloads failed", "roles": ("queue",), "on": "marked-failed",
-                     "what": "Radarr or Sonarr says a download was marked failed through its API, and Optimizearr "
-                             "didn't do it. It may be a queue cleaner this page doesn't recognize, a script, or "
-                             "someone pressing Remove in the arr's own Queue.",
+    # (1.0.9 review, M3) either grab-loop warning: Queue's Recommendation line links here for both
+    ("other-queue", {"name": "Something else removes downloads", "roles": ("queue",),
+                     "on": ("marked-failed", "left-queue"),
+                     "what": "Radarr or Sonarr says a download was marked failed through its API, or left its queue "
+                             "with no import, and Optimizearr didn't do it. It may be a queue cleaner this page "
+                             "doesn't recognize, a script, a download client removing it, or someone pressing Remove "
+                             "in the arr's own Queue.",
                      "how": "If you run another queue cleaner (Cleanuparr, Decluttarr, Swaparr, qBitrr, Huntarr), "
                             "turn its removals off there.", "guide": ""}),
-    ("other-formats", {"name": "Something else writes formats or scores", "roles": ("formats",), "on": "format-drift",
+    ("other-formats", {"name": "Something else writes formats or scores", "roles": ("formats",), "on": ("format-drift",),
                        "what": "Check for edits found the same format or score change coming back after it was "
                                "fixed. Another tool probably syncs these libraries.",
                        "how": "If you run Recyclarr, Configarr, Profilarr or Notifiarr's TRaSH sync, take these "
@@ -52951,6 +52965,9 @@ REC_SNAP_SECTIONS = (("notifications", "connection", "Settings → Connect"),
                      ("import_lists", "import list", "Settings → Import Lists"),
                      ("download_clients", "download client", "Settings → Download Clients"))
 _REC_TOOL_RX = {k: re.compile(t["rx"], re.I) for k, t in REC_TOOLS.items()}
+
+
+DRIFT_WRITER_RX = re.compile(r"([A-Za-z0-9_.-]{1,100}): another tool is probably writing")
 
 
 def rec_evidence(queue_rep, drift_summary=""):
@@ -52969,7 +52986,7 @@ def rec_evidence(queue_rep, drift_summary=""):
                 out["marked-failed"][lib] += _int(w[1])
             elif str(w[0]).startswith("left the queue with no import"):
                 out["left-queue"][lib] += _int(w[1])
-    for lib in re.findall(r"([A-Za-z0-9_.-]{1,100}): another tool is probably writing", str(drift_summary or "")):
+    for lib in DRIFT_WRITER_RX.findall(str(drift_summary or "")):
         out["format-drift"][lib] += 1
     return {k: dict(v) for k, v in out.items() if v}
 
@@ -53030,7 +53047,9 @@ def rec_parts_on(cfg, libs):
             return False
     q = writes("queue-clean")
     return {"queue": q,
-            "search": isinstance(jobs.get("sweep"), dict) and jobs["sweep"].get("enabled") is True,
+            # Report only holds the upgrade search's searches too, as job_write_state holds queue cleaning's
+            "search": isinstance(jobs.get("sweep"), dict) and jobs["sweep"].get("enabled") is True
+            and not arrtool.report_only_conf_on(cfg),
             "formats": any(isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect"
                            and not is_archived(n, libs) for n, c in (libs or {}).items()),
             "torrents": q or any(writes(n) for n in ("qbit-tag", "qbit-signals", "qbit-category"))}
@@ -53081,7 +53100,7 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
         else:
             quiet.append(t["name"])
     for k, t in REC_UNKNOWN.items():
-        if t["on"] not in ev or set(t["roles"]) & covered:
+        if not any(w in ev for w in t["on"]) or set(t["roles"]) & covered:
             continue
         c = card(k, t, [])
         (hid if k in hidden else shown).append(c)
@@ -53111,7 +53130,7 @@ def rec_card_html(c):
     who = "How:" if k in REC_UNKNOWN else f"How, in {c['name']}:"
     guide = (" " + ext_link(REC_GUIDE + "#" + c["guide"], "Switching guide")) if c["guide"] else ""
     body.append(f"<p><b>{_e(who)}</b> {_e(c['how'])}{guide}</p>")
-    body.append("<p>" + "<br>".join(f"<a href='{_e(h)}'>{_e(w)}</a>" for w, h in
+    body.append("<p>" + "<br>".join(f"<a href='{_e(h)}'>{_e(w)} →</a>" for w, h in
                                    list(dict.fromkeys(tuple(x) for x in c["instead"]))[:2]) + "</p>")
     if c["note"]:
         body.append(f"<p class=warn>{_e(c['note'])}</p>")
@@ -57575,7 +57594,9 @@ def config_mutation(f, cfg):
             if dig and dig != str(cur.get("digest_at") or "08:00"):
                 want["digest_at"] = dig
             if want:
-                c.setdefault("notify", {}).update(want)
+                if not isinstance(c.get("notify"), dict):       # a hand-edited "notify": null starts fresh
+                    c["notify"] = {}
+                c["notify"].update(want)
         return mutate, "notifications"
     if sec == "notify_add":
         kind, env, lvl = f.get("type"), f.get("url_env", "").strip(), f.get("min_level", "low")
@@ -57646,7 +57667,9 @@ def config_mutation(f, cfg):
             t["embeds"] = True
 
         def mutate(c):
-            n = c.setdefault("notify", {})
+            if not isinstance(c.get("notify"), dict):           # a hand-edited "notify": null starts fresh
+                c["notify"] = {}
+            n = c["notify"]
             ts = n.get("targets") if isinstance(n.get("targets"), list) else []
             n["targets"] = ts + [t]
         return mutate, notify_add_words(kind, t, f.get("household") == "on", f.get("details") == "on")
@@ -60847,7 +60870,9 @@ def coverage_elsewhere_html(c, libs=None):
         f"{title_link(e.get('hd_title'), c.get('hd'), e.get('hd_id'), libs)} "
         f"<span class=mut>in {_e(c.get('hd'))}, {idw} {_e(e.get('hd_key'))}</span><br>"
         f"<span class=mut>Found by:</span><br>{lookup_lines_html(e.get('how'))}</li>" for e in rows)
-    return (f"<tr><td></td><td colspan=2><b>{n:,}</b> with the other copy under another entry"
+    if n > len(rows):                       # the report lists the first few: the rest are counted, not shown
+        items += f"<li class=mut>and {n - len(rows):,} more</li>"
+    return (f"<tr><td></td><td colspan=2><b>{_e(plural(n, 'title'))}</b> with the other copy under another entry"
             f"<p class=mut>Not counted above.<br>The two entries have different {idw} ids.<br>"
             f"One of them is probably matched to the wrong title: open both in {app} and fix the wrong one.</p>"
             f"<ul class=help>{items}</ul></td></tr>")
@@ -65229,7 +65254,7 @@ def run_all_row(ra, back="/system/tasks"):
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",
-                    RUN_ALL_FIX: "Check all again", RUN_ALL_UPDATE: "Run the new and out of date checks"}
+                    RUN_ALL_FIX: "Check all again", RUN_ALL_UPDATE: "Run new and out of date checks"}
 
 
 def left_words(secs, known=True):
@@ -65252,10 +65277,12 @@ def run_batch_head(rb):
     kinds = " and ".join(BATCH_KIND_WORDS.get(k, "Run all") for k in rb.get("kinds") or [])
     pend = _int(rb.get("pending"))
     at = local_dt(rb.get("at"))
-    head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))} left"
-            if pend else "All finished")
+    # (1.0.9 review, H5) no estimate yet: no "left" after it, as _batch_time says it
+    head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))}"
+            + ("" if rb.get("unknown") else " left") if pend else "All finished")
     return (f"<p class=rbhead><b>Last Run all:</b> {_e(head)}.</p><p class=mut>Started by {_e(kinds)}"
-            + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only, one after another.</p>")
+            + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only"
+            + (", one after another" if len(rb.get("jobs") or []) > 1 else "") + ".</p>")
 
 
 def _batch_time(r):
@@ -65348,6 +65375,8 @@ def run_all_words(queued, skipped):
             f"{names(skipped)}." if skipped else "")
     if not queued:
         return "Nothing new to run." + left if skipped else "Nothing to run: no check here is on and out of date."
+    if len(queued) == 1:
+        return f"Queued 1 check: {names(queued)}. It starts within a minute; Tasks shows it." + left
     return (f"Queued {plural(len(queued), 'check')}: {names(queued)}. They run one after another, starting within a "
             "minute; Tasks shows each one." + left)
 
