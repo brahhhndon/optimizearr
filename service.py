@@ -17298,11 +17298,16 @@ def ctier_confirm_text(req):
     groups that leave their rank in this library), what stays, the undo"""
     lib, val, old = req["instance"], req.get("value"), req.get("old") or {}
     if req["do"] == "remove":
-        body = f"<h2>Remove your rank {_e(req['key'])} from {_e(lib)}?</h2>"
+        gs = [str(g) for g in old.get("groups") or []]
+        body = (f"<h2>Remove your rank {_e(req['key'])} from {_e(lib)}?</h2>"
+                + (f"<p><b>Its groups stay on “no rank” in {_e(lib)}:</b> {_e(', '.join(gs))}.</p>"
+                   "<p>Removing the rank doesn't move them back. Until you do, their files get no rank score.</p>"
+                   "<p>Move each back with What if, or Stage: every library's rank on Ranks → Ranks in use.</p>"
+                   if gs else ""))
         does = (f"Stages taking <b>{_e(req['key'])}</b> out of {_e(lib)}'s config on Changes. At the next plan and "
                 f"Apply its format (“{_e(arrtool.custom_tier_cf(req['key']))}”) scores 0 in every profile.")
-        keeps = ("Its groups stay out of the ranks they had before (put one back on Ranks → Ranks in use). Every other "
-                 "library, rank and score. Nothing reaches Radarr or Sonarr until you Apply.")
+        keeps = ("Its groups' rank moves to “no rank” (they stay). Every other library, rank and score. Nothing "
+                 "reaches Radarr or Sonarr until you Apply.")
         detail = f"<p>Groups: {_e(', '.join(old.get('groups') or []))}. Score now: {_e(fmt_n(old.get('score')))}.</p>"
     else:
         what = "Add" if req["do"] == "add" else "Change"
@@ -26031,7 +26036,10 @@ def realow_bulk_button(items):
 FIX_BULK_ACT_POST = "/fix/bulk-act"
 FIX_BULK_ACT_FORM_MAX = BULK_HIDE_FORM_MAX + 16 * 1024   # bytes: the ticked row ids, and the confirm's command list
 FIX_BULK_NONE = "No rows ticked. Tick the rows first, then press the button again."
-FIX_BULK_ACT_KEY_RX = re.compile(r"^[a-z-]{1,20}\|[A-Za-z0-9_.-]{1,60}\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
+# the library part is arrtool's own instance-name pattern (INSTANCE_NAME_RX, so the two always agree); only Refresh in
+# Plex names no library (a Plex item is its ratingKey alone), so only its fingerprint may leave the library empty
+FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
+                                 r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
 FIX_BULK_ACTS = collections.OrderedDict([
     ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search",
                 "head": "Search {n}?", "go": "Search {n}",

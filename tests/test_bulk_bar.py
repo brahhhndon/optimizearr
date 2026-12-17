@@ -228,6 +228,71 @@ class Http(D.HttpBase):
                            "--bulk=2"]])
 
 
+    def test_every_kind_confirms_then_sends(self):
+        # review 1.0.9: Refresh the ticked in Plex… names no library (plex-refresh||||rk||), and its confirmed press
+        # used to drop every command. Each kind in FIX_BULK_ACTS: a confirm page, then each listed command sent
+        self.svc.cfg["plex"] = {"url": "http://plex"}
+        self.svc.cfg.setdefault("bazarr", {"url": "http://bazarr"})
+        extra = {"subs": {"do": "subs", "instance": "radarr", "label": "Search subtitles"},
+                 "refresh": {"do": "refresh", "instance": "radarr", "label": "Rescan files"},
+                 "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"}}
+
+        def rows_for(n):
+            r = row(n)
+            for kind, a in extra.items():
+                a = dict(a, title=f"Made Up {n}")
+                a.update({"rk": str(900 + n)} if kind == "plex-refresh" else {"item": str(n)})
+                r["acts"] = r["acts"] + [a]
+            return r
+        self.rows = [rows_for(n) for n in (1, 2)]
+        ck = self.login()
+        ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
+        self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "unmonitor", "snooze"})
+        for kind, spec in S.FIX_BULK_ACTS.items():
+            with self.subTest(kind=kind):
+                self.ran = []
+                self.svc.act_times.clear()
+                self.svc.act_at.clear()
+                code, body, _ = self.post(ck, [("kind", kind), ("back", "/fix?area=search")] + ids)
+                body = body.decode()
+                self.assertEqual(code, 200, body[:500])
+                keys = re.findall(r"name=cmd value='([^']+)'", body)
+                self.assertEqual(len(keys), 2, body[:2000])
+                for k in keys:
+                    self.assertRegex(k, S.FIX_BULK_ACT_KEY_RX)
+                self.assertEqual(self.ran, [])
+                code, _, h = self.post(ck, [("kind", kind), ("back", "/fix?area=search"), ("confirmed", "1")] + ids +
+                                       [("cmd", k) for k in keys])
+                self.assertEqual(code, 303)
+                msg = list(self.svc.flash.values())[-1]
+                self.assertEqual(len(self.ran), 2, msg)
+                self.assertIn(f"{spec['verb']}: 2 commands sent.", msg)
+                for a in self.ran:
+                    self.assertIn("--bulk=2", a)
+                    self.assertTrue(any(x.startswith("--do=") and x[5:] in spec["dos"] for x in a), a)
+        self.assertEqual(S.fix_bulk_key({"do": "plex-refresh", "rk": "901"}), "plex-refresh|||||901|")
+
+    def test_key_library_agrees_with_arrtool_instance_names(self):
+        # the confirm's library part is arrtool's own instance-name pattern: what one accepts, the other does
+        rx = S.FIX_BULK_ACT_KEY_RX
+        for name in ("radarr", "a" * 101, "Sonarr_4K.x-1"):
+            self.assertTrue(T.INSTANCE_NAME_RX.match(name), name)
+            self.assertTrue(rx.match(f"search|{name}|5||||"), name)
+        for name in ("a" * 102, ".x", "-x", "a b", "a/b"):
+            self.assertFalse(T.INSTANCE_NAME_RX.match(name), name)
+            self.assertFalse(rx.match(f"search|{name}|5||||"), name)
+        # an empty library: Refresh in Plex only
+        self.assertTrue(rx.match("plex-refresh|||||901|"))
+        for do in ("search", "unmonitor", "snooze", "refresh", "plex-refres", "plex-refreshx"):
+            self.assertFalse(rx.match(f"{do}||5||||"), do)
+
+    def test_skip_cap_fits_the_page_rate_limit(self):
+        # one press never asks for more than the page sends in ACT_BURST's window
+        for kind, spec in S.FIX_BULK_ACTS.items():
+            self.assertLessEqual(spec["max"], S.ACT_BURST[0], kind)
+        self.assertEqual(S.FIX_BULK_ACTS["snooze"]["max"], S.ACT_BURST[0])
+
+
 class RealowBulk(unittest.TestCase):
     """item 1: the Dubbed / Foreign-language bars' button, the same gate as the row's (REALLOW_POST)"""
 

@@ -342,6 +342,26 @@ class PerSeason(F.LsBase):
         self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [1, 1, 2])
         self.assertIn("still monitored", json.dumps(res))
 
+    def test_season_already_unmonitored_with_monitored_episodes_says_the_fix(self):
+        # review 1.0.9: the season's flag is already off, so no PUT changes it and Sonarr never sets its episodes;
+        # the refusal repeats every run, so it says how to fix it, plainly
+        self._episodes()
+        for s in self.sonarr.items[0]["seasons"]:
+            if s["seasonNumber"] == 1:
+                s["monitored"] = False
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(self.deletes(self.sonarr), [])
+        self.assertEqual([c for c in self.sonarr.calls if c[0] == "PUT"], [])
+        words = json.dumps(res)
+        self.assertIn("2 of their episodes are still monitored; no file deleted", words)
+        self.assertIn(json.dumps(T.LS_EPISODES_FIX)[1:-1], words)
+        self.assertIn("switch those episodes to unmonitored", T.LS_EPISODES_FIX)
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs",
+                               "leaving-soon.md"), encoding="utf-8") as fh:
+            doc = fh.read()
+        self.assertIn("switch those episodes to unmonitored", doc)
+        self.assertIn("That stop repeats every run until you fix it", doc)
+
     def test_seerr_kept_for_a_season_delete(self):
         self.cfg["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
         self.write_cfg()

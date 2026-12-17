@@ -156,6 +156,12 @@ its episodes were, and the bulk series editor does not do it at all. Sonarr v3 w
 Optimizearr does not rely on it:
 
 - After a per-season unmonitor it reads every episode of those seasons and stops, before any file is deleted, if one is still monitored.
+- That stop repeats every run until you fix it, for example when the season was already unmonitored but some of its
+  episodes were not. The refusal says how. In Sonarr, on the series page, either:
+  - switch those episodes to unmonitored, or
+  - switch the season to monitored, then back to unmonitored (that sets every episode in it).
+
+  The next run then goes ahead.
 - Turning a season on with **Monitor** sets all its episodes on, including ones you had switched off by hand.
 - The checks that decide whether the upgrade search will look at a file (To fix, the fix lanes) read the season's flag and each episode's own flag.
 

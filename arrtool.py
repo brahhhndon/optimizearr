@@ -29658,6 +29658,13 @@ def ls_unmonitor_now(u, now_rows):
     return dict(u, seasons=want) if want else None
 
 
+# what the owner does when a season is unmonitored but some of its episodes are not (Sonarr sets a season's episodes
+# only when the season's own flag changes): said in each refusal, so a refusal that repeats every run has its fix
+LS_EPISODES_FIX = ("Fix it in Sonarr: on the series page, switch those episodes to unmonitored, or switch the season "
+                   "to monitored and back to unmonitored (that sets every episode in it). The next run then goes "
+                   "ahead.")
+
+
 def season_episodes_monitored(cli, series_id, seasons):
     """ids of the episodes in these seasons that the arr still lists as monitored. Read from /episode, one by one:
     a season's own monitored flag is not taken to say what its episodes are (Sonarr's series PUT sets them to match
@@ -29696,7 +29703,7 @@ def execute_unmonitor_seasons(cli, cur, rows, log, readback=True):
             left = season_episodes_monitored(cli, u["id"], want)
             if left:
                 die(f"read-back: {u.get('title')} season(s) {sorted(want)} are unmonitored, but {len(left)} of their "
-                    "episodes are still monitored")
+                    f"episodes are still monitored. {LS_EPISODES_FIX}")
         done += 1
     if done:
         log(f"  unmonitored the past-deadline seasons of {done} series (Leaving Soon per_season; files kept)")
@@ -30294,7 +30301,7 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     if left:
         cli.monitor_target = None
         return False, (f"{r['title']}: season(s) {', '.join(str(s) for s in seasons)} are unmonitored, but "
-                       f"{len(left)} of their episodes are still monitored; no file deleted")
+                       f"{len(left)} of their episodes are still monitored; no file deleted. {LS_EPISODES_FIX}")
     gone = []
     try:
         cli.ls_delete_paths = set(paths)
@@ -32922,7 +32929,7 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 # journal line; --bulk=N says how many commands the press sends, and a press past the command's cap is refused here as
 # well as in the service. Never a delete, a move, a removal or a monitor turned on.
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
-                "snooze": 50, "snooze-series": 50}
+                "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
 
 
 def bulk_act_refusal(do, n):
