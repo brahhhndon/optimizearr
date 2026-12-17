@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts Radarr and
   Sonarr back as they were, and removing the container removes everything else.<br>
-  <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;4,000&nbsp;offline&nbsp;tests</sub>
+  <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;7,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -302,7 +302,7 @@ unless a top x265 encode turns up, so some titles never shrink. Nothing is re-en
 Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
 night on the maintainer's own Unraid server. What keeps that honest:
 
-- **Over 4,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **Over 7,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
   Deluge, rTorrent and qBittorrent.
 - **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its

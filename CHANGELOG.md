@@ -51,6 +51,9 @@ from page to page. One new writer, off until you turn it on through a red confir
   Read only and add-on libraries refused, a dry run first that lists each file and the release the arr's history says
   it came from (and whether that release could be grabbed again), **Undo this run…** on Activity log → Undo. The
   Subtitles confirm says that nothing in the scoring looks for subtitles. CLI: `relabel-real` (84 commands now).
+  Its writes are journaled as the new kinds `replace-real` (one row per
+  file: the library, file id, title, reason, and the release group before and after) and `replace-real-undo` (an
+  Undo puts each file's old release group back); both show on the Activity log.
 - **Left as they are** rows give one next step: **Monitor this title…** / **Monitor season N…**, an unmonitored
   episode (the check now looks at episodes), or **Apply the plan first**. A Monitor… confirm says that monitoring
   turns on the arr's own search and that a title Leaving Soon unmonitored counts as kept once monitored again.
@@ -73,7 +76,9 @@ from page to page. One new writer, off until you turn it on through a red confir
 **Ranks in one library**
 - **Move a group in one library only:** What if, Changes' Move a group and `what-if --move GROUP=TIER --library
   NAME` rank a group differently in one Managed library (Edge2020 up in Disney only); only that library's formats
-  change. `rank-moves.json` becomes **schema 2** with a `libraries` section; a file with no library move is still
+  change. Ranks and What if say that moving a group in one library moves only that group, while overriding a rank's
+  score on Changes moves every group in that rank. `rank-moves.json` becomes **schema 2** with a `libraries`
+  section; a file with no library move is still
   written as schema 1 so 1.0.7 can read it. Roll back… works across the change. A file with a newer schema stops
   every command in one sentence naming the version that wrote it. `verify` fails for a library whose saved move
   can't be laid on, so the sweep stays locked.
@@ -84,11 +89,16 @@ from page to page. One new writer, off until you turn it on through a red confir
   or can't be undone, grey is when you have time. Status' verdict is **Review N problems →**; tiles colour only when
   something isn't fine; a **Disk** tile shows the free space of the library that fills first and the weeks left.
   The sidebar's foot says the upgrade search's state, Report only and free space.
-- **Tasks:** sortable headings (Job, Result, Last run, Took, Next), filter chips (Findings, Failed or needs a
+- **Status:** Recent upgrades lists the newest five (it was three). **Problems** are amber now (they were violet) and
+  **To decide** is grey (it was amber).
+- **Tasks:** each job carries a badge: amber **Changes things** for a writer that writes when it runs, grey **Reads
+  only (its writing switch is off)** for a writer that only reports now, grey **Reads only** for the rest.
+  Sortable headings (Job, Result, Last run, Took, Next), filter chips (Findings, Failed or needs a
   setting, Writers, Off), one short line a job, Took right-aligned.
 - **Activity log:** a write is one row (attempt and outcome together), named by its title with what changed, a run's
   writes are one line with a count; **Runs and how to undo them** is at the top. **Apps** and **Indexers** sort and
   filter their tables and say a column that is the same for every row once, above its table.
+  Indexers' results table is now **Grab results by indexer**.
 - **Settings:** each card is its own form (**Saves this card only**, *Saved at 14:05*); a **Report only** card;
   **Turn Leaving Soon on…** (a red confirm) replaces hand-editing a file in Leaving Soon's step 2; Full width is a
   field of the General card; keys read from the arrs' own settings fold into one row; Help's A-Z letters stay in view.

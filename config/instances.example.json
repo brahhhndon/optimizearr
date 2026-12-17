@@ -330,7 +330,8 @@
  "_sub_audit_example": {
   "_about": "Rename to \"sub_audit\" to choose the languages you watch in (default: import_check.languages, else English). A file whose audio is in none of them needs a subtitle in one of them. instances: per-library languages; skip_instances: libraries not to check.",
   "languages": ["English"],
-  "instances": {}
+  "instances": {},
+  "low_score_real_groups": false
  },
  "_seerr_example": {
   "_about": "Rename to \"seerr\" for requests-audit: why each open request isn't in Plex yet. Seerr, Overseerr and Jellyseerr all work (Settings → General → API Key, in the variable api_key_env names). days: how far back to look.",
