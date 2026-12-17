@@ -291,7 +291,7 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 - **Configarr:** paste `dist/configarr/<app>.yml`. The definitions are inline, so you don't need a custom guide repo.
 - **Recyclarr:** add this repo as a custom guide source, then use `dist/recyclarr/<app>.yml`. See [docs/FAQ.md](FAQ.md).
 - **Profilarr:** `dist/profilarr/` is a Profilarr v2 database (pcd.json + ops). Copy it into a repo of its own and add that in Profilarr. See [docs/kubernetes.md](kubernetes.md#profilarr).
-- **No rollout gate here.** The exports carry the 1.0.9 size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, and nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds).
+- **No rollout gate here.** Each export says so at the top (a comment, or the description in `pcd.json`), with what to do: keep upgrades off and check the new scores with a preview first. The exports carry the 1.0.9 size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, and nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds).
 - **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the upgrade search. Those need the tool, not just its exported formats.
 
 ## Undoing and uninstalling
