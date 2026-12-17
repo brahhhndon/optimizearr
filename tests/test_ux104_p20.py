@@ -359,7 +359,8 @@ class ReviewFixes(unittest.TestCase):
         row = h.split("id='job-plex-check'", 1)[1].split("</tr>", 1)[0]
         self.assertIn("nothing compared", row)
         self.assertNotIn("p-ok'>OK", row)
-        self.assertIn("1 job on: 1 with nothing compared", text(h))
+        self.assertIn("1 job on", text(h))
+        self.assertIn("<li>1 with nothing compared: Plex check</li>", h)
 
     def test_jobs_fold_gray_for_an_older_clean_headline(self):
         pc = {"at": "2026-12-10T10:00:00", "counts": {},

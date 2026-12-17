@@ -19133,7 +19133,7 @@ div.addc form.frow{grid-template-columns:170px minmax(0,1fr) minmax(140px,max-co
 div.wnrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px 0}div.wnrow>.wnk{flex:0 0 128px;
 color:var(--mut);font-size:13px}div.wnrow>.acts,div.wnrow>.ovb{margin:0}
 @media (max-width:760px){div.wnrow>.wnk{flex-basis:100%}}
-section.applysum.tone-bad{border-left-color:var(--bad)}p.applyfail{margin:0 0 10px}table.simwhy{width:auto;max-width:100%}table.simwhy td.num,table.simwhy th.num{padding-left:28px}
+section.applysum.tone-bad{border-left-color:var(--bad)}div.applyfail{margin:0 0 10px}div.applyfail>p{margin:0}div.applyfail>p+p{margin-top:4px}table.simwhy{width:auto;max-width:100%}table.simwhy td.num,table.simwhy th.num{padding-left:28px}
 @media (max-width:760px){div.addc form.frow{grid-template-columns:minmax(0,1fr)}
 div.addc form.frow .ctl>:is(select,input:not([type=checkbox]):not([type=radio])){width:100%;min-width:0;max-width:100%}
 div.addc form.frow .ctl>span.mut{display:none}}
@@ -28044,11 +28044,12 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
             continue
         involved += 1
         # one fold per library: a long page with several, each opened or closed on its own
+        # 1.0.9: files and grabs, each its own line
         out.append(f"<section class=fold><details open><summary><h2>{_e(n)}</h2></summary><p>Files: "
                    f"{tone_n(c['files_up'], 'up', 'ok')}, "
-                   f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group · Grabs: "
-                   f"{tone_n(c['grabs_up'], 'up', 'ok')}, {tone_n(c['grabs_down'], 'down', 'bad')} of "
-                   f"{c['grabs_checked']}</p>")
+                   f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group"
+                   f"<span class=fixline>Grabs: {tone_n(c['grabs_up'], 'up', 'ok')}, "
+                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>")
         for kind, rows, key in (("Files on disk", res["files"], "files"), ("Recent grabs", res["grabs"], "grabs")):
             if not rows:
                 continue
@@ -28840,6 +28841,33 @@ def tasks_filter_ok(show, x, is_on):
     return not is_on
 
 
+# the Tasks tally's states, in its order: (kind, words for one, words for more, the Tasks filter showing them, names?)
+TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "running", "running", "", True),
+               ("queued", "queued", "queued", "", True), ("setup", "needs setup", "need setup", "failed", True),
+               ("fixed", "probably fixed", "probably fixed", "", True),
+               ("findings", "with findings", "with findings", "findings", True), ("ok", "OK", "OK", "", False),
+               ("unchecked", "with nothing compared", "with nothing compared", "", True),
+               ("waiting", "waiting for an app", "waiting for an app", "", True), ("held", "held", "held", "", True),
+               ("never", "not run yet", "not run yet", "", False))
+
+
+def tasks_tally_lines(on, counts):
+    """the Tasks tally under "N jobs on": one line a state ("2 failing: Library audit, Config check. Show them"),
+    naming its jobs (NAMED_COUNT_MAX, then "and N more") and linking the Tasks filter that shows them where there is
+    one; OK and not run yet are counts only. Escaped HTML lines. Links only: no write"""
+    out = []
+    for k, one, many, show, named in TASKS_TALLY:
+        n = counts.get(k, 0)
+        if not n:
+            continue
+        names = [job_label(x[2])[0] for x in on if x[4] == k] if named else []
+        line = _e(named_count_words(n, one, many, names))
+        if show:
+            line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
+        out.append(line)
+    return out
+
+
 def tasks_first_line(line):
     """a job's sentence as one short line on Tasks: the lead-in "Reads only." dropped (its badge says it), the first
     sentence, held to about 90 characters -> (the line, whether words were left out of it)"""
@@ -28977,16 +29005,10 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                 + "</td>" + ("" if short else f"<td>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")
                 + f"<td>{nxt}</td><td>{act}</td></tr>")
-    tally = ", ".join(f"{counts[k]} {lbl}" for k, lbl in (("failed", "failing"), ("running", "running"),
-                                                           ("queued", "queued"), ("setup", "need setup"),
-                                                           ("fixed", "probably fixed"),
-                                                           ("findings", "with findings"),
-                                                           ("ok", "OK"), ("unchecked", "with nothing compared"),
-                                                           ("waiting", "waiting for an app"),
-                                                           ("held", "held"), ("never", "not run yet"))
-                      if counts[k])
-    # every job that is on is counted, as the Status page's Tasks tile counts them ("N jobs on")
-    tally = f"{plural(len(on), 'job')} on" + (f": {tally}" if tally else "")
+    # every job that is on is counted, as the Status page's Tasks tile counts them ("N jobs on"); then one line a
+    # state, naming its jobs (to NAMED_COUNT_MAX, then "and N more"), linked to the Tasks filter that shows them
+    tally_lines = tasks_tally_lines(on, counts)
+    tally = f"{plural(len(on), 'job')} on"
     # out of date: the same count as Run all out of date and Status (Service.out_of_date_jobs), when it is known
     n_old = counts["old"] if old_n is None else _int(old_n)
     ood_line = ""
@@ -29004,7 +29026,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "Green worked, blue found something, amber needs a setting, red failed.",
                    "Each dot links to that run in the log. A faded dot's run is no longer in the lines the log page "
                    "shows."]
-    out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}.</p>{ood_line}"
+    tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
+    out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut>{_e(tally)}</p>"
+           + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"</div>{ood_line}"
            "<details class=hmore><summary>What the pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
@@ -29319,9 +29343,15 @@ def status_lists(st):
         ew = error_words(re.sub(r"^(?:apply failed|APPLY FAILED):\s*", "", str(ap).strip(), flags=re.I))
         # its button is Run plan again, so the words end there too, not on "check again"
         ew = ew._replace(tail=ew.tail.replace("then check again.", "then run plan again."))
-        broken.append(row("bad", "<b>Apply failed</b>: " + error_html(ew._replace(head=said_mid(ew.head))) +
-                          "<span class=fixline>Some changes may "
-                          "have gone through and others not. Run plan again: it lists what is still different.</span>",
+        found = apply_check_items(ap)
+        # 1.0.9: what a check after Apply found, one thing a line, the exact line under them
+        said_ = ((f"<span class=errp>Applied, but a check after it found {plural(len(found), 'thing')}:</span>"
+                  + "".join(f"<span class=fixline>{_e(x if x[-1:] in '.!?:' else x + '.')}</span>" for x in found)
+                  + error_detail_html(str(ap).strip())) if found else
+                 error_html(ew._replace(head=said_mid(ew.head))))
+        broken.append(row("bad", "<b>Apply failed</b>: " + said_ +
+                          "<span class=fixline>Some changes may have gone through and others not.</span>"
+                          "<span class=fixline>Run plan again: it lists what is still different.</span>",
                           "<a class='btn small' href='/changes#plan'>Run plan again →</a>"))
     ra = st.get("restored_after_apply")
     if ra:
@@ -34800,8 +34830,13 @@ def apply_failed_html(ap, pl=None):
     if not w:
         return ""
     head, _, rest = w[0].partition(": ")
-    rest = _e(rest).replace("Undo an apply", "<a href='/backups'>Undo an apply</a>")
-    return (f"<p class=applyfail><b class=bad>{_e(head).replace(chr(0), when_text(ap['at']))}:</b> {rest}</p>")
+    # 1.0.9: what failed, what is still written, what to do, each on its own line (the same words)
+    err, sep, after = rest.partition(" What was written before the error is still in ")
+    still, _, todo = after.partition(". ")
+    lines = [err, f"What was written before the error is still in {still}.", todo] if sep and todo else [rest]
+    lines = [_e(x).replace("Undo an apply", "<a href='/backups'>Undo an apply</a>") for x in lines]
+    return (f"<div class=applyfail><p><b class=bad>{_e(head).replace(chr(0), when_text(ap['at']))}:</b> {lines[0]}</p>"
+            + "".join(f"<p>{x}</p>" for x in lines[1:]) + "</div>")
 
 
 def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None):
@@ -34848,11 +34883,13 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     # nothing to change in this plan (a Managed library is not "left alone")
     ro_ = [n for n, m, _ in alone if m == "protect"]
     calm = [(n, m, ld) for n, m, ld in alone if m != "protect"]
+    # 1.0.9: each kind its own line, the libraries as chips (sc_chips), never a list inside a sentence
     if calm:
-        out.append("<p><b>Nothing to change:</b> " + ", ".join(
-            _e(n) + (f" ({_e(mode_words(m, ld))})" if m not in ("tiered", "?") else "") for n, m, ld in calm) + ".</p>")
+        out.append("<div class=sc><div class=sc-block><p><b>Nothing to change:</b></p>" + sc_chips(
+            [n + (f" ({mode_words(m, ld)})" if m not in ("tiered", "?") else "") for n, m, ld in calm]) + "</div></div>")
     if ro_:
-        out.append(f"<p><b>Read only, never written:</b> {_e(', '.join(ro_))}.</p>")
+        out.append(f"<div class=sc><div class=sc-block><p><b>Read only, never written:</b></p>{sc_chips(ro_)}"
+                   "</div></div>")
     # the fine print last, under the lists it is about
     out.append(confirm_lines(detail="The config files are <code>instances.json</code> and <code>rank-moves.json</code>, "
                                     "kept in <code>state/config-backups</code>."))
@@ -35990,8 +36027,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
                        "saved in this table come later, a few a day, once the <a href='/search#sweep'>upgrade search</a> is "
                        "on.</p>")
         if still:
-            out.append(f"<p class=mut>Nothing changes in the other {plural(len(still), 'managed library', 'managed libraries')}"
-                       f": {_e(', '.join(still))}.</p>")
+            out.append(f"<div class=sc><div class=sc-block><p class=mut>Nothing changes in the other "
+                       f"{plural(len(still), 'managed library', 'managed libraries')}:</p>{sc_chips(still)}</div></div>")
     if notes:
         out.append("<ul class=applywarn>" + "".join(f"<li>⚠ Before you apply: {_e(x)}</li>" for x in notes)
                    + "</ul>")
@@ -36021,10 +36058,11 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         out.append(fblock)
     if rows:
         ro = [str(x) for x in cs.get("read_only") or []]
-        ro_line = (f" {plural(len(ro), 'read-only library', 'read-only libraries')} {'is' if len(ro) == 1 else 'are'} "
-                   "left out: <a href='#readonly'>why ↓</a>" if ro else "")
+        # two facts, two lines (1.0.9)
+        ro_line = (f"<p class=mut>{plural(len(ro), 'read-only library', 'read-only libraries')} "
+                   f"{'is' if len(ro) == 1 else 'are'} left out: <a href='#readonly'>why ↓</a></p>" if ro else "")
         out.append("<p class=mut>Each library's changes, line by line, are in <a href='#plan'>the Plan step</a>, with the "
-                   f"<a href='#estimate'>Estimate</a>.{ro_line}</p>")
+                   f"<a href='#estimate'>Estimate</a>.</p>{ro_line}")
     out.append("</section>")
     return "".join(out)
 
@@ -37686,9 +37724,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}, "
                              "availability "
                              f"{availability_text(qbs.get('availability'))}" + (", private" if qbs.get("private") else ""))
-            if notes:
-                r = dict(r, detail=(r.get("detail") if isinstance(r.get("detail"), str) else "") + " · " +
-                         " · ".join(notes))
+            # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
+            notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes)
             # the command line only where the row has no Import… button doing the same job, and never where Import…
             # was withheld as unsafe (a Usenet download whose arr may delete it after import)
             r_acts = queue_acts(r, libs, marks)
@@ -37717,7 +37754,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                        f"{queue_rel_html(r.get('release'))}</td>"
                        f"<td>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
                        # V14: Why reads label over value on a phone on every row, short or long
-                       f"<td data-stk>{why_html}{ia_html}</td><td{' class=bad' if r.get('error') else ''}>"
+                       f"<td data-stk>{why_html}{notes_html}{ia_html}</td><td{' class=bad' if r.get('error') else ''}>"
                        f"{queue_state_html(state, r, mark)}</td><td class='act fx'><div class=acts>"
                        + queue_act_cell(r, libs, marks, rid) + "</div></td></tr>")
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
@@ -39493,12 +39530,15 @@ def upgrade_space_html(r, n):
                 bits.append(f"{count_words(ot.get('sized'), 'other replacement')} (a lower, the same or an unknown "
                             "score) "
                             + (f"saved {_e(bytes_signed(o_s))}" if o_s >= 0 else f"grew {_e(bytes_signed(-o_s))}"))
-            split = "; ".join(bits)
+            split = bits
         else:
-            split = (f"{count_words(x.get('grew'), 'replacement')} grew a file, "
-                     f"+{_e(bytes_signed(_int(x.get('grew_bytes'))))}" if _int(x.get("grew")) else "")
-        if split:
-            splits.append(f"{_e(d)} days: {split}")
+            split = [f"{count_words(x.get('grew'), 'replacement')} grew a file, "
+                     f"+{_e(bytes_signed(_int(x.get('grew_bytes'))))}"] if _int(x.get("grew")) else []
+        if len(split) == 1:
+            splits.append(f"{_e(d)} days: {split[0]}.")
+        elif split:
+            # 1.0.9: the upgrades and the other replacements each a line under the window's days, never joined by "; "
+            splits.append(f"{_e(d)} days:" + "".join(f"<span class=fixline>{x}.</span>" for x in split))
         if saved < 0:
             grew_w.append(f"<b class=warn>{_e(arrtool.fmt_bytes_signed(-saved))}</b> ({_e(d)} days)")
         else:
@@ -39513,7 +39553,7 @@ def upgrade_space_html(r, n):
     if not out:
         return ""
     # 1.0.9 item 17: saved, grew and each window's split on a line of their own, never run on with ". "
-    return "".join(f"<p>{x}</p>" for x in out) + "".join(f"<p class=mut>{sp_}.</p>" for sp_ in splits)
+    return "".join(f"<p>{x}</p>" for x in out) + "".join(f"<p class=mut>{sp_}</p>" for sp_ in splits)
 
 
 def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None, loops=None):
@@ -43132,6 +43172,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         facts.append(title_goal_words(res))
     if res.get("upgrades") is False and not not_out:
         facts.append("upgrades off")
+    # the size and the file count are one pair ("12.3 GB on disk · 1 file"); every other fact its own line
+    tfacts = ([" · ".join(facts[:2])] + facts[2:] if len(facts) > 1 and facts[0].endswith(" on disk") else facts)
+    tfacts = [sentence(x) for x in tfacts]
     ids = [f"{w} {res[k]}" for k, w in (("tmdbId", "TMDB"), ("tvdbId", "TVDB"), ("imdbId", "IMDb")) if res.get(k)]
     hero_acts = []
     if movie and not not_out:             # an announced film: nothing for the upgrade search to skip yet
@@ -43161,7 +43204,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
            f"<div class=pills>{title_mon_pill(mon)}{' '.join(pills)} "
            f"{title_skip_pill(ctx, lib, item, libs, app, name, back)}</div>"
            + verdict + (f"<div class=path>{_e(res['path'])}</div>" if res.get("path") else "")
-           + (f"<p>{_e(' · '.join(facts))}</p>" if facts else "") + (f"<p class=mut>{_e(' · '.join(ids))}</p>" if ids else "")
+           # 1.0.9: the size and file count, the goal, upgrades off: each a line
+           + (f"<p class=tfacts>{'<br>'.join(_e(x) for x in tfacts)}</p>" if tfacts else "")
+           + (f"<p class=mut>{_e(' · '.join(ids))}</p>" if ids else "")
            + (f"<div class=acts>{''.join(hero_acts)}</div>" if any(hero_acts) else "") + "</section>"]
     files = [f for f in res.get("files") or [] if isinstance(f, dict)]
     if movie:
@@ -61549,15 +61594,18 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     if br:
         body = [f"<h3>Cloudflare cache <span class=mut>{_e(br.get('version'))}</span></h3>"]
         if br.get("error"):
-            body.append(f"<p class=bad>{_e(friendly_error(br['error']))}<span class=fixline> Is the cache container "
-                        "running? The Apps check reads it again: <a href='/system/tasks#job-fleet'>Tasks → Apps "
-                        "check</a>.</span></p>")
+            body.append(f"<p class=bad>{_e(friendly_error(br['error']))}<span class=fixline>Is the cache container "
+                        "running?</span><span class=fixline>The Apps check reads it again: "
+                        "<a href='/system/tasks#job-fleet'>Tasks → Apps check</a>.</span></p>")
         else:
             c = br.get("counters") if isinstance(br.get("counters"), dict) else {}
             hr = br.get("hit_rate")
-            body.append(f"<p>Cookie hit rate <b>{'n/a' if not isinstance(hr, (int, float)) else f'{hr * 100:.1f}%'}</b>"
-                        f" · {plural(c.get('requests', 0), 'request')}, {plural(c.get('solves', 0), 'solve')}, "
-                        f"{_int(c.get('solve_failures', 0))} failed · {plural(br.get('hosts'), 'site')}</p>")
+            hr_w = 'n/a' if not isinstance(hr, (int, float)) else f'{hr * 100:.1f}%'
+            # 1.0.9: one fact a line (the hit rate, the counts, the sites)
+            body.append(f"<div class=sc><ul class='sc-facts cfstats'><li>Cookie hit rate <b>{hr_w}</b></li>"
+                        f"<li>{plural(c.get('requests', 0), 'request')}, {plural(c.get('solves', 0), 'solve')}, "
+                        f"{_int(c.get('solve_failures', 0))} failed</li><li>{plural(br.get('hosts'), 'site')}</li>"
+                        "</ul></div>")
             bo = br.get("backoff") or []
             body.append(f"<p class='{'warn' if bo else 'ok'}'>" + ("Backing off:" if bo else "No site backing off")
                         + "</p>" + ("<ul class=alist>" + "".join(
@@ -68984,8 +69032,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pre_apply = name.startswith("pre-apply-")
                 return self._send(200, render_confirm(
                     "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2>" + restore_dry_run_html(text, inst)
-                    + "<p class=warn>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
-                                                             else None, after_apply=pre_apply) + "</p>"
+                    + "<p class='warn rcnote'>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
+                                                                      else None, after_apply=pre_apply, lines=True)
+                    + "</p>"
                     "<p>A backup of the library as it is now is taken first. The upgrade search is held until the "
                     "config check passes again, which needs your config to match the restored library (see above).</p>"
                     "<p><b>Undo:</b> restore the backup it takes first (a Restore… button for it appears on Undo an "

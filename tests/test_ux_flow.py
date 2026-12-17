@@ -301,7 +301,8 @@ class TasksAndLogs(unittest.TestCase):
         jobs = {"a": {"enabled": True, "rc": 0}, "b": {"enabled": True}, "c": {"enabled": True, "rc": 0,
                                                                               "summary": "HELD: x"}}
         h = S.render_jobs(jobs, None)
-        self.assertIn("3 jobs on: 1 OK, 1 held, 1 not run yet", h)
+        self.assertIn("<p class=mut>3 jobs on</p><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
+                      "<li>1 not run yet</li></ul>", h)
 
     def test_sweep_top_row(self):
         st = {"sweep": {"enabled": True, "state": "running", "reason": ""}, "sweep_day": {"searches": 12, "grabs": 2},

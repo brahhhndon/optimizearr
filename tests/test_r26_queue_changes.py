@@ -141,7 +141,7 @@ class FailedApply(unittest.TestCase):
 
     def test_f3_the_lead_card_and_the_confirm_say_it_first(self):
         h = S.apply_failed_html(FAILED)
-        self.assertTrue(h.startswith("<p class=applyfail><b class=bad>The last Apply failed <time"))
+        self.assertTrue(h.startswith("<div class=applyfail><p><b class=bad>The last Apply failed <time"))
         self.assertIn("<a href='/backups'>Undo an apply</a>", h)
         c = S.apply_confirm_text({"plan": ""}, PD, {"instances": {}}, failed=h)
         self.assertLess(c.index("The last Apply failed"), c.index("What happens:"))
@@ -195,8 +195,8 @@ class ChangesPage(unittest.TestCase):
                              "radarr-anime": {"mode": "tiered"}, "radarr-4k": {"mode": "protect"},
                              "sonarr-4k": {"mode": "addon"}}}
         h = S.apply_confirm_text({"plan": ""}, PD, cfg)
-        self.assertIn("<b>Nothing to change:</b> radarr-anime, sonarr-4k (Language guards only).", h)
-        self.assertIn("<b>Read only, never written:</b> radarr-4k.", h)
+        self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["radarr-anime", "sonarr-4k (Language guards only)"]), h)
+        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), h)
         self.assertNotIn("Left alone", h)
         self.assertGreater(h.index("<summary>Details</summary>"), h.index("Read only, never written"))
         pd = dict(PD, foreign=[{"instance": "radarr", "name": "MP4"}])

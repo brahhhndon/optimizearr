@@ -551,7 +551,9 @@ Settings' Save buttons are off, with links to review or discard them.
    Apply off, nothing). When the strip has the green Apply…, the box below says in words what Apply does instead of
    showing a second button.
    The Apply confirm and its result say **Renamed** (formats of yours the plan takes over) apart from **Updated**,
-   each on its own line under the library's counts with the format names as chips.
+   each on its own line under the library's counts with the format names as chips. The confirm lists the libraries
+   with **Nothing to change** and the **Read only, never written** ones the same way, as chips under a line each; a
+   failed last Apply reads first, in red, as three lines: what failed, what is still written, what to do.
 
    **Held back until you fix it** comes next when the plan holds something back: which library, what (moves out of
    Keep or Efficient) and why (a title on the lists that the library no longer has, named), then what to do (correct
@@ -1140,7 +1142,10 @@ button at all.
   until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
-- **Tasks and logs → Tasks** (`/system/tasks`): each job's name carries a badge for what it does now: amber
+- **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming
+  its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
+  audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *3 not run yet*. Each job's name carries a badge for
+  what it does now: amber
   **Changes things** for a writer that writes when it runs, gray **Reads only (its writing switch is off)** (or
   *Report only is on*, *not set up yet*) for a writer that only reports now, gray **Reads only** for the rest. Every
   job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to

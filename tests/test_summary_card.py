@@ -168,5 +168,104 @@ class UpgradeSpaceLines(unittest.TestCase):
         self.assertNotIn(". Replacements", h)
 
 
+class TasksTally(unittest.TestCase):
+    """the Tasks tally: "N jobs on", then one state a line naming its jobs, linked to the filter that shows them"""
+
+    def test_one_state_a_line_with_names_and_filter_links(self):
+        jobs = {"audit": {"enabled": True, "rc": 1, "summary": "boom", "fails": 1},
+                "verify": {"enabled": True, "rc": 1, "summary": "boom", "fails": 1},
+                "fleet": {"enabled": True, "rc": 0, "summary": "ok"},
+                "posters": {"enabled": True}}
+        h = S.render_jobs(jobs, None, log_links=True)
+        m = re.search(r"<div class='sc jtally'><p class=mut>4 jobs on</p><ul class='sc-facts mut'>(.*?)</ul></div>", h)
+        lis = re.findall(r"<li>(.*?)</li>", m.group(1))
+        self.assertEqual(lis[0], "2 failing: " + S.job_label("audit")[0] + ", " + S.job_label("verify")[0]
+                         + ". <a href='/system/tasks?show=failed'>Show them</a>")
+        self.assertEqual(lis[1:], ["1 OK", "1 not run yet"])
+
+    def test_names_stop_at_the_cap_and_a_state_with_no_filter_is_not_linked(self):
+        on = [(0, i, f"j{i}", {}, "held", "") for i in range(10)]
+        lines = S.tasks_tally_lines(on, {"held": 10})
+        self.assertEqual(lines, ["10 held: j0, j1, j2, j3, j4, j5, j6, j7 and 2 more"])
+        one = S.tasks_tally_lines([(0, 0, "x", {}, "findings", "")], {"findings": 1})
+        self.assertEqual(one, ["1 with findings: x. <a href='/system/tasks?show=findings'>Show it</a>"])
+        self.assertEqual(S.tasks_tally_lines([], {}), [])
+
+
+class RemainingRunOnLines(unittest.TestCase):
+    """1.0.9: the last packed lines, one fact a line (the words unchanged)"""
+
+    def test_apply_failed_is_three_red_card_lines(self):
+        ap = {"at": "2026-12-08T03:00:00", "rc": 1, "summary": "APPLY FAILED: radarr: PUT /customformat/12: HTTP 500"}
+        h = S.apply_failed_html(ap)
+        self.assertEqual(h.count("<p>"), 3)
+        self.assertIn("</p><p>What was written before the error is still in Radarr.</p><p>Check Radarr is running", h)
+        joined = re.sub(r"<[^>]+>", "", h.replace("</p><p>", " "))
+        self.assertIn(S.apply_failed_words(ap)[0].split(": ", 1)[1], joined)
+
+    def test_confirm_lists_untouched_libraries_as_chips(self):
+        cfg = {"instances": {"radarr": {"mode": "tiered"}, "radarr-4k": {"mode": "protect"},
+                             "sonarr": {"mode": "addon"}}}
+        h = S.apply_confirm_text({"plan": ""}, {"libraries": [{"instance": "radarr", "changes": 1}]}, cfg)
+        self.assertIn("<p><b>Nothing to change:</b></p><ul class=sc-chips><li><span class=chip>sonarr (", h)
+        self.assertIn("<p><b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), h)
+
+    def test_status_apply_failed_row_two_lines_and_each_found_thing(self):
+        lis = S.status_lists({"apply_failed": "POST-APPLY CHECKS FAILED: - lib-a: one; - lib-b: two", "jobs": {}})[0]
+        row = lis[0]
+        self.assertIn("found 2 things:</span><span class=fixline>lib-a: one.</span><span class=fixline>lib-b: two."
+                      "</span>", row)
+        self.assertIn("<code>POST-APPLY CHECKS FAILED: - lib-a: one; - lib-b: two</code>", row)
+        self.assertIn("<span class=fixline>Some changes may have gone through and others not.</span>"
+                      "<span class=fixline>Run plan again: it lists what is still different.</span>", row)
+
+    def test_restore_confirm_uses_the_lines_form(self):
+        with open(S.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        rx = r"<p class='warn rcnote'>\" \+ restore_config_note\(.{0,240}?lines=True\)"
+        self.assertRegex(src, re.compile(rx, re.S))
+
+    def test_upgrades_window_splits_upgrades_and_other_replacements(self):
+        sp = {"7": {"sized": 3, "saved": 5e9, "up": {"sized": 2, "saved": 4e9}, "other": {"sized": 1, "saved": 1e9}}}
+        h = S.upgrade_space_html({"space": sp}, "radarr")
+        self.assertIn("<p class=mut>7 days:<span class=fixline>2 upgrades saved 4.0 GB.</span><span class=fixline>"
+                      "1 other replacement (a lower, the same or an unknown score) saved 1.0 GB.</span></p>", h)
+        self.assertNotIn("; ", h)
+
+    def test_whatif_files_and_grabs_apart(self):
+        r = {"moves": [], "files_at": None, "grabs_at": None, "notes": [], "instances": {"radarr": {
+            "files": [], "grabs": [], "counts": {"files_up": 1, "files_down": 0, "files_checked": 3, "grabs_up": 0,
+                                                 "grabs_down": 0, "grabs_checked": 2}}}}
+        h = S.render_whatif(r, ["qxr", "none"], "Zed", "qxr")
+        self.assertRegex(h, r"involving the group<span class=fixline>Grabs: .* of 2</span></p>")
+        self.assertNotIn(" · Grabs", h)
+
+    def test_queue_notes_each_a_line(self):
+        rep = {"at": "x", "applied": False, "settings": {}, "safety_stop": [], "rows": [
+            {"instance": "radarr", "queue_id": 1, "downloadId": "D1", "title": "Some Movie", "release": "r",
+             "category": "unpacking", "detail": "waiting to unpack", "strikes": 1, "act": False, "waiting": "",
+             "unpack_waited": "waited 25 h to be unpacked", "score_gap": "the file scores 3, the release scored 9"}]}
+        h = S.render_queue(S.clean_report("queue", rep), None, "cmd")
+        self.assertIn("<div class='mut qnote'>the file scores 3, the release scored 9</div>"
+                      "<div class='mut qnote'>waited 25 h to be unpacked</div>", h)
+        self.assertNotIn("unpack · ", h)
+
+    def test_title_facts_one_a_line(self):
+        res = {"instance": "radarr", "id": 5, "app": "radarr", "title": "OakTree", "size": 2e9, "files_total": 1,
+               "files": [{"id": 1, "score": 10}], "cutoff": "Bluray-1080p", "upgrades": False}
+        h = S.render_title(res, {}, [], {"radarr": {"app": "radarr"}}, {})
+        m = re.search(r"<p class=tfacts>(.*?)</p>", h)
+        self.assertEqual(m.group(1).split("<br>")[0], S.size_text(2e9) + " on disk · 1 file")
+        self.assertTrue(m.group(1).split("<br>")[1].startswith("Upgrade until Bluray-1080p"))
+        self.assertEqual(m.group(1).split("<br>")[-1], "Upgrades off")
+
+    def test_cloudflare_stats_one_fact_a_line(self):
+        with open(S.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("<ul class='sc-facts cfstats'><li>Cookie hit rate", src)
+        self.assertIn("<span class=fixline>Is the cache container running?</span><span class=fixline>The Apps check",
+                      src.replace('"\n                        "', ""))
+
+
 if __name__ == "__main__":
     unittest.main()

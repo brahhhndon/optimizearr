@@ -105,7 +105,7 @@ class Summary(unittest.TestCase):
         self.assertIn("puts back each library's formats, profiles, size limits, naming and media management", h)
         # a library where nothing changes is not a row: it is named once, under the table
         self.assertNotIn("<b>binhex-radarr-docs</b></div></td>", h)
-        self.assertIn("Nothing changes in the other 1 managed library: binhex-radarr-docs.", h)
+        self.assertIn("Nothing changes in the other 1 managed library:</p>" + S.sc_chips(["binhex-radarr-docs"]), h)
 
     def test_unusual_library_note_links_settings(self):
         h = page()

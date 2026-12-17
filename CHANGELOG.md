@@ -60,6 +60,14 @@ same write you already had, one press for several titles, behind a confirm page 
   lines), step 2's last plan (when and how it went, then each count), the Apply confirm's Renamed and Updated (a line
   each, the names as chips), Status' grouped job failures and a restored library, a roll back's message, and the
   Upgrades space lines (one window a line). The words are the same.
+- **Tasks** starts with *N jobs on*, then one line a state that names its jobs and links the filter showing only
+  those (*2 failing: Library audit, Config check. Show them*), not one long run-on tally.
+- The last packed lines, one fact a line: the Apply confirm's **Nothing to change** and **Read only, never written**
+  libraries as chips; a failed Apply's red note (what failed, what is still written, what to do); Changes' other
+  managed libraries as chips and its footer's two facts; the Restore confirm's config note; Status' **Apply failed**
+  row and each thing a check after Apply found; the Cloudflare cache's stats and error; Upgrades' upgrades apart from
+  other replacements in each window; What if's files and grabs; a queue row's notes; a title's size, goal and
+  upgrades-off facts. The words are the same.
 - **Replaced with a worse file** and Looping titles: one card per title with a plain verdict, a Was / Now pair with the
   score change as a colored number, a timeline for three or more imports, one **Explain**, and one recommended button.
 - Phone layout fixes on Organize, Tasks and Dubbed / Subtitles To fix.
