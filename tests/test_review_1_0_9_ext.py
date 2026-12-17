@@ -156,6 +156,8 @@ class StickyBar(unittest.TestCase):
         self.assertEqual(css_context("section:has(form.bulk.stick){overflow:visible}"), [])      # every width
         self.assertNotIn("section.fold:has(input.bsel:checked){overflow:visible}", S.CSS)       # not only ticked
         self.assertIn("div.bx{overflow-x:auto;max-width:100%}", S.CSS)
+        # nothing scrolls the bar sideways any more: a long label wraps on a phone (the layout check found one)
+        self.assertIn("@media (max-width:760px){form.bulk.stick button{white-space:normal;max-width:100%;", S.CSS)
         self.assertIn(":not(div.bx table)>tbody>tr:first-child:has(>th)>th{", S.CSS)          # no sticky th in one
 
     def test_its_tables_get_their_own_sideways_scroller(self):

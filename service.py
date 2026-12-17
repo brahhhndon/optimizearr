@@ -70448,6 +70448,8 @@ CSS += (
     # (section{overflow-x:auto}) would hold it, so a section with a sticky bar has none, ticked or not, on every
     # width. Its tables scroll sideways in their own box instead (div.bx, put round them by stick_scrollers)
     "\nsection:has(form.bulk.stick){overflow:visible}div.bx{overflow-x:auto;max-width:100%}"
+    # nothing scrolls the bar sideways now: a long button label wraps inside it on a phone
+    "@media (max-width:760px){form.bulk.stick button{white-space:normal;max-width:100%;text-align:left}}"
     "@media (max-width:1099px){div.bx:has(>table:not(.cards)){background:"
     "linear-gradient(to right,var(--panel) 30%,transparent) left center/40px 100% no-repeat local,"
     "linear-gradient(to left,var(--panel) 30%,transparent) right center/40px 100% no-repeat local,"
