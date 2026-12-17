@@ -92,6 +92,10 @@ from page to page. One new writer, off until you turn it on through a red confir
 - **Settings:** each card is its own form (**Saves this card only**, *Saved at 14:05*); a **Report only** card;
   **Turn Leaving Soon on…** (a red confirm) replaces hand-editing a file in Leaving Soon's step 2; Full width is a
   field of the General card; keys read from the arrs' own settings fold into one row; Help's A-Z letters stay in view.
+- **Profiles** opens only the library with something to see (a change on the next Apply, a staged edit) and lists an
+  Allowed quality per line. **Changes** shows the libraries that change first, the rest in one quiet fold.
+  **Upgrades** marks a "worse" copy that only beat a legacy import label's score (*replaced a legacy label*) and can
+  show real downgrades alone.
 - Tables fit their cards (Storage, Legacy labels), Storage's pager jumps to a page, long tables keep their
   header in view, empty lists are one quiet line with the next step, and every link, button and field shows a ring
   for the keyboard and a hover.
