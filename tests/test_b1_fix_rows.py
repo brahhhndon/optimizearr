@@ -317,9 +317,12 @@ class LoopsAndFiled(Base):
         items = svc.fix_items()
         h = S.render_fix(items, area="loops")
         self.assertEqual(h.count("<ul class=steps>"), 1)                  # the help once, above the rows
-        self.assertEqual(h.count("class='mut chainl'"), 3)                 # each row: what replaced what
-        self.assertIn("LQ -7,930 <span class=bad", h)
-        self.assertIn("replaced Tier 1 2,000", h)
+        self.assertEqual(h.count("<div class=wasnow>"), 3)                 # each row: what replaced what
+        self.assertIn("<b class=wnsc>-7,930</b> <span class='bad sdel'", h)
+        self.assertIn(">−9,930</span>", h)
+        self.assertIn("<b class=wnsc>2,000</b>", h)
+        self.assertIn("Replaced", h)                                       # the verdict, not the flags
+        self.assertNotIn("radarr · score went down", h)
         self.assertNotIn("replaced a legacy label", h)
         legacy = [dict(c, old="Made.Up.Film.1080p.x264-LEGACY264.mkv") if c["change"] == "down" else c for c in chain]
         self.assertTrue(S.loop_chain_pick({"chain": legacy})["legacy"])

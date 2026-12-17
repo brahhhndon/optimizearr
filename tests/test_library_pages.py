@@ -46,7 +46,8 @@ class Upgrades(unittest.TestCase):
         self.assertLess(h.index("id=needs"), h.index("id=titles"))
         self.assertLess(h.index("id=titles"), h.index("id='u-radarr'"))
         self.assertIn("<span class='pill lab'>radarr</span>", h)
-        self.assertIn("<tr><th>title</th><th>imports, newest last</th></tr>", h)       # a header row: cards on phones
+        self.assertIn("<tr id='r-u-radarr-25", h)                                     # one card per title
+        self.assertIn("<div class='fcard f-bad'>", h)
         # with two libraries the per-library numbers start folded
         self.assertIn("<section class='fold' id='u-radarr'><details><summary>", h)
         self.assertNotIn("id=needs", self.page(flagged=False))
@@ -54,9 +55,9 @@ class Upgrades(unittest.TestCase):
     def test_chain_releases_link_to_explain(self):
         h = self.page()
         self.assertIn("href='/explain?title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
-        self.assertIn("Explain both", h)
+        self.assertEqual(h.count("Explain both"), 1)                                   # one Explain per title
         self.assertIn("titles=Glass.Harbor.2019.x265-AAA%0AGlass.Harbor.2019.x264-BBB", h)
-        self.assertIn("<li class='c-down'>", h)
+        self.assertIn("<span class=wnl>Was</span>", h)
 
     def test_minus_signs_and_size_colour(self):
         h = self.page()

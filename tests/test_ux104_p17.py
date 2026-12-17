@@ -180,20 +180,19 @@ class Flagged(unittest.TestCase):
         self.assertEqual(S.ALERT_FIX["upgrade loops"][0], S.UPGRADE_LOOP_HEAD)
         self.assertTrue(S.ALERT_FIX["upgrade loops"][1].startswith("/upgrades"))
 
-    def test_every_replacing_import_says_what_it_replaced(self):
+    def test_every_replacing_import_says_its_score_change(self):
         h = S.upgrade_chain_html(loop(kinds=("up", "down", "same", "?")), "radarr")
-        self.assertIn("replaced no rank 0 Glass.Harbor.2019.x264-O0", h)          # an up arrow says it too
-        self.assertIn("replaced x264 Tier 1 9,000", h)
-        self.assertIn("replaced x264 Tier 1 5,200", h)
-        self.assertIn("replaced ? Glass.Harbor.2019.x264-O3", h)                  # the old score isn't on record
-        self.assertIn("<b class=mut title='the score of the file it replaced is not on record'>?</b>", h)
-        self.assertEqual(h.count("Explain both"), 1)                              # a downgrade's two releases
+        self.assertIn("<span class='ok sdel'", h)                                 # an up import: a green +number
+        self.assertIn("<span class='bad sdel'", h)
+        self.assertIn("<b class='mut sdel' title='the score of the file it replaced is not on record'>?</b>", h)
+        self.assertNotIn("Explain", h)                                            # one Explain per card, not per line
         self.assertIn("<summary>1 earlier import</summary>", h)                   # 7.F17: one import, no s
         self.assertIn("<summary>2 earlier imports</summary>",
                       S.upgrade_chain_html(loop(kinds=("up", "down", "same", "?", "up")), "radarr"))
-        # the key under the list says what the marks mean, once
+        # the key above the list says what the marks mean, once
         page = S.render_upgrades(report([loop()]))
-        self.assertEqual(page.count("isn't on record, new: the title had no file before"), 1)
+        self.assertEqual(page.count("the old score isn't on record"), 1)
+        self.assertEqual(page.count("Explain all"), 1)
 
     def test_one_library_grew_the_library(self):
         sp = {"30": {"sized": 2, "saved": -3_000_000_000, "grew": 1, "grew_bytes": 4e9}}
@@ -385,7 +384,7 @@ class BigDemo(unittest.TestCase):
         t = text(page)
         self.assertIn("18 titles to look at: 3 going back and forth, 15 replaced with a lower-scoring copy", t)
         self.assertIn("Replaced with worse, or back and forth (18)", t)
-        self.assertIn("replaced ?", t)                                     # 1.F39: the unknown old score
+        self.assertIn("the old score isn't on record", t)                  # 1.F39: the unknown old score
         self.assertIn("other replacements (a lower, the same or an unknown score)", t)   # 1.F38
         self.assertIn("x264 files", t)                                     # 3.4
         self.assertIn("x265 below its best rank", t)
