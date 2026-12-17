@@ -210,6 +210,24 @@ class PerSeason(Judge):
         self.assertEqual({x["seasonNumber"]: x["monitored"] for x in s["seasons"]}, {1: False, 2: True})
         self.assertEqual([c for c in self.sonarr.calls if c[0] == "PUT"], [("PUT", "/series/1")])
 
+    def test_unmonitor_seasons_reads_the_episodes_back(self):
+        for cascade, ok in ((True, True), (False, False)):
+            self.sonarr.episodes = [{"id": 1, "seriesId": 1, "seasonNumber": 1, "monitored": True},
+                                    {"id": 2, "seriesId": 1, "seasonNumber": 2, "monitored": True}]
+            self.sonarr.cascade = cascade
+            self.sonarr.items[0]["seasons"][0]["monitored"] = True
+            cli = F.FakeClient(self.sonarr, "sonarr")
+            cli.safe_actions = False
+            cur = {1: self.sonarr.items[0]}
+            run = lambda: T.execute_unmonitor_seasons(  # noqa: E731
+                cli, cur, [{"id": 1, "title": "Show One", "seasons": [1]}], lambda *a: None)
+            if ok:
+                run()
+                self.assertEqual([e["monitored"] for e in self.sonarr.episodes], [False, True])
+            else:
+                with self.assertRaises(T.Abort):
+                    run()
+
     def test_seasons_never_widen(self):
         e = {"seasons": [1]}
         T.ls_stay_seasons(e, {"seasons": [1, 2]})

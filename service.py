@@ -27392,6 +27392,13 @@ ONE_LIBRARY_MOVE_NOTE = ("To move the group in one library only, pick it in the 
                          "of a rank in one library, override the rank's score on <a href='/changes'>Changes</a>.")
 
 
+# 1.0.9 (item 4): a "library" for a rank move is a whole Radarr or Sonarr; a studio's titles inside a shared one are not
+OWN_ARR_NOTE = ("A library here is one whole Radarr or Sonarr. A studio such as Disney can have its own ranks only "
+                "when it is its own Radarr (its own entry in your config). Disney titles inside a Radarr you share "
+                "with other titles use that Radarr's formats, so they can't rank a group differently; give them "
+                "their own Radarr, or use a per-title copy (Keep, Efficient) instead.")
+
+
 def whatif_lib_select(libs, lib="", name="lib"):
     """the "in which library" list for a rank move: every library (the default, sent blank), or one Managed library
     only. Nothing with fewer than two Managed libraries (every library is the one)"""
@@ -27416,7 +27423,8 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             "release-group report with the group moved. Nothing is changed. New groups the jobs found are on "
             "<a href='/fix?area=newgroups'>To fix → New release groups</a>; every rank is on "
             "<a href='/tiers'>Ranks</a>.</p>"
-            f"<p class=mut>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</p>" + (
+            f"<p class=mut>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</p>"
+            f"<p class=mut>{OWN_ARR_NOTE}</p>" + (
                 "<p class=mut>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
                 "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 releases, a size "
                 "rule; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
@@ -27553,7 +27561,9 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
         loud = "" if (tot["down"] and not tot["up"]) or stacked else "pri"
         out.append("<section>" + post_form("/changes/move", stage_f, "Stage this move", loud) +
                    " <span class=mut>adds it to the staged changes on the Changes page; nothing is applied</span>"
-                   "</section>")
+                   + (f"<p class=mut>This move is for {_e(lib)} only, so {_e(lib)} must be its own Radarr or Sonarr "
+                      "in your config. A studio's titles inside a Radarr shared with other titles can't have their "
+                      "own ranks.</p>" if lib else "") + "</section>")
     else:
         out.append("<section><p>Nothing in your libraries uses this group yet: staging only changes how its future "
                    "releases score.</p>" + post_form("/changes/move", stage_f, "Stage this move")
@@ -35694,7 +35704,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                "<input name=group required maxlength=40 pattern='[A-Za-z0-9._+-]+' placeholder='release group' "
                f"aria-label='release group'><span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts_t}"
                f"</select>{whatif_lib_select(list(libs), name='library')}</span><button aria-label='Stage the group move'>Stage move</button><span class=hint>Gives a release group a new rank. Tip: check "
-               "it on <a href='/what-if'>What if</a> first.</span></form>")
+               "it on <a href='/what-if'>What if</a> first."
+               + (" To move it in one library only, that library must be its own Radarr or Sonarr in your config."
+                  if len(libs) > 1 else "") + "</span></form>")
     if libs:
         lib_opts = "".join(f"<option>{_e(n)}</option>" for n in libs)
         keys = sorted({k for v in libs.values() for k in v})
@@ -42857,7 +42869,7 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
     notes = d.get("notes") or {}
     out.append(tiers_lead(d, lib, vs))
-    out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>")
+    out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p><p class=mut>{OWN_ARR_NOTE}</p>")
     out.append(f"<p class=mut>Your legacy labels, your own ranks and the cutoff, placed by score, with file counts "
                f"before and after a staged change: <a href='{_e(page_url(ORGANISE_PATH, lib=lib))}'>Organise →</a></p>")
     # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone
@@ -56301,10 +56313,18 @@ def config_mutation(f, cfg):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
 
         def mutate(c):
-            n = c.setdefault("notify", {})
-            n["base_url"], n["quiet_hours"] = base, qh
-            if dig:
-                n["digest_at"] = dig
+            # only what the owner changed: a field equal to what the file already says (or to its default, when
+            # the file has none) is left out, so an untouched save writes nothing and says "Nothing to save"
+            cur = c.get("notify") if isinstance(c.get("notify"), dict) else {}
+            want = {}
+            if base != str(cur.get("base_url") or ""):
+                want["base_url"] = base
+            if qh != str(cur.get("quiet_hours") or ""):
+                want["quiet_hours"] = qh
+            if dig and dig != str(cur.get("digest_at") or "08:00"):
+                want["digest_at"] = dig
+            if want:
+                c.setdefault("notify", {}).update(want)
         return mutate, "notifications"
     if sec == "notify_add":
         kind, env, lvl = f.get("type"), f.get("url_env", "").strip(), f.get("min_level", "low")

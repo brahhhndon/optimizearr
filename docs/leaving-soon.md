@@ -149,6 +149,16 @@ in Keep or tagged with a keep tag, not held, not one you added, and not on a Rea
 | Sonarr | `DELETE /api/v3/series/<id>?deleteFiles=true&addImportListExclusion=<add_import_exclusion>` |
 | Sonarr, `per_season` | those seasons unmonitored first (`PUT /api/v3/series/<id>`), then `DELETE /api/v3/episodefile/<id>` for each of their files |
 
+**Unmonitoring a season and its episodes.** Sonarr's own code sets every episode of a season to match when a
+`PUT /series/<id>` changes that season's `monitored` flag (checked against Sonarr's v4/v5 source,
+`SeriesService.UpdateSeries`). It does this only when the flag changes, so a season already unmonitored keeps whatever
+its episodes were, and the bulk series editor does not do it at all. Sonarr v3 was not checked against source.
+Optimizearr does not rely on it:
+
+- After a per-season unmonitor it reads every episode of those seasons and stops, before any file is deleted, if one is still monitored.
+- Turning a season on with **Monitor** sets all its episodes on, including ones you had switched off by hand.
+- The checks that decide whether the upgrade search will look at a file (To fix, the fix lanes) read the season's flag and each episode's own flag.
+
 | Key (`leaving_soon.delete`) | Default | |
 |---|---|---|
 | `enabled` | `false` | shows the tick boxes and the button |

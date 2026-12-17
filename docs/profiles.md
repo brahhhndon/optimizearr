@@ -31,6 +31,17 @@ To see where each profile's cutoff falls on a library's ladder, open **Ranks →
 read from the last Apps check, with the files below it (upgrade candidates) counted. See
 [tiers.md](tiers.md#organise-ranks-and-your-own-ranks).
 
+## Ranks and a studio's own library (Disney)
+
+A rank is built into custom formats, and custom formats belong to one Radarr or Sonarr. So a rank move **in one
+library only** (What if, Ranks, Changes → Move a group) works on a whole Radarr or Sonarr, never on a profile or a
+set of titles inside one.
+
+- To rank groups differently for Disney (or any studio), Disney must be **its own Radarr** with its own entry in `instances.json`.
+- Disney titles in a Radarr shared with other titles use that Radarr's formats. Their profile can't rank a group differently.
+- For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
+- What if, Ranks and the staging row say this in the same words.
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow
