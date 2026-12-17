@@ -378,13 +378,16 @@ find anything.
   the scan* when a newer import came in (left out of the counts).
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
-  section), which stays in view at the bottom of the window while you scroll a long section; each *What to do* band
-  has **Select all N in this group** for just its rows on the page. The bar's buttons are faded and it says *Tick
+  section), which stays in view at the bottom of the window while you scroll a long section, ticked or not, on a
+  phone too; each *What to do* band has **Select all N in this group** for just its rows on the page. The bar's
+  buttons are faded and it says *Tick
   rows first* until a row of that section is ticked, then *N ticked*. The bar also has a button for each one-title
   command a row of that section offers: **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the
   ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each
   lists every command on a confirm page first, then sends each one as its row's own button would, with a cap a
-  press (10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips). Dubbed and Foreign-language have **Let the upgrade search replace the
+  press (10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips). Its button needs the tick box *I checked
+  the list: search these 3 titles*; without it nothing is sent. Dubbed and Foreign-language have **Let the upgrade
+  search replace the
   ticked…** (the row button's red confirm, at most 50 files a press, off until you turn it on). **Hidden** above the
   list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New items send one quiet
   alert.
@@ -1551,8 +1554,9 @@ Other places on the page:
 
 Every button that reaches an arr needs a page password and the login (once, as in the arr apps). They are
 rate-limited, journaled in `journals/actions-*.jsonl` and listed on the Activity log. They can't change a profile,
-format or setting, delete a title or more than one file, or act on more than one title; those stay behind plan →
-Apply. `arrtool.py act --do …` is the same from a terminal. The full list, with each gate in code, is
+format or setting, or delete a title or more than one file; those stay behind plan → Apply. A button acts on one title,
+except To fix's **… the ticked…** bulk buttons (a capped list of one-title commands, below). `arrtool.py act --do …`
+is the same from a terminal. The full list, with each gate in code, is
 [write-gates.md](write-gates.md).
 
 Without a confirm page (they work on any library in the config, Read only ones too):
@@ -1588,8 +1592,11 @@ With a confirm page that says what will happen:
 | **Stage: Keep this copy** / **Stage: Efficient** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50) | Stages the title into `overlay.json`'s Keep or Efficient list, for libraries that aren't Read only and take that variant. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
 
 Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
-own state only), the To fix bulk forms of the one-title commands above, and **Rename
-selected…** on Mis-scored files. **Select all on this page** is a plain link (`?select_all=1`) that renders every
+own state only), the To fix bulk forms of the one-title commands above (**Search the ticked…**, **Search subtitles
+for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…**, **Skip the
+ticked for 30 days…**: a blue confirm listing each command, its button behind the tick box *I checked the list*, 10 to
+40 a press, the undo of each row's own button), and **Rename selected…** on Mis-scored files. **Select all on this
+page** is a plain link (`?select_all=1`) that renders every
 tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); there is no script.
 
 ### Apps fix buttons

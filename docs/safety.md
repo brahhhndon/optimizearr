@@ -64,7 +64,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Confirm pages.** Every button that changes something shows a confirm page first, except the one-click commands
   for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
   The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. It
-  says what will change and its undo, or says "none" plainly.
+  says what will change and its undo, or says "none" plainly. To fix's blue bulk confirm has a tick box too (below).
 - **Caps and re-checks.** Bulk buttons are capped per press (20 by default for quarantine and the torrent buttons), and each
   item is checked again right before it is sent. Queue cleaning removes nothing from a library where one run would
   remove more than `queue_clean.max_removals` (25).
@@ -76,6 +76,9 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   - Capped per press: 10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips. The page sends at most 40
     commands in 10 minutes, all buttons together.
   - A blue confirm page lists every command first, and the rows left out and why. It sends nothing.
+  - Its button needs the tick box *I checked the list: search these 3 titles* (the count in the words, and on the
+    button). Without the tick nothing is sent and the confirm shows again; arrtool refuses a bulk command without it.
+  - A forged list, a command twice, or more than the cap refuses the whole press.
   - Each command is checked again right before it is sent: a row fixed or hidden since is left out.
   - Each is logged in the Activity log, as the single button is. [write-gates.md](write-gates.md) has the details.
 - **Things it never does:** delete or blocklist a Usenet download (the arr's Remove Failed would then delete its

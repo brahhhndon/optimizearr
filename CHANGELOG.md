@@ -34,7 +34,6 @@ same write you already had, one press for several titles, behind a confirm page 
 - Dubbed and foreign-language rows: **Let the upgrade search replace the ticked…** (the low-score writer from 1.0.8,
   still off until you turn it on, red confirm, 50 files a press, Undo). Its tick box now names the count too (*I
   checked the list and the warnings: give these 3 files the low score, …*).
-- The audit of every ticking list is in `private/launch/item-15-audit.md` (not shipped).
 
 **Apps → Recommendations**
 - Other tools that do one of Optimizearr's jobs, found from local data only (each arr's connections, the folders and
@@ -76,6 +75,8 @@ same write you already had, one press for several titles, behind a confirm page 
 - **No count without its items:** the sidebar badges (Tasks, Apps, Indexers, a closed group's sum) name what they
   count on hover; Status' Tasks tile names its jobs; the Apps summary lists its libraries as chips; Changes to apply
   counts the planned changes, and says *1 step to do* when its 1 is a step.
+- Repeated recommended buttons (Looping titles, Upgrades' finding cards, Changes' optional formats) use the quiet row
+  style; one filled button a page. Counts say *1 file is*, *1 needs setup*, *3 titles*.
 - **American spelling throughout:** the page, docs and code say color, gray, organize, labeled and the rest (Organize is
   at `/tiers/organize`). Names from other apps keep theirs, such as Radarr's *Analyse video files*.
 
@@ -87,8 +88,23 @@ same write you already had, one press for several titles, behind a confirm page 
 - **Notifications** saved base URL, quiet hours and digest time on an untouched save; it now writes only what you changed.
 - **Leaving Soon** unmonitoring a season relied on Sonarr's season-to-episode cascade, which is not guaranteed; it now
   reads each episode back and deletes nothing if one is still monitored (and says how to fix it).
+- **The bulk bar now stays in view** at the window's foot, ticked or not, on a phone too (Leaving Soon's as well). Its
+  card's sideways scroll held it; wide tables there scroll in their own box now.
+- **Organize:** a staged move shows the row and the cutoff lines where it will be; adding a rank under the old name of
+  one being renamed is refused (it replaced the rename without a word); two groups that would empty a rank are refused
+  on the confirm page, not after Confirm; a change that changes nothing is refused; Keep profiles (upgrades off) get no
+  cutoff line and count no upgrade candidates; the cutoffs follow a new Apps check; **Edit ↓** opens the rank's fold.
+- **To fix bulk buttons:** a forged, repeated or oversized command list refuses the whole press, as the docs say.
+  One command says what it is (*Search 1 season?*).
+- **Apps → Recommendations:** every library Check for edits names reaches the "writes formats" card (only the first
+  did); a grab loop that only left the queue gets its card (the link led nowhere); Report only counts the upgrade
+  search as off.
+- Smaller: a Settings save no longer fails on `"notify": null`; a Leaving Soon episode with no id no longer stops the
+  season delete; one name in two Unicode forms is one folder for coverage; the out-of-date lists keep their spacing on
+  a desktop; Running and queued fits a phone; a read Read more leaves the tab order; "no estimate yet" without "left".
 
 **Docs**
+- safety.md and status-page.md describe the bulk confirm's *I checked the list* tick box; install.md pins `:v1.0.9`.
 - tiers.md (Organize ranks and your own ranks), profiles.md (studio libraries), queue-cleaning.md (another tool marks
   downloads failed), upgrade-search.md, safety.md, leaving-soon.md, FAQ.md, glossary (Recommendation, Your own rank,
   Organize) and write-gates.md for the new gates (`/changes/custom-tier`, `/fix/bulk-act`, `/apps/recommendation`).
