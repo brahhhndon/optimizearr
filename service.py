@@ -10035,7 +10035,8 @@ class Service:
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
                       (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
-                       os.path.join(self.pending_dir, "pending.json")))
+                       os.path.join(self.pending_dir, "pending.json"),
+                       os.path.join(self.state_dir, REPORTS["fleet"])))       # the cutoffs come from the Apps check
         key = ("organize", lib, stamp)
         with self.whatif_lock:
             got = self.ladder_cache.get(key)
@@ -10069,7 +10070,9 @@ class Service:
                 r["gone"] = x is None
             for x in by.values():
                 rows.append(dict(x, score=None, after=x["score"], new=True))
-        rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None and r["score"] is None else
+        # one key for the order and the cutoff lines: the score once the staged changes are applied (what the
+        # arrows show), else the live one (a row that goes keeps its live place)
+        rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None else
                                   r["score"] if r["score"] is not None else -10 ** 9))
         cuts = organizer_cutoffs(self.report("fleet"), lib, b.cfg, R, model.d)
         files = ((self._files_snapshot().get("instances") or {}).get(lib) or {}).get("files") or []
@@ -10082,7 +10085,7 @@ class Service:
             r["files_after"] = count_s.get(r["cf"], 0) if count_s is not None else None
         for c in cuts:
             c["below"] = sum(1 for _, sc, pr in now if pr in c["profiles"] and sc < c["arr"])
-            c["below_after"] = (sum(1 for _, sc, pr in after if pr in c["profiles"] and sc < (c["after"] or c["arr"]))
+            c["below_after"] = (sum(1 for _, sc, pr in after if pr in c["profiles"] and sc < (c["after"] if c["after"] is not None else c["arr"]))
                                 if after is not None else None)
             c["files"] = sum(1 for _, _, pr in now if pr in c["profiles"])
         L_ = Ls or L
@@ -10138,7 +10141,25 @@ class Service:
             if any(str(ct.get("name") or "").lower() == name.lower() for ct in have if ct is not cur):
                 raise ValueError(f"{lib} has a rank of yours named {name} already: pick another name. Nothing was "
                                  "staged.")
-            groups = list(dict.fromkeys(g for g in re.split(r"[\s,]+", str(f.get("groups") or "")) if g))
+            if do == "add":
+                # a staged rename keeps its live name as its key: an add under that name would take the rename's
+                # place on Changes, and the rename would be gone without a word
+                ren = next((e for e in self.pending_edits() if e.get("kind") == "ctier" and e.get("instance") == lib
+                            and str(e.get("key") or "") == name.lower() and isinstance(e.get("value"), dict)
+                            and str(e["value"].get("name") or "").lower() != name.lower()), None)
+                if ren:
+                    live = (model.inst(lib) or {}).get("custom_tiers")
+                    name = next((str(ct.get("name")) for ct in live if isinstance(ct, dict)
+                                 and str(ct.get("name") or "").lower() == name.lower()), name) \
+                        if isinstance(live, list) else name
+                    raise ValueError(f"{name} is being renamed to {ren['value'].get('name')} on Changes: pick another "
+                                     "name, or remove that change first. Nothing was staged.")
+            # one entry per group, case aside (NTb and ntb are one group): the first spelling given stays
+            groups, seen = [], set()
+            for g in re.split(r"[\s,]+", str(f.get("groups") or "")):
+                if g and g.lower() not in seen:
+                    seen.add(g.lower())
+                    groups.append(g)
             if not groups or len(groups) > arrtool.CUSTOM_TIER_GROUPS_MAX or \
                     not all(arrtool.CUSTOM_TIER_GROUP_RX.match(g) for g in groups):
                 raise ValueError(f"Groups: 1 to {arrtool.CUSTOM_TIER_GROUPS_MAX} release group names, separated by "
@@ -10164,6 +10185,8 @@ class Service:
                 raise ValueError("an old full copy of the tier data is in use: convert it on Changes first. Nothing "
                                  "was staged.")
             rd = self.library_rank_data(mv, lib)
+            # each move checked on the rank data the moves before it leave (two groups that are a rank's last two
+            # would empty it): refused here, before the confirm page, not after Confirm
             for g in groups:
                 pos = arrtool.rank_positions(rd, g)
                 if pos:
@@ -10171,6 +10194,7 @@ class Service:
                     if why:
                         raise ValueError(why + ". Nothing was staged.")
                     out["moves"].append((g, rank_pos_words(pos)))
+                    rd = arrtool.apply_moves(rd, [(g, "none")])
         place = str(f.get("place") or "")
         if do in ("up", "down"):
             sc = (cur or {}).get("score")
@@ -10187,6 +10211,13 @@ class Service:
         elif do == "add" or do == "place":
             raise ValueError("Place: pick where your rank sits on the ladder. Nothing was staged.")
         new = collections.OrderedDict((k, new[k]) for k in ("name", "groups", "score", "codec") if k in new)
+        if do == "edit" and cur is not None:
+            def norm(ct):
+                return (str(ct.get("name") or ""), [str(g) for g in ct.get("groups") or []], ct.get("score"),
+                        ct.get("codec") or "any")
+            if norm(new) == norm(cur):
+                raise ValueError(f"Nothing changed in your rank {cur.get('name')}: change its name, groups, codec or "
+                                 "place first. Nothing was staged.")
         errs = arrtool.custom_tier_errors([new])
         if errs:
             raise ValueError("; ".join(errs[:3]) + ". Nothing was staged.")
@@ -17031,12 +17062,13 @@ def materialize_ctier(ic, e):
 
 def organizer_places(L):
     """[(place token, words, score)] one library's ladder offers a row of the owner's (legacy_place_score's places):
-    the cutoff, then just above and just below each rank"""
+    the cutoff, just above and just below each rank, best first (the order the ladder reads in)"""
     out = [("never", "at the cutoff: never replaced", L["cutoff"])]
     for side in ("above", "below"):
         for lv in L["levels"]:
             t = f"{side}:{lv['keys'][0]}"
             out.append((t, f"just {side} {lv['name']}", legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])))
+    out.sort(key=lambda x: -x[2] if isinstance(x[2], int) else 0)
     return out
 
 
@@ -17111,9 +17143,12 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
         v = arrtool.variant_of(name)
         vt = ((d.get("variants") or {}).get(v) or {}).get("thresholds") or {} if v else {}
         return vt.get("cutoffFormatScore", th)
-    picked = [p for p in live if arrtool.base_of(p["name"]) in sp]
+    matched = [p for p in live if arrtool.base_of(p["name"]) in sp]
+    # a profile with Upgrades Allowed off (a Keep copy) never upgrades: no cutoff line, and its files are no
+    # upgrade candidates
+    picked = [p for p in matched if p.get("upgrades") is not False]
     lines = collections.OrderedDict()
-    if picked:
+    if matched:
         for p in picked:
             a = p.get("until_score")
             a = a if isinstance(a, int) and not isinstance(a, bool) else None
@@ -17141,10 +17176,14 @@ def _org_score_cell(r):
 
 
 def _org_files_cell(r):
+    """the files on a row, now and with the staged changes; the word (file or files, by the last count) shows only on
+    a phone's card, where no column heading names it"""
     n, a = r.get("files"), r.get("files_after")
+    last = n or 0 if a is None or a == n else a
+    word = f"<span class=fwd> {'file' if last == 1 else 'files'}</span>"
     if a is None or a == n:
-        return _e(fmt_n(n or 0))
-    return f"{_e(fmt_n(n or 0))} → <b>{_e(fmt_n(a))}</b>"
+        return _e(fmt_n(n or 0)) + word
+    return f"{_e(fmt_n(n or 0))} → <b>{_e(fmt_n(a))}</b>{word}"
 
 
 def _org_place_select(places, name, aria, current=None):
@@ -17170,7 +17209,8 @@ def _org_actions(r, v):
                    f"value=place><input type=hidden name=instance value='{_e(lib)}'><input type=hidden name=key "
                    f"value='{_e(r['key'])}'>{_org_place_select(places, 'place', 'place ' + r['key'])}"
                    f"<button class=small aria-label='Stage the place of {_e(r['key'])}'>Place</button></form>")
-        out.append(f"<a class=small href='#own'>Edit…</a>")
+        # a jump down the page to that rank's own fold, opened (?open=, as Apps' "details ↓"): no confirm ellipsis
+        out.append(f"<a class=small href='{_e(organizer_own_href(lib, r['key']))}'>Edit ↓</a>")
         return "<div class=btnrow>" + "".join(out) + "</div>"
     if r["kind"] == "legacy" and not r.get("fixed"):
         sc = r["after"] if r.get("after") is not None else r["score"]
@@ -17193,6 +17233,17 @@ def _org_actions(r, v):
     return ""
 
 
+def organizer_own_href(lib, name):
+    """Organize → a rank of the owner's "Edit ↓": ?open= unfolds its fold on Your own ranks and #own-… scrolls to
+    it"""
+    return page_url(ORGANIZE_PATH, lib=lib, open=str(name)) + "#" + organizer_own_id(name)
+
+
+def organizer_own_id(name):
+    """the id of a rank of the owner's fold on Organize: own- and its name, lowercased, a space or other mark a dash"""
+    return "own-" + re.sub(r"[^a-z0-9_.-]+", "-", str(name).lower())
+
+
 def _org_cut_row(c, total_cols=5):
     """one cutoff line across the ladder: where the arr stops upgrading, for which profiles, and how many files sit
     under it (upgrade candidates) now and with the staged changes"""
@@ -17206,7 +17257,8 @@ def _org_cut_row(c, total_cols=5):
         lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])}; the next Apply sets {fmt_n(c['apply'])}.")
     if c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
-        w = f"{fmt_n(b)} of {fmt_n(c['files'])} files are below it now (upgrade candidates)"
+        w = (f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below it now (upgrade "
+             f"{'candidate' if b == 1 else 'candidates'})")
         if a is not None and a != b:
             w += f"; with the staged changes applied, {fmt_n(a)}"
         lines.append(w + ".")
@@ -17274,9 +17326,9 @@ def render_organizer(v, note="", err=""):
                       + "</ul>" if here else "")
                    + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
     if not v.get("files_total"):
-        out.append("<p class=mut>No file counts yet: they come from the library audit. "
+        out.append("<div class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},
-                               "Run the library audit", "small") + "</p>")
+                               "Run the library audit", "small") + "</div>")
     rows, cuts = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or [])
     out.append("<section class='ladder organize'><table><tr><th>rank</th><th>kind</th><th class=num>score</th>"
                "<th class=num>files</th><th class=act><span class=sr>Actions</span></th></tr>")
@@ -17332,8 +17384,11 @@ def organizer_own_html(v):
                 f"<label>Codec <select name=codec>{cd}</select></label>"
                 f"<label>Place {_org_place_select(places, 'place', 'place', current=(ct or {}).get('score') if ct else None)}"
                 "</label>")
+    op = str(v.get("open") or "").lower()
     for ct in own:
-        out.append(f"<details class=fold><summary>{_e(ct['name'])} · score {_e(fmt_n(ct['score']))} · "
+        nm = str(ct["name"])
+        out.append(f"<details class=fold id='{_e(organizer_own_id(nm))}'{' open' if op and op == nm.lower() else ''}>"
+                   f"<summary>{_e(ct['name'])} · score {_e(fmt_n(ct['score']))} · "
                    f"{_e(plural(len(ct['groups']), 'group'))}</summary>"
                    f"<form class=ctform method=post action='{CTIER_POST}'><input type=hidden name=do value=edit>"
                    f"<input type=hidden name=instance value='{_e(lib)}'><input type=hidden name=key "
@@ -17372,6 +17427,12 @@ def ctier_confirm_text(req):
                 "</p>")
         if req["do"] == "edit" and old and old.get("name") != val["name"]:
             body += f"<p>Renamed from {_e(old.get('name'))}: the old format stops scoring at the next Apply.</p>"
+        dropped = [str(g) for g in old.get("groups") or []
+                   if str(g).lower() not in {str(x).lower() for x in val["groups"]}] if req["do"] == "edit" else []
+        if dropped:
+            body += (f"<p><b>Taken out, they stay on “no rank” in {_e(lib)}:</b> {_e(', '.join(dropped))}. Changing "
+                     "the rank doesn't move them back: move each back with What if, or Stage: every library's rank "
+                     "on Ranks → Ranks in use.</p>")
         if req.get("moves"):
             body += ("<p>These groups leave the rank they have in " + _e(lib) + " (a rank move for this library "
                      "only, staged with it):</p><ul>"
@@ -43787,7 +43848,7 @@ CSS += ("\nsection.organize tr.cutrow td{border-top:2px dashed var(--accent);bor
         "section.organize tr.cutrow .cutl b{font-weight:600}"
         "section.organize tr.cutrow.ghost td{border-top:1px dashed var(--line2);border-bottom:1px dashed var(--line2);"
         "background:none;color:var(--mut)}section.organize tr.cutrow.ghost .cutl{color:var(--mut);font-weight:500}"
-        "section.organize tr.own td:first-child{border-left:3px solid var(--accent)}"
+        "section.organize tr.own td:first-child{border-left:3px solid var(--accent)}section.organize td span.fwd{display:none}"
         "section.organize td.act .btnrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
         "section.organize td.act .btnrow>form.lgpick{flex:1 1 100%}"
         "section.organize form.lgpick{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;margin:0}"
@@ -43808,7 +43869,9 @@ CSS += ("\nsection.organize tr.cutrow td{border-top:2px dashed var(--accent);bor
         "section.ladder.organize table.cards tr:not(.cutrow)>td:nth-child(3){grid-area:score;text-align:right}"
         "section.ladder.organize table.cards tr:not(.cutrow)>td:nth-child(4){grid-area:files;text-align:right;"
         "color:var(--mut);white-space:nowrap}"
-        "section.ladder.organize table.cards tr:not(.cutrow)>td:nth-child(4)>.v::after{content:' files'}"
+        # the cards rule's white-space:normal!important is on the td: the count's own box keeps it on one line
+        "section.ladder.organize table.cards tr:not(.cutrow)>td:nth-child(4)>.v{white-space:nowrap}"
+        "section.ladder.organize table.cards td span.fwd{display:inline}"
         "section.organize td.act .btnrow{justify-content:flex-start}"
         "section.ladder.organize table.cards tr:not(.cutrow)>td.act{grid-area:act}"
         "section.ladder.organize table.cards tr.own{border-left:3px solid var(--accent);padding-left:10px}"
@@ -66469,6 +66532,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page("Organize ranks", f"<section class=warn><p>Can't build the ladder: "
                                             f"{_e(arrtool.redact(e))}</p></section>"),
                                   "text/html; charset=utf-8")
+            v = dict(v, open=str(q.get("open") or "")[:40])
             return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
                                                     svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == "/profiles/lidarr":
