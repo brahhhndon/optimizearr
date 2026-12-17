@@ -4454,7 +4454,7 @@ FILE_MARKER_OFF_WORDS = ("set instances.{name}.features.file_marker: false to ke
 FILE_MARKER_SERIES_CAP = 80        # series whose file lists the check reads at most (as the size guard's check)
 
 
-def file_marker_on(model, name):
+def file_marker_enabled(model, name):
     """features.file_marker: on unless set to false"""
     f = (model.inst(name) or {}).get("features") or {}
     return not (isinstance(f, dict) and f.get("file_marker") is False)
@@ -4486,7 +4486,7 @@ def marker_formats(R):
 def rollout_stage(model, name, R, live_cfs):
     """None (no marker in this build: not Managed, or features.file_marker false), "P0" (the marker is missing or
     differs), "P1" (the marker is in place, a format that relies on it is not), "P2" (everything is in place)"""
-    if R.get("mode") != "tiered" or not file_marker_on(model, name):
+    if R.get("mode") != "tiered" or not file_marker_enabled(model, name):
         return None
     probe, rx = (R.get("cfs") or {}).get(FILE_MARKER_CF), file_marker_rx(R)
     if not probe or not rx:

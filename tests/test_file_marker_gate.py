@@ -26,7 +26,7 @@ def marker_build(self):
     'File on disk', one format that relies on it ('x264 kept (listed group)'), the marker on Large x264 (other
     group), and one re-scored key (x264 Tier 2 +100) that round 1 must hold"""
     R = ORIG_BUILD(self)
-    if R.get("mode") != "tiered" or not T.file_marker_on(self.m, self.name) or T.FILE_MARKER_CF in R["cfs"]:
+    if R.get("mode") != "tiered" or not T.file_marker_enabled(self.m, self.name) or T.FILE_MARKER_CF in R["cfs"]:
         return R
     marker = T.spec(T.FILE_MARKER_CF, "ReleaseTitleSpecification", FILE_RX, required=True)
     R["cfs"][T.FILE_MARKER_CF] = {"name": T.FILE_MARKER_CF, "includeCustomFormatWhenRenaming": False,
@@ -346,15 +346,15 @@ class ConfigCheck(unittest.TestCase):
 
     def test_file_marker_is_a_known_boolean_feature(self):
         self.assertIn("file_marker", T.KNOWN_FEATURES)
-        self.assertFalse(T.file_marker_on(self.load(False), "radarr"))
-        self.assertTrue(T.file_marker_on(self.load(True), "radarr"))
+        self.assertFalse(T.file_marker_enabled(self.load(False), "radarr"))
+        self.assertTrue(T.file_marker_enabled(self.load(True), "radarr"))
         with self.assertRaises(T.Abort) as e:
             self.load("no")
         self.assertIn("features.file_marker must be true or false", str(e.exception))
 
     def test_default_is_on(self):
         m = T.Model(config_path=I.CONFIG, need_overlay=False)
-        self.assertTrue(T.file_marker_on(m, "radarr"))
+        self.assertTrue(T.file_marker_enabled(m, "radarr"))
 
     def test_schema_and_example_know_it(self):
         with open(os.path.join(ROOT, "config", "schema", "instances.schema.json")) as fh:
