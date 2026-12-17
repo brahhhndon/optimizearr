@@ -1,0 +1,170 @@
+"""1.0.9 x264 size rules (private spec 7, sections c, d, f): the built formats score the owner's cases and the size
+rows as the spec's tables say, the switches build what they should, and the invariants refuse a breaking override.
+A release is scored on its title with no file name (the arr strips a media extension first); a file on its scene
+or renamed name plus its file name with .mkv, as the arr does.
+
+Run from the tool folder:  python3 -m unittest tests.test_x264_size_rules -v"""
+import copy, os, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import arrtool as T  # noqa: E402
+
+CONFIG = os.path.join(HERE, "fixtures", "instances.test.json")
+OVERLAY = os.path.join(ROOT, "config", "overlay.example.json")
+
+
+def model(**inst_changes):
+    m = T.Model(config_path=CONFIG, overlay_path=OVERLAY, moves_path=False)
+    for n, ch in inst_changes.items():
+        for k, v in ch.items():
+            if isinstance(v, dict):
+                m.c["instances"][n].setdefault(k, {}).update(v)
+            else:
+                m.c["instances"][n][k] = v
+    return m
+
+
+M = model()
+R = {app: T.Builder(M, app).build() for app in ("radarr", "sonarr")}
+
+
+def score(app, title, gib, filename=None, group=None):
+    over = {"size_gib": gib, "filename": filename}
+    if group:
+        over["group"] = group
+    got = T.evaluate(list(R[app]["cfs"].values()), title, app, **over)
+    return sum(R[app]["scores"].get(n, 0) for n in got)
+
+
+def movie(title, gib):
+    return score("radarr", title, gib)
+
+
+class OwnerCases(unittest.TestCase):
+    def test_owner_cases(self):
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-ADDICTION", 7.1), 1315)
+        self.assertEqual(score("radarr", "Movie (2019) [Bluray-1080p][x264]-ADDICTION", 7.1,
+                               "Movie (2019) [Bluray-1080p][x264]-ADDICTION.mkv"), 2515)
+        self.assertEqual(movie("Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-BYNDR", 5.9), 1870)
+        byndr = "Movie (2019) [WEBDL-1080p][EAC3 5.1][h264]-BYNDR"
+        self.assertEqual(score("radarr", "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-BYNDR", 5.9, byndr + ".mkv",
+                               "BYNDR"), 1960)
+        self.assertEqual(score("radarr", byndr, 5.9, byndr + ".mkv", "BYNDR"), 1960)
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES", 10.2), 1925)
+        knives = "Movie (2019) [Bluray-1080p][AC3 5.1][x264]-KNiVES"
+        self.assertEqual(score("radarr", knives, 10.2, knives + ".mkv", "KNiVES"), 1925)
+        self.assertEqual(score("radarr", "Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES", 10.2, knives + ".mkv",
+                               "KNiVES"), 1925)
+
+    def test_movie_rows_by_size(self):
+        sizes = (3, 6, 8, 10, 14, 20, 30)
+        rows = {"Movie.2019.1080p.BluRay.DTS-HD.MA.5.1.x264-DON": (1895, 1895, 1925, 1985, 1985, 1915, 1895),
+                "Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES": (1835, 1835, 1865, 1925, 1925, 1855, 1835),
+                "Movie.2019.1080p.BluRay.DD5.1.x264-RANDOROW": (85, 85, 1315, 1375, 1375, 1305, 1285),
+                "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX": (1870,) * 7,
+                "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOWR": (70,) * 7}
+        for title, want in rows.items():
+            self.assertEqual(tuple(movie(title, g) for g in sizes), want, title)
+
+    def test_episode_rows_by_size(self):
+        sizes = (1.2, 3, 5, 8, 12)
+        rows = {"Show.S01E01.1080p.BluRay.DD5.1.x264-NTb": (1885, 1975, 1975, 1905, 1885),
+                "Show.S01E01.1080p.BluRay.DD5.1.x264-KNiVES": (1835, 1925, 1925, 1855, 1835),
+                "Show.S01E01.1080p.BluRay.DD5.1.x264-RANDOROW": (85, 175, 1375, 1305, 1285),
+                "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb": (1870,) * 5}
+        for title, want in rows.items():
+            self.assertEqual(tuple(score("sonarr", title, g) for g in sizes), want, title)
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.BluRay.x264-RANDO", 3.05), 1365)
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.BluRay.x264-KNiVES", 4.0), 1915)
+        self.assertEqual(score("sonarr", "Show.S01.1080p.BluRay.DD5.1.x264-KNiVES", 45.0), 1885)
+
+    def test_other_rows(self):
+        self.assertEqual(movie("Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-CHDWEB", 5.0), 1510)
+        self.assertEqual(movie("Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-RANDOHULU", 7.0), 10)
+        self.assertEqual(movie("Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOWEB", 8.0), 70)
+        self.assertEqual(movie("Movie.2019.REPACK.1080p.BluRay.DD5.1.x264-KNiVES", 10.2), 2025)
+        self.assertEqual(movie("Movie.2019.1080p.WEB-DL.x265-GRiMM", 2.5), 2200)
+        legacy = "Movie (2019) [Bluray-1080p][x264]-LEGACY264"
+        self.assertEqual(score("radarr", legacy, 4.5, legacy + ".mkv"), 2065)
+        big = "Movie (2019) [Bluray-1080p][x264]-RANDOTW"
+        self.assertEqual(score("radarr", big, 20.0, big + ".mkv"), 2515)
+        # a release title that still ends in .mkv is stripped by the arr: never a file on disk
+        self.assertNotIn(T.FILE_MARKER_CF, T.evaluate(list(R["radarr"]["cfs"].values()),
+                                                      "Movie.2019.1080p.BluRay.x264-NOGRP", "radarr", size_gib=9))
+
+
+class Switches(unittest.TestCase):
+    def names(self, m, n):
+        R_ = T.Builder(m, n).build()
+        return R_, [x for x in R_["cfs"] if x in T.X264_SIZE_RULE_CFS or x == T.FILE_MARKER_CF]
+
+    def test_seven_formats_per_app_and_file_only_large(self):
+        for app in ("radarr", "sonarr"):
+            _, got = self.names(M, app)
+            self.assertEqual(sorted(got), sorted((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS))
+            self.assertEqual(R[app]["scores"][T.FILE_MARKER_CF], 0)
+            for n in T.LARGE_FILE_ONLY_CFS:
+                self.assertIn(T.FILE_MARKER_CF, [s["name"] for s in R[app]["cfs"][n]["specifications"]])
+            self.assertNotIn(T.FILE_MARKER_CF, [s["name"] for s in
+                                                R[app]["cfs"]["Large x264 (legacy import)"]["specifications"]])
+            self.assertEqual(R[app]["scores"]["Large x264 (legacy import)"], 460)
+
+    def test_file_marker_off(self):
+        m = model(radarr={"features": {"file_marker": False}})
+        R_, got = self.names(m, "radarr")
+        self.assertEqual(got, [])
+        self.assertNotIn(T.FILE_MARKER_CF, [s["name"] for s in R_["cfs"]["Large x264 (other group)"]["specifications"]])
+        self.assertEqual(R_["scores"]["x264 Tier 2"], 1750)
+        self.assertEqual(T.tiered_score_invariants(m, "radarr", R_), [])
+
+    def test_large264_off_drops_the_lift_only(self):
+        m = model(radarr={"large264": False})
+        _, got = self.names(m, "radarr")
+        self.assertEqual(sorted(got), sorted(set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) - {T.X264_LIFT_CF}))
+
+    def test_ladder_addon_protect_get_nothing_new(self):
+        for n in ("sonarr-cartoons", "sonarr-4k", "radarr-4k"):
+            self.assertEqual(self.names(M, n)[1], [], n)
+
+    def test_variants_zero_nothing_new(self):
+        b = T.Builder(M, "radarr")
+        for v in ("Efficient", "Lossless", "Keep"):
+            sc, _, _ = b.variant_scores(R["radarr"], v)
+            self.assertFalse(set(sc) & set(T.X264_SIZE_RULE_CFS + (T.FILE_MARKER_CF,)), v)
+
+
+class Invariants(unittest.TestCase):
+    def fails(self, ov, n="radarr"):
+        m = model(**{n: {"score_overrides": ov}})
+        return T.tiered_score_invariants(m, n, T.Builder(m, n).build())
+
+    def test_shipped_data_holds(self):
+        for n in ("radarr", "sonarr", "radarr-disney", "sonarr-kids"):
+            self.assertEqual(T.tiered_score_invariants(M, n, T.Builder(M, n).build()), [], n)
+
+    def test_breaking_overrides_refuse(self):
+        cases = {"x264_size_sweet": (100, "size alone"), "x264_size_big": (95, "sweet spot must score more"),
+                 "unknown_x264_lift": (1300, "reaches the lowest listed"), "streaming_hulu": (-300, "lowest listed"),
+                 "x264br": (95, "LEGACY264 file")}
+        for k, (v, why) in cases.items():
+            self.assertTrue(any(why in f for f in self.fails({k: v})), (k, v))
+        self.assertTrue(any("not over Tier 8" in f for f in self.fails({"unknown_x264_lift": 600})))
+        self.assertTrue(any("Tier 7" in f for f in self.fails({"t1": 1810, "t2": 1760, "t3": 1710})))
+
+    def test_data_tier_steps(self):
+        m = model()
+        m.d = copy.deepcopy(m.d)
+        m.d["scores"]["t3"] = 1600          # Tier 1 over Tier 3 by 200: tier alone would swap listed files
+        self.assertTrue(any("tier steps" in f for f in
+                            T.tiered_score_invariants(m, "radarr", T.Builder(m, "radarr").build())))
+        m.d["x264_size"] = copy.deepcopy(m.d["x264_size"])
+        m.d["scores"]["t3"] = 1700
+        m.d["x264_size"]["radarr"]["lift"] = [6.5, 1000]
+        self.assertTrue(any("lift" in f for f in
+                            T.tiered_score_invariants(m, "radarr", T.Builder(m, "radarr").build())))
+
+
+if __name__ == "__main__":
+    unittest.main()

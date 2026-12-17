@@ -268,7 +268,7 @@ def load_overlay(path):
 
 # ================================================================= model: data + config + overlay
 KNOWN_FEATURES = {"variants", "season_pack_bonus", "language_guards", "language_blocks", "lo_label", "hq_label", "codec_rules", "size_floor",
-                  "profile_language_any", "edition_traps"}
+                  "profile_language_any", "edition_traps", "file_marker"}
 KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "score_overrides", "adopt", "delete_profiles",
                        "fallback_season_pack", "drop_specs", "drop_release_type_specs", "set_spec_values", "delete_cfs", "bonus",
                        "tier_names", "extra_names", "lq_exclude", "large264", "streaming", "thresholds", "remux",
@@ -993,6 +993,25 @@ def fval(s, name):
 
 SRC = {"radarr": {"webdl": 7, "webrip": 8, "bluray": 9}, "sonarr": {"webdl": 3, "webrip": 4, "bluray": 6}}
 
+# 1.0.9: the file marker and the x264 size rules (Managed libraries only; features.file_marker false builds none).
+# FILE_MARKER_CF is a 0-point format every file on disk lists (its name ends in a media extension, a release title
+# never does), so a format can tell a file you own from a release. The rollout gate creates it first, alone
+# (round 1), and adds the formats in X264_SIZE_RULE_CFS and the file-only condition on LARGE_FILE_ONLY_CFS in round 2.
+FILE_MARKER_CF = "File on disk"
+X264_SIZE_CF = {"small": "x264 Bluray size: a bit small", "sweet": "x264 Bluray size: sweet spot",
+                "big": "x264 Bluray size: a bit big"}
+X264_LIFT_CF = "x264 Bluray (other group, release)"
+X264_KEPT_CF = "x264 kept (listed group)"
+X264_KEPT_WEB_CF = "x264 kept WEB file, no service tag"
+X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_LIFT_CF, X264_KEPT_CF, X264_KEPT_WEB_CF)
+LARGE_FILE_ONLY_CFS = ("Large x264 Bluray source", "Large x264 (other group)")
+
+
+def file_marker_on(cfg):
+    """instances.<name>.features.file_marker: on unless set to false (a Managed library only builds the marker and
+    the size rules when it is on)"""
+    return ((cfg or {}).get("features") or {}).get("file_marker", True) is not False
+
 
 ADDON_LANGUAGE = ["Foreign dub (RU/UA)", "Dual audio (extra language)", "Dual audio (English title)",
                   "Not original language"]
@@ -1427,19 +1446,15 @@ class Builder:
                             negate=True, required=True),
                        # Sonarr gives a remux the source BlurayRaw (7): a big AVC remux is not a "large x264 file"
                        spec("Not REMUX", "SourceSpecification", 7, negate=True, required=True)]
-        lists = self.group_lists()
         S = self.scores()
         out = [("Large x264 (legacy import)", common + [spec("LEGACY264", "ReleaseGroupSpecification", "^(LEGACY264)$",
                                                            required=True)], S["legacy264"])]
-        # every legacy label (LEGACY264, …HQ, …LO, LEGACY265, LEGACYREPLACE) scores as its own format, never as "other group"
-        known = {tag for _, tag in self.d["legacy_labels"].values()} \
-            | {n for t in self.d["x265_tiers"].values() for n in t["names"]} \
-            | set(self.d["lq_groups"]) | set(self.d["lq_soft"])
+        known = self.x264_known_groups()
         tx = [spec("x264", "ReleaseTitleSpecification", self.m.rx("x264"), required=True)] if x264_text else []
-        for g in ("t1", "t2", "t3"):          # listed x264 groups keep their tier score: the size rule rescues the rest
-            known |= set(lists[g])
-        # a group in one of the owner's own ranks keeps that rank's score, like a listed group
-        known |= {g for ct in self.custom_tiers() for g in ct["groups"]}
+        # 1.0.9: with the file marker on, the two rescue formats are file-only (a file you own keeps Large; a release
+        # of an unknown group is ranked by the size rules instead). The legacy import needs none: LEGACY264 only
+        # exists in file names
+        file_only = [self.file_marker_spec()] if file_marker_on(self.cfg) else []
 
         # the Bluray tie-breaker goes with the rescue: never on a listed group (its tier score stands) or another
         # legacy label; a legacy import keeps it (its Large score is its own, "Large x264 (legacy import)")
@@ -1447,14 +1462,102 @@ class Builder:
                     common + tx + [spec("BLURAY", "SourceSpecification", SRC[self.app]["bluray"], required=True),
                                    spec("Named group", "ReleaseGroupSpecification", r".", required=True),
                                    spec("Not a listed group", "ReleaseGroupSpecification",
-                                        self.group_alt(known - {"LEGACY264"}), negate=True, required=True)],
+                                        self.group_alt(known - {"LEGACY264"}), negate=True, required=True)]
+                    + file_only,
                     S["large264"] - S["large264br"]))
         out.append(("Large x264 (other group)",
                     common + [spec("x264", "ReleaseTitleSpecification", self.m.rx("x264"), required=True),
                               spec("Named group", "ReleaseGroupSpecification", r".", required=True),
-                              spec("Not a listed group", "ReleaseGroupSpecification", self.group_alt(known),
-                                   negate=True, required=True)], 0))
+                              self.not_listed_spec()] + file_only, 0))
         return [(n, sp, S["large264"] - base) for n, sp, base in out]
+
+    def x264_known_groups(self):
+        """the groups the Large x264 rescue and the unknown-group lift leave alone: every legacy label (LEGACY264,
+        …HQ, …LO, LEGACY265, LEGACYREPLACE scores as its own format), the x265 tier names, the LQ lists, the listed
+        x264 groups (they keep their tier score) and the groups in the owner's own ranks (they keep that rank's)"""
+        lists = self.group_lists()
+        known = {tag for _, tag in self.d["legacy_labels"].values()} \
+            | {n for t in self.d["x265_tiers"].values() for n in t["names"]} \
+            | set(self.d["lq_groups"]) | set(self.d["lq_soft"])
+        for g in ("t1", "t2", "t3"):
+            known |= set(lists[g])
+        known |= {g for ct in self.custom_tiers() for g in ct["groups"]}
+        return known
+
+    def not_listed_spec(self):
+        """"Not a listed group": Large x264 (other group)'s condition, the same one the unknown-group lift uses"""
+        return spec("Not a listed group", "ReleaseGroupSpecification", self.group_alt(self.x264_known_groups()),
+                    negate=True, required=True)
+
+    def file_marker_spec(self, negate=False):
+        """the file marker: the title ends in a media extension. A file's name does; a release title never does (the
+        arr strips that extension before it parses a release), so negated it means "a release, not a file on disk\""""
+        if negate:
+            return spec("Not a file on disk", "ReleaseTitleSpecification", self.m.rx("file_on_disk"), negate=True,
+                        required=True)
+        return spec(FILE_MARKER_CF, "ReleaseTitleSpecification", self.m.rx("file_on_disk"), required=True)
+
+    def listed_x264_groups(self):
+        """the x264 groups the size rules count as listed: Tier 1-3 and the groups of the owner's own ranks that can
+        be x264 (codec x264 or any)"""
+        lists = self.group_lists()
+        out = lists["t1"] + lists["t2"] + lists["t3"]
+        out += [g for ct in self.custom_tiers() if ct.get("codec", "any") in ("x264", "any") for g in ct["groups"]]
+        return list(dict.fromkeys(out))
+
+    def x264_size_formats(self, with_lift=True):
+        """[(format name, conditions, score)] for the 1.0.9 x264 size rules (data/tiers.json x264_size): the Bluray
+        size bands of a named group's 1080p x264 release (release-only, a sweet spot: never higher for bigger), the
+        one lift for an unknown group's big x264 Bluray release (release-only; with_lift False when the instance
+        has large264 off), "x264 kept" for a listed group's file on disk or repack release, and the top service bonus
+        back for a listed x264 WEB file whose name lost its service tag. Built only with the file marker on"""
+        app, m, S = self.app, self.m, self.scores()
+        lims = self.d["x264_size"][app]
+        src = SRC[app]
+        x264_text = [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)] \
+            if self.require_x264() else []
+        enc = [spec("1080p", "ResolutionSpecification", 1080, required=True),
+               spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True)]
+        not_remux = [spec("Not REMUX", "QualityModifierSpecification", 5, negate=True, required=True)] \
+            if app == "radarr" else [spec("Not REMUX", "SourceSpecification", 7, negate=True, required=True)]
+        bluray = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)]
+        # Sonarr's size condition sees a season pack's TOTAL size: packs get no size rule
+        no_pack = [spec("Not a season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), negate=True,
+                        required=True)] if app == "sonarr" else []
+        listed = spec("Listed x264 group", "ReleaseGroupSpecification", self.group_alt(self.listed_x264_groups()),
+                      required=True)
+        named = spec("Named group", "ReleaseGroupSpecification", r".", required=True)
+        tags = sorted({tag for _, tag in self.d["legacy_labels"].values()})
+        not_label = spec("Not a legacy label", "ReleaseGroupSpecification", "^(" + "|".join(tags) + ")$",
+                         negate=True, required=True)
+        not_file = self.file_marker_spec(negate=True)
+        not_repack = spec("Not a repack", "ReleaseTitleSpecification", m.rx("repack_any"), negate=True, required=True)
+        out = []
+        for band in ("small", "sweet", "big"):
+            lo, hi = lims[band]
+            out.append((X264_SIZE_CF[band], enc + x264_text + bluray + not_remux + no_pack +
+                        [size_spec("Size", lo, hi), named, not_label, not_file, not_repack],
+                        S["x264_size_" + band]))
+        if with_lift:
+            lo, hi = lims["lift"]
+            out.append((X264_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]
+                        + bluray + not_remux + no_pack +
+                        [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file], S["unknown_x264_lift"]))
+        # one condition: a file on disk OR a repack/proper/rerip release (the arr ORs the ReleaseTitle conditions that
+        # are not required, so both sides sit in one regex)
+        kept_rx = "(?:" + m.rx("file_on_disk") + ")|" + m.rx("repack_any")
+        out.append((X264_KEPT_CF, enc + x264_text + not_remux +
+                    [listed, spec("File on disk or a repack", "ReleaseTitleSpecification", kept_rx, required=True)],
+                    S["x264_size_sweet"]))
+        # every service's tag, whichever app it is ranked in: a name with any of them keeps its own service bonus
+        svc_rx = "(?:" + "|".join(rx for _nm, rx, _only in self.d["streaming"]) + ")"
+        out.append((X264_KEPT_WEB_CF, [self.file_marker_spec()] + enc + x264_text +
+                    [spec("WEBDL", "SourceSpecification", src["webdl"]),
+                     spec("WEBRIP", "SourceSpecification", src["webrip"]), listed,
+                     spec("No streaming service tag", "ReleaseTitleSpecification", svc_rx, negate=True,
+                          required=True)],
+                    S["streaming_top"]))
+        return out
 
     def custom_tiers(self):
         """the library's own ranks (custom_tiers), as the config has them; [] when none or not a Managed library"""
@@ -1618,6 +1721,11 @@ class Builder:
         if app == "radarr":
             x264br.append(spec("Not REMUX", "QualityModifierSpecification", 5, negate=True, required=True))
         add("x264 Bluray source", x264br, S["x264br"])
+        if file_marker_on(cfg):
+            # 1.0.9: the 0-point file marker, then the x264 size rules (large264 false leaves out the lift only)
+            add(FILE_MARKER_CF, [self.file_marker_spec()], 0)
+            for n, sp, sc in self.x264_size_formats(with_lift=cfg.get("large264", True)):
+                add(n, sp, sc)
         br_names = self.x265br_names()
         if br_names:
             # with no names the format would have no Group condition and give every x265 Bluray the bonus
@@ -4931,7 +5039,7 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
             if miss:
                 fails.append(f"{name}: x264 Tier 2 lacks {miss[:5]}{'...' if len(miss) > 5 else ''}")
         # no x264-family format may match an x265 title
-        fam = [c for c in cfs if c["name"].startswith(("x264 Tier", "Large x264", "x264 Bluray"))]
+        fam = [c for c in cfs if c["name"].startswith(("x264 Tier", "Large x264", "x264 Bluray", "x264 kept"))]
         for t in ("Movie.2020.1080p.BluRay.x265-FLUX", "Movie 2020 (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]",
                   "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb"):
             hit = evaluate(fam, t, app, size_gib=9, group=_parse_ctx(t)["group"] or "QxR")
@@ -5060,6 +5168,105 @@ def tiered_score_invariants(model, name, R):
             if n in S and S[n] >= S[tig]:
                 fails.append(f"{name}: '{n}' {S[n]} is not below '{tig}' {S[tig]}: an x264 release would rank with "
                              "Tier 6 or above it")
+    fails += x264_size_invariants(model, name, R, eff, mu)
+    return fails
+
+
+def x264_size_invariants(model, name, R, eff, step):
+    """1.0.9 (I1-I11): the x264 tiers, the Bluray size bands, the unknown-group lift and "x264 kept" keep their
+    promises on the resolved scores (score_overrides included): tier steps under the upgrade step, size alone never
+    forces an upgrade, an unknown group's release stays under every listed one (Hulu and stereo included) and over
+    Tier 8 compact, plain Tier 7 still replaces every listed x264 file and LEGACY264, and a big legacy file keeps its
+    total. The I12/I13 replacement checks need the simulator: they are tests (tests/)"""
+    S, d, cfg = R["scores"], model.d, model.inst(name) or {}
+    app = cfg.get("app")
+    fails = []
+    t1, t2, t3, lo = eff["t1"], eff["t2"], eff["t3"], eff["legacy264lo"]
+    # a library whose rank scores are overridden on purpose (e.g. every x265 over every x264) skips the rules that
+    # compare those ranks, as tiered_score_invariants' gap rule does; every rule on its other scores still holds
+    own = set(cfg.get("score_overrides") or {})
+    # I1: tier alone never swaps one listed x264 file for another
+    if own & {"t1", "t2", "t3", "legacy264lo"}:
+        pass
+    elif not t1 > t2 > t3 > lo:
+        fails.append(f"{name}: x264 tiers {t1} / {t2} / {t3} / LEGACY264LO {lo} are not descending")
+    elif t1 - t2 >= step or t2 - t3 >= step or t1 - t3 > step:
+        fails.append(f"{name}: x264 tier steps {t1 - t2} / {t2 - t3} (Tier 1 over Tier 3 {t1 - t3}) must stay under "
+                     f"the upgrade step {step} (Tier 1 over Tier 3 at most {step})")
+    g = lambda *ns: max([S.get(n, 0) for n in ns] + [0])
+    repack = g("Repack/Proper", "Repack v2", "Repack v3")
+    lossless, surround = g("Audio lossless"), g("Audio surround")
+    edition, criterion = g("Preferred edition"), g("Criterion Collection")
+    stereo = min([S.get("Audio stereo only", 0), 0])
+    hulu = min([S.get("Streaming service: Hulu (penalty)", 0), 0])
+    x264br = S.get("x264 Bluray source", 0)
+    mid = S.get(R["tier_cf"].get("mid") or "", None)
+    bands = {k: S[n] for k, n in X264_SIZE_CF.items() if n in S and n in R["cfs"]}
+    kept = S.get(X264_KEPT_CF, 0) if X264_KEPT_CF in R["cfs"] else 0
+    if bands:
+        bmax = max(bands.values())
+        # I2: size alone never forces an upgrade; I3: an owned listed file is never out-ranked by size alone
+        if bmax >= step:
+            fails.append(f"{name}: an x264 Bluray size band scores {bmax}: size alone would force an upgrade (the "
+                         f"upgrade step is {step})")
+        if X264_KEPT_CF in R["cfs"] and kept < bmax:
+            fails.append(f"{name}: '{X264_KEPT_CF}' {kept} is under the best size band {bmax}: a release could "
+                         "replace a listed file you own by size alone")
+        # I11: a sweet spot: edges ascending, bands not overlapping, the middle band the highest
+        lims = d["x264_size"][app]
+        edges = [x for k in ("small", "sweet", "big") for x in lims[k]]
+        if any(not (a <= b) for a, b in zip(edges, edges[1:])) or \
+                any(lims[k][0] >= lims[k][1] for k in ("small", "sweet", "big", "lift")):
+            fails.append(f"{name}: x264_size bands {[lims[k] for k in ('small', 'sweet', 'big')]} must ascend "
+                         "without overlapping")
+        if len(bands) == 3 and not (bands["small"] < bands["sweet"] > bands["big"]):
+            fails.append(f"{name}: x264 Bluray size bands {bands['small']} / {bands['sweet']} / {bands['big']}: the "
+                         "sweet spot must score more than the bands beside it")
+    else:
+        bmax = 0
+    if X264_LIFT_CF in R["cfs"] and X264_LIFT_CF in S:
+        lift = S[X264_LIFT_CF]
+        # I4: the fully stacked unknown release stays under the lowest listed one (Tier 3, Hulu, stereo). A repack is
+        # never in a size band, so the stack holds the larger of the two
+        ceil = lift + x264br + max(repack, bmax) + lossless + surround + edition + criterion
+        low = t3 + hulu + stereo
+        if ceil >= low and not own & {"t1", "t2", "t3"}:
+            fails.append(f"{name}: an unknown group's x264 Bluray release with every bonus ({ceil}) reaches the lowest "
+                         f"listed x264 release (Tier 3 Hulu stereo, {low})")
+        # I5: and over Tier 8 compact x265 Bluray
+        compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S]
+        if compact and not own & {"compact", "compact2"}:
+            c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
+            if lift + x264br <= c:
+                fails.append(f"{name}: an unknown group's big x264 Bluray release ({lift + x264br}) is not over Tier 8 "
+                             f"compact x265 Bluray ({c})")
+        # I6: the lift starts above Large's minimum and never ends past its maximum
+        lims, big = d["x264_size"][app]["lift"], d["large264"][app]
+        gap = 1 if app == "radarr" else 0.5
+        if lims[0] < big["min"] + gap or lims[1] > big["max"]:
+            fails.append(f"{name}: x264_size lift {lims} must start at least {gap} GiB above large264 min "
+                         f"{big['min']} and end at or under its max {big['max']}")
+    if mid is not None and R["tier_cf"].get("mid") in R["cfs"]:
+        # I7: plain Tier 7 replaces every listed x264 file, like for like (edition and Criterion on both sides)
+        best = t1 + max(x264br + lossless, eff["streaming_top"] + g("Streaming service: MA (below 2160p)")) + \
+            surround + repack + kept
+        if mid < best + step:
+            fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces the best listed x264 file ({best}) by the "
+                         f"upgrade step {step}")
+        # I8: and a LEGACY264 file that is not big (unless the owner placed the label on purpose: Ranks → Legacy
+        # labels stages a score override, "Prefer legacy files over low ranks" puts it over Tier 7)
+        leg = eff["legacy264"] + x264br + lossless + surround
+        if mid - leg < step and "legacy264" not in own:
+            fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces a LEGACY264 file ({leg}) by the upgrade "
+                         f"step {step}")
+    # the file marker never carries points: it only tells a file from a release
+    if S.get(FILE_MARKER_CF, 0) != 0:
+        fails.append(f"{name}: '{FILE_MARKER_CF}' scores {S[FILE_MARKER_CF]} (must be 0)")
+    # I10: a big legacy file's total is unchanged (LEGACY264 + Large x264 (legacy import) = large264)
+    if "Large x264 (legacy import)" in R["cfs"] and \
+            S.get("Large x264 (legacy import)", 0) + eff["legacy264"] != eff["large264"]:
+        fails.append(f"{name}: LEGACY264 {eff['legacy264']} + 'Large x264 (legacy import)' "
+                     f"{S.get('Large x264 (legacy import)', 0)} is not large264 {eff['large264']}")
     return fails
 
 

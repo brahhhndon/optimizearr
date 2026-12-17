@@ -1,0 +1,93 @@
+{
+  "trash_id": "bb437df14d5bc4b55e8ef1f9d4bdea48",
+  "trash_scores": {
+    "default": 60,
+    "keep": 60,
+    "efficient": 60
+  },
+  "name": "x264 kept WEB file, no service tag",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "File on disk",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$"
+      }
+    },
+    {
+      "name": "1080p",
+      "implementation": "ResolutionSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 1080
+      }
+    },
+    {
+      "name": "Not x265",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+      }
+    },
+    {
+      "name": "WEBDL",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": 3
+      }
+    },
+    {
+      "name": "WEBRIP",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": 4
+      }
+    },
+    {
+      "name": "Listed x264 group (1/2)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(0BSiDiAN|3cTWeB|ABBiE|ABM|AccomplishedYak|ADWeb|AFO|AGLET|AJP69|ALLEYESONME|ALLiANCE|AMIABLE|AMRAP|ANDY|APEX|PAXA|PEXA|XEPA|Archie|ASCENDANCE|ATELiER|BAE|BBQ|BHDStudio|BiOMA|BiPOLAR|BLOOM|BLUTONiUM|BMF|BTN|BTW|BV|BYNDR|c0kE|CAKES|CAPRiCORN|CasSt(?:udio|udi|u)?|CBFM|CBGB|CHDWEB|CHORTLE|Chotab|Cinefeel|CiNEFiLE|CiT|CMRG|coffee|Coo7|CRFW|CRiMSON|CRiSC|CRYPTIC|CtrlHD|CUPCAKES|D\\-Z0N3|Dariush|DARKFLiX|dB|de\\[42\\]|decibeL|DEEP|DEFLATE|DEPTH|DIMENSION|DiMEPiE(?:CE)?|DiRT|DOLORES|DON|Dooky|DRACULA|DRONES|EA|EbP|ECLiPSE|EDITH|EDPH|END|ETHEL|ETHiCS|eXterminator|FC|FHC|FHC_CREW|FIEND|Flights|FLUX|FoRM|FULCRUM|GECKOS|Geek|GGEZ|GGWP|GLHF|GNOME|GPRS|GRACE|Grym|GUACAMOLE|hallowed|HDCTV|HDMaNiAcS|HeavenlyOppa|HHWEB|HiDt|HiFi|HiP|HiSD|HONE|HOTDOGWATER|HTFS|IDE|iFT|iJP|iKA|IMNEWHERE|iNFAMOUS|INFLATE|InquisitiveHonestWeaselOfStorm|iT00NZ|iTsOK|JETIX|JKCT|KBOX|KHN|KiMCHI|KiNGS|Kitsune|KNiVES|KOGi)$"
+      }
+    },
+    {
+      "name": "Listed x264 group (2/2)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(KOMPOST|KyoGo|LAZY|LolHD|LoRD|LoveBug|MADSKY|MARK|METCON|MiU|MMR|monkee|MrHulk|MZABI|NAISU|NCmt|NGP|NINJACENTRAL|NOSiViD|NPMS|NTb|NTG|NYH|OPUS|orbitron|OurTV|OUTPOST31|PandaMoon|PECULATE|PFa|Phanteam|PHOENiX|PiGNUS|playHD|play(?:WEB)?|PLUTONiUM|POKE|PSiG|PSYCHD|PTer|QOQ|RAWR|REBORN|Replica|RGB|ROCCaT|ROVERS|RTFM|RTN|RUGGED|SA89|SADPANDA|SALT|sbR|SCOPE|SDCC|SECTOR7|SH3LBY|SHiNE|SiC|SIGMA|SiNNERS|Skazhutin|SLiGNOME|SLOT|SMURF|SoLaR|SPHD|SPRiNTER|SPWEB|STRiFE|STRONTiUM|SuccessfulCrab|SwAgLaNdEr|SWTYBLZ|SYNFM|T4H|T6D|TayTO|TDD|TeamSyndicate|TENEIGHTY|TEPES|TnP|TOMMY|TRB|TVSmash|UNVEiL|USURY|VETO|VietHD|ViETNAM|ViSiON|ViSUM|W4F|W4NK3R|WATCHABLE|WELP|Wendy|WhiteHat|WMING|XEBEC|4KBEC|CEBEX|ZQ)$"
+      }
+    },
+    {
+      "name": "No streaming service tag (1/2)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "(?:\\b(amzn|amazon(hd)?)\\b|\\b(atvp|aptv)\\b|\\bApple[ ._-]?TV\\+|\\b(dsnp|dsnyp?)\\b|\\bDisney\\+|\\bdisney\\b(?=[ ._-]+web)|\\b(hbo)(?![ ._-]max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\b(hmax|hbom|hbo[ ._-]?max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\b((?<!hbo[ ._-])max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\b(hulu)\\b|\\b(it|itunes)\\b(?=[ ._\\[\\]-]+web[ ._-]?(dl|rip)\\b)|(?<!dts[ .-]hd[ .-])(?<!dtshd[ .-])(?<!dts[ .-]hd)(?<!dtshd)\\bma\\b(?=[ ._\\[\\]-]+(?:web|\\d{3,4}p\\b|uhd\\b))(?=.*\\bweb[ ._-]?(dl|rip)\\b)|\\b(nf|netflix(u?hd)?)\\b|\\b(pcok|peacock)\\b|\\b(pmtp|Paramount[ ._-]Plus)\\b|\\bParamount\\+|\\b(stan)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\b(CC)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\b(dcu|DC Universe)\\b|\\b((dscp|dcp|disc)\\b|dscv\\+?)[ ._-]web[ ._-]?(dl|rip)?\\b|\\b(sho|showtime)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\b(SYFY)\\b|\\b(IMF)\\b(?=.*\\b(web[ ._-]?(dl|rip)))|\\b(ATV)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\b(BCORE)\\b)"
+      }
+    },
+    {
+      "name": "No streaming service tag (2/2)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "(?:\\b(\\d{3,4}(p|i))\\b.*\\b(CORE)\\b(?=.*\\bweb[ ._-]?(dl|rip)\\b)|\\b(CRiT)\\b(?!\\.(mkv|mp4)$)(?=.*\\bweb[ ._-]?(dl|rip)\\b)|\\b(Play)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\[(Play)\\b|\\b(Play)\\]|\\b(ROKU)\\b(?=[ ._-]+web)|\\b(FAH|FAND|FDNG)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\b(crav(e)?)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(CRAV)\\b|\\b(CRAV)\\]|\\b(STRP)\\b|\\b(MUBI)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\b(ip|iplayer)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)|\\[(iP)\\b|\\b(iP)\\]|\\b(ITVX?)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(ITVX)\\b|\\b(ITVX)\\]|\\b(now)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]|\\b(AUBC)\\b|\\b(CBC)\\b)"
+      }
+    }
+  ]
+}
