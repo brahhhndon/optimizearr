@@ -12,7 +12,8 @@ same write you already had, one press for several titles, behind a confirm page 
 **x264 size and unknown groups (data version 2026.12.17)**
 - **x264 Tier 2 and Tier 3 are re-scored** from 1450 and 1100 to 1750 and 1700 (Tier 1 stays 1800). The steps are 50, under
   the 100-point upgrade step, so a group's tier alone never swaps one listed x264 file for another. What does not change:
-  x265 first (every x265 Tier 7 release still beats every x264 release), and no file you own scores lower.
+  x265 first (every x265 Tier 7 release still beats every x264 release), and no file you own scores lower (one
+  exception below).
 - **Hulu x264 from a listed group** goes from -700 to -200: one band under its own tier (Tier 1 Hulu is 1610) instead of
   sinking to Tier 3, and still over every unknown-group x264 release. Unknown-group Hulu releases stay at 0.
 - **LEGACY264** goes from 1950 to 1990, so it stays just under plain Tier 7 now that listed x264 files score a little
@@ -23,24 +24,30 @@ same write you already had, one press for several titles, behind a confirm page 
   service's bitrate). So a 7 GiB x264 Bluray from an unknown group offered in Interactive Search scores 1315 instead of
   2525, and the same name as your file 2515 as before. A release you pick by hand over a better-scored file is refused
   at import on Radarr 7 and Sonarr 5.
-- **Size sweet spot for a listed group's x264 Bluray release:** movies 8-14 GiB +90, 6-8 +30, 14-20 +20, anything else +0;
-  episodes 2.5-6 GiB +90, 1.5-2.5 +30, 6-9 +20. Bigger never scores more past the peak, so a 10 GiB Tier 2 Bluray (1925)
-  now beats a 20 GiB Tier 1 one (1905). The bonus is under the upgrade step, so size alone never forces a re-download;
-  season packs get none. New score keys: `x264_size_small`, `x264_size_sweet`, `x264_size_big`, `unknown_x264_lift`.
+- **Size sweet spot for a named group's x264 Bluray release** (any non-legacy group while Large x264 keeps an unknown
+  group's file; listed groups only in a library with `large264: false`): movies 8-14 GiB +90, 6-8 +30, 14-20 +20,
+  anything else +0; episodes 2.5-6 GiB +90, 1.5-2.5 +30, 6-9 +20. Bigger never scores more past the peak, so a 10 GiB
+  Tier 2 Bluray (1925) now beats a 20 GiB Tier 1 one (1905). The bonus is under the upgrade step, so size alone never
+  forces a re-download; season packs get none. New score keys: `x264_size_small`, `x264_size_sweet`, `x264_size_big`, `unknown_x264_lift`.
 - **Owned files stay safe.** A listed x264 file you own scores as if it were in the sweet spot (`x264 kept (listed
   group)`, +90, also on a listed group's repack release, so a repack still replaces its own file), and a listed x264 WEB
-  file whose name lost its service tag gets the top service bonus back (+60). Nothing you own scores lower than before.
+  file whose name lost its service tag gets the top service bonus back (+60). Nothing you own scores lower than before,
+  except a file whose extension `File on disk` does not list (for example `.mts`): it scores as a release would.
 - **`File on disk`** (0 points) is a new format on every file of a Managed library. It is how a file you own is told apart
   from a release: the file name ends in a media extension. It costs nothing and only decides which size rule applies.
 - **Two plan/apply rounds** put it in place. Round 1 plans only `File on disk` and holds everything else (no score
   changes). Round 2 is planned only after the plan read your arr and proved the marker works (stored files list it, a
   test release does not); if it doesn't, plan refuses and says so, and nothing has changed. `features.file_marker: false`
   per library keeps 1.0.9 without the size rules and without the marker. Between the rounds `verify` passes with a
-  ROLLOUT warning and `drift` says round 2 is pending. The Recyclarr, Configarr and Profilarr exports in `dist/` have no
-  rollout gate: importing them gives file-only Large x264 and the size rules straight away.
+  ROLLOUT warning (it fails if the arr's formats or profiles changed since round 1's Apply) and `drift` says round 2
+  is pending. The Recyclarr, Configarr and Profilarr exports in `dist/` have no rollout gate: importing them gives
+  file-only Large x264 and the size rules straight away.
 - **`verify` check X9** proves the marker on every Managed library: it exists at 0, stored files list it, a test release
   does not, a listed x264 file lists `x264 kept`, and a big unknown file still lists Large x264. Any failure is VERIFY
   FAILED and keeps the sweep locked. The plan also refuses a score override that breaks one of the new ranking rules.
+- **The scores you can use for your own custom formats are smaller in a Managed library:** about 20 on Radarr and 40
+  on Sonarr (was 155 and 165). Your formats can match an unknown group's x264 release too, and it must stay under the
+  lowest listed x264 release (Tier 3 Hulu stereo); Templates shows the new range and Changes refuses a score over it.
 
 **Organize ranks**
 - **Ranks → Organize** shows a library's whole ladder by score: this version's ranks, the legacy labels (LEGACY264,

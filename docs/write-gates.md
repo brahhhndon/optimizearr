@@ -32,7 +32,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   library) go the same way: the config check refuses an unknown key, a condition type outside a fixed list, a regex
   that doesn't compile, a score outside ±10000 and a name the tool builds itself; `plan` lists each create or update
   (a same-named format in the arr is updated to the config's conditions), `verify` fails while a score differs, and
-  their positive scores count in the bonus stack the tier gap must stay above. Nothing deletes one: taken out of the
+  their positive scores count in the bonus stack the x265 tier gap must stay above and, in a Managed library, in the
+  room under the lowest listed x264 release (invariant I4: about 20 on Radarr, 40 on Sonarr). Nothing deletes one: taken out of the
   config it stays in the arr with its last score, under the normal rule for formats the tool doesn't build.
   A scored profile's `PUT /qualityprofile/<id>` also carries `upgradeAllowed: true` for the profiles a tiered
   library names in `score_profiles` (not Keep copies, not where `quality_profiles` sets `upgrade_allowed`), shown
@@ -182,19 +183,30 @@ everywhere.
   **refuses** (`Abort`) and says which check failed and the way out, `instances.<name>.features.file_marker: false`
   (keeps 1.0.9 without the size rules and without the marker; nothing has changed). A library with no file yet
   proceeds with a note, and `verify` checks the marker once one exists. `apply` re-checks right before it writes
-  round 2. Everything is stateless: the stage is read from the live arr each time and is part of the plan's hash.
+  round 2. The stage is read from the live arr each time, never stored: it is in the plan's ops (`rollout`), so
+  apply's re-derived ops must match it. It is not in `desired_hash`: a verify pass between the rounds stores
+  `rollout_pending` in `verified.json`, and the round-2 apply drops `verified.json` (as every apply does), so the
+  sweep stays locked until verify passes again after round 2.
 - **Between the rounds** `verify` runs its usual cases plus X9 a, b and d, passes with `warn ROLLOUT: round 2 of 2
   pending on <library>: plan and Apply again` and prints `VERIFY PASSED - sweep unlocked ... (rollout round 2
-  pending: <libraries>)`; that is safe because round 1 changes no score. `drift` exits 1 ("changes pending", rollout
-  round 2 pending): never "done".
+  pending: <libraries>)`; that is safe because round 1 changes no score. The plan holds every change between the
+  rounds, so "live differs from desired" can't see a hand edit there: each apply records, per held library, a hash of
+  the arr's formats, profiles, quality sizes, media management, delay and release profiles and tags as it left them
+  (`applied.json` `rollout_held`, the plan fingerprint), and verify **fails** (sweep locked) while live differs from
+  it, or when there is no record (round 1 applied by an older build): plan and Apply round 2, whose plan shows every
+  change. `drift` exits 1 ("changes pending", rollout round 2 pending): never "done".
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
-  of `File on disk`, `Large x264 (other group)`, `Large x264 Bluray source`, `x264 kept (listed group)`; e. one big
+  of `File on disk`, `Large x264 (other group)`, `Large x264 Bluray source`, `x264 kept (listed group)`. Only the
+  `File on disk` part of d can really fail: `/parse` sends no size and the test group (NOGRP) is unlisted, so the
+  Large and kept formats can't match the test title whatever the marker does; d proves that the arr strips the
+  extension from a release title. The offline tests (MemArr) prove the code path, not the arr's parser; e. one big
   unknown-group x264 file lists `Large x264 (other group)` (a note if none); f. a count of files whose extension is
   not in the marker's list (they score as releases; a note, never a failure). Any failure: VERIFY FAILED, sweep
   locked.
-- `large264: false` on an instance removes the three Large formats and the lift only; `features.file_marker: false`
+- `large264: false` on an instance removes the three Large formats and the lift, and gives the size bands to listed
+  groups only (nothing would give an unknown group's file its band back); `features.file_marker: false`
   removes every format above and the file-only condition, and keeps the re-scored x264 tiers, Hulu and LEGACY264.
 - The `dist/` exports for Recyclarr, Configarr and Profilarr are not gated: importing them gives file-only Large x264
   and the size rules at once, in one sync.

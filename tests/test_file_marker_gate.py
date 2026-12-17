@@ -193,6 +193,29 @@ class TwoRounds(Base):
         self.assertIn("rollout round 2 pending", out)
         self.assertNotIn("no drift", out)
 
+    def test_between_rounds_a_hand_edit_fails_verify(self):
+        # the plan holds every change between the rounds, so verify checks live against what round 1's Apply left: a
+        # profile score edited by hand in the arr fails verify and keeps the sweep locked
+        self.round_one()
+        t1 = self.model.d["x264_tier_cf"]["t1"]
+        fi = next(x for x in self.mem.profiles[0]["formatItems"] if x["name"] == t1)
+        fi["score"] += 7
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("VERIFY FAILED - the sweep is locked", out)
+        self.assertIn("radarr: between the rollout's rounds verify sees only round 1, and the arr's formats, profiles "
+                      "or settings are not what the last Apply left: plan and Apply round 2", out)
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
+        # put back: verify passes again with the ROLLOUT warning
+        fi["score"] -= 7
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        # no record of round 1's Apply (an older build applied it) fails closed too
+        os.remove(os.path.join(self.model.state_dir, "applied.json"))
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("(no record of round 1's Apply)", out)
+
     def test_round_two_after_the_check_and_x9_after_it(self):
         self.round_one()
         t2 = self.model.d["x264_tier_cf"]["t2"]

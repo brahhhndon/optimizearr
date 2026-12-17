@@ -5558,8 +5558,9 @@ class Service:
                     raise
                 raise ValueError(f"score {fmt_n(score)} is too high for {inst}: " + (
                     f"the highest that fits is {fmt_n(top)}" if top > 0 else "no positive score fits there now") +
-                    ". All your formats' bonuses together must stay under the gap between two ranks, and a blocked "
-                    "release must stay blocked. Nothing was staged.")
+                    ". All your formats' bonuses together must stay under the gap between two x265 ranks and under the "
+                    "room an unknown group's x264 release has below the listed x264 groups, and a blocked release "
+                    "must stay blocked. Nothing was staged.")
         return what + (f" (left out, can't be staged: {', '.join(bad)})" if bad else "")
 
     def trash_format_headroom(self, inst, edits=None, fmt=None):
@@ -64754,7 +64755,8 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
          "want in its row."],
         more=[Html("<b>Score</b>: 0 marks matching releases without changing which one wins. A positive score is a "
                    "bonus on top of the release-group ladder: all your formats' bonuses together must stay under the "
-                   "gap between two ranks, so Changes refuses one that would cross it. TRaSH's own score is shown "
+                   "gap between two x265 ranks and under the room an unknown group's x264 release has below the "
+                   "listed x264 groups, so Changes refuses one that would cross either. TRaSH's own score is shown "
                    "beside, for reference."),
               "Formats TRaSH lists as conflicting are never staged together in one library.",
               "Where this tool's own formats already cover part of a group, its card names them: a release that "
@@ -64793,7 +64795,8 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
                      for e in (pending or ()))
         out.append(f"<p class=mut><b>Scores you can use here: {_e(rng)}"
                    f"{' (before what you have staged on Changes)' if staged else ''}.</b> A positive score is a "
-                   "bonus on top of the ranks, so it has to stay under the gap between two ranks and keep a blocked "
+                   "bonus on top of the ranks, so it has to stay under the gap between two x265 ranks and under the "
+                   "room an unknown group's x264 release has below the listed x264 groups, and keep a blocked "
                    "release blocked (less what your other formats already add). TRaSH's score column is for "
                    "reference: most of them won't fit.</p>")
     dotnet = collections.OrderedDict()           # formats whose regex only .NET compiles: named once, at the end

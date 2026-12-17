@@ -994,13 +994,15 @@ no key enters the page). It starts with the way back to the page it was opened f
 - **Templates** (`/templates`, a Profiles tab): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
   your library), and two views that need no job: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
-  scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two ranks and a
-  blocked release blocked, are shown above the list, worked out from the applied config (it says *before what you
-  have staged on Changes* when you have staged a format); a library with no room left says *no positive score fits*;
-  a score over it is refused in one line naming that highest score. A library whose rank scores you override keeps
-  the block limit) and **Quality sizes**
-  (TRaSH's size presets; a preset no library may take says why on its fold header, and an anime preset warns when
-  offered to a library that isn't anime), each with Stage. See
+  scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two x265 ranks and
+  under the room an unknown group's x264 release has below the listed x264 groups (about 20 on Radarr and 40 on
+  Sonarr with this version's scores; see tiers.md), and a blocked release blocked, are shown above the list, worked
+  out from the applied config (it says *before what you have staged on Changes* when you have staged a format); a
+  library with no room left says *no positive score fits*; a score over it is refused in one line naming that highest
+  score. A library whose x265 rank scores you override keeps the block limit and the x264 room; one that sets the x264
+  tiers itself keeps the block limit only) and **Quality sizes** (TRaSH's size presets; a preset no library may take
+  says why on its fold header, and an anime preset warns when offered to a library that isn't anime), each with
+  Stage. See
   [profiles.md](profiles.md#templates-from-trash-and-dictionarry).
 - **Lidarr:** the `lidarr-report` job's read of each Lidarr's profiles and sizes. Lidarr is never written. Like the
   tabs beside it, it has About this page and a toolbar (Check again once the job is on, Apps, its log).
