@@ -610,7 +610,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already
   queued or running); every page POST, button and Settings section has a row in those tables, or `()` with the reason
   (a test checks none is missing). A save's config check (verify) waits until nothing is staged and is the real check:
-  nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page.
+  nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page (the update
+  bar's `run-all-update` queues the new and out of date checks, the same list; Tasks' Running and queued section
+  only reads the queue).
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
   page button), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
