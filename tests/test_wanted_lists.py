@@ -80,12 +80,15 @@ class Group(unittest.TestCase):
         rows = [ep(5, 4, 50, "30 for 30", "2026-11-23"), ep(7, 7, 3, date="2026-10-07"),
                 ep(7, 7, 2, date="2026-09-30"), ep(7, 7, 1, date="2026-09-16"), ep(5, 4, 49, "30 for 30", "2026-09-16")]
         h = self.page(rows, sort="newest")
-        self.assertEqual(h.count("class=grp"), 1)
+        # 1.0.8 A18: a series is one group under newest first, its episodes together under its newest
+        self.assertEqual(h.count("class=grp"), 2)
         self.assertIn("Drunk History (2013)</a> <span class=mut>· 3 episodes", h)
-        self.assertEqual(h.count("class=wsub"), 3)
+        self.assertIn("30 for 30 (2013)</a> <span class=mut>· 2 episodes", h)
+        self.assertLess(h.index("30 for 30"), h.index("Drunk History"))
+        self.assertEqual(h.count("class=wsub"), 5)
         self.assertIn(">Search season 7</button>", h)                  # all one season: the season search
         self.assertIn("name='season' value='7'", h)
-        self.assertEqual(h.count(">30 for 30 (2013)</a>"), 2)                       # two single rows, apart
+        self.assertEqual(h.count(">30 for 30 (2013)</a>"), 1)                       # one heading, not two rows
         self.assertIn("aria-current=page>Newest first", h)
         self.assertIn("href='/wanted?lib=sonarr&amp;sort=title'>Title A–Z", h)
         self.assertNotIn("<script", h)
@@ -132,7 +135,8 @@ class AllLibraries(unittest.TestCase):
         self.assertLess(h.index("Drunk History"), h.index("Hacksaw Ridge"))
         h = S.render_wanted(None, None, ["radarr", "sonarr"], LIBS, every=self.reads(), sort="oldest")
         self.assertLess(h.index("S07E02"), h.index("Hacksaw Ridge"))          # 09-30, 10-01, 10-07
-        self.assertLess(h.index("Hacksaw Ridge"), h.index("S07E03"))
+        # 1.0.8 A18: the series' later episode stays with it, under its first place
+        self.assertLess(h.index("S07E03"), h.index("Hacksaw Ridge"))
 
     def test_cutoff_and_calendar_tabs(self):
         h = S.render_wanted(None, None, ["radarr", "sonarr"], LIBS, every=self.reads(), tab="cutoff")

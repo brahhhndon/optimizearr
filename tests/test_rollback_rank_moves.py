@@ -76,7 +76,7 @@ class MovesRollback(VR.Base):
             self.assertEqual(code, 303)
             self.assertIn("error=", h["Location"])
         with open(os.path.join(self.bdir, "rank-moves-20261201-010205.json"), "w") as fh:
-            fh.write('{"schema": 2}')                                       # not a rank-moves file
+            fh.write('{"schema": 3}')                       # a schema this version doesn't read
         code, _, h = self.req("POST", S.MOVES_ROLLBACK_POST, self.html(self.ck),
                               {"backup": "rank-moves-20261201-010205.json", "confirmed": "1"})
         self.assertIn("error=", h["Location"])

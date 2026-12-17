@@ -398,7 +398,7 @@ HIN = "first audio track is hin (hin/eng); players start with it"
 class Page(D.HttpBase):
     """To fix → Audio language: the advice, the row's button and the gate (service side, and over HTTP)"""
     PW = "correct horse battery"
-    ROW = "language:radarr:1011"
+    ROW = "language:radarr:t:11:first"
 
     def setUp(self):
         super().setUp()
@@ -450,7 +450,7 @@ class Page(D.HttpBase):
     def test_advice_leads_with_the_media_server_and_names_the_one_set_up(self):
         self.svc.cfg["plex"] = {"url": "http://plex"}
         it = self.lang_items()
-        a = it["language:radarr:1012"]["fix"]
+        a = it["language:radarr:t:12:first"]["fix"]
         # 1.0.6 fix pass V5: a one-line lead says how this block differs from the legacy one, then the no-download fix
         self.assertTrue(a.startswith(S.LANG_FIRST_PLAIN_LEAD + "English is in the file, just not first. Nothing to "
                                                                "download: in Plex"), a)
@@ -460,29 +460,29 @@ class Page(D.HttpBase):
         self.assertIn("Advanced (below)", a)                       # MKVToolNix stays only as the fold
         self.assertTrue(S.fix_area_cmd("language", a))
         self.assertNotIn("Let the upgrade search replace", a)      # FLUX: not a legacy label, no button
-        self.assertNotIn("gate", it["language:radarr:1012"])
+        self.assertNotIn("gate", it["language:radarr:t:12:first"])
         self.svc.cfg.pop("plex")
         self.svc.cfg["jellyfin"] = {"url": "http://jf"}
-        a = self.lang_items()["language:radarr:1012"]["fix"]
+        a = self.lang_items()["language:radarr:t:12:first"]["fix"]
         self.assertIn("in Jellyfin", a)
         self.assertIn("Playback", a)
         self.svc.cfg.pop("jellyfin")
-        a = self.lang_items()["language:radarr:1012"]["fix"]
+        a = self.lang_items()["language:radarr:t:12:first"]["fix"]
         self.assertIn("in your media server", a)                   # none set up: all three named
 
     def test_the_legacy_row_offers_the_button_and_says_what_it_does(self):
         it = self.lang_items()
-        r = it["language:radarr:1011"]
+        r = it["language:radarr:t:11:first"]
         self.assertEqual(r["gate"]["action"], S.REPLABEL_POST)
-        self.assertEqual(r["gate"]["fields"], {"id": "language:radarr:1011"})
+        self.assertEqual(r["gate"]["fields"], {"id": "language:radarr:t:11:first"})
         self.assertEqual(r["gate"]["label"], "Let the upgrade search replace it…")
         self.assertIn("To get a new copy instead, Let the upgrade search replace…", r["fix"])
         self.assertLess(r["fix"].index("Nothing to download"), r["fix"].index("new copy"))
-        g = it["language:radarr:1013"]["gate"]                     # no English in the file, a legacy label
-        self.assertEqual(g["fields"], {"id": "language:radarr:1013"})
-        self.assertTrue(it["language:radarr:1013"]["fix"].startswith(
+        g = it["language:radarr:t:13:audio"]["gate"]                     # no English in the file, a legacy label
+        self.assertEqual(g["fields"], {"id": "language:radarr:t:13:audio"})
+        self.assertTrue(it["language:radarr:t:13:audio"]["fix"].startswith(
             "No track in English, and its legacy import label scores this file so high"))
-        self.assertNotIn("gate", it["language:radarr-archive:2011"])   # read-only library
+        self.assertNotIn("gate", it["language:radarr-archive:t:21:first"])   # read-only library
         S.PAGE_AUTH_FN = lambda: True
         html_ = S.fix_actions(r, back="/fix?area=language")
         self.assertIn(f"action='{S.REPLABEL_POST}'", html_)
@@ -490,28 +490,28 @@ class Page(D.HttpBase):
         self.assertNotIn("class='del'", html_.split(S.REPLABEL_POST)[1][:300])   # not a red button
         bar = S.replabel_bulk_button(list(it.values()))
         self.assertIn(f"formaction='{S.REPLABEL_POST}'", bar)
-        self.assertEqual(S.replabel_bulk_button([it["language:radarr:1012"]]), "")
+        self.assertEqual(S.replabel_bulk_button([it["language:radarr:t:12:first"]]), "")
 
     def test_rows_map_to_files_from_the_report_only(self):
         rows = self.svc.replabel_rows()
-        self.assertEqual(rows["language:radarr:1011"]["files"], [(1011, "LEGACY265", "first-track")])
-        self.assertEqual(rows["language:radarr:1013"]["files"], [(1013, "LEGACY264", "no-language")])
-        self.assertTrue(rows["language:radarr:1011"]["ok"])
-        self.assertFalse(rows["language:radarr-archive:2011"]["ok"])
-        self.assertIn("Read only", rows["language:radarr-archive:2011"]["why"])
-        self.assertNotIn("language:radarr:1012", rows)                # FLUX
+        self.assertEqual(rows["language:radarr:t:11:first"]["files"], [(1011, "LEGACY265", "first-track")])
+        self.assertEqual(rows["language:radarr:t:13:audio"]["files"], [(1013, "LEGACY264", "no-language")])
+        self.assertTrue(rows["language:radarr:t:11:first"]["ok"])
+        self.assertFalse(rows["language:radarr-archive:t:21:first"]["ok"])
+        self.assertIn("Read only", rows["language:radarr-archive:t:21:first"]["why"])
+        self.assertNotIn("language:radarr:t:12:first", rows)                # FLUX
         with self.assertRaises(ValueError) as e:            # no page password yet: off
             self.svc.replabel_argv([self.ROW])
         self.assertIn("page password", str(e.exception))
         self.login()
-        argv, left, over = self.svc.replabel_argv([self.ROW, "language:radarr-archive:2011", "x;rm"])
-        self.assertEqual(self.svc.replabel_argv(["language:radarr:1013"])[0][-1],
+        argv, left, over = self.svc.replabel_argv([self.ROW, "language:radarr-archive:t:21:first", "x;rm"])
+        self.assertEqual(self.svc.replabel_argv(["language:radarr:t:13:audio"])[0][-1],
                          "--file=radarr:1013:LEGACY264:no-language")
         self.assertEqual(argv, ["relabel-replace", "--page", f"--max={S.REPLABEL_MAX}",
                                 "--file=radarr:1011:LEGACY265:first-track"])
         self.assertEqual((left, over), (2, 0))
         with self.assertRaises(ValueError):
-            self.svc.replabel_argv(["language:radarr:1012"])
+            self.svc.replabel_argv(["language:radarr:t:12:first"])
 
     def test_size_rows_of_legacy265_files(self):
         ga = {"at": "2026-12-15T10:00:00", "instances": {"radarr": {"app": "radarr", "rows": [], "size_outliers": [
@@ -588,7 +588,7 @@ class Page(D.HttpBase):
         self.assertEqual(len(self.ran), 2)
 
     def test_confirm_page(self):
-        p = {"ids": ["language:radarr:1011"], "rows": [{"title": "Made Up Ride (2011)", "name": "x.mkv",
+        p = {"ids": ["language:radarr:t:11:first"], "rows": [{"title": "Made Up Ride (2011)", "name": "x.mkv",
                                                         "library": "radarr", "from": "LEGACY265", "to": LABEL,
                                                         "problem": HIN, "reason": "first-track"}],
              "refused": [], "left": 0, "more": 0, "needs_plan": [], "format": FMT, "label": LABEL, "summary": []}
@@ -603,7 +603,7 @@ class Page(D.HttpBase):
         self.assertIn("Recycle Bin", h)
         self.assertIn("the first audio track is Hindi", h)
         self.assertIn("a wanted language is in it, but not first", h)
-        self.assertIn("value='language:radarr:1011'", h)
+        self.assertIn("value='language:radarr:t:11:first'", h)
         # the format isn't in the arr yet: says the order, no button
         h = S.render_replabel_confirm(dict(p, rows=[], needs_plan=["radarr"]))
         self.assertIn("Apply the plan first", h)

@@ -464,7 +464,7 @@ class Running(unittest.TestCase):
               "summary": "POST-APPLY CHECKS FAILED: lib-a: re-plan after apply still shows 1 change(s) (not "
                          "idempotent); lib-b: re-plan after apply still shows 1 change(s) (not idempotent)"}
         h = S.render_apply_state(ap)
-        self.assertIn("<b class=warn>applied, check found something</b>", h)
+        self.assertIn("<span class='pill p-warn'>applied, check found something</span>", h)
         self.assertIn("Applied, but a check after it found 2 things: lib-a", h)
         self.assertIn("Run plan again to see whether they", h)
         self.assertIn("<a href='/backups'>Undo an apply</a>", h)
@@ -472,7 +472,7 @@ class Running(unittest.TestCase):
         self.assertNotIn("--understood", h.split("<details")[0])
         h = S.render_apply_state({"at": "2026-12-10T10:05:00", "by": "page", "rc": 1,
                                   "summary": "STOPPED on lib-a: HTTP 400"})
-        self.assertIn("<b class=bad>failed</b>", h)
+        self.assertIn("<span class='pill p-bad'>failed</span>", h)
         self.assertEqual(S.summary_of(["--- applying lib-a", "POST-APPLY CHECKS FAILED:", "  - lib-a: x",
                                        "restore with: python3 arrtool.py restore /b --apply --understood"]),
                          "POST-APPLY CHECKS FAILED: - lib-a: x")

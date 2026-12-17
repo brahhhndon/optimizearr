@@ -255,7 +255,7 @@ class Activity(unittest.TestCase):
             shown = "<th>Run</th><th>Changes</th><th>Undo</th>" in h
             self.assertEqual(shown, k in ("", "write") or (k == "undo" and "queue-2026" in h), k)
         h = S.render_history(EV, "", files=files, cmd=lambda a: "x")
-        self.assertIn(f"<summary>{S.HISTORY_RUNS_ALL}</summary>", h)
+        self.assertIn(f"<summary>{S.HISTORY_RUNS_ALL} <span class=mut>(1)</span></summary>", h)
         self.assertNotIn("Journals and their undo", h)
 
     def test_undo_tab_without_fold(self):
@@ -277,7 +277,7 @@ class Activity(unittest.TestCase):
         self.assertNotIn("see the searches", h)
         self.assertIn("<span class='pill p-mut'>searched</span>", h)
         self.assertIn("<span class='pill p-run'>grabbed</span> Dune.<wbr>2021.<wbr>x265-GRP", h)
-        self.assertRegex(h, r"<section><p class=mut>From [^<]*</p>(<div class='qf sortp'>.*?</div>)?<table")
+        self.assertRegex(h, r"<section class=hist><p class=mut>From [^<]*</p>(<div class='qf sortp'>.*?</div>)?<table")
 
     def test_empty_states_and_tab_names(self):
         self.assertEqual(S.HISTORY_EMPTY["apply"][0], "No applies yet")
@@ -380,7 +380,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("form.wform label>input[name^='ptext~']{margin-left:8px}", S.CSS)
 
 
-SRC_TEXT = open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8").read()
+SRC_TEXT = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
 
 
 if __name__ == "__main__":

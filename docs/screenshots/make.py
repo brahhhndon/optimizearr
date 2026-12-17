@@ -709,7 +709,9 @@ def profiles(n):
               [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
               "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100, "language": "Original"}]
         if not uhd:
-            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800))
+            # 1.0.8: one group of 720p and 1080p, so Profiles shows its "One rank for several resolutions" warning
+            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800,
+                          allowed=[["Bluray-1080p", None], ["WEB", ["WEBDL-1080p", "WEBRip-1080p", "WEBDL-720p"]]]))
         return {"quality": q, "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet",
                                          "usenet_delay": 0, "torrent_delay": 60, "enable_usenet": True,
                                          "enable_torrent": True, "bypass_if_highest_quality": True}],
@@ -822,6 +824,26 @@ def write_leaving_soon(sd):
     with open(os.path.join(jd, f"leaving-soon-{NOW - datetime.timedelta(hours=8):%Y%m%d-%H%M%S}.jsonl"), "w") as fh:
         fh.write(json.dumps({"at": at(0, 8), "instance": "plex", "method": "PUT", "path": "/library/collections",
                              "phase": "ok", "what": "add The Grand Budapest Hotel to Leaving Soon"}) + "\n")
+
+
+def write_quality_run(sd, n=96):
+    """a quality repair run three hours ago: n file writes, each an attempt row then its ok row, as the Activity log
+    reads a real run (one folded line with its count; the run and its Undo at the top)"""
+    t0 = NOW - datetime.timedelta(hours=3)
+    jd = os.path.join(sd, "journals")
+    os.makedirs(jd, exist_ok=True)
+    path, key = T.QUALITY_EDITOR["radarr"]
+    old = {"quality": {"id": 3, "name": "Remux-1080p"}, "revision": {"version": 1}}
+    new = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1}}
+    with open(os.path.join(jd, f"quality-{t0:%Y%m%d-%H%M%S}.jsonl"), "w") as fh:
+        for i in range(n):
+            m = MOVIES[i % len(MOVIES)]
+            when = (t0 + datetime.timedelta(seconds=2 * i)).isoformat(timespec="seconds")
+            body = {key: [5000 + i], "quality": new}
+            for phase in ("attempt", "ok"):
+                fh.write(json.dumps({"at": when, "instance": "radarr", "method": "PUT", "path": path, "body": body,
+                                     "old": {"quality": old}, "phase": phase, "file": 5000 + i, "item": m[0],
+                                     "title": m[1]}) + "\n")
 
 
 def write_sweep(sd, files):
@@ -2444,9 +2466,9 @@ def big_reports(svc, sd):
                    ["Manually marked as failed", 9 + i], ["queue-clean: not_upgrade", 3], ["queue-clean: malware", 1]]
         stalled = [] if i else [
             {"release": "Arrival.2016.1080p.BluRay.DDP5.1.x265-SEV", "tier": "Tier 1", "date": utc(9), "id": 4121,
-             "item": 0, "title": "Arrival", "protocol": "torrent", "message": "stalled for 26 h"},
+             "item": 8, "title": "Arrival", "protocol": "torrent", "message": "stalled for 26 h"},
             {"release": "Heat.1995.1080p.BluRay.DTS.x265-TAoE", "tier": "Tier 2", "date": utc(13), "id": 4087,
-             "item": 0, "title": "Heat", "protocol": "torrent", "message": "stalled for 31 h"}]
+             "item": 1, "title": "Heat", "protocol": "torrent", "message": "stalled for 31 h"}]
         bl[n] = {"count": sum(k for _, k in reasons), "by_reason": reasons,
                  "by_indexer": [["TorrentHub", 19 - i], ["Lumen Torrents", 8], ["Orbit NZB", 6], ["OldTracker", 4]],
                  "indexer_gone": {"OldTracker": 4} if i == 0 else {}, "stalled_good_tier": stalled}
@@ -2809,6 +2831,11 @@ def big_groups(sd):
              "suggest": None, "grabs": 2 + i, "instances": ["radarr", "sonarr"][: 1 + i % 2],
              "example": f"Some.Title.2023.1080p.WEB-DL.{g}.x265-{g}" if g in ("x265", "HEVC") else
              f"Some.Title.2023.1080p.WEB-DL.DDP5.1.H.264-{g}"} for i, g in enumerate(new)]
+    # 1.0.8 (item 8): a rank estimated from the grabs themselves: strong (picked in the list) and thin (not picked)
+    rows[1]["estimate"] = {"tier": "t2", "strong": True, "grabs": 3, "basis": "3 grabs: x264 WEB-DL, about 2.6 GB/h",
+                           "why": "an x264 encode sized like your x264 Tier 1-2 groups", "label": "x264 Tier 2"}
+    rows[0]["estimate"] = {"tier": "t3", "strong": False, "grabs": 2, "basis": "2 grabs: x264 WEB-DL, about 1.4 GB/h",
+                           "why": "a small x264 encode, sized like your x264 Tier 3 groups", "label": "x264 Tier 3"}
     # V17: one new group whose grab is named as an AI dub: New release groups preselects LQ, blocked for it
     rows.append({"group": "Synthvox", "new": True, "known": [], "suggest": None, "grabs": 1, "instances": ["radarr"],
                  "example": "Some.Title.2023.1080p.WEB-DL.MULTi.Ai.DDP5.1.H.264-Synthvox",
@@ -2849,8 +2876,13 @@ def big_subs(sd):
     shows = _big_titles("sonarr", skip=30)
 
     def srow(r, seasons, audio, orig, dub, files):
+        # 1.0.8: each row names its files (file id, stored group, season; capped), so the real-group low score's
+        # button shows (made-up group names)
+        ents = [{"file_id": int(r["item"]) * 100 + k, "group": "DemoGrp" if dub else "DemoSubGrp",
+                 "season": seasons[k % len(seasons)] if seasons else None} for k in range(min(files, 3))]
         return {"title": r["title"], "year": r["year"], "id": r["item"], "audio": audio, "files": files,
-                "seasons": seasons, "subs": "none", "original": orig, "dub": dub, "slug": dotted(r["title"]).lower()}
+                "seasons": seasons, "subs": "none", "original": orig, "dub": dub, "slug": dotted(r["title"]).lower(),
+                "file_rows": ents, "files_more": max(0, files - len(ents))}
     son = [srow(shows[0], [1, 2, 3], "ita", "English", True, 27), srow(shows[1], [1, 2], "ger", "English", True, 18),
            srow(shows[2], [1, 2, 3], "kor", "Korean", False, 27), srow(shows[3], [0, 1], "jpn", "Japanese", False, 10)]
     rad = [dict(srow(BIG_DUBBED[0], [], "fre", "English", True, 1), seasons=[])] if BIG_DUBBED else []
@@ -2901,6 +2933,10 @@ def big_wanted(svc, sd):
     across the first page's end, a series with 2 of its 6 episodes aired). 8.3 for 11.x (Wanted)"""
 
 
+# the Wanted totals each big-demo library answers: radarr's 37 missing films and sonarr's 436 missing episodes
+# (big_wanted_answer), sonarr-anime's 3 cutoff unmet (wanted()); every other library none
+BIG_WANTED_MISSING = {"radarr": 37, "sonarr": 436}
+BIG_WANTED_CUTOFF = {"sonarr-anime": 3}
 BIG_WANTED_FOLD = 8           # one show's missing episodes that straddle the end of the first page
 
 
@@ -2910,7 +2946,7 @@ def big_wanted_answer(lib, page_n=1, sort="newest"):
     size = T.WANTED_PAGE
     if app == "radarr":
         recs = []
-        for i, (t, y) in enumerate([big_name(6000 + k, 4) for k in range(37)]):
+        for i, (t, y) in enumerate([big_name(6000 + k, 4) for k in range(BIG_WANTED_MISSING["radarr"])]):
             dated = i < 3
             recs.append({"id": 8000 + i, "title": t, "year": 2028 if dated else y, "monitored": True,
                          "hasFile": False, "digitalRelease": f"2028-0{i + 3}-14T00:00:00Z" if dated else
@@ -2934,7 +2970,7 @@ def big_wanted_answer(lib, page_n=1, sort="newest"):
                 "collections": T.collection_gaps(mem), "collections_total": len(T.collection_gaps(mem, every=True))}
     shows = [k for (n, k) in BIG_INDEX if n == "sonarr"]
     recs = []
-    for i in range(436):
+    for i in range(BIG_WANTED_MISSING["sonarr"]):
         # newest first; the eight of one show sit at 46-53, across the first page's end
         sid = shows[7] if 45 <= i < 45 + BIG_WANTED_FOLD else shows[(i // 6) % len(shows)]
         sid = shows[8] if sid == shows[7] and not 45 <= i < 45 + BIG_WANTED_FOLD else sid
@@ -3453,8 +3489,12 @@ def big_activity(svc, sd):
                 fh.write(json.dumps({"at": stamp.isoformat(timespec="seconds"), "instance": n, "app": APP[n],
                                      "files": len(rows), "bytes": int(sum(r["size"] for r in rows)),
                                      "codec": {"x265": x265 - d * 3, "x264": len(rows) - x265 + d * 3}, "tier": {},
-                                     "misscored": mis.get(n, 0), "monitored": len(rows), "cutoff_unmet": 0,
-                                     "missing": 0, "free_bytes": int(4.1e12 + d * 3.1e10), "data_sha": "demo"})
+                                     "misscored": mis.get(n, 0), "monitored": len(rows),
+                                     # the totals Wanted answers (big_wanted_answer, wanted()), so Trends' Cutoff
+                                     # unmet and Wanted say one number
+                                     "cutoff_unmet": BIG_WANTED_CUTOFF.get(n, 0),
+                                     "missing": BIG_WANTED_MISSING.get(n, 0),
+                                     "free_bytes": int(4.1e12 + d * 3.1e10), "data_sha": "demo"})
                          + "\n")
     shutil.rmtree(os.path.join(sd, "reports"), ignore_errors=True)
     try:
@@ -3641,6 +3681,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_keep_fixed(sd)
     write_plex_check(sd)
     write_leaving_soon(sd)
+    write_quality_run(sd)
     write_sweep(sd, ALL_FILES)
     write_search_report(sd)
     fill_posters(sd)

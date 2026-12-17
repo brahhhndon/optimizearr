@@ -244,7 +244,7 @@ class BeforeAndAfterApply(unittest.TestCase):
             self.assertIsNone(re.search(r"(?<![=/])\bverify\b", h, re.I), re.findall(r".{40}verify.{40}", h, re.I))
         h = self.applied(self.NAMING, verify_rc=1, verify_summary="VERIFY FAILED - the sweep is locked. Why: 2 "
                          "formats differ")
-        self.assertIn("the config check <b class=bad>failed</b>: 2 formats differ", h)
+        self.assertIn("The config check <span class='pill p-bad'>failed</span>: 2 formats differ", h)
         self.assertIn("→ config check", S.render_apply_state({"running": True}))
 
     def test_a_plan_with_nothing_to_apply_has_no_apply(self):

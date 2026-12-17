@@ -37,6 +37,9 @@ The rules (each finding names the page, the width, a CSS selector path to the el
   clipped    An element with overflow-x hidden or clip whose scrollWidth passes its clientWidth by more than
              CLIP_MIN_PX px (and CLIP_MIN_SHARE of its width) while it holds text and does not end in an ellipsis
              (text-overflow: ellipsis is intentional).
+  sticky     A sticky table header cell that, with the page at the top, sits more than STICKY_TOL px below its own
+             table's top: its sticky offset is measured from a card that keeps its own scroll, not the window, so it
+             covers the first rows (1.0.8's Ranks ladder hid rank 3 under its header).
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
 
@@ -69,6 +72,7 @@ SPILL_MIN_PX = 4             # px a table cell's content may pass its own edge (
 CLIP_MIN_PX = 24
 CLIP_MIN_SHARE = 0.10
 HTTP_FAIL = 500
+STICKY_TOL = 2               # px a sticky header may sit below its table's top at scroll 0
 
 # a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
 # Next time under Run now) and a phone
@@ -386,7 +390,7 @@ MEASURE_JS = r"""
   const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
-               clipped: [], spill: [], inter: [], links: []};
+               clipped: [], spill: [], inter: [], links: [], sticky: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -434,6 +438,19 @@ MEASURE_JS = r"""
     const r = el.getBoundingClientRect();
     out.overflow.push({sel: sel(el), left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width),
                        text: words(el).slice(0, 60)});
+  }
+  // sticky table headers: where they sit against their table, with the page scrolled to the top
+  if (!openAll) {
+    const sx = scrollX, sy = scrollY;
+    window.scrollTo(0, 0);
+    for (const th of document.querySelectorAll('th')) {
+      if (cs(th).position !== 'sticky' || !shown(th)) continue;
+      const t = th.closest('table');
+      if (!t) continue;
+      const gap = Math.round(th.getBoundingClientRect().top - t.getBoundingClientRect().top);
+      if (gap > 0) out.sticky.push({sel: sel(th), gap, text: words(th).slice(0, 40)});
+    }
+    window.scrollTo(sx, sy);
   }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
@@ -602,7 +619,24 @@ def rule_spill(m):
     return _outermost(out)
 
 
-RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill)
+def rule_sticky(m):
+    out = []
+    for c in m.get("sticky", []):
+        if c["gap"] <= STICKY_TOL:
+            continue
+        out.append(dict(rule="sticky", sel=c["sel"],
+                        detail=f"a sticky header {c['gap']}px below its table's top with the page at the top (its "
+                               f"card scrolls, so it covers rows): {c['text']!r}"))
+    seen, uniq = set(), []
+    for f in out:                   # one finding per table: its first header cell
+        k = f["sel"].rsplit(" > ", 2)[0]
+        if k not in seen:
+            seen.add(k)
+            uniq.append(f)
+    return uniq
+
+
+RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky)
 
 
 def check(m, overlap=True):

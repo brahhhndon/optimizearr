@@ -142,7 +142,9 @@ class TurnedOffIndexers(unittest.TestCase):
         self.assertIn("it can be deleted", rows[0]["msg"])
         h = S.render_fleet(rep)
         self.assertIn("Delete…", h)                                    # still behind its red confirm
-        self.assertIn("class='danger'", h.replace('class=danger', "class='danger'"))
+        # 1.0.8 C14: a note's Delete… is the outline button; the red fill is on its confirm page
+        self.assertNotIn("class='danger'", h.replace('class=danger', "class='danger'"))
+        self.assertIn("class='small del'", h)
 
     def test_nodef_on_is_one_error_row(self):
         rep = self.page_rep(True)
@@ -280,8 +282,8 @@ class CouldntRead(unittest.TestCase):
         for n in ("sonarr-anime", "sonarr-4k", "radarr-old"):
             self.assertIn(f"<span class='adot bad' aria-hidden=true></span>{n}</div>", h)
         # round 26: the row's pill is short; the cause is in the Couldn't read box above (why ↑)
-        self.assertIn("<span class='pill p-bad'>couldn&#x27;t be read</span> <span class=nw>· "
-                      "<a href='#unreachable'>why ↑</a></span>", h)
+        self.assertRegex(h, r"<span class='pill p-bad'>couldn&#x27;t be read</span></div></td><td[^>]*><div class=v>"
+                            r"<a href='#unreachable'>why ↑</a>")
         self.assertNotIn("couldn&#x27;t be read: answered with an error</span>", h)
 
     def test_summary_look_words(self):
@@ -316,7 +318,9 @@ class OneCount(unittest.TestCase):
         self.assertIn("1 warning", row)                                  # its own health
         fold = re.search(r"id='i-docs'.*?</summary>", h).group(0)
         self.assertIn("2 warnings, 1 note", fold)
-        self.assertIn("<th>app's own health</th><th>Optimizearr's checks</th>", h)
+        # 1.0.8 C3: no column that repeats the state; the app's own health only while one isn't clear
+        self.assertIn("<th>to look at</th><th>app's own health</th></tr>", h)
+        self.assertNotIn("Optimizearr's checks", h)
 
     def test_headline_colour_from_bad(self):
         h = S.render_fleet(self.rep())

@@ -21,8 +21,10 @@ Read-only commands
   rename-plan                  naming-format diff + the titles whose files score wrongly (rename order)
   groups-report [--days N]     grabbed release groups no tier/alias/LQ list knows; exit 1 if one is new since last run
   explain --title T [--json]   what each library's own parser scores a release name, next to what Optimizearr expects
-  what-if --move GROUP=TIER    how files and recent grabs would score if a group moved tier (offline: reads the
-                               snapshot the last audit / groups-report saved; changes nothing)
+  what-if --move GROUP=TIER [--library NAME]
+                               how files and recent grabs would score if a group moved tier (offline: reads the
+                               snapshot the last audit / groups-report saved; changes nothing). --library: a move
+                               for that library only
 Write commands (all dry-run unless --apply; every write is journaled; protected instances can never be written)
   apply PLANFILE               backup, apply the plan, read back, re-check invariants, require an empty re-plan
   rename-apply --set-format [--all-instances] | --pilot TITLE | --affected [--limit N --understood]
@@ -69,12 +71,12 @@ Suggestions only (read-only, nothing is changed)
 Standard library only (Python 3.9+). Run: python3 arrtool.py doctor
 """
 import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
-    stat, subprocess, sys, tarfile, threading, time
+    socket, stat, subprocess, sys, tarfile, threading, time
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.0.7"
+VERSION = "1.0.8"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -385,6 +387,13 @@ class Model:
             self.o = load_overlay(self.overlay_path)
         self.state_dir = os.path.expanduser(self.c.get("state_dir") or "~/arrtool-state")
         self.live_versions = {}          # {instance: version} from connect(): Builder.season_pack_types
+        # the owner's moves for one library only (rank-moves.json schema 2): laid on that library's tier data by
+        # d_for. A move that can't be laid on is said here; verify fails for a Managed library that has one
+        self._lib_d = {}
+        self.library_skipped = self._library_moves_skipped()
+        for lib, rows in self.library_skipped.items():
+            for g, t, why in rows:
+                print(f"note: rank move {g} -> {t} for {lib} in {self.moves_path} is not used: {why}", file=sys.stderr)
 
     def _validate(self):
         d, c = self.d, self.c
@@ -665,6 +674,65 @@ class Model:
             for e in score_override_errors(d, inst, cfg):
                 die(f"config: {e}")
 
+    def library_moves(self, name):
+        """{group: move} the owner made for library `name` only (empty when none), less the moves made for a library
+        of that name on another server (library_move_inactive "moved": never picked up by a new library)"""
+        mm = ((self.rank_moves or {}).get("libraries") or {}).get(name) or {}
+        ic = (self.c.get("instances") or {}).get(name)
+        if not any(isinstance(m, dict) and m.get("where") for m in mm.values()):
+            return mm
+        return collections.OrderedDict((g, m) for g, m in mm.items()
+                                       if (library_move_inactive(name, m, ic) or ("",))[0] != "moved")
+
+    def _library_moves_skipped(self):
+        """{library: [(group, target, why)]}: the library moves that are not laid on. A library the config doesn't
+        list, or one that isn't Managed (its ranks are never planned), uses none of its moves"""
+        out = {}
+        for lib, mm in ((self.rank_moves or {}).get("libraries") or {}).items():
+            cfg = (self.c.get("instances") or {}).get(lib)
+            if not isinstance(cfg, dict):
+                out[lib] = [(g, m["to"], f"there is no library named {lib} in the config") for g, m in mm.items()]
+            elif cfg.get("mode") != "tiered":
+                out[lib] = [(g, m["to"], f"{lib} is not a Managed library, so its ranks are never planned")
+                            for g, m in mm.items()]
+            else:
+                moved = [(g, m["to"], library_move_inactive(lib, m, cfg)[1]) for g, m in mm.items()
+                         if (library_move_inactive(lib, m, cfg) or ("",))[0] == "moved"]
+                sk = lay_rank_moves(self.d, self.library_moves(lib))[1] \
+                    if isinstance(self.d, dict) and "x265_tiers" in self.d else []
+                if moved or sk:
+                    out[lib] = moved + sk
+        return out
+
+    def d_for(self, name):
+        """the tier data library `name` uses: self.d with the owner's moves for that library laid on (self.d itself
+        when it has none, or isn't a Managed library). Built once per tier data (a what-if copy has its own d). On a
+        library's view (for_library) its own data, never laid on twice; another library's from the whole model"""
+        base = getattr(self, "_lib_base", None)
+        if base is not None:
+            return self.d if name == self._lib_view else base.d_for(name)
+        mm = self.library_moves(name)
+        if not mm or (self.inst(name) or {}).get("mode") != "tiered" or not isinstance(self.d, dict) or \
+                "x265_tiers" not in self.d:
+            return self.d
+        c = self._lib_d.get(name)
+        if c is None or c[0] is not self.d:
+            c = (self.d, lay_rank_moves(self.d, mm)[0])
+            self._lib_d[name] = c
+        return c[1]
+
+    def for_library(self, name):
+        """this model as library `name` sees it: a shallow copy whose d is d_for(name) (self when the same)"""
+        base = getattr(self, "_lib_base", None)
+        if base is not None:
+            return self if name == self._lib_view else base.for_library(name)
+        d = self.d_for(name)
+        if d is self.d:
+            return self
+        m = copy.copy(self)
+        m.d, m._lib_base, m._lib_view = d, self, name
+        return m
+
     # -- convenience
     def rx(self, k):
         return self.d["regex"][k]
@@ -722,7 +790,7 @@ class Model:
             dsha = hashlib.sha256((dsha + sha256_file(moves)).encode()).hexdigest()
         return {"tool": TOOL_PATH, "version": VERSION, "sha": sha256_file(TOOL_PATH)[:16],
                 "data": self.data_path, "data_version": self.d.get("version"), "data_sha": dsha[:16],
-                "rank_moves": moves, "rank_moves_count": len((self.rank_moves or {}).get("moves") or {}),
+                "rank_moves": moves, "rank_moves_count": len(rank_moves_flat(self.rank_moves)),
                 "config": self.config_path, "config_sha": sha256_file(self.config_path)[:16],
                 "overlay": self.overlay_path if os.path.exists(self.overlay_path) else None}
 
@@ -1044,7 +1112,9 @@ class Builder:
         if self.cfg is None:
             die(f"instance {name} is not in the config")
         self.app = self.cfg["app"]
-        self.d = model.d
+        # the library's own tier data: the owner's moves for this library only laid on (rank-moves.json schema 2)
+        d_for = getattr(model, "d_for", None)
+        self.d = d_for(name) if d_for and cfg is None else model.d
 
     def season_pack_types(self):
         """decisions.season_pack_release_types for this library. Sonarr 4 has no release type 4 (multi-season pack,
@@ -3302,6 +3372,65 @@ def allowed_layout(items):
                      for n, a, m in quality_layout(items) if a) or "(none)"
 
 
+QUALITY_RES_RX = re.compile(r"(\d{3,4})p(?![a-z])", re.I)     # "WEBDL-1080p", "Remux-2160p", "Bluray-480p"
+QUALITY_SD_NAMES = frozenset({"sdtv", "dvd", "dvd-r", "dvdscr", "regional", "tvrip"})
+
+
+def quality_res(name):
+    """a quality's resolution from its name (1080 for "WEBDL-1080p", 480 for SDTV or DVD), or 0 when the name has
+    none ("Unknown", "Raw-HD", a CAM)"""
+    s = str(name or "").strip()
+    m = QUALITY_RES_RX.search(s)
+    if m and int(m.group(1)) in (360, 480, 540, 576, 720, 1080, 1440, 2160, 4320):
+        return 576 if int(m.group(1)) == 576 else 480 if int(m.group(1)) < 576 else int(m.group(1))
+    return 480 if s.lower() in QUALITY_SD_NAMES else 0
+
+
+def mixed_resolution_groups(allowed):
+    """the allowed groups of a profile that hold qualities of more than one resolution -> [(group name, [resolutions,
+    highest first])]. allowed: [(name, members or None)] (quality_layout's allowed entries, or the Profiles view's
+    "allowed" list). The arr ranks every quality in one group the same, so inside it the format score alone decides
+    and a 720p release can beat a 1080p one (docs/tiers.md, How resolution is ranked)"""
+    out = []
+    for a in allowed or []:
+        if not isinstance(a, (list, tuple)) or len(a) < 2 or not isinstance(a[1], (list, tuple)):
+            continue
+        res = sorted({quality_res(q) for q in a[1]} - {0}, reverse=True)
+        if len(res) > 1:
+            out.append((str(a[0] or ""), res))
+    return out
+
+
+def mixed_resolution_words(app, profile, group, res, stage=True):
+    """one plain warning for a profile group of several resolutions: what it does and what the owner can do in the
+    arr (this tool never regroups a profile on its own). stage: say the Profiles page can stage the order too (not
+    for a Read only library)"""
+    rs = " and ".join(f"{r}p" for r in res)
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, str(app).capitalize())
+    return (f"quality profile '{profile}' groups {rs} together in '{group}', so {arr} ranks them the same and the "
+            f"format score alone decides: a {res[-1]}p release with a higher score is taken over a {res[0]}p one. To "
+            f"prefer {res[0]}p, open {arr} → Settings → Profiles → {profile}, take the qualities out of '{group}' "
+            f"and put the {res[0]}p ones above" + (" (or stage the allowed qualities, highest first, on Profiles)"
+                                                    if stage else "") + ". Optimizearr never regroups a profile on its own")
+
+
+def profile_resolution_warnings(app, profiles, names=None):
+    """the mixed-resolution warnings for a library's quality profiles (the live /qualityprofile list): with names (its
+    score_profiles), only the profiles the plan scores (named, a copy of a named one, or already carrying a format
+    score); else every one. Read-only"""
+    out = []
+    for p in profiles or []:
+        if not isinstance(p, dict):
+            continue
+        if names and p.get("name") not in names and base_of(str(p.get("name") or "")) not in names and not any(
+                isinstance(fi, dict) and fi.get("score") for fi in p.get("formatItems") or []):
+            continue
+        allowed = [(n, m) for n, a, m in quality_layout([x for x in p.get("items") or [] if isinstance(x, dict)])
+                   if a]
+        out += [mixed_resolution_words(app, p.get("name"), g, r) for g, r in mixed_resolution_groups(allowed)]
+    return out
+
+
 def cutoff_name(profile):
     """the profile's cutoff (Upgrade Until) by name: a group's id or a quality's id -> its name"""
     c = profile.get("cutoff")
@@ -4608,6 +4737,7 @@ def score_profiles_hint(name, profiles):
 def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=None, ops=None, profiles_before=None):
     """-> list of failure strings. cfs/profiles = the state to check (desired-after-plan or live). profiles_before:
     the profiles before the plan/apply, for the never-lower-a-size-floor check on Sonarr 5's per-profile sizes."""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     fails = []
     if model.protected(name):
         if ops and count_ops(ops):
@@ -4753,6 +4883,7 @@ def cf_score_headroom(model, name, R=None, fmt=None):
     under the x265 tier gap, and a block stays a block under the best tier plus every bonus. None where no such
     limit applies (not a tiered library). A library whose rank scores are overridden on purpose keeps only the block
     limit. Can be 0 or less: then no positive score fits."""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     cfg = model.inst(name) or {}
     if cfg.get("mode") != "tiered":
         return None
@@ -4779,6 +4910,7 @@ def tiered_score_invariants(model, name, R):
     """the ladder's promises on the scores a tiered library carries, its score_overrides included (packs have their
     own, pack_invariants): a block stays a block under the best tier plus every bonus, a tie-breaker stays under the
     upgrade step, and no x264 format reaches Tier 6"""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     S, th, d, cfg = R["scores"], R.get("thresholds") or {}, model.d, model.inst(name)
     b = Builder(model, name)
     eff = b.scores()
@@ -5518,13 +5650,21 @@ def lock_sweep(model):
         pass
 
 
+def _desired_data(model):
+    """the tier data the desired state is built from: model.d, plus the owner's moves for one library only when there
+    are any (they change that library's formats, so they change the desired state)"""
+    lib = (getattr(model, "rank_moves", None) or {}).get("libraries")
+    return {"tiers": model.d, "library_moves": lib} if lib else model.d
+
+
 def desired_parts(model):
     """desired_hash's parts, each hashed alone: apply then names which one differs"""
-    return {"data": stable_hash(model.d), "config": stable_hash(model.c), "overlay": stable_hash(model.o)}
+    return {"data": stable_hash(_desired_data(model)), "config": stable_hash(model.c), "overlay": stable_hash(model.o)}
 
 
 def desired_hash(model):
-    return stable_hash({"data": model.d, "config": model.c, "overlay": model.o, "tool": sha256_file(TOOL_PATH)})
+    return stable_hash({"data": _desired_data(model), "config": model.c, "overlay": model.o,
+                        "tool": sha256_file(TOOL_PATH)})
 
 
 def banner(model, cmd):
@@ -5977,6 +6117,12 @@ def cmd_doctor(model, args):
                           "(rename-plan shows the effect), or accept it for bonus formats.")
                 else:
                     print(f"  naming  {n:30} ok: {checked} recent file(s) score the same under their renamed name")
+        if app in ("radarr", "sonarr"):
+            # 1.0.8: a profile group of several resolutions (720p and 1080p as one): a warning, never a write
+            sp = (model.inst(n) or {}).get("score_profiles")
+            for w in profile_resolution_warnings(app, _safe_get(cli, "/qualityprofile", []) or [],
+                                                 [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None):
+                print(f"  profile {n:30} WARNING: {w}")
     bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
     for n in ro_down:
@@ -6588,14 +6734,50 @@ def large264_file_checks(model, name, cli, app, lib):
                  "size guard on (label-imports labels files with no release group; run it, then verify again)")
 
 
+def moved_group_cases(model, name, app, base, cases):
+    """verify's parser cases with the owner's rank moves in mind: the hand-written cases name groups at their shipped
+    rank, so a case naming a group the owner moved (for every library, or for this one) is left out, and each moved
+    group gets one case of its own instead: an x265 release by it scores the rank it was moved to and no other x265
+    rank (moved out of every x265 rank: none of them). A move to an x264 rank gets none (its x265 releases can score
+    the HEVC-by-trusted-groups rank). -> (cases, [groups whose cases were replaced])"""
+    used = [(g, m["to"]) for g, m in ((getattr(model, "rank_moves", None) or {}).get("moves") or {}).items()
+            if g not in {x for x, _, _ in getattr(model, "moves_skipped", None) or []}]
+    lib_skip = {x for x, _, _ in (getattr(model, "library_skipped", None) or {}).get(name) or []}
+    lib = model.library_moves(name) if hasattr(model, "library_moves") else {}
+    used = [(g, t) for g, t in used if g.lower() not in {x.lower() for x in lib}] + \
+        [(g, m["to"]) for g, m in lib.items() if g not in lib_skip]
+    if not used:
+        return cases, []
+    d = library_model(model, name).d
+    pats = [d["group_aliases"].get(g, re.escape(g)) for g, _ in used]
+    hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
+    out = [c for c in cases if not hit.search(c[0])]
+    R = Builder(model, name).build()
+    T = R["tier_cf"]
+    allx = set(T.values())
+    for g, t in used:
+        if t not in T and t not in ("none", "lq"):
+            continue
+        src = {"web": "WEBRip", "bluray": "BluRay"}.get((d["x265_tiers"].get(t) or {}).get("source"), "BluRay")
+        title = f"{base}.1080p.{src}.x265-{g}" if app == "radarr" else f"{base}.S01E01.1080p.{src}.x265-{g}"
+        keep = {T[t]} if t in T else set()
+        out.append((title, keep, allx - keep))
+    return out, [g for g, _ in used]
+
+
 def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
-    fails, inconclusive, checks, untested = [], [], 0, []
+    fails, inconclusive, checks, untested, warns = [], [], 0, [], []
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
         addon = model.inst(n)["mode"] == "addon"
+        # fail closed: a move the owner made for this library alone that can't be laid on leaves its formats at the
+        # ranks every library uses, which is not what the owner asked for
+        for g, t, why in (getattr(model, "library_skipped", None) or {}).get(n) or []:
+            fails.append(f"{n}: your rank move of {g} to {t} for this library can't be used: {why}. Take it out on "
+                         "Ranks (or move the group elsewhere for this library), then plan and Apply")
         live = read_live(cli, app)
         R = Builder(model, n).build()
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
@@ -6603,6 +6785,9 @@ def cmd_verify(model, args):
         if count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
+        sp = model.inst(n).get("score_profiles")
+        warns += [f"{n}: {w}" for w in profile_resolution_warnings(
+            app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
         lib = live["items"]
         it = next((x for x in lib if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", x.get("title") or "")
                    and not ({w.lower() for w in x["title"].split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"})),
@@ -6630,7 +6815,11 @@ def cmd_verify(model, args):
                           (f"{base}{ep}.{res}.AMZN.WEB-DL.ENG.ITA.DDP5.1.H.265-GRP", {"Dual audio (extra language)"}, set()),
                           (f"{base}{ep}.{res}.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-GRP", set(), mine)]
         else:
-            base_cases = verify_cases(model, n, app, base) + regression_cases(model, n, app, base)
+            base_cases, moved = moved_group_cases(model, n, app, base, verify_cases(model, n, app, base) +
+                                                  regression_cases(model, n, app, base))
+            if moved:
+                print(f"  your rank moves: the cases for {', '.join(moved[:8])}{' …' if len(moved) > 8 else ''} check "
+                      "the rank you moved them to")
         if R.get("pack"):
             base_cases += [(r[0].format(base=base), set(r[1]), set(r[2]))
                            for r in model.d["packs"][R["pack"]].get("verify", {}).get(app, [])]
@@ -6689,6 +6878,9 @@ def cmd_verify(model, args):
         print("  ??    " + f)
     for f in untested:
         print("  note  " + f)
+    for f in warns:
+        # 1.0.8: the profile's own order, not a format, ranks resolution: a warning that never fails verify
+        print("  warn  " + f)
     # a config whose every library is protected, with sweep.protected_libraries set (the upgrade search only, no
     # formats of this tool anywhere): there is nothing to check, and that is a pass for exactly that config
     search_only = (not checks and not fails and not inconclusive and not args.only and sweep_protected(model) and
@@ -6909,6 +7101,7 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
     remux: a list that gets the files held as Remux that are encodes (remux_row), judged from the same reads: each
     /episodefile as it is read, and each Radarr movie the list says is a Remux from its /moviefile record (the
     scored re-read below when it is one of those, else one more batch for the rest), so the audit reads each once."""
+    model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     R = Builder(model, name).build()
     tier_names = set(R["tier_cf"].values())
     out, pending = [], []
@@ -6916,6 +7109,8 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
     remux_ids = []                                   # Radarr: movies the list holds as a Remux (judged from /moviefile)
 
     def judge(it, f):
+        if tool_set_label(model, f.get("releaseGroup")):
+            return                    # the low score set on purpose: it scores low by design, never "mis-scored"
         bad, tr, x264hit = file_misscored(model, tier_names, f)
         if bad:
             out.append({"instance": name, "item_id": it["id"], "title": it["title"], "file_id": f["id"],
@@ -6981,11 +7176,51 @@ def _remux_candidate(it):
                                                or _is_remux_quality(mf.get("quality")))
 
 
+RENAME_HELD_LIST = 200       # rename-plan.json's tool_labels rows a library keeps
+RENAME_HELD_WHY = ("given the low score on purpose so the upgrade search replaces them; a rename would write that "
+                   "label into the file name")
+
+
+def tool_set_label(model, group):
+    """this stored release group was set by the tool on purpose (1.0.8 building block 8): LEGACYREPLACE, the low
+    score that relabel-replace (a legacy label) and relabel-real (a real release group: Dubbed, no subtitle) give a
+    file so the upgrade search replaces it. The one test every reader uses so the label is never undone or flagged:
+    group-audit ("Release group stored wrong"), Relabel…, repair-names, relabel-groups, audit (mis-scored files) and
+    every rename (rename_held_label)"""
+    g = str(group or "").strip().upper()
+    if not g:
+        return False
+    try:
+        lab = replace_label(model)[1]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        lab = "LEGACYREPLACE"         # a model without the tier data (a test fake): the label data/tiers.json names
+    return g == str(lab).upper()
+
+
+TOOL_LABEL_WHY = ("its release group was set to the low-score label on purpose (Let the upgrade search replace…), so "
+                  "the upgrade search replaces it; Undo this run… on Activity log → Undo puts the old group back")
+
+
+def rename_held_label(model, group):
+    """the file's stored group is a label the tool sets on purpose for a short time (LEGACYREPLACE), whose name
+    must not reach the file name at a rename (N15): the next copy replaces the file, and Undo puts the old label back
+    on a file whose name would still say LEGACYREPLACE"""
+    return tool_set_label(model, group)
+
+
+def rename_held_rows(model, seen):
+    """rename-plan's tool_labels for one library, from misscored_files' collect list (no extra reads)"""
+    return [{"title": r.get("title"), "item": r.get("item"), "season": r.get("season"),
+             "group": r.get("group"), "why": RENAME_HELD_WHY}
+            for r in seen if isinstance(r, dict) and rename_held_label(model, r.get("group"))]
+
+
 def cmd_rename_plan(model, args):
     banner(model, "rename-plan")
     clients = connect(model, args.only)
     nm = model.dec.get("naming") or {}
-    report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {}}
+    report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {},
+              "tool_labels": {}}
     for n, (cli, app, ver) in clients.items():
         if not model.rename_ok(n):
             report["skipped"][n] = "read_only"           # the Naming fix page says why each library is left out
@@ -7014,8 +7249,16 @@ def cmd_rename_plan(model, args):
             print("  no tiers here (only the naming changes): every title is renamed with "
                   f"rename-apply --every-title --only {n}")
         elif model.inst(n)["mode"] == "tiered":
-            mis = misscored_files(model, n, cli, app)
+            seen = []
+            mis = misscored_files(model, n, cli, app, collect=seen)
             report["affected"] += mis
+            # N15: files the tool gave the low score on purpose (LEGACYREPLACE): the naming format carries
+            # {Release Group}, so a rename would write the label into the file name. rename-apply keeps their names
+            held = rename_held_rows(model, seen)
+            if held:
+                report["tool_labels"][n] = held[:RENAME_HELD_LIST]
+                print(f"  {len(held)} file(s) labelled {replace_label(model)[1]} keep their names: "
+                      f"{RENAME_HELD_WHY}")
             by = collections.Counter((m["title"], bool(m["monitored"])) for m in mis)
             print(f"  {len(mis)} mis-scored x265 files in {len(by)} titles "
                   f"({sum(1 for (t, mo) in by if mo)} monitored)")
@@ -7297,7 +7540,11 @@ def cmd_rename_apply(model, args):
                 f"add --only {n})")
         q = f"seriesId={t['id']}" if app == "sonarr" else f"movieId={t['id']}"
         preview = cli.get(f"/rename?{q}") or []
-        print(f"\n  {t['title']} ({n}): {len(preview)} file(s) to rename")
+        held = rename_held_ids(model, cli, app, t["id"], [p.get("episodeFileId") or p.get("movieFileId")
+                                                          for p in preview]) if preview else set()
+        preview = [p for p in preview if (p.get("episodeFileId") or p.get("movieFileId")) not in held]
+        print(f"\n  {t['title']} ({n}): {len(preview)} file(s) to rename"
+              + (f"; {len(held)} keep their names ({RENAME_HELD_WHY})" if held else ""))
         for p in preview[:3]:
             print(f"     {os.path.basename(p.get('existingPath', ''))}\n  -> {os.path.basename(p.get('newPath', ''))}")
         if preview:
@@ -7315,6 +7562,15 @@ def cmd_rename_apply(model, args):
         if not ids or not all(ids):
             print("     nothing left to rename after the rescan (or a file without an id); skipped")
             continue
+        held = rename_held_ids(model, cli, app, t["id"], ids)
+        if held:
+            # N15: a file labelled LEGACYREPLACE keeps its name (rename-plan's tool_labels say why)
+            print(f"     {len(held)} file(s) keep their names: {RENAME_HELD_WHY}")
+            preview = [p for p in preview if (p.get("episodeFileId") or p.get("movieFileId")) not in held]
+            ids = [i for i in ids if i not in held]
+            if not ids:
+                print("     nothing else to rename here; skipped")
+                continue
         for p in preview:
             journal.write(n, "RENAME", p.get("existingPath"), p.get("newPath"))
         body = {"name": "RenameFiles", "files": ids}
@@ -7339,6 +7595,28 @@ def cmd_rename_apply(model, args):
     if not args.apply:
         print("\ndry run (add --apply). Pilot first: check your media server's watch state and subtitles before --affected.")
     return 0
+
+
+def rename_held_ids(model, cli, app, item_id, ids):
+    """the file ids of one title's rename that keep their names (rename_held_label: LEGACYREPLACE), from the title's
+    files read now"""
+    files = cli.get(f"/episodefile?seriesId={item_id}") if app == "sonarr" else \
+        cli.get(f"/moviefile?movieId={item_id}")
+    want = set(ids)
+    return {f.get("id") for f in files or [] if isinstance(f, dict) and f.get("id") in want
+            and rename_held_label(model, f.get("releaseGroup"))}
+
+
+def rename_keep_held(model, cli, app, item_id, files, log=print):
+    """a RenameFiles' file ids less those that keep their names (rename_held_ids: the low score set on purpose, whose
+    label the naming format would write into the file name), each said with the reason. -> the ids left to rename"""
+    files = set(files or ())
+    if not files:
+        return files
+    held = rename_held_ids(model, cli, app, item_id, files)
+    if held:
+        log(f"     {len(held)} file(s) keep their names: {RENAME_HELD_WHY}")
+    return files - held
 
 
 def score_snapshot(cli, app, item_id, tiers=None):
@@ -7383,6 +7661,9 @@ def cmd_repair_names(model, args):
         R = Builder(model, n).build()
         items = {i["id"]: i for i in cli.get("/movie" if app == "radarr" else "/series")}
         for m in misscored_files(model, n, cli, app, list(items.values())):
+            if tool_set_label(model, m.get("group")):
+                skipped += 1                   # the low score set on purpose: its scene name stays as it is
+                continue
             if m["group"] in ("QxR", "TAoE") or (m["sceneName"] and not args.overwrite):
                 skipped += 1
                 continue
@@ -7614,6 +7895,10 @@ def cmd_relabel_groups(model, args):
             continue
         cfs = cli.get("/customformat")
         for old, new in mp.items():
+            if tool_set_label(model, old) or tool_set_label(model, new):
+                print(f"  {n}: '{old}' -> '{new}' SKIPPED: {replace_label(model)[1]} is the low score this tool sets "
+                      "on purpose; group_relabel never changes it, nor gives it")
+                continue
             risk = relabel_score_risk(cfs, old, new, app)
             if risk:
                 print(f"  {n}: '{old}' -> '{new}' SKIPPED: these formats would score the files differently: "
@@ -7663,6 +7948,9 @@ def cmd_relabel_files(model, args):
         die(f"relabel-files: {found} is not a group in the tier data")
     if stored.lower() == found.lower():
         die("relabel-files: --stored and --found are the same group")
+    if tool_set_label(model, stored) or tool_set_label(model, found):
+        die(f"relabel-files: {replace_label(model)[1]} is the low score this tool set on purpose ({TOOL_LABEL_WHY}); "
+            "Relabel… never changes it")
     cap = max(1, min(int(args.max or RELABEL_MAX), RELABEL_MAX))
     cfg = model.inst(n)
     if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
@@ -7674,7 +7962,8 @@ def cmd_relabel_files(model, args):
         banner(model, "relabel-files")
     cli, app, ver = connect(model, [n])[n]
     files = [(it, f) for it, f in iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series"))
-             if (f.get("releaseGroup") or "").strip() == stored and relabel_found(f).lower() == found.lower()]
+             if (f.get("releaseGroup") or "").strip() == stored and relabel_found(f).lower() == found.lower()
+             and not tool_set_label(model, f.get("releaseGroup"))]
     risk = relabel_score_risk(cli.get("/customformat") or [], stored, found, app)
     rows, done, gone, missing, stopped = [], 0, 0, 0, None
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
@@ -7823,6 +8112,9 @@ def repair_recent_imports(model, clients, since, apply, journal, log=print):
                 if apply:
                     todo[item].add(fid)
         for item, files in todo.items():
+            files = rename_keep_held(model, cli, app, item, files, log)
+            if not files:
+                continue
             body = {"name": "RenameFiles", "files": sorted(files)}
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
@@ -8099,6 +8391,9 @@ def repair_quality_write(model, n, cli, app, rows, journal, log=print):
         for item, files in todo.items():
             if item is None:
                 continue
+            files = rename_keep_held(model, cli, app, item, files, log)
+            if not files:
+                continue
             body = {"name": "RenameFiles", "files": sorted(files)}
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
@@ -8132,7 +8427,8 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
                                           if k in QUALITY_REVISION_KEYS}}
         body = {key: [f["id"]], "quality": new}
         try:
-            journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"])
+            journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"],
+                            title=str(r.get("title") or "").strip("?")[:200])
         except RuntimeError as e:
             log(f"  {n}: {r['name'][:70]}: the arr refused the quality change ({str(e)[:100]}); stopped here")
             break
@@ -8354,6 +8650,9 @@ def repair_quality_undo(model, args):
     for n, items in todo.items():
         cli, app, ver = clients[n]
         for item, files in items.items():
+            files = rename_keep_held(model, cli, app, item, files)
+            if not files:
+                continue
             body = {"name": "RenameFiles", "files": sorted(files)}
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
@@ -8684,16 +8983,10 @@ REPLABEL_KEY = "legacyreplace"
 REPLABEL_FROM = ("LEGACY264", "LEGACY265", "LEGACY264HQ", "LEGACY264LO")
 REPLABEL_FROM_KEYS = {"LEGACY264": "legacy264", "LEGACY265": "legacy265", "LEGACY264HQ": "legacy264hq",
                       "LEGACY264LO": "legacy264lo"}
-REPLABEL_REASONS = ("first-track", "no-language", "small")
-REPLABEL_REASON_WORDS = {"first-track": "a wanted language is in it, but not first",
-                         "no-language": "no audio track in a wanted language",
-                         "small": "far smaller than the library's other LEGACY265 files"}
-REPLABEL_SMALL_FROM = ("LEGACY265",)  # the size reason: x265 legacy files only (relabel-lo covers small x264)
 REPLABEL_MAX = 200                    # files one press may relabel (the page passes no more; arrtool refuses more)
 REPLABEL_UNDERSTOOD = "I read the list: give these files the low score, so the upgrade search replaces them"
 REPLABEL_KIND = "replace-label"
-REPLABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):(LEGACY26[45](?:HQ|LO)?):"
-                              r"(first-track|no-language|small)\Z")
+REPLABEL_GATE = "relabel-replace"     # the gate a reason belongs to (REPLABEL_REASON_TABLE "gate"): today's, legacy only
 REPLABEL_LIST = 200                   # rows the page's JSON lists (the cap: every row it would relabel)
 AUDIO_ORDER_RX = re.compile(r"^(first|default) audio track is ")
 
@@ -8729,19 +9022,78 @@ def small_legacy265(pairs):
     return {r["file_id"]: r for r in size_outliers(size_bands(own)) if r.get("file_id") is not None}
 
 
-def replace_reason_problem(reason, f, item, wanted, default_lang, small):
-    """the reason's problem in words when it still holds for this file, else None. small: small_legacy265's answer
-    for the file's library"""
-    if reason == "first-track":
-        return audio_order_problem(f, item, wanted, default_lang)
-    if reason == "no-language":
-        return audio_missing_problem(f, item, wanted, default_lang)
-    if reason == "small":
-        r = (small or {}).get(f.get("id"))
-        if r and (f.get("releaseGroup") or "").strip() in REPLABEL_SMALL_FROM:
-            return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
-                    f"({r['n']} files)")
+def _small_problem(f, item, wanted, default_lang, small):
+    """the "small" reason's re-check: small_legacy265's row for this file, while its label is still one it acts on"""
+    r = (small or {}).get(f.get("id"))
+    if r and (f.get("releaseGroup") or "").strip() in REPLABEL_REASON_TABLE["small"]["labels"]:
+        return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
+                f"({r['n']} files)")
     return None
+
+
+# The low-score path's reasons, one entry each (the one place a reason is described; 1.0.8 building block 1):
+#   words       the confirm table's "why" in a few words
+#   lead        the confirm's lead sentence for it ("… a problem a new copy would fix: <lead>")
+#   check       the re-check: (file, item, wanted languages, default audio language, small_legacy265's answer) ->
+#               the problem in words while it still holds, else None (the dry run and the apply both run it)
+#   gone        why a file is left as it is when its check no longer holds
+#   labels      the stored labels it may act on (the gate's own label check, REPLABEL_FILE_RX, comes on top)
+#   keep_fixed  whether Keep it fixed may use it under the owner's standing switch (default no: only no-language,
+#               keep_fixed.audio_language)
+#   area        the To fix area its rows come from (the confirm's way back)
+#   gate        which gate takes it: "relabel-replace" (legacy labels only, today's) is the only one; a reason for a
+#               file with a real release group needs a gate of its own (own POST, journal kind, cap and undo), never
+#               this one, and REPLABEL_FILE_RX takes only this gate's reasons
+REPLABEL_REASON_TABLE = collections.OrderedDict([
+    ("first-track", {"words": "a wanted language is in it, but not first",
+                     "lead": "the audio players start with isn't a language you want",
+                     "check": lambda f, it, w, dl, sm: audio_order_problem(f, it, w, dl),
+                     "gone": "its audio no longer has this problem",
+                     "labels": REPLABEL_FROM, "keep_fixed": False, "area": "language", "gate": REPLABEL_GATE}),
+    ("no-language", {"words": "no audio track in a wanted language",
+                     "lead": "there is no audio in a language you want",
+                     "check": lambda f, it, w, dl, sm: audio_missing_problem(f, it, w, dl),
+                     "gone": "its audio no longer has this problem",
+                     "labels": REPLABEL_FROM, "keep_fixed": True, "area": "language", "gate": REPLABEL_GATE}),
+    ("small", {"words": "far smaller than the library's other LEGACY265 files",
+               "lead": "the file is far smaller than your other legacy x265 files",
+               "check": _small_problem,
+               "gone": "it is no longer far smaller than the library's other LEGACY265 files",
+               # x265 legacy files only (relabel-lo covers small x264)
+               "labels": ("LEGACY265",), "keep_fixed": False, "area": "size", "gate": REPLABEL_GATE}),
+    # 1.0.8 (backlog 3, 4): files with a REAL release group, relabel-real's gate (its own POST, journal kind, cap,
+    # undo and writer switch); "labels" () means any real group (realow_group_ok), never a legacy label. The wanted
+    # languages are the subtitle check's (sub_languages), as on the To fix rows they come from
+    ("dubbed", {"words": "dubbed: the audio isn't the original language",
+                "lead": "the title was first made in a language you want, but this copy's audio is a dub",
+                "check": lambda f, it, w, dl, sm: dub_problem(f, it, w),
+                "gone": "its audio is no longer a dub of a language you want",
+                "labels": (), "keep_fixed": False, "area": "dubbed", "gate": "relabel-real"}),
+    ("no-subtitle", {"words": "foreign-language, no subtitle in your language",
+                     "lead": "the title is in another language and this copy has no subtitle in a language you want",
+                     "check": lambda f, it, w, dl, sm: nosub_problem(f, it, w),
+                     "gone": "it has audio or a subtitle in a language you want now",
+                     "labels": (), "keep_fixed": False, "area": "subs", "gate": "relabel-real"}),
+])
+REPLABEL_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"] == REPLABEL_GATE)
+REPLABEL_REASON_WORDS = {k: v["words"] for k, v in REPLABEL_REASON_TABLE.items()}
+REPLABEL_SMALL_FROM = REPLABEL_REASON_TABLE["small"]["labels"]
+REPLABEL_KEEP_FIXED = tuple(k for k in REPLABEL_REASONS if REPLABEL_REASON_TABLE[k]["keep_fixed"])
+REPLABEL_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):(LEGACY26[45](?:HQ|LO)?):"
+                              r"(" + "|".join(REPLABEL_REASONS) + r")\Z")
+assert all(re.match(r"^[a-z][a-z-]{0,30}\Z", r) for r in REPLABEL_REASON_TABLE)   # a reason is a plain word
+
+
+def replace_reason_problem(reason, f, item, wanted, default_lang, small):
+    """the reason's problem in words when it still holds for this file, else None (its REPLABEL_REASON_TABLE
+    check). small: small_legacy265's answer for the file's library"""
+    spec = REPLABEL_REASON_TABLE.get(reason)
+    return spec["check"](f, item, wanted, default_lang, small) if spec else None
+
+
+def replace_reason_gone(reason):
+    """why a file is left as it is when its reason's check no longer holds"""
+    return (REPLABEL_REASON_TABLE.get(reason) or {}).get("gone") or "its problem is gone"
 
 
 def _replabel_item(cli, app, f, cache):
@@ -8765,31 +9117,65 @@ def _replabel_title(app, it, f):
     return t[:200]
 
 
-def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts):
-    """"" when relabel-replace may relabel this file, else why it is left as it is (plain words)"""
+def _replabel_eps(cli, app, f, cache):
+    """the episodes of the series an episode file belongs to (one /episode?seriesId= read per series, cached), or []
+    (Radarr, or not read: then the episode check has nothing to go on and says nothing)"""
+    sid = f.get("seriesId")
+    if app != "sonarr" or not isinstance(sid, int) or isinstance(sid, bool) or sid <= 0:
+        return []
+    if sid not in cache:
+        try:
+            got = cli.get(f"/episode?seriesId={sid}")
+            cache[sid] = [e for e in got if isinstance(e, dict)] if isinstance(got, list) else []
+        except RuntimeError:
+            cache[sid] = []
+    return cache[sid]
+
+
+# why relabel-replace leaves a file as it is, as a code the page maps to one next step (service REPLABEL_NEXT) and
+# the words it shows. Codes the command adds itself: "changed" (its label changed since the check), "problem-gone"
+REPLABEL_LEFT_CODES = ("not-legacy", "remux", "title-unmonitored", "season-unmonitored", "episode-unmonitored",
+                       "no-profile", "keep", "needs-plan", "changed", "problem-gone")
+
+
+def replabel_why_not_code(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps=None):
+    """("", "") when relabel-replace may relabel this file, else (code, why it is left as it is in plain words).
+    eps: the series' /episode list (Sonarr): a file whose episodes are all unmonitored is never searched by the
+    upgrade search (it asks the arr for monitored episodes only), even in a monitored season"""
     g = (f.get("releaseGroup") or "").strip()
     if g not in REPLABEL_FROM:
-        return f"its release group is {g or '(none)'}, not a legacy import label: the upgrade search already treats it " \
-               "by its group"
+        return "not-legacy", (f"its release group is {g or '(none)'}, not a legacy import label: the upgrade search "
+                              "already treats it by its group")
     q = f.get("quality") or {}
     if "remux" in json.dumps(q).lower():
-        return "a remux: Legacy remux keeps it on purpose, and a new copy would be an encode"
+        return "remux", "a remux: Legacy remux keeps it on purpose, and a new copy would be an encode"
     if not it.get("monitored"):
-        return "the title isn't monitored, so the upgrade search never looks for it"
+        return "title-unmonitored", "the title isn't monitored, so the upgrade search never looks for it"
     if app == "sonarr":
         sm = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
         if sm.get(f.get("seasonNumber")) is False:
-            return "its season isn't monitored, so the upgrade search never looks for it"
+            return "season-unmonitored", "its season isn't monitored, so the upgrade search never looks for it"
+        mine = [e for e in eps or [] if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")
+                and f.get("id") is not None]
+        if mine and not any(e.get("monitored") for e in mine):
+            return "episode-unmonitored", (("its episode isn't" if len(mine) == 1 else "none of its episodes is")
+                                           + " monitored (its season is), so the upgrade search never looks for it")
     if not prof:
-        return "its quality profile wasn't found in the arr"
+        return "no-profile", "its quality profile wasn't found in the arr"
     if prof.get("upgradeAllowed") is False:
-        return f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search replaces it"
+        return "keep", (f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search "
+                        "replaces it")
     new = pscore.get(fmt_id)
     old = pscore.get(label_fmts.get(g))
     if not isinstance(new, int) or not isinstance(old, int) or new >= old:
-        return (f"its profile '{prof.get('name')}' doesn't score the new label lower than {g} yet: apply the plan "
-                "first (Changes → Apply)")
-    return ""
+        return "needs-plan", (f"its profile '{prof.get('name')}' doesn't score the new label lower than {g} yet: "
+                              "apply the plan first (Changes → Apply)")
+    return "", ""
+
+
+def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps=None):
+    """"" when relabel-replace may relabel this file, else why it is left as it is (plain words)"""
+    return replabel_why_not_code(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps)[1]
 
 
 def cmd_relabel_replace(model, args):
@@ -8863,16 +9249,18 @@ def cmd_relabel_replace(model, args):
         if need_small:
             small = small_legacy265(lib_pairs)
 
+        eps_of = {}
+
         def judge(f, it, reason, fresh_small=None):
-            """(problem, why not) for one file now"""
+            """(problem, why not, its code) for one file now"""
             prob = replace_reason_problem(reason, f, it, wanted, default_audio_lang(tracks_of(it, f)),
                                           small if fresh_small is None else fresh_small)
             if not prob:
-                return None, ("its audio no longer has this problem" if reason != "small" else
-                              "it is no longer far smaller than the library's other LEGACY265 files")
+                return None, replace_reason_gone(reason), "problem-gone"
             pid = it.get("qualityProfileId")
-            return prob, replabel_why_not(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
-                                          label_fmts)
+            code, why = replabel_why_not_code(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
+                                              label_fmts, _replabel_eps(cli, app, f, eps_of))
+            return prob, why, code
         cands = []
         if picks:
             for ln, fid, grp, reason in picks:
@@ -8887,6 +9275,7 @@ def cmd_relabel_replace(model, args):
                     changed += 1
                     refused.append({"library": n, "file": fid, "title": _replabel_title(app, it, f),
                                     "name": os.path.basename(str(f.get("relativePath") or ""))[:200], "reason": reason,
+                                    "code": "changed",
                                     "why": "its label changed since the check that listed it (an upgrade, or by "
                                            "hand): left as it is"})
                     continue
@@ -8905,11 +9294,14 @@ def cmd_relabel_replace(model, args):
                    "from": (f.get("releaseGroup") or "").strip(), "to": label, "reason": reason,
                    "original": str((it.get("originalLanguage") or {}).get("name") or "")[:40]
                    if isinstance(it.get("originalLanguage"), dict) else ""}
-            prob, why = judge(f, it, reason)
+            sn = f.get("seasonNumber")
+            if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0:
+                row["season"] = sn            # the page's Monitor season N… next step names the season
+            prob, why, code = judge(f, it, reason)
             if prob:
                 row["problem"] = prob[:200]
             if why:
-                refused.append(dict(row, why=why))
+                refused.append(dict(row, why=why, code=code))
                 continue
             if len(rows) >= cap:
                 more += 1
@@ -8929,7 +9321,7 @@ def cmd_relabel_replace(model, args):
                 r["result"] = "gone"
                 continue
             it = _replabel_item(cli, app, f, items)
-            prob, why = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed")
+            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
             if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
                 changed += 1
                 r["result"] = "changed"
@@ -8962,7 +9354,7 @@ def cmd_relabel_replace(model, args):
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
         keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
-                "original")
+                "original", "code", "season")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:REPLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
@@ -9046,6 +9438,439 @@ def replabel_undo(model, args):
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
           + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
+          + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
+          + (f"; journal: {journal.path}" if journal else ""))
+    return 0
+
+
+# ================================================================= relabel-real (To fix → Dubbed / Foreign-language
+# titles with no subtitle: "Let the upgrade search replace…" for a file with a REAL release group; backlog 3, 4)
+# docs/write-gates.md, "Give a file with a real release group a low score". Its own gate beside relabel-replace (which
+# stays legacy labels only): the same write shape (write_label's: the arr's record read right before, releaseGroup
+# alone changed to LEGACYREPLACE, scored 100 by data/tiers.json legacy_labels.legacyreplace, so the plan builds no new
+# format), for two reasons only (REPLABEL_REASON_TABLE gate "relabel-real": dubbed, no-subtitle). Off until the owner
+# turns on sub_audit.low_score_real_groups on Settings (a writer switch, AGENTS.md rule 8); --apply needs it and
+# --understood (the danger confirm's tick box), --file only (no library scan: never a schedule, Run now, webhook or
+# Keep it fixed), at most REALLOW_MAX files, each read again right before its write (group, reason, an external
+# subtitle Bazarr found since, monitoring, profile, score), journaled first in its own kind (replace-real-….jsonl,
+# the old group in each row) with its own undo (--undo JOURNAL: the old group exactly). Never a protected (Read only)
+# or add-on library: the label is a format the plan builds only in Managed libraries, and a protected library's files
+# are never relabeled by this tool outside group_relabel.
+REALLOW_GATE = "relabel-real"
+REALLOW_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"] == REALLOW_GATE)
+REALLOW_MAX = 50                      # files one press may relabel (the page passes no more; arrtool refuses more)
+REALLOW_UNDO_MAX = 200                # files one undo puts back (the rest counted)
+REALLOW_KIND = "replace-real"
+REALLOW_UNDERSTOOD = ("I read the list and the warnings: give these files the low score, so the upgrade search "
+                      "replaces them")
+REALLOW_SWITCH = ("sub_audit", "low_score_real_groups")
+REALLOW_GROUP_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}\Z")       # a stored release group this gate takes
+REALLOW_FILE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):([1-9]\d{0,9}):("
+                             + "|".join(REALLOW_REASONS) + r"):([A-Za-z0-9][A-Za-z0-9._+-]{0,59})\Z")
+REALLOW_OFF = ("Let the upgrade search replace… for files with a real release group is off: turn it on with Settings "
+               "→ Rules → Subtitle check → Turn on… (sub_audit.low_score_real_groups); nothing was changed")
+_UNKNOWN_ORIG = ("", "Unknown", "Original", "Any")
+
+
+def realow_on(model_or_cfg):
+    """the owner's writer switch sub_audit.low_score_real_groups (off unless set true): a Model or a config dict"""
+    c = model_or_cfg.c if hasattr(model_or_cfg, "c") else model_or_cfg
+    sa = (c or {}).get(REALLOW_SWITCH[0]) if isinstance(c, dict) else None
+    return isinstance(sa, dict) and sa.get(REALLOW_SWITCH[1]) is True
+
+
+def realow_group_ok(model, g):
+    """a real release group this gate may relabel: one name (REALLOW_GROUP_RX), not a legacy-import label, not the
+    low score itself (tool_set_label) and not empty"""
+    g = str(g or "").strip()
+    legacy = {str(v[1]).upper() for v in (model.d.get("legacy_labels") or {}).values()}
+    return bool(REALLOW_GROUP_RX.match(g)) and g.upper() not in legacy and not tool_set_label(model, g)
+
+
+def _orig_lang(item):
+    o = ((item or {}).get("originalLanguage") or {}) if isinstance((item or {}).get("originalLanguage"), dict) else {}
+    o = str(o.get("name") or "").strip()
+    return "" if o in _UNKNOWN_ORIG else o
+
+
+def dub_problem(f, item, wanted):
+    """the "dubbed" reason's check, one rule for both checks (N3): the title's original language is a wanted one
+    and no audio track of the file is (sub-audit's dub; import-check's "no track in a wanted language" on a title
+    first made in it). Subtitles don't change it: a dub with subtitles is still a dub. -> the problem in words, or
+    None"""
+    orig = _orig_lang(item)
+    if not orig or not _lang_hit([orig.lower()], _lang_set(list(wanted))):
+        return None
+    aud = needs_subs(f, item, wanted)
+    return f"original {orig}, but the audio is {aud}" if aud else None
+
+
+def nosub_problem(f, item, wanted):
+    """the "no-subtitle" reason's check: the title was first made in a language that isn't wanted, no audio track is
+    a wanted one, and no subtitle in the file is (an external one, Bazarr's, is checked by relabel-real itself)"""
+    orig = _orig_lang(item)
+    ok = _lang_set(list(wanted))
+    if not orig or _lang_hit([orig.lower()], ok):
+        return None
+    aud = needs_subs(f, item, wanted)
+    if not aud or _lang_hit(subtitle_langs((f or {}).get("mediaInfo")), ok):
+        return None
+    return f"original {orig}; audio {aud}; no subtitle in {'/'.join(wanted)} in the file"
+
+
+REALLOW_BAZARR = None                 # tests set a factory; else SideClient("Bazarr", conf, header="X-API-KEY")
+
+
+def realow_sidecar(model, n, app, item, f, ok, cache):
+    """True when the Bazarr that serves library n knows an external subtitle in a wanted language for this file now,
+    False when it doesn't or no Bazarr serves the library (sub-audit counts the same). Raises RuntimeError when that
+    Bazarr can't be read: then a subtitle it found since can't be ruled out, and the file is left as it is"""
+    conf = next((c for c in bazarr_confs(model) if n in (c.get("instances") or [])), None)
+    if conf is None:
+        return False
+    iid = (item or {}).get("id")
+    key = (n, iid)
+    if key not in cache:
+        mk = REALLOW_BAZARR or (lambda cf: SideClient("Bazarr", cf, header="X-API-KEY"))
+        bc = mk(conf)
+        if app == "radarr":
+            cache[key] = ("radarr", _sidecars(_side_obj(bc, "/api/movies", **{"radarrid[]": iid}).get("data") or [],
+                                              "radarrId").get(iid, set()))
+        else:
+            side = _sidecars(_side_obj(bc, "/api/episodes", **{"seriesid[]": iid}).get("data") or [],
+                             "sonarrEpisodeId")
+            cache[key] = ("sonarr", side)
+    kind, side = cache[key]
+    if kind == "radarr":
+        return _lang_hit(side, ok)
+    return False if not side else None
+
+
+def own_grab_release(cli, app, item_id, f, eps=None):
+    """N5: the release this file came from, as the arr's history says (the import of this file, by path or name,
+    and the grab with the same download id) -> {"release", "blocked" (marked failed: in the arr's Blocklist),
+    "usenet"} or None when history doesn't say. Reads only (the dry run's confirm)"""
+    try:
+        hist = cli.get(f"/history/movie?movieId={item_id}" if app == "radarr" else
+                       f"/history/series?seriesId={item_id}") or []
+    except RuntimeError:
+        return None
+    hist = hist.get("records") if isinstance(hist, dict) else hist
+    hist = [r for r in hist or [] if isinstance(r, dict)]
+    mine = {e.get("id") for e in eps or [] if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")}
+
+    def ours(r):
+        return r.get("movieId") == item_id if app == "radarr" else r.get("episodeId") in mine
+    fp = str(f.get("path") or "")
+    base = os.path.basename(fp or str(f.get("relativePath") or ""))
+    imps = [r for r in hist if _hist_event(r, "downloadFolderImported", 3) and ours(r)]
+    match = [r for r in imps if fp and str((r.get("data") or {}).get("importedPath") or "") == fp] or \
+        [r for r in imps if base and os.path.basename(str((r.get("data") or {}).get("importedPath") or "")) == base]
+    ids = {str(r.get("downloadId") or "").lower() for r in match}
+    if len(ids) != 1 or "" in ids:
+        return None
+    did = ids.pop()
+    grabs = sorted([r for r in hist if _hist_event(r, "grabbed", 1) and str(r.get("downloadId") or "").lower() == did],
+                   key=lambda r: str(r.get("date") or ""), reverse=True)
+    if not grabs or not str(grabs[0].get("sourceTitle") or "").strip():
+        return None
+    proto = str((grabs[0].get("data") or {}).get("protocol") or "").strip().lower()
+    return {"release": str(grabs[0]["sourceTitle"])[:300],
+            "blocked": any(_hist_event(r, "downloadFailed", 4) and str(r.get("downloadId") or "").lower() == did
+                           for r in hist),
+            "usenet": proto in ("1", "usenet") or did.startswith(("sabnzbd_", "nzbget"))}
+
+
+def realow_why_not(model, app, f, it, prof, pscore, fmt_id, eps=None):
+    """("", "") when relabel-real may give this file the low score, else (code, why in plain words): the codes of
+    relabel-replace (REPLABEL_LEFT_CODES, the page's next steps) where they mean the same, plus "not-real" and
+    "already-low" (its score is at or under the low one already: the upgrade search replaces it as it is)"""
+    g = (f.get("releaseGroup") or "").strip()
+    if not realow_group_ok(model, g):
+        return "not-real", (f"its stored release group is {g or '(none)'}, not a release group this button changes "
+                            "(a legacy label has its own button on Audio language)")
+    if "remux" in json.dumps(f.get("quality") or {}).lower():
+        return "remux", "a remux: a new copy would be an encode; replace it by hand if you want another one"
+    if not it.get("monitored"):
+        return "title-unmonitored", "the title isn't monitored, so the upgrade search never looks for it"
+    if app == "sonarr":
+        sm = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
+        if sm.get(f.get("seasonNumber")) is False:
+            return "season-unmonitored", "its season isn't monitored, so the upgrade search never looks for it"
+        mine = [e for e in eps or [] if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")
+                and f.get("id") is not None]
+        if mine and not any(e.get("monitored") for e in mine):
+            return "episode-unmonitored", (("its episode isn't" if len(mine) == 1 else "none of its episodes is")
+                                           + " monitored (its season is), so the upgrade search never looks for it")
+    if not prof:
+        return "no-profile", "its quality profile wasn't found in the arr"
+    if prof.get("upgradeAllowed") is False:
+        return "keep", (f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search "
+                        "replaces it")
+    new = pscore.get(fmt_id)
+    if not isinstance(new, int):
+        return "needs-plan", (f"its profile '{prof.get('name')}' doesn't score the low label yet: apply the plan "
+                              "first (Changes → Apply)")
+    old = f.get("customFormatScore")
+    if isinstance(old, int) and not isinstance(old, bool) and old <= new:
+        return "already-low", (f"it scores {old} already, at or under the low score ({new}): the upgrade search "
+                               "replaces it as it is")
+    return "", ""
+
+
+def cmd_relabel_real(model, args):
+    """To fix → Dubbed / Foreign-language titles with no subtitle → Let the upgrade search replace…: files with a REAL
+    release group get the LEGACYREPLACE label (scored low), so the upgrade search replaces them. --file=
+    LIB:FILE:REASON:GROUP only (the page: the rows' files as the subtitle check saw them; one whose group changed, or
+    whose reason no longer holds, is left alone). Without --apply: a dry run (reads only; it also reads the arr's
+    history for the release each file came from, N5). --apply needs sub_audit.low_score_real_groups on and
+    --understood, stops at REALLOW_MAX files, reads each file again right before its write and journals first
+    (journals/replace-real-….jsonl; undo: --undo JOURNAL). Never a protected or add-on library. With --page the
+    last line is JSON for the page."""
+    if getattr(args, "undo", None):
+        return undo_page(args, lambda: realow_undo(model, args))
+    if args.apply and not args.understood:
+        die(f"relabel-real --apply needs --understood (the confirm page's tick box: \"{REALLOW_UNDERSTOOD}\"); "
+            "nothing changed")
+    if args.apply and not realow_on(model):
+        die("relabel-real: " + REALLOW_OFF)
+    picks = []
+    for x in getattr(args, "file", None) or []:
+        m = REALLOW_FILE_RX.match(str(x))
+        if not m or ".." in m.group(1) or not realow_group_ok(model, m.group(4)):
+            die("relabel-real: --file is LIBRARY:FILE_ID:REASON:GROUP (REASON one of " + ", ".join(REALLOW_REASONS)
+                + "; GROUP the file's real release group as stored, never a legacy label or "
+                + replace_label(model)[1] + ")")
+        p = (m.group(1), int(m.group(2)), m.group(3), m.group(4))
+        if p[:2] not in {q[:2] for q in picks}:
+            picks.append(p)
+    if not picks:
+        die("relabel-real: name the files with --file (it never looks through a whole library)")
+    if len(picks) > REALLOW_MAX:
+        die(f"relabel-real: at most {REALLOW_MAX} files at once ({len(picks)} asked); nothing changed")
+    cap = max(1, min(int(getattr(args, "max", None) or REALLOW_MAX), REALLOW_MAX))
+    libs = sorted({p[0] for p in picks})
+    for n in libs:
+        cfg = model.inst(n)
+        if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"relabel-real: {n} is not a Radarr or Sonarr library in the config")
+        if model.protected(n):
+            die(f"relabel-real: {n} is protected (read-only): its files' groups are never changed here")
+        if cfg.get("mode") == "addon":
+            die(f"relabel-real: {n} is an add-on library: the plan doesn't build the low score's format there")
+    fmt_name, label = replace_label(model)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf if args.page else sys.stdout):
+        banner(model, "relabel-real")
+    clients = connect(model, libs)
+    journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
+        else None
+    rows, refused, more, done, changed, gone, stopped, missing_fmt = [], [], 0, 0, 0, 0, None, []
+    side_cache = {}
+    for n, (cli, app, ver) in sorted(clients.items()):
+        wanted = sub_languages(model, n)
+        ok = _lang_set(wanted)
+        cfs = cli.get("/customformat") or []
+        fmt_id = next((c.get("id") for c in cfs if isinstance(c, dict) and c.get("name") == fmt_name), None)
+        if fmt_id is None:
+            missing_fmt.append(n)
+        profs = {p.get("id"): p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+        pscores = {pid: {fi.get("format"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)}
+                   for pid, p in profs.items()}
+        items, eps_of = {}, {}
+
+        def judge(f, it, reason):
+            """(problem, why not, its code) for one file now: the reason's check, an external subtitle Bazarr found
+            since (no-subtitle), then relabel-real's own conditions"""
+            prob = replace_reason_problem(reason, f, it, wanted, None, None)
+            if not prob:
+                return None, replace_reason_gone(reason), "problem-gone"
+            if reason == "no-subtitle":
+                try:
+                    side = realow_sidecar(model, n, app, it, f, ok, side_cache)
+                except (RuntimeError, AttributeError, TypeError, ValueError) as e:
+                    return prob, ("the Bazarr that serves this library couldn't be read, so a subtitle it found "
+                                  f"since can't be ruled out ({redact(str(e))[:80]})"), "bazarr-unread"
+                if side is None and app == "sonarr":
+                    eps = _replabel_eps(cli, app, f, eps_of)
+                    kind, sc = side_cache.get((n, it.get("id")), ("sonarr", {}))
+                    side = any(_lang_hit(sc.get(e.get("id"), set()), ok) for e in eps
+                               if isinstance(e, dict) and e.get("episodeFileId") == f.get("id"))
+                if side:
+                    return None, "Bazarr has an external subtitle in a language you want for it now", "problem-gone"
+            pid = it.get("qualityProfileId")
+            code, why = realow_why_not(model, app, f, it, profs.get(pid), pscores.get(pid) or {}, fmt_id,
+                                       _replabel_eps(cli, app, f, eps_of))
+            return prob, why, code
+        for ln, fid, reason, grp in picks:
+            if ln != n:
+                continue
+            f = _reslabel_read(cli, app, fid)
+            if f is None:
+                gone += 1
+                continue
+            it = _replabel_item(cli, app, f, items)
+            row = {"library": n, "file": fid, "item": it.get("id"), "title": _replabel_title(app, it, f),
+                   "name": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200],
+                   "from": (f.get("releaseGroup") or "").strip()[:60], "to": label, "reason": reason,
+                   "original": _orig_lang(it)[:40]}
+            sn = f.get("seasonNumber")
+            if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0:
+                row["season"] = sn
+            if f.get("id") == fid and row["from"].upper() == str(label).upper() and grp.upper() != str(label).upper():
+                # pressed before: this file has the low score already (the page's list is from before that press)
+                refused.append(dict(row, code="already", why=f"it already has the low score ({label}) from an "
+                                                              "earlier press; the upgrade search replaces it at its "
+                                                              "normal pace"))
+                continue
+            if f.get("id") != fid or row["from"] != grp:
+                changed += 1
+                refused.append(dict(row, code="changed", why="its release group changed since the check that "
+                                                              "listed it (an upgrade, or by hand): left as it is"))
+                continue
+            prob, why, code = judge(f, it, reason)
+            if prob:
+                row["problem"] = prob[:200]
+            if why:
+                refused.append(dict(row, why=why, code=code))
+                continue
+            if len(rows) >= cap:
+                more += 1
+                continue
+            if not args.apply:
+                g = own_grab_release(cli, app, it.get("id"), f, _replabel_eps(cli, app, f, eps_of))
+                if g:
+                    row["grab"], row["grab_blocked"], row["grab_usenet"] = g["release"], g["blocked"], g["usenet"]
+            rows.append(row)
+        if not args.apply or stopped or fmt_id is None:
+            continue
+        ep = "/episodefile" if app == "sonarr" else "/moviefile"
+        side_cache.clear()                   # Bazarr read again for the apply's own re-check
+        for r in [x for x in rows if x["library"] == n]:
+            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
+            if f is None:
+                gone += 1
+                r["result"] = "gone"
+                continue
+            it = _replabel_item(cli, app, f, items)
+            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+            if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
+                changed += 1
+                r["result"] = "changed"
+                continue
+            f["releaseGroup"] = label
+            try:
+                journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
+                                {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REALLOW_KIND,
+                                reason=r["reason"])
+            except RuntimeError as e:
+                stopped = redact(str(e))[:160]
+                r["result"] = "error"
+                break
+            r["result"] = "set"
+            done += 1
+    summary = [f"{len(rows) + more} file(s) with a real release group can get {label}"
+               + (f"; {len(refused)} left as they are (said why)" if refused else "")]
+    if missing_fmt:
+        summary.append(f"the format '{fmt_name}' isn't in {', '.join(missing_fmt)} yet: apply the plan first "
+                       "(Changes → Apply), then press this again")
+    if more:
+        summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
+    if args.apply:
+        summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
+                       + (f"; {gone} no longer exist" if gone else ""))
+        if stopped:
+            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay relabeled")
+    elif gone:
+        summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
+    jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
+    if args.page:
+        keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
+                "original", "code", "season", "grab", "grab_blocked", "grab_usenet")
+        print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r} for r in rows],
+                          "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
+                          "more": more, "needs_plan": sorted(missing_fmt), "format": fmt_name, "label": label,
+                          "switch_on": realow_on(model), "cap": cap, "summary": summary, "journal": jname}))
+    else:
+        for r in rows:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
+                  f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+        for r in refused:
+            print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
+        for s_ in summary:
+            print("  " + s_)
+        if journal:
+            print(f"journal: {journal.path}\nundo: relabel-real --undo {journal.path} (dry run), then add --apply")
+        else:
+            print("dry run: nothing was sent (add --apply --understood; sub_audit.low_score_real_groups must be on)")
+    if args.apply and missing_fmt and not done:
+        return 1
+    return 1 if stopped else 0
+
+
+def realow_undo(model, args):
+    """put back the release group a relabel-real run replaced, exactly as its journal holds it, for each file still at
+    LEGACYREPLACE (one upgraded or changed since stays): write_label's shape, journaled first
+    (replace-real-undo-….jsonl). Only that run's own rows (kind REALLOW_KIND). At most REALLOW_UNDO_MAX files a run;
+    the rest are counted. A protected library is left as it is"""
+    try:
+        with open(args.undo) as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+    except (OSError, ValueError) as e:
+        die(f"cannot read the journal {args.undo}: {e}")
+    _, label = replace_label(model)
+    rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REALLOW_KIND and r.get("method") == "PUT"
+            and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
+            and isinstance(r.get("body"), dict) and realow_group_ok(model, r["old"].get("releaseGroup"))
+            and r["body"].get("releaseGroup") == label
+            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
+            and (not args.only or r.get("instance") in args.only)]
+    if not rows:
+        print("nothing to undo in this journal (no label this command set)")
+        return 0
+    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) \
+        if args.apply else None
+    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    for r in reversed(rows):
+        n, path = r["instance"], r["path"]
+        if n not in clients or (n, path) in seen:
+            continue
+        seen.add((n, path))
+        cli, app, ver = clients[n]
+        if path.startswith("/episodefile/") != (app == "sonarr"):
+            continue
+        try:
+            f = cli.get(path) or {}
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):
+                raise
+            gone += 1
+            continue
+        if (f.get("releaseGroup") or "").strip() != label:
+            changed += 1
+            continue
+        old = r["old"]["releaseGroup"]
+        if model.protected(n):
+            ronly += 1
+            continue
+        if k >= REALLOW_UNDO_MAX:
+            over += 1
+            continue
+        k += 1
+        title = str(r.get("title") or "")[:200]
+        if not getattr(args, "page", False):
+            print(f"  {n}: {title[:40]:40} {os.path.basename(str(f.get('relativePath') or ''))[-50:]}  {label} -> {old}")
+        undo_row(title, f"release group ({n}; {r.get('reason') or '?'})", label, old)
+        if args.apply:
+            f["releaseGroup"] = old
+            journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": label},
+                            file=r.get("file"), title=title, kind=REALLOW_KIND + "-undo",
+                            undo_of=os.path.basename(args.undo))
+    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {REALLOW_UNDO_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
           + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
@@ -9214,6 +10039,7 @@ def release_rank(model, title):
 
 def queue_review(model, n, cli, app, episode_files=None):
     """episode_files: {seriesId: [files]} already read (the audit's misscored_files pass); others are read here"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     profs = {p["id"]: p["name"] for p in cli.get("/qualityprofile")}
     q = queue_read(cli, app, "&includeEpisode=true&includeSeries=true&includeMovie=true")
     if queue_truncated(q):
@@ -9734,11 +10560,18 @@ def _apply_moves_in_place(d, moves):
 
 # ---- the owner's rank moves (config/rank-moves.json): only the moves are saved, never a copy of the tier data, so a
 # later release's tier, regex and score fixes keep arriving for every group the owner didn't move. Shape:
-#   {"schema": 1, "moves": {"GROUP": {"to": TARGET, "shipped": [where the shipped data had it when it was moved]}}}
+#   {"schema": 1, "written_by": VERSION, "moves": {"GROUP": {"to": TARGET, "shipped": [where the shipped data had it
+#    when it was moved]}}}
 # TARGET is a what-if target (an x265 tier key, t1-t3, lq, or none: out of every list). The owner's move wins over a
 # later shipped rank; "shipped" lets the page say when the shipped rank changed since.
+# Schema 2 (1.0.8) adds moves for one library only, laid on that library's tier data after the moves above:
+#   "libraries": {"LIBRARY": {"GROUP": {"to": TARGET, "shipped": [...]}}}
+# A file is written as schema 1 while it has no library moves, so an older version still reads it; "written_by" lets
+# a version that can't read a newer schema name the version that wrote it.
 RANK_MOVES_FILE = "rank-moves.json"
 _RANK_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
+_RANK_VERSION_RX = re.compile(r"^[0-9][0-9A-Za-z.+-]{0,30}\Z")
+RANK_MOVES_SCHEMAS = (1, 2)
 RANK_MOVES_MAX = 2000
 RANK_SHIPPED = "shipped"          # a staged move that only takes the owner's move out: the shipped rank applies again
 
@@ -9747,31 +10580,137 @@ def new_rank_moves():
     return collections.OrderedDict([("schema", 1), ("moves", collections.OrderedDict())])
 
 
-def check_rank_moves(doc, where="rank moves"):
-    """the rank-moves document, or STOP: an object with schema 1 and "moves" an object of group -> {"to": target,
-    "shipped": [positions]}. Targets are checked against the tier data when the moves are laid on it."""
-    if not isinstance(doc, dict) or doc.get("schema") != 1 or not isinstance(doc.get("moves", {}), dict):
-        die(f"STOP: {where}: not a rank-moves file (expected {{\"schema\": 1, \"moves\": {{...}}}}); fix it or "
-            "remove the file")
-    moves = doc.get("moves") or {}
-    if len(moves) > RANK_MOVES_MAX:
-        die(f"STOP: {where}: more than {RANK_MOVES_MAX} moves")
-    seen = set()
+_LIB_WHERE_RX = re.compile(r"^[0-9a-f]{12}\Z")
+
+
+def library_where(ic):
+    """a short fingerprint of the server a library points to (its app and the host:port of its url or discovery_url),
+    kept with each move made for one library: a library added later under the same name but on another server never
+    picks up the old library's moves (library_move_inactive). Only the hash is kept, never the address"""
+    if not isinstance(ic, dict):
+        return ""
+    u = str(ic.get("url") or ic.get("discovery_url") or "")
+    try:
+        sp = urllib.parse.urlsplit(u)
+        host, port = (sp.hostname or "").lower(), sp.port
+    except ValueError:
+        host, port = "", None
+    if port is None:
+        port = 443 if u.lower().startswith("https:") else 80 if host else 0
+    return hashlib.sha1(f"{ic.get('app') or ''}|{host}:{port}".encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def library_move_inactive(lib, m, ic):
+    """why a move made for library `lib` alone is not active, or None: ("gone", words) when the config has no library
+    of that name, ("unmanaged", words) when it isn't Managed (Read only, add-on: its ranks are never planned),
+    ("moved", words) when the library of that name now points to another server than the one the move was made for
+    (library_where). A move from before the fingerprint (no "where") follows the name, as it always did"""
+    if not isinstance(ic, dict):
+        return "gone", f"there is no library named {lib} in the config"
+    if ic.get("mode") != "tiered":
+        return "unmanaged", (f"{lib} is Read only, so its ranks are never planned" if ic.get("mode") == "protect" else
+                             f"{lib} is not a Managed library, so its ranks are never planned")
+    w = m.get("where") if isinstance(m, dict) else None
+    if isinstance(w, str) and w and w != library_where(ic):
+        return "moved", (f"the library named {lib} now points to another server than the one this move was made for, "
+                         "so it is not used there")
+    return None
+
+
+def _check_move_map(moves, where, lib=None):
+    """one map of group -> {"to": target, "shipped": [positions]} (the global moves, or one library's), or STOP"""
+    seen, out = set(), collections.OrderedDict()
+    what = f" for {lib}" if lib else ""
     for g, m in moves.items():
         if str(g).startswith("_"):
             continue
         if not _RANK_GROUP_RX.match(str(g)) or not isinstance(m, dict) or not isinstance(m.get("to"), str) or \
                 not isinstance(m.get("shipped", []), list) or not all(isinstance(x, str) for x in m.get("shipped", [])):
-            die(f"STOP: {where}: the move for {g!r} must be {{\"to\": \"<rank>\", \"shipped\": [...]}} and the group "
-                "letters, digits and . _ + - (up to 40)")
+            die(f"STOP: {where}: the move{what} for {g!r} must be {{\"to\": \"<rank>\", \"shipped\": [...]}} and the "
+                "group letters, digits and . _ + - (up to 40)")
+        if "where" in m and (lib is None or not isinstance(m["where"], str) or not _LIB_WHERE_RX.match(m["where"])):
+            die(f"STOP: {where}: the move{what} for {g!r} has an odd \"where\" (a library move's server fingerprint, "
+                "12 hex digits)")
         if g.lower() in seen:
-            die(f"STOP: {where}: {g!r} is listed twice")
+            die(f"STOP: {where}: {g!r} is listed twice{what}")
         seen.add(g.lower())
+        out[g] = m
+    return out
+
+
+def check_rank_moves(doc, where="rank moves"):
+    """the rank-moves document, or STOP: an object with schema 1 or 2, "moves" an object of group -> {"to": target,
+    "shipped": [positions]}, and (schema 2) "libraries" an object of library -> such an object. Targets are checked
+    against the tier data when the moves are laid on it. A schema this version doesn't know stops in one sentence
+    that names the version that wrote the file (never a traceback): the file is left as it is."""
+    sch = doc.get("schema") if isinstance(doc, dict) else None
+    if isinstance(sch, int) and not isinstance(sch, bool) and sch > max(RANK_MOVES_SCHEMAS):
+        by = doc.get("written_by")
+        who = f"Optimizearr {by}" if isinstance(by, str) and _RANK_VERSION_RX.match(by) else "a newer Optimizearr"
+        die(f"STOP: {where} was written by {who} (rank-moves schema {sch}); this version ({VERSION}) reads schemas "
+            f"{' and '.join(str(x) for x in RANK_MOVES_SCHEMAS)} only. Update Optimizearr to that version or later, or "
+            "put an older copy back with Roll back… on Settings → General → Config backups. The file was not changed.")
+    if not isinstance(doc, dict) or sch not in RANK_MOVES_SCHEMAS or isinstance(sch, bool) or \
+            not isinstance(doc.get("moves", {}), dict):
+        die(f"STOP: {where}: not a rank-moves file (expected {{\"schema\": 1, \"moves\": {{...}}}}); fix it or "
+            "remove the file")
+    libs = doc.get("libraries", {})
+    if sch == 1 and libs:
+        die(f"STOP: {where}: a schema 1 file has no library moves (\"libraries\" needs schema 2)")
+    if not isinstance(libs, dict) or not all(isinstance(v, dict) for k, v in libs.items() if not str(k).startswith("_")):
+        die(f"STOP: {where}: \"libraries\" must be an object of library name -> {{group: move}}")
+    moves = _check_move_map(doc.get("moves") or {}, where)
+    lib_out = collections.OrderedDict()
+    for lib, mm in libs.items():
+        if str(lib).startswith("_"):
+            continue
+        if not INSTANCE_NAME_RX.match(str(lib)) or ".." in str(lib):
+            die(f"STOP: {where}: {lib!r} is not a library name (letters, digits, '-', '_' or '.')")
+        mm = _check_move_map(mm, where, lib)
+        if mm:
+            lib_out[lib] = mm
+    if len(moves) + sum(len(v) for v in lib_out.values()) > RANK_MOVES_MAX:
+        die(f"STOP: {where}: more than {RANK_MOVES_MAX} moves")
     out = new_rank_moves()
-    out["moves"].update((g, m) for g, m in moves.items() if not str(g).startswith("_"))
+    out["moves"].update(moves)
+    if lib_out:
+        out["schema"] = 2
+        out["libraries"] = lib_out
     for k, v in doc.items():
-        if k not in out:
+        if k not in out and k not in ("schema", "libraries"):
             out[k] = v
+    return out
+
+
+def rank_moves_to_save(doc):
+    """the document as it is written to disk: schema 2 only when it holds a library move (schema 1 otherwise, so an
+    older version still reads it), stamped with the version that wrote it"""
+    doc = doc or new_rank_moves()
+    libs = collections.OrderedDict((k, v) for k, v in (doc.get("libraries") or {}).items() if v)
+    out = collections.OrderedDict([("schema", 2 if libs else 1), ("written_by", VERSION),
+                                   ("moves", doc.get("moves") or collections.OrderedDict())])
+    if libs:
+        out["libraries"] = libs
+    for k, v in doc.items():
+        if k not in out and k not in ("libraries",):
+            out[k] = v
+    return out
+
+
+def rank_moves_flat(doc):
+    """{(group, library or None): target}: every move in the document, the global ones with no library. A
+    hand-edited file whose "moves" or "libraries" is not an object reads as no moves (never a crash: the Roll back
+    page must still open; check_rank_moves refuses such a file for every write)"""
+    out = {}
+    doc = doc if isinstance(doc, dict) else {}
+    mv, libs = doc.get("moves"), doc.get("libraries")
+    for g, m in (mv if isinstance(mv, dict) else {}).items():
+        if isinstance(m, dict):
+            out[(str(g), None)] = str(m.get("to"))
+    for lib, mm in (libs if isinstance(libs, dict) else {}).items():
+        for g, m in (mm if isinstance(mm, dict) else {}).items():
+            if isinstance(m, dict):
+                out[(str(g), str(lib))] = str(m.get("to"))
     return out
 
 
@@ -9782,13 +10721,13 @@ def load_rank_moves(path):
     return check_rank_moves(load_json(path, "rank moves"), path)
 
 
-def apply_rank_moves(d, doc):
-    """the shipped tier data with the owner's moves laid on it -> (data, [(group, target, why) not used]). A move to a
-    rank this data no longer has is left out (and said), never a stop: an update must not lock the tool."""
-    moves, skipped = [], []
+def lay_rank_moves(d, moves):
+    """tier data d with one map of moves (group -> {"to": ...}) laid on it -> (data, [(group, target, why) not used]).
+    A move to a rank this data no longer has is left out (and said), never a stop: an update must not lock the tool."""
+    skipped = []
     targets = whatif_targets(d)
     src = d
-    for g, m in ((doc or {}).get("moves") or {}).items():
+    for g, m in (moves or {}).items():
         if m["to"] not in targets:
             skipped.append((g, m["to"], f"this version has no rank '{m['to']}'"))
             continue
@@ -9801,8 +10740,26 @@ def apply_rank_moves(d, doc):
         if d is src:                      # one copy for all the moves (up to RANK_MOVES_MAX of them)
             d = copy.deepcopy(src)
         _apply_moves_in_place(d, [(g, m["to"])])
-        moves.append((g, m["to"]))
     return d, skipped
+
+
+def apply_rank_moves(d, doc):
+    """the shipped tier data with the owner's moves for every library laid on it -> (data, [(group, target, why) not
+    used]). The library moves are not in it: library_tier_data lays them on this"""
+    return lay_rank_moves(d, (doc or {}).get("moves") or {})
+
+
+def library_tier_data(d, doc, lib):
+    """the tier data library `lib` uses: d (the shipped data with the moves for every library) with the library's own
+    moves laid on -> (data, [(group, target, why) not used])"""
+    return lay_rank_moves(d, ((doc or {}).get("libraries") or {}).get(lib) or {})
+
+
+def library_model(model, name):
+    """the model as library `name` sees it (Model.for_library): its tier data has that library's own rank moves. The
+    model itself when the library has none, or for a stand-in model without the method"""
+    f = getattr(model, "for_library", None)
+    return f(name) if f and name else model
 
 
 def load_tier_data(data_path, moves_path=None):
@@ -9838,33 +10795,64 @@ def rank_target(d, g):
     return "lq" if p == "lq_groups" else None
 
 
-def set_rank_move(doc, shipped, g, t):
+def set_rank_move(doc, shipped, g, t, library=None, where=None):
     """record one move in the rank-moves document (in place): a move back to the group's shipped rank, or to
-    RANK_SHIPPED, takes the entry out, so the shipped rank (and its later fixes) applies again"""
+    RANK_SHIPPED, takes the entry out, so the shipped rank (and its later fixes) applies again. With a library, the
+    move is that library's own: it is laid on after the moves for every library (it wins there), and a move to the
+    rank the other libraries give the group, or RANK_SHIPPED, takes that library's entry out. A move for every
+    library never takes a library's own move out, nor the other way round."""
     if not _RANK_GROUP_RX.match(g or ""):
         die(f"rank move: '{g}' is not a release group name")
     if t != RANK_SHIPPED and t not in whatif_targets(shipped):
         die(f"rank move: unknown rank '{t}' (one of: {', '.join(whatif_targets(shipped))})")
-    for k in [k for k in doc["moves"] if k.lower() == g.lower()]:
-        del doc["moves"][k]
-    if t != RANK_SHIPPED and rank_target(shipped, g) != t:
-        doc["moves"][g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+    if library is None:
+        for k in [k for k in doc["moves"] if k.lower() == g.lower()]:
+            del doc["moves"][k]
+        if t != RANK_SHIPPED and rank_target(shipped, g) != t:
+            doc["moves"][g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+        return doc
+    if not INSTANCE_NAME_RX.match(library or "") or ".." in library:
+        die(f"rank move: '{library}' is not a library name")
+    base = apply_rank_moves(shipped, doc)[0]
+    libs = doc.setdefault("libraries", collections.OrderedDict())
+    mm = libs.setdefault(library, collections.OrderedDict())
+    for k in [k for k in mm if k.lower() == g.lower()]:
+        del mm[k]
+    if t != RANK_SHIPPED and rank_target(base, g) != t:
+        mm[g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+        if isinstance(where, str) and _LIB_WHERE_RX.match(where):
+            mm[g]["where"] = where           # the server the library pointed to: library_move_inactive
+    if not mm:
+        del libs[library]
+    if not libs:
+        del doc["libraries"]
+    doc["schema"] = 2 if doc.get("libraries") else 1       # a file with no library move stays readable by 1.0.7
     return doc
 
 
-def rank_moves_rows(shipped, doc):
-    """the Ranks panel: each move with the shipped rank then and now -> [{group, to, shipped_then, shipped_now,
-    changed, unused, why}]. unused: the move is left out when the moves are laid on this data (apply_rank_moves:
-    a rank this version lacks, or a move that would empty an x265 rank), why: the reason in words"""
+def rank_moves_rows(shipped, doc, insts=None):
+    """the Ranks panel: each move with the shipped rank then and now -> [{group, library, to, shipped_then,
+    shipped_now, changed, unused, why, inactive}]. library: None for a move in every library, else the library it is
+    for (its rows follow the global ones). unused: the move is left out when the moves are laid on this data
+    (lay_rank_moves: a rank this version lacks, or a move that would empty an x265 rank), why: the reason in words.
+    insts: the config's instances; with them a library move whose library is gone, not Managed, or now on another
+    server gets inactive = (kind, words) (library_move_inactive) and counts as unused"""
     out = []
-    skipped = {g: why for g, _, why in apply_rank_moves(shipped, doc)[1]}
-    for g, m in ((doc or {}).get("moves") or {}).items():
+    base, sk = apply_rank_moves(shipped, doc)
+    skipped = {(g, None): why for g, _, why in sk}
+    for lib in ((doc or {}).get("libraries") or {}):
+        skipped.update({(g, lib): why for g, _, why in library_tier_data(base, doc, lib)[1]})
+    items = [(g, None, m) for g, m in ((doc or {}).get("moves") or {}).items()] + \
+        [(g, lib, m) for lib, mm in ((doc or {}).get("libraries") or {}).items() for g, m in mm.items()]
+    for g, lib, m in items:
         now = rank_positions(shipped, g)
         then = list(m.get("shipped") or [])
-        out.append({"group": g, "to": m["to"], "shipped_then": then, "shipped_now": now,
-                    "changed": "shipped" in m and sorted(then) != sorted(now), "unused": g in skipped,
-                    "why": skipped.get(g)})
-    return sorted(out, key=lambda r: r["group"].lower())
+        ina = library_move_inactive(lib, m, insts.get(lib)) if lib is not None and isinstance(insts, dict) else None
+        out.append({"group": g, "library": lib, "to": m["to"], "shipped_then": then, "shipped_now": now,
+                    "changed": "shipped" in m and sorted(then) != sorted(now),
+                    "unused": (g, lib) in skipped or bool(ina), "why": ina[1] if ina else skipped.get((g, lib)),
+                    "inactive": list(ina) if ina else None})
+    return sorted(out, key=lambda r: (r["library"] is not None, str(r["library"] or "").lower(), r["group"].lower()))
 
 
 def tier_groups(d):
@@ -9929,32 +10917,49 @@ def _whatif_score(builder, R, names, profile):
     return sum(sc.get(c, 0) for c in names)
 
 
-def what_if(model, moves, state_dir=None, limit=200):
+def what_if(model, moves, state_dir=None, limit=200, library=None):
     """how files on disk (last audit) and recent grabs (last groups-report) would score with the moves applied.
     Offline: reads the snapshots, never the arrs. Only rows that could involve a moved group are scored (its name,
-    or its alias regex, in the file name / title, or as the stored group); only changed rows are returned."""
+    or its alias regex, in the file name / title, or as the stored group); only changed rows are returned.
+    library: the moves are that library's own (as a library move in rank-moves.json): only it is scored. Without
+    one the moves are for every library, and a library's own move of the group still wins there."""
     state_dir = state_dir or model.state_dir
     files, grabs = read_snapshot(state_dir, "snapshot-files.json.gz"), read_snapshot(state_dir, "snapshot-grabs.json.gz")
-    # one move at a time on the data the moves before it made (as apply_rank_moves lays them on): several moves
+    if library is not None and (model.inst(library) or {}).get("mode") != "tiered":
+        die(f"what-if: {library} is not a Managed library (only a Managed library's ranks are planned)")
+    # one move at a time on the data the moves before it made (as lay_rank_moves lays them on): several moves
     # that each leave a group in a rank could empty it together
-    so_far = copy.deepcopy(model.d)
+    so_far = copy.deepcopy(model.d if library is None else model.d_for(library))
     for g, t in moves:
         why = move_refusal(so_far, g, t)
         if why:
             die(f"what-if: {why}")
         _apply_moves_in_place(so_far, [(g, t)])
     new = copy.copy(model)
-    new.d = so_far
+    new._lib_d = {}
+    if library is None:
+        new.d = so_far
+    else:
+        # the library's moves with these recorded: Builder lays them on that library's data (d_for)
+        doc = copy.deepcopy(model.rank_moves or new_rank_moves())
+        mm = doc.setdefault("libraries", collections.OrderedDict()).setdefault(library, collections.OrderedDict())
+        for g, t in moves:
+            for k in [k for k in mm if k.lower() == g.lower()]:
+                del mm[k]
+            mm[g] = {"to": t}
+        new.rank_moves = doc
+    now_d = model.d if library is None else model.d_for(library)
     pats = [model.d["group_aliases"].get(g, re.escape(g)) for g, _ in moves]
     hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
-    out = {"moves": [{"group": g, "to": t, "now": group_position(model.d, g)} for g, t in moves],
-           "files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {}, "notes": []}
+    out = {"moves": [{"group": g, "to": t, "now": group_position(now_d, g)} for g, t in moves],
+           "files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {}, "notes": [],
+           "library": library}
     if not files and not grabs:
         out["notes"].append("no snapshot yet: it is written by audit (files) and groups-report (grabs); run one first")
     names = sorted(set((files or {}).get("instances", {})) | set((grabs or {}).get("instances", {})))
     for n in names:
         cfg = model.inst(n)
-        if not cfg or cfg["mode"] != "tiered":
+        if not cfg or cfg["mode"] != "tiered" or (library is not None and n != library):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
@@ -10021,7 +11026,12 @@ def parse_moves(items):
 def cmd_what_if(model, args):
     banner(model, "what-if")
     moves = parse_moves(args.move)
-    r = what_if(model, moves)
+    lib = getattr(args, "library", None)
+    if lib is not None and not model.inst(lib):
+        die(f"what-if: there is no library named {lib} in the config")
+    r = what_if(model, moves, library=lib)
+    if lib:
+        print(f"  for {lib} only (its own rank move: every other library keeps its ranks)")
     for m in r["moves"]:
         print(f"  move {m['group']} -> {m['to']}  (now: {', '.join(m['now']) or 'in no tier or list'})")
     print(f"  files as of {r['files_at'] or 'never'}; grabs as of {r['grabs_at'] or 'never'}")
@@ -10400,6 +11410,7 @@ def unknown_groups(model, clients, days, collect=None):
             names = set(R["tier_cf"].values()) | set(GROUP_CF_EXTRA)
             builds[src] = ([cf for nm, cf in R["cfs"].items() if nm in names], app)
         cfs, _ = builds[src]
+        runtimes = None                         # {item id: minutes}, read once, only when an unknown group was grabbed
         for r in grab_history(cli, since):
             title = r.get("sourceTitle") or ""
             g = ((r.get("data") or {}).get("releaseGroup") or _parse_ctx(title)["group"] or "").strip()
@@ -10423,7 +11434,52 @@ def unknown_groups(model, clients, days, collect=None):
                 e["ai_dub"] = title[:300]
             if n not in e["instances"]:
                 e["instances"].append(n)
+            # 1.0.8 (item 8): what this grab was (codec, source, size an hour), for a suggested rank from local data
+            if len(e.setdefault("ev", [])) < ESTIMATE_EVIDENCE_MAX:
+                if runtimes is None:
+                    runtimes = _item_runtimes(cli, app)
+                e["ev"].append(grab_evidence(n, app, title, (r.get("data") or {}).get("size"),
+                                             runtimes.get(r.get("movieId" if app == "radarr" else "seriesId"))))
     return res
+
+
+ESTIMATE_EVIDENCE_MAX = 30
+
+
+def _item_runtimes(cli, app):
+    """{item id: runtime minutes} (a movie's, or a series' per episode), {} when the arr can't say"""
+    try:
+        items = cli.get("/movie" if app == "radarr" else "/series") or []
+    except Exception:                           # noqa: BLE001  no size an hour then, the rest still counts
+        return {}
+    return {it.get("id"): it.get("runtime") for it in items if isinstance(it, dict) and it.get("id") is not None
+            and isinstance(it.get("runtime"), (int, float)) and not isinstance(it.get("runtime"), bool)}
+
+
+_EST_X265 = re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I)
+_EST_X264 = re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)
+
+
+def grab_evidence(inst, app, title, size, runtime_min):
+    """one grab as an estimate reads it: {"inst", "app", "title", "codec", "source", "res", "pack", "gib", "gbh"}.
+    The size an hour only for a single movie or episode with a runtime (a season pack's size covers many)"""
+    t = str(title or "")[:300]
+    ctx = _parse_ctx(t)
+    x265, x264 = bool(_EST_X265.search(t)), bool(_EST_X264.search(t))
+    codec = "x265" if x265 and not x264 else "x264" if x264 and not x265 else None
+    source = "remux" if ctx["modifier"] == 5 else ctx["source"]
+    pack = ctx["release_type"] == 3
+    try:
+        b = float(size)
+    except (TypeError, ValueError):
+        b = 0.0
+    gib = round(b / 2 ** 30, 2) if b > 0 else None
+    h = (runtime_min or 0) / 60 if isinstance(runtime_min, (int, float)) and not isinstance(runtime_min, bool) else 0
+    gbh = round(b / 1e9 / h, 2) if b > 0 and h >= 0.25 and not pack else None
+    if not gbh or gbh <= 0:                 # a few MB rounds to 0.0 GB/h: no size to compare, never a log(0)
+        gbh = None
+    return {"inst": inst, "app": app, "title": t, "codec": codec, "source": source, "res": ctx["resolution"],
+            "pack": pack, "gib": gib, "gbh": gbh}
 
 
 def who_is(model):
@@ -10539,6 +11595,187 @@ def unplaced_suggestions(d, groups_rep=None, trash_rep=None, known_groups=None, 
     return out[:most]
 
 
+# ---- a suggested rank for a new group from local data only (1.0.8, item 8): what its grabs were (codec, source,
+# size an hour) against the sizes of the groups you rank (group-audit's rank_norms), and the LQ title patterns in
+# data/tiers.json. Never fetched, never staged: the page shows it beside the rank list, and picks it in the list only
+# when the evidence is strong. It never suggests a top rank: x265 Tier 7 and x264 Tier 2 at most.
+ESTIMATE_TIERS = ("mid", "compact", "t2", "t3", "lq", "none")
+ESTIMATE_WORDS = {"mid": "x265 Tier 7", "compact": "x265 Tier 8 (compact)", "t2": "x264 Tier 2", "t3": "x264 Tier 3",
+                  "lq": "LQ, blocked", "none": "leave it unranked (scores 0)"}
+ESTIMATE_MIN_GRABS = 3          # strong: this many grabs that agree on codec, source, size and rank
+ESTIMATE_SIZE_SPREAD = 2.0      # ... and their sizes an hour within this factor of each other
+ESTIMATE_RES_FACTOR = {720: 0.5, 1080: 1.0, 2160: 4.0}
+ESTIMATE_X265_COMPACT_GBH = 1.0     # with no size norms yet: an x265 1080p encode under this is a compact one
+_SOURCE_WORDS = {"webdl": "WEB-DL", "webrip": "WEBRip", "bluray": "BluRay", "hdtv": "HDTV", "remux": "Remux"}
+_X265_NOT_MID_REF = ("compact", "compact2", "megusta", "fallback")
+
+
+def rank_norms(d, app, bands, min_n=5):
+    """[{"tier", "res", "codec", "n", "median"}]: the usual size an hour (GB) of the files of the groups you rank, per
+    rank, resolution and codec, from group-audit's size_bands (x265 files by their x265 rank, x264 files by this app's
+    x264 tier). The new groups' suggested rank compares against these"""
+    x265 = {}
+    for k, t in (d.get("x265_tiers") or {}).items():
+        for nm in t.get("names") or []:
+            x265.setdefault(str(nm).lower(), k)
+    vals = collections.defaultdict(list)
+    for (g, res, codec), b in bands.items():
+        tier = x265.get(g) if codec == "x265" else _our_x264_tier(d, app, g) if codec == "x264" else None
+        if tier:
+            vals[(tier, res, codec)] += [x[0] for x in b.get("rows") or []]
+    out = []
+    for (tier, res, codec), xs in sorted(vals.items(), key=lambda kv: (kv[0][2], kv[0][1], kv[0][0])):
+        if len(xs) >= min_n:
+            xs = sorted(xs)
+            out.append({"tier": tier, "res": res, "codec": codec, "n": len(xs), "median": round(xs[len(xs) // 2], 2)})
+    return out
+
+
+def _est_median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else None
+
+
+def _nearest(gbh, refs):
+    """the key whose reference size is nearest gbh (by ratio), refs [(size, key)]; None when gbh or every
+    reference is not a positive size (a ratio of 0 has no log)"""
+    refs = [r for r in refs if isinstance(r[0], (int, float)) and r[0] > 0]
+    if not isinstance(gbh, (int, float)) or gbh <= 0 or not refs:
+        return None
+    return min(refs, key=lambda r: abs(math.log(gbh / r[0])))[1]
+
+
+def _grab_estimate(d, ev, norms, lq_rx):
+    """one grab -> (rank key or None, why)"""
+    for nm, rx in lq_rx:
+        if rx.search(ev.get("title") or ""):
+            return "lq", f"its name matches the LQ title pattern {nm} in the rank data"
+    codec, src, gbh, res = ev.get("codec"), ev.get("source"), ev.get("gbh"), ev.get("res") or 1080
+    if not isinstance(gbh, (int, float)) or isinstance(gbh, bool) or gbh <= 0:
+        gbh = None                          # zero, negative or odd: no size to compare
+    if src == "remux" or codec not in ("x264", "x265"):
+        return None, ""
+    here = [x for x in norms if x.get("res") == res and x.get("codec") == codec]
+    f = ESTIMATE_RES_FACTOR.get(res, 1.0)
+    if codec == "x265":
+        mid = _est_median([x["median"] for x in here if x["tier"] not in _X265_NOT_MID_REF])
+        small = _est_median([x["median"] for x in here if x["tier"] in ("compact", "compact2")])
+        if gbh is None:
+            return "mid", "an x265 encode (no size to compare)"
+        if mid and small:
+            k = _nearest(gbh, [(mid, "mid"), (small, "compact")]) or "mid"
+        elif mid:
+            k = "compact" if gbh < 0.5 * mid else "mid"
+        else:
+            k = "compact" if gbh < ESTIMATE_X265_COMPACT_GBH * f else "mid"
+            return k, (f"an x265 encode at {ESTIMATE_X265_COMPACT_GBH * f:g} GB/h or more" if k == "mid" else
+                       f"a compact x265 encode, under {ESTIMATE_X265_COMPACT_GBH * f:g} GB/h") + \
+                " (no group-audit sizes yet to compare with)"
+        return k, ("an x265 encode sized like the x265 groups you rank" if k == "mid" else
+                   "an x265 encode much smaller than the x265 groups you rank")
+    lg = (d.get("large264") or {}).get(ev.get("app")) or {}
+    gib = ev.get("gib")
+    if res == 1080 and gib and not ev.get("pack") and isinstance(lg.get("min"), (int, float)) and \
+            lg["min"] < gib <= (lg.get("max") or 1e9):
+        return "none", "big x264 encodes already score Large x264 (2450) while the group has no rank"
+    if src in ("webrip", "hdtv"):
+        return "t3", f"an x264 {_SOURCE_WORDS[src]}"
+    if gbh is None:
+        return "t3", "an x264 encode (no size to compare)"
+    refs = [(x["median"], "t2" if x["tier"] in ("t1", "t2") else "t3") for x in here
+            if x["tier"] in ("t1", "t2", "t3") and x.get("median")]
+    if not refs:
+        lo = float(d.get("lo_gbh") or 2.0) * f
+        k = "t2" if gbh >= lo else "t3"
+        return k, (f"an x264 encode at {lo:g} GB/h or more" if k == "t2" else f"a small x264 encode, under {lo:g} "
+                   "GB/h") + " (no group-audit sizes yet to compare with)"
+    k = _nearest(gbh, refs) or "t3"
+    return k, ("an x264 encode sized like your x264 Tier 1-2 groups" if k == "t2" else
+               "a small x264 encode, sized like your x264 Tier 3 groups")
+
+
+def estimate_rank(d, group, evidence, norms=None):
+    """-> {"tier", "strong", "grabs", "basis", "why", "label"} for a release group no rank knows, from its grabs
+    (grab_evidence rows) and the sizes of the groups you rank ({library: rank_norms}); None for a group a rank already
+    holds. tier None: not enough to suggest. strong: ESTIMATE_MIN_GRABS or more grabs that agree on codec, source,
+    size an hour and rank: the page may pick it in the rank list (the owner still presses Stage). A suggestion is
+    never above x265 Tier 7 or x264 Tier 2 (ESTIMATE_TIERS)."""
+    if not isinstance(group, str) or group_position(d, group):
+        return None
+    lq_rx = []
+    for nm, rx in d.get("lq_title") or []:
+        try:
+            lq_rx.append((nm, re.compile(rx, re.I)))
+        except re.error:
+            pass
+    norms = norms if isinstance(norms, dict) else {}
+    per = []
+    for ev in evidence or []:
+        if not isinstance(ev, dict):
+            continue
+        nr = norms.get(ev.get("inst"))
+        k, why = _grab_estimate(d, ev, nr if isinstance(nr, list) else [], lq_rx)
+        if k:
+            per.append((k, why, ev))
+    n = len(per)
+    codecs = sorted({ev.get("codec") for _, _, ev in per if ev.get("codec")})
+    sources = [s for s in dict.fromkeys(_SOURCE_WORDS.get(ev.get("source"), "") for _, _, ev in per) if s]
+    sizes = [ev["gbh"] for _, _, ev in per if isinstance(ev.get("gbh"), (int, float))
+             and not isinstance(ev["gbh"], bool) and ev["gbh"] > 0]
+    gbh = _est_median(sizes)
+    basis = plural_n(n, "grab") + (": " + " ".join(x for x in ("/".join(codecs), " and ".join(sources[:3])) if x)
+                                 if codecs or sources else "") + \
+        (f", about {gbh:.1f}".rstrip("0").rstrip(".") + " GB/h" if gbh else "")
+    out = {"tier": None, "strong": False, "grabs": n, "basis": basis, "why": "", "label": ""}
+    if not n:
+        out["why"] = "no grab says its codec (x264 or x265)"
+        return out
+    if len(codecs) > 1:
+        out["why"] = "its grabs mix x264 and x265"
+        return out
+    ks = collections.Counter(k for k, _, _ in per)
+    # grabs that point to different ranks lean to the lower one (an estimate never rounds up)
+    order = {"lq": 0, "none": 1, "compact": 2, "t3": 3, "t2": 4, "mid": 5}
+    k = "lq" if "lq" in ks else min(ks, key=lambda x: order[x])
+    if k not in ESTIMATE_TIERS:                 # the cap, checked once more
+        return out
+    spread = len(sizes) >= ESTIMATE_MIN_GRABS and min(sizes) > 0 and max(sizes) / min(sizes) <= ESTIMATE_SIZE_SPREAD
+    out.update(tier=k, label=ESTIMATE_WORDS[k], why=next(w for x, w, _ in per if x == k),
+               strong=bool(n >= ESTIMATE_MIN_GRABS and len(ks) == 1 and len(sources) <= 1 and
+                           (k == "lq" or spread)))
+    if len(ks) > 1:
+        out["why"] = "its grabs point to different ranks; the lower one"
+    return out
+
+
+def estimate_words(est):
+    """'Suggested: x265 Tier 7 (based on 3 grabs: x265 WEB-DL, about 3 GB/h). An estimate: why' when strong, else
+    'Suggested rank: not enough to suggest (...)', with the rank it leans to when there is one"""
+    if not isinstance(est, dict):
+        return ""
+    basis = str(est.get("basis") or "")[:200]
+    t = est.get("tier") if est.get("tier") in ESTIMATE_TIERS else None
+    why = str(est.get("why") or "")[:200]
+    if t and est.get("strong") is True:
+        return f"Suggested: {ESTIMATE_WORDS[t]} (based on {basis}). An estimate: {why}"
+    if t:
+        return (f"Suggested rank: not enough to suggest (based on {basis}; it leans to {ESTIMATE_WORDS[t]}, but "
+                f"{ESTIMATE_MIN_GRABS} grabs that agree on codec, source and size are needed)")
+    return f"Suggested rank: not enough to suggest (based on {basis}" + (f": {why})" if why else ")")
+
+
+def read_rank_norms(model):
+    """{library: rank_norms} from the last group-audit, {} without one"""
+    rep = read_json_quiet(state_path(model, "group-audit.json"))
+    out = {}
+    for n, v in ((rep or {}).get("instances") or {}).items() if isinstance((rep or {}).get("instances"), dict) \
+            else ():
+        if isinstance(v, dict) and isinstance(v.get("rank_norms"), list):
+            out[n] = [x for x in v["rank_norms"] if isinstance(x, dict) and isinstance(x.get("median"), (int, float))
+                      and x["median"] > 0]
+    return out
+
+
 def cmd_groups_report(model, args):
     banner(model, "groups-report")
     clients = connect(model, args.only)
@@ -10552,11 +11789,17 @@ def cmd_groups_report(model, args):
     for g in found:
         seen.setdefault(g.lower(), now().isoformat(timespec="seconds"))
     known = who_is(model)
+    norms = read_rank_norms(model)
     rows = []
     for g, v in sorted(found.items(), key=lambda kv: (-kv[1]["grabs"], kv[0])):
         s = suggest_rank(known.get(g.lower(), [])) or {}
+        v = dict(v)
+        ev = v.pop("ev", None)
+        # a guide's verdict (the watchers) comes first; with none, an estimate from the grabs themselves (1.0.8)
+        est = None if s else estimate_rank(model.d, g, ev, norms)
         rows.append(dict(group=g, new=g in new, known=known.get(g.lower(), [])[:4], suggest=s.get("tier"),
-                         suggest_from=s.get("source"), suggest_second=s.get("second"), **v))
+                         suggest_from=s.get("source"), suggest_second=s.get("second"), **v,
+                         **({"estimate": est} if est else {})))
     write_json_atomic(state_path(model, "groups-report.json"),
                       {"at": now().isoformat(timespec="seconds"), "days": args.days, "groups": rows, "new": new},
                       indent=1)
@@ -10571,7 +11814,8 @@ def cmd_groups_report(model, args):
         print(f"  {'NEW ' if r['new'] else '    '}{r['group']:20} {r['grabs']:4} grab(s)  {', '.join(r['instances'])}"
               f"\n        e.g. {r['example']}" + (f"\n        known as: {'; '.join(r['known'])}" if r["known"] else "")
               + (f" -> suggested: {SUGGEST_LABELS[r['suggest']]} ({r['suggest_from']})"
-                 + (f"; {r['suggest_second']}" if r["suggest_second"] else "") if r["suggest"] else ""))
+                 + (f"; {r['suggest_second']}" if r["suggest_second"] else "") if r["suggest"] else "")
+              + (f"\n        {estimate_words(r['estimate'])}" if r.get("estimate") else ""))
     if new:
         print(f"GROUPS REPORT: {len(new)} new group(s): {', '.join(new)}")
         return 1
@@ -11157,6 +12401,7 @@ def item_targets(model, n, cli, app, it, ctx, notes=None):
 def _item_targets(model, n, cli, app, it, ctx, notes=None):
     """x264 and cf_score lane rows for one movie or series -> (rows, unsafe seasons). notes: a list that gets, in
     words, each reason a part of this title is not a target (why-not)"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
     rows, unsafe = [], 0
@@ -11642,6 +12887,7 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
 def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets, meta, mem, want, lang_f, bad_f, hdr_f,
               now_ts, note):
     """one title's fix-lane rows and listed files"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     rows, listed = [], []
     prof = pfull.get(it.get("qualityProfileId")) or {}
     pname = prof.get("name") or ""
@@ -12351,6 +13597,7 @@ def search_min_tier(model, cli, app, r, min_tier, near=None):
 def probe_target(model, cli, app, r, near):
     """GET /release (an interactive search: indexer load, no grab): the best approved release and whether it beats
     the current file"""
+    model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     q = f"/release?movieId={r['id']}" if app == "radarr" else f"/release?seriesId={r['id']}&seasonNumber={r['season']}"
     allr = cli.get(q) or []
     note_near_misses(near, target_key(r), allr, model, 0)
@@ -12755,6 +14002,7 @@ def write_sweep_targets(model, plan):
 
 def search_target(model, cli, app, r, near):
     """-> (note, grabbed or None, pending). Upgrade lanes with sweep_min_tier grab only a release at that tier."""
+    model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
         g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
         return (f"grabbed {g}" if g else "nothing at the minimum rank"), g, False
@@ -12807,7 +14055,8 @@ def load_sweep_history(path, days=SWEEP_HISTORY_DAYS, at=None):
     cut = ((at or utcnow()) - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
     out = []
     try:
-        with open(path) as fh:
+        # a half-written multibyte title (a crash mid-append) is read as a replacement character, never a 500
+        with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     r = json.loads(line)
@@ -14403,7 +15652,20 @@ DETECT_APPS = collections.OrderedDict([
     ("seerr", ("Seerr", r"overseerr|jellyseerr|seerr", (5055,))),
     ("bazarr", ("Bazarr", r"bazarr", (6767,))),
 ])
-DETECT_TIMEOUT = 3
+DETECT_TIMEOUT = 2            # seconds a Look for apps probe or library read waits: an unreachable host costs this once
+
+
+def detect_host_unreachable(e):
+    """does this probe error say the whole host is out of reach (a timeout, no route), not just a closed port? Look for
+    apps then asks that host nothing more, so unreachable apps cost one timeout per host, not one per port and path"""
+    for x in (e, getattr(e, "reason", None), getattr(e, "__cause__", None)):
+        if isinstance(x, (TimeoutError, socket.timeout)):
+            return True
+        if isinstance(x, OSError) and x.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT):
+            return True
+        if isinstance(x, str) and "timed out" in x.lower():
+            return True
+    return "timed out" in str(e).lower()
 DETECT_EXTRA_PORTS = 5        # an app with more folders than answers: its usual ports +1..+5 are asked too
 DETECT_READ_MAX = 65536
 
@@ -14599,8 +15861,21 @@ def detect_arr_candidates(model, read=None):
         def read(n, path):
             if n not in arrs:
                 return []
-            r = Client(arrs[n][0], arrs[n][1], "?", n, True, retry_waits=[], timeout=DETECT_TIMEOUT * 2).get(path)
+            r = Client(arrs[n][0], arrs[n][1], "?", n, True, retry_waits=[], timeout=DETECT_TIMEOUT).get(path)
             return r if isinstance(r, list) else []
+
+    def read_lib(n):
+        """a library's two lists; one that doesn't answer the first is not asked the second (bounded wait)"""
+        got = {}
+        for path in ("/notification", "/downloadclient"):
+            try:
+                got[path] = read(n, path) or []
+            except Exception:                   # noqa: BLE001  one that doesn't answer adds nothing
+                break
+        return got
+    # the libraries read side by side: unreachable ones wait their timeout together, not one after another
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        lists = dict(zip(sorted(insts), ex.map(read_lib, sorted(insts))))
     out = []
     for n in sorted(insts):
         try:
@@ -14611,10 +15886,9 @@ def detect_arr_candidates(model, read=None):
         xhost = con_host or (url_host(own) if own and _DETECT_HOST_RX.match(own) and
                              _detect_local_host(own, "") == own else "")
         for path in ("/notification", "/downloadclient"):
-            try:
-                rows = read(n, path) or []
-            except Exception:                   # noqa: BLE001  one that doesn't answer adds nothing
+            if path not in lists.get(n, {}):
                 continue
+            rows = lists[n][path]
             for row in rows if isinstance(rows, list) else []:
                 if not isinstance(row, dict):
                     continue
@@ -14671,14 +15945,29 @@ def detect_apps(model, folders=None, get=None, candidates=None):
                 jobs.append((b, base, None))
 
     logins = {}
+    dead, dead_lock = set(), threading.Lock()     # hosts that timed out: asked nothing more (bounded wait)
 
     def probe(job):
         b, base, via = job
+        try:
+            hk = (urllib.parse.urlsplit(base).hostname or "").lower()
+        except ValueError:
+            hk = ""
         for path, ident in DETECT_PROBES[b]:
+            with dead_lock:
+                if hk in dead:
+                    break
             try:
                 st, hd, body = get(base + path)
+            except Exception as e:            # noqa: BLE001  nothing there
+                if hk and detect_host_unreachable(e):
+                    with dead_lock:
+                        dead.add(hk)
+                    break
+                continue
+            try:
                 ok, ver = ident(st, hd, body)
-            except Exception:                 # noqa: BLE001  nothing there, or not this app
+            except Exception:                 # noqa: BLE001  not this app
                 continue
             if ok:
                 if b in DETECT_LOGIN_PROBES:
@@ -15950,6 +17239,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
     loops, Prowlarr privacy; it also collects every download seen."""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     ctx = ctx if ctx is not None else {}
     if app == "lidarr":
         q = queue_read(cli, app, "&includeArtist=true&includeAlbum=true")
@@ -24011,8 +25301,8 @@ def title_language_tag(f, known):
     return None
 
 
-def probed_tracks(model):
-    """-> lookup(item, file) giving integrity-scan's per-track data for an arr file, or None. Only a cached result of
+def _probed_entry(model):
+    """-> lookup(item, file) giving integrity-scan's cache entry for an arr file, or None. Only a cached result of
     the same size is used (a replaced file is not the one that was probed)."""
     sc = _storage_conf(model)
     cache = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if sc else None
@@ -24023,12 +25313,105 @@ def probed_tracks(model):
         ap = _arr_file_path(it, f)
         lp = _map_path(ap, sc["path_map"]) if ap else None
         c = cache.get(os.path.normpath(lp)) if lp else None
-        if not isinstance(c, dict) or not isinstance(c.get("tracks"), dict):
+        if not isinstance(c, dict) or str(c.get("key") or "").split(":")[0] != str(f.get("size")):
             return None
-        if str(c.get("key") or "").split(":")[0] != str(f.get("size")):
-            return None
-        return c["tracks"]
+        return c
     return look
+
+
+def probed_tracks(model):
+    """-> lookup(item, file) giving integrity-scan's per-track data for an arr file, or None (_probed_entry)"""
+    entry = _probed_entry(model)
+
+    def look(it, f):
+        c = entry(it, f)
+        return c["tracks"] if c is not None and isinstance(c.get("tracks"), dict) else None
+    return look
+
+
+def probed_seconds(model):
+    """-> lookup(item, file) giving the duration in seconds ffprobe measured for an arr file that integrity-scan read
+    cleanly, or None (_probed_entry: the same size only)"""
+    entry = _probed_entry(model)
+
+    def look(it, f):
+        c = entry(it, f)
+        d = c.get("duration") if c is not None and c.get("ok") else None
+        return float(d) if isinstance(d, (int, float)) and not isinstance(d, bool) and d > 0 else None
+    return look
+
+
+SHORT_PROBLEM_RX = re.compile(r"^runs \d+ min, expected about \d+ \(cut short")
+IMPORT_FILED_MAX = 500          # import-check's filed-as-fine rows a library keeps
+MS_DURATIONS_MAX = 2000         # a media server check's durations of files the arr says run short
+
+
+def clock_words(secs):
+    """seconds -> "21:30" or "1:02:03" """
+    s = int(round(secs))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def episode_runtime(eps, f):
+    """the arr's own runtime in minutes for the episode(s) one episode file holds (Sonarr 4 keeps a "runtime" per
+    episode record), summed for a multi-episode file; None when any of them has none"""
+    fid = f.get("id")
+    mine = [e for e in eps or [] if isinstance(e, dict) and fid is not None and e.get("episodeFileId") == fid]
+    rts = [e.get("runtime") for e in mine]
+    if not rts or not all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in rts):
+        return None
+    return sum(rts)
+
+
+def runtime_suspect(f, expected):
+    """does the arr's stored runtime of this file look cut short against expected minutes (file_problems' rule
+    without the season)? A media server check keeps its own duration of these files only"""
+    mins = file_runtime_min(f)
+    return bool(mins and mins >= 0.1 and expected and expected >= 15 and mins < expected * 0.5)
+
+
+def media_durations(model):
+    """{arr path: (seconds, server name, report time as a timestamp)} from the latest plex-check and media-check
+    reports: the media server's own duration of the files the arr said run short (plex_check keeps them). Two
+    reports with the same path: the newest wins (a file replaced between them was read again by the later one)"""
+    out = {}
+    reps = [read_json_quiet(state_path(model, "plex-check.json"))]
+    mc = read_json_quiet(state_path(model, MS_CHECK_REPORT))
+    if isinstance(mc, dict) and isinstance(mc.get("servers"), dict):
+        reps += list(mc["servers"].values())
+    for rep in reps:
+        if not isinstance(rep, dict) or not isinstance(rep.get("durations"), dict):
+            continue
+        try:
+            at = datetime.datetime.fromisoformat(str(rep.get("at") or "")).timestamp()
+        except ValueError:
+            continue
+        who = str(rep.get("label") or "Plex")[:20]
+        for p, v in rep["durations"].items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and (p not in out or at > out[p][2]):
+                out[p] = (float(v), who, at)
+    return out
+
+
+def measured_full_length(f, expected, probed, ms):
+    """-> the note To fix files a "runs N min" row under Filed as fine with, or None: integrity-scan's ffprobe
+    duration (the same file: its size matched) or the media server's (read after the file was added) says the file
+    runs at least half the expected runtime, so the arr's stored runtime is what's wrong, not the file"""
+    if not expected:
+        return None
+    mins = file_runtime_min(f)
+    stored = f"{mins:.0f} min" if mins else "?"
+    if probed:
+        # the same file measured: it decides, and a media server can't overrule it
+        return (f"The integrity scan measured {clock_words(probed)}; the arr's stored runtime ({stored}) looks "
+                "wrong. Rescan files on its title page updates it.") if probed / 60 >= expected * 0.5 else None
+    if ms:
+        secs, who, at = ms
+        added = parse_utc(f.get("dateAdded"))
+        if added is not None and at > added and secs / 60 >= expected * 0.5:
+            return (f"{who} reads {clock_words(secs)}; the arr's stored runtime ({stored}) looks wrong. Rescan files "
+                    "on its title page updates it.")
+    return None
 
 
 def cmd_import_check(model, args):
@@ -24038,11 +25421,12 @@ def cmd_import_check(model, args):
         if args.days else ""
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     total = 0
+    probe_secs, ms_durs = probed_seconds(model), media_durations(model)
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
         items = cli.get("/movie" if app == "radarr" else "/series") or []
-        rows, checked, no_info = [], 0, 0
+        rows, checked, no_info, filed, eps_of = [], 0, 0, [], {}
         tracks_of = probed_tracks(model)
         pairs = list(iter_files(cli, app, items))
         seasons = season_files(pairs) if app == "sonarr" else {}
@@ -24055,8 +25439,31 @@ def cmd_import_check(model, args):
             if not f.get("mediaInfo"):
                 no_info += 1
                 continue
-            probs = file_problems(f, it.get("runtime") or 0, app,
-                                  *season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f))
+            typ = season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f)
+            expected = it.get("runtime") or 0
+            probs = file_problems(f, expected, app, *typ)
+            short = next((p for p in probs if SHORT_PROBLEM_RX.match(p)), None)
+            if short and app == "sonarr":
+                # 1.0.8: the episode's own runtime, when the arr has one, is a better "expected" than the series'
+                sid = it.get("id")
+                if sid not in eps_of:
+                    eps_of[sid] = _safe_get(cli, f"/episode?seriesId={sid}", []) or []
+                er = episode_runtime(eps_of[sid], f)
+                if er and er != expected:
+                    expected = er
+                    probs = file_problems(f, expected, app, *typ)
+                    short = next((p for p in probs if SHORT_PROBLEM_RX.match(p)), None)
+            if short:
+                # 1.0.8: a second measurement of the file (integrity-scan's ffprobe, or the media server's) that
+                # says it is full length: the arr's stored runtime is what's wrong. Filed as fine, with why
+                note = measured_full_length(f, expected, probe_secs(it, f), ms_durs.get(f.get("path") or ""))
+                if note:
+                    probs.remove(short)
+                    if len(filed) < IMPORT_FILED_MAX:
+                        filed.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                                      "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                                      "item_id": it.get("id"), "file_id": f.get("id"), "problem": short,
+                                      "note": note})
             lp = language_problem(f, it, (model.c.get("import_check") or {}).get("languages") or ["English"],
                                   default_audio_lang(tracks_of(it, f)))
             if lp:
@@ -24071,12 +25478,17 @@ def cmd_import_check(model, args):
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
-        out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows}
+        # filed: runtimes a second measurement says are right (1.0.8): To fix shows them under Filed as fine
+        out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows, "filed": filed}
         total += len(rows)
         print(f"\n===== {n}: {checked} file(s) checked, {len(rows)} suspect, {no_info} without media info yet")
         for r in rows[:40]:
             print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: "
                   f"{'; '.join(r['problems'])}\n         {r['file'][:100]}")
+        if filed:
+            print(f"  filed as fine: {len(filed)} file(s) whose stored runtime looks wrong (measured full length)")
+            for r in filed[:10]:
+                print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['note']}")
     write_json_atomic(state_path(model, "import-check.json"), out)
     print(f"\nIMPORT CHECK: {total} suspect file(s)")
     return 0
@@ -24110,6 +25522,8 @@ def group_audit_rows(model, app, items, files):
     rows, empty = [], 0
     for it, f in files:
         stored = (f.get("releaseGroup") or "").strip()
+        if tool_set_label(model, stored):
+            continue                  # the low score set on purpose: never "stored wrong", never a Relabel… to undo it
         if not stored:
             empty += 1
         name = os.path.basename(f.get("relativePath") or f.get("path") or "")
@@ -24181,15 +25595,17 @@ def cmd_group_audit(model, args):
         # 1.0.6: LEGACY265 files get a band of their own (the library's other LEGACY265 files): a starved one is
         # listed, and To fix offers Let the upgrade search replace it… (relabel-replace --reason small); the other
         # legacy labels stay out
-        small = size_outliers(size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
-                                                 if v[1] not in REPLABEL_SMALL_FROM]))
+        bands = size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
+                                   if v[1] not in REPLABEL_SMALL_FROM])
+        small = size_outliers(bands)
         # the real groups' rows keep their 1.0.5 cap of 300 (the same rows and counts as before); the LEGACY265
         # band's rows have a cap of their own, after them
         real = [r for r in small if r.get("group_name") not in REPLABEL_SMALL_FROM]
         leg = [r for r in small if r.get("group_name") in REPLABEL_SMALL_FROM]
         small = real[:SIZE_OUTLIERS_MAX] + leg[:SIZE_OUTLIERS_MAX]
+        # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
-                               "size_outliers": small}
+                               "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
         total += len(rows)
         by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)
         print(f"\n===== {n}: {len(files)} file(s), {empty} with no release group stored, {len(rows)} where the name "
@@ -24433,6 +25849,11 @@ def plex_item_id(m):
     return (ext or ids or [f"rk:{m.get('ratingKey')}"])[0]
 
 
+def _ms_secs(v, per):
+    """a media server's duration (Plex: milliseconds, Jellyfin/Emby: 100 ns ticks) -> seconds, or None"""
+    return round(v / per, 1) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
 def plex_library(pc, pmap):
     """-> (sections [{key, title, type, roots}], files {arr path: item}, items [movie/episode dicts])"""
     if isinstance(pc, MediaServerClient):
@@ -24447,13 +25868,18 @@ def plex_library(pc, pmap):
                           includeGuids=1):
             media = m.get("Media") or []
             parts = [plex_map(p.get("file") or "", pmap) for x in media for p in x.get("Part") or [] if p.get("file")]
+            # 1.0.8: Plex's duration (ms) of each file: the part's, else its version's, else the item's
+            durs = {plex_map(p.get("file") or "", pmap): _ms_secs(p.get("duration") or x.get("duration")
+                                                                  or m.get("duration"), 1000)
+                    for x in media for p in x.get("Part") or [] if p.get("file")}
             it = {"id": plex_item_id(m), "kind": d["type"], "section": d.get("title"),
                   "rk": str(m.get("ratingKey") or ""), "section_key": str(d.get("key") or ""),
                   "title": m.get("grandparentTitle") or m.get("title"), "year": m.get("year"),
                   "episode": (f"S{m.get('parentIndex', 0):02d}E{m.get('index', 0):02d}" if d["type"] == "show"
                               else None),
                   "guid": m.get("guid") or "", "external": bool([g for g in m.get("Guid") or []]),
-                  "viewed": bool(m.get("viewCount")), "versions": len(media), "files": parts}
+                  "viewed": bool(m.get("viewCount")), "versions": len(media), "files": parts,
+                  "secs": {k: v for k, v in durs.items() if v}}
             items.append(it)
             for f in parts:
                 files[f] = it
@@ -24468,7 +25894,7 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     secs, pfiles, items = plex_library(pc, pmap)
     plex_roots = [r for s_ in secs for r in s_["roots"]]
     rep = {"at": now().isoformat(timespec="seconds"), "sections": secs, "instances": {}, "missing": [], "stale": [],
-           "duplicates": [], "unmatched": [], "watched_lost": []}
+           "duplicates": [], "unmatched": [], "watched_lost": [], "durations": {}}
     arr_files, arr_roots = set(), []
     for n, (cli, app, ver) in clients.items():
         if app not in ("radarr", "sonarr"):
@@ -24487,6 +25913,12 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
             if not covered or not _under(path, plex_roots):
                 continue
             added = parse_utc(f.get("dateAdded"))
+            pit = pfiles.get(path)
+            if pit is not None and runtime_suspect(f, item.get("runtime") or 0) and \
+                    len(rep["durations"]) < MS_DURATIONS_MAX and (pit.get("secs") or {}).get(path):
+                # 1.0.8: the server's duration of a file the arr says runs short: import-check files it as fine
+                # when the server reads it full length
+                rep["durations"][path] = pit["secs"][path]
             if path not in pfiles and (added is None or now_ts - added > min_age):
                 miss += 1
                 if len(rep["missing"]) < 500:
@@ -30681,11 +32113,13 @@ def queue_removals(model, days):
         return out
     for f in names:
         try:
-            with open(os.path.join(d, f)) as fh:
+            with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     try:
                         r = json.loads(line)
                     except ValueError:
+                        continue
+                    if not isinstance(r, dict):
                         continue
                     old = r.get("old") if isinstance(r.get("old"), dict) else {}
                     if r.get("method") == "DELETE" and str(r.get("at") or "") >= cut and old.get("downloadId") and \
@@ -30912,7 +32346,11 @@ def indexer_health_findings(ih):
         if ref and _plain_int(r.get("priority")):
             ref["priority"] = r["priority"]
         if "FAILING" in fl:
-            F.append(finding("warn", "indexer-failing", f"{r['name']}: {round(100 * r['fail_share'])}% of {tot:,} "
+            # the share from the counts, as Indexers' table rounds it (fail_share is kept to 3 places: 27.49% was 28%
+            # here and 27% there)
+            fq = r.get("failed_queries")
+            pct = round(100 * fq / tot) if _plain_int(fq) and tot else round(100 * r["fail_share"])
+            F.append(finding("warn", "indexer-failing", f"{r['name']}: {pct}% of {tot:,} "
                              f"queries failed in {d:g} days", "Test it, and check its login or Cloudflare solver: Prowlarr → "
                              "Indexers", ref=ref))
         if "SLOW" in fl:
@@ -31031,6 +32469,7 @@ HISTORY_KEEP_MONTHS = 14
 
 def history_rollup(model, n, app, cli, files, mis, items):
     """one line per instance per audit in state/history/YYYY-MM.jsonl"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     by_codec = collections.Counter(f.get("codec") or "?" for f in files)
     by_tier = collections.Counter()
     for f in files:
@@ -31063,7 +32502,7 @@ BAZARR_KEYS = {"name", "url", "api_key_env", "instances", "timeout", "min_score"
 BAZARR_MIN_SCORE = 80          # percent, as Bazarr's History shows a subtitle's score: below it is a finding
 SEERR_KEYS = {"url", "api_key_env", "timeout", "days"}
 SAB_KEYS = {"name", "url", "api_key_env", "timeout", "path_map", "days", "stuck_hours"}
-SUB_AUDIT_KEYS = {"languages", "instances", "skip_instances"}
+SUB_AUDIT_KEYS = {"languages", "instances", "skip_instances", "low_score_real_groups"}
 SAB_MISC_KEEP = ("download_free", "complete_dir", "download_dir", "direct_unpack", "pause_on_post_processing",
                  "fail_hopeless_jobs")      # "Abort jobs that cannot be completed" (Config > Switches)
 USENET_DEAD_MISSING = 0.1      # a queued job missing more than this share of its articles is likely a dead post
@@ -31226,6 +32665,15 @@ def safe_command_body(app, do, item, season=None):
     return None
 
 
+def release_peer_count(r, key):
+    """a release's seeders or leechers as the indexer reported them: a count (0 is a real zero), or None when it is
+    unknown: the indexer left it out, or the release is Usenet, which has no peers to count"""
+    v = r.get(key)
+    if str(r.get("protocol") or "").lower() != "torrent" or isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        return None
+    return v
+
+
 def release_row(r):
     """one Interactive Search result as the page shows it: known fields only, plain values"""
     q = ((r.get("quality") or {}).get("quality") or {}).get("name")
@@ -31237,7 +32685,7 @@ def release_row(r):
             "score": r.get("customFormatScore") if isinstance(r.get("customFormatScore"), int) else None,
             "formats": [str(f.get("name")) for f in r.get("customFormats") or [] if isinstance(f, dict)][:12],
             "languages": [str(x.get("name")) for x in r.get("languages") or [] if isinstance(x, dict)][:6],
-            "seeders": r.get("seeders") if isinstance(r.get("seeders"), int) else None,
+            "seeders": release_peer_count(r, "seeders"), "leechers": release_peer_count(r, "leechers"),
             "rejected": bool(r.get("rejected")), "rejections": [str(x)[:200] for x in r.get("rejections") or []][:6],
             "fullSeason": bool(r.get("fullSeason"))}
 
@@ -32849,9 +34297,11 @@ def kf_files(model, sw, libs, sst, t):
     if sw == "fake_4k_labels":
         res = _kf_call(cmd_fix_resolution_label, model, only=libs, max=RESLABEL_MAX)
     else:
-        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=["no-language"])
+        # only the reasons Keep it fixed may use (REPLABEL_REASON_TABLE "keep_fixed": no-language alone)
+        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=list(REPLABEL_KEEP_FIXED))
     wanted = {str(x).strip().lower() for x in (model.c.get("import_check") or {}).get("languages") or ["English"]}
-    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))]
+    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))
+             and (sw == "fake_4k_labels" or r.get("reason", REPLABEL_KEEP_FIXED[0]) in REPLABEL_KEEP_FIXED)]
     keys = [f"{r.get('library')}:{r.get('file')}" for r in cands]
     at = t.isoformat(timespec="seconds")
     # first found: kept for the files still listed, so the oldest are fixed first across runs; gone ones drop out
@@ -32866,7 +34316,8 @@ def kf_files(model, sw, libs, sst, t):
         if sw == "fake_4k_labels":
             row.update(spec=f"{n}:{r['file']}:{r.get('from_id')}:{r.get('video')}", video=r.get("video"))
         else:
-            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:no-language", original=r.get("original"))
+            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:{r.get('reason') or REPLABEL_KEEP_FIXED[0]}",
+                       original=r.get("original"))
         if kf_changed(sst, n, k, now_v, t):
             row.update(state="left", why="put back by someone else since this switch set it: left alone")
         elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
@@ -33479,10 +34930,15 @@ def cmd_act_send(model, args):
         if app == "radarr" and args.season is not None:
             die("a movie has no season")
         prev = rename_preview(cli, app, args.item, args.season)
+        # N15 / building block 8: a file with the low score set on purpose keeps its name (the naming format would
+        # write the label into it); the preview names it with the reason, and the rename leaves it out
+        held = rename_held_ids(model, cli, app, args.item, [r["file"] for r in prev]) if prev else set()
+        kept = [dict(r, why=RENAME_HELD_WHY) for r in prev if r["file"] in held]
+        prev = [r for r in prev if r["file"] not in held]
         if getattr(args, "preview", False):
             if len(prev) > SAFE_RENAME_MAX:
                 die(f"{len(prev)} files to rename: more than {SAFE_RENAME_MAX} at once; rename one season at a time")
-            return out(ok=True, preview={"files": prev})
+            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX]})
         want = [int(x) for x in str(getattr(args, "files", None) or "").split(",") if re.match(r"^\d{1,9}\Z", x)]
         if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
                 len(set(want)) != len(want):
@@ -33679,6 +35135,8 @@ def side_conf_errors(c):
                     isinstance(v, list) and all(isinstance(x, str) for x in v) for k, v in si.items()
                     if not k.startswith("_"))):
                 errs.append('sub_audit.instances maps an instance to its languages, e.g. {"sonarr-anime": ["English"]}')
+            if "low_score_real_groups" in sa and not isinstance(sa["low_score_real_groups"], bool):
+                errs.append("sub_audit.low_score_real_groups must be true or false")
     return errs
 
 
@@ -33730,6 +35188,37 @@ def sub_row_extra(item, ok):
     known = orig and orig not in ("Unknown", "Original", "Any")
     return {"original": orig if known else None, "dub": bool(known and _lang_hit([orig.lower()], ok)),
             "slug": item.get("titleSlug")}
+
+
+SUB_FILES_MAX = 50     # per-file entries a sub-audit row keeps (the rest counted in files_more)
+
+
+def _sub_done_label(model):
+    """the label Let the upgrade search replace… gives (replace_label), or None without the tier data"""
+    try:
+        return replace_label(model)[1]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def sub_file_entries(files, done_label=None):
+    """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season"}] for the files
+    it counts (file id in the arr, the release group the arr stores for it, its season or None), at most
+    SUB_FILES_MAX -> (entries, how many more). A row without this key is from a report before 1.0.8: the page offers
+    no per-file button on it until the next check. done_label: files that already carry it (an earlier Let the
+    upgrade search replace… press) go last, so the next check's first SUB_FILES_MAX are the ones still to do"""
+    if done_label:
+        files = sorted(files, key=lambda f: str(f.get("releaseGroup") or "").strip().upper()
+                       == str(done_label).upper())
+    out = []
+    for f in files:
+        fid = f.get("id")
+        if not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0:
+            continue
+        sn = f.get("seasonNumber")
+        out.append({"file_id": fid, "group": str(f.get("releaseGroup") or "").strip()[:100],
+                    "season": sn if isinstance(sn, int) and not isinstance(sn, bool) else None})
+    return out[:SUB_FILES_MAX], max(0, len(out) - SUB_FILES_MAX)
 
 
 def sub_languages(model, n):
@@ -34149,9 +35638,11 @@ def sub_audit(model, clients, make_bazarr=None):
                         elif _lang_hit(side.get(it.get("id"), set()), ok):
                             res["sidecar"] += 1
                         else:
+                            ents, more = sub_file_entries([f])
                             res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
                                                         "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
-                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none"},
+                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
+                                                        "file_rows": ents, "files_more": more},
                                                        **sub_row_extra(it, ok)))
                 res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
                 continue
@@ -34183,7 +35674,11 @@ def sub_audit(model, clients, make_bazarr=None):
                     except (RuntimeError, AttributeError) as e:
                         res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
                 if lack:
+                    ents, more = sub_file_entries(sorted((f for f, _ in lack), key=lambda f: (
+                        f.get("seasonNumber") if isinstance(f.get("seasonNumber"), int) else -1,
+                        f.get("id") if isinstance(f.get("id"), int) else 0)), done_label=_sub_done_label(model))
                     res["missing"].append({**sub_row_extra(it, ok), "title": it.get("title"), "year": it.get("year"),
+                                           "file_rows": ents, "files_more": more,
                                            "id": it.get("id"),
                                            "audio": collections.Counter(a for _, a in lack).most_common(1)[0][0],
                                            "files": len(lack),
@@ -34467,13 +35962,15 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
     if q.get("paused") in (True, "True", "true", 1):
         free = _sab_mb(q.get("diskspace1"))
         why = f"{free:.1f} GB free on its download disk" if q.get("diskspace1") is not None else ""
-        out.append({"kind": "paused", "text": "SABnzbd is paused" + (f" ({why})" if why else "") +
+        out.append({"kind": "paused", "key": "paused", "text": "SABnzbd is paused" + (f" ({why})" if why else "") +
                     (f"; resumes in {q['pause_int']} min" if str(q.get("pause_int") or "0") not in ("0", "") else "")})
     for s in q.get("slots") or []:
         if s.get("status") == "Paused":
-            out.append({"kind": "item_paused", "text": f"queued download paused: {s.get('filename')}"})
+            out.append({"kind": "item_paused", "key": str(s.get("nzo_id") or s.get("filename") or "")[:200],
+                        "text": f"queued download paused: {s.get('filename')}"})
         elif s.get("status") in ("Fetching", "Propagating", "Grabbing"):
-            out.append({"kind": "waiting", "text": f"{s.get('status')}: {s.get('filename')}"})
+            out.append({"kind": "waiting", "key": str(s.get("nzo_id") or s.get("filename") or "")[:200],
+                        "text": f"{s.get('status')}: {s.get('filename')}"})
     busy, fails = [], collections.Counter()
     imported = set(arr_imported)
     for h in snap.get("history") or []:
@@ -34490,30 +35987,35 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
             there = exists(loc) if loc else None
             if there is False:
                 continue                       # gone from complete/: imported by another route or cleaned by hand
-            out.append({"kind": "not_imported", "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
+            out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
+                        "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
                         f"and no arr imported it: {h.get('name')} [{h.get('category')}]" +
                         (" (still in complete/)" if there else "")})
     for msg, c in fails.most_common(8):
-        out.append({"kind": "failed", "text": f"{c} failed download(s): {msg}"})
+        out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
     if busy:
-        out.append({"kind": "post_processing", "text": f"{len(busy)} download(s) in post-processing: " +
+        out.append({"kind": "post_processing", "key": "post_processing",
+                    "text": f"{len(busy)} download(s) in post-processing: " +
                     ", ".join(f"{h.get('status')} {str(h.get('name'))[:50]}" for h in busy[:4])})
     for w in snap.get("warnings") or []:
-        out.append({"kind": "warning", "text": w})
+        out.append({"kind": "warning", "key": str(w)[:200], "text": w})
     for r in arr_queue:
         st = r.get("trackedDownloadState") or ""
         if r.get("trackedDownloadStatus") in ("warning", "error") or st in ("importBlocked", "failedPending",
                                                                               "importPending"):
             msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])[:120]
             if unpack_wait(r):
-                out.append({"kind": "unpacking", "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
+                out.append({"kind": "unpacking", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
+                            "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
                             + (f": {msgs}" if msgs else "")})
                 continue
-            out.append({"kind": "arr_stuck", "text": f"{r.get('instance')}: {r.get('title')} is {st or 'stuck'}"
+            out.append({"kind": "arr_stuck", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
+                        "text": f"{r.get('instance')}: {r.get('title')} is {st or 'stuck'}"
                         + (f": {msgs}" if msgs else "")})
     s = snap.get("settings") or {}
     if str(s.get("direct_unpack")) in ("0", "False", "false"):
-        out.append({"kind": "setting", "text": "Direct Unpack is off: imports wait for the whole download to unpack"})
+        out.append({"kind": "setting", "key": "direct_unpack",
+                    "text": "Direct Unpack is off: imports wait for the whole download to unpack"})
     return out
 
 
@@ -34543,10 +36045,12 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
         mb, miss = _num_or_none(x.get("mb")), _num_or_none(x.get("mbmissing"))
         h, ch = _num_or_none(x.get("health")), _num_or_none(x.get("critical_health"))
         if mb and miss is not None and miss / mb > USENET_DEAD_MISSING:
-            out.append({"kind": "dead_post", "text": f"{label}: {name} is missing {miss / mb:.0%} of its articles: "
+            out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
+                        "text": f"{label}: {name} is missing {miss / mb:.0%} of its articles: "
                         "likely a dead or taken-down post; it may fail. The arr grabs another release when it does"})
         elif h is not None and ch is not None and h < ch:
-            out.append({"kind": "dead_post", "text": f"{label}: {name} health {h / 10:.1f}% is under its critical "
+            out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
+                        "text": f"{label}: {name} health {h / 10:.1f}% is under its critical "
                         f"{ch / 10:.1f}%: it can't be repaired (a dead or taken-down post)"})
     paused = q.get("paused") in (True, "True", "true", 1)
     head = next((x for x in slots if x.get("status") in ("Downloading", "Queued", "Fetching") or not x.get("status")),
@@ -34558,7 +36062,8 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
         if p and _num_or_none(p.get("mbleft")) is not None and now_ts - float(p.get("at") or now_ts) >= \
                 USENET_STALL_MIN * 60:
             if float(p["mbleft"]) - left < USENET_STALL_MB:
-                out.append({"kind": "stalled_post", "text": f"{label}: {str(head.get('filename'))[:120]} at the head "
+                out.append({"kind": "stalled_post", "key": hid[:200],
+                            "text": f"{label}: {str(head.get('filename'))[:120]} at the head "
                             f"of the queue moved {max(0.0, float(p['mbleft']) - left):.1f} MB in "
                             f"{int((now_ts - float(p['at'])) / 60)} min: likely stuck on a dead post"})
             keep[hid] = {"mbleft": left, "at": now_ts}       # a new window from here
@@ -34566,7 +36071,8 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
             keep[hid] = p if p else {"mbleft": left, "at": now_ts}
     if label.startswith("SABnzbd") and str((snap.get("settings") or {}).get("fail_hopeless_jobs")) in ("0", "False",
                                                                                                     "false"):
-        out.append({"kind": "setting", "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
+        out.append({"kind": "setting", "key": "fail_hopeless_jobs",
+                    "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
                     "Switches): a dead post keeps downloading until the end before it fails, and the arr waits for it"})
     return out, keep
 
@@ -37807,8 +39313,24 @@ ARR_SETTINGS_HOST_KEEP = ("bindAddress", "port", "sslPort", "enableSsl", "launch
                           "backupFolder", "backupInterval", "backupRetention", "proxyEnabled", "proxyType",
                           "certificateValidation", "trustCgnatIpAddresses")
 # a field whose name says this is a secret: its value is never kept, only whether it is set
-_SETTINGS_SECRET_RX = re.compile(r"pass|key|token|secret|cookie|auth|credential|user|login|session|cert|sid|hash|"
-                                 r"webhook|signature|private|chatid|channel|topic|email|phone|recipient", re.I)
+# One word list for every place that masks a field by its name (the settings diff here, the journal's change words on
+# the page): a word added here masks it in both (N4)
+SECRET_FIELD_WORDS = ("pass", "key", "token", "secret", "cookie", "auth", "credential", "user", "login", "session",
+                      "cert", "sid", "hash", "webhook", "signature", "private", "chatid", "channel", "topic", "email",
+                      "phone", "recipient", "guid")
+_SETTINGS_SECRET_RX = re.compile("|".join(SECRET_FIELD_WORDS), re.I)
+# 1.0.8 (item 57): a name that is a secret only because it says "hash" (Reject Blocklisted Torrent Hashes While
+# Grabbing) is compared when its value is a yes/no switch: a bool holds no secret. Any other secret word in the name
+# (pass, key, token, cookie...), a privacy flag or a password field still masks it, and a "hash" field holding text
+# (a pass hash) stays "(set)"
+_SETTINGS_SECRET_NO_HASH_RX = re.compile("|".join(w for w in SECRET_FIELD_WORDS if w != "hash"), re.I)
+
+
+def secret_field_name(name, value=None):
+    """does a field's name say it holds a secret (SECRET_FIELD_WORDS)? A yes/no value is a secret only by a word other
+    than "hash" (a bool holds no secret: Reject Blocklisted Torrent Hashes)"""
+    rx = _SETTINGS_SECRET_NO_HASH_RX if isinstance(value, bool) else _SETTINGS_SECRET_RX
+    return bool(rx.search(str(name)))
 # plain text fields kept as they are (after the secret check)
 _SETTINGS_PLAIN = {"host", "urlbase", "category", "moviecategory", "tvcategory", "musiccategory", "directory",
                    "moviedirectory", "tvdirectory", "destination", "destinationdirectory", "watchfolder", "nzbfolder",
@@ -37862,7 +39384,7 @@ def _settings_value(name, v, private=None, ftype=None):
     empty = v in (None, "", [], {})
     nm = str(name or "")
     if (private not in (None, "", "normal")) or str(ftype or "").lower() in ("password", "hidden") or \
-            _SETTINGS_SECRET_RX.search(nm):
+            (_SETTINGS_SECRET_NO_HASH_RX.search(nm) if isinstance(v, bool) else _SETTINGS_SECRET_RX.search(nm)):
         return "(empty)" if empty else "(set)"
     if isinstance(v, bool) or v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)):
         return v
@@ -37939,6 +39461,9 @@ def _settings_diff_rec(a, b, prefix=""):
         va, vb = a.get(k), b.get(k)
         if isinstance(va, dict) and isinstance(vb, dict):
             out += _settings_diff_rec(va, vb, f"{prefix}{k}.")
+        elif va == "(set)" and isinstance(vb, bool) and "hash" in k.lower():
+            # a snapshot from before 1.0.8 kept a "hash" switch as "(set)": its first real value is no change
+            continue
         elif va != vb:
             out.append((f"{prefix}{k}", va, vb))
     return out
@@ -37959,15 +39484,22 @@ def arr_settings_diff(old, new):
         for i in sorted(set(a) | set(b), key=lambda x: (len(x), x)):
             ra, rb = a.get(i), b.get(i)
             name = str((rb or ra or {}).get("name") or (rb or ra or {}).get("path") or f"#{i}")[:200]
+            # 1.0.8: the record's id, protocol and kind ride along (the page's plain words and the own-writes match
+            # use them); _settings_change_words, and so the To fix row's id, never reads them
+            ref = {"id": str(i)[:20]}
+            for k in ("protocol", "implementation"):
+                v = (rb or ra or {}).get(k)
+                if isinstance(v, str) and re.match(r"^[A-Za-z0-9 _.-]{1,100}\Z", v):
+                    ref[k] = v
             if ra is None:
-                out.append({"section": labels[sec], "what": "added", "name": name, "fields": []})
+                out.append(dict({"section": labels[sec], "what": "added", "name": name, "fields": []}, **ref))
             elif rb is None:
-                out.append({"section": labels[sec], "what": "removed", "name": name, "fields": []})
+                out.append(dict({"section": labels[sec], "what": "removed", "name": name, "fields": []}, **ref))
             else:
                 d = _settings_diff_rec(ra, rb)
                 if d:
-                    out.append({"section": labels[sec], "what": "changed", "name": name,
-                                "fields": [[f, x, y] for f, x, y in d][:40]})
+                    out.append(dict({"section": labels[sec], "what": "changed", "name": name,
+                                     "fields": [[f, x, y] for f, x, y in d][:40]}, **ref))
     if isinstance(old.get("host"), dict) and isinstance(new.get("host"), dict) and old["host"] and new["host"]:
         d = _settings_diff_rec(old["host"], new["host"])
         if d:
@@ -37979,6 +39511,97 @@ def arr_settings_diff(old, new):
 def _settings_change_words(c):
     f = "; ".join(f"{x[0]}: {x[1]} → {x[2]}" for x in c.get("fields") or [])
     return f"{c['section']} {c['what']}: {c['name']}" + (f" ({f[:300]})" if f else "")
+
+
+# 1.0.8: the tool's own writes that land in what arr-settings snapshots: an Apps fix button, Indexers' Set the
+# suggested priorities…, or a Keep it fixed switch (all journaled as fix rows in journals/actions-*.jsonl). A change
+# they explain is filed as fine ("made by Optimizearr at …"), never reported as changed by someone else.
+#   indexer-reject-blocklisted: the arr's own indexer (instance, id or name), its fields entry
+#   indexer-priority / indexer-disable: a Prowlarr indexer, which Prowlarr's sync writes to each arr's copy named
+#     "<name> (Prowlarr)" (priority; enable or the three search switches, or the copy removed / added back)
+SETTINGS_OWN_DOS = ("indexer-reject-blocklisted", "indexer-priority", "indexer-disable")
+SETTINGS_OWN_SLACK = 86400          # a write up to a day before the last snapshot still counts (Prowlarr syncs later)
+SETTINGS_SEARCH_FIELDS = ("enableRss", "enableAutomaticSearch", "enableInteractiveSearch")
+
+
+def settings_own_writes(jdir, since_ts, until_ts):
+    """the fix rows (phase ok) of SETTINGS_OWN_DOS journaled between since_ts and until_ts -> [{"ts", "at", "do",
+    "via", "instance", "target", "name", "field", "after"}], oldest first. Only ids, names and values: what the
+    journal keeps"""
+    try:
+        first = datetime.datetime.fromtimestamp(since_ts).strftime("%Y%m%d")
+        names = sorted(f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f) and f[8:16] >= first)
+    except (OSError, ValueError, OverflowError):
+        return []
+    out = []
+    for f in names:
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                lines = [x for x in fh if '"fix"' in x and '"ok"' in x][-5000:]
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+            if not isinstance(fx, dict) or fx.get("do") not in SETTINGS_OWN_DOS or fx.get("preview"):
+                continue
+            try:
+                ts = datetime.datetime.fromisoformat(str(r.get("at") or "")).timestamp()
+            except (ValueError, OverflowError, OSError):
+                continue
+            if not since_ts <= ts <= until_ts:
+                continue
+            out.append({"ts": ts, "at": str(r.get("at"))[:19], "do": fx["do"], "via": str(fx.get("via") or "")[:40],
+                        "instance": str(fx.get("instance") or ""), "target": str(fx.get("target") or ""),
+                        "name": str(fx.get("name") or "")[:200], "field": str(fx.get("field") or ""),
+                        "after": fx.get("after")})
+    out.sort(key=lambda w: w["ts"])
+    return out
+
+
+def settings_change_own(c, inst, writes):
+    """the tool's own writes that explain change c of library inst -> {"all": every changed field explained,
+    "fields": [the fields explained], "at", "do", "via"} of the newest such write, or None"""
+    if not isinstance(c, dict) or c.get("section") != "Indexer" or not writes:
+        return None
+    name = str(c.get("name") or "")
+    mine = []
+    for w in writes:
+        if w["do"] == "indexer-reject-blocklisted":
+            if w["instance"] == inst and (w["target"] == str(c.get("id") or "") or w["name"] == name):
+                mine.append(w)
+        elif not w["instance"] and w["name"] and name == f"{w['name']} (Prowlarr)":
+            mine.append(w)
+    if not mine:
+        return None
+    hits = []
+    if c.get("what") in ("added", "removed"):
+        # Prowlarr takes an indexer it turned off out of its apps, and puts it back when it is on again
+        want = c["what"] == "added"
+        hits = [("", w) for w in mine if w["do"] == "indexer-disable" and w["after"] is want]
+        n_fields = 1
+    elif c.get("what") == "changed":
+        fields = [x for x in c.get("fields") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+        n_fields = len(fields)
+        for f, _old, new in fields:
+            for w in reversed(mine):
+                if (w["do"] == "indexer-reject-blocklisted" and f == "fields." + REJECT_BLOCKLISTED_FIELD
+                        and _same_typed(new, w["after"])) or \
+                        (w["do"] == "indexer-priority" and f == "priority" and _same_typed(new, w["after"])) or \
+                        (w["do"] == "indexer-disable" and f in ("enable",) + SETTINGS_SEARCH_FIELDS
+                         and isinstance(w["after"], bool) and new is w["after"]):
+                    hits.append((f, w))
+                    break
+    else:
+        return None
+    if not hits:
+        return None
+    w = max((h[1] for h in hits), key=lambda x: x["ts"])
+    return {"all": len(hits) >= n_fields, "fields": [f for f, _ in hits if f], "at": w["at"], "do": w["do"],
+            "via": w["via"]}
 
 
 def cmd_arr_settings(model, args):
@@ -37993,7 +39616,8 @@ def cmd_arr_settings(model, args):
     old_rep = read_json_quiet(rp)
     old_rep = old_rep if isinstance(old_rep, dict) else {}
     rep = {"at": now().isoformat(timespec="seconds"), "instances": {}, "recent_days": conf["recent_days"]}
-    found = 0
+    found = ours_n = 0
+    own_writes = None
     stamp = f"{now():%Y%m%d}"
     for n, ic in sorted((model.c.get("instances") or {}).items()):
         if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr") or (args.only and n not in args.only):
@@ -38009,20 +39633,32 @@ def cmd_arr_settings(model, args):
         lp = os.path.join(d, f"{n}.json")
         old = read_json_quiet(lp)
         changes = arr_settings_diff(old, snap) if isinstance(old, dict) else []
+        if changes:
+            # the tool's own writes since the last snapshot (Apps fixes, Keep it fixed): marked, filed as fine
+            since = float(old.get("at") or 0) if isinstance(old.get("at"), (int, float)) else 0
+            since = (since or now_ts - conf["recent_days"] * 86400) - SETTINGS_OWN_SLACK
+            if own_writes is None or own_writes[0] != since:
+                own_writes = (since, settings_own_writes(state_path(model, "journals"), since, now_ts + 60))
         for c in changes:
             c["at"] = int(now_ts)
+            ours = settings_change_own(c, n, own_writes[1]) if own_writes else None
+            if ours:
+                c["ours"] = ours
         write_json_atomic(lp, dict(snap, at=int(now_ts)))
         write_json_atomic(os.path.join(d, f"{n}-{stamp}.json"), dict(snap, at=int(now_ts)))
         rep["instances"][n] = {"app": app, "version": snap["version"], "first": not isinstance(old, dict),
                                "errors": snap["errors"], "changes": changes, "recent": (changes + recent)[:200],
                                "counts": {sec: len(v) for sec, v in snap["sections"].items()}}
-        found += len(changes)
+        mine = [c for c in changes if (c.get("ours") or {}).get("all")]
+        found += len(changes) - len(mine)
+        ours_n += len(mine)
         print(f"\n## {n} ({app} {snap['version'] or '?'})" + (": first snapshot, nothing to compare yet"
                                                                   if not isinstance(old, dict) else ""))
         for sec, why in sorted(snap["errors"].items()):
             print(f"  note: {sec} not read ({why})")
         for c in changes:
-            print(f"  CHANGED  {_settings_change_words(c)}")
+            print(f"  {'OURS   ' if c in mine else 'CHANGED'}  {_settings_change_words(c)}"
+                  + (f" (made by Optimizearr at {c['ours']['at'].replace('T', ' ')[:16]})" if c in mine else ""))
     cut = now_ts - conf["keep_days"] * 86400
     for f in os.listdir(d):
         m = re.match(r"^(.+)-(\d{8})\.json\Z", f)
@@ -38037,8 +39673,9 @@ def cmd_arr_settings(model, args):
                 except OSError:
                     pass
     write_json_atomic(rp, rep)
-    print(f"\nARR SETTINGS: {found} change(s) since the last run. Read-only: nothing was changed; no secret was "
-          "kept.")
+    print(f"\nARR SETTINGS: {found} change(s) since the last run"
+          + (f" ({ours_n} more made by Optimizearr itself, filed as fine)" if ours_n else "")
+          + ". Read-only: nothing was changed; no secret was kept.")
     return 1 if found else 0
 
 
@@ -38524,6 +40161,11 @@ def ms_library(mc, pmap):
             srcs = [s.get("Path") for s in m.get("MediaSources") or [] if isinstance(s, dict) and s.get("Path")]
             srcs = srcs or ([m["Path"]] if m.get("Path") else [])
             parts = [plex_map(str(p), pmap) for p in dict.fromkeys(srcs)]
+            # 1.0.8: the duration of each file (RunTimeTicks: the version's, else the item's)
+            ticks = {str(s.get("Path")): s.get("RunTimeTicks") for s in m.get("MediaSources") or []
+                     if isinstance(s, dict) and s.get("Path")}
+            durs = {plex_map(str(p), pmap): _ms_secs(ticks.get(str(p)) or m.get("RunTimeTicks"), 1e7)
+                    for p in dict.fromkeys(srcs)}
             iid = str(m.get("Id") or "")
             idents = []
             show_year = None
@@ -38554,7 +40196,7 @@ def ms_library(mc, pmap):
                   "episode": None if movie else f"S{_int0(m.get('ParentIndexNumber')):02d}"
                                                 f"E{_int0(m.get('IndexNumber')):02d}",
                   "guid": "", "external": ext, "viewed": None if played is None else iid in played,
-                  "versions": max(1, len(parts)), "files": parts}
+                  "versions": max(1, len(parts)), "files": parts, "secs": {k: v for k, v in durs.items() if v}}
             items.append(it)
             if movie and ext and ident.startswith("tmdb:"):
                 by_tmdb[ident].append(it)
@@ -39916,7 +41558,7 @@ IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
 IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "cleanup_enabled",
                 "add_import_exclusion", "repair_quality", "repair_imports", "delete", "plex_promote", "mover_pause",
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
-                "replace_corrupt", "remove_from_client"}
+                "replace_corrupt", "remove_from_client", "low_score_real_groups"}
 # a field whose value is never read into the proposal: keys, passwords, tokens, user names, cookies, addresses
 _IMPORT_SECRET_RX = re.compile(
     r"(^|[_\-. ])(api[_\-]?key|apikey|key|keys|password|passwd|pass|pwd|token|tokens|secret|secrets|cookie|cookies|"
@@ -43244,6 +44886,7 @@ def main(argv=None):
                                      "are several)")
     sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
+    sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, read-only)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     p("backup")
@@ -43303,6 +44946,16 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("relabel-real", help="files with a real release group that are dubbed, or in another language with no "
+                                 "subtitle in yours: the LEGACYREPLACE label, so the upgrade search replaces them "
+                                 "(dry run unless --apply --understood, with sub_audit.low_score_real_groups on)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:REASON:GROUP",
+                    help="one file as the subtitle check saw it (the page passes these); required")
+    sp.add_argument("--max", type=int, default=REALLOW_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's release groups (dry run without --apply)")
     sp = p("keep-fixed", help="Keep it fixed: the switches the owner turned on (keep_fixed in the config) apply the "
                               "same fix as its single button to what is newly wrong, capped a run (dry run unless "
                               "--apply)")
@@ -43341,7 +44994,7 @@ def main(argv=None):
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
               "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
               "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
-              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,

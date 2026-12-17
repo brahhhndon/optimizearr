@@ -82,7 +82,7 @@ class Summary(unittest.TestCase):
         for gone in ("id=sweep", "id=disk", "id=audit", ">Stop upgrade search</button>"):
             self.assertNotIn(gone, h)
         self.assertIn("href='/search#safety'", h)                            # waiting: one line to its checks
-        self.assertEqual(S.RECENT_UPGRADES_SHOWN, 3)
+        self.assertEqual(S.RECENT_UPGRADES_SHOWN, 5)                       # 1.0.8 B27: five, not three
 
     def test_upgrade_search_is_one_page(self):
         st = {"jobs": {}, "sweep": {"state": "running"}, "guards": []}

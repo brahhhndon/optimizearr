@@ -90,14 +90,19 @@ class BulkRename(Base):
 
 
 class BulkHide(Base):
-    def test_only_for_30_days(self):
+    def test_for_30_days_or_for_good_only(self):
         got = []
         self.svc.ignore_fix_bulk = lambda ids, days: (got.append((ids, days)) or len(ids))
         code, _, h = self.post(S.BULK_HIDE_POST, [("id", "a"), ("id", "b"), ("days", "30")])
         self.assertEqual(code, 303)
         self.assertEqual(got, [(["a", "b"], "30")])
-        self.assertEqual(self.post(S.BULK_HIDE_POST, [("id", "a"), ("days", "7")])[0], 400)
-        self.assertEqual(len(got), 1)
+        # N9: Hide selected for good, the same allow-list, cap and checks
+        code, _, h = self.post(S.BULK_HIDE_POST, [("id", "a"), ("days", "forever")])
+        self.assertEqual(code, 303)
+        self.assertEqual(got[-1], (["a"], "forever"))
+        for bad in ("7", "0", "90", "Forever", ""):
+            self.assertEqual(self.post(S.BULK_HIDE_POST, [("id", "a"), ("days", bad)])[0], 400, bad)
+        self.assertEqual(len(got), 2)
 
 
 class LeavingSoonDeleteSwitch(Base):

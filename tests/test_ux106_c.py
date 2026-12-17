@@ -1,6 +1,6 @@
 """1.0.6 UX, package C: Status, To fix and Review one by one.
 
-- H4: a section's bulk bar says "Tick rows to use these" while none is ticked (CSS swaps it once one is).
+- H4: a section's bulk bar says "Tick rows first" while none is ticked (CSS swaps it once one is).
 - H5: To fix advice names only buttons the row has, and never "the rows above".
 - M10: Status' toolbar says "Check for edits" on a phone; the full words stay on a wide screen and in its name.
 - M12: every To fix tab has one "Review all N one by one" at its top; its sections have none of their own.
@@ -53,7 +53,7 @@ def fix_service(case, reports):
 class BulkHint(unittest.TestCase):
     def test_hint_while_none_is_ticked(self):
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows to use these (up to 200 at once</span>", html)
+        self.assertIn("<span class=tkoff>Tick rows first (up to 200 at once</span>", html)
         self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
         self.assertIn("section:has(input.bsel:checked) form.bulk span.tkoff{display:none}", S.CSS)
         # the faded buttons stay as they were (decision 7): only the hint is new
@@ -164,9 +164,17 @@ class OneRowAdvice(unittest.TestCase):
         rows = [row("hdr", "A", fix="Shared advice."), row("hdr", "B", fix="Shared advice."),
                 row("hdr", "C", fix="Its own advice."), row("hdr", "D", fix="Shared advice.")]
         html = S.render_fix(rows, area="hdr")
-        self.assertEqual(html.count("<tr class=grp>"), 1)
-        self.assertIn("<b>What to do:</b> Shared advice.</div></td></tr>", html)
-        self.assertIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
+        # G1 S9: once a section has a band, a row alone with its advice gets a band too, without Select all
+        self.assertEqual(html.count("<tr class=grp>"), 2)
+        self.assertIn("<b>What to do:</b> Shared advice. <a class=bsel-g ", html)            # 1.0.8: and its group's select
+        self.assertIn(">Select all 3 in this group</a></div></td></tr>", html)
+        self.assertIn("<b>What to do:</b> Its own advice.</div></td></tr>", html)
+        self.assertNotIn("Select all 1 in this group", html)
+        self.assertNotIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
+        # a section with no band over two rows keeps each row's own advice in the row
+        alone = S.render_fix([row("hdr", "A", fix="One."), row("hdr", "B", fix="Two.")], area="hdr")
+        self.assertEqual(alone.count("<tr class=grp>"), 0)
+        self.assertIn("<div class=fxone><b>What to do:</b> One.</div>", alone)
 
     def test_rename_advice_is_short(self):
         for k in ("scores_as_x264", "name_lacks_group", "no_release_name"):

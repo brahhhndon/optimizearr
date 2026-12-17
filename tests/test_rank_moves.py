@@ -97,7 +97,10 @@ class Load(unittest.TestCase):
         self.assertTrue(row["unused"])
 
     def test_a_bad_file_stops(self):
-        for bad in ([], {"schema": 2, "moves": {}}, {"schema": 1, "moves": []},
+        for bad in ([], {"schema": 3, "moves": {}}, {"schema": 1, "moves": []}, {"schema": "2", "moves": {}},
+                    {"schema": 1, "moves": {}, "libraries": {"radarr": {"G": {"to": "qxr"}}}},
+                    {"schema": 2, "moves": {}, "libraries": {"../x": {"G": {"to": "qxr"}}}},
+                    {"schema": 2, "moves": {}, "libraries": {"radarr": {"G": {"to": 5}}}},
                     {"schema": 1, "moves": {"bad group!": {"to": "qxr"}}},
                     {"schema": 1, "moves": {"G": {"to": 5}}},
                     {"schema": 1, "moves": {"G": {"to": "qxr"}, "g": {"to": "t1"}}}):

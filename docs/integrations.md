@@ -170,6 +170,9 @@ The key is in Bazarr → Settings → General → API key; `instances` names the
 Bazarrs (for example one for a Korean library) are a list of these blocks, each with its own name. `sub-audit`
 (Sundays) lists titles whose audio is in none of your languages (`sub_audit.languages`, default English) and that have
 no subtitle in one of them, plus Bazarr's wanted counts, health issues, throttled providers and low subtitle scores.
+`sub_audit.low_score_real_groups` (off by default; only its Settings button turns it on, behind a red confirm) lets
+To fix's Dubbed and Subtitles rows give a file with a real release group the low score, so the upgrade search
+replaces it ([write-gates.md](write-gates.md#give-a-file-with-a-real-release-group-a-low-score-to-fix--dubbed-and-foreign-language-108)).
 Bazarr's settings endpoint is never read (it holds provider passwords).
 
 ### Several servers of one app

@@ -152,7 +152,7 @@ class FixPage(unittest.TestCase):
         items = [row("hdr", ignored=True, ignored_until="Jan 8"), row("hdr", "Quiet Pines")]
         html = S.render_fix(items, area="hdr", show_ignored=True)
         self.assertIn("<tr id=", html)
-        self.assertIn("class=ign>", html)
+        self.assertIn("class='ign'>", html)
         self.assertIn("hidden · until Jan 8", html)
         self.assertIn("Hide them again", html)
 
@@ -161,9 +161,8 @@ class FixPage(unittest.TestCase):
         items = [row(a, f"T{a}") for a in ("queue", "misscored", "import", "language", "loops")]
         html = S.render_fix(items, area="import")
         self.assertIn("href='/fix?area=import' aria-current=true", html)
-        self.assertIn("<ul class=arealinks style='--rows:2'>", html)
+        self.assertEqual(html.count("<a class='sp"), 6)                 # five areas and Top
         self.assertIn("← all problems", html)
-        self.assertIn("grid-auto-flow:column", S.CSS)
 
     def test_review_link_from_three_rows_and_honest_words(self):
         # TF25
@@ -184,9 +183,16 @@ class FixPage(unittest.TestCase):
         # TF28
         areas = ("hdr", "group", "size", "newgroups", "trash", "dict")
         html = S.render_fix([row(a, f"T{a}", None) for a in areas], tab="suggestions")
-        self.assertIn("id='size'><details open>", html)
-        self.assertIn("id='newgroups'><details>", html)
-        self.assertIn("id='dict'><details>", html)
+        # 1.0.8 A9: Suggestions opens the sections that wait on a decision, the information lists fold
+        self.assertIn("id='newgroups'><details open>", html)
+        self.assertIn("id='dict'><details open>", html)
+        self.assertIn("id='size'><details>", html)
+        self.assertIn("id='hdr'><details>", html)
+        # another tab keeps the first three open
+        html = S.render_fix([row(a, f"T{a}", None) for a in ("queue", "drift", "health", "misscored", "import")],
+                            tab="problems")
+        self.assertIn("id='health'><details open>", html)
+        self.assertIn("id='misscored'><details>", html)
 
     def test_tick_box_column_and_quiet_select(self):
         # TF39, TF40: the tick box in its own column; its word only for a screen reader; the kind after the title

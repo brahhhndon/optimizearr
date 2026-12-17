@@ -897,7 +897,8 @@ class Apps(unittest.TestCase):
         self.assertIn("id='clients'", html)
         self.assertNotIn("failing since", html)                             # the indexer table: on Indexers
         ix = S.render_scorecard(None, fleet=S.clean_report("fleet", self.rep()))
-        for s in ("id=health", "<h2>Prowlarr indexer health</h2>", "Flaky", local, "failing since", ">20 (40%)<"):
+        for s in ("id=health", "<h2>Prowlarr indexer health <span class=mut>(3 indexers, Prowlarr's own counts)"
+                  "</span></h2>", "Flaky", local, "failing since", ">20 (40%)<"):
             self.assertIn(s, ix)
 
     def test_nothing_to_show_has_no_sections(self):

@@ -613,9 +613,13 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("Mbit/s overall: small for 1080p", t)                  # low bitrates
         self.assertIn("no runtime: the file may be unreadable", t)           # the unreadable file
         t = area("language")
-        # 1.0.7: the 3 "English is in the file, just not first" titles share one tip row (themselves filed as fine)
-        self.assertIn("Audio language (22)", t)
-        self.assertIn("Filed as fine (3)", t)
+        # 1.0.7: the 3 "English is in the file, just not first" titles share one tip row; 1.0.8: a group row with
+        # them in its fold, and the 9 legacy-labelled ones one group row with one button (22 rows before)
+        self.assertIn("Audio language (14)", t)
+        self.assertIn("3 titles: English is in the file, just not first", t)
+        self.assertIn("9 titles: English is in the file, just not first", t)
+        self.assertIn("Let the upgrade search replace these 9…", t)
+        self.assertNotIn("Filed as fine (3)", t)
         # language names, repeats collapsed (1.0.4, 7.24)
         self.assertIn("the first audio track is Spanish (tracks: Spanish, English)", t)
         self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
@@ -633,10 +637,15 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertNotIn("e.g. Some.Title.2023.1080p.WEB-DL.HEVC.x265-HEVC", t)
         # the 24 not released yet are one line, not counted (1.0.4, 4.F23)
         self.assertIn("Requests not in your media server yet (1 to do, 1 note)", area("requests"))
-        self.assertIn("Encodes far smaller than their group's norm (7)", area("size"))
+        # 1.0.8 (A14): a season's 5 episodes are one group row (7 rows before)
+        t = area("size")
+        self.assertIn("Encodes far smaller than their group's norm (3)", t)
+        self.assertIn("S02 · 5 episodes", t)
         # 169 Keep ideas in two libraries with no Keep: one line each (1.0.4, 4.11)
         self.assertIn("Often-watched titles to protect (0 to do, 2 notes)", area("keep"))
-        self.assertIn("Looping titles: replaced with worse, or back and forth (18)", area("loops"))
+        # one of the 18 was replaced by a newer import since the scan: said apart, never in the count (P0, A8)
+        self.assertIn("Looping titles: replaced with worse, or back and forth (17 to do, 1 resolved since the scan)",
+                      area("loops"))
         t = area("mislabeled-remux")
         self.assertIn("Encodes the arr holds as Remux (2)", t)
 

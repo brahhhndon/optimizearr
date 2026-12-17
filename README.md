@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts Radarr and
   Sonarr back as they were, and removing the container removes everything else.<br>
-  <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;4,000&nbsp;offline&nbsp;tests</sub>
+  <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -72,6 +72,10 @@
 - **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
   for you to confirm once; **Apply to all** does one fix in several libraries; read-only checks re-run by themselves
   after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
+- **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
+  titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
+  alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
+  it on, behind a red confirm).
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
   is a button you press.
 
@@ -298,7 +302,7 @@ unless a top x265 encode turns up, so some titles never shrink. Nothing is re-en
 Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
 night on the maintainer's own Unraid server. What keeps that honest:
 
-- **Over 4,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **Over 8,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
   Deluge, rTorrent and qBittorrent.
 - **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
@@ -307,7 +311,7 @@ night on the maintainer's own Unraid server. What keeps that honest:
   fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
-  83 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
+  84 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
   ([commands](docs/commands.md#for-power-users)).
 
 Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting

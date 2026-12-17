@@ -148,6 +148,10 @@ counted apart on the page, and Rename… adds the codec to it. *No stored releas
 play fine: replace one from its title page (a movie's Replace file…, a series' season search) or leave it. The
 scene-name repair (`repair-names`) is in the page's Command line fold.
 
+A file the page gave the low score on purpose (label `LEGACYREPLACE`, from **Let the upgrade search replace…**) keeps
+its name in every rename-apply rename: its label would otherwise go into the file name. `rename-plan` lists those
+files (`tool_labels` in `rename-plan.json`).
+
 Don't use the `{Custom Formats}` token: it changes names whenever scores change. Use `repair-names` as a fallback only, for files whose names still can't be parsed.
 
 ### Naming presets and folder names

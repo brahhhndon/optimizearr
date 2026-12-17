@@ -49,7 +49,7 @@ class NamingFormatWhole(unittest.TestCase):
         self.assertGreater(len(new), 160)
         html = S.naming_diff_html({"standardMovieFormat": ["{Movie CleanTitle}", new]})
         self.assertIn("{-Release Group}</ins>", html)
-        self.assertIn("overflow-wrap:anywhere", S.CSS if hasattr(S, "CSS") else open(S.__file__).read())
+        self.assertIn("overflow-wrap:anywhere", S.CSS if hasattr(S, "CSS") else _testenv.read(S.__file__))
 
 
 class Base(VR.Base):

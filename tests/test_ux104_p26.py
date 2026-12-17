@@ -331,4 +331,4 @@ class QueueCleanTickWords(unittest.TestCase):
         for part in ("Unticked, it only lists", "href='/queue'", "Never Usenet files", "cross-seed",
                      "Queue cleaning rules</a>"):
             self.assertIn(part, w)
-        self.assertNotIn("remove downloads its rules allow", open(S.__file__, encoding="utf-8").read())
+        self.assertNotIn("remove downloads its rules allow", _testenv.read(S.__file__))

@@ -359,9 +359,11 @@ class KeysAndWebhooks(unittest.TestCase):
         hooks = [{"source": "tautulli", "label": "Tautulli", "set": False, "ready": False, "count": 0},
                  {"source": "radarr", "label": "Radarr", "set": False, "ready": True, "count": 0}]
         html = S.render_webhooks(hooks, "password")
-        self.assertIn("<button disabled title='Set up Tautulli first'>Create</button>", html)
-        self.assertIn("#int-tautulli", html)
-        self.assertEqual(html.count("<button disabled"), 1)
+        # C22 (1.0.8): no greyed Create that looks like the live one: the step that comes first, as a link
+        self.assertIn("Create needs Tautulli first: <a class=nw href='/settings?tab=integrations&amp;open=tautulli"
+                      "#int-tautulli'>Set up Tautulli →</a>", html)
+        self.assertEqual(html.count("<button disabled"), 0)
+        self.assertEqual(html.count(">Create</button>"), 1)
         self.assertNotIn("docs/integrations.md", html)
         self.assertIn("form.keyform{display:inline-flex", S.CSS)
         rows = [{"env": "FJORD_API_KEY", "labels": ["fjord"], "urls": ["http://x:1"], "state": "saved",

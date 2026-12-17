@@ -1,10 +1,14 @@
 """Ink & Arc part 2: the data signatures (Arc gauge, mini ring, tier chips, release names, bars, sparklines) and the
 one-primary rule on To fix"""
+import os
 import re
+import sys
 import unittest
 
-import _testenv  # noqa: F401
-import service as S
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # also for `python3 -m unittest tests.test_signatures`
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _testenv  # noqa: E402,F401
+import service as S  # noqa: E402
 
 
 class Signatures(unittest.TestCase):

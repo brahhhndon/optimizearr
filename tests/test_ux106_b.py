@@ -158,7 +158,7 @@ class Charts(unittest.TestCase):
 
     def test_m22_share_gauges_are_solid(self):
         self.assertIn(".gauge.share .gv{stroke:var(--accent)}", CSS)
-        self.assertIn("class='gauge share'", S.needs_you_html({"strip": {"x265_pct": 50.0}, "pending_changes": 1}))
+        self.assertIn("class='gauge share'", S.arc_gauge(50.0, "x265 share", cls="share"))
 
     def test_sparkline(self):
         flat = S.spark_svg([3, 3, 3], "x")

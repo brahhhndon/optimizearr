@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
-SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service.py"), encoding="utf-8").read()
+SRC = _testenv.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service.py"))
 LIBS = {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}}
 
 

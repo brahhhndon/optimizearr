@@ -128,6 +128,16 @@ Radarr and Sonarr stop upgrading at `cutoffFormatScore` 5600, above every tier (
 
 The floor is -1000, not 0, so a last resort stays a last resort: a release from a group no list knows scores 0, and AV1 (-500), VVC (-900), a stereo-only movie (-20) or a last-resort group (-25) ranks below the same release from such a group, but is still taken when nothing else exists, even with every other last-resort penalty on top (VVC, stereo, a last-resort group and an obfuscated name: -995). The blocks (-10000 and lower) never get near it. The graded penalties are set 1000 lower to keep the line they had at a 0 floor: `ai_upscale` -2000 and `dual_extra` -3000 pass only on a group scoring at least 1000 or 2000 (as -1000 and -2000 did), and `remux_block_new` -3000 with `legacy_remux` 3150 leaves a legacy remux file where it was. An add-on library keeps its own `minFormatScore`, so its `Dual audio (extra language)` gets `dual_extra_addon` (-2000).
 
+## How resolution is ranked
+
+No format here scores resolution: a 720p and a 1080p release from the same group and codec get the same score. The arr
+ranks resolution by the quality profile's own order (Settings → Profiles in Radarr or Sonarr) and compares format
+scores only between qualities at the same level. A 1080p quality above 720p always wins, whatever the scores; two
+qualities in one group (a "WEB" group holding WEBDL-720p and WEBDL-1080p) rank the same, so the format score alone
+decides and a higher-scoring 720p release is taken over a 1080p one. `doctor`, `verify` and the Profiles page warn when
+a scored profile groups several resolutions; the fix is in the profile (take the qualities out of the group, highest
+on top), never a score, and Optimizearr changes a profile only when you stage `quality_profiles`.
+
 ## Size floors
 
 With the `size_floor` feature, minimum sizes for HDTV-1080p, WEBDL-1080p, WEBRip-1080p, Bluray-1080p are raised to 10 MB/min where they are lower. By default the tool never lowers a floor (Radarr ships Bluray-1080p at 25). The `size_floor_exact` decision sets every listed quality to exactly the floor, lowering stricter ones; leave it off unless you want small x265 Bluray encodes.
@@ -400,6 +410,7 @@ in three ways. They are not the same, and which one you use is your call:
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
 | **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Move a group in one library only:** the same, with **in LIBRARY only** picked in What if's (or Changes' Move a group) library list, or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)
 and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the pack's format names). An unknown key
@@ -420,6 +431,48 @@ each group whose rank changes; then plan and Apply so the arrs get the old score
 where the image's data had the group when you moved it. Every command loads `data/tiers.json` and lays the moves on
 top (`arrtool.load_tier_data`; `--rank-moves FILE` names another file). A move to a rank a later version no longer
 has is left out and said, never a stop. `tools/generate.py` exports the shipped ranks only.
+
+### Moving a group in one library only
+
+A library here is one Radarr or Sonarr in your config (a Managed one): its formats are its own, so a group can sit in
+another rank there. Say a Disney library should rank Edge2020 (shipped in `compact`, 600) with QxR (3,700): on
+**What if** pick Edge2020, `x265 QxR` and **in radarr-disney only**, read what changes in that library, then Stage,
+Run plan and Apply. Only that library's formats change: its QxR format lists Edge2020 and its compact format no longer
+does; every other library keeps the shipped rank. Scores don't move, so the ladder's promises (a Large x264 release
+stays under Tier 6, a block stays a block) hold as before. To lift every group of a rank in one library instead, set
+that rank's score with a Score override on Changes. A Disney *profile* inside one Radarr can't have its own ranks:
+the formats belong to the Radarr, so give it its own Radarr or use a per-title variant.
+
+The file then has schema 2, with the library's moves under `libraries`:
+
+```json
+{"schema": 2, "written_by": "1.0.8", "moves": {}, "libraries": {"radarr-disney": {"Edge2020": {"to": "qxr", "shipped": ["compact"]}}}}
+```
+
+How it works, and why it is safe:
+
+- **One more layer, laid on last.** The moves for every library are laid on the shipped data as before (`Model.d`);
+  a library's own moves are laid on that, only for that library (`Model.d_for`). Every format and score is built by
+  `Builder`, which takes its library's data, so plan, apply, verify and drift change only that library. The
+  library-aware reads that decide something (verify's invariants and parser cases, the audit's mis-scored files, the
+  queue review and queue clean, the upgrade search's minimum rank) use the library's data too. Pages that show the one
+  ladder (Ranks, TRaSH compare, Dictionarry) show the ranks every library uses; Ranks in use lists each library move.
+- **A library move wins in its library.** A move for every library never takes a library's own move out, and a
+  library move never changes the move for every library. **Stage: every library's rank** on Ranks in use takes a
+  library's move out.
+- **Old files keep working.** A schema-1 file loads and means what it did. A file with no library move is still
+  written as schema 1, so an older version reads it; `written_by` names the version that wrote it.
+- **A newer file stops in words.** A schema this version doesn't know stops every command with one sentence naming
+  the version that wrote it ("written by Optimizearr X (rank-moves schema N); this version reads schemas 1 and 2
+  only"), never a traceback, and the file is left as it is. Update, or Roll back… to an older copy on Settings →
+  General → Config backups; each Apply keeps the old file there, whichever schema.
+- **Fail closed.** Staging refuses a library that isn't Managed (Read only or Language guards only: its ranks are
+  never planned) and a move that would empty a rank in that library. A saved library move that can't be laid on (a
+  rank this version lacks, one that would empty a rank) is left out and said, and `verify` fails for that library
+  until you take it out, so the sweep stays locked. A move for a library the config no longer lists, or one made Read
+  only since, does nothing and is said at load.
+- **verify checks your moves.** Its built-in parser cases name groups at their shipped rank; a case that names a group
+  you moved (for every library, or for this one) is replaced by one that checks the rank you moved it to.
 
 **An old full copy.** Before rank-moves.json, a rank move saved a full copy of the tier data as `/config/tiers.json`,
 used in place of the image's. That copy is still read until you convert it: Changes to apply shows **Your rank moves
@@ -448,3 +501,13 @@ Dictionarry's "Quality Tier N" (N 1 to 3) suggest **x264 Tier N** (the best one 
 suggested: the guides' x265 lists don't follow this ladder's order. The suggestion shows on To fix's new-group rows
 ("suggested: x264 Tier 2 (TRaSH)") and under **Suggested ranks** on the Rank ladder page, each with a Stage button
 (the usual `/changes/move`, so it is a rank move as above); `groups-report` prints it too. Nothing is moved until you stage it and Apply.
+
+**From your own grabs.** A new group neither guide knows gets an estimate from local data only (nothing is fetched):
+the codec and source in its grabbed release names, their size an hour against the usual size of the groups you rank
+(the last `group-audit`; without one, fixed sizes: 1 GB/h for x265, `lo_gbh` for x264 at 1080p) and the LQ title
+patterns in `data/tiers.json`. It is never above x265 Tier 7 or x264 Tier 2; a big x264 encode (Large x264 size) is
+told to stay unranked, since it already scores 2450. To fix says it beside the rank list ("Suggested: x265 Tier 7
+(based on 3 grabs: x265 WEB-DL, about 3 GB/h)") with an Open What if link, and picks it in the list only when at
+least 3 grabs agree on codec, source, rank and size (within 2× of each other); otherwise the list stays on "pick a
+rank…" and the row says "not enough to suggest". Leaving the group unranked (scores 0) is always an option, and
+nothing is staged until you press **Stage this rank**.

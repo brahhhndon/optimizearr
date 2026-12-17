@@ -149,7 +149,7 @@ class Shown(unittest.TestCase):
         h = S.render_scorecard(self.REP, fleet=fl)
         self.assertIn("id=suggested", h)
         self.assertIn("Set the suggested priorities (2)…", h)
-        table = h[h.index("<h2>Indexers</h2>"):h.index("id=suggested")]
+        table = h[h.index("<h2>" + S.IX_RESULTS_HEAD):h.index("id=suggested")]
         self.assertNotIn("value='indexer-priority'", table)
         lead = S.indexers_lead(self.REP, fl)
         # the lead points to the button; what it sets (and that the row's button sets 50) is said under the table

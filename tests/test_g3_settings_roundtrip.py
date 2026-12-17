@@ -1,0 +1,83 @@
+"""1.0.8 test review W6: the Settings cards are tested for their markup and for their handlers, but not together. Here
+each card form is read off the served page exactly as a browser would send it, posted back with no edit and the
+confirm tick, and the saved config must not change: a field the page draws but the save does not read (or reads
+differently) shows up as a change nobody made. Forms that are an action (turn a writer on or off, add or remove a library or a
+notification target, Report only) are skipped: they have their own confirm page and tests. Offline."""
+import copy
+import json
+import os
+import sys
+import unittest
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401
+import service as S  # noqa: E402
+import test_key_variables_and_saves as KV  # noqa: E402
+import test_settings_config as SCF  # noqa: E402
+
+TABS = ("libraries", "general", "integrations", "rules", "schedule", "notifications")
+# forms that are an action, not a card of fields: they add, remove or flip something by being pressed
+SKIP_SECTIONS = ("writer_switch", "instance_remove", "instance_add", "report_only", "notify_add", "notify_remove")
+
+
+# the one card that writes down what it shows: Notifications fills "Address of this page" from the address the page was
+# opened at and shows the digest time's default; saving keeps both. Nothing else may be written.
+ALLOWED_ADDED = {"notify": {"notify.base_url", "notify.quiet_hours", "notify.digest_at"}}
+
+
+def added(before, after, path=""):
+    """the paths in `after` that `before` lacks, or None when a value that was there changed or went away"""
+    if isinstance(before, dict) and isinstance(after, dict):
+        out = set()
+        for k in before:
+            if k not in after:
+                return None
+        for k, v in after.items():
+            if k not in before:
+                out.add(f"{path}{k}")
+                continue
+            sub = added(before[k], v, f"{path}{k}.")
+            if sub is None:
+                return None
+            out |= sub
+        return out
+    return set() if before == after else None
+
+
+class RoundTrip(SCF.Base):
+    def forms(self, tab):
+        body = self.req("GET", f"/settings?tab={tab}", self.ck)[1].decode()
+        p = KV.FormFields()
+        p.feed(body)
+        return body, p.forms
+
+    def test_every_card_saved_untouched_changes_nothing(self):
+        checked, changed = 0, []
+        for tab in TABS:
+            n_forms = len(self.forms(tab)[1])
+            for i in range(n_forms):
+                _, forms = self.forms(tab)                       # drawn again: a save moves the page's stamp
+                if i >= len(forms):
+                    break
+                f = forms[i]
+                names = dict(f)
+                if "section" not in names or names["section"] in SKIP_SECTIONS:
+                    continue
+                before = self.file()
+                form = [(k, v) for k, v in f if k != "confirmed"] + [("confirmed", "1")]
+                code, _, h = self.req("POST", "/settings/config", self.html(self.ck), form)
+                after = self.file()
+                checked += 1
+                extra = added(before, after)
+                if after != before and (extra is None or extra != ALLOWED_ADDED.get(names["section"], set())):
+                    changed.append((tab, names["section"], extra))
+                self.assertIn(code, (200, 303), (tab, names["section"]))
+        self.assertGreater(checked, 10)                          # the tabs really did have cards to post
+        self.assertEqual(changed, [], "a card saved with no edit changed the config")
+
+
+if __name__ == "__main__":
+    unittest.main()

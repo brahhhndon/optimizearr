@@ -75,7 +75,16 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
     is no longer read; until then it stays the tier data in use. Undo: stage the move back, or copy the kept file back
-    to `/config/tiers.json` and remove `/config/rank-moves.json`. No arr is called.
+    to `/config/tiers.json` and remove `/config/rank-moves.json`. No arr is called. A move for one library only
+    (1.0.8: `/changes/move` with `library`, a Managed library of the config, else refused) is the same staging into
+    the same file, under `libraries` (schema 2); it never replaces a move for every library, nor the other way round.
+    A file with no library move is written as schema 1, stamped `written_by`; a schema this version doesn't know is
+    refused in words, never rewritten. Each library move keeps `where`, a 12-hex-digit fingerprint of the library's
+    app and host:port (never the address): a library added later under the same name on another server doesn't use
+    it (Ranks in use says "not active", and verify fails for that library until it is taken out). A move whose library
+    is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
+    Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
+    Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
@@ -186,7 +195,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Integrations** reads only the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
-  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade` and `integrity_scan.replace_corrupt` keep
+  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
+  `sub_audit.low_score_real_groups` keep
   their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
   hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
   The Prowlarr card (optional, also the wizard's step 5) holds only its address and `api_key_env`; the wizard, which
@@ -270,7 +280,13 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`understood`), checked by the service (`rule_switch_confirm_text` says what becomes possible, what is never
   touched, and that emptied files can't be brought back); **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). They only offer the buttons: each Empty expired… and Replace file… press keeps its own danger
-  confirm (below). Undo: Turn off.
+  confirm (below). Undo: Turn off. **Subtitle check: Turn the low score for these files on…**
+  (`sub_audit.low_score_real_groups`, 1.0.8) is one more, the same way; it only offers To fix's real-group
+  Let the upgrade search replace… (see "Give a file with a real release group a low score").
+  **Leaving Soon: Turn Leaving Soon on…** (`leaving_soon.enabled`, 1.0.8) is one more, on the Leaving Soon card's
+  foot and in Leaving Soon's off steps (that button sends `from=leaving-soon`, which only picks the page Cancel and the
+  answer go back to): the red confirm with its tick box says what the sync writes and that deleting stays off;
+  **Turn off…** is one plain save. It writes nothing itself: the `leaving-soon` job does, once it is on too.
 - **Settings → Integrations → Cloudflare cache** (1.0.7, `cloudflare`, `cloudflare_mutation`): the same config save
   (confirm page, staged-clash check on `cloudflare`, model check, backup). **Turn on the Cloudflare cache with …**
   sets only `cloudflare.proxy: true` and `cloudflare.solver_url` (an `http(s)://host[:port]` address, pre-filled from
@@ -566,6 +582,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 
 - **Full width** sets one cookie (`oa_wide`, SameSite=Strict, a year) through a same-origin POST to `/ui/width` and
   redirects back to Settings → General. It changes only this browser's page layout; nothing is written to the config.
+  Since 1.0.8 it is a field of the General card: that card's Save… takes `width` out of the config save and sets the
+  same cookie with its answer when the value changed (alone, with no confirm page; a refused save sets nothing).
 
 ## Jobs, Run now and webhooks
 
@@ -594,8 +612,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (a test checks none is missing). A save's config check (verify) waits until nothing is staged and is the real check:
   nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page.
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
-  page button), hide a To fix row (Ignore, or **Hide selected for 30 days** on
-  up to 200 ticked rows at `/fix/ignore-bulk`, from each To fix section's own bar: only the service's own state) and queue a `plan`.
+  page button), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
+  up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
+  section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
+  group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
+  breaks up, and its Show again brings them back too) and
+  queue a `plan`.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
   Emby). The secret in the path
   is their only login, and the only reason they skip the page login and the same-origin check.
@@ -641,6 +663,8 @@ These may act on any library in the config, protect mode included, unless noted.
   arrtool's `resume_target`; without `--client` only while there is exactly one server, never a guess). Grab's
   release guid reaches arrtool on stdin (`act --do=grab --guid-stdin`), never in the argument list other processes
   can read; arrtool checks it as it checks `--guid` (one line, at most `SAFE_GUID_MAX`, no control characters).
+  A Grab of a torrent the indexer reported with no seeders (the list's `seeds=0`) shows a confirm page first that
+  says so; the write is the same Grab.
 - **episode search** and **episode releases** (`POST /command {"name": "EpisodeSearch", "episodeIds": [one id]}`,
   `GET /release?episodeId=`; the episode is checked to be the series' own).
 - **queue Grab now** (`POST /queue/grab/<id>` for one item the arr lists as `delay` or `pending`, checked to be the
@@ -668,7 +692,9 @@ These may act on any library in the config, protect mode included, unless noted.
 
 **After a confirm page** (`CONFIRM_ACTS`):
 - monitor or unmonitor one title or season (compared field by field with the arr's record, exactly one field
-  changing).
+  changing). The Monitor… confirm says that monitoring also turns on the arr's own search for the title (missing
+  episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
+  that is monitored again counts as kept (see Leaving Soon below).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
   only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
@@ -749,7 +775,7 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   number) and that isn't at 50 yet, only when there is no **Set the suggested priorities…** button (the scorecard has
   no report time or no Prowlarr ids): one number per indexer. The Prowlarr id comes from the same scorecard report's
   `indexer_health` rows.
-- `indexer-suggested` (Indexers page, **Set the suggested priorities (N)…** under the Indexers table): `PUT
+- `indexer-suggested` (Indexers page, **Set the suggested priorities (N)…** under the Grab results by indexer table): `PUT
   /api/v1/indexer/{id}`, `priority` to the scorecard's suggestion (1..50), one indexer at a time, at most 20. The request
   carries only the scorecard report's time (`--target`, 14 digits); arrtool reads the ids and numbers from its own
   `scorecard.json` and refuses when that report has changed since the page was drawn. An indexer is written only when
@@ -952,6 +978,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
     request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
+  - A file labelled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
+    naming format carries `{Release Group}`, so a rename would write the label into the file name. `rename-plan`
+    lists such files in `rename-plan.json` (`tool_labels`) with that reason; they are never in its mis-scored list.
   - **I checked the pilot**: a required tick box; it records the pilot's naming hash in
     `state/rename-pilot-checked.json`. No arr write.
   - **Rename the next batch…**: 10, 25 or 50 titles (the cap per confirm); a danger confirm with a tick box; only the
@@ -1103,7 +1132,9 @@ an undo (`…-undo-…` journal).
   history. None of the three changes or unblocks anything; unblocking stays **Unblock…** on Queue or the arr. `arr-settings` reads `/downloadclient`, `/indexer`, `/importlist`,
   `/notification`, `/rootfolder`, `/remotepathmapping` and `/config/host` and keeps no secret: private or
   secret-named fields become `(set)` / `(empty)`, URLs keep scheme, host and port only, the host block is a fixed
-  key list (tests check every secret in a fake arr stays out of the snapshot).
+  key list (tests check every secret in a fake arr stays out of the snapshot). It also reads the tool's own
+  `journals/actions-*.jsonl` (ids, names, field, after) to mark the changes an Apps fix or Keep it fixed made; it
+  writes nothing.
 
 ### Relabel files from To fix (the page's "Relabel…")
 
@@ -1607,6 +1638,7 @@ pace.
 |---|---|---|---|
 | Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labelled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
 | Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labelled file of the ticked rows |
+| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labelled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.
@@ -1614,7 +1646,9 @@ pace.
   of one name are two rows; the row gets the button only when its own file id is the gate's file). The service maps
   it to the library and each file's id, stored label and reason from the import check's or group-audit's report it
   read itself (`Service.replabel_rows`, the language rows grouped by `language_fix_groups` exactly as To fix shows
-  them); nothing else comes from the request. The confirm page carries the dry run's files back as hidden `file=`
+  them); nothing else comes from the request. A group row's id (1.0.8) is first replaced by its titles' row ids from
+  the service's own To fix list (`Service.fix_group_members`, at most 200), then each is checked as above:
+  `replabel_rows` itself never takes a group id, and the confirm page lists every file as before. The confirm page carries the dry run's files back as hidden `file=`
   fields (`LIB:FILE:LABEL:REASON`, each checked with `REPLABEL_FILE_RX`; none, more than 200 or one that doesn't
   match refuses the press before anything runs): the apply writes only files that are both on that list and offered
   by the reports now, so a report that changed between the confirm and the press can add nothing the owner didn't
@@ -1627,9 +1661,19 @@ pace.
   is unless the arr has the `Legacy import (replace)` format and the profile scores it lower than the file's
   current label. Before the plan is applied, the confirm says **Apply the plan first** (Changes → Apply), lists
   nothing and has no button.
-- **Left as they are, with the reason:** a remux (`Legacy remux` keeps it on purpose), a title or season that isn't
-  monitored, a profile with upgrades off (a Keep title), a file whose label changed since the check or whose reason no
-  longer holds.
+- **Reasons:** one table in arrtool (`REPLABEL_REASON_TABLE`): per reason its words, its re-check, the labels it
+  may act on, whether Keep it fixed may use it (only `no-language`), the To fix area it comes from, and its gate.
+  This gate takes only the reasons whose gate is `relabel-replace` (`REPLABEL_FILE_RX` is built from them); a reason
+  for a file with a real release group needs a gate of its own.
+- **Left as they are, with the reason and one next step:** a remux (`Legacy remux` keeps it on purpose) or a profile
+  with upgrades off (a Keep title): nothing to do. A title or season that isn't monitored: **Monitor this title…** /
+  **Monitor season N…**, the existing monitor confirm (`/act` `do=monitor`, above: no gate of its own, the owner's
+  press), then press Let the upgrade search replace… again. An episode that isn't monitored while its season is
+  (every episode of the file; one `/episode?seriesId=` read per series): monitor it in Sonarr (the page has no
+  one-episode monitor button) and a link to the title. The plan not applied yet: **Apply the plan first** (a link
+  to Changes). A file whose label changed since the check or whose reason no longer holds: no step. A ticked row of
+  a read-only or add-on library is counted with its library's reason; on To fix such a legacy row says why it has
+  no button.
 - **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
   before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete. The version gate applies.
   The replacement happens later through the upgrade search's own searches and the arr's own upgrade, by the profile's
@@ -1659,6 +1703,80 @@ pace.
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
 
+### Give a file with a real release group a low score (To fix → Dubbed and Foreign-language, 1.0.8)
+
+A gate of its own beside **Let the upgrade search replace…** above, which stays legacy labels only. It gives a file
+whose stored group is a real release group the same low label, `LEGACYREPLACE` (its format, `Legacy import
+(replace)`, is already built by the plan and scores 100), so the upgrade search replaces it, for two reasons only
+(`REPLABEL_REASON_TABLE`, gate `relabel-real`; never taken by Keep it fixed):
+
+- `dubbed`: To fix → **Dubbed** (`area=dubbed`, from sub-audit): the title's original language is one of the subtitle
+  check's languages and no audio track of the file is (`dub_problem`; one rule for both checks: sub-audit's dub and
+  import-check's "no track in a wanted language" on a title first made in it). Subtitles don't change it.
+- `no-subtitle`: To fix → **Foreign-language titles with no subtitle in your language** (`area=subs`), stronger
+  warning: the original language isn't wanted, no audio track is, no subtitle in the file is (`nosub_problem`), and
+  the Bazarr that serves the library (if any) knows no external one for it. The row's first action stays Bazarr's
+  **Search subtitles**; this button comes after it.
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
+| Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
+
+- **Off by default:** `sub_audit.low_score_real_groups` (a writer switch, `PAGE_SWITCHES`, `WRITER_SWITCH_KEYS`: Settings
+  → Rules → Subtitle check → **Turn the low score for these files on…**, a red confirm with its tick box; **Turn
+  off…** is one plain save; Roll back… counts it in `writers_turned_on`; an import never proposes it, `IMPORT_NEVER`).
+  While it is off the rows still show the button: its confirm is the dry run, says the switch is off with a link to
+  turn it on, and has no button. The service refuses the confirmed press and arrtool refuses `relabel-real --apply`
+  (before it reads anything) while it is off. An agent never turns it on (AGENTS.md rule 8).
+- Owner-pressed only: never a schedule, Run now, webhook, job or Keep it fixed (`relabel-real` takes `--file` only, no
+  library scan); refused until a page password is set, cross-origin, for a viewer and while Report only is on
+  (`REPORT_ONLY_POSTS`).
+- `id` is a To fix row id (`dubbed:LIB:ID` / `subs:LIB:ID`); the service maps it to the library and each file's id,
+  reason and stored group from the subtitle check's report it read itself (`Service.realow_rows`, the row's
+  `file_rows`; a report from before 1.0.8 has none, and the row says so). Only a stored group `realow_group_ok`
+  takes (one name, `REALLOW_GROUP_RX`; never a legacy label, never `LEGACYREPLACE`, never empty). The confirm page
+  carries the dry run's files back as hidden `file=` fields (each checked with `REALLOW_FILE_RX`, ending in `\Z`);
+  the apply writes only files both on that list and offered by the report now. arrtool checks the same again, and
+  refuses a protected (Read only), add-on or unknown library with the reason; on To fix such a row says why it has no
+  button (N16).
+- **Left as they are, with the reason:** relabel-replace's codes where they mean the same (a remux, a title, season or
+  episode not monitored with the Monitor… next step, a Keep profile, the plan not applied: Apply the plan first,
+  changed since, problem gone), plus `already-low` (the file scores at or under the low score already: the upgrade
+  search replaces it as it is), `not-real` and `bazarr-unread` (the Bazarr that serves the library couldn't be read,
+  so a subtitle it found since can't be ruled out).
+- **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
+  before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete, no blocklist. The
+  version gate applies.
+- **Confirm:** a danger (red) confirm. The first press runs the dry run (reads only: each file, and the arr's history
+  for the release it came from, `own_grab_release`) and lists each file (title, file, library, reason and what the
+  check saw, the check that listed it, release group now → after), the files left as they are with why, the cap,
+  the undo, what happens later (new copies downloaded at the upgrade search's pace replace these files), and that
+  nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
+  blocklisted, it says the upgrade search can grab that same release again and that Looping titles shows it if so
+  (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
+  subtitles, so the new copy may arrive without them too (N4). The tick box is *I read the list and the warnings:
+  give these files the low score, so the upgrade search replaces them*; the service refuses without it, and arrtool
+  refuses `relabel-real --apply` without `--understood` before it reads anything.
+- **Cap:** at most 50 files a press (`REALLOW_MAX`): the service passes no more (the rest are counted) and arrtool
+  refuses more `--file`s and stops at `--max`.
+- **Re-check:** the dry run and the apply each read the file again and leave it alone when its id or group differs
+  from what the check saw, or its reason no longer holds (its audio, an embedded subtitle, or for `no-subtitle` an
+  external one Bazarr knows now), or any condition above; the apply reads it once more right before its write.
+- **Journal:** `journals/replace-real-….jsonl`, an attempt then ok / error / unknown row per file with the library, the
+  file id, the title, the reason, `releaseGroup` after and before only, `kind: replace-real`; never the record.
+- **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `replace-real-YYYYmmdd-HHMMSS.jsonl` in the
+  service's own journals folder): `relabel-real --undo JOURNAL --page` (a dry run), then `… --apply --understood` on
+  the danger confirm. It puts the journal's old release group back exactly, on each file still labelled
+  `LEGACYREPLACE` (a file whose label changed since, or that was replaced, is left), at most 200 files a run
+  (`REALLOW_UNDO_MAX`), journaled in `replace-real-undo-….jsonl`. A file already replaced stays replaced.
+- **The label is never undone or flagged** (building block 8, `tool_set_label`): group-audit never lists a
+  `LEGACYREPLACE` file as "Release group stored wrong" (so no Relabel… undoes it), Relabel… (`relabel-files` and the
+  page's `relabel_rows`) refuses it, repair-names skips it, relabel-groups never maps from or to it, and audit never
+  counts it as mis-scored. Every rename keeps its name: rename-apply, the per-title Rename… (`act rename`: its
+  preview lists it under "keeps its name" with the reason and leaves it out of `RenameFiles`), repair-quality and its
+  undo, and repair-imports (`rename_keep_held`). fix-resolution-label sends no rename.
+
 ## CLI writers
 
 Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
@@ -1675,6 +1793,10 @@ starting app said it, and the arr may have applied the write.
   - `relabel-replace` (`replace-label-…jsonl`): a legacy-labelled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
+  - `relabel-real` (`replace-real-…jsonl`): a file with a real release group that is dubbed, or foreign-language with
+    no subtitle in your language → `LEGACYREPLACE`; only the page's **Let the upgrade search replace…** on Dubbed and
+    Foreign-language rows, with `sub_audit.low_score_real_groups` on (see "Give a file with a real release group a
+    low score" above for the gate, cap, journal and undo).
   - `relabel-groups`: the instance's `group_relabel` map (e.g. `E` → `Wrath`), refused where any format would score
     the file differently. The one write a rename-only protected library takes (`Client._rename_write`: the body
     compared field by field, the new group one of its `group_relabel` names).
@@ -1695,7 +1817,7 @@ starting app said it, and the arr may have applied the write.
     changed, on the primary libraries (or `--only` / `--all-instances`). Undo: `undo-labels JOURNAL --apply`.
   - `--pilot` / `--affected` / `--every-title`: per title `POST /command` `RescanMovie` / `RescanSeries`, then
     `RenameFiles` with the file ids of the arr's own fresh `/rename` preview (also listed as `RENAME` rows, old → new
-    path). No undo: rename back with the arr. `--pilot --apply` records the title and a hash of that library's naming
+    path), less any file whose stored group is `LEGACYREPLACE` (read again from the title's files: it keeps its name). No undo: rename back with the arr. `--pilot --apply` records the title and a hash of that library's naming
     target in `state/rename-pilot.json`; `--affected --apply` and `--every-title --apply` refuse, before any write,
     in a library with no pilot under the current naming format.
   - A preset or `*_folder` key adds `movieFolderFormat` / `seriesFolderFormat` to the same `PUT`: new titles' folders.
@@ -1718,7 +1840,7 @@ starting app said it, and the arr may have applied the write.
     those file ids.
   - Dry run without `--apply`: lists title, library, quality now → should, and why. Each file is read again right
     before its write and left alone when it changed since. Journal: an attempt / ok / error / unknown row per file with
-    the ids, the new quality and the old one, never the record.
+    the ids, the title, the new quality and the old one, never the record.
   - Protect mode: report only. A rename-only library (`"rename": true`) is report only too, unless the owner lists
     it in `quality_repair.rename_only_libraries` (the config check refuses a managed or read-only library there):
     then its client (`Client._rename_write`) takes this one editor shape as well. The version gate applies.

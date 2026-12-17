@@ -199,7 +199,7 @@ class DemoIsHermetic(unittest.TestCase):
         bad = []
         for page in NO_MATCH:
             st, _, body = self.req(page)
-            if st != 200 or "class='mut nomatch'" not in body or "class=ach" in body:
+            if st != 200 or "class='mut nomatch emptyl'" not in body or "class=ach" in body:
                 bad.append(page)
         self.assertEqual(bad, [])
 
