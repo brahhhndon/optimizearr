@@ -12,7 +12,8 @@ library and on a file that is gone.
 Page: N1 the Filed as fine heading order; N2 an unknown row id on a confirm page; N3 the width cookie's flags; N4 one
 secret word list for the journal and the settings diff.
 Offline; made-up titles and groups only. Run: python3 -m unittest discover -s tests -v"""
-import datetime, glob, json, os, re, sys, unittest
+import datetime, glob, json, os, re, socket, sys, unittest
+import urllib.error as urllib_error
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,6 +27,8 @@ import test_b1_fix_rows as B1  # noqa: E402
 import test_changes as CH  # noqa: E402
 import test_integration as I  # noqa: E402
 import test_low_score_real as LR  # noqa: E402
+import test_detect_apps as DA  # noqa: E402
+import test_ux104_p18 as P18  # noqa: E402
 from test_fixhub import wj  # noqa: E402
 
 LIB = "radarr-disney"                      # a Managed Radarr in the test config
@@ -469,6 +472,97 @@ class PageFindings(unittest.TestCase):
         # a yes/no switch named for hashes is no secret, here as in the settings diff
         self.assertIn("→ on", S.journal_change_words({"rejectBlocklistedTorrentHashes": True},
                                                      {"rejectBlocklistedTorrentHashes": False}))
+
+
+# ------------------------------------------------------------------------------------------------ robustness review
+@LR.only_own_tests
+class R1BadBytesInHistory(LR.G.Page):
+    def test_trends_and_search_survive_a_half_written_title(self):
+        ck = self.login()
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        at = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
+        with open(os.path.join(self.svc.state_dir, "sweep-history.jsonl"), "wb") as fh:
+            fh.write(json.dumps({"at": at, "instance": "radarr", "title": "Made Up", "result": "grabbed"}).encode()
+                     + b'\n{"title": "Am\xc3')
+        rows = T.load_sweep_history(os.path.join(self.svc.state_dir, "sweep-history.jsonl"))
+        self.assertEqual([r["title"] for r in rows], ["Made Up"])
+        for url in ("/trends", "/search"):
+            code, body, _ = self.req("GET", url, self.html(ck))
+            self.assertEqual(code, 200, url)
+            self.assertNotIn(b"This page failed", body)
+
+    def test_queue_journal_with_bad_bytes(self):
+        st = os.path.join(I.tempfile.mkdtemp(), "state")
+        jd = os.path.join(st, "journals")
+        os.makedirs(jd)
+        at = T.now().isoformat()
+        with open(os.path.join(jd, "queue-clean-20261216-101010.jsonl"), "wb") as fh:
+            fh.write(json.dumps({"method": "DELETE", "at": at, "phase": "ok",
+                                 "old": {"downloadId": "ABC", "category": "tv"}}).encode() + b"\n\xff\xfe[1]\n")
+        m = type("M", (), {"state_dir": st, "c": {"state_dir": st}})()
+        with mock.patch.object(T, "state_path", lambda model, *p: os.path.join(st, *p)):
+            self.assertEqual(T.queue_removals(m, 30), {"abc": "tv"})
+
+
+class R2to4Anchors(unittest.TestCase):
+    def test_search_links_a_library_fold_only_when_upgrades_has_it(self):
+        sw = {"days": 30, "upgrade_libs": ["radarr"], "libraries": {
+            "radarr": {"searches": 3, "grabbed": 1, "remaining": None},
+            "sonarr-kids": {"searches": 2, "grabbed": 0, "remaining": None}}}
+        h = S.render_sweep_activity(sw)
+        self.assertIn(S.upgrade_lib_anchor("radarr"), h)
+        self.assertNotIn(S.upgrade_lib_anchor("sonarr-kids"), h)
+        self.assertIn("<td>sonarr-kids</td>", h)
+
+    def test_search_has_its_lanes_place_before_the_first_report(self):
+        h = S.render_search(None, {}, {})
+        self.assertIn("<section id=lanes>", h)
+
+    def test_schedule_links_a_run_only_when_the_log_shows_it(self):
+        last = "2026-12-16T03:00:05"
+        a = S.run_anchor(last)
+        j = {"last": last, "rc": 0}
+        self.assertIn(f"#{a}", S.schedule_run_line("verify", j, True, shown={a}))
+        h = S.schedule_run_line("verify", j, True, shown=set())
+        self.assertNotIn("#run-", h)
+        self.assertIn("/system/logs?job=verify", h)
+        self.assertIn(f"#{a}", S.schedule_run_line("verify", j, True))          # no list: as before
+
+
+class R5ProfilesUnits(unittest.TestCase):
+    def test_both_pages_say_what_they_count(self):
+        lead = S.profiles_lead([P18.scored_lib()])
+        self.assertIn("2 settings in 1 library will change on the next Apply", lead)
+        self.assertIn("They are in 1 profile: Changes counts each profile once", lead)
+        self.assertIn("counts each profile once, however many of its settings", S.PLAN_PROFILES_UNIT)
+        self.assertIn("Profiles lists each setting", S.PLAN_PROFILES_UNIT)
+
+
+class R6DetectBounded(unittest.TestCase):
+    def test_an_unreachable_host_is_asked_once(self):
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            raise urllib_error.URLError(socket.timeout("timed out"))
+        rows = T.detect_apps(DA.model(), folders=["sabnzbd", "bazarr", "bazarr-two"], get=get, candidates=[])
+        self.assertEqual({r["block"] for r in rows}, {"sab", "bazarr"})           # the folders, no address
+        self.assertTrue(all(r["address"] is None for r in rows))
+        # one timeout per host (a few in flight at once), not one per port and path
+        self.assertLessEqual(len(calls), 8, calls)
+        self.assertTrue(T.detect_host_unreachable(urllib_error.URLError(socket.timeout("timed out"))))
+        self.assertFalse(T.detect_host_unreachable(OSError("connection refused")))
+
+    def test_a_library_that_does_not_answer_is_asked_once_and_side_by_side(self):
+        asked = []
+
+        def read(n, path):
+            asked.append((n, path))
+            raise RuntimeError("radarr: timed out")
+        m = DA.model(instances={"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}})
+        self.assertEqual(T.detect_arr_candidates(m, read=read), [])
+        self.assertEqual(sorted(asked), [("radarr", "/notification"), ("sonarr", "/notification")])
+        self.assertLessEqual(T.DETECT_TIMEOUT, 2)
 
 
 if __name__ == "__main__":

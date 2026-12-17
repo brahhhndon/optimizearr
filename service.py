@@ -10747,6 +10747,15 @@ class Service:
         except Exception:
             return {}
 
+    def search_activity(self):
+        """/search's last days per library (sweep_activity), with the libraries the upgrade report lists (only those
+        have a fold on Upgrades to link to)"""
+        act = sweep_activity(self.state_dir, recheck_days=((self.cfg or {}).get("sweep") or {}).get("recheck_days", 30))
+        up = self.report("upgrades") or {}
+        act["upgrade_libs"] = sorted(str(k) for k in (up.get("instances") or {})) \
+            if isinstance(up.get("instances"), dict) else []
+        return act
+
     def realow_rows(self):
         """the To fix rows Let the upgrade search replace… for a real release group may act on -> {To fix row id:
         {"library", "files": [(file id, reason, stored group)], "ok", "why", "other": files left out (a legacy label,
@@ -28978,7 +28987,11 @@ def render_sweep_activity(sw):
     for n, v in sorted((sw.get("libraries") or {}).items()):
         s_, g_ = _int(v.get("searches")), _int(v.get("grabbed"))
         rate = f"{g_ * 100 / s_:.0f}%" if s_ else "-"
-        out.append(f"<tr><td><a href='{_e(upgrade_lib_href(n))}'>{_e(n)}</a></td>"
+        ul_ = sw.get("upgrade_libs")
+        # a library's fold on Upgrades exists only when the upgrade report lists it: no link to a missing place
+        name_ = (f"<a href='{_e(upgrade_lib_href(n))}'>{_e(n)}</a>" if not isinstance(ul_, (list, set, tuple))
+                 or n in ul_ else _e(n))
+        out.append(f"<tr><td>{name_}</td>"
                    f"<td class=num>{_e(v.get('searches'))}</td><td class=num>{_e(v.get('grabbed'))}</td>"
                    f"<td class=num>{rate}</td>"
                    f"<td class=num>{_e(v['remaining'] if v.get('remaining') is not None else '-')}</td></tr>")
@@ -33782,6 +33795,9 @@ def render_plan_rows(lib):
     return (table + f"<details class=plantext><summary>The plan's own text</summary><p class=mut>The same changes as the command line prints them. CF = custom format; SIZE FLOOR = a quality's minimum size; MOVE = titles moved to another profile; note = something the plan left alone, and why.</p><pre>{_e(lib.get('text'))}</pre></details>")
 
 
+# Changes counts profiles, Profiles counts settings: each page says which unit it counts (robustness review 5)
+PLAN_PROFILES_UNIT = ("“Profiles changed” counts each profile once, however many of its settings and format scores "
+                      "change; Profiles lists each setting.")
 PLAN_COUNT_WORDS = {"created": ("format added", "formats added"), "adopted": ("format renamed", "formats renamed"),
                     "updated": ("format updated", "formats updated"), "deleted": ("format deleted", "formats deleted"),
                     "profiles": ("profile changed", "profiles changed"), "moves": ("title moved", "titles moved"),
@@ -34977,7 +34993,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                 out.append(render_format_deletes(dels))
         plibs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
         if plibs:
-            out.append("<p class=mut>Each library's changes, folded: open one to read them.</p>")
+            out.append("<p class=mut>Each library's changes, folded: open one to read them."
+                       + (" " + PLAN_PROFILES_UNIT if any(_int((x.get("summary") or {}).get("profiles"))
+                                                           for x in plibs if isinstance(x.get("summary"), dict))
+                          else "") + "</p>")
         # each library's changes, folded: What Apply changes at the top says them in a line each
         def lib_fold(lib):
             counts = plan_counts_words(lib.get("summary")) if isinstance(lib.get("summary"), dict) else \
@@ -40861,9 +40880,12 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         top = render_sweep_block(st, libs, lead_said=bool(rep)) + render_safety(st.get("guards"), st.get("sweep") or {})
     tail_ = render_sweep_activity(activity)
     if not rep:
+        # Schedule's "See the kinds" links to #lanes: the place is there before the first report too
         return page("Search", flash_html(note, err) + top + why_not_form() + empty_state(
             "No search report yet", "What the upgrade search looked for today, titles it gave up on, and near "
-            "misses.", "search-report", "/search") + tail_)
+            "misses.", "search-report", "/search") + "<section id=lanes><h2>What it searches</h2><p class=mut>"
+            "The kinds of search (Upgrade and Fix) and how many of each it runs a day show here after the first "
+            "search report.</p></section>" + tail_)
     now_ts = time.time()
     out = [flash_html(note, err), search_summary_html(st, activity), top, why_not_form(),
            f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section id=lanes><h2>What it searches "
@@ -49201,7 +49223,8 @@ def _render_config_tab(tab, v, auth):
                               f"{_e(DL_CLIENTS_GUIDE_URL)}#{_e(WRITER_SETUP_GUIDE[n][1])}' target=_blank "
                               "rel=noopener>How to set it up ↗</a></div>")
             if n != "sweep" and n in runs:
-                extra += schedule_run_line(n, runs[n], on, v.get("now"))
+                la_ = v.get("log_anchors") if isinstance(v.get("log_anchors"), dict) else None
+                extra += schedule_run_line(n, runs[n], on, v.get("now"), shown=la_.get(n) if la_ is not None else None)
             grp = schedule_group(n, missing)
             if n in SCHEDULE_RECOMMENDED and not on and not missing:
                 rec_off.setdefault(grp, []).append(n)
@@ -53705,8 +53728,10 @@ def schedule_next_words(when, now=None):
     return short_when(d, nd)
 
 
-def schedule_run_line(n, j, on, now=None):
-    """5.F3: a Schedule row's last run (its pill, when, linked to the job's log) and its next run"""
+def schedule_run_line(n, j, on, now=None, shown=None):
+    """5.F3: a Schedule row's last run (its pill, when, linked to the job's log) and its next run. shown: the run
+    anchors the job's log page shows now (log_shown_anchors): the link goes to the run only when it is there (or the
+    next minute's, as run_dots reads it), else to the job's log. None: always to the run"""
     if not isinstance(j, dict):
         return ""
     kind, pill = job_pill(n, j)
@@ -53714,7 +53739,12 @@ def schedule_run_line(n, j, on, now=None):
         return ""                         # off and never run: nothing to say beside the unticked box
     parts = []
     if j.get("last") and kind not in ("running", "queued"):
-        log = page_url("/system/logs", job=n) + (f"#{run_anchor(j['last'])}" if run_anchor(j["last"]) else "")
+        a_ = run_anchor(j["last"])
+        if a_ and shown is not None and a_ not in shown:
+            t_ = local_dt(j["last"])
+            nxt_ = run_anchor((t_ + datetime.timedelta(minutes=1)).isoformat(timespec="seconds")) if t_ else ""
+            a_ = nxt_ if nxt_ in shown else ""
+        log = page_url("/system/logs", job=n) + (f"#{a_}" if a_ else "")
         parts.append(f"last run: {pill} <a href='{_e(log)}'>{when_text(j['last'], now)}</a>")
     elif kind in ("running", "queued"):
         parts.append(f"now: {pill} <a href='{_e(page_url('/system/logs', job=n))}'>log</a>")
@@ -63880,6 +63910,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if qtab == "schedule":
                 # 5.F3: each row's last and next run
                 view["job_runs"], view["now"] = svc.job_runs(), iso(svc.clock())
+                # the run anchors each job's log page shows now: Schedule links to a run only when it is there
+                view["log_anchors"] = log_shown_anchors(svc.state_dir, [k for k in view["job_runs"] if k != "sweep"])
                 # 1.0.7: the fix searches' recommended searches a day (Use recommended fills the form, never saves)
                 view["lanes"] = {"rec": lanes_recommended(svc.report("search"), svc.cfg),
                                  "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg)}
@@ -64024,7 +64056,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  self.service.flash.get(q.get("msg", ""), ""),
                                                  self.service.flash.get(q.get("error", ""), ""),
                                                  st=self.service.status(),
-                                                 activity=sweep_activity(self.service.state_dir, recheck_days=(self.service.cfg.get("sweep") or {}).get("recheck_days", 30))),
+                                                 activity=self.service.search_activity()),
                               "text/html; charset=utf-8")
         if path in ("/indexers", "/api/scorecard"):
             rep = self.service.report("scorecard")
@@ -68462,6 +68494,7 @@ def profiles_lead(libs, plan=None, read_at=None):
                 + (f", and the scored profiles already have the {what} Optimizearr sets" if what else "")
                 + f". Their format scores are planned on <a href='/changes'>Changes</a>.{where}</p>")
     libs_n = len({n for n, _ in diffs})
+    profs_n = len({(n, x[0], x[1]) for n, x in diffs})
 
     def one(n, x):
         what, label, field, now, after = x
@@ -68478,7 +68511,8 @@ def profiles_lead(libs, plan=None, read_at=None):
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
     return (f"<p class=pans><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>. Everything else "
-            f"matches.{where}</p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
+            f"matches. They are in {plural(profs_n, 'profile')}: Changes counts each profile once (as “profiles "
+            f"changed”, with its format scores), not each setting.{where}</p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
             + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 

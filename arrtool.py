@@ -71,7 +71,7 @@ Suggestions only (read-only, nothing is changed)
 Standard library only (Python 3.9+). Run: python3 arrtool.py doctor
 """
 import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
-    stat, subprocess, sys, tarfile, threading, time
+    socket, stat, subprocess, sys, tarfile, threading, time
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
@@ -14055,7 +14055,8 @@ def load_sweep_history(path, days=SWEEP_HISTORY_DAYS, at=None):
     cut = ((at or utcnow()) - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
     out = []
     try:
-        with open(path) as fh:
+        # a half-written multibyte title (a crash mid-append) is read as a replacement character, never a 500
+        with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     r = json.loads(line)
@@ -15651,7 +15652,20 @@ DETECT_APPS = collections.OrderedDict([
     ("seerr", ("Seerr", r"overseerr|jellyseerr|seerr", (5055,))),
     ("bazarr", ("Bazarr", r"bazarr", (6767,))),
 ])
-DETECT_TIMEOUT = 3
+DETECT_TIMEOUT = 2            # seconds a Look for apps probe or library read waits: an unreachable host costs this once
+
+
+def detect_host_unreachable(e):
+    """does this probe error say the whole host is out of reach (a timeout, no route), not just a closed port? Look for
+    apps then asks that host nothing more, so unreachable apps cost one timeout per host, not one per port and path"""
+    for x in (e, getattr(e, "reason", None), getattr(e, "__cause__", None)):
+        if isinstance(x, (TimeoutError, socket.timeout)):
+            return True
+        if isinstance(x, OSError) and x.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT):
+            return True
+        if isinstance(x, str) and "timed out" in x.lower():
+            return True
+    return "timed out" in str(e).lower()
 DETECT_EXTRA_PORTS = 5        # an app with more folders than answers: its usual ports +1..+5 are asked too
 DETECT_READ_MAX = 65536
 
@@ -15847,8 +15861,21 @@ def detect_arr_candidates(model, read=None):
         def read(n, path):
             if n not in arrs:
                 return []
-            r = Client(arrs[n][0], arrs[n][1], "?", n, True, retry_waits=[], timeout=DETECT_TIMEOUT * 2).get(path)
+            r = Client(arrs[n][0], arrs[n][1], "?", n, True, retry_waits=[], timeout=DETECT_TIMEOUT).get(path)
             return r if isinstance(r, list) else []
+
+    def read_lib(n):
+        """a library's two lists; one that doesn't answer the first is not asked the second (bounded wait)"""
+        got = {}
+        for path in ("/notification", "/downloadclient"):
+            try:
+                got[path] = read(n, path) or []
+            except Exception:                   # noqa: BLE001  one that doesn't answer adds nothing
+                break
+        return got
+    # the libraries read side by side: unreachable ones wait their timeout together, not one after another
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        lists = dict(zip(sorted(insts), ex.map(read_lib, sorted(insts))))
     out = []
     for n in sorted(insts):
         try:
@@ -15859,10 +15886,9 @@ def detect_arr_candidates(model, read=None):
         xhost = con_host or (url_host(own) if own and _DETECT_HOST_RX.match(own) and
                              _detect_local_host(own, "") == own else "")
         for path in ("/notification", "/downloadclient"):
-            try:
-                rows = read(n, path) or []
-            except Exception:                   # noqa: BLE001  one that doesn't answer adds nothing
+            if path not in lists.get(n, {}):
                 continue
+            rows = lists[n][path]
             for row in rows if isinstance(rows, list) else []:
                 if not isinstance(row, dict):
                     continue
@@ -15919,14 +15945,29 @@ def detect_apps(model, folders=None, get=None, candidates=None):
                 jobs.append((b, base, None))
 
     logins = {}
+    dead, dead_lock = set(), threading.Lock()     # hosts that timed out: asked nothing more (bounded wait)
 
     def probe(job):
         b, base, via = job
+        try:
+            hk = (urllib.parse.urlsplit(base).hostname or "").lower()
+        except ValueError:
+            hk = ""
         for path, ident in DETECT_PROBES[b]:
+            with dead_lock:
+                if hk in dead:
+                    break
             try:
                 st, hd, body = get(base + path)
+            except Exception as e:            # noqa: BLE001  nothing there
+                if hk and detect_host_unreachable(e):
+                    with dead_lock:
+                        dead.add(hk)
+                    break
+                continue
+            try:
                 ok, ver = ident(st, hd, body)
-            except Exception:                 # noqa: BLE001  nothing there, or not this app
+            except Exception:                 # noqa: BLE001  not this app
                 continue
             if ok:
                 if b in DETECT_LOGIN_PROBES:
@@ -32072,11 +32113,13 @@ def queue_removals(model, days):
         return out
     for f in names:
         try:
-            with open(os.path.join(d, f)) as fh:
+            with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     try:
                         r = json.loads(line)
                     except ValueError:
+                        continue
+                    if not isinstance(r, dict):
                         continue
                     old = r.get("old") if isinstance(r.get("old"), dict) else {}
                     if r.get("method") == "DELETE" and str(r.get("at") or "") >= cut and old.get("downloadId") and \
