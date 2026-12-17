@@ -166,5 +166,43 @@ class Invariants(unittest.TestCase):
                             T.tiered_score_invariants(m, "radarr", T.Builder(m, "radarr").build())))
 
 
+class PageWords(unittest.TestCase):
+    """the page names the new score keys and the file_marker feature in words, and the Large x264 level by its 1.0.9
+    meaning (files you own)"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, HERE)
+        import _testenv  # noqa: F401  each test starts clean (tests/_testenv.py)
+        import service
+        cls.S = service
+
+    def test_new_score_keys_have_words_and_a_group(self):
+        S = self.S
+        keys = ("x264_size_small", "x264_size_sweet", "x264_size_big", "unknown_x264_lift")
+        h = S.score_key_options(set(keys) | {"x264br"})
+        grp = h[h.index("<optgroup label='Bitrate and size'>"):]
+        grp = grp[:grp.index("</optgroup>")]
+        for k in keys:
+            self.assertIn(f"<option value='{k}'>", grp, k)
+        self.assertNotIn("Other", h)
+        self.assertNotIn("X264 size", h)
+        self.assertIn("x264 Bluray size: a bit small · 30", grp)
+        self.assertIn("x264 Bluray size: sweet spot (and x264 files you own) · 90", grp)
+        self.assertIn("x264 Bluray size: a bit big · 20", grp)
+        self.assertIn("x264 Bluray, other group (release) · 1,200", grp)
+        self.assertEqual(S.score_key_word("large264"), "Large x264 file you own (other group)")
+
+    def test_file_marker_feature_in_words(self):
+        w = " ".join(self.S.managed_features_words("radarr", {"app": "radarr"}, {"file_marker": True}))
+        self.assertIn("the file marker (needed for the x264 size rules: it tells a file you own from a release so "
+                      "your files keep their score and releases rank by size)", w)
+        self.assertNotIn("file marker,", w)
+
+    def test_large_level_is_files_you_own(self):
+        self.assertEqual(self.S.LARGE264_LEVEL_NAME, "Large x264 files (a size rule for files you own)")
+        self.assertNotIn("releases", self.S.LARGE264_LEVEL_NAME)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -39,28 +39,38 @@ class PlaceMath(unittest.TestCase):
                          ["x265 Prof", "x265 SEV", "x265 Sartre", "x265 QxR", "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
                           "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", S.LARGE264_LEVEL_NAME, "x265 Tier 7 (all three rows)",
                           "x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "x265 fallback / x265 Tier 8 (both rows)"])
+        # 1.0.9: the x264 tiers are 1800 / 1750 / 1700, under one upgrade step apart on purpose, and each is still
+        # its own level: just above x264 Tier 2 (1700) a Tier 1 release (1800) replaces the file, a Tier 2 (1750)
+        # doesn't
         above = {"prof": 5500, "sev": 5100, "sartre": 4600, "qxr": 4100, "taoe": 3600, "tigole": 3100,
-                 "large264": 2600, "mid": 2350, "t1": 2100, "t2": 1700, "t3": 1350, "compact": 1000}
+                 "large264": 2600, "mid": 2350, "t1": 2100, "t2": 1700, "t3": 1650, "compact": 1600}
         below = {"prof": 5100, "sev": 4600, "sartre": 4100, "qxr": 3600, "taoe": 3100, "tigole": 2600,
-                 "large264": 2350, "mid": 2100, "t1": 1700, "t2": 1350, "t3": 1000, "compact": 500}
+                 "large264": 2350, "mid": 2100, "t1": 1700, "t2": 1650, "t3": 1600, "compact": 500}
         for k, v in above.items():
             self.assertEqual(self.place(f"above:{k}"), v, k)
         for k, v in below.items():
             self.assertEqual(self.place(f"below:{k}"), v, k)
         # a rank that shares a level places the same (Tier 7's three formats, Tier 8's two)
         self.assertEqual(self.place("above:midweb"), 2350)
-        self.assertEqual(self.place("above:compact2"), 1000)
+        self.assertEqual(self.place("above:compact2"), 1600)
         self.assertEqual(self.place("never"), 5600)
         self.assertIsNone(self.place("default"))
 
     def test_upgrade_gap_holds_for_every_place(self):
         """just above K: a plain K release doesn't replace the file, the rank above's does; just below: K's does,
-        the rank under's doesn't. Never over the cutoff, never into another rank's band"""
+        the rank under's doesn't. Never over the cutoff, never into another rank's band, except between two x264
+        tiers, which 1.0.9 spaces closer than one upgrade step on purpose: there no score is both over the lower
+        tier and gap under the higher one, so the place sits under the lower tier's own score (it still doesn't
+        replace the file)"""
+        x264 = S.LEGACY_OWN_LEVEL_KEYS
+        close = lambda a, b: bool(set(a["keys"]) & x264 and set(b["keys"]) & x264 and a["lo"] - b["hi"] < self.gap)
+        self.assertEqual(sum(close(self.lv[i - 1], self.lv[i]) for i in range(1, len(self.lv))), 2)   # t1-t2, t2-t3
         for i, lv in enumerate(self.lv):
             k = lv["keys"][0]
             a = self.place(f"above:{k}")
             self.assertLess(lv["hi"] - a, self.gap, k)                        # K doesn't replace it
-            self.assertGreaterEqual(a, lv["hi"], k)                           # not inside K's band
+            if not (i and close(self.lv[i - 1], lv)):
+                self.assertGreaterEqual(a, lv["hi"], k)                       # not inside K's band
             if i:
                 self.assertGreaterEqual(self.lv[i - 1]["lo"] - a, self.gap, k)  # the rank above does
                 self.assertLess(a, self.lv[i - 1]["lo"], k)                    # and stays under its band
@@ -70,7 +80,8 @@ class PlaceMath(unittest.TestCase):
             self.assertGreaterEqual(lv["lo"] - b, self.gap, k)                # K replaces it
             if i + 1 < len(self.lv):
                 self.assertLess(self.lv[i + 1]["hi"] - b, self.gap, k)        # the rank under doesn't
-                self.assertGreaterEqual(b, self.lv[i + 1]["hi"], k)
+                if not close(lv, self.lv[i + 1]):
+                    self.assertGreaterEqual(b, self.lv[i + 1]["hi"], k)
 
     def test_close_ranks_are_one_level(self):
         # MeGusta/fallback 650 and Tier 8 600 are 50 apart: neither replaces the other, so one step
@@ -80,6 +91,23 @@ class PlaceMath(unittest.TestCase):
                          [(1100, 1100, "x264 Tier 3"), (650, 600, "x265 MeGusta / Tier 8")])
         self.assertEqual(S.legacy_place_score(lv, "below:megusta", 5600, 100), 500)   # both replace it
         self.assertEqual(S.legacy_place_score(lv, "above:compact", 5600, 100), 1000)  # neither does
+
+    def test_x264_tiers_stay_one_level_each(self):
+        # 1.0.9 spaces the x264 tiers 50 apart (under the upgrade step): still one level, one row, each; other ranks
+        # that close are still one level
+        raw = [(1800, "t1", "x264 Tier 1"), (1750, "t2", "x264 Tier 2"), (1700, "t3", "x264 Tier 3"),
+               (650, "megusta", "x265 MeGusta"), (600, "compact", "Tier 8")]
+        lv = S.legacy_levels(raw, 100)
+        self.assertEqual([x["name"] for x in lv], ["x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "x265 MeGusta / Tier 8"])
+        place = lambda p: S.legacy_place_score(lv, p, 5600, 100)
+        self.assertEqual((place("above:t2"), place("below:t1")), (1700, 1700))   # Tier 1 replaces it, Tier 2 doesn't
+        self.assertEqual((place("above:t3"), place("below:t2")), (1650, 1650))   # Tier 2 replaces it, Tier 3 doesn't
+        self.assertEqual(place("above:t1"), 5500)
+        self.assertEqual(place("above:compact"), 1600)
+        # x264 tiers at least a step apart (an owner's overrides) place as every other rank does
+        lv = S.legacy_levels([(1800, "t1", "a"), (1450, "t2", "b"), (1100, "t3", "c")], 100)
+        self.assertEqual([S.legacy_place_score(lv, f"above:{k}", 5600, 100) for k in ("t1", "t2", "t3")],
+                         [5500, 1700, 1350])
 
     def test_refusals(self):
         for bad in ("above:nope", "beside:mid", "", "above:", "above:MID"):
@@ -103,7 +131,7 @@ class WhereWords(unittest.TestCase):
         self.assertEqual(w["legacy264hq"], f"sits above {S.LARGE264_LEVEL_NAME}: a release ranked x265 Tier 6 (Tigole, "
                                            f"DarQ, LSt, HONE) or higher replaces it; {S.LARGE264_LEVEL_NAME} doesn't")
         self.assertEqual(w["legacy265"], "never replaced: it is at the cutoff, where the arr stops upgrading")
-        self.assertIn("x264 Tier 2 or higher", w["legacy264lo"])
+        self.assertIn("x264 Tier 3 or higher", w["legacy264lo"])          # 1.0.9: Tier 3 is 1700
         self.assertEqual(S.legacy_where_words(5500, L["levels"], 5600, 100), "above every rank: no ranked release "
                                                                              "replaces it")
         self.assertTrue(S.legacy_where_words(500, L["levels"], 5600, 100).startswith("below every rank"))

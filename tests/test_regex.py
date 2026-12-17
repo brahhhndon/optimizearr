@@ -15,6 +15,20 @@ INST = {"radarr": os.environ.get("ARRTOOL_TEST_RADARR", "radarr"),
         "sonarr": os.environ.get("ARRTOOL_TEST_SONARR", "sonarr")}
 
 
+def fixture_formats(cfs, case, app):
+    """the formats a fixture matches. A release: its title, a trailing media extension stripped (the arr's parser
+    does that). A file ("file" key): true means "t" is the file's own name; a string is the file name and "t" the
+    file's scene name. Title conditions see the file name too, as the arr scores a stored file."""
+    ctx = dict(case.get("ctx", {}))
+    f = case.get("file")
+    if not f:
+        return T.evaluate(cfs, case["t"], app, **ctx)
+    name = f if isinstance(f, str) else case["t"]
+    if not T.ARR_MEDIA_EXT_RX.search(name):
+        raise AssertionError(f"fixture file {name!r} has no media extension")
+    return T.evaluate(cfs, T.release_title(case["t"]), app, filename=name, **ctx)
+
+
 class FixtureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -28,8 +42,12 @@ class FixtureTests(unittest.TestCase):
         names = set(R["cfs"])
         fails = []
         for case in self.fx[app]:
-            ctx = dict(case.get("ctx", {}))
-            got = T.evaluate(cfs, case["t"], app, **ctx)
+            got = fixture_formats(cfs, case, app)
+            if "score" in case:
+                total = sum(R["scores"].get(n, 0) for n in got)
+                if total != case["score"]:
+                    fails.append(f"SCORE {total} (want {case['score']}) for {case['t']!r}"
+                                 f"{' (file)' if case.get('file') else ''} {case.get('ctx', {})} (got {sorted(got)})")
             for m in case.get("must", []):
                 self.assertIn(m, names, f"fixture names unknown format '{m}'")
                 if m not in got:
@@ -114,14 +132,38 @@ class FixtureTests(unittest.TestCase):
                     self.assertGreaterEqual(tier[a] - tier[b], 500, (app, a, b))
                     self.assertLess(tier[b] + stack, tier[a], (app, bluray, a, b, stack))
 
-    def test_large_x264_sits_between_tier_7_and_tier_6(self):
-        """a Large x264 release with every bonus stays under Tier 6; Tier 7 with every bonus never upgrades a
-        protected Large or LEGACY264HQ file (only Tier 6 and up do, docs/tiers.md 'Legacy labels')"""
+    def test_large_x264_file_sits_between_tier_7_and_tier_6(self):
+        """1.0.9: Large x264 is for files you own. A big unknown-group x264 FILE with every bonus stays under Tier 6;
+        Tier 7 with every bonus never upgrades a kept Large or LEGACY264HQ file (only Tier 6 and up do, docs/tiers.md
+        'Legacy labels'). The release side (spec I4/I5): the same big x264 as a release gets the lift, never Large,
+        and with every bonus ranks under the lowest listed x264 release (Tier 3 Hulu, stereo) and over Tier 8."""
+        big = {"radarr": ("Movie (2019) [Bluray-1080p][x264]-RANDOGRP.mkv", "Movie.2019.1080p.BluRay.x264-RANDOGRP", 20),
+               "sonarr": ("Show - S01E01 - Pilot [Bluray-1080p][x264]-RANDOGRP.mkv",
+                          "Show.S01E01.1080p.BluRay.x264-RANDOGRP", 6)}
+        lift_cf, large_cfs = "x264 Bluray (other group, release)", {"Large x264 (other group)", "Large x264 Bluray source"}
         for app in ("radarr", "sonarr"):
             R, S, _ = self.tiebreakers(app, True)
+            cfs = list(R["cfs"].values())
             tier = {t: S[cf] for t, cf in R["tier_cf"].items()}
             step = R["thresholds"]["minUpgradeFormatScore"]
             large = S["Large x264 (other group)"]
+            fname, release, gib = big[app]
+            got = T.evaluate(cfs, T.release_title(fname), app, filename=fname, size_gib=gib)
+            self.assertLessEqual(large_cfs, got, (app, "file"))
+            self.assertNotIn(lift_cf, got, (app, "file"))
+            got = T.evaluate(cfs, release, app, size_gib=gib)
+            self.assertIn(lift_cf, got, (app, "release"))
+            self.assertFalse(large_cfs & got, (app, "release"))
+            # release ceiling: a repack never gets a size band, so the most an unknown release adds is the larger
+            _, _, bstack = self.tiebreakers(app, True)
+            repack = max(S[n] for n in ("Repack/Proper", "Repack v2", "Repack v3"))
+            band = max(S[n] for n in ("x264 Bluray size: a bit small", "x264 Bluray size: sweet spot",
+                                      "x264 Bluray size: a bit big"))
+            unknown = (S[lift_cf] + bstack - repack + max(repack, band)
+                       - S["x265 Bluray source"] + S["x264 Bluray source"])
+            lowest = S["x264 Tier 3"] + S["Streaming service: Hulu (penalty)"] + S.get("Audio stereo only", 0)
+            self.assertLess(unknown, lowest, app)
+            self.assertGreater(S[lift_cf] + S["x264 Bluray source"], tier["compact"] + S["x265 Bluray source"], app)
             for bluray in (True, False):
                 _, _, stack = self.tiebreakers(app, bluray)          # Large x264 is never a season pack
                 _, _, tstack = self.tiebreakers(app, bluray, season_pack=True)
