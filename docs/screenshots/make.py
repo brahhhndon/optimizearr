@@ -2334,6 +2334,19 @@ def big_fleet_findings(sd):
                     if k[0] == hd and (v["title"], v["year"]) not in has4k)[:30]
         if ex:
             c["only_hd_titles"], c["only_hd_ids"] = [t for t, _ in ex], [i for _, i in ex]
+        # 1.0.9 item 8: how each example's other side was looked up, and one title whose 1080p copy sits under
+        # another entry (Radarr matched its folder to another movie), as arrtool's coverage() writes them
+        idw = "TVDb" if str(uhd).startswith("sonarr") else "TMDb"
+        c["matched_by"] = idw
+        for side in ("4k", "hd"):
+            c[f"only_{side}_lookup"] = [f"{idw} {70000 + i}: none; IMDb: none; folder: none; title and year: none"
+                                        for i, _ in enumerate(c.get(f"only_{side}_titles") or [])]
+        if uhd == "radarr-4k":
+            c["elsewhere"] = 1
+            c["elsewhere_titles"] = [{"uhd_title": "Night Harbor (2004)", "uhd_id": None, "uhd_key": 81234,
+                                      "hd_title": "Night Harbor: The Making Of (2004)", "hd_id": None, "hd_key": 91234,
+                                      "how": "TMDb 81234: none; IMDb: none; folder: Night Harbor: The Making Of "
+                                             "(2004), TMDb 91234"}]
     wj(os.path.join(sd, "fleet.json"), fl)
 
 
