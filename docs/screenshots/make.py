@@ -85,12 +85,12 @@ SEVERANCE_EPS = ["Good News About Hell", "Half Loop", "In Perpetuity", "The You 
 
 TIER_OF = {"Prof": "x265 Prof", "SEV": "x265 SEV", "QxR": "x265 QxR", "TAoE": "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
            "Tigole": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", "FLUX": "x264 Tier 1", "CtrlHD": "x264 Tier 1",
-           "NTb": "x264 Tier 2",
+           "NTb": "x264 Tier 1",
            # the labels Optimizearr gives a file itself (the big demo's legacy imports): each earns its own format
            "LEGACY264": "Legacy import x264", "LEGACY265": "Legacy import x265",
            "LEGACY264HQ": "Legacy import x264 (high bitrate)", "LEGACY264LO": "Legacy import x264 (low bitrate)"}
 # what those formats score (data/tiers.json's legacy264, legacy265, legacy264hq, legacy264lo)
-LEGACY_SCORE = {"LEGACY264": 1950, "LEGACY265": 5600, "LEGACY264HQ": 2450, "LEGACY264LO": 1050}
+LEGACY_SCORE = {"LEGACY264": 1990, "LEGACY265": 5600, "LEGACY264HQ": 2450, "LEGACY264LO": 1050}
 
 
 POSTERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo-posters")
@@ -183,7 +183,7 @@ def movie_files():
     groups = [("Prof", "x265", "Bluray-1080p", 5200, 0.045), ("SEV", "x265", "Bluray-1080p", 4700, 0.05),
               ("QxR", "x265", "Bluray-1080p", 3700, 0.06), ("TAoE", "x265", "Bluray-1080p", 3200, 0.055),
               ("Tigole", "x265", "Bluray-1080p", 2700, 0.05), ("FLUX", "x264", "WEBDL-1080p", 1800, 0.06),
-              ("NTb", "x264", "WEBDL-1080p", 1450, 0.055), ("CtrlHD", "x264", "Bluray-1080p", 1800, 0.11)]
+              ("NTb", "x264", "WEBDL-1080p", 1800, 0.055), ("CtrlHD", "x264", "Bluray-1080p", 1800, 0.11)]
     rows = []
     for i, (mid, title, year, tmdb, rt) in enumerate(MOVIES):
         g, codec, q, score, gbm = groups[(i * 5) % len(groups)] if mid not in (7, 12, 22, 23) else \
@@ -213,7 +213,7 @@ def movie_files():
 def episode_files():
     rows = []
     groups = {"sonarr": [("Prof", "x265", 5200, 0.012), ("SEV", "x265", 4700, 0.014), ("QxR", "x265", 3700, 0.016),
-                         ("NTb", "x264", 1450, 0.028), ("FLUX", "x264", 1800, 0.03)],
+                         ("NTb", "x264", 1800, 0.028), ("FLUX", "x264", 1800, 0.03)],
               "sonarr-anime": [("Prof", "x265", 5200, 0.010), ("SEV", "x265", 4700, 0.011)]}
     for lib, shows in (("sonarr", SERIES), ("sonarr-anime", ANIME)):
         for k, (sid, title, year, tvdb, seasons, eps, rt) in enumerate(shows):
@@ -516,7 +516,7 @@ def write_upgrades(sd):
            5.4, 11.8),
         up("Interstellar (2014)", "Interstellar.2014.IMAX.1080p.BluRay.x265-SEV", 0.4, "x265 SEV", "x265 QxR", 4700,
            3700, 8.6, 11.2, old_codec="x265"),
-        up("Whiplash (2014)", "Whiplash.2014.1080p.BluRay.x265-Prof", 1.2, "x265 Prof", "x264 Tier 2", 5200, 1450,
+        up("Whiplash (2014)", "Whiplash.2014.1080p.BluRay.x265-Prof", 1.2, "x265 Prof", "x264 Tier 1", 5200, 1800,
            4.1, 9.7),
         up("Sicario (2015)", "Sicario.2015.1080p.BluRay.x265-QxR", 2.3, "x265 QxR", "x264 Tier 1", 3700, 1800, 6.9,
            12.4),
@@ -532,7 +532,7 @@ def write_upgrades(sd):
     sonarr_recent = [
         up("Slow Horses S04E06", "Slow.Horses.S04E06.1080p.ATVP.WEB-DL.DDP5.1.H.264-FLUX", 0.2, "x264 Tier 1", None,
            1800, None, 2.9, None, codec="x264", old_codec="", change="new"),
-        up("The Bear S03", "The.Bear.S03.1080p.BluRay.x265-SEV", 0.9, "x265 SEV", "x264 Tier 2", 4700, 1450, 11.6,
+        up("The Bear S03", "The.Bear.S03.1080p.BluRay.x265-SEV", 0.9, "x265 SEV", "x264 Tier 1", 4700, 1800, 11.6,
            24.5),
         up("Andor S01", "Andor.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200, 1800, 19.8, 41.2),
         up("Chernobyl S01", "Chernobyl.S01.1080p.BluRay.x265-Prof", 4.4, "x265 Prof", "x265 QxR", 5200, 3700, 7.4,
@@ -540,7 +540,7 @@ def write_upgrades(sd):
     ]
     anime_recent = [
         up("Frieren: Beyond Journey's End S01", "Sousou.no.Frieren.S01.1080p.BluRay.x265-Prof", 1.7, "x265 Prof",
-           "x264 Tier 2", 5200, 1450, 13.1, 31.0),
+           "x264 Tier 1", 5200, 1800, 13.1, 31.0),
     ]
 
     def space(s7, s30, n7, n30, grew=0):
@@ -549,8 +549,8 @@ def write_upgrades(sd):
     loop = {"key": 25, "item": 25, "title": "Edge of Tomorrow", "year": 2014,
             # the flags arrtool's upgrade report writes for this chain (arrtool.upgrade_ledger): its words, no scores
             "flags": ["imported 3 times in 30 days", "score went down", "x265 replaced by x264"],
-            "chain": [{"date": at(21), "tier": "x265 QxR", "score": 3700, "change": "up", "old_tier": "x264 Tier 2",
-                       "old_score": 1450, "old": "Edge.of.Tomorrow.2014.1080p.WEB-DL.DDP5.1.x264-NTb",
+            "chain": [{"date": at(21), "tier": "x265 QxR", "score": 3700, "change": "up", "old_tier": "x264 Tier 1",
+                       "old_score": 1800, "old": "Edge.of.Tomorrow.2014.1080p.WEB-DL.DDP5.1.x264-NTb",
                        "release": "Edge.of.Tomorrow.2014.1080p.BluRay.x265-QxR"},
                       {"date": at(13), "tier": "x264 Tier 1", "score": 1800, "change": "down", "old_tier": "x265 QxR",
                        "old_score": 3700, "old": "Edge.of.Tomorrow.2014.1080p.BluRay.x265-QxR",
@@ -3104,7 +3104,7 @@ def big_upgrades(svc, sd):
     br = random.Random(31)
     plan = {"radarr": 1330, "sonarr": 1112, "radarr-kids": 400, "sonarr-docs": 250, "radarr-anime": 16}
     tiers = [("x265 Prof", 5200, "Prof"), ("x265 SEV", 4700, "SEV"), ("x265 QxR", 3700, "QxR")]
-    olds = [("x264 Tier 1", 1800, "FLUX"), ("x264 Tier 2", 1450, "NTb"), ("x265 Tier 6", 2700, "DarQ")]
+    olds = [("x264 Tier 1", 1800, "FLUX"), ("x264 Tier 1", 1800, "NTb"), ("x265 Tier 6", 2700, "DarQ")]
     hist, rows_by = [], {}
     k = 0
     for lib, n in plan.items():

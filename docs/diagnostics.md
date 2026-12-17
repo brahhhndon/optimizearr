@@ -116,6 +116,9 @@ On the page, every queued download, and each history row on a title page, has an
 | A 720p or SD release sits above a good 1080p x264 | A legacy label or tier match without a resolution condition, or a missing size floor | Run `audit`; enable `size_floor` |
 | Good x265 file "upgraded" to x264 | The **file** scores 0 because its name has no codec or group | The naming fix (below) |
 | AMIABLE / KNiVES / FHC_CREW scored as Large x264 instead of their tier | Group missing from `x264_groups` | Add it, plus a fixture |
+| A big x264 release from an unknown group scores about 1300 in Interactive Search, but 2515 once it is your file | By design since 1.0.9: a release is ranked on merit (the 1200 lift), a file you own keeps Large x264 | [tiers.md](tiers.md#how-size-and-unknown-groups-score-109) |
+| On Radarr 7 / Sonarr 5, importing a big unknown release you picked by hand over a better-scored file is refused | The release scores about 1300, the file 2515: a file you own is never replaced by a lower score | Pick a listed group's release, or keep the file |
+| Every file lists `File on disk` (0 points) | The file marker (1.0.9): it tells a stored file from a release | Nothing to fix; `features.file_marker: false` removes it and the size rules |
 | A season pack got no bonus from a format you made | A release-type condition on that format | List the format in the library's `drop_release_type_specs` |
 | A hand-made bonus format still skips packs | Its title regex needs an episode number (e.g. `S5[0-9]E[0-9][0-9]`) | `set_spec_values` on that instance: `{"<format>": {"<condition name>": "<new regex>"}}`; `plan` shows the change |
 | The same episode downloads again and again | Two formats flip-flopping across the cutoff | Raise `minUpgradeFormatScore`; check `queue-review` |
@@ -177,7 +180,9 @@ Movie/Series Editor (it moves files on disk; check your media server afterwards)
 
 - Read only libraries (`protect`) have zero planned writes.
 - Lossless variants score the zeroed ranks (tiers) at 0 and keep the rest. Efficient variants have their compact scores and cutoff 2200. Keep variants have upgrades off.
-- The Large x264 format exists, has the configured minimum size and, on Sonarr, the season-pack exclusion.
+- The Large x264 format exists, has the configured minimum size and, on Sonarr, the season-pack exclusion, and (with the file marker on) only matches a file on disk, never a release.
+- Verify X9 (the file marker): `File on disk` is there at 0, stored files list it, a test release with and without `.mkv` does not list it or the file-only formats ([write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109)).
+- The x264 tiers are under one upgrade step apart (1800, 1750, 1700), the size bonuses are under one step, an unknown group's lift stays under every listed group and over Tier 8, and Tier 7 replaces every listed x264 file: a `score_overrides` value that breaks one stops the plan with the reason.
 - x264 Tier 2 contains every group the data lists for it. This guards against a stale list being re-added.
 - No x264 format matches a known x265 title.
 - Season pack (prefer) has the same score in every profile.

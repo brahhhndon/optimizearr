@@ -49,6 +49,8 @@ deletes that one file and searches again, and asks first):
   rests 90 days and is listed as "the search didn't fix it".
 
 A file that is also far below its profile's best rank is usually already in `cf_score` (or `x264`), which come first.
+
+The `x264` lane is unchanged by the size rules in 1.0.9: every x265 Tier 7 release still beats every x264 release and replaces every listed x264 file (a Tier 7 release with an edition tag it lacks is the one exception: an edition file is not swapped for a plain cut), and a big x264 file you own from an unknown group keeps Large x264 (2450). What changed is the other way round: a *new* big x264 Bluray release from an unknown group now scores about 1300, under every listed group, so the arr no longer grabs it over a better-ranked file ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
 `sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
 day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.
 

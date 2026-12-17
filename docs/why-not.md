@@ -38,6 +38,10 @@ If the answer is "nothing better exists yet", **Skip in upgrade search** (7, 30,
 title, and **Stage: Keep this copy** stops upgrades for it altogether. How the lanes work:
 [upgrade-search.md](upgrade-search.md).
 
+## A file and a release score differently
+
+Since 1.0.9 the same name can score differently as a release (what Interactive Search shows) and as a file you own. A big x264 Bluray from a group no list knows scores about 1300 as a release and 2515 as your file; a listed group's x264 file scores the sweet-spot bonus (`x264 kept`) whatever its size, while its Bluray release scores by size. The tool tells them apart with the 0-point format `File on disk` (the file name ends in `.mkv` or another media extension). **Explain** on a history row scores the release; a title's files score as files. An owned file never scores lower than before ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
+
 ## What if
 
 The ranks are one person's taste in encoders ([tiers.md](tiers.md)). Before you move a release group to another

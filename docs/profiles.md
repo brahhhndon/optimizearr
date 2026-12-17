@@ -140,6 +140,8 @@ plan. Plan lists each change as `QUALITY SIZE ...`.
 - **The size floor** (`features.size_floor`, 10 MB/min for the 1080p WEB/HDTV/Bluray qualities) leaves a quality
   whose `min` you declare alone: your value wins, and plan says so in a `note:` when it is under the floor.
 
+The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)) is a score, not a quality size, so it is not set here. The arr's last tie-break takes the larger release when two score the same, which happens past the bands (a 30 GiB listed Bluray ties a 3-6 GiB one at +0): set a `preferred` size for Bluray-1080p (MB per minute) if you want the arr to lean smaller there. Optimizearr never sets it for you.
+
 The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
 GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only
 libraries have no form).

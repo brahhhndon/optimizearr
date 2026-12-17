@@ -270,6 +270,7 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 | `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). `plan` says so when no profile would use the formats |
 | `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |
 | `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
+| `features.file_marker: false` (default on) | Keeps 1.0.9's re-scored x264 tiers but builds no `File on disk` marker and no size rules: the plan's way out if the round-2 check of the marker refuses. Without it, a file you own and a release from the same group can't be told apart, so big unknown x264 releases are not lowered and listed Bluray releases get no sweet-spot bonus. See [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109) |
 | `features.hq_label` + `relabel-hq` | x264 files at or above `hq_gbh` GB/h but under the Large x264 size get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
 | `"group_relabel": {"E": "RealGroup"}` + `relabel-groups` | Stores a group under its real name when it tags releases with something else, so renamed files carry it. Allowed on rename-only libraries too, but refused wherever any format would score the file differently after the change |
 | `"mode": "addon"` (+ `features.language_blocks`) | A library whose own formats and profiles stay as they are (e.g. 4K TV): the tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, and with `language_blocks` Polish voice-over and AI dubs in any language) and sets only their scores. It never deletes or rewrites a format it didn't build there |
@@ -290,6 +291,7 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 - **Configarr:** paste `dist/configarr/<app>.yml`. The definitions are inline, so you don't need a custom guide repo.
 - **Recyclarr:** add this repo as a custom guide source, then use `dist/recyclarr/<app>.yml`. See [docs/FAQ.md](FAQ.md).
 - **Profilarr:** `dist/profilarr/` is a Profilarr v2 database (pcd.json + ops). Copy it into a repo of its own and add that in Profilarr. See [docs/kubernetes.md](kubernetes.md#profilarr).
+- **No rollout gate here.** The exports carry the 1.0.9 size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, and nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds).
 - **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the upgrade search. Those need the tool, not just its exported formats.
 
 ## Undoing and uninstalling
