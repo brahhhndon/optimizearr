@@ -3,6 +3,117 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.8 (2026-12-16)
+
+A page that is easier to read and work through, and a few more things To fix can do. Every list sorts and filters
+with plain links, one finding that repeats is one row, buttons and colours follow one set of rules, and numbers agree
+from page to page. One new writer, off until you turn it on through a red confirm; nothing else turns itself on.
+
+**Numbers that agree**
+- Mis-scored files, To fix, Status, Setup, the sidebar badge, Looping titles and Indexers each show one number for one
+  quantity. A To fix tab says *45 of 185* when a library filter is on (the 185 is what the sidebar and Status count).
+  A report from before the update is left out of a tab's number and said apart, with its **Check again**.
+- Setup's *Turn on the upgrade search* follows the search's real state: on but stopped by you shows amber and is not
+  counted as done. An optional step that was skipped is grey; the step circles no longer overflow at 10 and 11.
+
+**To fix you can work through**
+- **Sort and filter links** on every tab (Suggested order, Title A-Z, Newest first, Biggest saving, Library); Storage
+  ideas start at the biggest saving; Suggestions put what waits on a decision first.
+- **Group rows:** one finding in several places (a season's episodes, a library's legacy-labelled *just not first*
+  titles, one arr setting changed in several libraries) is one row with **See the N titles**, counted once. Each
+  *What to do* band has **Select all N in this group**.
+- **Bulk bar** under each section, kept in view while you scroll, counting *N ticked*, with **Hide selected for 30
+  days** and **Hide selected for good** (up to 200 rows; never a Broken now row). Section pills with counts and a
+  **Top ↑** link replace the link grid.
+- **Filed as fine** says a shared reason once, with the titles under it. A legacy import's *English is in the file,
+  just not first* rows are one group row with **Let the upgrade search replace these N…**.
+- A row's id is built from report facts, so rewording or regrouping no longer brings a hidden row back as new; rows
+  hidden under an old id stay hidden.
+- **Suggested tier for a new release group:** *New release groups to place* says "Suggested: x265 Tier 7 (based on 3
+  grabs...)" from your own grabs only (nothing is fetched), picks it only when enough grabs agree, and never stages it
+  for you; its dropdown, button and More line up.
+
+**Arr settings changed, in plain words**
+- Each row says what changed in the arr's own words, why it matters, who likely did it and how to set it back, with
+  **Open in Radarr / Sonarr / Prowlarr** at the right page. The exact text is in a fold.
+- A change Optimizearr made itself (an Apps fix, Set the suggested priorities, a Keep it fixed switch) is filed as
+  fine ("Made by Optimizearr at ..."), not counted.
+- A change that touches a safety rule (Remove Completed or Remove Failed on a Usenet client, a root folder, a remote
+  path mapping, who can log in) is a Problems row, no longer a Suggestion.
+- **Reject Blocklisted Torrent Hashes While Grabbing** is now compared (it was hidden as a secret because of its
+  name); it holds no secret.
+
+**Low-score path (dubbed, no subtitle, left as they are)**
+- **New writer `relabel-real`** (off by default): To fix → Dubbed and Subtitles rows whose file has a real release
+  group get **Let the upgrade search replace the dub…** or **try another copy…**: a red confirm that gives the file
+  the `LEGACYREPLACE` label so the upgrade search replaces it. Off until **Settings → Rules → Subtitle check → Turn
+  the low score for these files on…** (`sub_audit.low_score_real_groups`, default `false`). At most 50 files a press,
+  Read only and add-on libraries refused, a dry run first that lists each file and the release the arr's history says
+  it came from (and whether that release could be grabbed again), **Undo this run…** on Activity log → Undo. The
+  Subtitles confirm says that nothing in the scoring looks for subtitles. CLI: `relabel-real` (84 commands now).
+- **Left as they are** rows give one next step: **Monitor this title…** / **Monitor season N…**, an unmonitored
+  episode (the check now looks at episodes), or **Apply the plan first**. A Monitor… confirm says that monitoring
+  turns on the arr's own search and that a title Leaving Soon unmonitored counts as kept once monitored again.
+  Read only and add-on libraries say why a row has no button.
+- A file labelled `LEGACYREPLACE` keeps its name in every rename (`rename-apply`, the title page's Rename…), and
+  `rename-plan` lists such files apart. The subtitle check's report keeps one row per file.
+
+**Checks that read more**
+- **Shorter than expected:** a file is judged against the episode's own runtime (Sonarr's) and, when two
+  measurements disagree, integrity-scan's ffprobe duration or Plex, Jellyfin or Emby's: a file that reads full length
+  is filed as fine with the measurement.
+- **Mixed resolutions:** `doctor`, `verify` and the Profiles page warn when a scored quality profile groups several
+  resolutions (the arr then ranks 720p and 1080p by score alone). docs/tiers.md explains the fix.
+
+**Interactive Search**
+- A torrent with no seeders gets a *no seeds* badge and a dimmed row (1-2: *few seeds*); leechers are shown
+  (*seeders / leechers*, *?* when the indexer didn't say, a dash for Usenet). **Grab anyway…** asks first.
+  **Most seeders first** and **Hide no seeds** are links above the list; nothing is hidden or reordered unless picked.
+
+**Ranks in one library**
+- **Move a group in one library only:** What if, Changes' Move a group and `what-if --move GROUP=TIER --library
+  NAME` rank a group differently in one Managed library (Edge2020 up in Disney only); only that library's formats
+  change. `rank-moves.json` becomes **schema 2** with a `libraries` section; a file with no library move is still
+  written as schema 1 so 1.0.7 can read it. Roll back… works across the change. A file with a newer schema stops
+  every command in one sentence naming the version that wrote it. `verify` fails for a library whose saved move
+  can't be laid on, so the sweep stays locked.
+
+**Look and feel**
+- **Button roles:** primary (filled green, one per card), secondary (outline), quiet (words only), danger (red
+  outline), off (dashed), link (with → when it opens a page). A colour meaning each: amber needs you, red is broken
+  or can't be undone, grey is when you have time. Status' verdict is **Review N problems →**; tiles colour only when
+  something isn't fine; a **Disk** tile shows the free space of the library that fills first and the weeks left.
+  The sidebar's foot says the upgrade search's state, Report only and free space.
+- **Tasks:** sortable headings (Job, Result, Last run, Took, Next), filter chips (Findings, Failed or needs a
+  setting, Writers, Off), one short line a job, Took right-aligned.
+- **Activity log:** a write is one row (attempt and outcome together), named by its title with what changed, a run's
+  writes are one line with a count; **Runs and how to undo them** is at the top. **Apps** and **Indexers** sort and
+  filter their tables and say a column that is the same for every row once, above its table.
+- **Settings:** each card is its own form (**Saves this card only**, *Saved at 14:05*); a **Report only** card;
+  **Turn Leaving Soon on…** (a red confirm) replaces hand-editing a file in Leaving Soon's step 2; Full width is a
+  field of the General card; keys read from the arrs' own settings fold into one row; Help's A-Z letters stay in view.
+- **Profiles** opens only the library with something to see (a change on the next Apply, a staged edit) and lists an
+  Allowed quality per line. **Changes** shows the libraries that change first, the rest in one quiet fold.
+  **Upgrades** marks a "worse" copy that only beat a legacy import label's score (*replaced a legacy label*) and can
+  show real downgrades alone.
+- Tables fit their cards (Storage, Legacy labels), Storage's pager jumps to a page, long tables keep their
+  header in view, empty lists are one quiet line with the next step, and every link, button and field shows a ring
+  for the keyboard and a hover.
+- **Phone:** To fix keeps its filter and checks behind one *Filter, sort and checks* line so the first screen shows
+  rows; a row's buttons and More share a line; the count sits beside Menu; Tasks is short rows.
+
+**Upgrading from 1.0.7**
+- No setting is turned on for you, and your config is kept. `sub_audit.low_score_real_groups` starts off.
+- Reports from before 1.0.8 re-run by themselves. A Dubbed or Subtitles row from an older subtitle check says it
+  has no file details yet: run **Check again** before using the new button.
+- `rank-moves.json` is rewritten as schema 2 only when you stage a one-library move. Before downgrading to 1.0.7,
+  take such a move out (**Stage: every library's rank**) or Roll back… to an earlier copy.
+
+**Safety**
+- One new write gate (`relabel-real`, docs/write-gates.md): its own exact shape, a journal row before each send, a
+  cap of 50 a press, a re-check right before each write, an undo, and refused while Report only is on. The
+  one-library rank move is the same staging into the same file, with the writer's version stamped in it.
+
 ## Version 1.0.7 (2026-12-16)
 
 A setup that configures itself and stays right. After every fix or Settings save the page re-runs the read-only check

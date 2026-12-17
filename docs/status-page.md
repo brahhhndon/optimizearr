@@ -1151,6 +1151,12 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
 
 The jobs in detail:
 
+- **Sort and filter (1.0.8):** the headings Job, Result, Last run, Took and Next are links that sort the list (a
+  second press reverses it; a job with no time goes last either way), and a row of filter chips shows All, Findings,
+  Failed or needs a setting, Writers or Off. Each job keeps its name and badge with one short line under it (its
+  first sentence; the lead-in "Reads only." is its badge), Schedule links beside it, and on a phone a short card.
+  Both choices are in the address, so a sorted or filtered list can be linked to; anything else in the address is
+  ignored.
 - **Run all out of date (N)** and **Run all read-only checks (N)** sit above the jobs: the first queues every
   read-only check whose result is from before the update or the last Apply, or stopped on a setting saved since; the
   second every read-only check that is on, with a rough time from their last runs. No confirm page (nothing changes),
