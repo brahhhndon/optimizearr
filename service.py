@@ -35730,7 +35730,7 @@ def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
     lab.update(labels or {})
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
-    # the recommended one is the filled button (its aria label says "recommended"): no tag beside it
+    # the recommended one is the quiet row primary outlined in green (its aria label says "recommended"): no tag
     return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c],
                              "small pri rowpri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
@@ -35948,7 +35948,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
            f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
-           "does this).</li><li>The filled button on each row is the choice we recommend.</li></ul>",
+           "does this).</li><li>The button outlined in green on each row is the choice we recommend.</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
@@ -70790,6 +70790,10 @@ CSS += (
     # recommended button on every row: the quiet row primary (pri rowpri), never filled; the facts above Changes'
     # table one a line
     "ul.fmtfacts{margin:4px 0 8px;padding-left:20px}ul.fmtfacts>li{margin:2px 0}"
+    # (1.0.9 screenshots) not filled, but still told apart from Stop scoring it, as the facts above the table say:
+    # a green outline and green words (the row primary's own tonal colors), on hover too
+    "table.fmttab td button.pri.rowpri.fkrec,table.fmttab td button.pri.rowpri.fkrec:hover{color:var(--accent);"
+    "border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}"
     # the Profiles-vs-plan note when the plan is the newer read: neutral (nothing to fix), a line a fact
     "div.note#profiles-vs-plan{border-left:3px solid var(--line2);padding:2px 0 2px 12px;margin:8px 0}"
     "div.note#profiles-vs-plan>p{margin:2px 0}"

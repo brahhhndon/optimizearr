@@ -203,6 +203,15 @@ class SmallFixes(unittest.TestCase):
         self.assertIn("'small pri rowpri fkrec'", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"],
                                                                   first="keep"))
 
+    def test_m9_the_recommended_format_choice_is_still_told_apart(self):
+        # quiet (never filled), but the facts above Changes' table say how to spot it, and the CSS keeps that true
+        self.assertIn("table.fmttab td button.pri.rowpri.fkrec,table.fmttab td button.pri.rowpri.fkrec:hover"
+                      "{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}", S.CSS)
+        with open(S.__file__, encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn("The filled button on each row", src)
+        self.assertIn("The button outlined in green on each row is the choice we recommend.", src)
+
     def test_m10_running_and_queued_is_phone_cards(self):
         h = S.page("Tasks", S.run_queue_html([{"job": "audit", "state": "waiting", "pos": 1, "src": "Run all"}],
                                             None))
