@@ -1017,7 +1017,16 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   then each library's findings), the settings matrix and 4K coverage, the read-only arrs (Lidarr, Readarr and
   Whisparr: version, health, naming and media-management settings; never written), settings that differ between
   siblings, Prowlarr (its own health and one line on its indexers, linking Indexers), Download clients, other apps,
-  Settings changed, Detect deletions and **Changed from this page**. Under the count of apps checked, one line names
+  **Recommendations**, Settings changed, Detect deletions and **Changed from this page**. **Recommendations** (1.0.9)
+  lists other tools that do one of Optimizearr's jobs (queue cleaners, upgrade searchers, format syncers, torrent
+  managers), recognised from local data only: each arr's connections, Look for apps' folders and addresses, and the
+  warnings on Queue and To fix. Each card says what the tool is, the warnings it can cause ("seen now" when they show
+  today), what turning it off would change and how, in that tool's own settings; read only and suggestion only. A
+  warning with no tool recognised gets a generic card. **This is mine, stop telling me** hides a card (the page's own
+  state, journaled; Show again under *Hidden*). One line under the summary points to it; it never adds to the counts
+  or the sidebar badge. Elsewhere, a warning whose cause is outside Optimizearr (a grab loop's next step, an app found
+  by Look for apps that would double a job) is a **Recommendation:** line rather than amber text, linking here when
+  another tool may be the cause. Under the count of apps checked, one line names
   the Radarr/Sonarr libraries among them set to Read only: Optimizearr never changes their formats, profiles or
   scores, so Changes leaves them out; the fix buttons on Apps still work on them (each asks first). Every section
   folds, open when it has something to look at. Every row says what it means in plain words, and its Fix cell opens

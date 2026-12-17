@@ -616,8 +616,18 @@ def write_queue(sd):
     delayed = [{"instance": "sonarr", "title": "Severance", "seriesId": 103, "queue_id": 421,
                 "release": "Severance.S02E08.1080p.BluRay.x265-SEV", "protocol": "usenet",
                 "status": "delay", "downloadId": "delay-421"}]
+    # 1.0.9: one grab loop another tool marked failed, and that tool's connection in Sonarr (Apps → Recommendations)
+    loops = [{"instance": "sonarr", "key": "112:9001", "title": "Slow Horses", "grabs": 4, "imported": 0,
+              "failed": 4, "app_name": "Sonarr",
+              "why": [["marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)", 4]],
+              "said": [], "hint": T.GRAB_LOOP_OTHER_TOOL.replace("{App}", "Sonarr"),
+              "releases": ["Slow.Horses.S04E02.1080p.WEB.h264-ETHEL", "Slow.Horses.S04E02.1080p.WEB.x265-MeGusta"]}]
+    wj(os.path.join(sd, T.ARR_SETTINGS_DIR, "sonarr.json"), {"version": "4.0.11", "at": ts(0), "host": {},
+                                                             "errors": {}, "sections": {"notifications": {
+                                                                 "3": {"name": "Cleanuparr", "implementation": "Webhook",
+                                                                       "fields": {"url": "http://cleanuparr:11011"}}}}})
     wj(os.path.join(sd, "queue-clean.json"), {"at": at(0, 0, 12), "applied": False, "rows": rows, "delayed": delayed,
-                                             "grab_loops": [], "settings": {"categories": {
+                                             "grab_loops": loops, "settings": {"grab_loop_days": 7, "categories": {
                                                  k: True for k in T.QUEUE_CATEGORIES}},
                                              "qbit": {"configured": True, "ok": True, "connection_status": "connected"}})
 

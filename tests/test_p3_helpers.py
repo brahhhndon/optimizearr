@@ -57,7 +57,7 @@ class Detect(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
-    def test_one_line_each_and_the_fights_are_amber(self):
+    def test_one_line_each_and_the_fights_are_recommendations(self):
         d = {"helpers": [{"key": "solver", "name": "Byparr", "folders": ["byparr"], "found": []},
                          {"key": "profilarr", "name": "Profilarr", "folders": [], "found": [
                              {"address": f"http://{HOST}:6868", "version": None}]},
@@ -66,7 +66,10 @@ class Words(unittest.TestCase):
         h = S.helpers_html(d)
         self.assertIn("<b>Byparr</b> <span class=mut>(a folder named byparr)</span>", h)
         self.assertIn("Cloudflare cache", h)
-        self.assertIn("<span class='warn'>" + S._e(S.SYNC_FIGHT), h)
+        # 1.0.9: a fight is a Recommendation line linking Apps → Recommendations, not amber prose
+        self.assertIn("<div class=recnote><b>Recommendation:</b> " + S._e(S.SYNC_FIGHT), h)
+        self.assertIn("href='/apps#recommendations'", h)
+        self.assertNotIn("class='warn'", h)
         self.assertIn("Run one upgrade search and one queue cleaner", h)
         self.assertIn("Huntarr&lt;x&gt;", h)
         self.assertNotIn("<b>x</b>", h)

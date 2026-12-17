@@ -26,6 +26,19 @@ If your version can't add sources, use Configarr, which takes the definitions in
 
 Queue cleaning (`queue-clean`) does the same job: it sorts stuck downloads (malware, fake, not an upgrade, failed import, stalled, slow, needs you) and removes them with strikes, minimum ages and a safety stop per run. It is report-only until you turn it on, never deletes Usenet files, and keeps cross-seeded torrents in the client. Run one queue cleaner, not two: [switching.md](switching.md) has the order for each tool. See also [commands.md](commands.md) and [download-clients.md](download-clients.md).
 
+### Queue says "marked failed … by another tool or by hand". Which tool?
+
+Open **Apps → Recommendations** (the grab loop row links there). It lists the other tools it recognises from what
+Optimizearr already reads (each arr's connections, Look for apps, the warnings on Queue and To fix), with:
+
+- what the tool is
+- which warnings it can cause, marked "seen now" when they are on the page today
+- what turning it off would change
+- how to turn it off, in that tool's own settings (Optimizearr never changes another app)
+
+If you keep the tool on purpose, press **This is mine, stop telling me** on its card
+([queue-cleaning.md](queue-cleaning.md#another-tool-marks-downloads-failed)).
+
 ### I use TRaSH Guides with Recyclarr (or Configarr, Profilarr or Notifiarr). How do I switch?
 
 Nothing changes until you apply a plan, so start by looking:

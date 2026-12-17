@@ -35,7 +35,10 @@ Cloudflare cache can sit in front of it), another Cloudflare cookie cache, Recyc
 (they sync formats and profiles: keep a library they sync Read only here, or the two undo each other), Cleanuparr,
 Huntarr and Decluttarr (run one upgrade search and one queue cleaner), Unpackerr and cross-seed. They get no card:
 one line each says what Optimizearr does next to it. Recyclarr, Configarr, Decluttarr and Unpackerr have no web port,
-so only their folder finds them.
+so only their folder finds them. Since 1.0.9 it also knows NewtArr, NeutArr, Houndarr, Nudgarr, Rangarr,
+Upgradinatorr, Swaparr, qBitrr and qbit_manage, by their folder only (no port is asked). One that would double a job
+here is a **Recommendation:** line linking **Apps → Recommendations**, and the last answer is kept
+(`state/apps-seen.json`: names, folders and addresses) so Recommendations can name the tool later.
 
 **Suggested from Radarr's download client.** Radarr and Sonarr already know where your download clients are (Settings
 → Download Clients there). Look for apps reads only each one's host, port, SSL tick and URL base (never its user name
