@@ -23,7 +23,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "^(?:10bit-|8bit-)?(YTS(\\.(MX|LT|AG))?)$"
+        "value": "^(?:10bit-|8bit-)?(YTS(?:[ ._-]?(?:MX|LT|AG))?)$"
       }
     },
     {

@@ -64,7 +64,7 @@
  },
  "group_aliases": {
   "KIRA": "(?-i:KIRA)",
-  "YTS": "YTS(\\.(MX|LT|AG))?",
+  "YTS": "YTS(?:[ ._-]?(?:MX|LT|AG))?",
   "Pahe": "Pahe(\\.(ph|in))?",
   "MTeam": "MTeam|MT",
   "NoGroup": "NoGr(ou)?p",
