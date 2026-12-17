@@ -213,7 +213,10 @@ class LeavingSoon(unittest.TestCase):
         self.assertEqual(S.ls_title_year({"title": "Example (2000)", "year": 2000}), "Example (2000)")
         self.assertEqual(S.ls_title_year({"title": "Example"}), "Example")
         self.assertNotIn(" <span class=mut>Tick", S.bulk_form("b", {"radarr": ["Keep"]}, {"radarr"}, "/x"))
-        self.assertIn("up to 50 at once. Nothing changes", S.bulk_hint_words().replace(str(S.BULK_MAX), "50"))
+        # the cap is the bar's caps line's alone (Per press, at most: 50 to stage), never said twice
+        self.assertEqual(S.bulk_hint_words(), "Tick titles to stage them together. Nothing changes in the arrs until "
+                                              "you plan and Apply on Changes.")
+        self.assertNotIn(str(S.BULK_MAX), S.bulk_hint_words())
         self.assertNotIn("Tick titles", S.bulk_form("b", {"radarr": ["Keep"]}, {"radarr"}, "/x", hint=False))
 
     def test_h13_turn_delete_on_confirm(self):

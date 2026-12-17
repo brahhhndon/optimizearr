@@ -120,17 +120,41 @@ class Pick(unittest.TestCase):
         cu = r["shown"][0]
         self.assertIn(("marked-failed", S.REC_WARNINGS["marked-failed"][0], "/queue#q-grab-loops",
                        "seen now: 5 grabs in sonarr-a (last 7 days)"), cu["warns"])
-        self.assertEqual(cu["parts"], [])
+        # the part the warning is seen for overlaps, as its "Or keep it" link says
+        self.assertEqual(cu["parts"], ["queue cleaning"])
         # the other way round names the part the warning was seen for (queue cleaning), not only what is on
         r2 = S.app_recs({"service": {"jobs": {"sweep": {"enabled": True}}}}, LIBS,
                         queue_rep(loop("sonarr-a", (MARKED, 5))), snaps, seen)
         self.assertEqual([x[0] for x in r2["shown"][0]["instead"]],
                          ["Or keep it, and turn Optimizearr's queue cleaning off",
                           "Or keep it, and turn Optimizearr's upgrade search off"])
+        # Overlaps here names the same two parts, one a line
+        self.assertEqual(r2["shown"][0]["parts"], ["queue cleaning", "upgrade search"])
+        h = S.rec_card_html(r2["shown"][0])
+        self.assertIn("<p><b>Overlaps here:</b><br>Optimizearr's queue cleaning.<br>Optimizearr's upgrade search.</p>",
+                      h)
         # the upgrade search on: Rangarr overlaps it (no warning seen)
         r = S.app_recs({"service": {"jobs": {"sweep": {"enabled": True}}}}, LIBS, queue_rep(), snaps, seen)
         self.assertEqual([(c["name"], c["seen"]) for c in r["shown"]], [("Rangarr", False), ("Cleanuparr", False)])
         self.assertEqual(r["shown"][0]["parts"], ["upgrade search"])
+
+    def test_every_card_offers_turning_off_just_the_parts_it_overlaps(self):
+        # each tool's Overlaps here and its "Or keep it, and turn … off" links name the same parts, all of them
+        cfg = {"service": {"jobs": {"queue-clean": {"apply": True}, "sweep": {"enabled": True},
+                                    "qbit-tag": {"apply": True}}}}
+        notes = [{"name": t["name"], "implementation": "Webhook"} for t in S.REC_TOOLS.values()]
+        r = S.app_recs(cfg, LIBS, queue_rep(loop("sonarr-a", (MARKED, 5))), {"sonarr-a": snap(*notes)}, None,
+                       "sonarr-a: another tool is probably writing this library: x came back")
+        self.assertEqual(len(r["shown"]), len(S.REC_TOOLS))
+        for c in r["shown"]:
+            want = {S.REC_ROLES[x]["instead"] for x in S.REC_TOOLS[c["key"]]["roles"]}
+            self.assertEqual({tuple(x) for x in c["instead"]}, want, c["key"])
+            self.assertEqual(len(c["parts"]), len(want), c["key"])
+            h = S.rec_card_html(c)
+            for words, _href in want:
+                self.assertIn(S._e(words), h, c["key"])
+            for part in c["parts"]:
+                self.assertIn(f"Optimizearr's {S._e(part)}.", h, c["key"])
 
     def test_generic_card_when_no_tool_is_recognized(self):
         r = S.app_recs(self.CFG_Q, LIBS, queue_rep(loop("sonarr-a", (MARKED, 4))), {}, None,

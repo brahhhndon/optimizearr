@@ -296,6 +296,26 @@ class RealBars(unittest.TestCase):
         self.assertEqual([f["sel"] for f in L.rule_bar(m)], ["form#f1"])
         self.assertEqual([f["sel"] for f in L.rule_cut(m)], ["body > div.h > button"])
 
+    def test_a_phones_unticked_bar_may_sit_still(self):
+        # on a phone a bar sticks only while a row of its section is ticked: unticked and static is no finding,
+        # ticked and static is
+        page = ("<style>@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick"
+                "{position:static}}form.bulk.stick{position:sticky;bottom:0}form#f2{position:static}</style>"
+                "<section><input type=checkbox class=bsel form=f1><form class='bulk stick' id=f1><button>Go</button>"
+                "</form></section><section><input type=checkbox class=bsel form=f2 checked>"
+                "<form class='bulk stick' id=f2><button>Go</button></form></section>")
+        ch = L.Chrome()
+        try:
+            found = {}
+            for w in (390, 800):
+                ch.viewport(w)
+                ch.load("data:text/html;base64," + base64.b64encode(page.encode()).decode())
+                found[w] = [f["sel"] for f in L.rule_bar(json.loads(ch.evaluate(L.MEASURE_JS + "(false)")))]
+        finally:
+            ch.close()
+        self.assertEqual(found[390], ["form#f2"])
+        self.assertEqual(found[800], ["form#f2"])
+
 
 class FoundByTheLayoutCheck(unittest.TestCase):
     """page bugs the layout check found, fixed with a text test each"""

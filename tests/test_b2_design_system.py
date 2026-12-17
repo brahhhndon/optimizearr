@@ -144,8 +144,10 @@ class ReadMore(unittest.TestCase):
         # a <p> block becomes a div (a list can't sit in a <p>)
         self.assertTrue(S.fix_advice_block(t, "<p><b>What to do:</b> ", "</p>").startswith(
             "<div class=fxp><b>What to do:</b> Queue cleaning"))
-        # the bulk bar sticks to the window's foot ticked or not
-        self.assertNotIn("form.bulk.stick{position:static", S.CSS)
+        # the bulk bar sticks to the window's foot ticked or not on a wide window; on a phone only while ticked
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        self.assertIn("@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
+                      S.CSS)
 
     def test_a_long_shared_advice_box_carries_it(self):
         long_ = "First sentence here. Second one follows. Third says more. " * 6

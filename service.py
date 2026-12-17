@@ -18461,10 +18461,14 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "form.bulk.stick span.nohint{margin-left:8px;font-size:12.5px}"
         "section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}"
-        # (1.0.9 review) the bar sticks to the window's foot while its section is on screen, ticked or not, on a
-        # phone too, so its buttons are in reach from any row; quiet (no shadow) until a row is ticked
+        # (1.0.9 review) on a wide window the bar sticks to the window's foot while its section is on screen, ticked
+        # or not, so its buttons are in reach from any row; quiet (no shadow) until a row is ticked. On a phone it
+        # sticks only while a row of its section is ticked: unticked it sits at the end of its list, as in 1.0.8,
+        # without its caps line (each button's title keeps its cap), so it never covers the first rows
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick{box-shadow:none;margin:4px 0 0}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.mut:first-of-type{display:none}"
+        "@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}"
+        "section:not(:has(input.bsel:checked)) form.bulk.stick>span.caps{display:none}}"
         ".howto{width:auto;max-width:none}.howto p{max-width:130ch}"
         "th .srts a{display:inline-block;padding:4px 0;min-height:24px}"
         "td.act.fx{padding-top:3px}td.act.fx .acts{align-items:flex-start}"
@@ -24096,8 +24100,8 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
 
 
 def bulk_hint_words():
-    return (f"Tick titles to stage them together, up to {BULK_MAX} at once. Nothing changes in the arrs until you "
-            "plan and Apply on Changes.")
+    # no cap here: the bar's caps line says it (Per press, at most: 50 to stage)
+    return "Tick titles to stage them together. Nothing changes in the arrs until you plan and Apply on Changes."
 
 
 def rule_stage_forms(items, ov, back):
@@ -53167,12 +53171,14 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
                               rec_seen_words(w, ev[w], days or 7) if w in ev else ""))
         seen_any = bool(seen_roles)
         overlap = [r for r in roles if on.get(r)]
+        # the parts it overlaps here: the one a warning is seen for first, then the ones that are on; the card's
+        # Overlaps here and its "Or keep it, and turn … off" links name the same parts, one link each
+        both = list(dict.fromkeys(seen_roles + overlap))
         return {"key": k, "name": t["name"], "what": t["what"], "how": t["how"], "guide": t.get("guide") or "",
                 "note": t.get("note") or "", "found": found_by, "warns": warns, "seen": seen_any,
-                "parts": [REC_ROLES[r]["part"] for r in overlap],
+                "parts": [REC_ROLES[r]["part"] for r in both],
                 "change": list(dict.fromkeys(REC_ROLES[r]["change"] for r in roles)),
-                # the other way round: for the part a warning is seen for first, then the parts that are on here
-                "instead": [REC_ROLES[r]["instead"] for r in dict.fromkeys(seen_roles + overlap or roles)]}
+                "instead": [REC_ROLES[r]["instead"] for r in both or roles]}
     covered = set()
     for k, t in REC_TOOLS.items():
         if k not in found:
@@ -53206,8 +53212,11 @@ def rec_card_html(c):
         body.append("<p><b>Found by:</b> " + fb[0] + "." if len(fb) == 1 else
                     "<p><b>Found by:</b><br>" + "<br>".join(f"{x}." for x in fb))
         body[-1] += "</p>"
-    if c["parts"]:
-        body.append("<p><b>Overlaps here:</b> Optimizearr's " + _e(", ".join(c["parts"])) + ".</p>")
+    ps = [f"Optimizearr's {_e(x)}." for x in c["parts"]]
+    if ps:
+        # one a line when there are several, as Found by
+        body.append("<p><b>Overlaps here:</b> " + ps[0] + "</p>" if len(ps) == 1 else
+                    "<p><b>Overlaps here:</b><br>" + "<br>".join(ps) + "</p>")
     body.append("<p><b>Warnings it can cause:</b></p><ul class=alist>" + "".join(
         f"<li><a href='{_e(href)}'>{_e(label)}</a>" + (f"<div class=warn>{_e(seen)}</div>" if seen else "") + "</li>"
         for _w, label, href, seen in c["warns"]) + "</ul>")
@@ -53217,7 +53226,7 @@ def rec_card_html(c):
     guide = (" " + ext_link(REC_GUIDE + "#" + c["guide"], "Switching guide")) if c["guide"] else ""
     body.append(f"<p><b>{_e(who)}</b> {_e(c['how'])}{guide}</p>")
     body.append("<p>" + "<br>".join(f"<a href='{_e(h)}'>{_e(w)} →</a>" for w, h in
-                                   list(dict.fromkeys(tuple(x) for x in c["instead"]))[:2]) + "</p>")
+                                   list(dict.fromkeys(tuple(x) for x in c["instead"]))) + "</p>")
     if c["note"]:
         body.append(f"<p class=warn>{_e(c['note'])}</p>")
     body.append("<div class=pline>" + post_form(REC_POST, {"key": k, "hide": "1"}, "This is mine, stop telling me",

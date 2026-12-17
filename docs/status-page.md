@@ -380,12 +380,14 @@ find anything.
   the scan* when a newer import came in (left out of the counts).
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
-  section), which stays in view at the bottom of the window while you scroll a long section, ticked or not, on a
-  phone too; each *What to do* band has **Select all N in this group** for just its rows on the page.
+  section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
+  phone it sits at the end of its list until you tick a row, then stays in view; each *What to do* band has
+  **Select all N in this group** for just its rows on the page.
   - **Counts and caps.** The bar's buttons are faded and it says *Tick rows first* until a row of that section is
     ticked, then counts them as you tick (*4 ticked:*; ticks in a folded list can't be counted, so the bar says
     *more in a closed one*). A line under the buttons gives each button's cap, from the numbers the confirm pages
-    check (*Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip*); over a cap, a command's
+    check (*Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip*; on a phone, once a row is
+    ticked); over a cap, a command's
     confirm lists only the first ones and says how many are left (Hide selected and Stage selected refuse a press
     over theirs and change nothing).
   - **Bulk commands on the bar.** The bar also has a button for each one-title command a row of that section offers:
@@ -1073,8 +1075,9 @@ button at all.
   **Recommendations**, Settings changed, Detect deletions and **Changed from this page**. **Recommendations** (1.0.9)
   lists other tools that do one of Optimizearr's jobs (queue cleaners, upgrade searchers, format syncers, torrent
   managers), recognized from local data only: each arr's connections, Look for apps' folders and addresses, and the
-  warnings on Queue and To fix. Each card says what the tool is, the warnings it can cause ("seen now" when they show
-  today), what turning it off would change and how, in that tool's own settings; read only and suggestion only. A
+  warnings on Queue and To fix. Each card says what the tool is, which parts of Optimizearr it overlaps (each with a
+  link to turn that part off here instead), the warnings it can cause ("seen now" when they show today), what turning
+  it off would change and how, in that tool's own settings; read only and suggestion only. A
   warning with no tool recognized gets a generic card. **This is mine, stop telling me** hides a card (the page's own
   state, journaled; Show again under *Hidden*). One line under the summary points to it; it never adds to the counts
   or the sidebar badge. Elsewhere, a warning whose cause is outside Optimizearr (a grab loop's next step, an app found

@@ -160,6 +160,16 @@ class StickyBar(unittest.TestCase):
         self.assertIn("@media (max-width:760px){form.bulk.stick button{white-space:normal;max-width:100%;", S.CSS)
         self.assertIn(":not(div.bx table)>tbody>tr:first-child:has(>th)>th{", S.CSS)          # no sticky th in one
 
+    def test_on_a_phone_it_sticks_only_while_ticked(self):
+        # unticked, a phone's bar sits at the end of its list (it covered the first rows) and drops its caps line;
+        # a wide window's bar sticks ticked or not
+        for rule in ("section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
+                     "section:not(:has(input.bsel:checked)) form.bulk.stick>span.caps{display:none}"):
+            self.assertEqual(css_context(rule), ["@media (max-width:760px)"], rule)
+        self.assertEqual(css_context("form.bulk.stick{position:sticky;bottom:0;"), [])
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        self.assertEqual(S.CSS.count("span.caps{display:none}"), 1)
+
     def test_its_tables_get_their_own_sideways_scroller(self):
         bar = S.bulk_bar("bh", "/fix/ignore-bulk", "/fix", ["<button>Hide</button>"])
         self.assertIn(S.STICK_MARK, bar)

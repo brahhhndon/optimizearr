@@ -43,7 +43,9 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              covers the first rows (1.0.8's Ranks ladder hid rank 3 under its header).
   bar        A sticky bulk bar (form.bulk.stick) that is not sticky, or that sits inside a box that scrolls or hides
              its overflow (any overflow but visible or clip): it would stick to that box, not the window, so it never
-             stays in view (1.0.9's bars stuck nowhere: their card scrolled sideways).
+             stays in view (1.0.9's bars stuck nowhere: their card scrolled sideways). On a phone (760 px or less)
+             a bar whose section has nothing ticked sits at the end of its list on purpose, so it is checked only
+             in the pass with every row ticked.
   cut        A button, field, summary or a.btn that a box which hides its overflow (hidden or clip, so no scrolling
              reaches it) cuts by more than CUT_MIN_PX px either way: a control a reader can't see whole or can't
              reach. (The overlap rule leaves out what such a box hides; this one reports the control itself.)
@@ -472,6 +474,9 @@ MEASURE_JS = r"""
   // sticky bulk bars: sticky, and no box between them and the window that scrolls or hides its overflow
   for (const f of document.querySelectorAll('form.bulk.stick')) {
     if (!shown(f)) continue;
+    // a phone's bar sticks only while a row of its section is ticked (unticked it sits at the end of its list)
+    const sec = f.closest('section');
+    if (innerWidth <= 760 && !(sec && sec.querySelector('input.bsel:checked'))) continue;
     const pos = cs(f).position;
     let holder = null;
     for (let a = f.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {

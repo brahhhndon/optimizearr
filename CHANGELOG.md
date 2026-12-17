@@ -96,8 +96,9 @@ same write you already had, one press for several titles, behind a confirm page 
 - **Notifications** saved base URL, quiet hours and digest time on an untouched save; it now writes only what you changed.
 - **Leaving Soon** unmonitoring a season relied on Sonarr's season-to-episode cascade, which is not guaranteed; it now
   reads each episode back and deletes nothing if one is still monitored (and says how to fix it).
-- **The bulk bar now stays in view** at the window's foot, ticked or not, on a phone too (Leaving Soon's as well). Its
-  card's sideways scroll held it; wide tables there scroll in their own box now.
+- **The bulk bar now stays in view** at the window's foot, ticked or not (Leaving Soon's as well); on a phone only
+  while a row is ticked, so it never covers the first rows. Its card's sideways scroll held it; wide tables there
+  scroll in their own box now.
 - **Organize:** a staged move shows the row and the cutoff lines where it will be; adding a rank under the old name of
   one being renamed is refused (it replaced the rename without a word); two groups that would empty a rank are refused
   on the confirm page, not after Confirm; a change that changes nothing is refused; Keep profiles (upgrades off) get no
