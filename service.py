@@ -52805,7 +52805,10 @@ def rec_card_html(c):
     k = str(c["key"])
     body = []
     if c["found"]:
-        body.append("<p><b>Found by:</b> " + "; ".join(_e(x) for x in c["found"][:4]) + ".</p>")
+        fb = [_e(x) for x in c["found"][:4]]
+        body.append("<p><b>Found by:</b> " + fb[0] + "." if len(fb) == 1 else
+                    "<p><b>Found by:</b><br>" + "<br>".join(f"{x}." for x in fb))
+        body[-1] += "</p>"
     if c["parts"]:
         body.append("<p><b>Overlaps here:</b> Optimizearr's " + _e(", ".join(c["parts"])) + ".</p>")
     body.append("<p><b>Warnings it can cause:</b></p><ul class=alist>" + "".join(
@@ -60479,7 +60482,7 @@ def render_coverage(rep, libs=None):
             out.append(f"<tr><td class=nw>{_e(c.get('uhd'))} ↔ {_e(c.get('hd'))}</td>"
                        f"<td><b>{_int(c.get('only_4k')):,}</b><div class=mut>{ex4}</div>"
                        f"{coverage_lookup_html(c, '4k', c.get('hd'), 12)}</td>"
-                       f"<td>{_int(c.get('only_hd')):,}<div class=mut>{exh}</div>"
+                       f"<td><b>{_int(c.get('only_hd')):,}</b><div class=mut>{exh}</div>"
                        f"{coverage_lookup_html(c, 'hd', c.get('uhd'), 8)}</td></tr>")
             out.append(coverage_elsewhere_html(c, libs))
         out.append("</table>" + help_list(
@@ -60512,11 +60515,28 @@ def coverage_lookup_html(c, side, other, shown):
     if not isinstance(looks, list) or not titles:
         return ""
     idw = _e(c.get("matched_by") or ("TMDb" if c.get("app") != "sonarr" else "TVDb"))
-    lines = "".join(f"<li>{_e(t)}<br><span class=mut>{_e(looks[i])}</span></li>" for i, t in enumerate(titles)
-                    if i < len(looks) and isinstance(looks[i], str) and looks[i])
+    pairs = [(t, looks[i]) for i, t in enumerate(titles) if i < len(looks) and isinstance(looks[i], str) and looks[i]]
+    # a title no way found is named once in a list under one line that says so; one with a hit shows each way on a line
+    none = [t for t, lk in pairs if lookup_all_none(lk)]
+    some = [(t, lk) for t, lk in pairs if not lookup_all_none(lk)]
+    body = (f"<p class=mut>Not found by {idw} id, IMDb id, folder name, or title and year:</p>"
+            f"<ul class=help>{''.join(f'<li>{_e(t)}</li>' for t in none)}</ul>" if none else "")
+    if some:
+        body += "<ul class=help>" + "".join(f"<li>{_e(t)}<br>{lookup_lines_html(lk)}</li>" for t, lk in some) + "</ul>"
     return (f"<details class=hmore><summary>How these were looked up</summary><p class=mut>Looked up in {_e(other)} "
-            f"by {idw} id, then IMDb id, folder name, title and year.</p>"
-            + (f"<ul class=help>{lines}</ul>" if lines else "") + "</details>")
+            f"by {idw} id, then IMDb id, folder name, title and year.</p>" + body + "</details>")
+
+
+def lookup_all_none(lk):
+    """a coverage lookup line ("TMDb 70000: none; IMDb: none; folder: none; title and year: none") where no way found
+    anything"""
+    parts = [x for x in str(lk or "").split("; ") if x]
+    return bool(parts) and all(x.rstrip().endswith(": none") for x in parts)
+
+
+def lookup_lines_html(lk):
+    """a coverage lookup line, one way (id, IMDb, folder, title and year) a line"""
+    return "<br>".join(f"<span class=mut>{_e(x)}</span>" for x in str(lk or "").split("; ") if x)
 
 
 def coverage_elsewhere_html(c, libs=None):
@@ -60534,7 +60554,7 @@ def coverage_elsewhere_html(c, libs=None):
         f"<span class=mut>in {_e(c.get('uhd'))}, {idw} {_e(e.get('uhd_key'))}</span><br>"
         f"{title_link(e.get('hd_title'), c.get('hd'), e.get('hd_id'), libs)} "
         f"<span class=mut>in {_e(c.get('hd'))}, {idw} {_e(e.get('hd_key'))}</span><br>"
-        f"<span class=mut>Found by: {_e(e.get('how'))}</span></li>" for e in rows)
+        f"<span class=mut>Found by:</span><br>{lookup_lines_html(e.get('how'))}</li>" for e in rows)
     return (f"<tr><td></td><td colspan=2><b>{n:,}</b> with the other copy under another entry"
             f"<p class=mut>Not counted above.<br>The two entries have different {idw} ids.<br>"
             f"One of them is probably matched to the wrong title: open both in {app} and fix the wrong one.</p>"
@@ -61101,9 +61121,12 @@ def apps_summary_html(probs, rep):
     below says what each one is), the other apps (Prowlarr, clients, those not read) as the short table"""
     libs_ = [(a, t) for a, t in probs if str(a).startswith("i-")]
     rest = [(a, t) for a, t in probs if not str(a).startswith("i-")]
-    line = (f"<p>{plural(len(libs_), 'library', 'libraries')} with something to look at: "
-            f"<a href='#arrs'>see the table below ↓</a></p>" if libs_ else "")
-    body = line + fleet_summary_table(rest, rep)
+    # the libraries are under Radarr and Sonarr: named as that section, so the short table here (the other apps)
+    # isn't read as theirs
+    line = (f"<p>{plural(len(libs_), 'Radarr/Sonarr library', 'Radarr/Sonarr libraries')} with something to look at: "
+            f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>" if libs_ else "")
+    tab = fleet_summary_table(rest, rep)
+    body = line + (f"<p class=sclab>Other apps:</p>{tab}" if tab and line else tab)
     return f"<div class=sc-block>{body}</div>" if body else ""
 
 
@@ -70289,6 +70312,11 @@ CSS += (
     # the Profiles-vs-plan note when the plan is the newer read: neutral (nothing to fix), a line a fact
     "div.note#profiles-vs-plan{border-left:3px solid var(--line2);padding:2px 0 2px 12px;margin:8px 0}"
     "div.note#profiles-vs-plan>p{margin:2px 0}"
+    # Apps → coverage on a phone: every cell's label over its count, as radarr's (a bare count put them side by side)
+    "@media (max-width:760px){#coverage table.cards td{display:block}#coverage table.cards td::before{display:block}}"
+    # Apps → Recommendations: the bullet list on the labelled blocks' indent; no extra space at a card's foot
+    "details.icard[id^=rec-]>ul.alist{padding-left:38px}details.icard[id^=rec-]>:last-child{margin-bottom:0}"
+    "details.icard[id^=rec-][open]{padding-bottom:10px}p.sclab{margin:10px 0 4px;color:var(--mut)}"
     # To fix: a What to do's first sentence, then its steps one a line
     "ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}"
     # To fix: a folded What to do's links, on their own line under Read more

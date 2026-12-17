@@ -170,7 +170,7 @@ class AppsPage(unittest.TestCase):
         self.assertNotIn("<th>app's own health</th>", h)               # every row is clear
         self.assertIn(f"<a href='{S.fleet_lib_href('radarr-a')}'>{S.check_words('indexer-blocklist')}</a> "
                       "<span class=mut>+1 more</span>", h)
-        self.assertIn("2 libraries with something to look at: <a href='#arrs'>see the table below ↓</a>", h)
+        self.assertIn("2 Radarr/Sonarr libraries with something to look at: <a href='#arrs'>Radarr and Sonarr ↓</a>", h)
         self.assertNotIn("<td><a href='/apps?open=radarr-a", h.split("id='arrs'")[0])
 
     def test_sort_and_filters_take_only_allowed_values(self):
