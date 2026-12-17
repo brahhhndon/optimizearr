@@ -31233,26 +31233,112 @@ def fleet_pairs(model, names):
     return out
 
 
+def _cov_folder(i):
+    """a title's own folder name, case folded: the arr's path without the root folder ("X-Men (2000)")"""
+    p = str(i.get("path") or "").replace("\\", "/").rstrip("/")
+    return p.rsplit("/", 1)[-1].casefold() if p else ""
+
+
+def _cov_title(i):
+    """(title, year) with only letters and digits kept, for the last lookup step"""
+    t = re.sub(r"[\W_]+", "", str(i.get("title") or "").casefold())
+    return (t, i.get("year")) if t and i.get("year") else None
+
+
+class _CovIndex:
+    """one library's titles, looked up the way coverage() does: its own id first, then the IMDb id, the title's
+    folder name, and the title and year. A title the arr matched to the wrong movie or series (X-Men (2000)
+    imported as "X-Men: The Mutant Watch", another TMDb id, in the folder "X-Men (2000)") is found by the folder"""
+
+    STEPS = (("imdb", "IMDb"), ("folder", "folder"), ("title", "title and year"))
+
+    def __init__(self, app, items, has=None):
+        self.app, self.key = app, ("tmdbId" if app == "radarr" else "tvdbId")
+        self.has = has or _item_has_file
+        self.by = {"id": {}, "imdb": {}, "folder": {}, "title": {}}
+        for i in items:
+            for step, v in self.keys(i).items():
+                if v:
+                    have = self.by[step].get(v)
+                    # two entries on one key: the one with a file stands for it
+                    if have is None or (not self.has(app, have) and self.has(app, i)):
+                        self.by[step][v] = i
+
+    def keys(self, i):
+        return {"id": i.get(self.key), "imdb": str(i.get("imdbId") or "").strip().lower() or None,
+                "folder": _cov_folder(i) or None, "title": _cov_title(i)}
+
+    def find(self, i):
+        """-> (the entry with a file found another way or None, the lookup in words). Called for a title the other
+        side has no file for by id; an entry found by id (with no file) is said, and the other steps skip it"""
+        k = self.keys(i)
+        idw = "TMDb" if self.app == "radarr" else "TVDb"
+        own = self.by["id"].get(k["id"]) if k["id"] else None
+        said = [(f"{idw} {k['id']}: {_cov_name(own)}, no file" if own is not None else f"{idw} {k['id']}: none")
+                if k["id"] else f"no {idw} id"]
+        for step, word in self.STEPS:
+            if not k[step]:
+                continue
+            hit = self.by[step].get(k[step])
+            if hit is None or hit is own:
+                said.append(f"{word}: none")
+            elif self.has(self.app, hit):
+                said.append(f"{word}: {_cov_name(hit)}, {idw} {hit.get(self.key)}")
+                return hit, "; ".join(said)
+            else:
+                said.append(f"{word}: {_cov_name(hit)}, no file")
+        return None, "; ".join(said)
+
+
+def _cov_name(i):
+    return f"{i.get('title')} ({i.get('year')})" if i.get("year") else str(i.get("title"))
+
+
 def coverage(app, items_4k, items_hd, n_ex=30):
-    """titles with a 4K file and no 1080p one, and the reverse, matched by TMDb/TVDb id"""
+    """titles with a 4K file and no 1080p one, and the reverse. Matched by TMDb/TVDb id; a title the other side lacks
+    by id is looked up again by IMDb id, folder name, then title and year (_CovIndex). One found that way, with a
+    file, is not "no 1080p": it goes in "elsewhere" (the two entries, how they were matched), since one of the two
+    arr entries is probably the wrong movie or series. Each example says how the other side was looked up"""
     key = "tmdbId" if app == "radarr" else "tvdbId"
     a = {i.get(key): i for i in items_4k if i.get(key)}
     b = {i.get(key): i for i in items_hd if i.get(key)}
-    only4 = [a[k] for k in a if _item_has_file(app, a[k]) and not (k in b and _item_has_file(app, b[k]))]
-    onlyhd = [b[k] for k in b if _item_has_file(app, b[k]) and not (k in a and _item_has_file(app, a[k]))]
+    ia, ib = _CovIndex(app, items_4k), _CovIndex(app, items_hd)
+    only4, onlyhd, elsewhere, look = [], [], [], {}
+    paired = set()
+    for side, mine, other, idx in (("4k", a, b, ib), ("hd", b, a, ia)):
+        for k, it in mine.items():
+            if not _item_has_file(app, it) or (k in other and _item_has_file(app, other[k])):
+                continue
+            hit, how = idx.find(it)
+            look[(side, id(it))] = how
+            if hit is None:
+                (only4 if side == "4k" else onlyhd).append(it)
+                continue
+            u, h = (it, hit) if side == "4k" else (hit, it)
+            if (id(u), id(h)) not in paired:
+                paired.add((id(u), id(h)))
+                elsewhere.append({"uhd_title": _cov_name(u), "uhd_id": _cov_int(u.get("id")),
+                                  "uhd_key": _cov_int(u.get(key)), "hd_title": _cov_name(h),
+                                  "hd_id": _cov_int(h.get("id")), "hd_key": _cov_int(h.get(key)),
+                                  "how": how[:300]})
 
-    def t(i):
-        return f"{i.get('title')} ({i.get('year')})" if i.get("year") else str(i.get("title"))
+    def ex(items, side):
+        # the examples by name, each one's id in its own library (the Apps page links its title page), and how the
+        # other side was looked up
+        rows = sorted(((_cov_name(i), i.get("id"), look.get((side, id(i)), "")) for i in items),
+                      key=lambda x: x[0])[:n_ex]
+        return [x[0] for x in rows], [_cov_int(x[1]) for x in rows], [x[2][:300] for x in rows]
+    t4, i4, l4 = ex(only4, "4k")
+    th, ih, lh = ex(onlyhd, "hd")
+    elsewhere.sort(key=lambda x: x["uhd_title"])
+    return {"only_4k": len(only4), "only_4k_titles": t4, "only_4k_ids": i4, "only_4k_lookup": l4,
+            "only_hd": len(onlyhd), "only_hd_titles": th, "only_hd_ids": ih, "only_hd_lookup": lh,
+            "elsewhere": len(elsewhere), "elsewhere_titles": elsewhere[:n_ex],
+            "matched_by": "TMDb" if app == "radarr" else "TVDb"}
 
-    def ex(items):
-        # the examples by name, and each one's id in its own library (the Apps page links its title page)
-        rows = sorted(((t(i), i.get("id")) for i in items), key=lambda x: x[0])[:n_ex]
-        return [x[0] for x in rows], [x[1] if isinstance(x[1], int) and not isinstance(x[1], bool) else None
-                                      for x in rows]
-    t4, i4 = ex(only4)
-    th, ih = ex(onlyhd)
-    return {"only_4k": len(only4), "only_4k_titles": t4, "only_4k_ids": i4,
-            "only_hd": len(onlyhd), "only_hd_titles": th, "only_hd_ids": ih}
+
+def _cov_int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
 def mb_words(mb):
@@ -38720,8 +38806,13 @@ def watch_audit(model, clients, stats, now_ts=None):
             continue
         idk = WATCH_ID[app]
         have = {it.get(idk) for _, x in others for it in x[1] if it.get(idk) and _has_copy(app, it)}
+        # a 1080p copy the arr holds under another entry (another id, the same folder, IMDb id, or title and year)
+        # is a copy too: the 4K and 1080p coverage lookup
+        elsewhere = _CovIndex(app, [it for _, x in others for it in x[1]], _has_copy)
         for it in items:
             if not _has_copy(app, it) or (it.get(idk) and it[idk] in have):
+                continue
+            if elsewhere.find(it)[0] is not None:
                 continue
             w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
             if not w or (w.get("transcodes") or 0) < 1:

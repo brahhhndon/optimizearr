@@ -191,6 +191,20 @@ class Suggestions(Base):
         # the protected 4K library gets no Efficient/Keep rows of its own, only the 1080p-copy suggestion
         self.assertEqual({r["kind"] for r in rep["rows"] if r["instance"] == "radarr-4k"}, {"transcoded_4k"})
 
+    def test_1080p_copy_under_another_entry_is_a_copy(self):
+        # 1.0.9 item 8: the 1080p library holds Dune's file in the folder "Dune (2021)" under another movie's entry
+        # (another TMDb id): that is a 1080p copy, so no "add a 1080p copy" suggestion
+        self.uhd.items[0]["path"] = "/movies4k/Dune (2021)"
+        self.radarr.items.append({"id": 77, "title": "Dune: The Sister", "year": 2021, "qualityProfileId": 1,
+                                  "tmdbId": 99999, "path": "/movies/Dune (2021)"})
+        self.radarr.files.append({"id": 777, "movieId": 77, "size": 8e9})
+        _, _, rep = self.audit()
+        self.assertNotIn(("radarr-4k", "Dune"), self.by_kind(rep).get("transcoded_4k", []))
+        # the same entry with no file is no copy: the suggestion stays
+        self.radarr.files.pop()
+        _, _, rep = self.audit()
+        self.assertIn(("radarr-4k", "Dune"), self.by_kind(rep).get("transcoded_4k", []))
+
     def test_no_1080p_tiered_library_no_4k_rows(self):
         self.clients.pop("radarr")
         _, _, rep = self.audit(only=None)

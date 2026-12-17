@@ -288,6 +288,12 @@ Optimizearr then keeps the two apart and in step:
 - **Apps** compares each library with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K) in the settings
   matrix and flags settings that differ between siblings. With the pair named in the Apps check's `pairs` setting (the `fleet` block), it
   lists titles that have a 4K file but no 1080p one, and the reverse.
+  Titles are matched by TMDb (movies) or TVDb (series) id.
+  A title not found that way is looked up again by IMDb id, folder name, then title and year.
+  Each listed title says how the other library was looked up (**How these were looked up**).
+  A title found only by those later steps, with a file, is not counted as missing. It is listed under **with the
+  other copy under another entry**: the two entries have different ids, so one of them is probably matched to the
+  wrong movie or series in its arr. Open both and fix the wrong one there.
 - **Storage → Copies side by side** (`storage-audit`) lists every title kept in two libraries, with quality, codec,
   HDR, audio, size and score in columns. 4K copies next to 1080p ones are listed apart, as expected; any other copy
   is one to look at. For a movie, **Delete this copy…** there removes one copy through its arr (asks first); a

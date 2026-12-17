@@ -58698,10 +58698,15 @@ def render_coverage(rep, libs=None):
             ex4 = coverage_titles_html(c, "4k", c.get("uhd"), 12, libs)
             exh = coverage_titles_html(c, "hd", c.get("hd"), 8, libs)
             out.append(f"<tr><td class=nw>{_e(c.get('uhd'))} ↔ {_e(c.get('hd'))}</td>"
-                       f"<td><b>{_int(c.get('only_4k')):,}</b><div class=mut>{ex4}</div></td>"
-                       f"<td>{_int(c.get('only_hd')):,}<div class=mut>{exh}</div></td></tr>")
+                       f"<td><b>{_int(c.get('only_4k')):,}</b><div class=mut>{ex4}</div>"
+                       f"{coverage_lookup_html(c, '4k', c.get('hd'), 12)}</td>"
+                       f"<td>{_int(c.get('only_hd')):,}<div class=mut>{exh}</div>"
+                       f"{coverage_lookup_html(c, 'hd', c.get('uhd'), 8)}</td></tr>")
+            out.append(coverage_elsewhere_html(c, libs))
         out.append("</table>" + help_list(
-            ["Matched by TMDb (movies) or TVDb (series) id.",
+            ["Matched by TMDb (movies) or TVDb (series) id. A title not found that way is looked up again by IMDb id, "
+             "folder name, then title and year." if any("only_4k_lookup" in c for c in cov) else
+             "Matched by TMDb (movies) or TVDb (series) id.",
              Html("A 4K library is paired with its 1080p one by name (radarr-4k ↔ radarr); other names can be "
                   "paired in the <span title='Config file: fleet.pairs'>config file</span>."),
              "A 4K title with no 1080p copy plays only on 4K-capable clients, or by transcoding."]) + gone_p
@@ -58718,6 +58723,43 @@ def coverage_titles_html(c, side, lib, shown, libs=None):
     parts = [title_link(t, lib, ids[i] if i < len(ids) else None, libs) for i, t in enumerate(titles[:shown])]
     rest = _int(c.get(f"only_{side}")) - len(parts)
     return ", ".join(parts) + (f" <span class=mut>and {rest:,} more</span>" if parts and rest > 0 else "")
+
+
+def coverage_lookup_html(c, side, other, shown):
+    """Apps → 4K and 1080p coverage: how the other library was searched for each example title (only_<side>_lookup,
+    in the titles' order), folded, so a wrong "no 1080p" can be traced. A report from before 1.0.9 has none: nothing"""
+    looks = c.get(f"only_{side}_lookup")
+    titles = _strs(c.get(f"only_{side}_titles"))[:shown]
+    if not isinstance(looks, list) or not titles:
+        return ""
+    idw = _e(c.get("matched_by") or ("TMDb" if c.get("app") != "sonarr" else "TVDb"))
+    lines = "".join(f"<li>{_e(t)}<br><span class=mut>{_e(looks[i])}</span></li>" for i, t in enumerate(titles)
+                    if i < len(looks) and isinstance(looks[i], str) and looks[i])
+    return (f"<details class=hmore><summary>How these were looked up</summary><p class=mut>Looked up in {_e(other)} "
+            f"by {idw} id, then IMDb id, folder name, title and year.</p>"
+            + (f"<ul class=help>{lines}</ul>" if lines else "") + "</details>")
+
+
+def coverage_elsewhere_html(c, libs=None):
+    """Apps → 4K and 1080p coverage: titles whose other copy is there under another entry (coverage()'s elsewhere):
+    not counted as missing, listed with both entries and how they were matched. One of the two is probably the wrong
+    movie or series in its arr"""
+    rows = [e for e in c.get("elsewhere_titles") or [] if isinstance(e, dict)]
+    if not rows:
+        return ""
+    n = max(_int(c.get("elsewhere")), len(rows))
+    idw = _e(c.get("matched_by") or "TMDb")
+    app = "Sonarr" if c.get("app") == "sonarr" else "Radarr"
+    items = "".join(
+        f"<li>{title_link(e.get('uhd_title'), c.get('uhd'), e.get('uhd_id'), libs)} "
+        f"<span class=mut>in {_e(c.get('uhd'))}, {idw} {_e(e.get('uhd_key'))}</span><br>"
+        f"{title_link(e.get('hd_title'), c.get('hd'), e.get('hd_id'), libs)} "
+        f"<span class=mut>in {_e(c.get('hd'))}, {idw} {_e(e.get('hd_key'))}</span><br>"
+        f"<span class=mut>Found by: {_e(e.get('how'))}</span></li>" for e in rows)
+    return (f"<tr><td></td><td colspan=2><b>{n:,}</b> with the other copy under another entry"
+            f"<p class=mut>Not counted above.<br>The two entries have different {idw} ids.<br>"
+            f"One of them is probably matched to the wrong title: open both in {app} and fix the wrong one.</p>"
+            f"<ul class=help>{items}</ul></td></tr>")
 
 
 def config_library(n, i):
