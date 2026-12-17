@@ -277,6 +277,20 @@ class Staging(CH.Base):
         self.assertEqual([(x["arr"], x["read"]) for x in c], [(5600, False)])
         self.assertIn("hasn&#x27;t read this profile", S._org_cut_row(dict(c[0], files=0)))
 
+    def test_ghost_cutoff_line(self):
+        # a cutoff the next Apply moves: the line where it is now, and a faint one where it will be
+        cuts = [{"arr": 10000, "apply": 5600, "read": True, "differs": True, "profiles": ["HD-1080p"]},
+                {"arr": 2200, "apply": 2200, "read": True, "differs": False, "profiles": ["E"]}]
+        lines = S._org_cut_lines(cuts)
+        self.assertEqual([(c["at"], bool(c.get("ghost"))) for c in lines], [(10000, False), (5600, True), (2200, False)])
+        g = S._org_cut_html(lines[1])
+        self.assertIn("class='cutrow ghost'", g)
+        self.assertIn("After the next Apply, upgrades stop at 5,600", g)
+        self.assertIn("Radarr/Sonarr has 10,000 today.", g)
+        # not read yet: no ghost (the config's own number is the line)
+        self.assertEqual(len(S._org_cut_lines([dict(cuts[0], read=False)])), 1)
+        self.assertIn("grid-template-areas:'name score' 'kind files' 'act act'", S.CSS)
+
 
 class Pages(CH.Base):
     def setUp(self):

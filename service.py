@@ -17181,6 +17181,28 @@ def _org_cut_row(c, total_cols=5):
     return f"<tr class=cutrow><td colspan={total_cols}><span class=cutl>{head}</span>{sub}</td></tr>"
 
 
+def _org_ghost_row(c, total_cols=5):
+    """a faint line where a cutoff will be once the next Apply sets it (the arr has another number today)"""
+    who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
+           ) or "every profile this library scores"
+    return (f"<tr class='cutrow ghost'><td colspan={total_cols}><span class=cutl>After the next Apply, upgrades stop "
+            f"at {_e(fmt_n(c['apply']))}</span> · {_e(who)}<br><span class=mut>Radarr/Sonarr has "
+            f"{_e(fmt_n(c['arr']))} today.</span></td></tr>")
+
+
+def _org_cut_lines(cuts):
+    """the cutoff lines and, where the next Apply moves one, a ghost line at its new score; best first"""
+    out = [dict(c, at=c["arr"]) for c in cuts]
+    out += [dict(c, at=c["apply"], ghost=True) for c in cuts
+            if c.get("read") and c.get("differs") and isinstance(c.get("apply"), int)]
+    out.sort(key=lambda c: (-c["at"], bool(c.get("ghost"))))
+    return out
+
+
+def _org_cut_html(c):
+    return _org_ghost_row(c) if c.get("ghost") else _org_cut_row(c)
+
+
 def render_organiser(v, note="", err=""):
     """/tiers/organise: one Managed library's ladder, best first, with the owner's own rows movable (Up, Down,
     Place: each a staged change), the cutoff lines and the files on each row, now and once the staged changes are
@@ -17222,13 +17244,13 @@ def render_organiser(v, note="", err=""):
         out.append("<p class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANISE_PATH, lib=lib)},
                                "Run the library audit", "small") + "</p>")
-    rows, cuts = v.get("rows") or [], list(v.get("cutoffs") or [])
+    rows, cuts = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or [])
     out.append("<section class='ladder organise'><table><tr><th>rank</th><th>kind</th><th class=num>score</th>"
                "<th class=num>files</th><th class=act><span class=sr>Actions</span></th></tr>")
     for r in rows:
         sc = r["after"] if r.get("after") is not None else r["score"]
-        while cuts and isinstance(sc, int) and sc < cuts[0]["arr"]:
-            out.append(_org_cut_row(cuts.pop(0)))
+        while cuts and isinstance(sc, int) and sc < cuts[0]["at"]:
+            out.append(_org_cut_html(cuts.pop(0)))
         extra = ""
         if r["kind"] == "own":
             extra = (f"<br><span class=mut>{_e(', '.join(r.get('groups') or [])[:200])} · "
@@ -17241,7 +17263,7 @@ def render_organiser(v, note="", err=""):
                    f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:
-        out.append(_org_cut_row(c))
+        out.append(_org_cut_html(c))
     out.append("</table></section>")
     out.append(organiser_own_html(v))
     out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "
@@ -43513,14 +43535,39 @@ CSS += ("\n@media (min-width:761px){section.legacy table td:first-child{min-widt
 
 
 # M26 (1.0.6): the ladder's legend swatches (a token colour each, as the rungs) and its Explain buttons with their word
-CSS += ("\nsection.organise tr.cutrow td{border-top:2px dashed var(--amber);border-bottom:2px dashed var(--amber);"
-        "background:var(--wash)}section.organise tr.cutrow .cutl{color:var(--amber)}"
+CSS += ("\nsection.organise tr.cutrow td{border-top:2px dashed var(--accent);border-bottom:2px dashed var(--accent);"
+        "background:var(--wash)}section.organise tr.cutrow .cutl{color:var(--hi);font-weight:600}"
+        "section.organise tr.cutrow .cutl b{font-weight:600}"
+        "section.organise tr.cutrow.ghost td{border-top:1px dashed var(--line2);border-bottom:1px dashed var(--line2);"
+        "background:none;color:var(--mut)}section.organise tr.cutrow.ghost .cutl{color:var(--mut);font-weight:500}"
         "section.organise tr.own td:first-child{border-left:3px solid var(--accent)}"
         "section.organise td.act .btnrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
-        "section.organise form.lgpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}"
-        "section.organise form.lgpick select{max-width:16em}"
+        "section.organise td.act .btnrow>form.lgpick{flex:1 1 100%}"
+        "section.organise form.lgpick{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;margin:0}"
+        "section.organise form.lgpick select{flex:1 1 auto;min-width:0;max-width:16em}"
         "#own form.ctform{display:grid;gap:8px;max-width:34em;margin:8px 0}"
-        "#own form.ctform label{display:grid;gap:4px}#own form.ctform input,#own form.ctform select{max-width:100%}")
+        "#own form.ctform>label{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;text-align:left}"
+        "#own form.ctform input,#own form.ctform select{max-width:100%}"
+        "#own form.ctform>button{justify-self:start;margin:8px 0 0}"
+        "section.organise td.act .btnrow{justify-content:flex-end}section.organise td.act .btnrow form{margin:0}"
+        "@media (min-width:1100px){section.organise td.act .btnrow{flex-wrap:nowrap}"
+        "section.organise td.act .btnrow>form.lgpick{flex:0 1 auto}}"
+        # the phone: each row a small grid, name and score on top, kind and files under them, its buttons below
+        "\n@media (max-width:760px){section.ladder.organise table.cards tr:not(:first-child):not(.cutrow){display:grid;"
+        "grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'name score' 'kind files' 'act act';"
+        "column-gap:12px;align-items:baseline}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(1){grid-area:name;min-width:0}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(2){grid-area:kind;min-width:0}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(3){grid-area:score;text-align:right}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(4){grid-area:files;text-align:right;"
+        "color:var(--mut);white-space:nowrap}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(4)>.v::after{content:' files'}"
+        "section.organise td.act .btnrow{justify-content:flex-start}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td.act{grid-area:act}"
+        "section.ladder.organise table.cards tr.own{border-left:3px solid var(--accent);padding-left:10px}"
+        "section.ladder.organise table.cards tr.own>td:first-child{border-left:0}"
+        "section.ladder.organise table.cards tr.cutrow>td{flex:1 1 100%;min-width:0;max-width:100%;"
+        "overflow-wrap:anywhere}section.organise form.lgpick select{max-width:none}}")
 CSS += ("\np.ladleg{margin:0 0 8px;font-size:13px}p.ladleg i{display:inline-block;width:14px;height:6px;border-radius:3px;"
         "background:var(--tc);margin:0 3px 1px 0;vertical-align:middle}p.ladleg i+i{margin-left:-1px}"
         "section.ladder a.ib.lab{width:auto;padding:0 8px;gap:5px}section.ladder a.ib.lab::after{content:attr(data-l);"
