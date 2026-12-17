@@ -33,6 +33,8 @@ class FakeArr:
         self.mm = {"id": 1, "recycleBin": "/recycle"}
         self.roots, self.disks = [], []
         self.calls = []
+        self.episodes = []              # Sonarr's /episode rows: {id, seriesId, seasonNumber, monitored}
+        self.cascade = True             # a series PUT that flips a season's flag sets its episodes to match (Sonarr's)
         self.on_get = {}                # path -> callable(item) run on each GET of that path (a change meanwhile)
 
     def _item(self, i):
@@ -68,6 +70,8 @@ class FakeArr:
                 return copy.deepcopy(self.disks)
             if p == "/episodefile":
                 return [copy.deepcopy(f) for f in self.files if f.get("seriesId") == int(q["seriesId"])]
+            if p == "/episode":
+                return [copy.deepcopy(e) for e in self.episodes if e.get("seriesId") == int(q["seriesId"])]
             if p == "/history/since":
                 return [copy.deepcopy(h) for h in self.history if h.get("eventType") == q.get("eventType")]
             raise RuntimeError(f"GET {path}: HTTP 404 unknown")
@@ -87,6 +91,13 @@ class FakeArr:
             m = re.match(rf"^/{kind}/(\d+)$", p)
             if m:
                 i = next(k for k, x in enumerate(self.items) if x["id"] == int(m.group(1)))
+                if self.cascade and self.app == "sonarr":
+                    was = {s_["seasonNumber"]: s_.get("monitored") for s_ in self.items[i].get("seasons") or []}
+                    for s_ in body.get("seasons") or []:
+                        if was.get(s_["seasonNumber"]) != s_.get("monitored"):
+                            for e in self.episodes:
+                                if e.get("seriesId") == body["id"] and e.get("seasonNumber") == s_["seasonNumber"]:
+                                    e["monitored"] = s_.get("monitored")
                 self.items[i] = copy.deepcopy(body)
                 return body
             raise RuntimeError(f"PUT {path}: HTTP 404")

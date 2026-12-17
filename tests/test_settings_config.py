@@ -145,6 +145,26 @@ class ConfigTabs(Base):
         self.save({"section": "notify_remove", "index": "0"})
         self.assertEqual(self.file()["notify"]["targets"], [])
 
+    def test_notify_save_writes_only_changed_fields(self):
+        before = json.dumps(self.file(), sort_keys=True)
+        code, _, h = self.save({"section": "notify", "base_url": "", "digest_at": "08:00", "quiet_hours": ""})
+        self.assertEqual(json.dumps(self.file(), sort_keys=True), before)      # untouched save: no key written
+        self.assertNotIn("quiet_hours", self.file().get("notify", {}))
+        self.assertNotIn("digest_at", self.file().get("notify", {}))
+        self.save({"section": "notify", "base_url": "", "digest_at": "07:30", "quiet_hours": ""})
+        n = self.file()["notify"]
+        self.assertEqual(n["digest_at"], "07:30")
+        self.assertNotIn("base_url", n)
+        self.assertNotIn("quiet_hours", n)
+        # a changed field is written, an unchanged one stays as it was written (even next to a changed one)
+        self.save({"section": "notify", "base_url": "http://10.0.0.5:8484", "digest_at": "07:30", "quiet_hours": ""})
+        n = self.file()["notify"]
+        self.assertEqual((n["base_url"], n["digest_at"]), ("http://10.0.0.5:8484", "07:30"))
+        self.assertNotIn("quiet_hours", n)
+        # clearing a stored value still works
+        self.save({"section": "notify", "base_url": "", "digest_at": "07:30", "quiet_hours": ""})
+        self.assertEqual(self.file()["notify"]["base_url"], "")
+
     def test_notify_and_general(self):
         code, _, h = self.save({"section": "notify", "base_url": "http://10.0.0.5:8484", "digest_at": "07:30",
                                 "quiet_hours": "22:00-07:00"})

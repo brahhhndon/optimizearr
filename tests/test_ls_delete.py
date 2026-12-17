@@ -323,6 +323,25 @@ class PerSeason(F.LsBase):
         self.assertEqual(e["deleted_seasons"], [1])
         self.assertTrue(e["deleted_at"])
 
+    def _episodes(self):
+        self.sonarr.episodes = [{"id": 900 + i, "seriesId": 1, "seasonNumber": sn, "monitored": True}
+                                for i, sn in enumerate((1, 1, 2))]
+
+    def test_season_delete_reads_each_episodes_flag(self):
+        self._episodes()
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual([(e["seasonNumber"], e["monitored"]) for e in self.sonarr.episodes],
+                         [(1, False), (1, False), (2, True)])
+
+    def test_season_delete_refuses_when_an_episode_stays_monitored(self):
+        self._episodes()
+        self.sonarr.cascade = False             # an arr that moved the season's flag but not its episodes
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(self.deletes(self.sonarr), [])
+        self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [1, 1, 2])
+        self.assertIn("still monitored", json.dumps(res))
+
     def test_seerr_kept_for_a_season_delete(self):
         self.cfg["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
         self.write_cfg()

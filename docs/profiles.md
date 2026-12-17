@@ -27,6 +27,17 @@ Only the keys you write are managed. Every other field stays as the arr sent it 
 sizes inside a profile). Nothing is deleted: a delay or release profile the config doesn't name is left as it is and
 listed as a `note:` in the plan.
 
+## Ranks and a studio's own library (Disney)
+
+A rank is built into custom formats, and custom formats belong to one Radarr or Sonarr. So a rank move **in one
+library only** (What if, Ranks, Changes → Move a group) works on a whole Radarr or Sonarr, never on a profile or a
+set of titles inside one.
+
+- To rank groups differently for Disney (or any studio), Disney must be **its own Radarr** with its own entry in `instances.json`.
+- Disney titles in a Radarr shared with other titles use that Radarr's formats. Their profile can't rank a group differently.
+- For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
+- What if, Ranks and the staging row say this in the same words.
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow

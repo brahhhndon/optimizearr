@@ -29497,6 +29497,15 @@ def ls_unmonitor_now(u, now_rows):
     return dict(u, seasons=want) if want else None
 
 
+def season_episodes_monitored(cli, series_id, seasons):
+    """ids of the episodes in these seasons that the arr still lists as monitored. Read from /episode, one by one:
+    a season's own monitored flag is not taken to say what its episodes are (Sonarr's series PUT sets them to match
+    when the season's flag changes, and only then; see docs/leaving-soon.md). Raises on a read that fails."""
+    want = set(seasons or [])
+    return sorted(e.get("id") for e in cli.get(f"/episode?seriesId={int(series_id)}") or []
+                  if isinstance(e, dict) and e.get("seasonNumber") in want and e.get("monitored") is True)
+
+
 def execute_unmonitor_seasons(cli, cur, rows, log, readback=True):
     """per_season unmonitors: each series' record with only the given seasons' monitored set false (one PUT per
     series; the series stays monitored). A MemArr (plan's simulation) is changed in place."""
@@ -29523,6 +29532,10 @@ def execute_unmonitor_seasons(cli, cur, rows, log, readback=True):
             back = cli.get(f"/series/{u['id']}") or {}
             if ls_monitored_seasons(back, want):
                 die(f"read-back: {u.get('title')} still monitors season(s) {sorted(want)} after unmonitor")
+            left = season_episodes_monitored(cli, u["id"], want)
+            if left:
+                die(f"read-back: {u.get('title')} season(s) {sorted(want)} are unmonitored, but {len(left)} of their "
+                    "episodes are still monitored")
         done += 1
     if done:
         log(f"  unmonitored the past-deadline seasons of {done} series (Leaving Soon per_season; files kept)")
@@ -30110,6 +30123,17 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         rec = cli.get(ipath) or {}
         if any(x.get("seasonNumber") == s and x.get("monitored") for x in rec.get("seasons") or []):
             set_monitored(cli, app, r["id"], False, s, n, r["title"])
+    # the season flag is not enough: each episode's own flag is read, and a monitored one stops the delete (the arr
+    # would search for it as soon as its file is gone)
+    try:
+        left = season_episodes_monitored(cli, r["id"], seasons)
+    except (RuntimeError, Abort, OSError) as err:
+        cli.monitor_target = None
+        return False, f"{r['title']}: its episodes could not be read ({redact(err)[:100]}); no file deleted"
+    if left:
+        cli.monitor_target = None
+        return False, (f"{r['title']}: season(s) {', '.join(str(s) for s in seasons)} are unmonitored, but "
+                       f"{len(left)} of their episodes are still monitored; no file deleted")
     gone = []
     try:
         cli.ls_delete_paths = set(paths)
