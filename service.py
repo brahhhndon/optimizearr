@@ -17132,7 +17132,7 @@ def organizer_rows(d, R, cfg, L):
         cf = (d.get("x264_tier_cf") or {}).get(t)
         if cf:
             add(cf, rank_level_name(d, t), "x264", t)
-    add("Large x264 (other group)", "Large x264 (a size rule: a big x264 file from a group no list ranks)", "large",
+    add("Large x264 (other group)", LARGE264_LEVEL_NAME, "large",
         "large264")
     for k, (cf, tag) in legacy_label_keys(d).items():
         if cf in R["cfs"]:
