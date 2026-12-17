@@ -9397,7 +9397,72 @@ class Service:
             raise RuntimeError(tool_garbled_words("detect-apps"))
         with self.lock:
             self.detect_cache = (now, res)
+        self.note_apps_seen(res)
         return res
+
+    def note_apps_seen(self, res):
+        """keep Look for apps' other apps (names, folders, addresses: what it already read) for Apps →
+        Recommendations, past DISCOVER_TTL. Only an answer that looked for them (a server to look on) replaces it"""
+        if not isinstance(res, dict) or not isinstance(res.get("helpers"), list) or res.get("error"):
+            return
+        keep = []
+        for h in res["helpers"][:40]:
+            if isinstance(h, dict) and REC_KEY_RX.match(str(h.get("key") or "")):
+                keep.append({"key": str(h["key"]), "name": str(h.get("name") or "")[:60],
+                             "folders": [str(f)[:100] for f in h.get("folders") or [] if isinstance(f, str)][:5],
+                             "found": [{"address": str(x.get("address"))[:200]} for x in h.get("found") or []
+                                       if isinstance(x, dict) and x.get("address")][:3]})
+        try:
+            arrtool.write_json_atomic(os.path.join(self.state_dir, APPS_SEEN_FILE),
+                                      {"at": iso(self.clock()), "helpers": keep})
+        except (OSError, TypeError, ValueError):
+            pass                                # a page aid only: Look for apps itself still answered
+
+    def app_recs(self):
+        """Apps → Recommendations (app_recs()) from local data only: the config, the queue report, each
+        Radarr/Sonarr's arr-settings snapshot, Look for apps' last answer and Check for edits' last summary"""
+        libs = self.libs()
+        snaps = {}
+        for n, c in sorted((libs or {}).items()):
+            if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and _REC_LIB_RX.match(str(n)) and \
+                    not is_archived(n, libs):
+                s = read_json_or_none(os.path.join(self.state_dir, arrtool.ARR_SETTINGS_DIR, f"{n}.json"))
+                if isinstance(s, dict):
+                    snaps[n] = s
+        seen = self.detect_cached()
+        if not isinstance(seen, dict) or not isinstance(seen.get("helpers"), list):
+            seen = read_json_or_none(os.path.join(self.state_dir, APPS_SEEN_FILE))   # a static answer has none
+        drift = ""
+        dj = self.jobs.get("drift") or {}
+        try:
+            if dj.get("rc") == 1 and not self.drift_stale():
+                drift = str(dj.get("summary") or "")
+        except Exception:                     # noqa: BLE001  no drift evidence then
+            drift = ""
+        with self.lock:
+            hidden = [k[len(REC_ID_PREFIX):] for k in self.ignored if str(k).startswith(REC_ID_PREFIX)]
+        return app_recs(self.cfg or {}, libs, self.report("queue"), snaps, seen, drift, hidden)
+
+    def rec_hide(self, key, hide):
+        """Apps → Recommendations' "This is mine, stop telling me" (hide True) or Show again: the page's own state
+        only (the ignored map, as To fix's Hide for good), one journal row. Nothing is sent to any app"""
+        if key not in REC_KEYS:
+            raise ValueError("not a recommendation this page knows: reload Apps and press it again")
+        rid = REC_ID_PREFIX + key
+        with self.lock:
+            if hide:
+                self.ignored[rid] = "forever"
+            else:
+                self.ignored.pop(rid, None)
+        self.save()
+        name = (REC_TOOLS.get(key) or REC_UNKNOWN.get(key) or {}).get("name") or key
+        try:
+            arrtool.Journal(os.path.join(self.state_dir, "journals", f"actions-{self.clock():%Y%m%d}.jsonl")).write(
+                "optimizearr", "STATE", "service.json", {"recommendation": key, "hidden": bool(hide)}, None,
+                phase="ok", what=("Hide recommendation: " if hide else "Show recommendation again: ") + name)
+        except OSError:
+            pass                                # the hide itself is saved; the journal is the record of it
+        return name
 
     def detect_cached(self):
         """the last Look for apps answer while it is still fresh, or None"""
@@ -16307,7 +16372,7 @@ td.lib,th.lib,.when{white-space:nowrap}
 /* help text: a short lead line, then one point per line; larger and higher contrast than .mut (var(--text) is 9.7:1 on the dark panel and 7.4:1 on white), kept to a readable line length */
 .help{color:var(--text);font-size:14px;line-height:1.55;max-width:120ch;margin:8px 0 10px}p.help{margin:8px 0 6px}ul.help{padding-left:20px;margin:4px 0 10px}ul.help>li{margin:4px 0}ul.help>li::marker{color:var(--mut)}div.help>p{margin:0 0 4px}details.hmore{margin:-6px 0 10px;max-width:120ch}details.hmore>summary{display:inline-block;list-style:none;cursor:pointer;color:var(--link);font-size:13.5px;padding-left:20px}details.hmore>summary::-webkit-details-marker{display:none}details.hmore>ul.help{margin-top:2px}.fhelp{display:block;color:var(--text);font-size:13.5px;line-height:1.45;max-width:none;margin-top:4px;font-weight:400}td .fhelp{max-width:none}td details.what{margin-top:6px}td details.what>summary{font-size:13px}td details.what dl{margin:6px 0 0;font-size:13.5px;line-height:1.45;max-width:46ch}td details.what dt{font-weight:600;color:var(--hi);margin-top:6px}td details.what dd{margin:2px 0 0;color:var(--text)}
 /* Settings → Integrations cards and the Find libraries panel */
-h3.igrp{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}details.icard{border:1px solid var(--line);border-radius:6px;background:var(--panel);margin:0 0 8px;padding:0 14px}details.icard>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:12px 0}details.icard>summary::-webkit-details-marker{display:none}details.icard .iname{font-size:16px;font-weight:600;color:var(--hi)}details.icard .pill{margin-left:0}details.icard .iact{margin-left:auto;font-size:13px;padding:4px 12px;border-radius:4px;border:1px solid var(--btnb);background:var(--btn);color:var(--hi);white-space:nowrap}details.icard>summary:hover .iact{background:var(--btnh);border-color:var(--btnhb)}details.icard[open] .iact{visibility:hidden}details.icard .iwhat,details.icard .ifound{flex-basis:100%;padding-left:20px;font-size:14px;color:var(--text)}details.icard .ifound a.btn{margin-left:8px;font-size:13px;padding:4px 12px}details.icard>form{padding:4px 0 12px;border-top:1px solid var(--line)}details.icard>.fhelp{margin:0 0 12px}.findpanel{border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:6px;background:var(--panel);padding:12px 16px;margin:12px 0 16px}.findpanel h3{margin:0 0 4px;font-size:16px}details.hfold{margin:10px 0}details.hfold>summary{cursor:pointer;font-weight:600;color:var(--hi);padding:6px 0}details.hfold[open]>summary{margin-bottom:6px}.findpanel p.help{margin:0 0 10px}.findpanel .warn{margin:8px 0 0}.sugg{color:var(--pri);font-size:13px;white-space:nowrap}table.lslibs input[type=number]{width:6.5em}table.lslibs input:not([type]){width:11em;max-width:100%}table.lslibs td{vertical-align:top}
+h3.igrp{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}details.icard{border:1px solid var(--line);border-radius:6px;background:var(--panel);margin:0 0 8px;padding:0 14px}details.icard>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:12px 0}details.icard>summary::-webkit-details-marker{display:none}details.icard .iname{font-size:16px;font-weight:600;color:var(--hi)}details.icard .pill{margin-left:0}details.icard .iact{margin-left:auto;font-size:13px;padding:4px 12px;border-radius:4px;border:1px solid var(--btnb);background:var(--btn);color:var(--hi);white-space:nowrap}details.icard>summary:hover .iact{background:var(--btnh);border-color:var(--btnhb)}details.icard[open] .iact{visibility:hidden}details.icard .iwhat,details.icard .ifound{flex-basis:100%;padding-left:20px;font-size:14px;color:var(--text)}details.icard .ifound a.btn{margin-left:8px;font-size:13px;padding:4px 12px}details.icard>form{padding:4px 0 12px;border-top:1px solid var(--line)}details.icard>.fhelp{margin:0 0 12px}.findpanel{border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:6px;background:var(--panel);padding:12px 16px;margin:12px 0 16px}.findpanel h3{margin:0 0 4px;font-size:16px}details.hfold{margin:10px 0}details.hfold>summary{cursor:pointer;font-weight:600;color:var(--hi);padding:6px 0}details.hfold[open]>summary{margin-bottom:6px}.findpanel p.help{margin:0 0 10px}.findpanel .warn{margin:8px 0 0}.sugg{color:var(--pri);font-size:13px;white-space:nowrap}.recnote{border-left:3px solid var(--pri);padding:2px 0 2px 8px;margin:6px 0;color:var(--text)}.recnote>b{color:var(--hi);font-weight:600}details.icard>p,details.icard>ul{margin:0 0 8px;padding-left:20px}details.icard>.pline{padding:4px 0 12px 20px}table.lslibs input[type=number]{width:6.5em}table.lslibs input:not([type]){width:11em;max-width:100%}table.lslibs td{vertical-align:top}
 .p-usenet,.q-web{background:var(--sky);border-color:var(--sky)}.q-bluray{background:var(--ok);border-color:var(--ok)}
 @media (max-width:760px){table.cards td{width:auto!important;white-space:normal!important}table.cards td{overflow-wrap:break-word}main{overflow-wrap:break-word}main :is(.path,code,td .mut.hp){overflow-wrap:anywhere}th{word-break:keep-all;overflow-wrap:normal}table:not(.cards) td:first-child{min-width:14ch}
 table.cards td:first-child :is(.mut,.means,.path,p,div:not(.tw):not(.v),span:not(.t):not(.pill)){font-weight:400}
@@ -37504,7 +37569,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             why = "<br>".join(f"{_e(w)} ×{_int(c)}" for w, c in x.get("why") or [])
             said = "".join(f"<div class=mut>{_e(x.get('app_name') or 'The arr')} said: {_e(m)}</div>"
                            for m in x.get("said") or [])
-            hint = f"<div class=warn>{_e(x.get('hint'))}</div>" if x.get("hint") else ""
+            # 1.0.9: the next step is a Recommendation line (rec_line); when another tool may have taken the grabs
+            # out (marked failed through the API, or gone with no failure recorded) it links Apps → Recommendations
+            whys = [str(w[0]) for w in x.get("why") or [] if isinstance(w, (list, tuple)) and w]
+            outside = any("by another tool or by hand" in w or w.startswith("left the queue with no import")
+                          for w in whys) or "queue cleaner" in str(x.get("hint") or "")
+            hint = rec_line(x.get("hint"), REC_APPS_HREF if outside else None) if x.get("hint") else ""
             rels = "".join(f"<div><a href='{_e(page_url('/explain', title=str(r)[:300], instance=n))}' "
                            f"title='how this release name scores'>{_e(str(r)[:160])}</a></div>"
                            for r in _strs(x.get("releases"))[:3])
@@ -52322,6 +52392,12 @@ HELPER_WORDS = {
     "notifiarr": ("If its TRaSH sync is on, it syncs custom formats and quality profiles too. " + SYNC_FIGHT.split(
         ". ", 1)[1], True),
     "cleanuparr": (DOUBLE_JOB, True), "huntarr": (DOUBLE_JOB, True), "decluttarr": (DOUBLE_JOB, True),
+    # 1.0.9: found by their folder only (Apps → Recommendations says more about each)
+    "newtarr": (DOUBLE_JOB, True), "houndarr": (DOUBLE_JOB, True), "nudgarr": (DOUBLE_JOB, True),
+    "rangarr": (DOUBLE_JOB, True), "upgradinatorr": (DOUBLE_JOB, True), "swaparr": (DOUBLE_JOB, True),
+    "qbitrr": (DOUBLE_JOB, True),
+    "qbit_manage": ("It tags, recategorises and removes torrents too. Keep it for share limits and orphan clean-up, "
+                    "and let one tool remove torrents.", True),
     "unpackerr": ("Queue cleaning waits for it before it calls a download waiting to be unpacked stuck (Settings → "
                   "Rules → Queue cleaning → Wait to unpack; the config's unpackerr block lets it wait while Unpackerr "
                   "is still busy).", False),
@@ -52347,10 +52423,346 @@ def helpers_html(d, cfg=None):
         where = ", ".join([f"answered at {x.get('address')}" + (f" ({x['version']})" if x.get("version") else "")
                            for x in h.get("found") or [] if isinstance(x, dict)][:2]
                           + [f"a folder named {f}" for f in h.get("folders") or []][:2])
+        # 1.0.9: one that would fight a job here is a Recommendation line (rec_line), not amber prose
         rows.append(f"<li><b>{_e(h.get('name') or h.get('title'))}</b> <span class=mut>({_e(where)})</span>: "
-                    f"<span class='{'warn' if warn else 'mut'}'>{_e(words)}</span></li>")
+                    + (rec_line(words, REC_APPS_HREF) if warn else f"<span class=mut>{_e(words)}</span>") + "</li>")
     return ("<h4>Other apps on this server</h4><p class=help>No card: what Optimizearr does next to each.</p>"
             "<ul class=help>" + "".join(rows) + "</ul>")
+
+
+# ================================================================= Apps → Recommendations (1.0.9, backlog item 9)
+# Other tools that do one of Optimizearr's jobs, recognised from local data only, against the curated REC_TOOLS list:
+# each arr's connections and lists (the arr-settings snapshot, no secret kept), Look for apps' folders and addresses
+# (APPS_SEEN_FILE), and the warnings the queue and Check for edits already wrote. Never a network lookup, never a
+# write to another app: each card says what to turn off there, in that app's own settings. "This is mine, stop
+# telling me" hides one (the page's own state, as To fix's Hide; journaled).
+REC_APPS_HREF = "/apps#recommendations"
+REC_POST = "/apps/recommendation"
+REC_ID_PREFIX = "rec:"                 # a hidden recommendation in the service's ignored map (never a To fix row id)
+APPS_SEEN_FILE = "apps-seen.json"      # Look for apps' other apps (DETECT_HELPERS), kept past DISCOVER_TTL
+REC_GUIDE = REPO_URL + "/blob/main/docs/switching.md"
+
+
+def rec_line(text, href=None, words="See Apps → Recommendations"):
+    """the one way a warning with an outside cause says what to do: a labelled Recommendation line (never amber
+    prose), with a link to Apps → Recommendations when another tool may be the cause"""
+    return (f"<div class=recnote><b>Recommendation:</b> {_e(text)}"
+            + (f" <a href='{_e(href)}'>{_e(words)}</a>" if href else "") + "</div>")
+
+
+# the warnings an outside tool can cause, as the page that shows them names them
+REC_WARNINGS = {
+    "marked-failed": ("Queue → Grab loops: “marked failed … by another tool or by hand”", "/queue#q-grab-loops"),
+    "left-queue": ("Queue → Grab loops: “left the queue with no import and no failure recorded”",
+                   "/queue#q-grab-loops"),
+    "double-search": ("Indexers: daily limits run out sooner (two tools search the same titles)", "/indexers"),
+    "format-drift": ("To fix → Check for edits: “another tool is probably writing this library”", "/fix?area=drift"),
+}
+# what each kind of tool overlaps here: Optimizearr's part, the warnings it can cause, what turning it off changes,
+# and the other way round (turn Optimizearr's part off instead)
+REC_ROLES = {
+    "queue": {"part": "queue cleaning", "warns": ("marked-failed", "left-queue"),
+              "change": "Only one tool removes stuck downloads. Grab loops then name one cause, and each removal's "
+                        "reason shows on Queue.",
+              "instead": ("Or keep it, and turn Optimizearr's queue cleaning off",
+                          schedule_url("queue-clean"))},
+    "search": {"part": "upgrade search", "warns": ("double-search",),
+               "change": "Each title is searched by one tool, once. Your indexers' daily limits last longer.",
+               "instead": ("Or keep it, and turn Optimizearr's upgrade search off",
+                           schedule_url("sweep"))},
+    "formats": {"part": "Managed libraries (formats, scores and naming)", "warns": ("format-drift",),
+                "change": "Formats, scores and naming stay as the plan set them. Check for edits stops finding the "
+                          "same change coming back.",
+                "instead": ("Or keep it, and set those libraries to Read only here", "/settings?tab=libraries")},
+    "torrents": {"part": "torrent removals, tags and categories", "warns": ("left-queue",),
+                 "change": "Only one tool removes or moves torrents. A download no longer leaves the queue with no "
+                           "reason recorded.",
+                 "instead": ("Or keep it, and leave Optimizearr's torrent writes off", "/settings?tab=schedule")},
+}
+# the curated list: key (Look for apps' DETECT_HELPERS key where it has one), name, a pattern for folder, connection
+# and address names, roles, what it is, how to turn the overlapping part off in that app, the switching guide's
+# section. evidence_only: shown only while a warning it can cause is seen (Notifiarr is mostly notifications)
+REC_TOOLS = collections.OrderedDict([
+    ("huntarr", {"name": "Huntarr", "rx": r"huntarr", "roles": ("search", "queue"), "guide": "huntarr-newtarr-neutarr",
+                 "what": "An upgrade searcher for missing and cutoff-unmet titles. Some versions also remove stalled "
+                         "downloads.",
+                 "how": "Stop its container, or turn off its instances for the libraries Optimizearr searches (and "
+                        "its stalled-download removal, if on).",
+                 "note": "Its repository was taken down in February 2026 after a security review. If you ran it, "
+                         "rotate the API key of every arr it held."}),
+    ("newtarr", {"name": "NewtArr or NeutArr", "rx": r"newtarr|neutarr", "roles": ("search",),
+                 "guide": "huntarr-newtarr-neutarr", "what": "An upgrade searcher (a Huntarr fork).",
+                 "how": "Stop its container, or turn off its instances for the libraries Optimizearr searches."}),
+    ("houndarr", {"name": "Houndarr", "rx": r"houndarr", "roles": ("search",), "guide": "houndarr",
+                  "what": "An upgrade searcher with a web UI.",
+                  "how": "Turn off Houndarr's instances for the libraries Optimizearr searches."}),
+    ("nudgarr", {"name": "Nudgarr", "rx": r"nudgarr", "roles": ("search",), "guide": "nudgarr",
+                 "what": "An upgrade searcher with a web UI.",
+                 "how": "Turn off Nudgarr's searches for the libraries Optimizearr searches."}),
+    ("rangarr", {"name": "Rangarr", "rx": r"rangarr", "roles": ("search",), "guide": "rangarr",
+                 "what": "A small upgrade searcher set in one YAML file.", "how": "Stop its container."}),
+    ("upgradinatorr", {"name": "Upgradinatorr", "rx": r"upgradinatorr", "roles": ("search",), "guide": "upgradinatorr",
+                       "what": "A script that searches a few titles each run and tags them.",
+                       "how": "Turn off its scheduled task."}),
+    ("cleanuparr", {"name": "Cleanuparr", "rx": r"cleanuparr", "roles": ("queue", "search"), "guide": "cleanuparr",
+                    "what": "A queue cleaner: it removes stalled, failed and malware downloads. Its Seeker searches "
+                            "for upgrades.",
+                    "how": "Turn off its Queue Cleaner, Malware Blocker, Download Cleaner and Seeker."}),
+    ("decluttarr", {"name": "Decluttarr", "rx": r"decluttarr", "roles": ("queue", "search"), "guide": "decluttarr",
+                    "what": "A queue cleaner set in one config file. It can search for missing and cutoff-unmet "
+                            "titles too.",
+                    "how": "Stop its container, or turn off its remove_* jobs (and search_missing, "
+                           "search_unmet_cutoff if on) in its config.yaml."}),
+    ("swaparr", {"name": "Swaparr", "rx": r"swaparr", "roles": ("queue",), "guide": "swaparr",
+                 "what": "A small queue cleaner, one container per arr.",
+                 "how": "Stop every Swaparr container (there is one per arr)."}),
+    ("qbitrr", {"name": "qBitrr", "rx": r"qbitrr", "roles": ("queue", "search", "torrents"), "guide": "qbitrr",
+                "what": "One process for qBittorrent and the arrs: stalled downloads, searches and seeding.",
+                "how": "Turn off qBitrr's queue handling and searches for the libraries Optimizearr cleans and "
+                       "searches."}),
+    ("qbit_manage", {"name": "qbit_manage", "rx": r"qbit[_-]?manage", "roles": ("torrents",), "guide": "qbit_manage",
+                     "what": "A qBittorrent manager: tags, categories, share limits and removals.",
+                     "how": "Turn off its rem_unregistered, tag_nohardlinks, cat_change and tagging commands. Its "
+                            "share limits can stay."}),
+    ("recyclarr", {"name": "Recyclarr", "rx": r"recyclarr", "roles": ("formats",), "guide": "recyclarr--configarr",
+                   "what": "Syncs TRaSH Guides formats, scores, quality sizes and naming into the arrs on a schedule.",
+                   "how": "Take each Managed library out of Recyclarr's config, or stop its schedule."}),
+    ("configarr", {"name": "Configarr", "rx": r"configarr", "roles": ("formats",), "guide": "recyclarr--configarr",
+                   "what": "Syncs TRaSH Guides formats, scores and naming into the arrs on a schedule.",
+                   "how": "Take each Managed library out of Configarr's config, or stop its schedule."}),
+    ("profilarr", {"name": "Profilarr", "rx": r"profilarr", "roles": ("formats",), "guide": "profilarr",
+                   "what": "Syncs formats and quality profiles from its own database.",
+                   "how": "Stop Profilarr syncing the profiles Optimizearr scores (score_profiles)."}),
+    ("notifiarr", {"name": "Notifiarr", "rx": r"notifiarr", "roles": ("formats",), "guide": "", "evidence_only": True,
+                   "what": "Notifications and monitoring. Its TRaSH sync (Patron only) syncs formats and profiles too.",
+                   "how": "Turn off its TRaSH Guides sync for the Managed libraries. Its notifications can stay."}),
+])
+# a warning seen with no tool recognised for it: the generic card, in the same shape
+REC_UNKNOWN = collections.OrderedDict([
+    ("other-queue", {"name": "Something else marks downloads failed", "roles": ("queue",), "on": "marked-failed",
+                     "what": "Radarr or Sonarr says a download was marked failed through its API, and Optimizearr "
+                             "didn't do it. It may be a queue cleaner this page doesn't recognise, a script, or "
+                             "someone pressing Remove in the arr's own Queue.",
+                     "how": "If you run another queue cleaner (Cleanuparr, Decluttarr, Swaparr, qBitrr, Huntarr), "
+                            "turn its removals off there.", "guide": ""}),
+    ("other-formats", {"name": "Something else writes formats or scores", "roles": ("formats",), "on": "format-drift",
+                       "what": "Check for edits found the same format or score change coming back after it was "
+                               "fixed. Another tool probably syncs these libraries.",
+                       "how": "If you run Recyclarr, Configarr, Profilarr or Notifiarr's TRaSH sync, take these "
+                              "libraries out of it.", "guide": ""}),
+])
+REC_KEYS = frozenset(REC_TOOLS) | frozenset(REC_UNKNOWN)
+REC_KEY_RX = re.compile(r"^[a-z0-9_-]{1,40}\Z")
+_REC_LIB_RX = re.compile(r"^[A-Za-z0-9_.-]{1,100}\Z")
+# the arr-settings sections whose records may name another tool, and the page that lists them in the arr
+REC_SNAP_SECTIONS = (("notifications", "connection", "Settings → Connect"),
+                     ("import_lists", "import list", "Settings → Import Lists"),
+                     ("download_clients", "download client", "Settings → Download Clients"))
+_REC_TOOL_RX = {k: re.compile(t["rx"], re.I) for k, t in REC_TOOLS.items()}
+
+
+def rec_evidence(queue_rep, drift_summary=""):
+    """the warnings already written that an outside tool can cause -> {warning id: {library: count}}, from the queue
+    report's grab loops (why each grab left the queue) and Check for edits' last summary"""
+    out = {"marked-failed": collections.Counter(), "left-queue": collections.Counter(),
+           "format-drift": collections.Counter()}
+    for x in (queue_rep or {}).get("grab_loops") or [] if isinstance(queue_rep, dict) else []:
+        if not isinstance(x, dict):
+            continue
+        lib = str(x.get("instance") or "?")[:100]
+        for w in x.get("why") or [] if isinstance(x.get("why"), list) else []:
+            if not isinstance(w, (list, tuple)) or len(w) != 2:
+                continue
+            if "by another tool or by hand" in str(w[0]):
+                out["marked-failed"][lib] += _int(w[1])
+            elif str(w[0]).startswith("left the queue with no import"):
+                out["left-queue"][lib] += _int(w[1])
+    for lib in re.findall(r"([A-Za-z0-9_.-]{1,100}): another tool is probably writing", str(drift_summary or "")):
+        out["format-drift"][lib] += 1
+    return {k: dict(v) for k, v in out.items() if v}
+
+
+def rec_seen_words(wid, by_lib, days=7):
+    """one warning's evidence in words: "seen now: 5 grabs in binhex-sonarr, 3 in binhex-radarr (last 7 days)" """
+    libs = sorted(by_lib.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+    if wid == "format-drift":
+        return "seen now in " + ", ".join(n for n, _ in libs)
+    parts = [f"{plural(c, 'grab')} in {n}" if i == 0 else f"{_int(c)} in {n}" for i, (n, c) in enumerate(libs)]
+    return "seen now: " + ", ".join(parts) + f" (last {plural(days, 'day')})"
+
+
+def rec_found(snaps, seen):
+    """{tool key: [how it was found, in words]} from local data only: each arr's connections, import lists and
+    download clients (snaps: {library: its arr-settings snapshot}), and Look for apps' folders and addresses (seen:
+    APPS_SEEN_FILE's {"helpers": [...]})"""
+    found = collections.defaultdict(list)
+
+    def add(k, words):
+        if words not in found[k] and len(found[k]) < 6:
+            found[k].append(words)
+    for lib, snap in sorted((snaps or {}).items()):
+        secs = snap.get("sections") if isinstance(snap, dict) and isinstance(snap.get("sections"), dict) else {}
+        for sec, kind, where in REC_SNAP_SECTIONS:
+            recs = secs.get(sec) if isinstance(secs.get(sec), dict) else {}
+            for r in recs.values():
+                if not isinstance(r, dict):
+                    continue
+                f_ = r.get("fields") if isinstance(r.get("fields"), dict) else {}
+                texts = [str(x) for x in (r.get("name"), r.get("implementation"), r.get("host"), f_.get("url"),
+                                          f_.get("host"), f_.get("baseUrl")) if isinstance(x, str)]
+                for k, rx in _REC_TOOL_RX.items():
+                    if any(rx.search(t) for t in texts):
+                        add(k, f"a {kind} named “{str(r.get('name') or '?')[:60]}” in {lib} ({where})")
+    for h in (seen or {}).get("helpers") or [] if isinstance(seen, dict) else []:
+        if not isinstance(h, dict) or h.get("key") not in REC_TOOLS:
+            continue
+        for x in h.get("found") or [] if isinstance(h.get("found"), list) else []:
+            if isinstance(x, dict) and x.get("address"):
+                add(h["key"], f"it answered at {str(x['address'])[:80]} (Look for apps)")
+        for f in h.get("folders") or [] if isinstance(h.get("folders"), list) else []:
+            add(h["key"], f"a folder named {str(f)[:60]} in appdata (Look for apps)")
+    return dict(found)
+
+
+def rec_parts_on(cfg, libs):
+    """{role: True when Optimizearr's own part of it is on}, from the config: queue cleaning's removals, the upgrade
+    search, a Managed library, the torrent jobs' writes"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    jobs = ((cfg.get("service") or {}).get("jobs") or {}) if isinstance(cfg.get("service"), dict) else {}
+    jobs = jobs if isinstance(jobs, dict) else {}
+
+    def writes(n):
+        try:
+            return job_write_state(n, cfg)[0] is True
+        except Exception:                     # noqa: BLE001  an odd config: not on
+            return False
+    q = writes("queue-clean")
+    return {"queue": q,
+            "search": isinstance(jobs.get("sweep"), dict) and jobs["sweep"].get("enabled") is True,
+            "formats": any(isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect"
+                           and not is_archived(n, libs) for n, c in (libs or {}).items()),
+            "torrents": q or any(writes(n) for n in ("qbit-tag", "qbit-signals", "qbit-category"))}
+
+
+def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
+    """Apps → Recommendations -> {"shown": [card], "hidden": [card], "quiet": [name]}. A recognised tool is shown when
+    a part of Optimizearr it overlaps is on, or a warning it can cause is seen now (Notifiarr only then); a warning
+    seen with no tool recognised for it gets the generic card. hidden: the keys the owner marked "this is mine".
+    card: {key, name, what, how, guide, note, found, warns: [(id, label, href, seen words)], change, instead, seen}"""
+    days = _int(((queue_rep or {}).get("settings") or {}).get("grab_loop_days")) if isinstance(queue_rep, dict) \
+        and isinstance(queue_rep.get("settings"), dict) else 0
+    ev = rec_evidence(queue_rep, drift_summary)
+    found = rec_found(snaps, seen)
+    on = rec_parts_on(cfg, libs)
+    hidden = set(hidden or ())
+    shown, hid, quiet = [], [], []
+
+    def card(k, t, found_by):
+        roles = [r for r in t["roles"] if r in REC_ROLES]
+        warns, seen_roles = [], []
+        for r in roles:
+            for w in REC_ROLES[r]["warns"]:
+                if w in ev and r not in seen_roles:
+                    seen_roles.append(r)
+                if any(x[0] == w for x in warns):
+                    continue
+                warns.append((w, REC_WARNINGS[w][0], REC_WARNINGS[w][1],
+                              rec_seen_words(w, ev[w], days or 7) if w in ev else ""))
+        seen_any = bool(seen_roles)
+        overlap = [r for r in roles if on.get(r)]
+        return {"key": k, "name": t["name"], "what": t["what"], "how": t["how"], "guide": t.get("guide") or "",
+                "note": t.get("note") or "", "found": found_by, "warns": warns, "seen": seen_any,
+                "parts": [REC_ROLES[r]["part"] for r in overlap],
+                "change": list(dict.fromkeys(REC_ROLES[r]["change"] for r in roles)),
+                # the other way round: for the part a warning is seen for first, then the parts that are on here
+                "instead": [REC_ROLES[r]["instead"] for r in dict.fromkeys(seen_roles + overlap or roles)]}
+    covered = set()
+    for k, t in REC_TOOLS.items():
+        if k not in found:
+            continue
+        c = card(k, t, found[k])
+        covered |= set(t["roles"])
+        if k in hidden:
+            hid.append(c)
+        elif c["seen"] or (c["parts"] and not t.get("evidence_only")):
+            shown.append(c)
+        else:
+            quiet.append(t["name"])
+    for k, t in REC_UNKNOWN.items():
+        if t["on"] not in ev or set(t["roles"]) & covered:
+            continue
+        c = card(k, t, [])
+        (hid if k in hidden else shown).append(c)
+    shown.sort(key=lambda c: not c["seen"])           # the ones seen now first; the curated order after that
+    return {"shown": shown, "hidden": hid, "quiet": quiet}
+
+
+def rec_card_html(c):
+    """one recommendation as an Integrations-style card: what it is, how it was found, the warnings it can cause
+    (seen now in amber), what turning it off would change, how (in that app), the other way round, and the hide"""
+    pill = ("<span class='pill p-warn'>seen now</span>" if c["seen"] else
+            "<span class='pill p-mut'>may overlap</span>")
+    k = str(c["key"])
+    body = []
+    if c["found"]:
+        body.append("<p><b>Found by:</b> " + "; ".join(_e(x) for x in c["found"][:4]) + ".</p>")
+    if c["parts"]:
+        body.append("<p><b>Overlaps here:</b> Optimizearr's " + _e(", ".join(c["parts"])) + ".</p>")
+    body.append("<p><b>Warnings it can cause:</b></p><ul class=alist>" + "".join(
+        f"<li><a href='{_e(href)}'>{_e(label)}</a>" + (f"<div class=warn>{_e(seen)}</div>" if seen else "") + "</li>"
+        for _w, label, href, seen in c["warns"]) + "</ul>")
+    ch = c["change"] if isinstance(c["change"], list) else [c["change"]]
+    body.append("<p><b>Turning it off would change:</b><br>" + "<br>".join(_e(x) for x in ch) + "</p>")
+    who = "How:" if k in REC_UNKNOWN else f"How, in {c['name']}:"
+    guide = (" " + ext_link(REC_GUIDE + "#" + c["guide"], "Switching guide")) if c["guide"] else ""
+    body.append(f"<p><b>{_e(who)}</b> {_e(c['how'])}{guide}</p>")
+    body.append("<p>" + "<br>".join(f"<a href='{_e(h)}'>{_e(w)}</a>" for w, h in
+                                   list(dict.fromkeys(tuple(x) for x in c["instead"]))[:2]) + "</p>")
+    if c["note"]:
+        body.append(f"<p class=warn>{_e(c['note'])}</p>")
+    body.append("<div class=pline>" + post_form(REC_POST, {"key": k, "hide": "1"}, "This is mine, stop telling me",
+                                                "small", aria=f"Stop recommending {c['name']}")
+                + " <span class=mut>Only hides this card here; nothing changes in any app.</span></div>")
+    return (f"<details class=icard id='rec-{_e(k)}'{' open' if c['seen'] else ''}><summary>"
+            f"<span class=iname>{_e(c['name'])}</span>{pill}<span class=iwhat>{_e(c['what'])}</span></summary>"
+            + "".join(body) + "</details>")
+
+
+def render_app_recs(recs):
+    """Apps → Recommendations: the cards (rec_card_html), the hidden ones with Show again, and the tools found that
+    overlap nothing that is on. "" when there is nothing to say"""
+    recs = recs if isinstance(recs, dict) else {}
+    shown, hid, quiet = recs.get("shown") or [], recs.get("hidden") or [], recs.get("quiet") or []
+    if not (shown or hid):
+        return ""
+    body = ["<p class=help>Other tools that do some of Optimizearr's jobs.<br>Found from what this page already "
+            "reads: each arr's connections, Look for apps, and the warnings on Queue and To fix.<br>Suggestions "
+            "only: Optimizearr never changes another app's settings or logins.</p>"]
+    body += [rec_card_html(c) for c in shown]
+    if not shown:
+        body.append("<p class=mut>Nothing to recommend now.</p>")
+    if quiet:
+        body.append("<p class=mut>Also found, overlapping nothing that is on here: " + _e(", ".join(quiet[:10]))
+                    + ".</p>")
+    if hid:
+        body.append(f"<details class=hmore><summary>Hidden: {plural(len(hid), 'recommendation')} you marked as "
+                    "yours</summary><ul class=alist>" + "".join(
+                        f"<li>{_e(c['name'])} " + post_form(REC_POST, {"key": c["key"], "hide": "0"}, "Show again",
+                                                           "small", aria=f"Show {c['name']} again") + "</li>"
+                        for c in hid) + "</ul></details>")
+    return fold_section("recommendations", "Recommendations", "".join(body), count=len(shown),
+                        open_=any(c["seen"] for c in shown))
+
+
+def rec_summary_html(recs):
+    """Apps' summary: one line pointing down to Recommendations while it shows a card (not a thing to look at: it
+    never changes the counts or the sidebar badge)"""
+    shown = (recs or {}).get("shown") or [] if isinstance(recs, dict) else []
+    if not shown:
+        return ""
+    n_seen = sum(1 for c in shown if c.get("seen"))
+    return (f"<p class=mut><a href='#recommendations'>{plural(len(shown), 'recommendation')} about other apps ↓</a>"
+            + (f" · <span class=warn>{n_seen} linked to a warning seen now</span>" if n_seen else "") + "</p>")
 
 
 # 1.0.7: Settings → Integrations → Cloudflare cache: shown when Look for apps found a solver (Byparr or FlareSolverr)
@@ -60596,7 +61008,7 @@ def apps_summary_html(probs, rep):
 
 
 def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect=None, extra=(), cfg=None,
-                 open_lib=None, bulk="", view=None):
+                 open_lib=None, bulk="", view=None, recs=None):
     """/fleet: the fleet job's last report, top-down by what it is about: a summary strip (each thing to look at links
     to its section), Radarr and Sonarr (health, each library's findings), the settings matrix and coverage, the
     read-only arrs, settings that differ between siblings, Indexers, Download clients, other apps, the job results
@@ -60606,13 +61018,15 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     sections (arr backups, settings changes, Lidarr profiles), each folded: open when it shows a problem. open_lib:
     the ?open= of a "details ↓" link: that library's fold starts open (only compared with the report's names).
     bulk: Same fix in several libraries (apps_bulk_box), under the summary. view: the libraries table's and
-    Prowlarr's sort and filters from the request (apps_view: allow-listed values only)"""
+    Prowlarr's sort and filters from the request (apps_view: allow-listed values only). recs: Service.app_recs()
+    (Apps → Recommendations, after Other apps; a line under the summary points to it)"""
     view = apps_view(view)
     more = "".join(as_folds(x, lambda _sid, x=x: "class=bad" in x) for x in extra or () if x)
+    recs_html = render_app_recs(recs)
     if not rep:
         return page("Apps", flash_html(note, err) + empty_state(
             "No app check yet", "Health, versions and risky settings for every Radarr, Sonarr, Lidarr and Prowlarr "
-            "this tool reads.", "fleet", "/apps") + more + as_folds(render_detect_deletions(detect), True)
+            "this tool reads.", "fleet", "/apps") + recs_html + more + as_folds(render_detect_deletions(detect), True)
             + (FLEET_DISK_LINK if disk else ""))
     probs = _fleet_problems(rep, libs)
     seen = {a for a, _ in probs}
@@ -60635,7 +61049,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     out = [flash_html(note, err), stale_report_html("fleet", rep.get("at")),
            f"<section class='fleetsum sc' id=summary><p>{head_n}{summ}</p>"
            f"{readonly_note_html([n for n in readonly_libraries(libs) if n in (rep.get('instances') or {})], 'apps')}"
-           f"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}"
+           f"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}{rec_summary_html(recs)}"
            f"{FLEET_DISK_LINK if disk else ''}</section>"]
     if bulk:
         out.append(bulk)
@@ -60852,6 +61266,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         body.append(("" if pt else "<p class=mut>Read only here.</p>") + "<details><summary>Config file details</summary><p class=mut>Its "
                     "settings are the cloudflare block in instances.json (docs/cloudflare.md).</p></details>")
         out.append(fold_section("other-apps", "Other apps", "".join(body), open_="other-apps" in seen))
+    out.append(recs_html)
     out.append(more)
     dd_err = any(isinstance(r, dict) and r.get("error")
                  for r in (((detect or {}).get("instances") or {}).values()
@@ -64251,7 +64666,7 @@ RECHECK_POSTS = {
     "/settings/webhook": ((), "it sets up incoming webhooks"),
     "/settings/import": ((), "it reads a file into a proposal"), "/settings/import/stage": ((), _STAGES_ONLY),
     "/status/hide-setup": ((), "it hides a banner"), "/login": ((), "the page login"), "/logout": ((), "the page login"),
-    "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES),
+    "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES), "/apps/recommendation": ((), _HIDES),
     "/jobs/run": ((), "it is a run itself"), "/api/stop-sweep": ((), "it stops the upgrade search"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
@@ -65489,7 +65904,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 rep, self.service.disk_space(), self.service.libs(), self.service.fix_recent(),
                 self.service.flash.get(q.get("msg", ""), ""), self.service.flash.get(q.get("error", ""), ""),
                 detect=self.service.report("detect"), extra=extra, cfg=self.service.cfg,
-                open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q), "text/html; charset=utf-8")
+                open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs()),
+                "text/html; charset=utf-8")
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
@@ -65988,8 +66404,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST) + BULK_SETUP_POSTS + \
-                CHANGE_POSTS + \
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, REC_POST) + \
+                BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
@@ -66070,6 +66486,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                + ("; Secure" if self._https() else "")})
         if path == WIDTH_POST:
             return self._width_post()
+        if path == REC_POST:
+            return self._rec_post()
         if path in SETTINGS_POSTS:
             return self._settings_post(path)
         if path in OPS_POSTS:
@@ -66732,6 +67150,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _apps_recs(self):
+        """Apps → Recommendations' data, or None when it can't be worked out (the rest of the page still shows)"""
+        fn = getattr(self.service, "app_recs", None)
+        if fn is None:
+            return None
+        try:
+            return fn()
+        except Exception as e:                # noqa: BLE001  a page aid: never a 500 on Apps
+            try:
+                self.service.log("service").write(f"{self.service.clock():%m-%d %H:%M} Apps → Recommendations "
+                                                  f"not shown: {arrtool.redact(e)[:200]}\n")
+            except Exception:                 # noqa: BLE001
+                pass
+            return None
+
+    def _rec_post(self):
+        """Apps → Recommendations' "This is mine, stop telling me" / Show again: key (one of REC_KEYS) and hide
+        ("1" or "0") only; the page's own state, never an app"""
+        try:
+            f = self._form()
+            extra = sorted(k for k in f if k not in ("key", "hide"))
+            if extra or f.get("hide") not in ("0", "1") or not REC_KEY_RX.match(f.get("key", "")):
+                raise ValueError(STALE_FORM)
+            name = self.service.rec_hide(f["key"], f["hide"] == "1")
+        except (ValueError, KeyError, OSError) as e:
+            return self._refused_page(400, arrtool.redact(e), "/apps")
+        words = (f"Hidden: {name} is yours, so Apps stops recommending it. Show it again from Recommendations → "
+                 "Hidden." if f["hide"] == "1" else f"Shown again: {name} is back under Recommendations.")
+        return self._send(303, "ok", extra={"Location": flash_to("/apps", "msg", self.service.flash_error(words))})
 
     def _apps_bulk_box(self, rep):
         """Apps → Same fix in several libraries, and the presses of the last 7 days with their Undo all"""

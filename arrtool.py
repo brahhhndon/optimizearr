@@ -16210,6 +16210,16 @@ DETECT_HELPERS = collections.OrderedDict([
     ("decluttarr", ("Decluttarr", r"decluttarr", (), [])),
     ("unpackerr", ("Unpackerr", r"unpackerr", (), [])),
     ("cross-seed", ("cross-seed", r"cross-?seed", (2468,), [("/api/ping", _id_crossseed)])),
+    # 1.0.9 (Apps → Recommendations): more tools that search or clean the queue, found by their folder only (no port
+    # is asked: nothing new goes over the network)
+    ("newtarr", ("NewtArr or NeutArr", r"newtarr|neutarr", (), [])),
+    ("houndarr", ("Houndarr", r"houndarr", (), [])),
+    ("nudgarr", ("Nudgarr", r"nudgarr", (), [])),
+    ("rangarr", ("Rangarr", r"rangarr", (), [])),
+    ("upgradinatorr", ("Upgradinatorr", r"upgradinatorr", (), [])),
+    ("swaparr", ("Swaparr", r"swaparr", (), [])),
+    ("qbitrr", ("qBitrr", r"qbitrr", (), [])),
+    ("qbit_manage", ("qbit_manage", r"qbit[_-]?manage", (), [])),
 ])
 
 

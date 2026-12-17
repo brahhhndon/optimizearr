@@ -567,6 +567,14 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   again on Keys.
 - **Status → Hide** on the Setup line (`POST /status/hide-setup`, no fields) writes only the page's own
   `state/setup-banner.json` (the setup progress it was hidden at). It comes back when a step is done or undone.
+- **Apps → Recommendations → This is mine, stop telling me** (`POST /apps/recommendation`, `key` and `hide` only:
+  `key` one of the curated tools or generic cards in code, `REC_KEYS`; `hide` `1` or `0`; any other field refuses the
+  form) writes only the page's own state: `rec:<key>` in the same ignored map as To fix's Hide for good
+  (`service.json`), and one `STATE` row in that day's actions journal. **Show again** under *Hidden* takes it out.
+  Nothing is sent to any app: Recommendations is read only and suggestion only, from local data (each arr's
+  connections in the `arr-settings` snapshot, Look for apps' last answer kept in `state/apps-seen.json`, the queue
+  report's grab loops and Check for edits' last summary); it never changes another app's settings or logins.
+  Undo: Show again.
 
 ### Report only (Settings → General)
 
