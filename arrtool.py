@@ -32228,7 +32228,11 @@ def indexer_health_findings(ih):
         if ref and _plain_int(r.get("priority")):
             ref["priority"] = r["priority"]
         if "FAILING" in fl:
-            F.append(finding("warn", "indexer-failing", f"{r['name']}: {round(100 * r['fail_share'])}% of {tot:,} "
+            # the share from the counts, as Indexers' table rounds it (fail_share is kept to 3 places: 27.49% was 28%
+            # here and 27% there)
+            fq = r.get("failed_queries")
+            pct = round(100 * fq / tot) if _plain_int(fq) and tot else round(100 * r["fail_share"])
+            F.append(finding("warn", "indexer-failing", f"{r['name']}: {pct}% of {tot:,} "
                              f"queries failed in {d:g} days", "Test it, and check its login or Cloudflare solver: Prowlarr → "
                              "Indexers", ref=ref))
         if "SLOW" in fl:
