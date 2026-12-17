@@ -909,6 +909,9 @@ JOB_RESULTS = {      # name: (hours ago, rc, seconds, summary)
     "leaving-soon": (8, 0, 21, "LEAVING SOON: 5 in the collection, 1 added"),
     "plex-snapshot": (6, 0, 30, "done"), "watch-audit": (28, 0, 44, "WATCH AUDIT: no ideas"),
     "posters": (14, 0, 25, "done"),
+    # 1.0.9's new checks, run already: the README's Status shows the install, not an update notice
+    "usenet-audit": (7, 0, 6, "USENET AUDIT: 0 finding(s)"),
+    "arr-settings": (12, 0, 9, "ARR SETTINGS: 0 change(s) since the last run"),
 }
 
 
@@ -3884,12 +3887,21 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("settings.png", "/settings?tab=keys", 960, "dark", 1440),
          ("settings-import.png", "/settings?tab=import", 1515, "dark", 1440),
          ("templates-formats.png", "/templates?show=formats&cat=HDR", 1270, "dark", 1440),
-         ("trends.png", "/trends", 1270, "dark", 1440)]
+         ("trends.png", "/trends", 1270, "dark", 1440),
+         # 1.0.9: Organize (your own ranks and the cutoff lines on one ladder) and Apps' Recommendations card
+         ("organize.png", "/tiers/organize", 1150, "dark", 1440),
+         ("apps-recommendations.png", "/__at?u=/apps&id=recommendations", 830, "dark", 1440)]
+
+
+# shots only cut from, never kept: rendered into a temp folder (same fields as SHOTS). The Upgrades page tall enough
+# to reach Latest imports' first row; the README tour's upgrades.png stays the size it is
+SOURCES = [("upgrades-tall.png", "/upgrades", 1600, "dark", 1100)]
 
 
 # (file, the shot it is cut from, (x, y, width, height) in that shot's pixels): the README hero, the Upgrades page
-# from the Looping titles card through the Arrival row, without the sidebar, so the first screen shows the point
-CROPS = [("upgrades-hero.png", "upgrades.png", (418, 580, 1782, 1468))]
+# from the Replaced with worse card through Latest imports' Arrival row, without the sidebar, so the first screen
+# shows the point
+CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 905, 1782, 1640))]
 
 
 def crop(svc, port, outdir, only=None):
@@ -3899,9 +3911,10 @@ def crop(svc, port, outdir, only=None):
         if only and name not in only:
             continue
         srcdir = outdir
-        if only and src not in only:
+        hidden = src in [x[0] for x in SOURCES]
+        if hidden or (only and src not in only):
             srcdir = tempfile.mkdtemp(prefix="optimizearr-crop-")
-            shoot(svc, port, srcdir, [src])
+            shoot(svc, port, srcdir, [src], shots=SOURCES if hidden else None)
         out = os.path.abspath(os.path.join(outdir, name))
         subprocess.run(["sips", "--cropOffset", str(y), str(x), "-c", str(h), str(w),
                         os.path.join(srcdir, src), "--out", out], check=True, capture_output=True)
@@ -3917,12 +3930,12 @@ def steady(sizes, tol=0.01):
     return abs(a - b) <= tol * max(a, b, 1)
 
 
-def shoot(svc, port, outdir, only=None, tries=3):
+def shoot(svc, port, outdir, only=None, tries=3, shots=None):
     """each shot is rendered until two renders in a row agree (at most tries), keeping the largest: a render that
     lost icons or rows is smaller. A page that never settles is named, so it is checked by eye before a commit."""
     os.makedirs(outdir, exist_ok=True)
     unsteady = []
-    for name, path, h, theme, w in SHOTS:
+    for name, path, h, theme, w in shots or SHOTS:
         if only and name not in only:
             continue
         svc.svc["ui_theme"] = theme

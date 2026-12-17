@@ -50,7 +50,7 @@
   cleaner, qbit_manage, a Leaving Soon tool and a Cloudflare cookie cache.
 
 <p align="center">
-  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow flagged as downgraded from x265 to x264, with Explain both; below, Arrival moved to a top x265 encode, 6.40 GB smaller" width="720"><br>
+  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow going back and forth between x265 and x264, with its imports and Explain all 3; below, Arrival moved to a top x265 encode, 6.40 GB smaller" width="720"><br>
   <sub>Sample data. <b>Upgrades</b> catches the first one: an "upgrade" that was really a downgrade, explained.<br>
   Below it, Arrival moved from x264 to a top x265 encode and got 6.4&nbsp;GB&nbsp;smaller.</sub>
 </p>
@@ -265,6 +265,7 @@ Made-up sample data; the posters are original artwork made for the demo.
   <tr><td><img src="docs/screenshots/tiers-suggested.png" alt="Suggested ranks"><br><sub><b>Suggested ranks</b> from TRaSH or Dictionarry</sub></td><td><img src="docs/screenshots/leaving-soon-rules.png" alt="Leaving Soon rules"><br><sub><b>Leaving Soon rules</b> per library</sub></td></tr>
   <tr><td><img src="docs/screenshots/apps.png" alt="Apps"><br><sub><b>Apps</b>: health, risky settings, fixes</sub></td><td><img src="docs/screenshots/indexers.png" alt="Indexers"><br><sub><b>Indexers</b>: grabs followed to import</sub></td></tr>
   <tr><td><img src="docs/screenshots/settings.png" alt="Settings, Keys"><br><sub><b>Settings</b>: keys, saved and tested</sub></td><td><img src="docs/screenshots/settings-import.png" alt="Import settings"><br><sub><b>Import settings</b>: another tool's file, mapped</sub></td></tr>
+  <tr><td><img src="docs/screenshots/organize.png" alt="Organize"><br><sub><b>Organize</b>: your own ranks and the cutoff on one ladder</sub></td><td><img src="docs/screenshots/apps-recommendations.png" alt="Recommendations"><br><sub><b>Recommendations</b>: another tool doing the same job</sub></td></tr>
   <tr><td colspan="2"><img src="docs/screenshots/mobile.png" alt="Phone layout" width="240"> <img src="docs/screenshots/title-movie-light.png" alt="Light theme" width="300"><br><sub><b>Phone layout</b> and the <b>light theme</b></sub></td></tr>
 </table>
 </details>
