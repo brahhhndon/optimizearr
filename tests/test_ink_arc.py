@@ -2,14 +2,17 @@
 attributes the page writes, the bundled-font plumbing, the ladder ramp, the all-clear card and the empty states"""
 import os
 import re
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-import _testenv  # noqa: F401
-import service as S
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)                        # so `python3 -m unittest tests.test_ink_arc` finds these as well
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401
+import service as S  # noqa: E402
+
 SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
 
 

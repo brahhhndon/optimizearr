@@ -11,7 +11,7 @@ import service as S  # noqa: E402
 
 class FieldHelpOnPhones(unittest.TestCase):
     def test_help_is_one_column_and_a_circle(self):
-        css = S.CSS if hasattr(S, "CSS") else open(S.__file__, encoding="utf-8").read()
+        css = S.CSS if hasattr(S, "CSS") else _testenv.read(S.__file__)
         self.assertIn("@media (max-width:760px){form>label>:is(details.fq,.mut,.fhelp){grid-column:1}}", css)
         self.assertIn("details.fq>summary{width:40px;height:40px;min-height:0}", css)
 

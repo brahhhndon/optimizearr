@@ -10,7 +10,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 
 
-FULL = open(S.__file__, encoding="utf-8").read()
+FULL = _testenv.read(S.__file__)
 
 
 def src(fn):
@@ -46,9 +46,9 @@ class W2ConfirmedList(unittest.TestCase):
 
     def test_post_needs_the_list_and_writes_only_it(self):
         s = src(S.Handler._replabel_post) if hasattr(S, "Handler") and hasattr(S.Handler, "_replabel_post") else \
-            open(S.__file__, encoding="utf-8").read()
+            _testenv.read(S.__file__)
         self.assertIn("replabel_shown(", s)
-        full = open(S.__file__, encoding="utf-8").read()
+        full = _testenv.read(S.__file__)
         self.assertIn("if only is not None and spec not in only", full)
         self.assertIn("None of the files the confirm page listed", full)
         self.assertIn("<input type=hidden name=file value=", src(S.render_replabel_confirm))
@@ -158,7 +158,7 @@ class V16Wording(unittest.TestCase):
 
 class V17Queue(unittest.TestCase):
     def test_one_without_it(self):
-        full = open(S.__file__, encoding="utf-8").read()
+        full = _testenv.read(S.__file__)
         self.assertIn("one without it is imported by hand", full)
         self.assertNotIn("a row without it is imported by hand", full)
 

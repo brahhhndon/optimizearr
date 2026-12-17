@@ -159,7 +159,7 @@ class NumbersAgree(unittest.TestCase):
         self.assertNotIn("(", S.job_findings_link("audit", "findings", {"misscored": 4}))
 
     def test_profiles_and_changes_say_which_read_is_newer(self):
-        now = datetime.datetime.now()
+        now = datetime.datetime(2026, 12, 16, 12, 0)           # fixed: the note compares two readings only
         old, new = (now - datetime.timedelta(hours=2)).isoformat(), (now - datetime.timedelta(hours=1)).isoformat()
         self.assertEqual(S.profiles_plan_note(0, 0, old, {"at": new, "nothing": True}), "")
         self.assertEqual(S.profiles_plan_note(5, 2, old, {"at": new, "nothing": False}), "")

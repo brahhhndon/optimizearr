@@ -1,6 +1,12 @@
 """1.0.8 package F1: the phone pass (To fix's first screen, row actions, sort pills, the Menu count, compact Recent
 upgrades and Tasks), one empty-state line, long tables' sticky headers, Help's A-Z in view, and one hover and focus
-rule set. The boxes themselves are checked by tools/layout_check.py; these check the markup and the rules."""
+rule set. The boxes themselves are checked by tools/layout_check.py; these check the markup and the rules.
+
+About the CSS-string assertions in this file: they pin whole rules of the shipped stylesheet on purpose. They protect
+against a rule being dropped or reworded by a merge or a later edit (the phone pass is only rules: no JavaScript),
+and a failure here means "read the rule you changed", not "the layout is broken". The real guard of the layout is
+tools/layout_check.py (Chrome, run before a release, and by test_layout_check where Chrome exists); when you
+change a rule on purpose, update the string here after layout_check passes."""
 import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -89,7 +89,7 @@ class Served(VR.Base):
         self.assertIn("<select name=ui_theme>", gen)
         self.assertNotIn("id=page-width-card", tab)               # no card of its own, no Set button
         self.assertNotIn("<button>Set</button>", tab)
-        before = open(self.svc.config_path).read()
+        before = _testenv.read(self.svc.config_path)
         # only the width changed: set at once (it is no config), no confirm page, the config untouched
         form = {"section": "general", "ui_theme": "dark", "update_check_shown": "1", "allowed_hosts": "",
                 "width": "full"}
@@ -98,7 +98,7 @@ class Served(VR.Base):
         self.assertIn("oa_wide=1", h["Set-Cookie"])
         self.assertIn("SameSite=Strict", h["Set-Cookie"])
         self.assertIn("msg=", h["Location"])
-        self.assertEqual(open(self.svc.config_path).read(), before)
+        self.assertEqual(_testenv.read(self.svc.config_path), before)
         # the same width again: nothing to set, nothing to save
         wide = self.html(dict(ck, Cookie=ck["Cookie"] + "; oa_wide=1"))
         code, body, h = self.req("POST", S.CONFIG_POST, wide, form)
@@ -244,7 +244,7 @@ class Pages(unittest.TestCase):
         self.assertIn("No notifications sent yet.", log)
 
     def test_c13_cloudflare_off_is_not_the_save_row(self):
-        src = open(S.__file__, encoding="utf-8").read()
+        src = _testenv.read(S.__file__)
         self.assertIn("<div class=btnrow><button class='small sec'>Turn the Cloudflare cache off…</button></div>", src)
         self.assertNotIn("<div class=saverow><button class=small>Turn the Cloudflare cache off…", src)
 

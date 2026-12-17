@@ -107,7 +107,11 @@ class Command(G.Command):
         def put(path, body):
             # the attempt row is on disk before the arr is asked
             js = glob.glob(os.path.join(self.model.state_dir, "journals", "replace-real-*.jsonl"))
-            seen.append([json.loads(x)["phase"] for x in open(js[0])] if js else None)
+            if js:
+                with open(js[0]) as fh:
+                    seen.append([json.loads(x)["phase"] for x in fh])
+            else:
+                seen.append(None)
             return real_put(path, body)
         with mock.patch.object(self.radarr, "put", put):
             rc, res = self.run_real(apply=True, understood=True)

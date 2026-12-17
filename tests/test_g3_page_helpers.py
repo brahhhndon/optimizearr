@@ -98,10 +98,9 @@ class SavedAt(unittest.TestCase):
             self.assertEqual(S.saved_at_words(bad, NOW), "", repr(bad))
 
     def test_the_default_clock_is_read_when_called(self):
-        today = datetime.datetime.now().replace(microsecond=0)
-        if today.hour == 23 and today.minute >= 59:          # never straddle midnight: nothing to compare
-            self.skipTest("too close to midnight")
-        self.assertTrue(S.saved_at_words(today.isoformat()).startswith("Saved at "))
+        # "Saved at" on the same day, "Saved 3 Dec," on another: never an error, whichever side of midnight this is
+        t = datetime.datetime.now().replace(microsecond=0).isoformat()
+        self.assertTrue(S.saved_at_words(t).startswith("Saved "))
 
 
 class SmallText(unittest.TestCase):

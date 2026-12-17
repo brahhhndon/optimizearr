@@ -93,7 +93,7 @@ class StartsInSafeMode(SafeBase):
     def test_tick_runs_nothing_and_state_is_left_alone(self):
         svc = self.safe(BAD["sweep string"](self.cfg))
         sj = os.path.join(svc.state_dir, "service.json")
-        before = open(sj).read() if os.path.exists(sj) else None
+        before = _testenv.read(sj) if os.path.exists(sj) else None
         for _ in range(5):
             self.clock.advance(hours=7)
             svc.tick()
@@ -101,7 +101,7 @@ class StartsInSafeMode(SafeBase):
         self.assertEqual(svc.queue, [])
         self.assertIsNone(svc.running)
         self.assertEqual(self.sent, [])
-        self.assertEqual(open(sj).read() if os.path.exists(sj) else None, before)
+        self.assertEqual(_testenv.read(sj) if os.path.exists(sj) else None, before)
         with self.assertRaisesRegex(ValueError, "safe mode|refused|off"):
             svc.run_now("audit")
         # belt and braces: the runner and the page commands refuse on their own
