@@ -26211,6 +26211,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid):
             """one row of the section's table (a group row's members too, in its fold)"""
             nonlocal hideable
+            # item 10: a Looping titles row says its verdict and its Was / Now pair (the finding card's), not its flags
+            i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
             sa_row = sa or (not member and isinstance(select_all, str) and
                             select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
             new = " <span class='pill p-find'>new</span>" if i.get("new") else ""
@@ -26275,7 +26277,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if isinstance(i.get("also"), str) and i["also"].startswith("/fix?"):
                 means += f"<div class=mut><a href='{_e(i['also'])}'>See it under Audio language →</a></div>"
             means += "" if one_steps else fix_steps_html(i.get("steps"))
-            means += loop_chain_html(i.get("chain")) if i.get("chain") else ""
+            means += loop_card
             ttl = fix_titles_html(i, libs, f"fix-{a}")
             if i.get("arr_says"):
                 means += f"<div class='mut arrsays'>{_e(arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
@@ -37942,11 +37944,13 @@ UPGRADE_FLAG_KINDS = (("loop", "going back and forth", "going back and forth"),
                       ("down", "replaced with a lower-scoring copy", "replaced with a lower-scoring copy"),
                       ("x264", "x265 copy replaced by x264", "x265 copies replaced by x264"),
                       ("other", "other title", "other titles"))
-# the marks in a title's chain of imports, said once under the list
-UPGRADE_CHAIN_KEY = ("<p class='mut ukey'>Each import shows its rank and score, then what it replaced. "
-                     "<span class=ok>▲</span> scored higher than the file it replaced, <span class=bad>▼</span> lower, "
-                     "= the same score, <b>?</b> the score of the file it replaced isn't on record, new: the title "
-                     "had no file before. No rank: the release matched none of your ranks.</p>")
+# the marks on a title's card, said once above the list (1.0.9 item 10: a tiny legend, one mark per line's idea)
+UPGRADE_CHAIN_KEY = ("<ul class='mut ukey'><li><b>Key:</b></li>"
+                     "<li><span class='tier lt-tunk'>rank</span> in its colour on your ladder</li>"
+                     "<li><span class=ok>+500</span> <span class=bad>−1,900</span> the score against the file it "
+                     "replaced</li>"
+                     "<li>new: the title's first copy</li>"
+                     "<li><b>?</b> the old score isn't on record</li></ul>")
 
 
 def upgrade_flag_kind(it):
@@ -38007,43 +38011,49 @@ def rank_words(t):
     return "no rank" if t in ("(no rank)", "(no tier)") else t
 
 
-def upgrade_chain_html(it, n):
-    """a flagged title's imports, newest last, as a small timeline: date, rank, score with a mark (▲ higher, ▼ lower,
-    = same, ? the old score isn't on record, new: a first copy), the release as an Explain link, and on every import
-    that replaced a file "replaced <rank> <score>"; a downgrade also gets "Explain both" (the batch Explain with the old
-    and the new release). UPGRADE_CHAIN_KEY says what the marks mean"""
+def score_change_html(c):
+    """an import's score against the file it replaced, as one coloured signed number: "+500" (green), "−1,900"
+    (red), "±0"; "new" for a title's first copy, "?" when the old score isn't on record (UPGRADE_CHAIN_KEY)"""
+    if not isinstance(c, dict):
+        return ""
+    ch = str(c.get("change") or "")
+    if ch == "new":
+        return "<span class='mut sdel' title='the title had no file before'>new</span>"
+    sc, o = _score_int(c.get("score")), _score_int(c.get("old_score"))
+    if sc is not None and o is not None:
+        d = sc - o
+        if d > 0:
+            return f"<span class='ok sdel' title='scored higher than the file it replaced'>+{d:,}</span>"
+        if d < 0:
+            return f"<span class='bad sdel' title='scored lower than the file it replaced'>−{-d:,}</span>"
+        return "<span class='mut sdel' title='the same score as the file it replaced'>±0</span>"
+    if ch == "down":
+        return "<span class='bad sdel' title='scored lower than the file it replaced'>lower</span>"
+    if ch == "up":
+        return "<span class='ok sdel' title='scored higher than the file it replaced'>higher</span>"
+    if ch in ("?", "same") or c.get("old") or c.get("old_tier"):
+        return "<b class='mut sdel' title='the score of the file it replaced is not on record'>?</b>"
+    return ""
+
+
+def upgrade_chain_html(it, n=None):
+    """a flagged title's imports, oldest first, as a small timeline (1.0.9 item 10): one short line each, the date,
+    the rank, the score and its change (score_change_html). The release names are on the card's Was/Now pair and its
+    one Explain, not on every line. A long chain shows its last three imports, the rest behind a fold"""
     items = []
-    for c in (it.get("chain") if isinstance(it.get("chain"), list) else []):
+    for c in (it.get("chain") if isinstance(it, dict) and isinstance(it.get("chain"), list) else []):
         if not isinstance(c, dict):
             continue
         ch = str(c.get("change") or "")
-        arrow = {"down": "<span class=bad title='scored lower than the file it replaced'>▼</span> ",
-                 "up": "<span class=ok title='scored higher than the file it replaced'>▲</span> ",
-                 "same": "<span class=mut title='the same score as the file it replaced'>=</span> ",
-                 "?": "<b class=mut title='the score of the file it replaced is not on record'>?</b> ",
-                 "new": "<span class=mut title='the title had no file before'>new</span> "}.get(ch, "")
-        rel = str(c.get("release") or "")
-        relh = (f"<a href='{_e(explain_href(rel, n))}' title='Explain this release'>{wrap_name(rel)}</a>" if rel else "")
-        old = ""
-        o_sc = _score_int(c.get("old_score"))
-        if ch in ("up", "down", "same", "?") or c.get("old_tier") or o_sc is not None:
-            o_w = (f"{o_sc:,}" if o_sc is not None else "?")
-            o_t = rank_words(c.get("old_tier"))
-            old = (f"<div class=mut>replaced {_e(o_t + ' ' if o_t else '')}{_e(o_w)}"
-                   + (f" {_e(c.get('old'))}" if c.get("old") else "") + "</div>")
-            if ch == "down" and rel and c.get("old"):
-                both = page_url("/explain", titles=f"{str(c['old'])[:300]}\n{rel[:300]}", instance=n or None)
-                old += f"<div><a href='{_e(both)}'>Explain both</a></div>"
         sc = _score_int(c.get("score"))
         sc_w = f"{sc:,}" if sc is not None else str(c.get("score", ""))
         tier = rank_words(c.get("tier"))
         items.append(f"<li class='c-{_e(ch if ch in ('up', 'down', 'same', 'new') else 'same')}'>"
-                     f"<span class=mut>{_when(c.get('date'))}</span> "
-                     f"{tier_chip(tier) if tier else ''} {arrow}<b title='score at import'>{_e(sc_w)}</b> "
-                     f"{relh}{old}</li>")
+                     f"<span class='mut cwhen'>{_when(c.get('date'))}</span> "
+                     f"{tier_chip(tier) if tier else ''} <b title='score at import'>{_e(sc_w)}</b> "
+                     f"{score_change_html(c)}</li>")
     if not items:
         return ""
-    # a long chain shows its last three imports, the rest behind a fold
     if len(items) > 3:
         return (f"<details class=chainmore><summary>{count_words(len(items) - 3, 'earlier import')}</summary>"
                 "<ol class=chain>" + "".join(items[:-3]) + "</ol></details><ol class=chain>" + "".join(items[-3:])
@@ -38053,8 +38063,9 @@ def upgrade_chain_html(it, n):
 
 def loop_chain_pick(r):
     """a flagged title's one import that says what went wrong (A1): its newest import that scored lower than the file
-    it replaced, else its newest import, as a small dict (date, rank, score, change, the replaced file's rank, score
-    and name, and whether that file's score came from a legacy import label: A22); None without a chain"""
+    it replaced, else its newest import, as a small dict (date, rank, score, change, its release, the replaced file's
+    rank, score and name, whether that file's score came from a legacy import label: A22, and whether it is the
+    title's newest import); None without a chain"""
     ch = [c for c in (r.get("chain") if isinstance(r, dict) and isinstance(r.get("chain"), list) else [])
           if isinstance(c, dict)]
     down = [c for c in ch if c.get("change") == "down"]
@@ -38064,7 +38075,7 @@ def loop_chain_pick(r):
     return {"date": str(c.get("date") or "")[:40], "tier": rank_words(c.get("tier")), "score": _score_int(c.get("score")),
             "change": str(c.get("change") or "")[:8], "old_tier": rank_words(c.get("old_tier")),
             "old_score": _score_int(c.get("old_score")), "old": str(c.get("old") or "")[:300],
-            "legacy": chain_replaced_legacy(c)}
+            "release": str(c.get("release") or "")[:300], "latest": c is ch[-1], "legacy": chain_replaced_legacy(c)}
 
 
 def chain_replaced_legacy(c):
@@ -38077,25 +38088,151 @@ LEGACY_CHIP = ("<span class='pill p-off' title='The file it replaced scored only
                "bookkeeping score, not a real downgrade'>replaced a legacy label</span>")
 
 
-def loop_chain_html(c):
-    """a Looping titles row's one chain line (A1): "25 days ago · LQ 1,950 ▼ · replaced no rank 2,000 (old.mkv)", and
-    the legacy label chip when the replaced file's score came from one"""
-    if not isinstance(c, dict):
+# ---- 1.0.9 item 10: the finding card. One card per title: a plain one-line verdict first, then the facts (a Was / Now
+# pair), quiet lines, an optional small timeline beside them, why it matters and the next step, and the buttons with
+# the one recommended action filled. Upgrades' Replaced with worse list uses all of it; To fix's Looping titles row
+# uses the verdict and the pair (its advice is said once above the rows, A1). Another To fix section adopts it by
+# building its own verdict and facts and calling finding_card.
+
+def loop_kind(flags, pick):
+    """a flagged title's kind for its card: "legacy" (a lower score that only lost to a legacy import label: no real
+    downgrade, A22), "loop" (imported again and again), "down", "x264" or "other" (upgrade_flag_kind's, flags as
+    upgrade_flags gives them)"""
+    flags = [str(x) for x in flags or []]
+    pick = pick if isinstance(pick, dict) else {}
+    if any(x.startswith("imported ") for x in flags):
+        return "loop"
+    if pick.get("legacy") and pick.get("change") == "down":
+        return "legacy"
+    if "score went down" in flags or pick.get("change") == "down":
+        return "down"
+    return "x264" if "x265 replaced by x264" in flags else "other"
+
+
+def loop_verdict(flags, pick):
+    """a flagged title's verdict in one plain line: what happened, and when"""
+    flags = [str(x) for x in flags or []]
+    pick = pick if isinstance(pick, dict) else {}
+    k = loop_kind(flags, pick)
+    when = f" {_when(pick['date'])}" if pick.get("date") else ""
+    if k == "legacy":
+        return "Probably fine: the file it replaced scored only from a legacy label"
+    if k == "loop":
+        n_ = next(x for x in flags if x.startswith("imported "))
+        return f"Going back and forth: {_e(n_)}"
+    if k == "down":
+        codec = ", x265 by x264" if "x265 replaced by x264" in flags else ""
+        return f"Replaced{when} with a lower-scoring copy{codec}"
+    if k == "x264":
+        return f"x265 copy replaced{when} by x264"
+    return _e("; ".join(flags)) or f"Replaced{when}"
+
+
+# why it matters and the next step, per kind (1.0.9 item 10): the why is said once above Upgrades' cards, for each
+# kind the list holds (not on every card: A1); each card says its own next step, beside its buttons
+LOOP_NEXT = {
+    "down": ("A lower-scoring copy", "the copy you have now scores lower than the one it replaced.",
+             "pick a better release with Interactive Search, or keep this copy on To fix."),
+    "loop": ("Going back and forth", "each new import replaces the file again and uses your indexers.",
+             "pick one release with Interactive Search, or skip it in the upgrade search (More)."),
+    "x264": ("x265 replaced by x264", "an x264 copy is usually bigger than x265 for the same picture.",
+             "look for an x265 release with Interactive Search, or keep this one."),
+    "legacy": ("Probably fine", "the file it replaced had no release group; its score came only from the label "
+               "Optimizearr gave it, so this is no real downgrade.", "nothing is needed; hide it on To fix."),
+    "other": ("Other", "its imports didn't climb steadily.", "look at its imports; Interactive Search picks a release."),
+}
+LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "other")
+
+
+def loop_why_html(kinds):
+    """the why for each kind of card the list shows, once, above the cards: one line each"""
+    ks = [k for k in LOOP_KIND_ORDER if k in kinds]
+    if not ks:
         return ""
-    arrow = {"down": "<span class=bad title='scored lower than the file it replaced'>▼</span>",
-             "up": "<span class=ok title='scored higher than the file it replaced'>▲</span>",
-             "same": "<span class=mut title='the same score as the file it replaced'>=</span>"}.get(c.get("change"), "")
-    sc = c.get("score")
-    now_ = " ".join(x for x in (_e(c.get("tier") or ""), f"{sc:,}" if isinstance(sc, int) else "", arrow) if x)
-    old = ""
-    if c.get("old_tier") or isinstance(c.get("old_score"), int) or c.get("old"):
-        o = c.get("old_score")
-        old = (" · replaced " + " ".join(x for x in (_e(c.get("old_tier") or ""),
-                                                     f"{o:,}" if isinstance(o, int) else "?") if x)
-               + (f" <span class=chainold>({_e(os.path.basename(c['old']))})</span>" if c.get("old") else ""))
-    return (f"<div class='mut chainl'>{_when(c.get('date')) if c.get('date') else ''}"
-            + (" · " if c.get("date") and now_ else "") + now_ + old
-            + (f" {LEGACY_CHIP}" if c.get("legacy") else "") + "</div>")
+    return ("<ul class=fwhy>" + "".join(f"<li><b>{_e(LOOP_NEXT[k][0])}:</b> {_e(LOOP_NEXT[k][1])}</li>" for k in ks)
+            + "</ul>")
+
+
+def loop_explain_link(it, pick, n=None):
+    """the one Explain for a title: its releases side by side (the replaced file first, then each import's release,
+    newest last; at most 6), or the one release alone"""
+    names = []
+    if isinstance(pick, dict) and pick.get("old"):
+        names.append(str(pick["old"])[:300])
+    for c in (it.get("chain") if isinstance(it, dict) and isinstance(it.get("chain"), list) else []):
+        if isinstance(c, dict) and c.get("release") and str(c["release"])[:300] not in names:
+            names.append(str(c["release"])[:300])
+    if isinstance(pick, dict) and pick.get("release") and pick["release"] not in names:
+        names.append(pick["release"])
+    names = names[-6:]
+    if not names:
+        return ""
+    if len(names) == 1:
+        return f"<a class=fexp href='{_e(explain_href(names[0], n))}'>Explain</a>"
+    words = "Explain both" if len(names) == 2 else f"Explain all {len(names)}"
+    href = page_url("/explain", titles="\n".join(names), instance=n or None)
+    return (f"<a class=fexp href='{_e(href)}' title='How each release scores, side by side'>{words}</a>")
+
+
+def loop_pair_html(pick):
+    """the Was / Now pair of a flagged title's import (1.0.9 item 10): two aligned lines, each the rank and the score
+    (Now's with its change as a coloured signed number), and under each the file or release name on a quiet line.
+    When the import isn't the title's newest, the labels are Before / After (the timeline shows the rest)"""
+    if not isinstance(pick, dict):
+        return ""
+    latest = pick.get("latest", True) is not False
+    out = []
+
+    def side(lbl, tier, sc, delta, name):
+        tier = rank_words(tier)
+        v = " ".join(x for x in ((tier_chip(tier) if tier else ""),
+                                 f"<b class=wnsc>{sc:,}</b>" if isinstance(sc, int) else "<b class=wnsc>?</b>",
+                                 delta) if x)
+        return (f"<span class=wnl>{lbl}</span><span class=wnv>{v}</span>"
+                + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
+    if pick.get("old_tier") or isinstance(pick.get("old_score"), int) or pick.get("old"):
+        out.append(side("Was" if latest else "Before", pick.get("old_tier"), pick.get("old_score"), "",
+                        pick.get("old")))
+    out.append(side("Now" if latest else "After", pick.get("tier"), pick.get("score"), score_change_html(pick),
+                    pick.get("release")))
+    return "<div class=wasnow>" + "".join(out) + "</div>"
+
+
+def finding_card(head, verdict, facts="", side="", why="", nxt="", acts="", tone=""):
+    """one finding as a card (the finding-row component, 1.0.9 item 10): head (the title and its chips), a plain
+    one-line verdict, facts (the main block, as a Was / Now pair) with an optional side block beside it (a small
+    timeline; under it on a phone), why it matters and the next step on their own lines, and the buttons (the
+    recommended one filled). tone: "bad", "warn" or "" (quiet), the colour of the card's left edge"""
+    tone = tone if tone in ("bad", "warn") else "quiet"
+    body = (f"<div class=fcbody><div class=fcmain>{facts}</div>"
+            + (f"<div class=fcside>{side}</div>" if side else "") + "</div>") if facts or side else ""
+    nx = ((f"<p><b>Why it matters:</b> {why}</p>" if why else "") + (f"<p><b>Next step:</b> {nxt}</p>" if nxt else ""))
+    return (f"<div class='fcard f-{tone}'><div class=fchead>{head}</div><p class=fverdict>{verdict}</p>{body}"
+            + (f"<div class=fnext>{nx}</div>" if nx else "")
+            + (f"<div class='acts uacts'>{acts}</div>" if acts else "") + "</div>")
+
+
+LOOP_TONE = {"down": "bad", "loop": "warn", "x264": "warn"}
+
+
+def loop_row_item(i):
+    """To fix's Looping titles row as the finding card says it (1.0.9 item 10): (the row with its flags line emptied
+    and its first button, Interactive Search, the filled recommended one unless the title only lost to a legacy
+    label; the html of its verdict and Was / Now pair). The actions themselves are the row's own, unchanged"""
+    pick = i.get("chain") if isinstance(i.get("chain"), dict) else None
+    if not pick:
+        return i, ""
+    flags = [x for x in str(i.get("detail") or "").split("; ") if x]
+    k = loop_kind(flags, pick)
+    i = dict(i, detail="")
+    acts = [a for a in i.get("acts") or [] if isinstance(a, dict)]
+    if acts and k != "legacy":
+        i["acts"] = [dict(acts[0], pri=True)] + acts[1:]
+    lib = str(i.get("library") or "").split(", ")[0] or None
+    exp = loop_explain_link({}, pick, lib)
+    html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'><p class=fverdict>{loop_verdict(flags, pick)}</p>"
+            f"{loop_pair_html(pick)}" + (f"<p class=fexpl>{exp}</p>" if exp else "") + "</div>")
+    return i, html
 
 
 # a kind of upgrade search as Upgrades' table names it, and what its imports per search suggest
@@ -38194,6 +38331,13 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     fkind = qq.get("kind") if qq.get("kind") in UPGRADE_FLAG_FILTERS else ""
     n_leg = 0
     over = []                        # (library, titles past ROW_CAP): counted above, not listed
+    # A14 / item 34: the same title (a series, for episodes) flagged in more than one library or more than once, said
+    # on its card as one quiet line rather than left to look like a repeat
+    seen_t = collections.defaultdict(collections.Counter)
+    kinds_shown = set()
+    for n, r in insts.items():
+        for it in upgrade_flagged(r):
+            seen_t[re.sub(r" S\d+E\d+$", "", str(it.get("title") or "")).strip().lower()][n] += 1
     for n, r in insts.items():
         fl_ = upgrade_flagged(r)
         if len(fl_) > ROW_CAP:
@@ -38209,7 +38353,12 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 continue
             rid = row_id("u", n, it.get("item"), it.get("title"))
             b = row_back("/upgrades", rid)
-            acts = "".join(act_form(a, b, "small") for a in upgrade_acts(n, r.get("app"), it, libs))
+            flags = upgrade_flags(it)
+            k = loop_kind(flags, pick)
+            # item 10: the first button (Interactive Search) is the recommended one, filled, unless the title only
+            # lost to a legacy label (nothing is needed)
+            acts = "".join(act_form(a, b, "small pri" if j == 0 and k != "legacy" else "small")
+                           for j, a in enumerate(upgrade_acts(n, r.get("app"), it, libs)))
             if skipped is not None:
                 # A23: Skip in upgrade search under More, as on To fix, so the row's buttons fit on one line
                 sn_ = upgrade_snooze(n, r.get("app"), it, libs, skipped)
@@ -38218,12 +38367,31 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                          if sn_ else "")
             drop = (pick["score"] - pick["old_score"]) if pick.get("change") == "down" and \
                 isinstance(pick.get("score"), int) and isinstance(pick.get("old_score"), int) else 0
-            frows.append(((leg, drop, len(frows)),
-                          f"<tr id='{rid}'><td>{title_link(it.get('title') or '?', n, it.get('item'), libs)} "
-                          f"<span class='pill lab'>{_e(n)}</span>" + (f" {LEGACY_CHIP}" if leg else "")
-                          + f"<div class=warn>{_e('; '.join(upgrade_flags(it)))}"
-                          f"</div>" + (f"<div class='acts uacts'>{acts}</div>" if acts else "")
-                          + f"</td><td>{upgrade_chain_html(it, n)}</td></tr>"))
+            # item 10: one card per title (finding_card): the verdict, the Was / Now pair, a timeline for three
+            # imports or more (or when the pair isn't the newest import), why it matters, the next step, one Explain
+            chain_n = len([c for c in it.get("chain") or [] if isinstance(c, dict)]) \
+                if isinstance(it.get("chain"), list) else 0
+            tl = upgrade_chain_html(it, n) if chain_n >= 3 or pick.get("latest") is False else ""
+            side = (f"<p class='mut fcst'>{count_words(chain_n, 'import')} in {_int(rep.get('days')) or 30} days, "
+                    f"oldest first</p>{tl}") if tl else ""
+            base_t = re.sub(r" S\d+E\d+$", "", str(it.get("title") or "")).strip().lower()
+            also_libs = [x for x in seen_t.get(base_t, {}) if x != n]
+            same_lib = seen_t.get(base_t, {}).get(n, 0) - 1
+            also = ""
+            if also_libs:
+                also += f"<p class='mut fq'>Also flagged in {_e(', '.join(also_libs[:6]))}</p>"
+            if same_lib > 0:
+                also += (f"<p class='mut fq'>{count_words(same_lib, 'more episode')} of this series flagged in "
+                         f"{_e(n)}</p>" if base_t != str(it.get("title") or "").strip().lower() else "")
+            exp = loop_explain_link(it, pick, n)
+            kinds_shown.add(k)
+            nxt = LOOP_NEXT.get(k, LOOP_NEXT["other"])[2]
+            head = (f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
+                    + (f" {LEGACY_CHIP}" if leg else ""))
+            card = finding_card(head, loop_verdict(flags, pick), loop_pair_html(pick) + also if pick else also, side,
+                                "", _e(nxt[:1].upper() + nxt[1:]), acts + (f" {exp}" if exp else ""),
+                                LOOP_TONE.get(k, ""))
+            frows.append(((leg, drop, len(frows)), f"<tr id='{rid}' class=fcrow><td>{card}</td></tr>"))
     frows = [h for _, h in sorted(frows, key=lambda x: x[0])]
     if frows or (nflag and fkind):
         kinds = upgrade_flag_words(upgrade_flag_counts(insts))
@@ -38240,17 +38408,18 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         body = ((f"<p>{_e(kinds)}.</p>" if kinds else "")
                 + "<p><a class='btn small' href='/fix?area=loops'>More ways to fix them on To fix →</a></p>"
                 + pills
-                # A21: the key to the symbols before the rows that use them
+                # item 10: why each kind of card matters, once; A21: the key to the marks before the cards
+                + loop_why_html(kinds_shown)
                 + UPGRADE_CHAIN_KEY
-                + fold_rows(("upgrades", "needs"), "<tr><th>title</th><th>imports, newest last</th></tr>", frows)
+                + "<div class=fcards>"
+                + fold_rows(("upgrades", "needs"), "", frows, what="titles") + "</div>"
                 + "".join(f"<p class=mut>{_e(n_)}: {more_:,} more {'title is' if more_ == 1 else 'titles are'} "
                           f"counted above but not listed here (the list shows the first {ROW_CAP:,} a library); "
                           "To fix's Looping titles lists them all.</p>" for n_, more_ in over)
                 + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
                 "and again usually means two formats keep outscoring each other, or a release keeps arriving under a "
                 "new name. A single lower-scoring copy is often a release the arr grabbed on its own (an RSS grab) or "
-                "one you picked. Each release links to Explain; <b>Explain both</b> puts a downgrade's two releases "
-                "side by side.</p></details>")
+                "one you picked. Each card's Explain puts its releases side by side.</p></details>")
         # To fix's number for the same titles beside the list's (one source: Service.fix_area_tally), and where the
         # others went (a newer import since, hidden, resting), so 18 here and 17 there never stand unexplained (A8)
         lt = loops if isinstance(loops, dict) else None
@@ -68110,7 +68279,44 @@ CSS += (
     "table.fixt tbody.grp>tr.gm>td:not(.pk){border-left:2px solid var(--line)}"
     "table.fixt tbody.grp>tr.gm>td:nth-child(2){padding-left:14px}"
     "table.fixt tr.grp a.bsel-g{margin-left:10px;font-weight:400;white-space:nowrap}"
-    "\ndiv.chainl{margin-top:3px}div.chainl .chainold{overflow-wrap:anywhere}"
+    # 1.0.9 item 10: the finding card (Upgrades' Replaced with worse) and To fix's Looping row: a verdict line, the
+    # Was / Now pair in two aligned columns, quiet name lines that wrap between a release's parts, a timeline beside
+    # the pair (under it on a phone), why and next on their own lines, the buttons in one wrapping row
+    "\ndiv.fcards table{width:100%;border:0}div.fcards tr.fcrow>td{padding:0 0 12px;border:0;font-weight:400}"
+    "div.fcards tr.fcrow:hover>td{background:none}"
+    ".fcard{border:1px solid var(--line);border-left:3px solid var(--line2);border-radius:0 8px 8px 0;"
+    "padding:12px 16px;background:var(--surf)}.fcard.f-bad{border-left-color:var(--bad)}"
+    ".fcard.f-warn{border-left-color:var(--warn)}"
+    ".fchead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-weight:600;color:var(--hi)}"
+    ".fchead .pill{font-weight:400}"
+    "p.fverdict{margin:6px 0 0;color:var(--hi);font-weight:500;max-width:75ch}"
+    ".fcbody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px 28px;margin-top:10px}"
+    ".fcbody:has(>.fcside){grid-template-columns:minmax(0,1fr) minmax(0,19rem)}"
+    ".fcside{border-left:1px solid var(--line);padding-left:16px}p.fcst{margin:0 0 6px;font-size:12.5px}"
+    ".fcside ol.chain li{overflow-wrap:normal}"
+    ".wasnow{display:grid;grid-template-columns:3.4em minmax(0,1fr);column-gap:10px;row-gap:1px;"
+    "align-items:baseline;max-width:62rem}"
+    ".wasnow>.wnl{grid-column:1;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em}"
+    ".wasnow>.wnv{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;"
+    "font-variant-numeric:tabular-nums}"
+    ".wasnow>.wnf{grid-column:2;font-size:12.5px;overflow-wrap:break-word;margin:0 0 6px}"
+    ".wasnow>.wnf:last-child{margin-bottom:0}b.wnsc{color:var(--hi)}"
+    ".sdel{font-weight:600;font-variant-numeric:tabular-nums}"
+    "p.fq{margin:6px 0 0;font-size:13px}"
+    ".fnext{margin-top:10px;max-width:75ch;font-size:14px}.fnext p{margin:2px 0}"
+    ".fcard div.uacts{align-items:center;margin-top:12px}a.fexp{margin-left:6px;font-size:13.5px}"
+    # the card's one recommended button is filled (one primary per card), where a table row's would be outlined
+    "div.fcards table td .fcard button.pri{background:var(--pri);border-color:var(--accent);color:var(--onfill)}"
+    "div.fcards table td .fcard button.pri:hover{background:var(--prih);border-color:var(--prih)}"
+    "ul.fwhy{margin:6px 0 10px;padding-left:18px;max-width:75ch}ul.fwhy li{margin:2px 0}"
+    "ul.ukey{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:2px 16px;margin:2px 0 12px}ul.ukey li{margin:0}"
+    ".lrow{margin-top:4px}.lrow p.fverdict{margin:0 0 6px;font-size:14px}"
+    ".lrow p.fverdict::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;"
+    "margin-right:7px;vertical-align:1px;background:var(--mut)}.lrow.f-bad p.fverdict::before{background:var(--bad)}"
+    ".lrow.f-warn p.fverdict::before{background:var(--warn)}.lrow p.fexpl{margin:4px 0 0;font-size:13px}"
+    "@media (max-width:760px){.fcbody:has(>.fcside){grid-template-columns:minmax(0,1fr)}"
+    ".fcside{border-left:0;padding-left:0;border-top:1px dashed var(--line);padding-top:8px}"
+    ".fcard{padding:10px 12px}}"
     "\nspan.fanch{display:block;height:0}div.filed{margin:10px 0}div.filed p.fsum{margin:6px 0}"
     "div.filed p.fsum a::before{content:'▸ ';color:var(--mut)}div.filed p.fsum a.fclose::before{content:'▾ '}"
     "div.filed:not(:target)>.fbody,div.filed:not(:target) a.fclose,div.filed:target a.fopen{display:none}"
