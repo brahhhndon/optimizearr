@@ -18057,7 +18057,7 @@ CSS += ("\n.rdots{display:inline-flex;gap:3px;vertical-align:middle;margin-left:
         # a cooling-down Run now's reason: its own small line under the button, not four wrapped lines beside it
         "table.rq{width:100%}table.rq :is(th,td).num{width:4ch;text-align:left}table.rq td.nw{white-space:nowrap}"
         "p.rbhead{margin:0 0 2px}p.rbhead+p.mut{margin-top:0}"
-        ".rnwait{display:block;font-size:.8em;line-height:1.3;margin-top:2px;white-space:normal}"
+        ".rnwait{display:block;font-size:12px;line-height:1.3;margin-top:2px;white-space:normal}"
         "pre .lrun{display:block;color:var(--hi);font-weight:600;margin-top:6px}pre .lrun:target{background:var(--panel2)}"
         "pre .lerr{color:var(--bad)}tr.gone td{opacity:.6}"
         # Interactive Search: a release scoring below the file you have, tinted neutral (not an error)
@@ -18445,8 +18445,8 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "form.bulk.stick span.nohint{margin-left:8px;font-size:12.5px}"
         "section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}"
-        # (1.0.9 review) the bar sticks to the window's foot while its section is on screen, ticked or not, so its
-        # buttons are in reach from any row; quiet (no shadow) until a row is ticked
+        # (1.0.9 review) the bar sticks to the window's foot while its section is on screen, ticked or not, on a
+        # phone too, so its buttons are in reach from any row; quiet (no shadow) until a row is ticked
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick{box-shadow:none;margin:4px 0 0}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.mut:first-of-type{display:none}"
         ".howto{width:auto;max-width:none}.howto p{max-width:130ch}"
@@ -18785,7 +18785,7 @@ stroke-linecap:round;stroke-linejoin:round}
 .sc .sc-block{margin:14px 0 0}.sc .sc-block>p{margin:0 0 6px}.sc .sc-block>p.mut{margin:6px 0 0}
 .sc .sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 0;padding:0}.sc .sc-chips li{margin:0}
 .sc .sc-chips .chip{font-size:13px;padding:3px 10px}
-.sc .sc-warn{margin:12px 0 0;padding:8px 12px;border-left:3px solid var(--warn);border-radius:0 6px 6px 0;
+.sc .sc-warn{margin:12px 0 0;padding:8px 12px;border-left:3px solid var(--warn);border-radius:0 var(--rs) var(--rs) 0;
 background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--text)}
 .sc .sc-quiet{margin:14px 0 0;padding:8px 0 0;border-top:1px dashed var(--line);color:var(--mut);font-size:13.5px}
 .sc .sc-quiet>p{margin:0 0 4px}.sc .sc-quiet details.hmore{margin:4px 0 0}
@@ -20002,9 +20002,30 @@ def cardify(body):
     return _CARD_TABLE_RX.sub(one, body)
 
 
-# the tables cardify takes: plain ones, Storage's Space hogs, To fix's lists, Settings → Libraries, and the per-library
-# tables that share one column layout (Profiles, Leaving Soon, Templates) (their own class kept)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes))?>(.*?)</table>", re.S)
+_STICK_SECTION_RX = re.compile(r"<section\b[^>]*>.*?</section>", re.S)
+_STICK_TABLE_RX = re.compile(r"<table\b[^>]*>.*?</table>", re.S)
+STICK_MARK = "class='bulk inline stick'"
+
+
+def stick_scrollers(body):
+    """(1.0.9 review, H3) a section with a sticky bulk bar scrolls nothing itself (CSS: its sticky bar would stick
+    to it, not the window): each of its tables goes in a div.bx box that scrolls sideways on its own. A section with
+    another section inside it is left alone"""
+    if STICK_MARK not in body:
+        return body
+
+    def one(m):
+        s = m.group(0)
+        if STICK_MARK not in s or s.count("<section") > 1:
+            return s
+        return _STICK_TABLE_RX.sub(lambda t: "<div class=bx>" + t.group(0) + "</div>", s)
+    return _STICK_SECTION_RX.sub(one, body)
+
+
+# the tables cardify takes: plain ones, Storage's Space hogs, To fix's lists, Settings → Libraries, the per-library
+# tables that share one column layout (Profiles, Leaving Soon, Templates), and Tasks' Running and queued (rq: its time
+# and source cells no longer push a phone sideways) (their own class kept)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq))?>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -21054,7 +21075,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     hub = None if h1 else hub_of(title, current)
     doc_title = doc_title or PAGE_H1.get(title) or (title if hub else None)
     h1 = h1 or (hub[0] if hub else PAGE_H1.get(title))
-    body = _TH_CODEC_RX.sub(r"\1<span class=nc>\2</span>", cardify(auto_fold(body)))
+    body = stick_scrollers(_TH_CODEC_RX.sub(r"\1<span class=nc>\2</span>", cardify(auto_fold(body))))
     sidx = "" if bare else auto_section_index(title, body)
     if sidx:                            # 1.0.8 (B2): the pill row goes right above the page's first card
         at_ = body.find("<section")
@@ -35602,7 +35623,7 @@ def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
     # the recommended one is the filled button (its aria label says "recommended"): no tag beside it
     return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c],
-                             "small pri fkrec" if c == first else "small",
+                             "small pri rowpri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
                                                           f"{name} in {n}")
                    for c in order)
@@ -39664,7 +39685,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             k = loop_kind(flags, pick)
             # item 10: the first button (Interactive Search) is the recommended one, filled, unless the title only
             # lost to a legacy label (nothing is needed)
-            acts = "".join(act_form(a, b, "small pri" if j == 0 and k != "legacy" else "small")
+            acts = "".join(act_form(a, b, "small pri rowpri" if j == 0 and k != "legacy" else "small")
                            for j, a in enumerate(upgrade_acts(n, r.get("app"), it, libs)))
             if skipped is not None:
                 # A23: Skip in upgrade search under More, as on To fix, so the row's buttons fit on one line
@@ -70283,9 +70304,8 @@ CSS += (
     "p.fq{margin:6px 0 0;font-size:13px}"
     ".fnext{margin-top:10px;max-width:120ch;font-size:14px}.fnext p{margin:2px 0}"
     ".fcard div.uacts{align-items:center;margin-top:12px}a.fexp{margin-left:6px;font-size:13.5px}"
-    # the card's one recommended button is filled (one primary per card), where a table row's would be outlined
-    "div.fcards table td .fcard button.pri{background:var(--pri);border-color:var(--accent);color:var(--onfill)}"
-    "div.fcards table td .fcard button.pri:hover{background:var(--prih);border-color:var(--prih)}"
+    # (1.0.9 review, M9) the card's recommended button is the quiet row primary (pri rowpri), as every repeated
+    # row's: one filled button a page, its own call to action
     "ul.fwhy{margin:6px 0 10px;padding-left:18px;max-width:120ch}ul.fwhy li{margin:2px 0}"
     "ul.ukey{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:2px 16px;margin:2px 0 12px}ul.ukey li{margin:0}"
     ".lrow{margin-top:4px}.lrow p.fverdict{margin:0 0 6px;font-size:14px}"
@@ -70381,7 +70401,16 @@ CSS += (
     "section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked:'}"
     "section:has(input.bsel:checked) form.bulk span.tksel,"
     "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.tksel{display:none}"
-    "@media (min-width:761px){section.fold:has(input.bsel:checked){overflow:visible}}"
+    # (1.0.9 review, H3) a sticky bar sticks only to its nearest scroll container: a section's sideways scroll
+    # (section{overflow-x:auto}) would hold it, so a section with a sticky bar has none, ticked or not, on every
+    # width. Its tables scroll sideways in their own box instead (div.bx, put round them by stick_scrollers)
+    "\nsection:has(form.bulk.stick){overflow:visible}div.bx{overflow-x:auto;max-width:100%}"
+    "@media (max-width:1099px){div.bx:has(>table:not(.cards)){background:"
+    "linear-gradient(to right,var(--panel) 30%,transparent) left center/40px 100% no-repeat local,"
+    "linear-gradient(to left,var(--panel) 30%,transparent) right center/40px 100% no-repeat local,"
+    "radial-gradient(farthest-side at 0 50%,var(--sh2),transparent) left center/12px 100% no-repeat scroll,"
+    "radial-gradient(farthest-side at 100% 50%,var(--sh2),transparent) right center/12px 100% no-repeat scroll,"
+    "var(--panel)}}"
     # (4) one guidance callout: a lifted box with a neutral bar, at most 90 characters a line (round 18 keeps running
     # text off a 75ch column on a wide page; a callout is narrower than the 120ch help text); a long one shows its first
     # two sentences and a Read more (the tick box after it, CSS only)
@@ -70395,6 +70424,9 @@ CSS += (
     ":is(p,div.fxone):has(+input.rmt:not(:checked))+input.rmt+label.rml{display:inline-block;margin:2px 0 6px;"
     "font-size:13px;color:var(--text);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}"
     "input.rmt:focus-visible+label.rml{outline:2px solid var(--focus);outline-offset:2px}"
+    # (1.0.9 review, M8) once read, the switch leaves the tab order: its label is gone, so a focus stop on it would
+    # show nothing (a one-way expand: the words stay open until the page reloads)
+    "input.rmt:checked{display:none}"
     # a To fix table's header row says nothing the rows don't (Item / Actions): kept for a screen reader only
     "\n@media (min-width:761px){table.fixt>tbody:first-child>tr:first-child:has(>th.act)>th:not(:has(input)){position:absolute;"
     "width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;padding:0;border:0}}"
@@ -70503,8 +70535,9 @@ CSS += (
     "table.tasks.cards tr:not(.grp)>td:is([data-label='Last run'],[data-label=Next]) .v>div.mut{font-size:12.5px}"
     "table.tasks.cards tr:not(.grp)>td.took{display:none}"
     "table.tasks.cards .oldres form.inline{display:block;margin-top:4px}"
-    "ul.oodlist{margin:6px 0;padding-left:20px}.oodlist li,.oodrow{margin:2px 0}.oodrow{margin-top:4px}"
     "table.tasks.cards span.rdots{white-space:nowrap}}"
+    # (1.0.9 review, H4) the out-of-date lists' spacing on every width, not only in the phone block above
+    "\nul.oodlist{margin:6px 0;padding-left:20px}.oodlist li,.oodrow{margin:2px 0}.oodrow{margin-top:4px}"
     # (E3's phone gap) Wanted: the libraries with nothing on the list follow the phone's library picker
     "\n@media (max-width:760px){form.wsel+p.wzero{margin:-6px 0 12px;font-size:12.5px}}"
 )
@@ -70531,10 +70564,11 @@ CSS += (
     "section:has(tbody>tr:nth-child(16)):not(:has(th.act)){overflow:visible}section#words{overflow:visible}"
     # (G1 B1) never inside a card that keeps its own scroll (an actions column): there sticky would measure from the
     # card, not the window, and push the header down over the first rows (Ranks' ladder, Wanted)
-    "main table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table)>tbody>tr:first-child:has(>th)>th{"
+    "main table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table):not(div.bx table)>tbody>tr:first-child:has(>th)>th{"
     "position:sticky;"
     "top:calc(var(--headh) + 61px);z-index:2;background:var(--surf);box-shadow:0 1px 0 var(--line2)}"
-    "main:has(div.sidx) table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table)>tbody>tr:first-child:has(>th)"
+    "main:has(div.sidx) table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table):not(div.bx table)"
+    ">tbody>tr:first-child:has(>th)"
     ">th{"
     "top:calc(var(--headh) + 61px + 40px)}"
     # Help's A-Z stays in view while the words scroll (under the section pills); a jump lands below it
@@ -70581,7 +70615,7 @@ CSS += (
     "li>span.tda a.btn:not(.pri):not(.del):not(.amber):not(.danger):not(.ib):not(.q):hover{border-color:transparent;"
     "text-decoration:underline;text-underline-offset:3px}"
     # S10: Changes' optional formats: the recommended choice's tag, after the buttons
-    "span.fkrecp{font-size:11px;align-self:center;white-space:nowrap}"
+
     # nice to have 2: the Activity log's When column stays on one line ("40 min ago")
     "section.hist table td:first-child time{white-space:nowrap}"
     # nice to have 1: a toolbar's bordered action buttons sit inside the bar with a margin, not flush with its top
@@ -70605,14 +70639,9 @@ CSS += (
     "table.tasks.cards tr:not(.grp)>td:last-child:has(>.v:empty){display:none}"
     "table.tasks.cards span.rdots{white-space:normal;flex-wrap:wrap}}"
     "span.rdots{flex-wrap:wrap}"
-    # To fix's Looping row is a finding card: its recommended Interactive Search is filled, as on Upgrades (one per row)
-    "table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);border-color:var(--accent);"
-    "color:var(--onfill)}table.fixt tr:has(div.lrow) button.pri.rowpri:hover{background:var(--prih);"
-    "border-color:var(--prih)}table.fixt tr:has(div.lrow) button.pri.rowpri .wt{color:inherit;opacity:.8}"
-    # Changes' optional formats: the recommended choice is a filled button (the table's rule makes row buttons
-    # outline); the facts above the table one a line
-    "table.fmttab td button.pri.fkrec{background:var(--pri);border-color:var(--accent);color:var(--onfill)}"
-    "table.fmttab td button.pri.fkrec:hover{background:var(--prih);border-color:var(--prih)}"
+    # (1.0.9 review, M9) To fix's Looping rows, Upgrades' finding cards and Changes' optional formats repeat their
+    # recommended button on every row: the quiet row primary (pri rowpri), never filled; the facts above Changes'
+    # table one a line
     "ul.fmtfacts{margin:4px 0 8px;padding-left:20px}ul.fmtfacts>li{margin:2px 0}"
     # the Profiles-vs-plan note when the plan is the newer read: neutral (nothing to fix), a line a fact
     "div.note#profiles-vs-plan{border-left:3px solid var(--line2);padding:2px 0 2px 12px;margin:8px 0}"

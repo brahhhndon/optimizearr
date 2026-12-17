@@ -186,7 +186,7 @@ class Table(unittest.TestCase):
         self.assertIn("We recommend <b>Keep it scored as it is</b>", det)
         self.assertIn("<span class=fkrec>It only applies to titles matching Islanders and PMTP: your own pick for "
                       "those.</span>", row)
-        self.assertLess(row.index("class='small pri fkrec'"), row.index(">Stop scoring it</button>"))
+        self.assertLess(row.index("class='small pri rowpri fkrec'"), row.index(">Stop scoring it</button>"))
         self.assertLess(row.index(">Keep it scored as it is</button>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)

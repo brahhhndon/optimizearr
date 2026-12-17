@@ -128,7 +128,7 @@ class OptionalFormats(unittest.TestCase):
             with self.subTest(f["name"]):
                 buttons = re.findall(r"<input type=hidden name='choice' value='(\w+)'><button class='([^']*)'", row)
                 self.assertEqual([c for c, _ in buttons], ["keep", "zero"])
-                self.assertEqual(dict(buttons)[rec], "small pri fkrec")      # filled: the recommended one
+                self.assertEqual(dict(buttons)[rec], "small pri rowpri fkrec")      # the recommended one (quiet)
                 self.assertEqual([cls for c, cls in buttons if c != rec], ["small"])
                 self.assertNotIn("fkrecp", row)                            # no tag beside it any more
 
@@ -139,7 +139,7 @@ class OptionalFormats(unittest.TestCase):
         row = h[h.index(f"<b>{f['name']}</b>"):]
         row = row[:row.index("</tr>")]
         buttons = re.findall(r"name='choice' value='(\w+)'><button class='([^']*)'", row)
-        self.assertIn((rec, "small pri fkrec"), buttons)
+        self.assertIn((rec, "small pri rowpri fkrec"), buttons)
         self.assertEqual([c for c, _ in buttons], [c for c in S.FMTKEEP_WORDS if c in dict(buttons)])
 
     def test_no_warning_marks_or_amber(self):

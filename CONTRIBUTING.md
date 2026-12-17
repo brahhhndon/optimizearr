@@ -112,7 +112,8 @@ Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed 
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
 text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
-text, and 5xx answers. Run it before
+text, controls a box cuts off, sticky bulk bars that a scrolling card holds, and 5xx answers. Each page is looked at
+twice: as it loads, then with every fold open, every row ticked and the light theme on. Run it before
 every release, and after any page or CSS change; it must pass:
 
 ```bash
