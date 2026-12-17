@@ -170,6 +170,10 @@ A library's file names must carry the codec and the release group, or this tool 
 
 A torrent the indexer reports with no seeders will likely stall, so its row is dimmed and marked no seeds (1-2 seeders: few seeds). A ? means the indexer did not say, which is not the same as none. Grab anyway… asks first.
 
+## Organise
+
+Ranks → Organise: one library's whole ladder by score (this version's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on Changes.
+
 ## Overlay
 
 This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes write to it; the arrs never see it directly.
@@ -205,6 +209,10 @@ Moves a file aside into a dated folder in the same share instead of deleting it.
 ## Read only and Managed (library type)
 
 Whether this tool may change a library's formats and scores. Read only: never changed by plan and Apply; reports still read it and the page's one-title buttons (Search now, Rescan files) still work. Managed: its formats and scores follow the ladder after you apply a plan. Language guards only: the library keeps its own formats; only the language guards are added. Managed (4K) and Managed (anime): the library keeps its own formats and profiles; TRaSH's 2160p or anime formats are added and scored (the 4K and anime packs). Managed, own ladder: a kids or cartoon ladder of its own, set in the config file. (In the config file: protect, tiered, addon, addon with "pack": "uhd" or "anime", and ladder.)
+
+## Recommendation
+
+A card on Apps → Recommendations: another tool you run that does one of Optimizearr's jobs too, so the two can cause each other's warnings. It says what turning that part off would change, and how, in that app. Only a suggestion: Optimizearr never changes another app. This is mine, stop telling me hides it.
 
 ## Release-group rank
 
@@ -289,3 +297,7 @@ Two video codecs. x265 (HEVC) files are usually about half the size of x264 (AVC
 ## x265 share
 
 How many of a library's files are x265 (HEVC), the smaller format, as a share of all its files. It rises as the upgrade search replaces x264 files.
+
+## Your own rank
+
+A rank you make on Ranks → Organise: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library; if you remove the rank later, they stay on no rank until you move them back.

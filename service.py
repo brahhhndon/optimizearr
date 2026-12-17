@@ -20510,7 +20510,9 @@ PAGE_INTRO = {
                "Work down Problems first. A row's first button fixes it here (Search now, Interactive Search, Search "
                "subtitles, Import…, Rename…, Replace file…, Unmonitor…, Stage this rank or Stage: block this group) or, for some areas, "
                "opens the place it's fixed; Hide this row puts away one you've decided to leave. Buttons that change "
-               "something ask first."),
+               "something ask first. Tick rows to use the section's bar: Hide, Stage, and the bulk form of a row's "
+               "buttons (Search the ticked…, Unmonitor the ticked…, Skip the ticked for 30 days… and others). Each "
+               "lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",
               "Only rows marked 'Needs you' need a hand: press Import… (it shows what it would import and asks "
               "first), or import them in the arr. Remove… takes a stuck download out, after a confirm page."),
@@ -20521,7 +20523,8 @@ PAGE_INTRO = {
                  "formats score the names.",
                  "Look at Replaced with worse, or back and forth; Fix them on To fix has each title's buttons (pick "
                  "a release, keep the copy you have, or skip it in the upgrade search). A downgraded movie in "
-                 "Imports has its own Interactive Search."),
+                 "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
+                 "scored only from a legacy label; hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. Read only, apart from the "
                "buttons.",
                "For a title searched again and again: keep the copy you have (where its library has a Keep "
@@ -20573,11 +20576,14 @@ PAGE_INTRO = {
              "when Status shows an app warning.",
              "Red rows are broken, amber ones are worth a look, grey ones are notes. A row with a fix button: press it "
              "(it shows the setting before → after and asks first; Undo is under Changed from this page). Any other "
-             "row: fix it in the app through its Open link."),
-    "Tasks": ("The scheduled jobs: when each last ran, how it went, when it runs next. Use it to check last night's "
-              "runs.",
-              "Press Run now to run one early (only jobs that just read have it). Change the times under Settings → "
-              "Schedule."),
+             "row: fix it in the app through its Open link. Recommendations lists other tools that do some of this "
+             "tool's jobs and can cause its warnings; each card says how to turn that part off in that app. "
+             "Optimizearr never changes it for you."),
+    "Tasks": ("The scheduled jobs: when each last ran, how it went, when it runs next. Running and queued shows "
+              "what is running or waiting now, whatever started it. Use it to check last night's runs.",
+              "Press Run now to run one early (only jobs that just read have it). After an update, Status shows Run "
+              "new and out of date checks: it queues the read-only checks that are new or out of date, one after "
+              "another, and each shows under Running and queued. Change the times under Settings → Schedule."),
     "Logs": ("Each job's log, newest lines last. Read only.", "Open a job's log when its result says failed."),
     "Activity log": ("Everything this tool did or noticed, newest first. Use it to see what changed and to undo it. "
                      "Read only, apart from its Undo buttons (each asks first).", "Filter by kind to find one thing."),
@@ -20643,8 +20649,9 @@ PAGE_GLOSS = {
                  ("rank", "release-group-rank")),
     "Changes": (("stage", "stage"), ("plan and Apply", "plan-and-apply"), ("overlay", "overlay"),
                 ("Keep and Efficient", "keep-this-copy-and-efficient"), ("upgrade until score", "min-score")),
-    "What if": (("rank", "release-group-rank"), ("ladder", "ladder")),
-    "Organise ranks": (("rank", "release-group-rank"), ("cutoff", "cutoff"), ("ladder", "ladder")),
+    "What if": (("rank", "release-group-rank"), ("ladder", "ladder"), ("Organise", "organise")),
+    "Organise ranks": (("rank", "release-group-rank"), ("cutoff", "cutoff"), ("ladder", "ladder"),
+                       ("your own rank", "your-own-rank"), ("Organise", "organise")),
     "Rank ladder": (("rank", "release-group-rank"), ("ladder", "ladder"), ("cutoff", "cutoff"),
                     ("variants", "variants")),
     "Dictionarry lists": (("rank", "release-group-rank"), ("low quality", "low-quality")),
@@ -20656,7 +20663,8 @@ PAGE_GLOSS = {
     "Setup": (("the arrs", "arr"), ("read only and managed", "read-only-and-managed"), ("config check", "config-check")),
     "Search": (("upgrade search states", "upgrade-search-states"), ("lanes", "lanes"), ("safety checks", "safety-checks"),
                ("cutoff", "cutoff"), ("indexer", "indexer"), ("skip in upgrade search", "skip-in-upgrade-search")),
-    "Apps": (("the arrs", "arr"), ("apps", "apps"), ("indexer", "indexer"), ("Remove Failed", "remove-failed")),
+    "Apps": (("the arrs", "arr"), ("apps", "apps"), ("indexer", "indexer"), ("Remove Failed", "remove-failed"),
+             ("recommendation", "recommendation")),
     "Tasks": (("Findings", "findings"), ("held", "held"), ("report only", "report-only"),
               ("config check", "config-check"), ("upgrade search states", "upgrade-search-states")),
     "Logs": (("Findings", "findings"), ("held", "held"), ("report only", "report-only")),
@@ -27533,6 +27541,15 @@ GLOSSARY = (
      "grouped under Writers on Settings → Schedule, all off until you turn each one on yourself."),
     ("Dictionarry", "A community database of custom formats and quality profiles, like TRaSH's. This tool reads it "
      "(Templates, Tasks and logs: Dictionarry compare) and never copies anything in without you staging it."),
+    ("Recommendation", "A card on Apps → Recommendations: another tool you run that does one of Optimizearr's jobs "
+     "too, so the two can cause each other's warnings. It says what turning that part off would change, and how, in "
+     "that app. Only a suggestion: Optimizearr never changes another app. This is mine, stop telling me hides it."),
+    ("Your own rank", "A rank you make on Ranks → Organise: release groups you pick, at a score you pick, in one "
+     "library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in "
+     "that library; if you remove the rank later, they stay on no rank until you move them back."),
+    ("Organise", "Ranks → Organise: one library's whole ladder by score (this version's ranks, your legacy labels, "
+     "your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on "
+     "Changes."),
     ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When the arr "
      "imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy "
      "exists without double the space. It only works inside one file system, so the arr containers should mount the "
@@ -27630,14 +27647,17 @@ HELP_PAGE_WORDS = {
     "/mismatches": "Files whose score differs from what their name should score, and the Naming fix.",
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
     "/trends": "How your libraries change over time: x265 share, space saved, grabs.",
-    "/tiers": "The ranks of release groups, their scores and What if (move a group to another rank).",
+    "/tiers": "The ranks of release groups, their scores, What if (move a group to another rank) and Organise (one "
+              "library's whole ladder, with your own ranks and the cutoff).",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
     "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match the arrs.",
     "/leaving-soon": "Titles your rules say nobody watches, with a grace period before anything is offered.",
     "/setup": "First time? The steps in order, and the setup wizard.",
-    "/apps": "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings.",
+    "/apps": "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. "
+             "Recommendations: other tools that cause outside warnings, and how to turn that part off.",
     "/indexers": "Prowlarr's indexers: which need a look, and how each arr's list compares.",
-    "/system/tasks": "Every job: when it last ran, what it found, Run now, and its log.",
+    "/system/tasks": "Every job: what is running and queued now, when it last ran, what it found, Run now, and its "
+                     "log.",
     "/activity": "Every write this tool made, with what was there before.",
     "/settings": "This tool's own setup: keys, libraries, schedule, notifications, apps."}
 

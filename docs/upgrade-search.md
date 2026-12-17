@@ -189,6 +189,13 @@ and the verdict. It searches nothing. More, with What if and the naming trap: [w
 **Skip in upgrade search** (7, 30, 90 days or for good; on title pages, To fix and Upgrade search) rests one title, or
 a whole series with **Skip the whole series**. **Stop skipping** ends the rest.
 
+**Skip the ticked for 30 days…** on a To fix section's bar skips many at once:
+
+- Tick the rows, then press it. A confirm page lists each title, season or series first.
+- At most 40 a press (the page sends at most 40 commands in 10 minutes). Press again for the rest.
+- Each is the row's own Skip 30 days, checked again right before it is sent.
+- Undo: **Stop skipping** on each title, one at a time, or wait 30 days.
+
 ## Coming from another upgrade searcher
 
 Settings → **Import settings** reads Huntarr 6.x (`radarr.json` / `sonarr.json`, or `huntarr.db` for Huntarr 9), Huntarr2 (`huntarr2.db`),
