@@ -285,8 +285,10 @@ A few things work the same on every page:
   unless the banner has a warning of its own.
 - **After an update:** an amber notice under the headline, *Updated to 1.0.7. Run plan and Apply so the new formats
   reach your arrs*, with a link to Changes to apply, until the next Apply passes (only while a library is Managed).
-  When reports on Tasks are from before the update or the last Apply it counts them, with **Run all out of date
-  (N)** beside it; they also run again by themselves, a minute apart, after the update.
+  When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
+  **Run new and out of date checks (N)** beside it: the read-only checks that are new (never run) or out of date, one
+  after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
+  runs them. The checks also run again by themselves, a minute apart, after the update.
 - **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
   has rows).
 - **Recent upgrades** (**Recent downloads and upgrades** when a first download is among them, marked *(new)*): the
@@ -1167,6 +1169,15 @@ The jobs in detail:
   and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
   minutes, are left out and named. Writers are never in a Run all, and neither are detect-deletions (Run now only),
   backups, posters or the template lists.
+- **Out of date** marks the job itself: a badge on its row with the reason (from before the update, from before the
+  last Apply, or a setting changed after it ran), an **Out of date** filter chip beside Findings and Failed, and the
+  jobs named beside Run all out of date.
+- **Running and queued** sits under the Run all buttons and is always there ("Nothing running or queued" when it is
+  empty). It lists every job running or waiting now, whatever started it (its schedule, Run now, a Run all button, a
+  re-check, a webhook): its place in the queue, what started it, and for the running one when it started and how long
+  so far. Under it, **Last Run all** lists the checks that button queued with waiting, running, done or failed and a
+  rough time left from each check's last run time; it stays an hour after the last one ends. The page reloads itself
+  every ten seconds while something runs; Refresh reloads it by hand. It only reads.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the read-only check behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To

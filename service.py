@@ -3108,6 +3108,10 @@ class Service:
         self.manual = set()              # queued from the page's Run now
         self.queued_at = {}              # job -> when the schedule queued it
         self.run_now_at = {}
+        self.queue_src = {}              # job -> what queued it ("Run now", "Run all out of date", a webhook...)
+        self.running_src = None
+        self.running_at = None           # when the running job started
+        self.run_batch = None            # the last Run all: {"at", "kinds", "jobs"} (Tasks' queue panel)
         # when a saved key last tested OK (older missing-key failures are stale), kept across a restart
         self.key_ok_at = parse_iso(st.get("key_ok_at")) if isinstance(st.get("key_ok_at"), str) else None
         self.running = None
@@ -4489,6 +4493,8 @@ class Service:
                 self.queue.pop(0)
                 manual = job in self.manual
                 self.manual.discard(job)
+                self.running_src = self.queue_src.pop(job, None) or self._src_words(job, manual)
+                self.running_at = self.clock()
                 # plan and apply too: between the pop and the run a second Apply could otherwise be queued
                 self.running = job
         if job == "plan":
@@ -7610,6 +7616,7 @@ class Service:
                 continue                         # turned off meanwhile, or already queued: coalesced
             self.queue.append(j)
             self.manual.add(j)                   # keeps the job's own schedule, like Run now
+            self.queue_src[j] = "a webhook"
             self.webhook_ran[j] = now
 
     def keep_typed(self, block, f, vals=None):
@@ -7711,6 +7718,7 @@ class Service:
             self.run_now_at[name] = now
             self.queue.append(name)
             self.manual.add(name)
+            self.queue_src[name] = "Run now"
         self.log("service").write(f"{now:%m-%d %H:%M} {name} queued from the status page (Run now)\n")
         return f"{name} queued"
 
@@ -7748,6 +7756,7 @@ class Service:
                 self.run_now_at.pop(n, None)
                 self.queue.append(n)
                 self.manual.add(n)
+                self.queue_src[n] = "a saved key tested OK"
                 queued.append(n)
             pr = self.plan_result or {}
         if pr.get("rc") not in (None, 0) and _ERR_UNSET_RX.search(str(pr.get("summary") or "")):
@@ -7858,6 +7867,7 @@ class Service:
                 continue
             self.queue.append(n)
             self.manual.add(n)                   # keeps the job's own schedule, like Run now
+            self.queue_src[n] = "a re-check after a fix, a save or an update"
         vw = self.verify_wanted
         if vw is not None and (now - vw).total_seconds() >= RECHECK_DEBOUNCE and self.running != "verify":
             if not self.pending_edits():         # staged changes first: the check runs on the config as it will be
@@ -7866,6 +7876,7 @@ class Service:
                 if "verify" not in self.queue and self._recheck_on("verify"):
                     self.queue.append("verify")
                     self.manual.add("verify")
+                    self.queue_src["verify"] = "a re-check after a settings save"
         if changed:
             self._recheck_save()
 
@@ -7897,31 +7908,64 @@ class Service:
             return {"state": "checking", "job": job, "at": iso(at)}
         return {"state": "after", "job": job, "at": iso(at), "ran": j.get("last"), "rc": j.get("rc")}
 
+    def _ood_reason(self, n, v):
+        """why job n's result is out of date: "update" (an older version made it), "apply" (it ran before the last
+        Apply), "settings" (a key, a folder or the config changed since), or "" (current, never run, queued, running,
+        off or not a read-only check). v: its job view"""
+        if n not in RUN_NOW or v.get("queued") or v.get("running") or v.get("rc") is None or not self._recheck_on(n):
+            return ""
+        ap = self.apply_result or {}
+        applied = parse_iso(ap.get("at")) if ap.get("rc") == 0 and not ap.get("promote_error") else None
+        last = parse_iso(v.get("last"))
+        if v.get("old"):
+            return "update"
+        if n in AFTER_APPLY_JOBS and applied is not None and last is not None and last < applied:
+            return "apply"
+        if (n == "drift" and v.get("stale")) or v.get("key_fixed") or v.get("setup_fixed"):
+            return "settings"
+        return ""
+
     def out_of_date_jobs(self):
         """the read-only checks that are on and whose result is out of date: from before the update, from before the
         last Apply (Edits in the arrs, the audit), or stopped on a setting saved since (a key, a path map). Not ones
         queued or running"""
-        ap = self.apply_result or {}
-        applied = parse_iso(ap.get("at")) if ap.get("rc") == 0 and not ap.get("promote_error") else None
+        with self.lock:
+            return [n for n in RUN_NOW if self._ood_reason(n, self._job_view(n))]
+
+    def out_of_date_reasons(self):
+        """{job: reason} for out_of_date_jobs, in Tasks' order"""
+        with self.lock:
+            return {n: self._job_view(n)["ood"] for n in RUN_NOW if self._job_view(n).get("ood")}
+
+    def new_jobs(self):
+        """the read-only checks that are on and have never run (an update added them), not queued or running"""
         out = []
         with self.lock:
             for n in RUN_NOW:
-                if not self._recheck_on(n):
-                    continue
-                v = self._job_view(n)
-                if v["queued"] or v["running"] or v.get("rc") is None:
-                    continue
-                last = parse_iso(v.get("last"))
-                before_apply = n in AFTER_APPLY_JOBS and applied is not None and last is not None and last < applied
-                if v.get("old") or (n == "drift" and v.get("stale")) or before_apply or v.get("key_fixed") or \
-                        v.get("setup_fixed"):
-                    out.append(n)
+                if self._recheck_on(n):
+                    v = self._job_view(n)
+                    if v.get("rc") is None and not v["queued"] and not v["running"]:
+                        out.append(n)
         return out
+
+    def update_jobs(self):
+        """what the update bar's button runs: new checks, then the out of date ones"""
+        new = self.new_jobs()
+        return new + [n for n in self.out_of_date_jobs() if n not in new]
+
+    def writers_left(self):
+        """the jobs that change things and are on: they never run from a button on a page; each runs on its schedule
+        or from its own page. In Tasks' order"""
+        with self.lock:
+            return [n for n in JOB_ORDER if n not in RUN_NOW and n in JOB_ARGS and
+                    self.job_spec(n).get("enabled") is not False and schedule_group(n) == SCHEDULE_WRITERS_GROUP]
 
     def run_all_jobs(self, kind):
         """the jobs a Run all button queues (RUN_ALL_*), before skipping queued and running ones"""
         if kind == RUN_ALL_OLD:
             return self.out_of_date_jobs()
+        if kind == RUN_ALL_UPDATE:
+            return self.update_jobs()
         if kind == RUN_ALL_CHECKS:
             return [n for n in RUN_NOW if self._recheck_on(n)]
         if kind == RUN_ALL_FIX:
@@ -7945,7 +7989,79 @@ class Service:
         secs = sum(float(dur[n]) for n in self.run_all_jobs(RUN_ALL_CHECKS) if n not in busy and
                    isinstance(dur.get(n), (int, float)) and not isinstance(dur.get(n), bool))
         out["minutes"] = max(1, int(round(secs / 60))) if secs else 0
+        reasons = self.out_of_date_reasons()
+        out["old_jobs"] = [(n, reasons[n]) for n in reasons if n not in busy]
         return out
+
+    def _src_words(self, n, manual=False):
+        """what queued job n, in words (call with self.lock held)"""
+        return self.queue_src.get(n) or ("a page button" if n in ("plan", "apply", "page-write") else
+                                         "Run now" if manual or n in self.manual else "its schedule")
+
+    def run_queue_view(self):
+        """Tasks' Running and queued section: every job running or waiting now, whatever queued it: [{"job", "src",
+        "state", "pos", "started", "elapsed"}], running first, then in queue order. Read from what the service already
+        holds (the queue, the running job, when it started)"""
+        with self.lock:
+            now = self.clock()
+            out = []
+            if self.running:
+                at = getattr(self, "running_at", None)
+                out.append({"job": self.running, "src": getattr(self, "running_src", None) or "its schedule",
+                            "state": "running", "pos": 0, "started": iso(at) if at else None,
+                            "elapsed": max(0, int((now - at).total_seconds())) if at else None})
+            for i, n in enumerate(self.queue, 1):
+                if n == self.running:
+                    continue
+                out.append({"job": n, "src": self._src_words(n), "state": "waiting", "pos": i, "started": None,
+                            "elapsed": None})
+            return out
+
+    def run_batch_view(self):
+        """Tasks' queue panel: the jobs the last Run all queued, in the order they run, each waiting / running / done /
+        failed / not run, with a rough time (their own last run time; the jobs ahead of it count). None when there is
+        no batch, or it finished more than an hour ago. Reads only"""
+        with self.lock:
+            b = self.run_batch
+            if not b:
+                return None
+            now = self.clock()
+            ahead = ([self.running] if self.running else []) + list(self.queue)
+            dur = lambda n: (lambda d: float(d) if isinstance(d, (int, float)) and not isinstance(d, bool) else None)(  # noqa: E731
+                (self.jobs.get(n) or {}).get("duration"))
+            rows, pending, cum, unknown = [], 0, 0.0, False
+            for n in ahead:
+                d = dur(n)
+                cum += d or 0.0
+                unknown = unknown or d is None
+                if n in b["jobs"]:
+                    pending += 1
+                    rows.append({"job": n, "state": "running" if n == self.running else "waiting", "left": cum,
+                                 "known": not unknown, "rc": None})
+            ahead_pos = {r["job"]: i for i, r in enumerate(rows)}
+            at = parse_iso(b["at"])
+            out = []
+            for n in b["jobs"]:
+                if n in ahead_pos:
+                    out.append(rows[ahead_pos[n]])
+                    continue
+                j = self.jobs.get(n) or {}
+                last = parse_iso(j.get("last"))
+                if last is not None and at is not None and last >= at:
+                    st = "done" if j.get("rc") in (0, None) or str(j.get("summary") or "").startswith("HELD") \
+                        else "failed"
+                else:
+                    st = "not run"
+                out.append({"job": n, "state": st, "left": 0.0, "known": True, "rc": j.get("rc"),
+                            "took": j.get("duration")})
+            if not pending:
+                ends = [parse_iso((self.jobs.get(n) or {}).get("last")) for n in b["jobs"]]
+                ends = [e for e in ends if e is not None]
+                if now - (max(ends) if ends else at) > datetime.timedelta(hours=1):
+                    self.run_batch = None
+                    return None
+            return {"at": b["at"], "kinds": list(b["kinds"]), "jobs": out, "pending": pending,
+                    "left": cum if pending else 0.0, "unknown": unknown and bool(pending)}
 
     def run_all(self, kind):
         """a Run all button: queue every job of `kind` (read-only checks only), skipping ones queued, running, or
@@ -7970,9 +8086,18 @@ class Service:
                 self.run_now_at[n] = now
                 self.queue.append(n)
                 self.manual.add(n)
+                self.queue_src[n] = BATCH_KIND_WORDS.get(kind, "Run all")
                 queued.append(n)
         if queued:
             self.log("service").write(f"{now:%m-%d %H:%M} Run all ({kind}): {', '.join(queued)} queued\n")
+            with self.lock:
+                b = self.run_batch
+                if b and any(n in self.queue or self.running == n for n in b["jobs"]):
+                    # one still going: the new jobs join it, in the order they will run
+                    b["jobs"] = [n for n in b["jobs"] if n not in queued] + queued
+                    b["kinds"] = b["kinds"] + [kind] if kind not in b["kinds"] else b["kinds"]
+                else:
+                    self.run_batch = {"at": iso(now), "kinds": [kind], "jobs": list(queued)}
         return run_all_words(queued, skipped)
 
     def queue_after_update(self, now=None):
@@ -7998,10 +8123,13 @@ class Service:
         managed = any(isinstance(i, dict) and i.get("mode") != "protect"
                       for i in ((self.cfg or {}).get("instances") or {}).values())
         plan = bool(vc and managed and (passed is None or passed < vc))
-        old = len(self.out_of_date_jobs())
-        if not plan and not old:
+        reasons = self.out_of_date_reasons()
+        new = self.new_jobs()
+        old = len(reasons)
+        if not plan and not old and not new:
             return None
-        return {"version": arrtool.VERSION, "plan": plan, "old": old}
+        return {"version": arrtool.VERSION, "plan": plan, "old": old, "new": new, "old_jobs": list(reasons.items()),
+                "writers": self.writers_left() if (old or new) else []}
 
     def changes_badge(self):
         """the sidebar's Changes to apply badge: (n, "warn", words) while changes are staged, the plan is out of date
@@ -14652,6 +14780,7 @@ class Service:
         # the config check passed, but for settings (or a tool, tiers) that changed since: the upgrade search waits
         if n == "verify" and j.get("rc") == 0:
             j["config_changed"] = self.verify_stale()
+        j["ood"] = self._ood_reason(n, j)       # why its result is out of date ("" when it is current)
         return j
 
     def result_is_old(self, n):
@@ -27061,6 +27190,8 @@ def findings_href(name, summary=None, counts=None):
 
 # drift_stale() is true after an Apply's passing config check and after any config change (a Settings save too):
 # the words name both
+OOD_WORDS = {"update": "from before the update", "apply": "from before the last Apply",
+             "settings": "a setting changed after it ran (a key, a folder or the config)"}
 OLD_RESULT_WORDS = {"update": "from before the update", "apply": "from before the last Apply or settings change"}
 OLD_RESULT_WHY = {"update": "An older version of Optimizearr made it, with older rules: its findings may not hold any "
                             "more.",
@@ -27443,6 +27574,17 @@ def verify_changed_html(n, j, back="/system/tasks"):
             f"check. {btn}</div>")
 
 
+def ood_row_html(n, j, kind):
+    """a row's Out of date badge and why (before the update, the last Apply, a settings change), for a job whose result
+    isn't current but whose pill says something else (a green OK, a failure from a missing key); "" when it is current.
+    A findings row shows it in its own pill (old_result_html)"""
+    r = j.get("ood") if isinstance(j, dict) else ""
+    if not r:
+        return ""
+    return (f"<div class='oodrow'><span class='pill p-warn nw' title='Its result is not current'>out of date</span> "
+            f"<span class=mut>{_e(OOD_WORDS.get(r, r))}</span></div>")
+
+
 def old_result_html(n, j, back="/system/tasks"):
     """the line under a result that isn't current: from before the update (an older version made it) or, for Edits
     in the arrs, from before the last Apply; with Check again (a read-only Run now) or when it runs again"""
@@ -27472,12 +27614,12 @@ def waiting_app_words(n):
 
 
 TASKS_SORTS = ("job", "result", "last", "took", "next")
-TASKS_SHOWS = ("findings", "failed", "writers", "off")
+TASKS_SHOWS = ("findings", "failed", "ood", "writers", "off")
 TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
-TASKS_SHOW_RX = re.compile(r"(?:findings|failed|writers|off)\Z")
+TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|writers|off)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
 TASKS_SHOW_WORDS = (("", "All"), ("findings", "Findings"), ("failed", "Failed or needs a setting"),
-                    ("writers", "Writers"), ("off", "Off"))
+                    ("ood", "Out of date"), ("writers", "Writers"), ("off", "Off"))
 
 
 def tasks_view(q):
@@ -27524,6 +27666,8 @@ def tasks_filter_ok(show, x, is_on):
         return x[4] == "findings"
     if show == "failed":
         return x[4] in ("failed", "setup")
+    if show == "ood":
+        return bool(x[3].get("ood"))
     if show == "writers":
         return schedule_group(x[2]) == SCHEDULE_WRITERS_GROUP
     return not is_on
@@ -27661,7 +27805,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}"
-                f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ''}"
+                f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
                 + "</td>" + ("" if short else f"<td>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")
@@ -27679,7 +27823,10 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     # out of date: the same count as Run all out of date and Status (Service.out_of_date_jobs), when it is known
     n_old = counts["old"] if old_n is None else _int(old_n)
     if n_old:
-        tally += f"; {n_old} out of date (from before the update, the last Apply or a settings change)"
+        names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
+        tally += (f"; {n_old} out of date" + (f": {', '.join(names)}" if names else "") +
+                  " (from before the update, the last Apply or a settings change; marked in its row, "
+                  "filter: Out of date)")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
     out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}. Findings = the report "
@@ -32562,7 +32709,8 @@ def render_tasks(st, anchors=None, q=None):
     host = (f"<p class=mut id=config-folder>Paths under <code>/config</code> (a backup's folder, a log) are inside "
             f"the container: on Unraid <code>/config</code> is <code>{_e(UNRAID_CONFIG_DIR)}</code> by default.</p>"
             if st.get("connection") == "local" else "")
-    return page("Tasks", render_sweep_task(st) + run_all_row(st.get("run_all")) +
+    rb = st.get("run_batch") if isinstance(st.get("run_batch"), dict) else None
+    return page("Tasks", render_sweep_task(st) + run_all_row(st.get("run_all")) + run_queue_html(st.get("run_queue"), rb) +
                 render_jobs(st["jobs"], st.get("now"), log_links=True,
                                                          configured=st.get("configured"),
                                                          fix_counts=st.get("to_fix"), anchors=anchors,
@@ -32570,7 +32718,9 @@ def render_tasks(st, anchors=None, q=None):
                                                          if isinstance(st.get("run_all"), dict) else None,
                                                          view=tasks_view(q)) + host
                 + zone_note("Run times and next runs"),
-                refresh=30 if any(j.get("running") or j.get("queued") for j in st["jobs"].values()) else False)
+                refresh=(10 if st.get("run_queue") else 30)
+                if st.get("run_queue") or any(j.get("running") or j.get("queued") for j in st["jobs"].values())
+                else False)
 
 
 LOG_RUN_RX = re.compile(r"^===== (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):\d\d ")
@@ -63005,8 +63155,9 @@ def recheck_fix_line(st):
 RUN_ALL_OLD = "run-all-old"              # every check whose result is out of date (an update, an Apply, a fix)
 RUN_ALL_CHECKS = "run-all-checks"        # every read-only check that is on
 RUN_ALL_FIX = "run-all-fix"              # To fix's Check all again: the checks behind its sections
+RUN_ALL_UPDATE = "run-all-update"        # the update bar's button: the new checks and the out of date ones
 RUN_ALL_FOLD = "run-all-fold-"           # + a Schedule fold's number: its read-only jobs that are on
-RUN_ALL_RX = re.compile(r"^(?:run-all-old|run-all-checks|run-all-fix|run-all-fold-\d)\Z")
+RUN_ALL_RX = re.compile(r"^(?:run-all-old|run-all-update|run-all-checks|run-all-fix|run-all-fold-\d)\Z")
 RUN_ALL_BACKS = frozenset({"/settings?tab=schedule", "/system/tasks", "/", "/fix"})
 
 
@@ -63022,12 +63173,84 @@ def run_all_row(ra, back="/system/tasks"):
     their last runs). Nothing here changes anything, so no confirm page"""
     if not isinstance(ra, dict) or not (ra.get("old") or ra.get("checks")):
         return ""
+    named = ""
+    olds = [x for x in (ra.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
+    if olds:
+        named = ("<ul class='oodlist'>" + "".join(
+            f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>{_e(OOD_WORDS.get(r, r))}</span></li>"
+            for n, r in olds) + "</ul>")
     old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
     allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
-    return (f"<section class=runall id=run-all><div class=btnrow>{old} {allc}</div><p class=mut>Read-only checks only, "
+    return (f"<section class=runall id=run-all><div class=btnrow>{old} {allc}</div>{named}<p class=mut>Read-only checks only, "
             "one after another" + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins
                                    else "") + ". The jobs that change things never run from here.</p></section>")
+
+
+BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",
+                    RUN_ALL_FIX: "Check all again", RUN_ALL_UPDATE: "Run the new and out of date checks"}
+
+
+def left_words(secs, known=True):
+    """a rough time left: "under a minute", "about 3 minutes"; "no estimate yet" when a job has never run"""
+    if not known:
+        return "no estimate yet"
+    m = int(round(float(secs or 0) / 60))
+    return "under a minute" if m < 1 else f"about {plural(m, 'minute')}"
+
+
+def run_batch_html(rb, back="/system/tasks"):
+    """Tasks' queue panel: the jobs the last Run all queued, in order, each with its state and a rough time left from
+    its last run. A reload or Refresh updates it; Tasks shows it again until an hour after the last job ended"""
+    if not isinstance(rb, dict) or not rb.get("jobs"):
+        return ""
+    kinds = " and ".join(BATCH_KIND_WORDS.get(k, "Run all") for k in rb.get("kinds") or [])
+    pend = _int(rb.get("pending"))
+    at = local_dt(rb.get("at"))
+    head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))} left"
+            if pend else "All finished")
+    pills = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
+             "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
+             "not run": "<span class='pill p-mut'>not run</span>"}
+    rows = []
+    for i, r in enumerate(rb["jobs"], 1):
+        n, stt = str(r.get("job")), str(r.get("state"))
+        if stt in ("waiting", "running"):
+            t = left_words(r.get("left"), r.get("known")) + (" left" if r.get("known") else "")
+        elif r.get("took") not in (None, ""):
+            t = "took " + fmt_secs(r.get("took"))
+        else:
+            t = ""
+        extra = (f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else "")
+        rows.append(f"<tr><td class=num>{i}</td><td><a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a></td>"
+                    f"<td>{pills.get(stt, _e(stt))}{extra}</td><td class=mut>{_e(t)}</td></tr>")
+    return (f"<h3>Last Run all</h3><p>{_e(head)}.</p>"
+            f"<p class=mut>Started by {_e(kinds)}" + (f" at {at:%H:%M}" if at else "") +
+            ". Read-only checks only, one after another. The time left comes from each check's last run, and counts "
+            "any checks ahead of it.</p>"
+            "<table class=tasks><tr><th class=num>#</th><th>check</th><th>state</th><th>time</th></tr>"
+            + "".join(rows) + "</table>")
+
+
+def run_queue_html(live, rb, back="/system/tasks"):
+    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, when it
+    started and how long so far, its place in the queue), then the last Run all's progress. A reload or Refresh
+    updates it; the page has no JavaScript"""
+    rows = []
+    for r in live if isinstance(live, list) else []:
+        n, stt = str(r.get("job")), str(r.get("state"))
+        at = local_dt(r.get("started"))
+        el = r.get("elapsed")
+        pill = "<span class='pill p-run'>running</span>" if stt == "running" else "<span class='pill p-mut'>waiting</span>"
+        rows.append(f"<tr><td class=num>{'' if stt == 'running' else _e(r.get('pos'))}</td>"
+                    f"<td><a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a></td><td>{pill}</td>"
+                    f"<td class=mut>{_e(r.get('src'))}</td>"
+                    f"<td class=mut>{f'since {at:%H:%M}, {fmt_secs(el)} so far' if at and el is not None else ''}</td></tr>")
+    body = ("<table class=tasks><tr><th class=num>place</th><th>job</th><th>state</th><th>started by</th>"
+            "<th>running</th></tr>" + "".join(rows) + "</table>") if rows else "<p class=mut>Nothing running or queued.</p>"
+    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{body}"
+            "<p class=mut>Every job running or waiting now, whatever started it: its schedule, Run now, a Run all button "
+            "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p>" + run_batch_html(rb, back) + "</section>")
 
 
 def fix_check_all_html():
@@ -63066,11 +63289,21 @@ def after_update_html(au, back="/"):
     if au.get("plan"):
         out.append(f"<p>Updated to {_e(au.get('version'))}. Run plan and Apply so the new formats reach your arrs. "
                    "<a class=nw href='/changes'>Changes to apply →</a></p>")
-    if au.get("old"):
-        btn = run_all_form(RUN_ALL_OLD, "Run all out of date", back, au["old"])
-        out.append(f"<p class=mut>{plural(au['old'], 'report')} on Tasks {'is' if au['old'] == 1 else 'are'} from "
-                   "before the update or the last Apply. They run again by themselves, a minute apart; or now:</p>"
-                   f"<div class=btnrow>{btn}</div>")
+    new = [n for n in (au.get("new") or []) if isinstance(n, str)]
+    olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
+    if au.get("old") or new:
+        total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
+        btn = run_all_form(RUN_ALL_UPDATE, "Run new and out of date checks", back, total, "small pri")
+        lines = [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>new: it has not run yet</span></li>" for n in new]
+        lines += [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span></li>"
+                  for n, r in olds if n not in new]
+        out.append("<p class=mut>These read-only checks are new or from before the update, the last Apply or a "
+                   "settings change. They run again by themselves, a minute apart; or now, one after another:</p>"
+                   f"<ul class='oodlist'>{''.join(lines)}</ul><div class=btnrow>{btn}</div>")
+    wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
+    if wr:
+        out.append("<p class=mut>Run by you from their own page (they change things, so no button here runs them): "
+                   + ", ".join(f"<a href='{schedule_href(n)}'>{_e(job_label(n)[0])}</a>" for n in wr) + ".</p>")
     return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if out else ""
 
 
@@ -63742,6 +63975,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 st["run_all"] = self.service.run_all_counts()
             except Exception:                # noqa: BLE001  Tasks never fails over its Run all row
                 st["run_all"] = None
+            try:
+                st["run_batch"] = self.service.run_batch_view()
+                st["run_queue"] = self.service.run_queue_view()
+            except Exception:                # noqa: BLE001
+                st["run_batch"], st["run_queue"] = None, []
             return self._send(200, render_tasks(st, log_shown_anchors(self.service.state_dir, list(st["jobs"])), q),
                               "text/html; charset=utf-8")
         if path == "/system/logs":
@@ -68050,6 +68288,7 @@ CSS += (
     "table.tasks.cards tr:not(.grp)>td:is([data-label='Last run'],[data-label=Next]) .v>div.mut{font-size:12.5px}"
     "table.tasks.cards tr:not(.grp)>td.took{display:none}"
     "table.tasks.cards .oldres form.inline{display:block;margin-top:4px}"
+    "ul.oodlist{margin:6px 0;padding-left:20px}.oodlist li,.oodrow{margin:2px 0}.oodrow{margin-top:4px}"
     "table.tasks.cards span.rdots{white-space:nowrap}}"
     # (E3's phone gap) Wanted: the libraries with nothing on the list follow the phone's library picker
     "\n@media (max-width:760px){form.wsel+p.wzero{margin:-6px 0 12px;font-size:12.5px}}"
