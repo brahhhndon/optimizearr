@@ -381,7 +381,11 @@ find anything.
   section), which stays in view at the bottom of the window while you scroll a long section, ticked or not, on a
   phone too; each *What to do* band has **Select all N in this group** for just its rows on the page. The bar's
   buttons are faded and it says *Tick
-  rows first* until a row of that section is ticked, then *N ticked*. The bar also has a button for each one-title
+  rows first* until a row of that section is ticked, then counts them as you tick (*4 ticked:*; ticks in a folded list
+  can't be counted, so the bar says *more in a closed one*). A line under the buttons gives each button's cap, from
+  the numbers the confirm pages check (*Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip*);
+  over a cap, a command's confirm lists only the first ones and says how many are left (Hide selected and Stage
+  selected refuse a press over theirs and change nothing). The bar also has a button for each one-title
   command a row of that section offers: **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the
   ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each
   lists every command on a confirm page first, then sends each one as its row's own button would, with a cap a
@@ -1022,7 +1026,8 @@ no key enters the page). It starts with the way back to the page it was opened f
   (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm), and none of Turn delete on…,
   the empty Undo, the command to paste or a second status. Otherwise read-only, except **Keep this copy** (or **Hold
   out (this run only)** in a library that takes no Keep entry), **Stage selected: Keep this copy / Efficient** for
-  ticked titles, **Undo this run…**, **Turn delete on…** (a confirm page; a Settings save) and, once delete is on,
+  ticked titles (its bar shows before anything is ticked too, faded with *Tick titles first*; it counts the ticks and
+  takes 50 a press), **Undo this run…**, **Turn delete on…** (a confirm page; a Settings save) and, once delete is on,
   **Delete ticked…** and **Clear in Seerr…** under Past the grace period. The titles in the "Leaving Soon" collection
   (or that would enter it) with the reason and grace deadline, the ones past it (offered by the next plan), the last
   run's adds and removals, why other titles weren't picked, and the dry-run commands while Leaving Soon is on (none

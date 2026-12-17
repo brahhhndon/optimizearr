@@ -112,18 +112,18 @@ class Units(unittest.TestCase):
         h = S.hide_form("/fix?area=search", "/fix?area=search#search", False, fid="bh-x", area="search",
                         extra=S.fix_bulk_extra("search", [row(1)]))
         self.assertTrue(h.startswith("<form id=bh-x class='bulk inline stick' method=post action='/fix/ignore-bulk'>"))
-        self.assertIn("<span class=tkn aria-hidden=true></span>", h)                    # "N ticked" by CSS
+        self.assertIn("<span class=tkn></span>", h)                                     # "N ticked" by CSS
         self.assertIn("Hide selected for good", h)
         self.assertIn("Search the ticked…", h)
         self.assertIn("select_all=search", h)                                           # select all in the section
         b = S.bulk_bar("bx", "/x", "/fix", ["<button>A</button> ", "", "<button>B</button> "], "<span>n</span>")
         self.assertEqual(b, "<form id=bx class='bulk inline stick' method=post action='/x'><input type=hidden "
-                            "name=back value='/fix'><span class=tkn aria-hidden=true></span><span class='mut tksel'>"
+                            "name=back value='/fix'><span class=tkn></span><span class='mut tksel'>"
                             "Selected in this section:</span> <button>A</button> <button>B</button> <span>n</span>"
                             "</form>")
         # adding a bulk action is one line: FIX_BULK_BUTTONS holds every section's extra buttons
-        self.assertEqual([a for a, _ in S.FIX_BULK_BUTTONS][-1], None)
-        self.assertIn(("dubbed", "subs"), [a for a, _ in S.FIX_BULK_BUTTONS])
+        self.assertEqual([a for a, _f, _c in S.FIX_BULK_BUTTONS][-1], None)
+        self.assertIn(("dubbed", "subs"), [a for a, _f, _c in S.FIX_BULK_BUTTONS])
 
     def test_confirm_lists_every_command(self):
         cmds = [(f"search:radarr:{n}", f"Made Up {n}", "radarr", S.fix_row_bulk_fs(row(n), "search")[0])
@@ -423,6 +423,88 @@ class RealowBulk(unittest.TestCase):
         self.assertIn('[v for k, v in got if k == "id"][:BULK_HIDE_MAX]', src)
         self.assertIn("realow_on(", src)                       # still behind sub_audit.low_score_real_groups
         self.assertFalse(T.realow_on({}))
+
+
+class TickCount(unittest.TestCase):
+    """1.0.9: the bar counts the ticks live (a CSS counter per section) and says each button's cap in one line, built
+    from the constants the gates check; Leaving Soon's bar shows with nothing ticked too, saying so"""
+
+    def setUp(self):
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+
+    def test_the_counter_counts_per_section(self):
+        css = S.CSS
+        # each section that holds a bar starts its own count; a ticked box in it adds one; the bar shows the total
+        self.assertIn("section:has(form.bulk){counter-reset:tk}section:has(form.bulk) input.bsel:checked"
+                      "{counter-increment:tk}", css)
+        self.assertIn("section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked'}", css)
+        self.assertIn("form.bulk span.tkn::after{content:':'}", css)
+        # a closed fold's rows can't be counted by CSS: the bar says so rather than show a count that looks whole
+        self.assertIn("section:has(details:not([open]) input.bsel:checked) form.bulk span.tkn::after{content:' in open "
+                      "lists, more in a closed one:'}", css)
+        self.assertIn("form.bulk>span.caps{flex-basis:100%;", css)               # the caps: a line of their own
+        # one bar per To fix section: each its own form, inside its own section, so each counts only its own ticks
+        S.PAGE_AUTH_FN = lambda: True
+        h = S.render_fix([row(1), row(2), row(3, area="subs", acts=[])], tab="all")
+        self.assertEqual(h.count("<span class=tkn></span>"), h.count("class='bulk inline stick'"))
+        self.assertGreaterEqual(h.count("<span class=tkn></span>"), 1)
+
+    def test_caps_line_comes_from_the_constants(self):
+        acts = S.FIX_BULK_ACTS
+        self.assertEqual(S.fix_bulk_caps("search", [row(1)]),
+                         [("to search", acts["search"]["max"]), ("to unmonitor", acts["unmonitor"]["max"]),
+                          ("to skip", acts["snooze"]["max"])])
+        # each kind's cap is the one arrtool checks (never a second copy)
+        for k, spec in acts.items():
+            self.assertEqual(spec["max"], min(T.BULK_ACT_MAX[d] for d in spec["dos"]))
+            self.assertTrue(spec["cap"])
+        S.PAGE_AUTH_FN = lambda: True
+        h = S.hide_form("/fix?area=search", "/fix?area=search#search", False, fid="bh-x", area="search",
+                        extra=S.fix_bulk_extra("search", [row(1)]), caps=S.fix_bulk_caps("search", [row(1)]))
+        # buttons that share a cap share one entry: search and unmonitor
+        self.assertEqual(acts["search"]["max"], acts["unmonitor"]["max"])
+        want = (f"Per press, at most: {S.BULK_HIDE_MAX} to hide · {acts['search']['max']} to search or unmonitor · "
+                f"{acts['snooze']['max']} to skip")
+        self.assertIn(f"<span class='mut caps'>{want}</span>", h)
+        # the relabel buttons' caps are their gates' own (files)
+        rl = [{"id": f"dubbed:radarr:{n}", "area": "dubbed", "gate": S.realow_gate(f"dubbed:radarr:{n}", 1)}
+              for n in (1, 2)]
+        self.assertEqual(S.fix_bulk_caps("dubbed", rl), [("files to replace", S.REALLOW_MAX)])
+        self.assertEqual(S.fix_bulk_caps("dubbed", [dict(r, ignored=True) for r in rl]), [])   # no button, no cap
+        line = S.bulk_caps_line([("to hide", 200), ("to stage", 50), ("files to replace", 50), ("to search", 10),
+                                 ("to rescan", 20), ("to search", 10), ("to unmonitor", 10), ("x", 0)])
+        self.assertEqual(line, "<span class='mut caps'>Per press, at most: 200 to hide · 50 to stage · 50 files to "
+                               "replace · 10 to search or unmonitor · 20 to rescan</span>")
+        self.assertEqual(S.bulk_caps_line([]), "")
+
+    def test_each_button_names_its_cap_in_its_tip(self):
+        S.PAGE_AUTH_FN = lambda: True
+        h = S.fix_bulk_extra("search", [row(1)])
+        for k in ("search", "unmonitor", "snooze"):
+            self.assertIn(f"at most {S.FIX_BULK_ACTS[k]['max']} a press", h)
+        h = S.hide_form("/fix", "/fix?area=x#x", False, ov={"radarr": ["Keep"]}, stageable=["radarr"], area="x")
+        self.assertIn(f"title='At most {S.BULK_HIDE_MAX} rows a press'>Hide selected for 30 days", h)
+        self.assertIn(f"At most {S.BULK_MAX} titles a press", h)
+        self.assertIn(f"{S.BULK_MAX} to stage", h)
+
+    def test_leaving_soon_bar_shows_unticked(self):
+        h = S.bulk_form("bulk-ls", {"radarr": ["Keep", "Efficient"]}, ["radarr"], "/leaving-soon", section=True,
+                        hint=False)
+        self.assertTrue(h.startswith(f"<form id=bulk-ls class='bulk inline stick' method=post action='{S.BULK_POST}'>"))
+        self.assertIn("<span class=tkn></span>", h)                                    # the count, as the others
+        self.assertIn("<span class=tkoff>Tick titles first.</span>", h)                # nothing ticked yet: said
+        self.assertIn(f"Per press, at most: {S.BULK_MAX} to stage", h)
+        self.assertIn("name=variant value='Keep'", h)
+        self.assertIn("name=variant value='Efficient'", h)
+        css = S.CSS
+        # no longer hidden until a title is ticked (H12's earlier choice); quiet and not pressable by pointer instead
+        self.assertNotIn("form#bulk-ls{display:none}", css)
+        self.assertIn("section:not(:has(input.bsel:checked)) form#bulk-ls button{opacity:.5;pointer-events:none}", css)
+        self.assertIn("section:not(:has(input.bsel:checked)) form#bulk-ls>span.tksel{display:none}", css)
+        # a press with nothing ticked anyway (keyboard) stages nothing: the service refuses it before reading anything
+        svc = S.Service.__new__(S.Service)
+        with self.assertRaisesRegex(ValueError, "tick at least one title first"):
+            svc.stage_bulk("Keep", [])
 
 
 class Docs(unittest.TestCase):

@@ -264,7 +264,7 @@ class BulkBar(Base):
 
     def test_the_bar_offers_for_good_and_a_hidden_row_says_it(self):
         h = S.hide_form("/fix", "/fix?area=language#language", False, area="language", fid="bh-language")
-        self.assertIn("<button name=days value=30>Hide selected for 30 days</button>", h)
+        self.assertIn("<button name=days value=30 title='At most 200 rows a press'>Hide selected for 30 days</button>", h)
         self.assertIn("<button name=days value=forever ", h)
         self.assertIn("Hide selected for good</button>", h)
         svc = self.service(jobs={})

@@ -209,8 +209,8 @@ class BulkBar(unittest.TestCase):
     def test_tick_words_and_sort_label(self):
         # D10: the bar says what the tick boxes are for; one sort label on both widths
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows first (up to 200 at once</span>", html)
-        self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
+        self.assertIn("<span class=tkoff>Tick rows first. </span>", html)
+        self.assertIn("<span class='mut caps'>Per press, at most: 200 to hide</span>", html)   # the cap: its own line
         self.assertIn("<th><span class=srts>Sort:</span> <a class='srt' href='/fix?area=hdr&amp;sort=what' "
                       "title='Sort by Title'>Title</a>", html)
         self.assertIn(">Library</a> · <a class='srt' href='/fix?area=hdr&amp;sort=new'>Newest</a> · "

@@ -34,6 +34,12 @@ same write you already had, one press for several titles, behind a confirm page 
 - Dubbed and foreign-language rows: **Let the upgrade search replace the ticked…** (the low-score writer from 1.0.8,
   still off until you turn it on, red confirm, 50 files a press, Undo). Its tick box now names the count too (*I
   checked the list and the warnings: give these 3 files the low score, …*).
+- The bar counts as you tick (*4 ticked:*, each section its own count) and says each button's cap in one line under
+  its buttons (*Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip*), from the same numbers the
+  confirm pages and arrtool check. Over a cap, a bulk command's confirm still lists the first ones and says how many
+  are left; Hide and Stage still refuse a press over theirs.
+- Leaving Soon's **Stage selected** bar shows before you tick anything too, like the others: faded, with *Tick titles
+  first*, until a title is ticked. A press with nothing ticked stages nothing.
 
 **Apps → Recommendations**
 - Other tools that do one of Optimizearr's jobs, found from local data only (each arr's connections, the folders and

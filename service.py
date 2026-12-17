@@ -23934,13 +23934,14 @@ def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide"):
             "</label> ")
 
 
-def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra=""):
+def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra="",
+              caps=()):
     """one To fix section's bar, the form its tick boxes belong to: Hide selected (this service's own state, like
     Hide) and, where a ticked library takes them, Stage selected as Keep / Efficient (the pending overlay.json, as on
-    Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks"""
+    Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks. caps:
+    the extra buttons' [(words, cap)] (fix_bulk_caps), for the bar's caps line"""
     vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())]
-    stage = "".join(f"<button formaction='{BULK_POST}' name=variant value='{v}'>Stage selected: "
-                    f"{VARIANT_WORDS.get(v, v)}</button> " for v in vs)
+    stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
     base, frag = (sel_url.split("#", 1) + [""])[:2]
     frag = f"#{frag}" if frag else ""
@@ -23950,17 +23951,40 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     sel = (f"<a href='{_e(base + frag)}'{sec('Clear the ticks')}>Clear the ticks</a>" if select_all else
            f"<a href='{_e(base + sep + 'select_all=' + (area or '1') + frag)}'"
            f"{sec('Select all in this section')}>Select all in this section</a>")
-    hides = ("<button name=days value=30>Hide selected for 30 days</button> <button name=days value=forever "
-             "title='Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)'>"
-             "Hide selected for good</button> ") if hide else ""
+    hides = (f"<button name=days value=30 title='At most {BULK_HIDE_MAX} rows a press'>Hide selected for 30 days"
+             "</button> <button name=days value=forever title='Takes the ticked rows off To fix for good (Hidden "
+             f"lists them; Show again brings one back); at most {BULK_HIDE_MAX} rows a press'>Hide selected for good"
+             "</button> ") if hide else ""
     # what the tick boxes are for, before any button shows (round 26, D10); while none is ticked the faded buttons say
-    # why (H4: they work once a row is ticked). Each other button names its own cap in its tip and on its confirm
-    note = (f"<span class=mut><span class=tkoff>Tick rows first (up to {BULK_HIDE_MAX} at once</span>"
-            f"<span class=tkon>Up to {BULK_HIDE_MAX} at once</span>"
-            + (f"; staging takes {BULK_MAX} at a time, and nothing changes in the arrs until you Apply on Changes"
-               if vs else "")
-            + f"<span class=tkoff>)</span>. {sel}</span>")
+    # why (H4: they work once a row is ticked). Each button's cap: the caps line (and its tip, and its confirm)
+    note = ("<span class=mut><span class=tkoff>Tick rows first. </span>"
+            + ("Staging changes nothing in the arrs until you Apply on Changes. " if vs else "") + f"{sel}</span>"
+            + bulk_caps_line(([("to hide", BULK_HIDE_MAX)] if hide else []) + ([("to stage", BULK_MAX)] if vs else [])
+                             + list(caps or ())))
     return bulk_bar(fid, BULK_HIDE_POST, back, [hides, stage, extra], note)
+
+
+def stage_button(v, formaction=None):
+    """a bulk bar's Stage selected: Keep this copy / Efficient, its cap in its tip"""
+    fa = f" formaction='{formaction}'" if formaction else ""
+    return (f"<button{fa} name=variant value='{v}' title='At most {BULK_MAX} titles a press; nothing changes in the "
+            f"arrs until you plan and Apply on Changes'>Stage selected: {VARIANT_WORDS.get(v, v)}</button> ")
+
+
+def bulk_caps_line(caps):
+    """a bulk bar's caps, one line built from its buttons' own caps (the constants their gates check, never a second
+    copy): "Per press, at most: 200 to hide · 10 to search or unmonitor · 40 to skip". Buttons that share a cap share
+    one entry; a cap counted in files says so ("50 files to replace"). caps: [(words, cap)] in the buttons' order"""
+    groups = collections.OrderedDict()           # (cap, "to" or the words) -> the verbs (or the words) it takes
+    for words, n in caps or ():
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0 and words:
+            to = words.startswith("to ")
+            g = groups.setdefault((n, "to" if to else words), [])
+            if (words[3:] if to else words) not in g:
+                g.append(words[3:] if to else words)
+    parts = [f"{n:,} " + ("to " if k == "to" else "") + (vs[0] if len(vs) == 1 else ", ".join(vs[:-1]) + " or " + vs[-1])
+             for (n, k), vs in groups.items()]
+    return f"<span class='mut caps'>Per press, at most: {_e(' · '.join(parts))}</span>" if parts else ""
 
 
 def bulk_bar(fid, action, back, buttons, note="", lead="Selected in this section:", stick=True):
@@ -23969,7 +23993,7 @@ def bulk_bar(fid, action, back, buttons, note="", lead="Selected in this section
     CSS (a counter over the section's ticked boxes), the list's buttons (each its own formaction and cap), then the
     note (the caps, Select all in this section). A list adds a bulk action by adding one button to its list"""
     return (f"<form id={_e(fid)} class='bulk inline{' stick' if stick else ''}' method=post action='{_e(action)}'>"
-            f"<input type=hidden name=back value='{_e(back)}'><span class=tkn aria-hidden=true></span>"
+            f"<input type=hidden name=back value='{_e(back)}'><span class=tkn></span>"
             f"<span class='mut tksel'>{_e(lead)}</span> " + "".join(b for b in buttons if b) + note + "</form>")
 
 
@@ -23987,9 +24011,8 @@ CSS += ("\ntable.fixt div.fxone{margin-top:6px;padding-top:5px;border-top:1px da
         "color:var(--text);max-width:110ch}table.fixt div.fxone>b{color:var(--hi)}")
 
 
-# H4: the hint above swaps once a row of its section is ticked
-CSS += ("\nform.bulk span.tkon{display:none}section:has(input.bsel:checked) form.bulk span.tkon{display:inline}"
-        "section:has(input.bsel:checked) form.bulk span.tkoff{display:none}")
+# H4: the bar's "Tick rows first" goes once a row of its section is ticked (the count says how many then)
+CSS += "\nsection:has(input.bsel:checked) form.bulk span.tkoff{display:none}"
 
 
 def section_form_id(prefix, name):
@@ -23999,8 +24022,13 @@ def section_form_id(prefix, name):
             f"{hashlib.sha1(n.encode('utf-8', 'replace')).hexdigest()[:6]}")
 
 
-# H12: Leaving Soon says the tick boxes' hint above its first table, so its stage bar shows only once a title is ticked
-CSS += "\nsection:not(:has(input.bsel:checked)) form#bulk-ls{display:none}p.lshint{margin:0 0 8px}"
+# H12: Leaving Soon says the tick boxes' hint above its first table. Its stage bar (1.0.9: shown unticked too, as the
+# other lists' bars) stays quiet until a title is ticked: buttons faded and not pressable by pointer, "Tick titles
+# first" in words (not color alone); a press with none ticked anyway stages nothing (stage_bulk refuses it)
+CSS += ("\np.lshint{margin:0 0 8px}"
+        "section:not(:has(input.bsel:checked)) form#bulk-ls button{opacity:.5;pointer-events:none}"
+        "section:not(:has(input.bsel:checked)) form#bulk-ls{box-shadow:none}"
+        "section:not(:has(input.bsel:checked)) form#bulk-ls>span.tksel{display:none}")
 
 
 def ls_title_year(x):
@@ -24019,6 +24047,13 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
     vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in instances)]
     if not vs:
         return ""
+    if section:
+        # the shared bar (1.0.9): shown with nothing ticked too, saying so; its buttons faded until a title is ticked
+        # (a press with none ticked stages nothing: stage_bulk refuses it), "N ticked:" and the cap line
+        return bulk_bar(fid, BULK_POST, back, [stage_button(v) for v in vs],
+                        "<span class=mut><span class=tkoff>Tick titles first.</span>"
+                        + ("" if not hint else f" {_e(bulk_hint_words())}") + "</span>"
+                        + bulk_caps_line([("to stage", BULK_MAX)]))
     return (f"<form id={_e(fid)} class='bulk inline{' stick' if section else ''}' method=post action='{BULK_POST}'>"
             f"<input type=hidden name=back value='{_e(back)}'><span class=mut>"
             f"{'Selected in this section' if section else 'Selected titles'}:</span> " +
@@ -26149,7 +26184,8 @@ def remuxlabel_bulk_button(items):
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Fix the ticked labels…</button> "
     return (f"<button formaction='{REMUX_POST}' title='Sets the quality of the ticked files the arr holds as Remux "
-            "and renames them; lists them and asks first'>Fix the ticked labels…</button> ")
+            f"and renames them; lists them and asks first (at most {REMUX_LABEL_MAX} files a press)'>Fix the ticked "
+            "labels…</button> ")
 
 
 def reslabel_bulk_button(items):
@@ -26173,7 +26209,8 @@ def reslabel_bulk_button(items):
                 + "".join(f"<button class=whole disabled title='{_e(NOPASS_TIP_ONE)}'>Set all {n} to {r}p…</button> "
                           for r, n in alls))
     return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labeled 2160p "
-            "whose video is smaller; lists them and asks first'>Set the ticked to their real size…</button> "
+            f"whose video is smaller; lists them and asks first (at most {RESLABEL_MAX} files a press)'>Set the "
+            "ticked to their real size…</button> "
             + "".join(f"<button class=whole formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
                       f"video is {r}p; lists them and asks first (at most {RESLABEL_MAX} a press)'>Set all {n} to "
                       f"{r}p…</button> " for r, n in alls))
@@ -26188,8 +26225,8 @@ def replabel_bulk_button(items):
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Let the upgrade search replace the ticked…</button> "
     return (f"<button formaction='{REPLABEL_POST}' title='Gives the ticked legacy-labeled files a low score, so the "
-            "upgrade search replaces them; lists them and asks first'>Let the upgrade search replace the ticked…"
-            "</button> ")
+            f"upgrade search replaces them; lists them and asks first (at most {REPLABEL_MAX} files a press)'>Let the "
+            "upgrade search replace the ticked…</button> ")
 
 
 def realow_bulk_button(items):
@@ -26240,7 +26277,7 @@ def fix_bulk_only(kind, raw, err):
 
 
 FIX_BULK_ACTS = collections.OrderedDict([
-    ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search",
+    ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search", "cap": "search",
                 "head": "Search {n}?", "go": "Search {n}", "check": "search {these}",
                 "does": "The arr searches your indexers for each title, season or episode listed, as its Search "
                         "button does, one after another. A release it finds is grabbed by your profiles' usual rules.",
@@ -26248,32 +26285,34 @@ FIX_BULK_ACTS = collections.OrderedDict([
                 "undo": "none: a search can't be taken back. A download it starts shows on Queue, where you can "
                         "remove it."}),
     ("subs", {"dos": ("subs",), "button": "Search subtitles for the ticked…", "verb": "Search subtitles",
+              "cap": "search subtitles",
               "head": "Search subtitles for {n}?", "go": "Search subtitles for {n}",
               "check": "search subtitles for {these}",
               "does": "Bazarr searches its providers for the missing subtitles of each title listed, as its Search "
                       "subtitles button does, one after another.",
               "keeps": "The video files and the arrs. Nothing is deleted.",
               "undo": "none here: a subtitle Bazarr saves stays; delete one in Bazarr."}),
-    ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan",
+    ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan", "cap": "rescan",
                  "head": "Rescan {n}?", "go": "Rescan {n}", "check": "rescan {these}",
                  "does": "The arr reads each title's files again from disk (Refresh and Scan), as its Rescan button "
                          "does.",
                  "keeps": "Everything: a rescan only reads the files again.",
                  "undo": "none needed: nothing changes but what the arr knows about the files."}),
     ("plex-refresh", {"dos": ("plex-refresh",), "button": "Refresh the ticked in Plex…", "verb": "Refresh in Plex",
+                      "cap": "refresh in Plex",
                       "head": "Refresh {n} in Plex?", "go": "Refresh {n} in Plex",
                       "check": "refresh {these} in Plex",
                       "does": "Plex reads each item's metadata and files again, as its Refresh button does.",
                       "keeps": "Your files and the arrs.",
                       "undo": "none needed: Plex only reads the item again."}),
-    ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "verb": "Unmonitor",
+    ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "verb": "Unmonitor", "cap": "unmonitor",
                    "head": "Unmonitor {n}?", "go": "Unmonitor {n}", "check": "unmonitor {these}",
                    "does": "Each title (or season) listed is set to unmonitored in the arr, as its Unmonitor… "
                            "button does: the arr stops searching for it, and the upgrade search skips it.",
                    "keeps": "The files: unmonitoring deletes nothing.",
                    "undo": "Monitor… on each title's page, one at a time (it also turns the arr's own search back "
                            "on)."}),
-    ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…",
+    ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…", "cap": "skip",
                 "verb": "Skip in upgrade search for 30 days",
                 "head": "Skip {n} in the upgrade search for 30 days?", "go": "Skip {n} for 30 days",
                 "check": "skip {these} in the upgrade search for 30 days",
@@ -26319,13 +26358,17 @@ def fix_bulk_key(f):
                                                                    "rk", "days"))
 
 
+def fix_bulk_act_kinds(items):
+    """the FIX_BULK_ACTS kinds some row of a To fix section offers, in FIX_BULK_ACTS order"""
+    return [k for k in FIX_BULK_ACTS if any(fix_row_bulk_fs(i, k) for i in items or ())]
+
+
 def fix_bulk_act_buttons(items):
     """a To fix section bar's bulk buttons for the one-title commands its rows offer (FIX_BULK_ACTS), each opening
     the confirm page that lists every command first; off until a page password is set"""
     out = []
-    for kind, spec in FIX_BULK_ACTS.items():
-        if not any(fix_row_bulk_fs(i, kind) for i in items or ()):
-            continue
+    for kind in fix_bulk_act_kinds(items):
+        spec = FIX_BULK_ACTS[kind]
         tip = f"Lists the ticked rows' commands and asks first (at most {spec['max']} a press)"
         if not PAGE_AUTH_FN():
             out.append(f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(spec['button'])}</button> ")
@@ -26335,21 +26378,32 @@ def fix_bulk_act_buttons(items):
     return "".join(out)
 
 
-# a To fix section bar's buttons beside Hide and Stage, by area (None: every area). Adding a bulk action to a list is
-# one line here; each function gets the section's rows and returns "" when no row offers it
+# a To fix section bar's buttons beside Hide and Stage, by area (None: every area), and the caps they take a press
+# for the bar's caps line (bulk_caps_line: the same constants the gates check). Adding a bulk action to a list is one
+# line here; each function gets the section's rows and returns "" when no row offers it
 FIX_BULK_BUTTONS = (
-    (("hdr",), lambda rows: with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels")),
-    (("mislabeled-remux",), remuxlabel_bulk_button),
-    (("language",), lambda rows: with_keep_fixed(replabel_bulk_button(rows), "audio_language")),
-    (("size",), replabel_bulk_button),
-    (("dubbed", "subs"), realow_bulk_button),
-    (None, fix_bulk_act_buttons),
+    (("hdr",), lambda rows: with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels"),
+     lambda rows: [("files to set", RESLABEL_MAX)]),
+    (("mislabeled-remux",), remuxlabel_bulk_button, lambda rows: [("files to fix", REMUX_LABEL_MAX)]),
+    (("language",), lambda rows: with_keep_fixed(replabel_bulk_button(rows), "audio_language"),
+     lambda rows: [("files to replace", REPLABEL_MAX)]),
+    (("size",), replabel_bulk_button, lambda rows: [("files to replace", REPLABEL_MAX)]),
+    (("dubbed", "subs"), realow_bulk_button, lambda rows: [("files to replace", REALLOW_MAX)]),
+    (None, fix_bulk_act_buttons,
+     lambda rows: [("to " + FIX_BULK_ACTS[k]["cap"], FIX_BULK_ACTS[k]["max"]) for k in fix_bulk_act_kinds(rows)]),
 )
 
 
 def fix_bulk_extra(area, rows):
     """the section's own bulk buttons (FIX_BULK_BUTTONS), for its bar"""
-    return "".join(fn(rows) for areas, fn in FIX_BULK_BUTTONS if areas is None or area in areas)
+    return "".join(fn(rows) for areas, fn, _c in FIX_BULK_BUTTONS if areas is None or area in areas)
+
+
+def fix_bulk_caps(area, rows):
+    """the caps of the section's own bulk buttons, [(words, cap)], for the bar's caps line: only for a button the bar
+    shows"""
+    return [c for areas, fn, caps in FIX_BULK_BUTTONS if areas is None or area in areas if fn(rows)
+            for c in caps(rows)]
 
 
 def fix_bulk_what(f):
@@ -27580,7 +27634,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
-                                 extra=fix_bulk_extra(a, rows)))
+                                 extra=fix_bulk_extra(a, rows), caps=fix_bulk_caps(a, rows)))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
         out.append(pager_)
         out.append(fold_)
@@ -46810,7 +46864,7 @@ def render_ls_past_grace(d, libs=None, filt=None):
                          "<th>why</th><th class=act><span class=sr>Actions</span></th></tr>", trs))
     if on and tick_any:
         out.append(f"<form id=lsdel class='bulk inline' method=post action='{LS_DELETE_POST}'><input type=hidden "
-                   f"name=op value=delete><button class=danger>Delete ticked…</button> <span class=mut>up to {cap} per "
+                   f"name=op value=delete><span class=tkn></span><button class=danger>Delete ticked…</button> <span class=mut>up to {cap} per "
                    "confirm; a confirm page comes first</span></form>")
     if on and auth:
         out.append("<div class=mut>" + post_form(CONFIG_POST, {"section": "ls_delete", "enabled": "off"},
@@ -70441,9 +70495,15 @@ CSS += (
     "\nsection:has(form.bulk){counter-reset:tk}section:has(form.bulk) input.bsel:checked{counter-increment:tk}"
     "form.bulk span.tkn{display:none}"
     "section:has(input.bsel:checked) form.bulk span.tkn{display:inline;font-weight:650;color:var(--hi)}"
-    "section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked:'}"
+    "section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked'}"
+    "form.bulk span.tkn::after{content:':'}"
+    # a closed fold's rows have no box, so CSS can't count their ticks (they still post): the bar says so, never a
+    # count that looks whole
+    "section:has(details:not([open]) input.bsel:checked) form.bulk span.tkn::after{content:' in open lists, more in a closed one:'}"
     "section:has(input.bsel:checked) form.bulk span.tksel,"
     "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.tksel{display:none}"
+    # the caps line (bulk_caps_line): one line of its own under the buttons, smaller, numbers lined up
+    "form.bulk>span.caps{flex-basis:100%;font-size:12.5px;font-variant-numeric:tabular-nums}"
     # (1.0.9 review, H3) a sticky bar sticks only to its nearest scroll container: a section's sideways scroll
     # (section{overflow-x:auto}) would hold it, so a section with a sticky bar has none, ticked or not, on every
     # width. Its tables scroll sideways in their own box instead (div.bx, put round them by stick_scrollers)
