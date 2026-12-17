@@ -18347,8 +18347,9 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "form.bulk.stick span.nohint{margin-left:8px;font-size:12.5px}"
         "section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}"
-        "section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static;box-shadow:none;border:0;"
-        "padding:4px 0;margin:4px 0 0;background:none}"
+        # (1.0.9 review) the bar sticks to the window's foot while its section is on screen, ticked or not, so its
+        # buttons are in reach from any row; quiet (no shadow) until a row is ticked
+        "section.fold:not(:has(input.bsel:checked)) form.bulk.stick{box-shadow:none;margin:4px 0 0}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.mut:first-of-type{display:none}"
         ".howto{width:auto;max-width:none}.howto p{max-width:130ch}"
         "th .srts a{display:inline-block;padding:4px 0;min-height:24px}"
@@ -26549,16 +26550,32 @@ def read_more(text):
 
 
 _ADVICE_LINK_RX = re.compile(r"<a href='[^'<>]*'>(.*?)</a>", re.S)
+_ADVICE_SPLIT_RX = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+ADVICE_STEPS_MIN = 3             # sentences: a What to do this long shows its first, then the rest as a list
+
+
+def advice_steps_html(text):
+    """a What to do as its first sentence, then each further one as a step in a list (one fact a line); shorter
+    advice as running text (fix_advice_html)"""
+    parts = [x for x in _ADVICE_SPLIT_RX.split(str(text or "").strip()) if x]
+    if len(parts) < ADVICE_STEPS_MIN:
+        return fix_advice_html(text)
+    return Html(f"{fix_advice_html(parts[0])}<ul class=fxsteps>"
+                + "".join(f"<li>{fix_advice_html(x)}</li>" for x in parts[1:]) + "</ul>")
 
 
 def fix_advice_block(text, start, end):
     """a What to do block (start + the advice + end) and its Read more. When Read more folds it, the links the advice
     names (Settings places, the Naming fix) move out of the folded words into a Go to line under it: a link cut off
     by the fold would be hidden yet still take a Tab press"""
-    body = str(fix_advice_html(text))
     rm = read_more(text)
     if not rm:
-        return f"{start}{body}{end}"
+        # a <p> can't hold a list: its steps go in a div of the same look
+        steps = str(advice_steps_html(text))
+        if "<ul class=fxsteps>" in steps and start.startswith("<p>"):
+            return f"<div class=fxp>{start[3:]}{steps}</div>"
+        return f"{start}{steps}{end}"
+    body = str(fix_advice_html(text))
     links = [m.group(0) for m in _ADVICE_LINK_RX.finditer(body)]
     go = f"<div class='mut rmgo'>Go to: {' · '.join(links)}</div>" if links else ""
     return f"{start}{_ADVICE_LINK_RX.sub(lambda m: m.group(1), body)}{end}{rm}{go}"
@@ -27318,7 +27335,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
             if not shared and not per_row and not alone and i["fix"] != last:
                 # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
-                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {fix_advice_html(i['fix'])}"
+                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {advice_steps_html(i['fix'])}"
                            f"{fix_area_cmd(a, i['fix'])}{band_select(i)}</td></tr>")
                 last = i["fix"]
             advice = f"<div class=mut><b>What to do:</b> {fix_advice_html(i['fix'])}</div>" if per_row else ""
@@ -70263,6 +70280,8 @@ CSS += (
     "table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);border-color:var(--accent);"
     "color:var(--onfill)}table.fixt tr:has(div.lrow) button.pri.rowpri:hover{background:var(--prih);"
     "border-color:var(--prih)}table.fixt tr:has(div.lrow) button.pri.rowpri .wt{color:inherit;opacity:.8}"
+    # To fix: a What to do's first sentence, then its steps one a line
+    "ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}"
     # To fix: a folded What to do's links, on their own line under Read more
     "div.rmgo{margin:0 0 6px;font-size:13px}label.rml+div.rmgo{margin-top:-2px}"
     # Status' after-update bar: its heading, then one fact a line

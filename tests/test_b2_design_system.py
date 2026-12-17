@@ -134,6 +134,19 @@ class ReadMore(unittest.TestCase):
         self.assertIn("<a href=", S.fix_advice_block("See Settings → Rules.", "<p>", "</p>"))
         self.assertIn("-webkit-box-orient:vertical;overflow:clip}", S.CSS)
 
+    def test_three_sentences_read_as_a_first_line_and_steps(self):
+        t = "Queue cleaning would remove these. Remove… on the row takes one out. For a torrent, see Settings → Rules."
+        h = str(S.advice_steps_html(t))
+        self.assertTrue(h.startswith("Queue cleaning would remove these.<ul class=fxsteps><li>Remove… on the row"))
+        self.assertEqual(h.count("<li>"), 2)
+        self.assertIn("<a href=", h)                                   # its Settings place still a link
+        self.assertEqual(str(S.advice_steps_html("One. Two.")), "One. Two.")
+        # a <p> block becomes a div (a list can't sit in a <p>)
+        self.assertTrue(S.fix_advice_block(t, "<p><b>What to do:</b> ", "</p>").startswith(
+            "<div class=fxp><b>What to do:</b> Queue cleaning"))
+        # the bulk bar sticks to the window's foot ticked or not
+        self.assertNotIn("form.bulk.stick{position:static", S.CSS)
+
     def test_a_long_shared_advice_box_carries_it(self):
         long_ = "First sentence here. Second one follows. Third says more. " * 6
         h = S.render_fix([row("hdr", "A", fix=long_), row("hdr", "B", "radarr-4k", fix=long_)], area="hdr")
