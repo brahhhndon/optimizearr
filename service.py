@@ -39468,7 +39468,8 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             tf_ = (f"<p class=mut>On To fix: <b>{_int(lt.get('todo')):,}</b> to do"
                    + (f" ({_e(rest)})" if rest else "") + ".</p>"
                    if _int(lt.get("todo")) != nflag or rest else "")
-        needs = (f"<section id=needs class=warn><h2 class=warn>{_e(UPGRADE_LOOP_HEAD)} "
+        # the cards carry their own red bar: the section around them stays plain (no amber frame)
+        needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)} "
                  f"<span class=mut>({nflag:,})</span></h2>{tf_}{body}</section>")
     else:
         needs = ""
@@ -70258,6 +70259,10 @@ CSS += (
     "table.tasks.cards tr:not(.grp)>td:last-child:has(>.v:empty){display:none}"
     "table.tasks.cards span.rdots{white-space:normal;flex-wrap:wrap}}"
     "span.rdots{flex-wrap:wrap}"
+    # To fix's Looping row is a finding card: its recommended Interactive Search is filled, as on Upgrades (one per row)
+    "table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);border-color:var(--accent);"
+    "color:var(--onfill)}table.fixt tr:has(div.lrow) button.pri.rowpri:hover{background:var(--prih);"
+    "border-color:var(--prih)}table.fixt tr:has(div.lrow) button.pri.rowpri .wt{color:inherit;opacity:.8}"
     # To fix: a folded What to do's links, on their own line under Read more
     "div.rmgo{margin:0 0 6px;font-size:13px}label.rml+div.rmgo{margin-top:-2px}"
     # Status' after-update bar: its heading, then one fact a line

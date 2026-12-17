@@ -67,6 +67,13 @@ class Chain(unittest.TestCase):
         self.assertIn("Probably fine", h)
         self.assertEqual(S.loop_row_item({"detail": "x"}), ({"detail": "x"}, ""))
 
+    def test_the_filled_search_shows_filled_on_to_fix_too(self):
+        # one_primary makes every row's pri a rowpri (outline); a Looping row is a finding card, so its one stays filled
+        self.assertIn("table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);", S.CSS)
+        # and Upgrades' list around the red-barred cards has no amber frame
+        src = __import__("inspect").getsource(S)
+        self.assertNotIn("<section id=needs class=warn>", src)
+
     def test_one_explain_per_title(self):
         it = {"chain": [{"release": "a"}, {"release": "b"}, {"release": "c"}]}
         self.assertIn("Explain all 4", S.loop_explain_link(it, {"old": "old.mkv"}, "radarr"))
