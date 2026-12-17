@@ -3,6 +3,72 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.9 (2026-12-17)
+
+Ranks you can see and arrange, other tools that cause warnings named for you, actions on many rows at once, and a
+Tasks page that shows what is running. One new page write that stages only (your own ranks); every bulk action is the
+same write you already had, one press for several titles, behind a confirm page and a cap. Nothing turns itself on.
+
+**Organise ranks**
+- **Ranks → Organise** shows a library's whole ladder by score: this version's ranks, the legacy labels (LEGACY264,
+  LEGACYREPLACE and the rest), your own ranks and *no rank*, with the file count on each row.
+- A dashed line marks each profile's **cutoff**, read from the last Apps check. It says "Radarr has X; the next Apply
+  sets Y" when they differ. After a staged change the counts show how many files sit above and below it.
+- **Your own ranks** (for example Legacy264) are added, edited and removed on that page, up to 12 per library and 40
+  groups each. Each press has a confirm page and is journaled; it only stages, and Apply makes the format ("Your rank:
+  NAME"). They are kept in `config/instances.json` as `custom_tiers`; a version before 1.0.9 refuses a config that has them.
+- Up, Down and Place move a legacy label or one of your ranks with the same staging as before.
+- What if and Ranks now say that a rank move for one library works on a whole Radarr or Sonarr, so a studio library
+  (Disney) must be its own Radarr or Sonarr to be ranked differently.
+
+**Work on many rows at once**
+- One shared **bulk bar** (kept in view, *N ticked*, **Select all N in this group**). On To fix it offers **Search the
+  ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**,
+  **Unmonitor the ticked…** and **Skip the ticked for 30 days…**, each only where a row has that single button.
+- Each press lists every command on a confirm page first, sends only what it listed, re-checks each title, and is capped
+  (40 skips, 10 searches or unmonitors, 20 rescans or Plex refreshes). It needs a page password, never runs while
+  Report only is on, and never deletes or moves a file.
+- Dubbed and foreign-language rows: **Let the upgrade search replace the ticked…** (the low-score writer from 1.0.8,
+  still off until you turn it on, red confirm, 50 files a press, Undo).
+- The audit of every ticking list is in `private/launch/item-15-audit.md` (not shipped).
+
+**Apps → Recommendations**
+- Other tools that do one of Optimizearr's jobs, found from local data only (each arr's connections, the folders and
+  addresses Look for apps found, the queue's "marked failed by another tool" lines): queue cleaners, upgrade searchers,
+  format syncers and torrent managers. Each card says what it is, what it overlaps, which warning it can cause (seen
+  now, with counts) and how to turn it off in that app. Optimizearr never changes another app.
+- **This is mine, stop telling me** hides one; **Show again** brings it back. Warnings with an outside cause now say
+  **Recommendation:** instead of amber prose. Look for apps knows eight more tools by folder name.
+
+**Tasks**
+- **Running and queued**, always at the top: every job that is running or waiting, what started it (Run all, Run now,
+  the schedule, a re-check, a webhook), its place in the queue, how long it has run, and a rough time left.
+- Jobs that are **out of date** carry a badge with the reason (from before the update, before the last Apply, or a
+  setting changed), an **Out of date** filter chip, and are named next to **Run all out of date**.
+- After an update, Status offers **Run new and out of date checks**: read-only jobs, one after another. Jobs that
+  change things are listed with a link and are never run from there.
+
+**Easier to read**
+- **Applied and checked**, the Apps summary and the Last Apply line: one fact to a line, the amber note apart, names
+  as chips, a quiet footer.
+- **Replaced with a worse file** and Looping titles: one card per title with a plain verdict, a Was / Now pair with the
+  score change as a coloured number, a timeline for three or more imports, one **Explain**, and one recommended button.
+- Phone layout fixes on Organise, Tasks and Dubbed / Subtitles To fix.
+
+**Fixes**
+- **4K and 1080p coverage** listed X-Men (2000) as 4K-only although a 1080p copy existed, because Radarr had matched
+  that folder to a different film. A title not found by TMDb or TVDb id is now looked up by IMDb id, folder name, then
+  title and year; a copy under another entry is listed apart and not counted as missing, and each row says how it was
+  looked up. watch-audit's "transcoded 4K, no 1080p copy" suggestion uses the same lookup.
+- **Notifications** saved base URL, quiet hours and digest time on an untouched save; it now writes only what you changed.
+- **Leaving Soon** unmonitoring a season relied on Sonarr's season-to-episode cascade, which is not guaranteed; it now
+  reads each episode back and deletes nothing if one is still monitored (and says how to fix it).
+
+**Docs**
+- tiers.md (Organise ranks and your own ranks), profiles.md (studio libraries), queue-cleaning.md (another tool marks
+  downloads failed), upgrade-search.md, safety.md, leaving-soon.md, FAQ.md, glossary (Recommendation, Your own rank,
+  Organise) and write-gates.md for the new gates (`/changes/custom-tier`, `/fix/bulk-act`, `/apps/recommendation`).
+
 ## Version 1.0.8 (2026-12-16)
 
 A page that is easier to read and work through, and a few more things To fix can do. Every list sorts and filters

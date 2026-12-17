@@ -76,6 +76,13 @@
   titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
   alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
   it on, behind a red confirm).
+  Tick rows and run **Search the ticked…**, **Rescan the ticked…**, **Skip the ticked for 30 days…** and more on the
+  bar, each with a confirm page and a cap.
+- **A ladder you can see and arrange.** **Ranks → Organise** shows every rank by score with each profile's cutoff from
+  Radarr and Sonarr, and lets you add ranks of your own (staged until you Apply).
+- **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
+  searchers, format syncers) from local data and says how to turn each off. It never changes another app.
+- **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
   is a button you press.
 
