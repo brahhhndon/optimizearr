@@ -16806,13 +16806,15 @@ def legacy_label_word(d, k):
     return f"{v[0][:-1]}, {v[1]})" if v[0].endswith(")") else f"{v[0]} ({v[1]})"
 
 
-LARGE264_LEVEL_NAME = "Large x264 releases (a size rule, not a row on the ladder)"
+# 1.0.9: Large x264 (other group) is file-only (a release gets the unknown-group lift instead), so the level is
+# the files the owner keeps, not releases
+LARGE264_LEVEL_NAME = "Large x264 files (a size rule for files you own)"
 
 
 def rank_level_name(d, key, cf=None):
     """a rank as the ladder table, What if and the Legacy labels block all name it (S5): the ladder row's own name
     ('x265 Prof', 'x265 Tier 7 WEB (PiRaTeS, Sartre)', 'x264 Tier 2'); a score that isn't a ladder row says so
-    ('Large x264 releases (a size rule, not a row on the ladder)')"""
+    ('Large x264 files (a size rule for files you own)')"""
     dd = d or {}
     t = (dd.get("x265_tiers") or {}).get(key)
     if isinstance(t, dict):
@@ -16844,13 +16846,21 @@ def _level_name(names):
     return " / ".join(out)
 
 
+# the x264 tiers are spaced under one upgrade step on purpose (1800 / 1750 / 1700: tier alone never swaps one listed
+# x264 file for another, data/tiers.json 2026.12.17), so they stay one level each, as they are one row each
+LEGACY_OWN_LEVEL_KEYS = frozenset(("t1", "t2", "t3"))
+
+
 def legacy_levels(raw, gap):
     """[(score, rank key, name)] -> the ladder's levels, best first: [{hi, lo, keys, name}]. Ranks with the same
     score are one level, and so are ranks closer than the upgrade gap (MeGusta 650 and Tier 8 600): no release of one
-    replaces a file of the other, so for a placement they are the same step"""
+    replaces a file of the other, so for a placement they are the same step. The x264 tiers are the exception: each
+    stays its own level however close (LEGACY_OWN_LEVEL_KEYS), and a place between two of them is still a score one
+    replaces and the other doesn't (legacy_place_score)"""
     out = []
     for s, k, nm in sorted(raw, key=lambda r: -r[0]):
-        if out and out[-1]["lo"] - s < gap:
+        own = k in LEGACY_OWN_LEVEL_KEYS and bool(out) and bool(set(out[-1]["keys"]) & LEGACY_OWN_LEVEL_KEYS)
+        if out and out[-1]["lo"] - s < gap and not own:
             lv = out[-1]
             lv["lo"] = s
             lv["keys"].append(k)
@@ -16877,17 +16887,19 @@ def legacy_place_score(levels, place, cutoff, gap):
 
     - never: the cutoff. A file at the cutoff is never upgraded, whatever comes.
     - above:K (level K, the level U above it; the cutoff stands in for U above the top rank): U.lo - gap. A plain U
-      release scores exactly gap more, so it replaces the file; a K release scores at most K.hi <= U.lo - gap, no
-      more than the file, so it doesn't, nor does one with the small bonuses, which keep it under U (docs/tiers.md:
-      a bonus never lifts a release into the rank above). The score sits at or over K's band and under U's: it
-      never crosses into another rank's band.
+      release scores exactly gap more, so it replaces the file; a K release scores at most K.hi, less than gap more
+      than the file, so it doesn't, nor does one with the small bonuses, which keep it under U (docs/tiers.md:
+      a bonus never lifts a release into the rank above). Where levels are at least gap apart the score sits at or
+      over K's band and under U's: it never crosses into another rank's band. The x264 tiers are closer than gap on
+      purpose (legacy_levels keeps them apart): there "above" sits under K's own score, still too close for a plain K
+      release to replace it.
     - below:K: K.lo - gap. Every K release scores at least gap more (it replaces the file); the level under K tops
-      out at its hi <= K.lo - gap (it doesn't). It is the same score as "above" the level under K.
+      out under K.lo - gap + gap (it doesn't). It is the same score as "above" the level under K.
     Never over the cutoff: just above the top rank is cutoff - gap, so only "never" reaches it.
 
     The default ladder (gap 100, cutoff 5600): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
-    3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1350, MeGusta /
-    Tier 8 1000; below each is the score above the next rank down (below Tier 7 2100), below the last 500."""
+    3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, MeGusta /
+    Tier 8 1600; below each is the score above the next rank down (below Tier 7 2100), below the last 500."""
     if place == "default":
         return None
     if place == "never":
@@ -16902,6 +16914,9 @@ def legacy_place_score(levels, place, cutoff, gap):
     if m.group(1) == "below":
         return min(int(cutoff), lv["lo"] - gap)
     up = levels[i - 1]["lo"] if i > 0 else cutoff
+    if i > 0 and lv["hi"] > up - gap and set(lv["keys"]) & LEGACY_OWN_LEVEL_KEYS and \
+            set(levels[i - 1]["keys"]) & LEGACY_OWN_LEVEL_KEYS:
+        return min(int(cutoff), up - gap)          # two x264 tiers closer than gap: under K, K still doesn't replace it
     return min(int(cutoff), max(lv["hi"], up - gap))
 
 
@@ -17722,7 +17737,8 @@ SCORE_KEY_GROUPS = (
     ("Streaming and editions", ("streaming", "streaming_top", "streaming_good", "streaming_ma_1080",
                                 "streaming_hulu", "hevc_webdl_untouched", "edition", "criterion", "season_pack",
                                 "repack", "repack2", "repack3", "dual_english", "av1", "vvc")),
-    ("Bitrate and size", ("x264br", "x265br", "x265br_radarr", "large264")),
+    ("Bitrate and size", ("x264br", "x265br", "x265br_radarr", "large264", "x264_size_small", "x264_size_sweet",
+                          "x264_size_big", "unknown_x264_lift")),
     # the legacy labels come from the rank data (legacy_labels), each one, then the remux score that goes with them
     ("Legacy labels (older files)", ("legacy_remux",)),
 )
@@ -17741,7 +17757,10 @@ SCORE_KEY_WORDS = {
     "criterion": "Criterion", "season_pack": "Season pack", "repack": "Repack", "repack2": "Repack 2",
     "repack3": "Repack 3", "dual_english": "Dual audio with English", "av1": "AV1", "vvc": "VVC (H.266)",
     "x264br": "x264 bitrate bonus", "x265br": "x265 bitrate bonus", "x265br_radarr": "x265 bitrate bonus (movies)",
-    "large264": "Large x264 encode", "legacy_remux": "Legacy import remux",
+    "large264": "Large x264 file you own (other group)", "legacy_remux": "Legacy import remux",
+    "x264_size_small": "x264 Bluray size: a bit small", "x264_size_big": "x264 Bluray size: a bit big",
+    "x264_size_sweet": "x264 Bluray size: sweet spot (and x264 files you own)",
+    "unknown_x264_lift": "x264 Bluray, other group (release)",
 }
 
 
@@ -28132,8 +28151,8 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             f"<p class=mut>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</p>"
             f"<p class=mut>{OWN_ARR_NOTE}</p>" + (
                 "<p class=mut>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
-                "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 releases, a size "
-                "rule; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
+                "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule "
+                "for files you own; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
                 if by_lib else "") + "</section>")
 
 
@@ -69928,7 +69947,10 @@ FEATURE_WORDS = {"language_guards": "language guards (foreign dubs blocked)",
                  "codec_rules": "codec rules (AV1 and VVC last, x264 10-bit blocked)",
                  "size_floor": "the 1080p size floor",
                  "profile_language_any": "profile language Any (the language formats decide)",
-                 "season_pack_bonus": "the season pack bonus", "edition_traps": "edition traps"}
+                 "season_pack_bonus": "the season pack bonus", "edition_traps": "edition traps",
+                 # 1.0.9: the 0-point 'File on disk' format; without it a file and a release score alike
+                 "file_marker": "the file marker (needed for the x264 size rules: it tells a file you own from a "
+                                "release so your files keep their score and releases rank by size)"}
 
 
 def lossless_line(n, profs=(), why="the config's Lossless variant"):

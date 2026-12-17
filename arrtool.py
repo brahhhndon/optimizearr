@@ -12397,7 +12397,11 @@ def _grab_estimate(d, ev, norms, lq_rx):
     gib = ev.get("gib")
     if res == 1080 and gib and not ev.get("pack") and isinstance(lg.get("min"), (int, float)) and \
             lg["min"] < gib <= (lg.get("max") or 1e9):
-        return "none", "big x264 encodes already score Large x264 (2450) while the group has no rank"
+        sc = d.get("scores") or {}
+        lift, large = sc.get("unknown_x264_lift", 1200), sc.get("large264", 2450)
+        # 1.0.9: Large x264 is file-only; a big unknown x264 Bluray release gets the lift, a WEB one nothing
+        return "none", (f"a big x264 encode: with no rank its Bluray releases score the other-group lift ({lift}, "
+                        f"under every ranked x264 group) and the files you already have keep Large x264 ({large})")
     if src in ("webrip", "hdtv"):
         return "t3", f"an x264 {_SOURCE_WORDS[src]}"
     if gbh is None:

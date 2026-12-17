@@ -18,30 +18,26 @@ import test_integration as I  # noqa: E402  (its helpers only; a module attribut
 FILE_RX = (r"\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|"
            r"asf|m2v|strm|nuv|qt)$")
 KEPT = T.FILE_MARKER_KEPT_CF
-ORIG_BUILD = T.Builder.build
+# the score keys 1.0.9 changed (data/tiers.json 2026.12.10 -> 2026.12.17): a library that 1.0.8 scored carries these
+PRE_109_SCORES = {"t2": 1450, "t3": 1100, "streaming_hulu": -700, "legacy264": 1950}
 
 
-def marker_build(self):
-    """the build with 1.0.9's marker formats, for as long as the data and Builder (built alongside) don't make them:
-    'File on disk', one format that relies on it ('x264 kept (listed group)'), the marker on Large x264 (other
-    group), and one re-scored key (x264 Tier 2 +100) that round 1 must hold"""
-    R = ORIG_BUILD(self)
-    if R.get("mode") != "tiered" or not T.file_marker_enabled(self.m, self.name) or T.FILE_MARKER_CF in R["cfs"]:
-        return R
-    marker = T.spec(T.FILE_MARKER_CF, "ReleaseTitleSpecification", FILE_RX, required=True)
-    R["cfs"][T.FILE_MARKER_CF] = {"name": T.FILE_MARKER_CF, "includeCustomFormatWhenRenaming": False,
-                                  "specifications": [copy.deepcopy(marker)]}
-    R["scores"][T.FILE_MARKER_CF] = 0
-    R["cfs"][KEPT] = {"name": KEPT, "includeCustomFormatWhenRenaming": False, "specifications": [
-        copy.deepcopy(marker), T.spec("Listed", "ReleaseGroupSpecification", r"^(?:NTb|FLUX|KNiVES)$", required=True)]}
-    R["scores"][KEPT] = 90
-    large = R["cfs"].get(T.FILE_MARKER_LARGE_CF)
-    if large is not None:
-        large["specifications"].append(copy.deepcopy(marker))
-    t2 = self.m.d["x264_tier_cf"]["t2"]
-    if isinstance(R["scores"].get(t2), int):
-        R["scores"][t2] += 100
-    return R
+def pre_109(model, name="radarr"):
+    """the model as 1.0.8 built it: no file marker and no size rules (features.file_marker false builds neither),
+    and the scores before 1.0.9 re-scored them"""
+    features = model.c["instances"][name].setdefault("features", {})
+    return [mock.patch.dict(features, {"file_marker": False}), mock.patch.dict(model.d["scores"], PRE_109_SCORES)]
+
+
+def pre_109_build(model, name="radarr"):
+    patches = pre_109(model, name)
+    for p in patches:
+        p.start()
+    try:
+        return T.Builder(model, name).build()
+    finally:
+        for p in reversed(patches):
+            p.stop()
 
 
 def q(source="bluray"):
@@ -63,8 +59,9 @@ FILES = [{"id": 11, "movieId": 1, "size": 10.5 * 1024 ** 3, "releaseGroup": "NTb
 
 
 def fresh_state(model, name):
-    """an arr in step with the build as it was before the marker (1.0.8's shape)"""
-    R = ORIG_BUILD(T.Builder(model, name))
+    """an arr in step with the build as it was before the marker (1.0.8's shape: no marker, no size rules, the
+    pre-1.0.9 scores)"""
+    R = pre_109_build(model, name)
     cfs = []
     for i, body in enumerate(R["cfs"].values(), start=1):
         b = copy.deepcopy(body)
@@ -98,14 +95,31 @@ class Base(unittest.TestCase):
             return {"radarr": (self.mem, "radarr", "6.4.4")}
         T.connect = connect
         self.addCleanup(setattr, T, "connect", self._connect)
-        # 1.0.8: plan and apply until live is the desired state, before the marker exists
-        rc, out = self.run_cmd(T.cmd_plan)
-        self.assertEqual(rc, 0, out)
-        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
-        self.assertEqual(rc, 0, out)
-        p = mock.patch.object(T.Builder, "build", marker_build)
-        p.start()
-        self.addCleanup(p.stop)
+        # 1.0.8: plan and apply until live is the desired state, before the marker exists. 1.0.8's scores fail
+        # 1.0.9's tier-step invariant, so plan and apply run with the marker off, and the profile then gets back the
+        # scores 1.0.8 gave the re-scored formats
+        with mock.patch.dict(self.model.c["instances"]["radarr"].setdefault("features", {}), {"file_marker": False}):
+            rc, out = self.run_cmd(T.cmd_plan)
+            self.assertEqual(rc, 0, out)
+            rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+            self.assertEqual(rc, 0, out)
+        old = pre_109_build(self.model)["scores"]
+        for fi in self.mem.profiles[0]["formatItems"]:
+            if fi["name"] in old:
+                fi["score"] = old[fi["name"]]
+        # live is now 1.0.8's desired state: with the 1.0.8 build there is nothing to change
+        patches = pre_109(self.model)
+        for p in patches:
+            p.start()
+        try:
+            ops, _ = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.mem, "radarr"))
+        finally:
+            for p in reversed(patches):
+                p.stop()
+        self.assertEqual(T.count_ops(ops), 0, T.describe(ops))
+        self.assertNotIn("rollout", ops)
+        # 1.0.9 (file_marker on by default) wants the marker, the size rules and the new scores
+        self.assertEqual(self.score(self.model.d["x264_tier_cf"]["t2"]), PRE_109_SCORES["t2"])
 
     def run_cmd(self, fn, **kw):
         # apply takes no --only (it writes what the plan holds); the stubbed connect reads radarr alone anyway
@@ -196,7 +210,8 @@ class TwoRounds(Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("APPLY OK", out)
         self.assertEqual(self.score(KEPT), 90)
-        self.assertEqual(self.score(t2), ORIG_BUILD(T.Builder(self.model, "radarr"))["scores"][t2] + 100)
+        self.assertEqual(self.score(t2), T.Builder(self.model, "radarr").build()["scores"][t2])
+        self.assertNotEqual(self.score(t2), PRE_109_SCORES["t2"])
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("ROLLOUT", out)
@@ -384,6 +399,12 @@ class FileNames(unittest.TestCase):
     marker = {"name": T.FILE_MARKER_CF, "specifications": [
         T.spec(T.FILE_MARKER_CF, "ReleaseTitleSpecification", FILE_RX, required=True)]}
 
+    def test_the_marker_here_is_the_shipped_one(self):
+        m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.assertEqual(m.d["regex"]["file_on_disk"], FILE_RX)
+        built = T.Builder(m, "radarr").build()["cfs"][T.FILE_MARKER_CF]["specifications"]
+        self.assertEqual([T.sval(s) for s in built], [FILE_RX])
+
     def test_release_titles_lose_a_media_extension(self):
         for t in ("A.2020.1080p.BluRay.x264-GRP.mkv", "A.2020.1080p.BluRay.x264-GRP.MKV",
                   "A.2020.1080p.BluRay.x264-GRP.mts", "A.2020.1080p.BluRay.x264-GRP.par2"):
@@ -431,9 +452,6 @@ class CallSites(unittest.TestCase):
         self.model = T.Model(config_path=I.CONFIG, need_overlay=False)
         self.model.state_dir = os.path.join(self.tmp, "state")
         os.makedirs(self.model.state_dir, exist_ok=True)
-        p = mock.patch.object(T.Builder, "build", marker_build)
-        p.start()
-        self.addCleanup(p.stop)
         self.new = {"item": 1, "title": "NTb Film", "year": 2020, "season": None,
                     "name": "NTb.Film.2020.1080p.WEB-DL.DDP5.1.H.264-NTb", "file": "NTb Film (2020).mkv",
                     "scene": True, "group": "NTb", "size": 6e9, "res": 1080, "codec": "x264", "monitored": True,
