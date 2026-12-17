@@ -4445,8 +4445,7 @@ def cf_spec_diff(mine, ladder, app=None):
 # One 0-point format, "File on disk", tells a file on disk from a release: its Release Title condition matches a
 # media extension, which a stored file's name carries and a release title never does (the arr strips it). The
 # formats that rely on it are laid on in a second plan/apply round, only after plan has read, read-only, that the
-# live arr behaves: stored files list the marker, a test release does not.
-FILE_MARKER_CF = "File on disk"
+# live arr behaves: stored files list the marker, a test release does not. (FILE_MARKER_CF itself is set above.)
 FILE_MARKER_KEPT_CF = "x264 kept (listed group)"
 FILE_MARKER_LARGE_CF = "Large x264 (other group)"
 # the formats a release must never list (verify X9 d)

@@ -2465,6 +2465,10 @@ class Proc:
         return rc
 
 
+# how often Runner.run asks should_abort while an arrtool run is going (the wait itself ends when the child exits)
+RUN_ABORT_EVERY = 0.5
+
+
 class Runner:
     """runs arrtool commands. Tests swap this for a fake."""
 
@@ -2472,7 +2476,8 @@ class Runner:
         self.base = base_args
 
     def run(self, name, args, log, should_abort=lambda: False):
-        """-> (rc, output lines). Blocks; polls so a shutdown can give up on it."""
+        """-> (rc, output lines). Blocks; checks should_abort every RUN_ABORT_EVERY seconds so a shutdown or a time
+        limit can give up on it, and returns as soon as the child exits (a short job waits no extra half second)"""
         log.write(f"\n===== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} arrtool {' '.join(args)}\n")
         pr = Proc(self.base + args, log)
         while pr.poll() is None:
@@ -2488,7 +2493,10 @@ class Runner:
                         pass
                 pr.t.join(5)                     # the pump has the last lines before they are read
                 return -15, pr.snapshot()
-            time.sleep(0.5)
+            try:
+                pr.p.wait(RUN_ABORT_EVERY)       # returns the moment the child exits
+            except subprocess.TimeoutExpired:
+                pass
         return pr.poll(), pr.snapshot()
 
     def spawn(self, args, log, on_line):
@@ -2818,7 +2826,8 @@ _EMAIL_RX = re.compile(r"(?<![\w.%+-])[\w.%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Z
 _REQUESTED_BY_RX = re.compile(r"(\brequested\b[^;\n]{0,40}?\bby )[^;\n]{1,120}")
 _RELEASE_RX = re.compile(r"\S*(?:\b\d{3,4}p\b|\b[xh]\.?26[45]\b|\bhevc\b|\bweb-?dl\b|\bwebrip\b|\bblu-?ray\b|"
                          r"\bremux\b|\bhdtv\b|\bS\d{1,2}E\d{1,3}\b|\.mkv\b|\.mp4\b)\S*", re.I)
-_TITLE_YEAR_RX = re.compile(r"[^\s:;,|(][^\n:;|()]{0,80}?\((?:19|20)\d\d\)")
+# a "Title (Year)" shape anywhere in a line, for the redaction (not _TITLE_YEAR_RX, which is the year at the end)
+_REDACT_TITLE_YEAR_RX = re.compile(r"[^\s:;,|(][^\n:;|()]{0,80}?\((?:19|20)\d\d\)")
 _QUOTED_RX = re.compile(r"'[^'\n]{2,200}'|\"[^\"\n]{2,200}\"")
 
 
@@ -2857,7 +2866,7 @@ class Scrubber:
                 if x in t:
                     t = t.replace(x, "[title]")
             t = _RELEASE_RX.sub("[release]", t)
-            t = _TITLE_YEAR_RX.sub("[title]", t)
+            t = _REDACT_TITLE_YEAR_RX.sub("[title]", t)
             t = _QUOTED_RX.sub("'[…]'", t)
         return t
 
@@ -23072,9 +23081,9 @@ def import_problem_fix(probs):
 
 REMUX_MEANS = ("The arr reads the title tag inside the MKV when it imports, and an encode made from a Remux often "
                "keeps the source's title. The file then counts as a Remux: it scores as one, and the upgrade search "
-               "treats it as one, although the grab and the file name say BluRay or WEB.")
-REMUX_MEANS = REMUX_MEANS + (" The Remux tag is the arr's label for the file, not what the file is; a file renamed "
-                             "since may carry the word in its name too.")
+               "treats it as one, although the grab and the file name say BluRay or WEB. The Remux tag is the "
+               "arr's label for the file, not what the file is; a file renamed since may carry the word in its name "
+               "too.")
 REMUX_FIX = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score as "
              "a Remux. Fix the label… sets each file's quality to what it is and renames it; it lists the files and "
              "asks first.")
@@ -42257,11 +42266,13 @@ def journal_html(name):
 
 
 # a webhook's last event as people say it (the arr's own name on hover)
-WEBHOOK_EVENT_WORDS = {"Download": "import", "Grab": "grab", "Rename": "rename", "Health": "health issue",
+# (a noun, for the Webhooks table's "(import)"; the Activity log's sentences use WEBHOOK_EVENT_ACTIONS)
+WEBHOOK_EVENT_NOUNS = {"Download": "import", "Grab": "grab", "Rename": "rename", "Health": "health issue",
                        "HealthIssue": "health issue", "HealthRestored": "health restored", "Test": "test",
                        "MovieAdded": "title added", "SeriesAdd": "title added", "MovieDelete": "title deleted",
                        "SeriesDelete": "title deleted", "MovieFileDelete": "file deleted",
-                       "EpisodeFileDelete": "file deleted", "ManualInteractionRequired": "needs you"}
+                       "EpisodeFileDelete": "file deleted", "ManualInteractionRequired": "needs you",
+                       "ApplicationUpdate": "app update"}
 
 
 def _when(x, future=False):
@@ -49359,7 +49370,7 @@ def render_webhooks(hooks, auth):
                     f"Set up {_e(h['label'])} →</a></span>")
         ev = str(h.get("event") or "")
         last = (f"<span class=when>{_when(h['last'])}</span>" +
-                (f" <span class=mut title='{_e(ev)}'>({_e(WEBHOOK_EVENT_WORDS.get(ev, ev.lower()))})</span>" if ev
+                (f" <span class=mut title='{_e(ev)}'>({_e(WEBHOOK_EVENT_NOUNS.get(ev, ev.lower()))})</span>" if ev
                  else "") if h.get("last") else "<span class=mut>never</span>")
         out.append(f"<tr><td>{_e(h['label'])}</td><td>{state}</td><td>{last}</td><td class=num>"
                    f"{_int(h.get('count')):,}</td><td><div class=acts>{acts}</div></td></tr>")
@@ -59495,7 +59506,7 @@ def history_events(rows, backups, hook_events, config_saves, libs=None, config_n
             one = apps.get(app) or []
             ev.append({"at": str(e.get("at") or ""), "kind": "webhook",
                        "what": f"{WEBHOOK_LABELS.get(e.get('source'), e.get('source'))}: "
-                               f"{WEBHOOK_EVENT_WORDS.get(e.get('event'), e.get('event'))}" + (f" ({ids})" if ids else ""),
+                               f"{WEBHOOK_EVENT_ACTIONS.get(e.get('event'), e.get('event'))}" + (f" ({ids})" if ids else ""),
                        "result": "queued " + (", ".join(e.get("queued") or []) or "nothing"), "bad": False,
                        "lib": one[0] if len(one) == 1 and item else None, "item": item if len(one) == 1 else None,
                        "import": e.get("event") == "Download"})
@@ -59538,11 +59549,15 @@ def history_events(rows, backups, hook_events, config_saves, libs=None, config_n
     return ev
 
 
-WEBHOOK_EVENT_WORDS = {"Download": "imported a file", "Grab": "grabbed a release", "Test": "test call",
-                       "Rename": "renamed files", "MovieDelete": "deleted a movie", "SeriesDelete": "deleted a series",
-                       "MovieFileDelete": "deleted a file", "EpisodeFileDelete": "deleted a file",
-                       "Health": "health warning", "HealthRestored": "health restored",
-                       "ManualInteractionRequired": "needs a manual import", "ApplicationUpdate": "updated itself"}
+# a webhook event as the Activity log's sentence says it ("Radarr: imported a file"); the Webhooks table's noun
+# is WEBHOOK_EVENT_NOUNS. Both name every event either knows (a test checks)
+WEBHOOK_EVENT_ACTIONS = {"Download": "imported a file", "Grab": "grabbed a release", "Test": "test call",
+                         "Rename": "renamed files", "MovieDelete": "deleted a movie", "SeriesDelete": "deleted a series",
+                         "MovieFileDelete": "deleted a file", "EpisodeFileDelete": "deleted a file",
+                         "Health": "health warning", "HealthIssue": "health warning",
+                         "HealthRestored": "health restored", "MovieAdded": "added a movie",
+                         "SeriesAdd": "added a series", "ManualInteractionRequired": "needs a manual import",
+                         "ApplicationUpdate": "updated itself"}
 OVERNIGHT_FROM, OVERNIGHT_TO = 20, 8          # "Overnight" on the Activity log: 20:00 yesterday to 08:00 today
 
 
