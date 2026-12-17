@@ -136,8 +136,8 @@ class Words(unittest.TestCase):
         out = S.apply_confirm_text({}, {"libraries": [{"instance": "radarr", "changes": 2}]},
                                    {"instances": {"radarr": {"mode": "tiered"}, "radarr-4k": {"mode": "protect"},
                                                   "sonarr-4k": {"mode": "addon"}}})
-        self.assertIn("<b>Nothing to change:</b> sonarr-4k (Language guards only).", out)
-        self.assertIn("<b>Read only, never written:</b> radarr-4k.", out)
+        self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["sonarr-4k (Language guards only)"]), out)
+        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), out)
         self.assertIn("reads them back to make sure they took, and runs the config check", out)
 
     def test_notify_types_in_words(self):

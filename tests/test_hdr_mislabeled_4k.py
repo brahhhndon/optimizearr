@@ -1,5 +1,5 @@
 """4K HDR check: a file held as 2160p whose video is 1080p wide is not an SDR 4K file (no "an HDR release likely
-exists"): it is said as a mislabelled file, with its own advice."""
+exists"): it is said as a mislabeled file, with its own advice."""
 import json, os, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,14 +21,20 @@ def f(w, h, rng=""):
             "mediaInfo": {"resolution": f"{w}x{h}", "videoDynamicRangeType": rng}}
 
 
-class Mislabelled(unittest.TestCase):
-    def test_a_1080p_video_labelled_2160p(self):
+class Mislabeled(unittest.TestCase):
+    def test_a_1080p_video_labeled_2160p(self):
         it = {"id": 7, "title": "Four Lions", "year": 2010}
         rows, kinds = T.hdr_rows(Model(), [it], [(it, f(1920, 1040))])
-        self.assertEqual(rows[0]["problems"], ["labelled 2160p but the video is 1920x1040: not a 4K file (under "
+        self.assertEqual(rows[0]["problems"], ["labeled 2160p but the video is 1920x1040: not a 4K file (under "
                                                "3000 wide and under 1700 high)"])
         self.assertEqual(sum(kinds.values()), 0)                # not counted as a 4K file
         self.assertIn("Interactive Search", S.hdr_fix(rows[0]["problems"]))
+
+    def test_a_report_from_before_the_spelling_change_still_reads(self):
+        # 1.0.9 spells it "labeled"; a report written by 1.0.8 or before still says "labelled"
+        old = ["labelled 2160p but the video is 1920x1040: not a 4K file"]
+        self.assertEqual(S.hdr_fix(old), S.hdr_fix(["labeled 2160p but the video is 1920x1040: not a 4K file"]))
+        self.assertIn("Interactive Search", S.hdr_fix(old))
 
     def test_a_real_sdr_4k_file_still_is(self):
         it = {"id": 8, "title": "Real", "year": 2010}
@@ -62,7 +68,7 @@ class MislabelRow(C.ServiceBase):
         with open(os.path.join(svc.state_dir, S.REPORTS["hdr"]), "w") as fh:
             json.dump({"instances": {"radarr": {"rows": [
                 {"title": "Four Lions", "year": 2010, "item_id": 7, "range": "", "group": "AMIABLE",
-                 "problems": ["labelled 2160p but the video is 1920x1040: not a 4K file"]}]}}}, fh)
+                 "problems": ["labeled 2160p but the video is 1920x1040: not a 4K file"]}]}}}, fh)
         row = next(i for i in svc.fix_items() if i["area"] == "hdr")
         self.assertIn("may mark them as no upgrade", row["fix"])
         # an older report (no label or frame per file): Set to 1080p… says why it isn't offered, no button
@@ -78,9 +84,9 @@ class MislabelRow(C.ServiceBase):
         row = {"title": "Show", "season": 1, "item_id": 3, "range": "", "group": "X"}
         with open(os.path.join(svc.state_dir, S.REPORTS["hdr"]), "w") as fh:
             json.dump({"instances": {"sonarr": {"rows": [
-                dict(row, problems=["labelled 2160p but the video is 1920x1080: not a 4K file"]),
-                dict(row, problems=["labelled 2160p but the video is 1920x1040: not a 4K file"]),
-                dict(row, problems=["labelled 2160p but the video is 1920x1040: not a 4K file"])]}}}, fh)
+                dict(row, problems=["labeled 2160p but the video is 1920x1080: not a 4K file"]),
+                dict(row, problems=["labeled 2160p but the video is 1920x1040: not a 4K file"]),
+                dict(row, problems=["labeled 2160p but the video is 1920x1040: not a 4K file"])]}}}, fh)
         ids = [i["id"] for i in svc.fix_items() if i["area"] == "hdr"]
         self.assertEqual(len(ids), 2)
         self.assertEqual(len(set(ids)), 2)

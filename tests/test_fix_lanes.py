@@ -256,7 +256,7 @@ class HdrLane(FixBase):
                                 movie(4, "Fine HDR", 2)],
                      [mfile(11, 1, ["DV (w/o HDR fallback)", "DV Boost"], -6000), mfile(12, 2, [], 3000),
                       mfile(13, 3, [], 3000), mfile(14, 4, ["DV Boost", "HDR", "HDR10+ Boost"], 4600)], [p1, p4, p3])
-        dv = "Dolby Vision with no HDR10 fallback: wrong colours on players without DV"
+        dv = "Dolby Vision with no HDR10 fallback: wrong colors on players without DV"
         self.write_reports(ha={"radarr": {"app": "radarr", "rows": [
             self.ic_row(1, 11, [dv]), self.ic_row(2, 12, ["SDR at 2160p: an HDR release likely exists"]),
             self.ic_row(3, 13, ["SDR at 2160p: an HDR release likely exists"]),

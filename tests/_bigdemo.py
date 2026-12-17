@@ -14,7 +14,7 @@ and no outside connection allowed while it runs. Build it once per test module:
     st, page = get(DEMO.port, "/changes")  # (status, html)
     words = text(page)                     # the page's text, tags taken out
 
-DEMO.svc is the demo's Service, DEMO.spawned and DEMO.dialled list any process or connection something tried (both
+DEMO.svc is the demo's Service, DEMO.spawned and DEMO.dialed list any process or connection something tried (both
 stay empty: the demo answers every lookup from memory). close() stops the server and removes the temp folder; when
 it closes the last live demo it also takes the patches off and puts back the process's TZ (--unraid runs on UTC),
 the service's page hooks (as they were before the first live demo was built) and make.py's variant tables. So demos
@@ -45,7 +45,7 @@ import service as S  # noqa: E402
 
 REAL_CONNECT = socket.socket.connect
 LIVE_PORTS = set()          # every demo served now: each one's patch lets the others' pages through
-SPAWNED, DIALLED = [], []   # what any demo of this process tried to start or dial (both stay empty)
+SPAWNED, DIALED = [], []   # what any demo of this process tried to start or dial (both stay empty)
 LIVE = []                   # the demos built and not closed yet
 ORIGINAL = {}               # the TZ and page hooks from before the first of them: put back when the last one closes
 PATCHES = []                # no process, no outside connection: on while any demo is live, one set for all of them
@@ -53,7 +53,7 @@ PATCHES = []                # no process, no outside connection: on while any de
 
 def _connect(sock, addr):
     if not (len(addr) >= 2 and addr[0] == "127.0.0.1" and addr[1] in LIVE_PORTS):
-        DIALLED.append(addr)
+        DIALED.append(addr)
         raise OSError("the demo must not open a connection")
     return REAL_CONNECT(sock, addr)
 
@@ -99,7 +99,7 @@ class BigDemo:
     """one built and served demo; see the module docstring"""
 
     def __init__(self, state="applied", unraid=True, big=True, broken=False, jellyfin=False):
-        self.spawned, self.dialled, self.port, self.tmp = SPAWNED, DIALLED, None, None
+        self.spawned, self.dialed, self.port, self.tmp = SPAWNED, DIALED, None, None
         # the patches go on before the build: building the demo starts nothing and dials nothing either
         _capture()
         LIVE.append(self)

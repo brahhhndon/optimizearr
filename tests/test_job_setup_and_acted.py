@@ -30,10 +30,12 @@ class Jobs(unittest.TestCase):
                 "integrity-scan": setup, "queue-clean": {"enabled": True, "rc": 0, "summary": "ok"},
                 "posters": {"enabled": True}}
         h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))
-        m = re.search(r"(\d+) jobs on: ([^.]*)\.", h)
-        self.assertEqual(sum(int(x) for x in re.findall(r"(\d+) \w", m.group(2))), int(m.group(1)))
-        self.assertIn("1 need setup", m.group(2))
-        # no run dots here (no runs), so no dots legend; with runs it explains the colours
+        m = re.search(r"<p class=mut>(\d+) jobs on</p><ul class='sc-facts mut'>(.*?)</ul>", h)
+        lines = re.findall(r"<li>(\d+) ", m.group(2))
+        self.assertEqual(sum(int(x) for x in lines), int(m.group(1)))
+        self.assertIn("<li>1 needs setup: File integrity scan. <a href='/system/tasks?show=failed'>Show it</a></li>",
+                      m.group(2))
+        # no run dots here (no runs), so no dots legend; with runs it explains the colors
         self.assertNotIn("blue found something", h)
         tile = S.status_tiles({"jobs": jobs, "strip": {}})
         self.assertIn("1 needs setup", tile)

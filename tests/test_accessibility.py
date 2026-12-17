@@ -114,7 +114,7 @@ class Titles(unittest.TestCase):
 
 
 class Contrast(unittest.TestCase):
-    def test_dimmed_text_uses_the_muted_colour_not_opacity(self):
+    def test_dimmed_text_uses_the_muted_color_not_opacity(self):
         # placeholders and unchecked choices meet 4.5:1 in both themes
         self.assertIn("input::placeholder,textarea::placeholder{color:var(--mut);opacity:1}", S.CSS)
 

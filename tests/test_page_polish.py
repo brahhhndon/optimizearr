@@ -1,4 +1,4 @@
-"""Page polish from the f2f807c review: keyboard focus on tick boxes, colour contrast, escaping before slicing, the
+"""Page polish from the f2f807c review: keyboard focus on tick boxes, color contrast, escaping before slicing, the
 filter bar's clear link, Run now's way back, form labels, phone layout, danger confirms and empty states"""
 import os, re, sys, unittest
 from unittest import mock
@@ -35,8 +35,8 @@ class Css(unittest.TestCase):
         self.assertGreaterEqual(ratio("#5d9cec", "#2a2a2a"), 3)          # dark --link on the dark panel
         self.assertGreaterEqual(ratio("#2a6fbd", "#ffffff"), 3)          # light --link on white
 
-    def test_text_colours_pass_aa(self):
-        # fact tags (quality, codec) are outlines in their colour, status pills a tint: test_ink_arc checks both
+    def test_text_colors_pass_aa(self):
+        # fact tags (quality, codec) are outlines in their color, status pills a tint: test_ink_arc checks both
         self.assertIn(".pill.q-hdtv,.pill.c264{--c:var(--x264)}", S.CSS)
         self.assertGreaterEqual(ratio("#e8a33a", "#151c24"), 4.5)         # dark --x264 on a card
         self.assertGreaterEqual(ratio("#9a5b00", "#ffffff"), 4.5)         # light --x264 on white
@@ -69,7 +69,7 @@ class Forms(unittest.TestCase):
         self.assertIn("aria-label='Season (optional)'", y)
 
     def test_login_field_has_a_label_and_focus(self):
-        # behaviour, off the served page (test_g3_login_page.py asks the real /login); here the source is only checked
+        # behavior, off the served page (test_g3_login_page.py asks the real /login); here the source is only checked
         # for the label-to-field link the page must keep
         self.assertIn("<label for=login-pw>Password</label>", SRC)
         self.assertIn("id=login-pw name=token autocomplete=current-password autofocus>", SRC)
@@ -187,7 +187,7 @@ class OldDecisionAndAreaLinks(C.ServiceBase):
         self.assertIn("require_x264_text", ch["decisions"])
 
     def test_area_links_never_break_inside_a_name(self):
-        # 1.0.8 (B2): the area links are one row of pills (section_index), each name on one line. Behaviour: render a
+        # 1.0.8 (B2): the area links are one row of pills (section_index), each name on one line. Behavior: render a
         # To fix tab with rows of three areas and read the pills off the page, not off the source text
         rows = [{"id": f"{a}:-:0", "area": a, "library": None, "what": f"{a} 0", "detail": "", "fix": "do it",
                  "cmd": None, "link": None, "overlay": None, "ignored": False} for a in ("drift", "language", "problem")]

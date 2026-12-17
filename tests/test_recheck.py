@@ -314,9 +314,9 @@ class AfterApplyAndUpdate(Base):
         self.assertEqual(au["version"], T.VERSION)
         self.assertEqual(svc.changes_badge()[1], "warn")
         html = S.after_update_html(au)
-        self.assertIn(f"Updated to {T.VERSION}. Run plan and Apply", html)
+        self.assertIn(f"<h3>Updated to {T.VERSION}</h3><p>Run plan and Apply", html)
         self.assertIn("href='/changes'", html)
-        self.assertIn(f"value='{S.RUN_ALL_OLD}'", html)
+        self.assertIn(f"value='{S.RUN_ALL_UPDATE}'", html)
         # an Apply that passed after the update ends the plan line
         self.clock.advance(minutes=1)
         svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
@@ -359,10 +359,24 @@ class RunAll(Base):
     def test_counts_and_tasks_row(self):
         c = self.svc.run_all_counts()
         self.assertGreater(c["checks"], 0)
-        row = S.run_all_row(dict(c, old=2, minutes=6))
+        row = S.run_all_row(dict(c, old=2, minutes=6, new=[]))
         self.assertIn("Run all out of date (2)", row)
         self.assertIn(f"Run all read-only checks ({c['checks']})", row)
         self.assertIn("about 6 minutes", row)
+        # checks that never ran (an update added them): the update bar's button, set and words, as on Status
+        self.assertEqual(c["new"], self.svc.new_jobs())
+        row = S.run_all_row(dict(c, minutes=6, old_jobs=[("audit", "apply")], new=["arr-settings"]))
+        self.assertIn(f"value='{S.RUN_ALL_UPDATE}'", row)
+        self.assertIn("Run new and out of date checks (2)", row)
+        self.assertNotIn("Run all out of date", row)
+        self.assertIn("new: it has not run yet", row)
+        self.assertIn("out of date: from before the last Apply", row)
+        self.assertIn("<h2>Run checks now</h2>", row)
+        self.assertIn("<b>Arr connections snapshot</b>", row)
+
+    def test_update_bar_quiet_beside_other_warnings(self):
+        src = inspect.getsource(S.render)
+        self.assertIn("<section class='note afterup'", src)
         self.assertEqual(S.run_all_row({"old": 0, "checks": 0}), "")
         self.assertEqual(S.run_all_row(None), "")
 
@@ -401,7 +415,7 @@ class Pages(Base):
         st["after_update"] = {"version": "<x>", "plan": True, "old": 3}
         html = S.render(st, self.svc.libs())
         self.assertIn("Updated to &lt;x&gt;", html)
-        self.assertIn("Run all out of date (3)", html)
+        self.assertIn("Run new and out of date checks (3)", html)
         self.assertNotIn("Updated to <x>", html)
 
     def test_schedule_fold_button_is_its_own_form(self):
@@ -422,3 +436,80 @@ class Pages(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueueView(Base):
+    """1.0.9 items 6, 11, 13, 14: out of date marking, the Running and queued section, the update bar's button"""
+
+    def test_reasons_and_filter(self):
+        for n in ("drift", "audit"):
+            self.svc.jobs[n] = {"last": S.iso(self.clock()), "rc": 0, "summary": "ok", "ver": T.VERSION}
+        self.clock.advance(minutes=5)
+        self.svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
+        self.assertEqual(self.svc.out_of_date_reasons().get("audit"), "apply")
+        j = self.svc.status()["jobs"]
+        html = S.render_jobs(j, S.iso(self.clock()), log_links=True, view=("", "", "ood"))
+        self.assertIn("out of date", html)
+        self.assertIn("From before the last Apply.", html)
+        self.assertIn("Out of date", html)
+        self.assertNotIn("id='job-sweep'", html)
+        self.assertEqual(S.tasks_view({"show": "ood"})[2], "ood")
+
+    def test_run_all_row_names_jobs(self):
+        row = S.run_all_row({"old": 1, "checks": 3, "minutes": 0, "old_jobs": [("audit", "apply")]})
+        self.assertIn("Run all out of date (1)", row)
+        self.assertIn(S.job_label("audit")[0], row)
+        self.assertIn("out of date: from before the last Apply", row)
+
+    def test_queue_section_always_there(self):
+        self.assertIn("Nothing running or queued", S.run_queue_html([], None))
+        self.assertEqual(self.svc.run_queue_view(), [])
+
+    def test_batch_and_queue(self):
+        self.svc.queue.append("plan")
+        self.svc.run_all(S.RUN_ALL_CHECKS)
+        live = self.svc.run_queue_view()
+        self.assertEqual(live[0]["job"], "plan")
+        self.assertEqual(live[0]["pos"], 1)
+        self.assertEqual(live[1]["src"], "Run all read-only checks")
+        rb = self.svc.run_batch_view()
+        self.assertTrue(rb["pending"])
+        self.assertTrue(all(r["state"] == "waiting" for r in rb["jobs"]))
+        html = S.run_queue_html(live, rb)
+        self.assertIn("Running and queued", html)
+        self.assertIn("Last Run all", html)
+        self.assertIn("waiting", html)
+        # each job once: the Run all's checks are the queue's rows, marked, with their time left
+        for r in rb["jobs"]:
+            self.assertEqual(html.count(f"href='#job-{r['job']}'"), 1, r["job"])
+        self.assertIn("from Run all", html)
+        self.assertNotIn("<th>running</th>", html)                     # nothing runs: no Running column
+        # one runs, one is done
+        first = rb["jobs"][0]["job"]
+        self.svc.queue.remove(first)
+        self.svc.running = first
+        self.svc.running_at = self.clock()
+        self.svc.running_src = "Run all read-only checks"
+        self.assertEqual(self.svc.run_queue_view()[0]["state"], "running")
+        self.svc.running = None
+        self.svc.jobs[first] = {"last": S.iso(self.clock()), "rc": 1, "summary": "boom", "duration": 3}
+        states = {r["job"]: r["state"] for r in self.svc.run_batch_view()["jobs"]}
+        self.assertEqual(states[first], "failed")
+
+    def test_update_button_runs_new_and_old_never_writers(self):
+        self.svc.jobs.pop("fleet", None)
+        new = self.svc.new_jobs()
+        self.assertIn("fleet", new)
+        for n in self.svc.update_jobs():
+            self.assertTrue(S.recheck_ok_job(n), n)
+        au = {"version": "1.0.9", "plan": False, "old": 0, "new": ["fleet"], "old_jobs": [],
+              "writers": ["queue-clean"]}
+        html = S.after_update_html(au)
+        self.assertIn("Run new and out of date checks (1)", html)
+        self.assertIn("run-all-update", html)
+        self.assertIn("Run by you from their own page", html)
+        self.assertNotIn("name=job value=queue-clean", html)
+        msg = self.svc.run_all(S.RUN_ALL_UPDATE)
+        self.assertIn("Queued", msg)
+        for n in self.svc.queue:
+            self.assertTrue(S.recheck_ok_job(n), n)

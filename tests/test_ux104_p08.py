@@ -1,7 +1,7 @@
 """1.0.4 UX, package P08: Undo an apply (Backups, Compare, Restore…) and Config backups.
 
 - 3.7 / 4.F14 / 3.F42: one group per backup headed "Before the Apply …: N changes in M libraries", one library per
-  line with a labelled Compare link (none on a library's newest copy) and a Restore… button with its own aria-label;
+  line with a labeled Compare link (none on a library's newest copy) and a Restore… button with its own aria-label;
   a link to Config backups. No "Undo this whole Apply…" (not built: DECISIONS).
 - 1.18 / 1.F14 / 3.F28: a backup is never compared with itself (the page says why, not a green "No difference"); the
   default "with" is the next newer backup; the heading says the compare is between two backups and points to
@@ -58,7 +58,7 @@ class BackupList(unittest.TestCase):
           bk("pre-restore-20261213-120000", ["radarr"]),
           bk("backup-20261210-030500", ["radarr", "sonarr", "radarr-4k"])]
 
-    def test_one_group_per_backup_labelled_with_its_apply(self):
+    def test_one_group_per_backup_labeled_with_its_apply(self):
         h = S.render_backups(self.BS, protected={"radarr-4k"})
         t = text(h)
         self.assertIn("Before the Apply", t)
@@ -77,7 +77,7 @@ class BackupList(unittest.TestCase):
         self.assertIn("Restore radarr from pre-apply-20261214-195100", labels)
         self.assertIn("<td data-label='Library' class=nw><div class=v>radarr</div></td>", h)
 
-    def test_compare_link_is_labelled_and_never_on_the_newest_copy(self):
+    def test_compare_link_is_labeled_and_never_on_the_newest_copy(self):
         h = S.render_backups(self.BS)
         links = re.findall(r"href='/backups\?a=([^&]+)&amp;b=next&amp;instance=([^#']+)#compare'", h)
         # radarr: the two older backups; sonarr: the oldest one; radarr-4k: only one copy
@@ -116,7 +116,7 @@ class BackupList(unittest.TestCase):
             arr = S.render_backup_check(None, {"enabled": False})
             h = S.render_backups(self.BS, job=bn_job, arr_backups=arr)
         t = text(h)
-        self.assertEqual(t.count("staged changes"), 1)            # A7: the reason once, beside the greyed button
+        self.assertEqual(t.count("staged changes"), 1)            # A7: the reason once, beside the grayed button
         self.assertEqual(h.count("disabled>Turn on and run now…"), 1)
         self.assertIn("weekly Format and profile backup job", t)
         self.assertNotIn("No Take a backup now here", t)
@@ -365,7 +365,7 @@ class ConfigBackupsPage(unittest.TestCase):
 
 
 class BigDemo(unittest.TestCase):
-    """the big demo is built here only: while it serves, no other test server may be dialled"""
+    """the big demo is built here only: while it serves, no other test server may be dialed"""
     @classmethod
     def setUpClass(cls):
         global DEMO

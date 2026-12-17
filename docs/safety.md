@@ -64,10 +64,23 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Confirm pages.** Every button that changes something shows a confirm page first, except the one-click commands
   for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
   The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. It
-  says what will change and its undo, or says "none" plainly.
+  says what will change and its undo, or says "none" plainly. To fix's blue bulk confirm has a tick box too (below).
 - **Caps and re-checks.** Bulk buttons are capped per press (20 by default for quarantine and the torrent buttons), and each
   item is checked again right before it is sent. Queue cleaning removes nothing from a library where one run would
   remove more than `queue_clean.max_removals` (25).
+- **To fix's bulk commands.** Tick rows, then press a section bar's button: **Search the ticked…**, **Search
+  subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…** or
+  **Skip the ticked for 30 days…**.
+  - Each is only the row's own one-title button, sent once per title. Never a delete, a move, a grab or a monitor
+    turned on.
+  - Capped per press: 10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips. The page sends at most 40
+    commands in 10 minutes, all buttons together.
+  - A blue confirm page lists every command first, and the rows left out and why. It sends nothing.
+  - Its button needs the tick box *I checked the list: search these 3 titles* (the count in the words, and on the
+    button). Without the tick nothing is sent and the confirm shows again; arrtool refuses a bulk command without it.
+  - A forged list, a command twice, or more than the cap refuses the whole press.
+  - Each command is checked again right before it is sent: a row fixed or hidden since is left out.
+  - Each is logged in the Activity log, as the single button is. [write-gates.md](write-gates.md) has the details.
 - **Things it never does:** delete or blocklist a Usenet download (the arr's Remove Failed would then delete its
   data); delete a torrent's files when another torrent or a hardlink shares them (it removes the torrent and keeps
   the files); take a cross-seeded download out of its client when cleaning the queue; or change a login or
@@ -106,7 +119,7 @@ nightly audit; the newest backup of each library is always kept).
 | A quarantine move (and Remove with files into the quarantine) | **To fix → Storage ideas → Move back…**, also beside its dated folder on Storage → Quarantine, for 30 days ([storage.md](storage.md#quarantine)) |
 | Torrent tags (qBittorrent, Transmission's labels), skipped files, seed without limit, a category move (qBittorrent, Deluge, rTorrent) | **Undo** on To fix → Storage ideas (removes only the tags it added; old priorities, limits and category back; Deluge's skipped-files Undo only while the torrent is unfinished) |
 | Torrents mover-pause or space-pause stopped | They start again on their own; To fix → Storage ideas has a button to start them now |
-| Relabelled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
+| Relabeled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
 | **Delete this copy…**, **Replace file…**, Leaving Soon's **Delete ticked…** | The arr's Recycle Bin, if it has one set (the confirm page says when there is none) |
 | A blocklist entry | **Unblock…** on Queue |
 

@@ -164,7 +164,8 @@ class Badges(C.ServiceBase):
         # a top-level link: its own badge; every badge says what it counts (hover and screen reader)
         self.assertIn("Changes to apply <span class='n warn' title='1 change staged, not applied yet'><span "
                       "aria-hidden=true>1</span><span class=sr>1 change staged, not applied yet</span>", nav)
-        self.assertIn("System <span class='n bad' title='2 in System to look at'><span aria-hidden=true>2</span>", nav)
+        # 1.0.9 (16): the sum's words list each page's part
+        self.assertIn("System <span class='n bad' title='2 in System to look at: ", nav)
         open_ = S.nav_html("/apps", 0, {"/changes": (1, "warn"), "/apps": (2, "bad")})
         self.assertIn("Apps <span class='n bad' title='2 things to look at on Apps'><span aria-hidden=true>2</span>",
                       open_)                                                # an open one shows them on the page
@@ -216,14 +217,15 @@ class Badges(C.ServiceBase):
         # the queue's waiting downloads are To fix problems: counted there, not again on Queue
         # staged: amber, like To fix's warn count (1.0.7), with its own words
         self.assertEqual({k: v for k, v in ns["badges"].items() if k != "foot"},
-                         {"/changes": (1, "warn", "1 change staged, not applied yet"), "/apps": (2, "bad")})
+                         {"/changes": (1, "warn", "1 change staged, not applied yet"),
+                          "/apps": (2, "bad", "2 things to look at on Apps: sonarr, radarr")})
         self.assertEqual(ns["running"], "drift")
         svc.running = None
         svc.sweep["state"] = "running"
         self.assertEqual(svc.nav_state()["running"], "upgrade search")
         wj(os.path.join(svc.state_dir, "fleet.json"), {"at": "x", "instances": {
             "radarr": {"app": "radarr", "findings": [{"sev": "danger", "check": "x", "msg": "y"}]}}})
-        self.assertEqual(svc.nav_state()["badges"]["/apps"], (1, "bad"))      # a danger: red, as on the Status tile
+        self.assertEqual(svc.nav_state()["badges"]["/apps"][:2], (1, "bad"))      # a danger: red, as on the Status tile
         srv = Server(svc)
         try:
             code, body = srv.req("GET", "/apps")

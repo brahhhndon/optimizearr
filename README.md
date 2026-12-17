@@ -50,7 +50,7 @@
   cleaner, qbit_manage, a Leaving Soon tool and a Cloudflare cookie cache.
 
 <p align="center">
-  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow flagged as downgraded from x265 to x264, with Explain both; below, Arrival moved to a top x265 encode, 6.40 GB smaller" width="720"><br>
+  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow going back and forth between x265 and x264, with its imports and Explain all 3; below, Arrival moved to a top x265 encode, 6.40 GB smaller" width="720"><br>
   <sub>Sample data. <b>Upgrades</b> catches the first one: an "upgrade" that was really a downgrade, explained.<br>
   Below it, Arrival moved from x264 to a top x265 encode and got 6.4&nbsp;GB&nbsp;smaller.</sub>
 </p>
@@ -75,7 +75,13 @@
 - **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
   titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
   alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
-  it on, behind a red confirm).
+  it on, behind a red confirm). You can also tick rows and run **Search the ticked…**, **Rescan the ticked…**,
+  **Skip the ticked for 30 days…** and more from the bar, each behind a confirm page with a cap.
+- **A ladder you can see and arrange.** **Ranks → Organize** shows every rank by score with each profile's cutoff from
+  Radarr and Sonarr, and lets you add ranks of your own (staged until you Apply).
+- **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
+  searchers, format syncers) from local data and says how to turn each off. It never changes another app.
+- **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
   is a button you press.
 
@@ -259,6 +265,7 @@ Made-up sample data; the posters are original artwork made for the demo.
   <tr><td><img src="docs/screenshots/tiers-suggested.png" alt="Suggested ranks"><br><sub><b>Suggested ranks</b> from TRaSH or Dictionarry</sub></td><td><img src="docs/screenshots/leaving-soon-rules.png" alt="Leaving Soon rules"><br><sub><b>Leaving Soon rules</b> per library</sub></td></tr>
   <tr><td><img src="docs/screenshots/apps.png" alt="Apps"><br><sub><b>Apps</b>: health, risky settings, fixes</sub></td><td><img src="docs/screenshots/indexers.png" alt="Indexers"><br><sub><b>Indexers</b>: grabs followed to import</sub></td></tr>
   <tr><td><img src="docs/screenshots/settings.png" alt="Settings, Keys"><br><sub><b>Settings</b>: keys, saved and tested</sub></td><td><img src="docs/screenshots/settings-import.png" alt="Import settings"><br><sub><b>Import settings</b>: another tool's file, mapped</sub></td></tr>
+  <tr><td><img src="docs/screenshots/organize.png" alt="Organize"><br><sub><b>Organize</b>: your own ranks and the cutoff on one ladder</sub></td><td><img src="docs/screenshots/apps-recommendations.png" alt="Recommendations"><br><sub><b>Recommendations</b>: another tool doing the same job</sub></td></tr>
   <tr><td colspan="2"><img src="docs/screenshots/mobile.png" alt="Phone layout" width="240"> <img src="docs/screenshots/title-movie-light.png" alt="Light theme" width="300"><br><sub><b>Phone layout</b> and the <b>light theme</b></sub></td></tr>
 </table>
 </details>
@@ -269,14 +276,14 @@ purple, …): [FAQ](docs/FAQ.md#small-things-that-save-you-hours).
 ## The ladder
 
 The default ladder puts **x265 first: the smallest file that still looks good**. Good x264, lossless audio and big
-encodes are kept from being replaced by worse ones. Small bonuses (edition, streaming service, repack, Bluray
+encodes you already own are kept from being replaced by worse ones. Small bonuses (edition, streaming service, repack, Bluray
 source) only break ties.
 
 | Score | What lands here |
 |---:|:---|
 | 5200–&#8288;3200 | **Top and very good x265 encoders** |
-| 2950–&#8288;2200 | **Good and decent x265**, big x264 encodes from unknown groups |
-| 1800–&#8288;1100 | **x264**, ranked by group quality |
+| 2950–&#8288;2200 | **Good and decent x265**, big x264 files you already own from unknown groups (2450) |
+| 1800–&#8288;1700 | **x264**, ranked by group quality (a new big x264 Bluray from an unknown group scores about 1300) |
 | 650–&#8288;600 | **Small x265 files**, when nothing better exists |
 | −500&nbsp;/&nbsp;−900 | **AV1 and VVC**, last resort only |
 | −10000 | **Blocked**: fakes, low-quality groups, 3D, wrong-language dubs (HDR/DV on 1080p is −20000) |

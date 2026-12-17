@@ -335,7 +335,7 @@ class Reports(RV.Base):
 
 
 class SearchPage(unittest.TestCase):
-    def test_render_and_sanitise(self):
+    def test_render_and_sanitize(self):
         rep = S.clean_report("search", {
             "at": "x", "lanes": {"x264": {"per_day": None, "today": 4}, "missing": {"per_day": 0, "today": 0}},
             "snoozed": [{"key": "r:1:"}], "give_up": [{"key": "<b>r:1:</b>", "lane": "x264", "streak": 6,

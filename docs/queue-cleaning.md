@@ -114,3 +114,21 @@ grabs a removal no longer searches again, so the same title isn't grabbed over a
 Settings → **Import settings** reads a Cleanuparr or Decluttarr file and stages the matching `queue_clean` settings
 (strikes per category, stall and slow rules, ignored clients, trackers and tags). See [import.md](import.md). Run one
 queue cleaner, not two: two cleaners removing the same download make grab loops hard to read.
+
+## Another tool marks downloads failed
+
+A grab loop row on Queue may say a grab was "marked failed through Sonarr's API by another tool or by hand".
+That means something besides Optimizearr took it out of the queue: another queue cleaner, a script, or a person.
+
+- The row's **Recommendation** line links to **Apps → Recommendations**.
+- Recommendations names the tool when it can tell, from local data only: each arr's connections (Settings → Connect),
+  and the folders and addresses Look for apps found. It knows Huntarr, Cleanuparr, Decluttarr, Swaparr, qBitrr,
+  qbit_manage, the other upgrade searchers and the format syncers.
+- Each card says what the tool is, which warnings it can cause, what turning it off would change, and how to turn it
+  off in that tool's own settings.
+- When no tool is recognized, a generic card says the same in general words.
+- It is read only and suggestion only. Optimizearr never changes another app's settings or logins.
+- If the tool is yours on purpose, press **This is mine, stop telling me** on its card. **Show again** under
+  *Hidden* brings it back.
+- To keep the other tool instead, turn Optimizearr's queue cleaning off on Settings → Schedule. Either way, one tool
+  cleans the queue.

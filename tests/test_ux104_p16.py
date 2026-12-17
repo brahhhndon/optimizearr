@@ -1,7 +1,7 @@
 """1.0.4 UX, package P16: Upgrade search (/search) and Why not.
 
 - 1.F36 / 1.22: one state word for the pill, the answer line, Tasks and Status' tile; the normal waits (between runs,
-  quiet hours, limit reached) are grey and said plainly; a safety check is named only when one holds the search.
+  quiet hours, limit reached) are gray and said plainly; a safety check is named only when one holds the search.
 - 1.23 / 3.F2: held, an error, paused, off, stopping or stopped by you: no hit rate, no time estimate; held says what
   to do with Open Changes, the check's own line folded. Tasks' Next: "after the config check passes".
 - 2.F4 / 7.2 / 1.34: a check with nothing set is "not set up" (never "says wait", "(None)" or a key); the all-OK summary
@@ -86,7 +86,7 @@ class StateWords(unittest.TestCase):
             if word != "searching":
                 self.assertNotIn("continuously", task, (state, reason))
 
-    def test_normal_waits_are_grey_and_name_no_check(self):
+    def test_normal_waits_are_gray_and_name_no_check(self):
         for reason in ("restarts at 06:00", "quiet hours (01:00-07:00)"):
             ans = S.search_summary_html(st_for("waiting", reason), ACT)
             self.assertNotIn("safety check", ans)

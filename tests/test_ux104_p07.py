@@ -16,7 +16,7 @@
 - 4.F8: the Rename… confirms warn when the naming format isn't set and when a new name drops the group or codec.
 - 4.F10: Naming step 1 lists the libraries covered and left out (rename-plan says which and why).
 - 1.F16 / 4.F25 / 3.F18 / 7.F5 / 4.F7: the format step is kept on disk (rename-format.json) so the steps never go
-  backwards; a queued step greys the buttons and the run box shows only that step; the pilot's search link opens the
+  backwards; a queued step grays the buttons and the run box shows only that step; the pilot's search link opens the
   media server; the Set-the-format confirm shows example names and its undo is the old format, journaled first."""
 import json
 import os
@@ -243,7 +243,7 @@ class Rows(unittest.TestCase):
                             r"titles ·</span><span class='mut nohint'>tick titles to rename</span> <span class=mut>"
                             r"<a [^>]*>Select the first 10</a></span></span></form>")
         # bulk-bar-placement (round 26): Select all (n) sits inside the nowrap span with the button
-        # the cap hides while nothing is ticked; the button stays, greyed, with "tick titles to rename"
+        # the cap hides while nothing is ticked; the button stays, grayed, with "tick titles to rename"
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}", S.CSS)
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;"
                       "pointer-events:none}", S.CSS)
@@ -409,7 +409,7 @@ class NamingSteps(unittest.TestCase):
             self.assertTrue(S.Service.naming_format_todo(svc, "radarr"))
             self.assertIsNone(S.Service.naming_format_todo(svc, "radarr-uhd"))
 
-    def test_a_queued_step_greys_the_buttons_and_shows_only_itself(self):
+    def test_a_queued_step_grays_the_buttons_and_shows_only_itself(self):
         run = {"kind": "rename-plan", "rc": 0, "at": "2026-12-09T09:00:00", "lines": ["old output line"],
                "summary": "RENAME PLAN: 2 titles", "queued": True, "queued_kind": "rename-format"}
         h = S.render_naming(naming_st(run=run))

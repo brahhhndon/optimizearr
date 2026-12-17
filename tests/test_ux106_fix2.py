@@ -85,7 +85,8 @@ class LadderNames(unittest.TestCase):
         self.assertEqual(S.rank_level_name(d, "prof"), "x265 Prof")
         self.assertEqual(S.rank_level_name(d, "midweb"), "x265 Tier 7 WEB (PiRaTeS, Sartre)")
         self.assertEqual(S.rank_level_name(d, "t2"), "x264 Tier 2")
-        self.assertIn("a size rule, not a row on the ladder", S.rank_level_name(d, "large264"))
+        self.assertEqual(S.rank_level_name(d, "large264"), "Large x264 files (a size rule for files you own)")
+        self.assertEqual(S.rank_level_name(d, "large264"), S.LARGE264_LEVEL_NAME)
         names = [lv["name"] for lv in ladder()["levels"]]
         self.assertIn("x265 Tier 7 (all three rows)", names)
         self.assertNotIn("Tier 7", names)
@@ -95,7 +96,7 @@ class LadderNames(unittest.TestCase):
         h = S.whatif_form(["prof", "t1"], by_lib=[("radarr", ["prof", "t1"])])
         self.assertNotIn("trusted HEVC, HONE not-WEB-DL", h)
         self.assertIn("x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here", h)
-        self.assertIn("Large x264 releases, a size rule", h)
+        self.assertIn("rows on the ladder (Large x264 files, a size rule for files you own;", h)
 
 
 class StagedPlace(CH.Base):

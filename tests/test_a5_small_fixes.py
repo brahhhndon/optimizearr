@@ -88,6 +88,10 @@ class OneLibraryNote(unittest.TestCase):
         h = S.whatif_form(["t1"], "", "", "")
         self.assertIn("To change one library only", h)
 
+    def test_own_radarr_note_on_what_if_ranks_and_the_stage_row(self):
+        self.assertIn("its own Radarr", S.OWN_ARR_NOTE)
+        self.assertIn("A library here is one whole Radarr or Sonarr", S.whatif_form(["t1"], "", "", ""))
+
 
 DEMO = None
 
@@ -115,6 +119,7 @@ class Pages(unittest.TestCase):
         st, h = get(DEMO.port, "/tiers")
         self.assertEqual(st, 200)
         self.assertIn("To change one library only, override the rank&#39;s score on", h.replace("rank's", "rank&#39;s"))
+        self.assertIn("A library here is one whole Radarr or Sonarr", h)
 
     def test_media_snapshot_table_has_its_class(self):
         st, h = get(DEMO.port, "/media")

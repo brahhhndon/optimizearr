@@ -91,9 +91,9 @@ class Badge(unittest.TestCase):
     def test_indexer_not_counted_twice(self):
         # 1.0.6 M28: Apps' number no longer holds the indexers, so System adds both
         nav = S.nav_html("/", 0, {"/apps": (2, "warn"), "/indexers": (1, "warn")})
-        self.assertIn("title='3 in System to look at'", nav)
+        self.assertIn("title='3 in System to look at: ", nav)
         nav = S.nav_html("/", 0, {"/indexers": (1, "warn")})                # Indexers alone still shows
-        self.assertIn("title='1 in System to look at'", nav)
+        self.assertIn("title='1 in System to look at: ", nav)
 
 
 class ProwlarrOptional(unittest.TestCase):
@@ -391,8 +391,8 @@ class SmallerFlows(unittest.TestCase):
     def test_left_alone_in_page_words(self):
         h = S.apply_confirm_text({"plan": ""}, {"libraries": []}, {"instances": {
             "sonarr-anime": {"mode": "protect"}, "radarr-4k": {"mode": "tiered", "ladder": "movie"}}})
-        self.assertIn("<b>Read only, never written:</b> sonarr-anime.", h)
-        self.assertIn("<b>Nothing to change:</b> radarr-4k.", h)
+        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["sonarr-anime"]), h)
+        self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["radarr-4k"]), h)
         self.assertNotIn("(tiered)", h)
 
     def test_queue_removals_on(self):

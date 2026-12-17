@@ -559,7 +559,8 @@ class TemplatesScores(TF.P3.Base):
         self.assertIsInstance(top, int)
         self.assertGreater(top, 0)
         page = self.svc.trash_templates_page({"show": "formats", "app": "radarr"})
-        self.assertIn(f"Scores you can use here: -10,000 to {S.fmt_n(top)}.", page)
+        # radarr's room is the x264 one (1.0.9); radarr-disney (large264 off: no unknown lift) keeps the x265 gap's
+        self.assertIn(f"Scores you can use here: -10,000 up to {S.fmt_n(top)} in radarr,", page)
         with self.assertRaises(ValueError) as cm:
             self.stage(format=TF.fid("radarr", "HDR"), score=str(top + 1))
         msg = str(cm.exception)
@@ -570,6 +571,31 @@ class TemplatesScores(TF.P3.Base):
         # re-scoring the same format: its own score is left out of what is left
         self.stage(format=TF.fid("radarr", "HDR"), score=str(top))
         self.assertEqual(self.svc.trash_format_headroom("radarr", fmt="HDR"), top)
+
+    def test_the_x264_room_limits_own_formats(self):
+        """1.0.9 (I4): own formats can match an unknown group's x264 release, which must stay under the lowest listed
+        x264 release: the range is that room, worked out from the data (about 20 on Radarr), +30 is refused, +10
+        stages"""
+        m = self.svc.load_model()
+        R = T.Builder(m, "radarr").build()
+        ceil, low = T.x264_unknown_room(m, "radarr", R)
+        room = low - 1 - ceil
+        self.assertTrue(10 < room < 30, room)
+        self.assertEqual(self.svc.trash_format_headroom("radarr"), room)
+        page = self.svc.trash_templates_page({"show": "formats", "app": "radarr"})
+        self.assertIn(f"Scores you can use here: -10,000 up to {room} in radarr,", page)
+        self.assertIn("under the room an unknown group's x264 release has below the listed x264 groups", page)
+        with self.assertRaises(ValueError) as cm:
+            self.stage(format=TF.fid("radarr", "HDR"), score="30")
+        msg = str(cm.exception)
+        self.assertIn(f"score 30 is too high for radarr: the highest that fits is {room}", msg)
+        self.assertIn("gap between two x265 ranks and under the room an unknown group's x264 release has below the "
+                      "listed x264 groups", msg)
+        self.assertEqual(self.svc.pending_files(), {})
+        self.stage(format=TF.fid("radarr", "HDR"), score="10")
+        self.assertTrue(self.svc.pending_files())
+        # the staged +10 counts: what is left for another format is the room less 10
+        self.assertEqual(self.svc.trash_format_headroom("radarr"), room - 10)
 
     def test_a_compressed_ladder_keeps_the_block_limit(self):
         """a rank score override skips the gap rule, not the block rule: the range is the block limit, the top of
@@ -600,7 +626,7 @@ class TemplatesScores(TF.P3.Base):
 
 class BigDemo(unittest.TestCase):
     """the [demo hides it] states on the big demo (built here, not per module: while it serves, no other test
-    server may be dialled)"""
+    server may be dialed)"""
     @classmethod
     def setUpClass(cls):
         from _bigdemo import big_demo

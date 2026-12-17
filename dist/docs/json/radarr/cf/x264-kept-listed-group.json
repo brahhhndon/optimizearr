@@ -1,0 +1,65 @@
+{
+  "trash_id": "5337d75646c052acaf2cabce632c4c80",
+  "trash_scores": {
+    "default": 90,
+    "lossless": 90
+  },
+  "name": "x264 kept (listed group)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "1080p",
+      "implementation": "ResolutionSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 1080
+      }
+    },
+    {
+      "name": "Not x265",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+      }
+    },
+    {
+      "name": "Not REMUX",
+      "implementation": "QualityModifierSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": 5
+      }
+    },
+    {
+      "name": "Listed x264 group (1/2)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(0BSiDiAN|ABBIE|ABM|AccomplishedYak|ADWeb|AFO|AGLET|AJP69|ALLEYESONME|ALLiANCE|AMIABLE|AMRAP|ANDY|APEX|PAXA|PEXA|XEPA|Archie|ASCENDANCE|ATELiER|BAE|BBQ|BHDStudio|BiOMA|BiPOLAR|BLOOM|BLUTONiUM|BMF|BTN|BV|BYNDR|c0kE|CAKES|CAPRiCORN|CBFM|CBGB|CHDWEB|CHORTLE|Chotab|CiNEFiLE|CMRG|coffee|CRFW|CRiMSON|CRiSC|CRUD|CRYPTIC|CtrlHD|CUPCAKES|D\\-Z0N3|Dariush|DARKFLiX|dB|de\\[42\\]|decibeL|DEFLATE|DEPTH|DIMENSION|DiMEPiE(?:CE)?|DiRT|DOLORES|DON|Dooky|DRONES|EA|EbP|ECLiPSE|EDITH|EDPH|ETHEL|eXterminator|FHC|FHC_CREW|FIEND|Flights|FLUX|FoRM|FULCRUM|GECKOS|Geek|GGEZ|GGWP|GLHF|GNOME|GNOMiSSiON|GPRS|GRACE|Grym|GUACAMOLE|hallowed|HDCTV|HDMaNiAcS|HeavenlyOppa|HHWEB|HiDt|HiFi|HiP|HiSD|HONE|HOTDOGWATER|HTFS|IDE|iFT|IMNEWHERE|iNFAMOUS|INFLATE|InquisitiveHonestWeaselOfStorm|iTsOK|JKCT|KBOX|KiNGS|Kitsune|KNiVES|KOGi|KOMPOST|KyoGo|LolHD|LoRD|LoveBug|MADSKY|MARK|METCON|MiU|MMR|monkee|MrHulk|MZABI|NAISU|NCmt|NGP)$"
+      }
+    },
+    {
+      "name": "Listed x264 group (2/2)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(NINJACENTRAL|NOSiViD|NPMS|NTb|NTG|OPUS|OurTV|OUTPOST31|PandaMoon|PECULATE|PFa|Phanteam|PHOENiX|PiGNUS|playHD|play(?:WEB)?|PLUTONiUM|POKE|PSYCHD|PTer|QOQ|RAWR|REBORN|Replica|RGB|ROCCaT|ROVERS|RUGGED|SA89|SADPANDA|SALT|sbR|SCOPE|SECTOR7|SH3LBY|SHiNE|SiC|SiGMA|SiNNERS|Skazhutin|SLiGNOME|SLOT|SMURF|SoLaR|SPHD|SPRiNTER|SPWEB|STRiFE|STRONTiUM|SuccessfulCrab|SwAgLaNdEr|SWTYBLZ|SYNFM|TayTO|TDD|TeamSyndicate|TENEIGHTY|TEPES|TheFarm|TnP|TOMMY|TRB|UNVEiL|USURY|VETO|VietHD|ViETNAM|W4F|W4NK3R|WATCHABLE|Wendy|WhiteHat|WMING|XEBEC|4KBEC|CEBEX|ZQ)$"
+      }
+    },
+    {
+      "name": "File on disk or a repack",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(?:\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$)|\\b(?:Repack|Proper|Rerip)\\d?\\b"
+      }
+    }
+  ]
+}

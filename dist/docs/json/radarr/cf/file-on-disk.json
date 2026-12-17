@@ -1,0 +1,20 @@
+{
+  "trash_id": "23c75ff358743d7ef88692953ac0fd50",
+  "trash_scores": {
+    "default": 0,
+    "lossless": 0
+  },
+  "name": "File on disk",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "File on disk",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$"
+      }
+    }
+  ]
+}

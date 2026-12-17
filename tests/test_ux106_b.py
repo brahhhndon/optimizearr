@@ -56,7 +56,8 @@ class PhoneLayout(unittest.TestCase):
         self.assertIn("placeholder='Find a title or release name'", S.page("Status", ""))
 
     def test_m2_select_arrow_has_room(self):
-        self.assertIn("select{padding-right:24px}", CSS)
+        # 1.0.9: the arrow is drawn 12px in, with 34px kept for it (test_select_arrow.py has the rest)
+        self.assertIn("select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:34px!important;", CSS)
 
     def test_m3_queue_chips_wrap_and_m4_area_chips_stay_whole(self):
         self.assertIn("div.qjump{flex-wrap:wrap}", PHONE)
@@ -167,7 +168,7 @@ class Charts(unittest.TestCase):
         self.assertRegex(S.spark_svg([1, 3], "x"), r"<linearGradient id=spk\d+ ")
         self.assertIn("svg.spark .end{stroke:var(--surf);stroke-width:1.5}", CSS)
 
-    def test_size_bar_m23_and_colour(self):
+    def test_size_bar_m23_and_color(self):
         self.assertIn("title='2.0 GB bigger;", S.size_bar(2))
         self.assertIn(".sbar.dn>span{border-radius:4px 0 0 4px}.sbar.up>span{border-radius:0 4px 4px 0}", CSS)
         self.assertIn(".sgrow{color:var(--x264)}", CSS)
@@ -181,7 +182,7 @@ class Charts(unittest.TestCase):
         self.assertIn("#disk .dbar::after{", CSS)
         self.assertIn(".allclear>svg.ac circle{opacity:1;stroke-opacity:.35;fill:", CSS)
 
-    def test_no_colour_literal_in_the_new_block(self):
+    def test_no_color_literal_in_the_new_block(self):
         i = S_SRC.index("# ---- 1.0.6 UI round, package B")
         blk = S_SRC[i:S_SRC.index("SETTINGS_TAB_LEAD = {", i)]
         self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", blk))

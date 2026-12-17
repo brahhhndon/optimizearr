@@ -105,7 +105,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(SasukeducK|sbR|Scene|SCOPE|SDCC|SECTOR7|seedpool|SEV|SH3LBY|SHD|ShieldBearer|SHiNE|SiC|SiGLA|SIGMA|Silence|SiNNERS|Skazhutin|SLiGNOME|SLOT|SM737|SMURF|SNEAkY|SneaKyTPB|SoLaR|Species180|SPHD|SPiRiT|SPRiNTER|SPWEB|SPx|SQS|STRiFE|STRONTiUM|STUTTERSHIT|SuccessfulCrab|SumVision|SUNSCREEN|SwAgLaNdEr|SWTYBLZ|SyncUP|SYNFM|t3nzin|T4H|T6D|Taengoo|TAoE|Tars|tarunk9c|TayTO|TBS|TDD|TeamSyndicate|TEKNO3D|Telly|TENEIGHTY|TEPES|TG|TheSickle|Tigole|TIKO|TimeDistortion|TM|TnP|tokar86a|TOMMY|ToNaTo|TOSSATO|tQx|TRB|TURG|TvR|TVSmash|unco|UnKn0wn|UNVEiL|USURY|UTR|VD0N|VECTOR|VETO|Vialle|VIDEOHOLE|VietHD|ViETNAM|ViSiON|VISIONPLUSHDR|VisionXpert|ViSTA|ViSUM|vnlls|Vyndros|W4F|W4NK3R|WAF|WATCHABLE|WELP|WEM|Wendy|WhiteHat|WiKi|Will1869|WKS|WMING|worldmkv|WTV|x0r|XEBEC|4KBEC|CEBEX|XiQUEXiQUE|XLF|xtrem3x|Yatogam1|YAWNiX|YAWNTiC|YELLO|YIFY|YOGI|YTS(\\.(MX|LT|AG))?|YusukeFLA|Zero00|Zeus|ZigZag|ZiroMB|ZNM|ZoroSenpai)$"
+        "value": "^(SasukeducK|sbR|Scene|SCOPE|SDCC|SECTOR7|seedpool|SEV|SH3LBY|SHD|ShieldBearer|SHiNE|SiC|SiGLA|SIGMA|Silence|SiNNERS|Skazhutin|SLiGNOME|SLOT|SM737|SMURF|SNEAkY|SneaKyTPB|SoLaR|Species180|SPHD|SPiRiT|SPRiNTER|SPWEB|SPx|SQS|STRiFE|STRONTiUM|STUTTERSHIT|SuccessfulCrab|SumVision|SUNSCREEN|SwAgLaNdEr|SWTYBLZ|SyncUP|SYNFM|t3nzin|T4H|T6D|Taengoo|TAoE|Tars|tarunk9c|TayTO|TBS|TDD|TeamSyndicate|TEKNO3D|Telly|TENEIGHTY|TEPES|TG|TheSickle|Tigole|TIKO|TimeDistortion|TM|TnP|tokar86a|TOMMY|ToNaTo|TOSSATO|tQx|TRB|TURG|TvR|TVSmash|unco|UnKn0wn|UNVEiL|USURY|UTR|VD0N|VECTOR|VETO|Vialle|VIDEOHOLE|VietHD|ViETNAM|ViSiON|VISIONPLUSHDR|VisionXpert|ViSTA|ViSUM|vnlls|Vyndros|W4F|W4NK3R|WAF|WATCHABLE|WELP|WEM|Wendy|WhiteHat|WiKi|Will1869|WKS|WMING|worldmkv|WTV|x0r|XEBEC|4KBEC|CEBEX|XiQUEXiQUE|XLF|xtrem3x|Yatogam1|YAWNiX|YAWNTiC|YELLO|YIFY|YOGI|YTS(?:[ ._-]?(?:MX|LT|AG))?|YusukeFLA|Zero00|Zeus|ZigZag|ZiroMB|ZNM)$"
       }
     },
     {
@@ -114,7 +114,16 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(ZQ)$"
+        "value": "^(ZoroSenpai|ZQ)$"
+      }
+    },
+    {
+      "name": "File on disk",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$"
       }
     }
   ]

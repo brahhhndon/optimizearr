@@ -105,7 +105,7 @@ class ClockJumps(C.ServiceBase):
 class Signals(C.ServiceBase):
     def test_the_handler_only_sets_a_flag_and_the_loop_shuts_down(self):
         svc = self.service({"drift": {"every_hours": 6}})
-        svc.signalled = True                                                    # what the handler does
+        svc.signaled = True                                                    # what the handler does
         self.assertIsNone(svc.shutdown_at)
         svc.tick()
         self.assertIsNotNone(svc.shutdown_at)
@@ -116,7 +116,7 @@ class Signals(C.ServiceBase):
         seen = []
 
         def run(name, args, log, should_abort=lambda: False):
-            svc.signalled = True
+            svc.signaled = True
             should_abort()
             seen.append(svc.shutdown_at)
             return 0, ["QUEUE CLEAN: done"]
@@ -127,7 +127,7 @@ class Signals(C.ServiceBase):
     def test_main_installs_flag_only_handlers(self):
         with open(S.__file__, encoding="utf-8") as fh:
             src = fh.read()
-        self.assertIn('signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signalled", True))', src)
+        self.assertIn('signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signaled", True))', src)
         self.assertNotIn("signal.signal(signal.SIGTERM, lambda *_: svc.begin_shutdown())", src)
 
 

@@ -34,7 +34,7 @@ class AppsOrder(unittest.TestCase):
         order = ["arrs", "matrix", "prowlarr", "clients"]
         got = [i for i in ids if i in order]
         self.assertEqual(got, sorted(got, key=order.index))
-        self.assertLess(h.index("class=fleetsum"), h.index("id='arrs'"))        # the summary strip first
+        self.assertLess(h.index("class='fleetsum sc'"), h.index("id='arrs'"))        # the summary strip first
         self.assertIn("href='#prowlarr'", h)                                     # a warning links to its section
         opened = dict(sections(h))
         self.assertTrue(opened["arrs"])
@@ -71,7 +71,7 @@ class Wrap(unittest.TestCase):
             self.assertIn(f"<code class=tok>{t}</code>", p)
         self.assertNotIn("<code class=tok>e.g</code>", p)
 
-    def test_fold_chevrons_centred(self):
+    def test_fold_chevrons_centered(self):
         self.assertIn("section.fold>details>summary{display:flex;align-items:center", S.CSS)
 
 

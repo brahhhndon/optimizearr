@@ -27,6 +27,21 @@ Only the keys you write are managed. Every other field stays as the arr sent it 
 sizes inside a profile). Nothing is deleted: a delay or release profile the config doesn't name is left as it is and
 listed as a `note:` in the plan.
 
+To see where each profile's cutoff falls on a library's ladder, open **Ranks → Organize**: a dashed line per cutoff,
+read from the last Apps check, with the files below it (upgrade candidates) counted. See
+[tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
+
+## Ranks and a studio's own library (Disney)
+
+A rank is built into custom formats, and custom formats belong to one Radarr or Sonarr. So a rank move **in one
+library only** (What if, Ranks, Changes → Move a group) works on a whole Radarr or Sonarr, never on a profile or a
+set of titles inside one.
+
+- To rank groups differently for Disney (or any studio), Disney must be **its own Radarr** with its own entry in `instances.json`.
+- Disney titles in a Radarr shared with other titles use that Radarr's formats. Their profile can't rank a group differently.
+- For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
+- What if, Ranks and the staging row say this in the same words.
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow
@@ -125,6 +140,8 @@ plan. Plan lists each change as `QUALITY SIZE ...`.
 - **The size floor** (`features.size_floor`, 10 MB/min for the 1080p WEB/HDTV/Bluray qualities) leaves a quality
   whose `min` you declare alone: your value wins, and plan says so in a `note:` when it is under the floor.
 
+The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)) is a score, not a quality size, so it is not set here. The arr's last tie-break takes the larger release when two score the same, which happens past the bands (a 30 GiB listed Bluray ties a 3-6 GiB one at +0): set a `preferred` size for Bluray-1080p (MB per minute) if you want the arr to lean smaller there. Optimizearr never sets it for you.
+
 The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
 GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only
 libraries have no form).
@@ -153,8 +170,10 @@ the tool runs; NOTICE names the commit). No job is needed.
 
 - **Stage** (one format) puts it into one Managed or Language guards only library's `custom_formats` with the score you type (0
   marks matching releases without changing which wins; TRaSH's score is shown beside it). **Stage the group** stages
-  the group's required and default formats at score 0. Positive scores count in the bonus stack the tier gap must
-  stay above, so Changes refuses one that would cross it.
+  the group's required and default formats at score 0. Positive scores count in the bonus stack the x265 tier gap must
+  stay above, and (Managed libraries, 1.0.9) in the room an unknown group's fully stacked x264 Bluray release has
+  under the lowest listed x264 release (about 20 on Radarr, 40 on Sonarr), so Changes refuses one that would cross
+  either.
 - Formats TRaSH's `conflicts.json` lists together (SDR and SDR (no WEBDL), for one) are never staged into the same
   library; a same-named format the library keeps with `keep_formats` counts too.
 - A format whose regex only .NET understands (a variable-length look-behind) is listed but can't be staged.

@@ -120,7 +120,7 @@ class Rules(unittest.TestCase):
         row["cells"][1]["w"] = 400                     # a fair share of the row
         self.assertEqual(L.rule_squeezed({"cells": [row]}), [])
         row = json.loads(json.dumps(SETUP_ROW))
-        row["cells"][0]["lines"] = 6                   # the wide neighbour needs its room too
+        row["cells"][0]["lines"] = 6                   # the wide neighbor needs its room too
         self.assertEqual(L.rule_squeezed({"cells": [row]}), [])
 
     def test_sideways_scroll_and_boxes_past_the_edge(self):
@@ -172,6 +172,25 @@ class Rules(unittest.TestCase):
         self.assertEqual(len(f), 1)
         self.assertIn("134px below", f[0]["detail"])
         self.assertIn(L.rule_sticky, L.RULES)
+
+    def test_a_sticky_bar_held_by_a_scrolling_box(self):
+        """1.0.9 review (H3): a section's sideways scroll held the bulk bar, so it stuck nowhere"""
+        f = L.rule_bar({"bars": [{"sel": "form#bh", "pos": "sticky", "holder": "section#queue", "ov": "auto/auto"},
+                                 {"sel": "form#b2", "pos": "static", "holder": None, "ov": ""}]})
+        self.assertEqual([x["sel"] for x in f], ["form#bh", "form#b2"])
+        self.assertIn("section#queue (auto/auto) holds it", f[0]["detail"])
+        self.assertIn("not sticky", f[1]["detail"])
+        self.assertIn(L.rule_bar, L.RULES)
+
+    def test_a_control_cut_by_a_hiding_box(self):
+        f = L.rule_cut({"cut": [{"sel": "div.x > button", "w": 80, "h": 30, "cutw": 40, "cuth": 0, "text": "Go"},
+                                {"sel": "div.y > select", "w": 80, "h": 30, "cutw": 1, "cuth": 2, "text": "a"}]})
+        self.assertEqual([x["sel"] for x in f], ["div.x > button"])
+        self.assertIn(L.rule_cut, L.RULES)
+
+    def test_the_second_look_ticks_rows_and_turns_the_light_theme_on(self):
+        self.assertIn("for (const b of document.querySelectorAll('input.bsel')) b.checked = true;", L.MEASURE_JS)
+        self.assertIn("D.dataset.theme = 'light';", L.MEASURE_JS)
 
     def test_widths_include_a_window_with_the_side_menu_open(self):
         self.assertIn(1280, L.WIDTHS)
@@ -239,6 +258,63 @@ class RealPage(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(json.loads(r.stdout)["findings"], [])
 
+
+    def test_a_link_cut_off_by_a_clamp_overlaps_nothing(self):
+        # a link in the lines a clamp hides sits under the button after it: not an overlap; unclipped, it is one
+        page = ("<style>p{width:200px;line-height:20px;margin:0}p.c{height:20px;overflow:clip}"
+                "button{display:block;margin-top:-20px;width:200px;height:20px}</style>"
+                "<p class=c>word word word word word word word word word word <a href='#x'>a link here</a></p>"
+                "<button>after</button>")
+        ch = L.Chrome()
+        try:
+            ch.viewport(800)
+            found = {}
+            for name, html in (("clamped", page), ("open", page.replace("p class=c", "p"))):
+                ch.load("data:text/html;base64," + base64.b64encode(html.encode()).decode())
+                found[name] = L.rule_overlap(json.loads(ch.evaluate(L.MEASURE_JS + "(false)")))
+        finally:
+            ch.close()
+        self.assertEqual(found["clamped"], [])
+        self.assertEqual(len(found["open"]), 1, found["open"])
+
+
+@unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")
+class RealBars(unittest.TestCase):
+    def test_a_bar_in_a_scrolling_card_is_found_and_a_cut_button_too(self):
+        page = ("<style>section{overflow-x:auto;width:300px}section.ok{overflow:visible}"
+                "form.bulk.stick{position:sticky;bottom:0}div.h{width:50px;overflow:hidden;white-space:nowrap}"
+                "</style><section id=a><form class='bulk stick' id=f1><button>Go</button></form></section>"
+                "<section class=ok id=b><form class='bulk stick' id=f2><input type=hidden name=id value=1>"
+                "<button>Go</button></form></section><div class=h><button style='width:120px'>cut off</button></div>")
+        ch = L.Chrome()
+        try:
+            ch.viewport(800)
+            ch.load("data:text/html;base64," + base64.b64encode(page.encode()).decode())
+            m = json.loads(ch.evaluate(L.MEASURE_JS + "(false)"))
+        finally:
+            ch.close()
+        self.assertEqual([f["sel"] for f in L.rule_bar(m)], ["form#f1"])
+        self.assertEqual([f["sel"] for f in L.rule_cut(m)], ["body > div.h > button"])
+
+    def test_a_phones_unticked_bar_may_sit_still(self):
+        # on a phone a bar sticks only while a row of its section is ticked: unticked and static is no finding,
+        # ticked and static is
+        page = ("<style>@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick"
+                "{position:static}}form.bulk.stick{position:sticky;bottom:0}form#f2{position:static}</style>"
+                "<section><input type=checkbox class=bsel form=f1><form class='bulk stick' id=f1><button>Go</button>"
+                "</form></section><section><input type=checkbox class=bsel form=f2 checked>"
+                "<form class='bulk stick' id=f2><button>Go</button></form></section>")
+        ch = L.Chrome()
+        try:
+            found = {}
+            for w in (390, 800):
+                ch.viewport(w)
+                ch.load("data:text/html;base64," + base64.b64encode(page.encode()).decode())
+                found[w] = [f["sel"] for f in L.rule_bar(json.loads(ch.evaluate(L.MEASURE_JS + "(false)")))]
+        finally:
+            ch.close()
+        self.assertEqual(found[390], ["form#f2"])
+        self.assertEqual(found[800], ["form#f2"])
 
 
 class FoundByTheLayoutCheck(unittest.TestCase):

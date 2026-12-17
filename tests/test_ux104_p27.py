@@ -1,8 +1,8 @@
 """1.0.4 UX, package P27: Settings → Schedule.
 
 - 3.5 (+ext): mover pausing, space pausing and category moves whose config block isn't finished say "Not set up: does
-  nothing yet" in grey, with the guide one click away; their keys stay folded; they don't count as "changing things".
-- 2.6: a job ticked for an app that isn't set up is grey "Not running: only needed if you use …", not amber.
+  nothing yet" in gray, with the guide one click away; their keys stay folded; they don't count as "changing things".
+- 2.6: a job ticked for an app that isn't set up is gray "Not running: only needed if you use …", not amber.
 - 5.F2: a group's summary names a recommended job that is off, and that fold opens. 5.F3: each row has its last run
   (linked to its log) and next run; a save message says what changed.
 - 6.F3: a refused save comes back as typed, its group open, the message at the field, in plain words.
@@ -67,7 +67,7 @@ class WritersNotSetUp(unittest.TestCase):
             self.assertIn("<b>Not set up: does nothing yet.</b>", r, n)
             self.assertIn(f"docs/download-clients.md#{anchor}' target=_blank rel=noopener>How to set it up ↗</a>",
                           r, n)
-            self.assertIn("<div class='mut wsetup'>", r, n)                # grey, not a warning colour
+            self.assertIn("<div class='mut wsetup'>", r, n)                # gray, not a warning color
             # the keys stay in their fold, folded
             self.assertIn("<details class=hfold><summary>Config file keys</summary>", r, n)
             self.assertNotIn("<details class=hfold open><summary>Config file keys", r, n)
@@ -105,7 +105,7 @@ class WritersNotSetUp(unittest.TestCase):
 class AppNotSetUp(unittest.TestCase):
     """2.6"""
 
-    def test_a_ticked_job_for_an_app_not_used_is_grey(self):
+    def test_a_ticked_job_for_an_app_not_used_is_gray(self):
         h = sched({"media-check": {}, "plex-check": {"enabled": False}}, blocks={})
         r = row(h, "media-check")
         self.assertIn("<div class=mut>Not running: only needed if you use Jellyfin or Emby. <a href='/settings?tab="
@@ -329,11 +329,11 @@ class Layout(unittest.TestCase):
         h = sched({}, sweep={})
         names = re.findall(r"<input (?:type=number )?name=(sw_\w+)[^>]*class=pace", h)
         self.assertEqual(names, ["sw_quiet", "sw_batch", "sw_pause_min", "sw_max_searches_per_day"])
-        # 1.0.5 (owner's call, reversing 6.2): each default is the field's grey placeholder, said once
+        # 1.0.5 (owner's call, reversing 6.2): each default is the field's gray placeholder, said once
         self.assertIn("placeholder='no limit (default)'", h)
         self.assertNotIn("no daily limit", h)
         w = [d["width"][0] for sels, d, _o in _rules(S.CSS) if "input.pace" in sels]
-        self.assertEqual(w, ["11em"])          # 1.0.5: room for the grey "no limit (default)"
+        self.assertEqual(w, ["11em"])          # 1.0.5: room for the gray "no limit (default)"
         # on a phone the pace fields keep one width (the cards' number-field cap and auto width don't win)
         m = "(max-width:760px)"
         self.assertEqual(css_winner("table.cards td.when label input.pace",

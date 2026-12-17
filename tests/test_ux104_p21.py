@@ -11,7 +11,7 @@
 - 3.16 (+ext): a title in the Copies summary opens its fold (?open=…#cp-…).
 - 7.F22: "Why some rows have no button" is a full sentence.
 - 2.17: Disk space names the cache pool, says why libraries share a row and which have no reading, and its footer is
-  the colour thresholds.
+  the color thresholds.
 - 2.F5: the libraries with no Stage: Efficient button are one muted line, their reasons folded.
 - 3.2, 3.22, 5.10, 5.11: Storage → Quarantine says when quarantine is off, folds its help, shows the existing Move
   back… button beside each dated folder (the same form as To fix's), and says truthfully where Empty expired… is

@@ -35,7 +35,10 @@ Cloudflare cache can sit in front of it), another Cloudflare cookie cache, Recyc
 (they sync formats and profiles: keep a library they sync Read only here, or the two undo each other), Cleanuparr,
 Huntarr and Decluttarr (run one upgrade search and one queue cleaner), Unpackerr and cross-seed. They get no card:
 one line each says what Optimizearr does next to it. Recyclarr, Configarr, Decluttarr and Unpackerr have no web port,
-so only their folder finds them.
+so only their folder finds them. Since 1.0.9 it also knows NewtArr, NeutArr, Houndarr, Nudgarr, Rangarr,
+Upgradinatorr, Swaparr, qBitrr and qbit_manage, by their folder only (no port is asked). One that would double a job
+here is a **Recommendation:** line linking **Apps → Recommendations**, and the last answer is kept
+(`state/apps-seen.json`: names, folders and addresses) so Recommendations can name the tool later.
 
 **Suggested from Radarr's download client.** Radarr and Sonarr already know where your download clients are (Settings
 → Download Clients there). Look for apps reads only each one's host, port, SSL tick and URL base (never its user name
@@ -111,7 +114,7 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   fix then read nothing and save nothing, and their run shows **needs setup** on Tasks and Media servers (never a
   green OK). Choosing libraries turns it into **probably fixed** until the next run. After a failed Apps check the
   pill reads **Set up · libraries not picked**. The libraries chosen don't change what the check compares: a library
-  no Plex library covers is fixed by **Folders**; the check then says **nothing compared** (a grey pill, never a green
+  no Plex library covers is fixed by **Folders**; the check then says **nothing compared** (a gray pill, never a green
   OK) until one is covered.
 - `plex-check` runs weekly and reads only. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See

@@ -3,7 +3,7 @@ English") and Encodes far smaller (a starved LEGACY265 file).
 
 1. The advice leads with the no-download fix (the media server's preferred audio language, per user, naming the server
    the config sets up), MKVToolNix only as the Advanced fold.
-2. relabel-replace (docs/write-gates.md, "Give files a low score from To fix"): legacy-labelled files of that kind get
+2. relabel-replace (docs/write-gates.md, "Give files a low score from To fix"): legacy-labeled files of that kind get
    LEGACYREPLACE (data/tiers.json, scored 100), so the upgrade search replaces them: a dry run, --apply only with
    --understood, a cap in the service and in arrtool, each file read again right before its write, journaled first,
    protect / add-on libraries refused, an Undo (the journal-undo gate), and the plan must have put the format in the
@@ -419,7 +419,7 @@ class Page(D.HttpBase):
                                           "name": "Made Up Ride.mkv", "from": "LEGACY265", "to": LABEL,
                                           "problem": HIN, "reason": "first-track"}],
                     "refused": [], "more": 0, "needs_plan": [], "format": FMT, "label": LABEL,
-                    "summary": ["1 legacy-labelled file(s) whose audio starts with an unwanted language can get "
+                    "summary": ["1 legacy-labeled file(s) whose audio starts with an unwanted language can get "
                                 "LEGACYREPLACE"], "journal": None}
 
         def run(args, timeout):

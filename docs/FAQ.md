@@ -26,6 +26,19 @@ If your version can't add sources, use Configarr, which takes the definitions in
 
 Queue cleaning (`queue-clean`) does the same job: it sorts stuck downloads (malware, fake, not an upgrade, failed import, stalled, slow, needs you) and removes them with strikes, minimum ages and a safety stop per run. It is report-only until you turn it on, never deletes Usenet files, and keeps cross-seeded torrents in the client. Run one queue cleaner, not two: [switching.md](switching.md) has the order for each tool. See also [commands.md](commands.md) and [download-clients.md](download-clients.md).
 
+### Queue says "marked failed … by another tool or by hand". Which tool?
+
+Open **Apps → Recommendations** (the grab loop row links there). It lists the other tools it recognizes from what
+Optimizearr already reads (each arr's connections, Look for apps, the warnings on Queue and To fix), with:
+
+- what the tool is
+- which warnings it can cause, marked "seen now" when they are on the page today
+- what turning it off would change
+- how to turn it off, in that tool's own settings (Optimizearr never changes another app)
+
+If you keep the tool on purpose, press **This is mine, stop telling me** on its card
+([queue-cleaning.md](queue-cleaning.md#another-tool-marks-downloads-failed)).
+
 ### I use TRaSH Guides with Recyclarr (or Configarr, Profilarr or Notifiarr). How do I switch?
 
 Nothing changes until you apply a plan, so start by looking:
@@ -288,6 +301,12 @@ Optimizearr then keeps the two apart and in step:
 - **Apps** compares each library with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K) in the settings
   matrix and flags settings that differ between siblings. With the pair named in the Apps check's `pairs` setting (the `fleet` block), it
   lists titles that have a 4K file but no 1080p one, and the reverse.
+  Titles are matched by TMDb (movies) or TVDb (series) id.
+  A title not found that way is looked up again by IMDb id, folder name, then title and year.
+  Each listed title says how the other library was looked up (**How these were looked up**).
+  A title found only by those later steps, with a file, is not counted as missing. It is listed under **with the
+  other copy under another entry**: the two entries have different ids, so one of them is probably matched to the
+  wrong movie or series in its arr. Open both and fix the wrong one there.
 - **Storage → Copies side by side** (`storage-audit`) lists every title kept in two libraries, with quality, codec,
   HDR, audio, size and score in columns. 4K copies next to 1080p ones are listed apart, as expected; any other copy
   is one to look at. For a movie, **Delete this copy…** there removes one copy through its arr (asks first); a

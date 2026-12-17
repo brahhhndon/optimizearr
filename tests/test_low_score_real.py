@@ -7,7 +7,7 @@ building block 8).
    right before its write, journaled first in its own kind, an undo that puts the old group back exactly, protect and
    add-on libraries refused.
 2. Building block 8: one helper (tool_set_label) keeps the label from being flagged or undone: group-audit, Relabel…,
-   repair-names, relabel-groups and audit; renames keep a labelled file's name (act rename, repair-quality and its
+   repair-names, relabel-groups and audit; renames keep a labeled file's name (act rename, repair-quality and its
    undo, repair-imports).
 3. The page: the To fix rows' button (after the row's first action), why a row has none (N16), which check listed it
    (N3), the red confirm with the release it came from (N5), the no-subtitle warning (N4), the switch proposed, never
@@ -478,7 +478,7 @@ class PageRows(unittest.TestCase):
         it = by["dubbed:radarr-4k:5"]
         self.assertNotIn("gate", it)
         self.assertIn("No Let the upgrade search replace… button here: this library is Read only", it["fix"])
-        # a legacy-labelled file (its own button lives on Audio language) or no group: no button, no N16 line
+        # a legacy-labeled file (its own button lives on Audio language) or no group: no button, no N16 line
         by, rows, _ = self.items(sub_rep(file_rows=[{"file_id": 51, "group": "LEGACY264", "season": None},
                                                      {"file_id": 52, "group": "", "season": None}]))
         self.assertNotIn("gate", by["dubbed:radarr:5"])
@@ -531,7 +531,15 @@ class Confirm(unittest.TestCase):
         h = S.render_realow_confirm(self.p())
         self.assertIn("Let the upgrade search replace 1 file?", h)
         self.assertIn("dlg-bad", h)                                      # a danger confirm
-        self.assertIn(S._e(S.REALLOW_UNDERSTOOD), h)                    # the tick box
+        # the tick box, with the count (the owner's "I checked the list" words)
+        self.assertIn("name=understood value=1 required> I checked the list and the warnings: give this file the low "
+                      "score, so the upgrade search replaces it</label>", h)
+        self.assertNotIn("type=password", h)
+        h3 = S.render_realow_confirm(self.p(rows=[dict(self.ROW, file=k) for k in (51, 52, 53)]))
+        self.assertIn("> I checked the list and the warnings: give these 3 files the low score, so the upgrade search "
+                      "replaces them</label>", h3)
+        self.assertIn(">Give 3 files the low score</button>", h3)
+        self.assertEqual(S.realow_check(2), S.REALLOW_UNDERSTOOD.replace("these files", "these 2 files"))
         self.assertIn("Give 1 file the low score", h)
         self.assertIn("MadeUpGrp</span> → <b class=nw>LEGACYREPLACE", h)  # before → after
         self.assertIn(f"At most {S.REALLOW_MAX} files a press", h)        # the cap
@@ -634,6 +642,13 @@ class Http(G.Page):
         self.assertEqual(len(self.ran), 1)
         # the owner turned the switch on (by its own confirm; set here as the config file would hold it)
         self.svc.cfg = dict(self.svc.cfg, sub_audit={"low_score_real_groups": True})
+        # switch on, confirmed=1 without the tick box (a bulk bar's press too): refused, nothing more runs
+        for ids in ([self.ROW], [self.ROW, self.ROW.replace(":5", ":6")]):
+            code, _, h = self.req("POST", S.REALLOW_POST, self.html(ck), [("id", i) for i in ids] +
+                                  [("confirmed", "1"), ("file", self.SPEC)])
+            self.assertEqual(code, 303)
+            self.assertIn("error=", h["Location"])
+        self.assertEqual(len(self.ran), 1)
         code, _, h = self.press(ck, confirmed="1", understood="1", file="radarr:52:dubbed:MadeUpGrp")
         self.assertEqual(code, 303)                                    # a file the confirm didn't list
         self.assertEqual(len(self.ran), 1)

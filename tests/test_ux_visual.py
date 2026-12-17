@@ -91,7 +91,7 @@ class Markup(unittest.TestCase):
         self.assertIn("<label class=sr for=flib>Library</label><select id=flib name=lib>", f)
         self.assertIn("<input type=search id=fq name=q", f)
 
-    def test_category_labels_are_outlines_and_counts_colour_only_when_not_zero(self):
+    def test_category_labels_are_outlines_and_counts_color_only_when_not_zero(self):
         self.assertEqual(S.codec_pill("x265"), "<span class='pill lab c265'>x265</span>")
         self.assertEqual(S.codec_pill("x264"), "<span class='pill lab c264'>x264</span>")
         self.assertEqual(S.score_pill(-50), "<span class='pill lab sneg'>-50</span>")
@@ -126,7 +126,7 @@ class Markup(unittest.TestCase):
         self.assertIn("aria-label='Open in Radarr ↗: Heat' data-l='Open in Radarr ↗'", h)
         self.assertIn("button.ib::after,a.ib::after{content:attr(data-l)", BASE)
 
-    def test_colour_is_not_the_only_sign_in_the_matrix(self):
+    def test_color_is_not_the_only_sign_in_the_matrix(self):
         rep = {"instances": {
             n: {"app": "radarr", "ui": "", "matrix": {"downloadPropersAndRepacks": v}}
             for n, v in (("a", "doNotPrefer"), ("b", "doNotPrefer"), ("c", "preferAndUpgrade"))}}

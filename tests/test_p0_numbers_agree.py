@@ -70,7 +70,7 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertTrue(head)
         self.assertTrue(head.group(1) == str(n) or head.group(1).startswith(f"{n} to do"), head.group(1))
         _, up = get(DEMO.port, "/upgrades")
-        sec = up[up.index("<section id=needs"):]
+        sec = up[up.index("id=needs>"):]  # a plain section now: the page folds it like the others
         listed = int(re.search(r"<span class=mut>\(([\d,]+)\)</span></h2>", sec).group(1).replace(",", ""))
         # the list holds every row To fix has for these titles, in any state
         self.assertEqual(listed, tally["rows"])
@@ -296,7 +296,7 @@ class ApplyLine(unittest.TestCase):
               "summary": "APPLIED: every change written and read back; a fresh plan finds nothing left to change.",
               "promoted": ["overlay.json"]}
         h = S.render_apply_state(ap, lead=True)
-        line = h[:h.index("</p>")]
+        line = h[:h.index("</ul>")]
         self.assertNotIn(".;", line)
         self.assertNotIn(". ;", line)
         self.assertIn("<span class='pill p-ok'>applied</span>", line)

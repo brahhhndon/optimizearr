@@ -1,6 +1,6 @@
 """1.0.4 UX, package P18, 7.16: a stale plan's Apply refusal is one sentence, with no guess at why, and its box
 carries the Run plan again button (through the real Apply POST; a module of its own: the big demo of
-test_ux104_p18 lets no other server's port be dialled while it runs)."""
+test_ux104_p18 lets no other server's port be dialed while it runs)."""
 import os
 import sys
 import unittest

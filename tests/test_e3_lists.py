@@ -180,7 +180,7 @@ class Upgrades(unittest.TestCase):
             "rows": []}}}
         h = S.render_upgrades(rep, libs={"radarr": {"app": "radarr"}}, skipped=set())
         sec = h[h.index("id=needs"):]
-        self.assertLess(sec.index("Each import shows its rank"), sec.index("Made Up Film"))
+        self.assertLess(sec.index("<b>Key:</b>"), sec.index("Made Up Film"))
         # Skip in upgrade search sits under More (A23), not as a second tall button
         acts = re.search(r"<div class='acts uacts'>(.*?)</td>", sec, re.S).group(1)
         self.assertIn(">More</label>", acts)

@@ -910,7 +910,7 @@ SCENES = {k[2:]: v for k, v in dict(globals()).items() if k.startswith("s_") and
 
 
 # ------------------------------------------------------------------------------------------------ the titles
-# slug: (scene, palette and scene options, type: (lines, font, weight, colour, spacing, place), tagline)
+# slug: (scene, palette and scene options, type: (lines, font, weight, color, spacing, place), tagline)
 # place: "top" or "bottom"; a line starting with "~" is set small (a subtitle). Taglines are written for this demo.
 DESIGNS = {
     "heat": ("skyline", dict(sky=("#0b1730", "#3b5d8f", "#1d3560"), far="#16243e", near="#070b14", ground="#05070c",
@@ -1180,7 +1180,7 @@ def poster_html(key, year):
 
 
 def demo_titles():
-    """(slug, title, year) of every movie and series the demo shows, from make.py's catalogue"""
+    """(slug, title, year) of every movie and series the demo shows, from make.py's catalog"""
     import make as M  # noqa: E402  the demo's own lists, so a title added there needs a poster here
     return [(M.poster_slug(t[1]), t[1], t[2]) for t in M.MOVIES + M.SERIES + M.ANIME]
 

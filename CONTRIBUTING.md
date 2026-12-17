@@ -101,7 +101,7 @@ the weekly check with two movies it lacks (`big_demo(jellyfin=True)` in tests). 
 Their data is made up but written in the exact shapes arrtool writes, mostly by arrtool's own functions, and the
 jobs' summaries are worked out from those reports, so Tasks and the report pages agree: an Apps check with 21
 warnings and one app health error, a Prowlarr of 13 indexers (five off, two with no definition, one the page turned
-off), hundreds of To fix rows of every kind, files labelled `LEGACY264`/`LEGACY265`/`LEGACY264HQ` (two of them
+off), hundreds of To fix rows of every kind, files labeled `LEGACY264`/`LEGACY265`/`LEGACY264HQ` (two of them
 re-encode suspects), a plan with note lines and six undecided formats, long Wanted lists
 and collection gaps, title pages with hard states, 30 days of upgrades, a 19-hour-old scorecard, five days of Trends
 and a weekly report for this week only. `tests/test_big_demo.py` checks each of these states on its page.
@@ -112,7 +112,8 @@ Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed 
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
 text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
-text, and 5xx answers. Run it before
+text, controls a box cuts off, sticky bulk bars that a scrolling card holds, and 5xx answers. Each page is looked at
+twice: as it loads, then with every fold open, every row ticked and the light theme on. Run it before
 every release, and after any page or CSS change; it must pass:
 
 ```bash

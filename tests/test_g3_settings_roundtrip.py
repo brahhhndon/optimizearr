@@ -23,9 +23,10 @@ TABS = ("libraries", "general", "integrations", "rules", "schedule", "notificati
 SKIP_SECTIONS = ("writer_switch", "instance_remove", "instance_add", "report_only", "notify_add", "notify_remove")
 
 
-# the one card that writes down what it shows: Notifications fills "Address of this page" from the address the page was
-# opened at and shows the digest time's default; saving keeps both. Nothing else may be written.
-ALLOWED_ADDED = {"notify": {"notify.base_url", "notify.quiet_hours", "notify.digest_at"}}
+# the one field that writes down what it shows: Notifications fills "Status page address" from the address the page was
+# opened at (its help says "press Save to keep it"). Since 1.0.9 the digest time's default and a blank quiet hours are
+# no longer written on an untouched save. Nothing else may be written.
+ALLOWED_ADDED = {"notify": {"notify.base_url"}}
 
 
 def added(before, after, path=""):

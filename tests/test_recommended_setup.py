@@ -411,7 +411,7 @@ if __name__ == "__main__":
 
 
 class No4kLane(unittest.TestCase):
-    """V3: no Managed 4K library: the 4K HDR fix search is never recommended (the Schedule greys it)"""
+    """V3: no Managed 4K library: the 4K HDR fix search is never recommended (the Schedule grays it)"""
     def test_hdr_lane(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)

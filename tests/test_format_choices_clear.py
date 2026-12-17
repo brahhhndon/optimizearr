@@ -186,7 +186,7 @@ class Table(unittest.TestCase):
         self.assertIn("We recommend <b>Keep it scored as it is</b>", det)
         self.assertIn("<span class=fkrec>It only applies to titles matching Islanders and PMTP: your own pick for "
                       "those.</span>", row)
-        self.assertLess(row.index("class='small pri rowpri'"), row.index(">Stop scoring it</button>"))
+        self.assertLess(row.index("class='small pri rowpri fkrec'"), row.index(">Stop scoring it</button>"))
         self.assertLess(row.index(">Keep it scored as it is</button>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)
@@ -465,8 +465,9 @@ class Running(unittest.TestCase):
                          "idempotent); lib-b: re-plan after apply still shows 1 change(s) (not idempotent)"}
         h = S.render_apply_state(ap)
         self.assertIn("<span class='pill p-warn'>applied, check found something</span>", h)
-        self.assertIn("Applied, but a check after it found 2 things: lib-a", h)
-        self.assertIn("Run plan again to see whether they", h)
+        # 1.0.9 item 17: each thing found on its own line, Run plan again the button with its hint
+        self.assertIn("Applied, but a check after it found 2 things:<ul class=sc-sub><li>lib-a", h)
+        self.assertIn("Run plan again</button></form> <span class=mut>to see whether they", h)
         self.assertIn("<a href='/backups'>Undo an apply</a>", h)
         self.assertNotIn("class=bad", h)
         self.assertNotIn("--understood", h.split("<details")[0])
@@ -650,10 +651,13 @@ class ApplyConfirm(unittest.TestCase):
         self.assertIn("<h2>Apply Require x264 in the name (35 changes in 7 libraries)?</h2>", h)
         self.assertIn("<b>You staged:</b> Turn on: Require x264 in the name", h)
         self.assertLess(h.index("You staged"), h.index("Plan is current"))
+        # 1.0.9 item 17: the counts, then the names on a line of their own as chips
         self.assertIn("<b>In each of the 7 libraries</b> (lib-0, lib-1, lib-2, lib-3, lib-4, lib-5, lib-6): 5 formats "
-                      "updated. Updated: x264 Tier 1, x264 Tier 2, x264 Tier 3, x264 Bluray source, Large x264 (other "
-                      "group)", h)
-        self.assertEqual(h.count("<li>"), 1)
+                      "updated<div class=sc-names>Updated: <ul class=sc-chips><li><span class=chip>x264 Tier 1</span>"
+                      "</li>", h)
+        self.assertIn("<span class=chip>Large x264 (other group)</span>", h)
+        self.assertEqual(h.count("<li><b>"), 1)
+        self.assertEqual(h.count("<span class=chip>"), 5)
         self.assertNotIn("<table", h)                                       # no foreign-formats table
         self.assertNotIn("class=warn", h)
         self.assertIn("<p class=mut>6 formats you didn&#x27;t build stay as they are (you can decide them on "
@@ -665,7 +669,10 @@ class ApplyConfirm(unittest.TestCase):
         h = S.apply_confirm_text({"plan": ""}, pd, {})
         # nothing staged: the counts title; a name's hyphen never breaks (U+2011)
         self.assertIn("<h2>Apply 10 changes to lib\u2011a, lib\u2011b?</h2>", h)
-        self.assertIn("<li><b>lib-b</b>: 5 formats updated. Updated: F0, F1, F2, F3, F4, F5, +3 more</li>", h)
+        self.assertIn("<li><b>lib-b</b>: 5 formats updated<div class=sc-names>Updated: <ul class=sc-chips>", h)
+        lib_b = h[h.index("<b>lib-b</b>"):]
+        self.assertIn("<span class=chip>F5</span></li><li><span class=chip>and 3 more</span>", lib_b)
+        self.assertNotIn(">F6<", lib_b)
         self.assertNotIn("You staged", h)
 
 
@@ -680,6 +687,7 @@ class SafetyCheckFix(unittest.TestCase):
     def test_setup_step_9_names_the_one_open_check(self):
         h = S.setup_action("guards working", {"guards": self.guards()})
         self.assertIn("<a class=btn href='/settings?tab=general#guard-mover'>Fix the mover check →</a>", h)
+        self.assertIn("<span class=stacts>", h)
         self.assertIn("<a href='/search#safety'>See them on Upgrade search</a>", h)
         self.assertNotIn("Set them up", h)
         words = S.guard_choices_words("mover")
@@ -753,7 +761,7 @@ class SafetyCheckValues(unittest.TestCase):
             h = S.render_host_guards_form(guard_view())
         mv = self.fieldset(h, "mover")
         self.assertIn("value=''", mv)
-        self.assertNotIn("placeholder=", mv)                 # a grey placeholder never stands in for a value
+        self.assertNotIn("placeholder=", mv)                 # a gray placeholder never stands in for a value
         self.assertIn("Usual value: <code>/host/run/mover.pid</code>", mv)
         self.assertIn("/host/run isn&#x27;t mounted in this container: on Unraid, Docker → optimizearr → Edit → Show "
                       "more settings → Host /var/run → /var/run, Apply; then come back and Save with "
@@ -794,7 +802,7 @@ class FoldersHelp(unittest.TestCase):
             h = S.render_folders_form({"storage": None})
         self.assertIn("Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data).", h)
         self.assertIn("Example: <code>/data = /host/media</code>", h)
-        self.assertNotIn("placeholder=", h)                  # a grey example in the box looks filled in
+        self.assertNotIn("placeholder=", h)                  # a gray example in the box looks filled in
 
     def test_suggestion_when_media_is_mounted(self):
         self.assertEqual(S.folder_suggestion(self.ROOTS), "/data = /host/media")

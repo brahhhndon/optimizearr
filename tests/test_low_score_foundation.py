@@ -367,7 +367,7 @@ class PageRows(G.Page):
         self.assertEqual(self.svc.replabel_left_why(["language:radarr:t:11:first", "language:radarr-archive:t:21:first",
                                                      "language:radarr:t:12:first"]),
                          [("radarr-archive", "this library is Read only, so this page doesn't change its files"),
-                          ("radarr", "no legacy-labelled file in it, as the last check saw it (Check again to "
+                          ("radarr", "no legacy-labeled file in it, as the last check saw it (Check again to "
                                      "refresh)")])
         self.login()
         p = self.svc.replabel_preview(["language:radarr:t:11:first", "language:radarr-archive:t:21:first"])
@@ -511,7 +511,7 @@ class RenameHeld(I.Integration):
         self.assertEqual([(r["item"], r["group"]) for r in held], [(3, LABEL)])
         self.assertIn("a rename would write that label into the file name", held[0]["why"])
         self.assertNotIn(13, [m["file_id"] for m in rp["affected"]])
-        self.assertIn(f"labelled {LABEL} keep their names", out)
+        self.assertIn(f"labeled {LABEL} keep their names", out)
 
 
 if __name__ == "__main__":

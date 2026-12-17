@@ -1,8 +1,8 @@
 {
   "trash_id": "9b28f98c22a2ec0bcdbd2df6c695a008",
   "trash_scores": {
-    "default": -700,
-    "lossless": -700
+    "default": -200,
+    "lossless": -200
   },
   "name": "Streaming service: Hulu (penalty)",
   "includeCustomFormatWhenRenaming": false,

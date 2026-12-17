@@ -9,7 +9,7 @@
 - M18: a key field whose key is saved says so in its placeholder.
 - M21: Wanted: Check again in the toolbar, a lead for Calendar and Collection gaps, each library tab's count.
 - L2: the wizard stepper's connector, its blue helper cards, "Without them, it scans nothing.", the key store words.
-- L5: Queue's Why capitalised, Explain's rank not said twice, Why not's Stage words and missing-episode count,
+- L5: Queue's Why capitalized, Explain's rank not said twice, Why not's Stage words and missing-episode count,
   Setup's count sentence.
 - L7: "(see Diagnostics)" links to the card; file pills fit a phone line; the sweep bar over its words on a phone.
 - L8: "Clear", "To fix", "Changes to apply has N staged changes", ffprobe explained, the 24-hour clock, Trends'
@@ -97,13 +97,16 @@ class M16RenamedUpdated(unittest.TestCase):
         libs = [{"instance": "radarr", "changes": 3, "summary": {"formats_updated": 1, "formats_renamed": 2},
                  "renamed_names": ["x265 Sev → x265 SEV"], "updated_names": ["x264 Tier 2"]}]
         out = S.apply_confirm_counts(libs)
-        self.assertIn("Renamed: x265 Sev → x265 SEV. Updated: x264 Tier 2", out)
+        # 1.0.9 item 17: Renamed and Updated each on a line of their own, the names as chips
+        self.assertIn("<div class=sc-names>Renamed: <ul class=sc-chips><li><span class=chip>x265 Sev → x265 SEV</span>"
+                      "</li></ul></div><div class=sc-names>Updated: <ul class=sc-chips><li><span class=chip>x264 Tier 2"
+                      "</span>", out)
 
     def test_big_demo_confirm(self):
         st, h = get(BIG.port, "/changes/apply", {"plan": BIG.svc.changes_status()["plan"]["at"]})
         self.assertEqual(st, 200)
         self.assertIn("Renamed: ", h)
-        self.assertIn("Updated: x264 Tier 2", h)
+        self.assertIn("Updated: <ul class=sc-chips><li><span class=chip>x264 Tier 2</span>", h)
 
 
 class M17Forms(unittest.TestCase):
@@ -183,7 +186,7 @@ class L8Words(unittest.TestCase):
         self.assertNotIn("On To fix", [x[1] for x in S.PAGE_TOOLS["Upgrades"]])
         self.assertIn("waits while <a href='/changes'>Changes to apply</a> has 2 staged changes", S.turn_on_off_html(2))
 
-    def test_clear_capitalised(self):
+    def test_clear_capitalized(self):
         import inspect
         src = inspect.getsource(S)
         self.assertNotIn(">clear</a>", src)

@@ -53,8 +53,8 @@ def fix_service(case, reports):
 class BulkHint(unittest.TestCase):
     def test_hint_while_none_is_ticked(self):
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows first (up to 200 at once</span>", html)
-        self.assertIn("<span class=tkon>Up to 200 at once</span>", html)
+        self.assertIn("<span class=tkoff>Tick rows first. </span>", html)
+        self.assertIn("<span class='mut caps'>Per press, at most: 200 to hide</span>", html)   # the cap: its own line
         self.assertIn("section:has(input.bsel:checked) form.bulk span.tkoff{display:none}", S.CSS)
         # the faded buttons stay as they were (decision 7): only the hint is new
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;", S.CSS)
@@ -62,7 +62,7 @@ class BulkHint(unittest.TestCase):
 
 class AdviceNamesRealButtons(unittest.TestCase):
     def test_queue_clean_advice_names_remove(self):
-        # behaviour, not source (inspect.getsource reads a stale line cache in the full run): a fake the queue
+        # behavior, not source (inspect.getsource reads a stale line cache in the full run): a fake the queue
         # check would remove, while queue cleaning only reports
         svc = fix_service(self, {"queue": {"rows": [{"instance": "radarr", "title": "Harbor Lights", "id": 7,
                                                      "downloadId": "abc", "category": "fake", "act": "remove",
@@ -151,9 +151,9 @@ class GroupLabel(unittest.TestCase):
     def test_hdr_row_names_the_group(self):
         svc = fix_service(self, {"hdr": {"instances": {"radarr": {"rows": [
             {"title": "Harbor Lights", "year": 2011, "range": "DV", "group": "NTb", "item_id": 5, "file_id": 50,
-             "problems": ["Dolby Vision with no HDR10 fallback: wrong colours on players without DV"]},
+             "problems": ["Dolby Vision with no HDR10 fallback: wrong colors on players without DV"]},
             {"title": "Night Ferry", "year": 2012, "range": "DV", "group": "", "item_id": 6, "file_id": 60,
-             "problems": ["Dolby Vision with no HDR10 fallback: wrong colours on players without DV"]}]}}}})
+             "problems": ["Dolby Vision with no HDR10 fallback: wrong colors on players without DV"]}]}}}})
         det = {i["what"].split(" (")[0]: i["detail"] for i in svc.fix_items() if i["area"] == "hdr"}
         self.assertIn("group NTb", det["Harbor Lights"])
         self.assertIn("no group", det["Night Ferry"])

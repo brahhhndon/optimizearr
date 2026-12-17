@@ -32,7 +32,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   library) go the same way: the config check refuses an unknown key, a condition type outside a fixed list, a regex
   that doesn't compile, a score outside ±10000 and a name the tool builds itself; `plan` lists each create or update
   (a same-named format in the arr is updated to the config's conditions), `verify` fails while a score differs, and
-  their positive scores count in the bonus stack the tier gap must stay above. Nothing deletes one: taken out of the
+  their positive scores count in the bonus stack the x265 tier gap must stay above and, in a Managed library, in the
+  room under the lowest listed x264 release (invariant I4: about 20 on Radarr, 40 on Sonarr). Nothing deletes one: taken out of the
   config it stays in the arr with its last score, under the normal rule for formats the tool doesn't build.
   A scored profile's `PUT /qualityprofile/<id>` also carries `upgradeAllowed: true` for the profiles a tiered
   library names in `score_profiles` (not Keep copies, not where `quality_profiles` sets `upgrade_allowed`), shown
@@ -85,6 +86,25 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
     Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
     Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
+  - **Your own ranks** (Ranks → Organize, 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
+    remove | up | down | place, `key` (the rank's name, for all but add), `name`, `groups` (space or comma
+    separated), `codec` = any | x265 | x264, `place` (a place token of that library's ladder, as Rank it like)) stages
+    one entry of that library's `custom_tiers` into the pending `instances.json`, never an arr call. Only a Managed
+    library of the config; Read only, Language guards only and add-on libraries are refused. Name and groups are
+    checked by fixed patterns (`CUSTOM_TIER_NAME_RX`, `CUSTOM_TIER_GROUP_RX`, ending in `\Z`); a legacy label, a group
+    in another of the library's own ranks and a group that is the only one in its x265 rank are refused. Cap: 12
+    ranks a library, 40 groups a rank, score 0 to 10000 (`custom_tier_errors`, also the config check). A group the
+    library still ranks gets a staged library rank move to `none` in the same press (the usual `/changes/move` checks,
+    `move_refusal`); the moves and the rank are written together under the pending lock, and if any part fails (the
+    staged config must load in `arrtool.Model`, build and pass the ladder invariants) everything staged by that press
+    is put back. Add, edit and remove need a confirm page (`confirmed=1`; remove is amber); up, down and place stage
+    at once (a score change of one of the owner's own rows, as Rank it like does). Journaled before the write (`custom-tier:<do>`,
+    attempt → ok / error: library, rank name, score, the groups moved and the file only). Undo: Unstage on Changes before Apply; after Apply, stage the
+    old place or Remove…, or Roll back… (instances.json is kept in `state/config-backups/`). A removed rank's format
+    is scored 0 by the next plan, never deleted.
+    Remove… doesn't take back the rank moves to `none` that adding the rank staged: its groups stay on "no rank" in
+    that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
+    says so.
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
@@ -145,6 +165,51 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   write. A quality the arr doesn't have, or sizes that would end out of order, stop the plan. Protected libraries
   refuse the key when the config loads. The pre-apply backup holds the definitions (and the profiles), and restore
   writes them back. No schedule writes it: only the owner's apply.
+
+### The file marker and its two-round rollout (1.0.9)
+
+No new write shape: the 1.0.9 formats (`File on disk`, the three `x264 Bluray size` formats, `x264 Bluray (other group,
+release)`, `x264 kept (listed group)`, `x264 kept WEB file, no service tag`, and the file-only condition on the Large
+x264 formats) are ordinary custom-format and profile-score writes through plan → apply → verify. Only a **tiered**
+(Managed) library gets them; ladder, add-on and Read only libraries get nothing new. `File on disk` scores 0
+everywhere.
+
+- **Round 1.** `plan` finds no `File on disk` (or one whose condition differs) and plans only that format and its
+  0-point profile items. Everything else is held and printed as one note ("held until round 2: N format, M profile
+  changes (the file marker must be proven first)"). Applies to a new library too. It changes no score.
+- **Round 2.** With the marker there and the rest missing, `plan` reads the live arr first (GETs it already uses:
+  `/customformat`, `/moviefile` or `/episodefile`, `/parse`): up to 3 stored files list `File on disk`, and `/parse` of
+  a test release title, with and without `.mkv`, does not. Pass: the full desired state is planned. Fail: `plan`
+  **refuses** (`Abort`) and says which check failed and the way out, `instances.<name>.features.file_marker: false`
+  (keeps 1.0.9 without the size rules and without the marker; nothing has changed). A library with no file yet
+  proceeds with a note, and `verify` checks the marker once one exists. `apply` re-checks right before it writes
+  round 2. The stage is read from the live arr each time, never stored: it is in the plan's ops (`rollout`), so
+  apply's re-derived ops must match it. It is not in `desired_hash`: a verify pass between the rounds stores
+  `rollout_pending` in `verified.json`, and the round-2 apply drops `verified.json` (as every apply does), so the
+  sweep stays locked until verify passes again after round 2.
+- **Between the rounds** `verify` runs its usual cases plus X9 a, b and d, passes with `warn ROLLOUT: round 2 of 2
+  pending on <library>: plan and Apply again` and prints `VERIFY PASSED - sweep unlocked ... (rollout round 2
+  pending: <libraries>)`; that is safe because round 1 changes no score. The plan holds every change between the
+  rounds, so "live differs from desired" can't see a hand edit there: each apply records, per held library, a hash of
+  the arr's formats, profiles, quality sizes, media management, delay and release profiles and tags as it left them
+  (`applied.json` `rollout_held`, the plan fingerprint), and verify **fails** (sweep locked) while live differs from
+  it, or when there is no record (round 1 applied by an older build): plan and Apply round 2, whose plan shows every
+  change. `drift` exits 1 ("changes pending", rollout round 2 pending): never "done".
+- **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
+  every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
+  group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
+  of `File on disk`, `Large x264 (other group)`, `Large x264 Bluray source`, `x264 kept (listed group)`. Only the
+  `File on disk` part of d can really fail: `/parse` sends no size and the test group (NOGRP) is unlisted, so the
+  Large and kept formats can't match the test title whatever the marker does; d proves that the arr strips the
+  extension from a release title. The offline tests (MemArr) prove the code path, not the arr's parser; e. one big
+  unknown-group x264 file lists `Large x264 (other group)` (a note if none); f. a count of files whose extension is
+  not in the marker's list (they score as releases; a note, never a failure). Any failure: VERIFY FAILED, sweep
+  locked.
+- `large264: false` on an instance removes the three Large formats and the lift, and gives the size bands to listed
+  groups only (nothing would give an unknown group's file its band back); `features.file_marker: false`
+  removes every format above and the file-only condition, and keeps the re-scored x264 tiers, Hulu and LEGACY264.
+- The `dist/` exports for Recyclarr, Configarr and Profilarr are not gated: importing them gives file-only Large x264
+  and the size rules at once, in one sync.
 
 ## The page's own config (Settings)
 
@@ -551,6 +616,14 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   again on Keys.
 - **Status → Hide** on the Setup line (`POST /status/hide-setup`, no fields) writes only the page's own
   `state/setup-banner.json` (the setup progress it was hidden at). It comes back when a step is done or undone.
+- **Apps → Recommendations → This is mine, stop telling me** (`POST /apps/recommendation`, `key` and `hide` only:
+  `key` one of the curated tools or generic cards in code, `REC_KEYS`; `hide` `1` or `0`; any other field refuses the
+  form) writes only the page's own state: `rec:<key>` in the same ignored map as To fix's Hide for good
+  (`service.json`), and one `STATE` row in that day's actions journal. **Show again** under *Hidden* takes it out.
+  Nothing is sent to any app: Recommendations is read only and suggestion only, from local data (each arr's
+  connections in the `arr-settings` snapshot, Look for apps' last answer kept in `state/apps-seen.json`, the queue
+  report's grab loops and Check for edits' last summary); it never changes another app's settings or logins.
+  Undo: Show again.
 
 ### Report only (Settings → General)
 
@@ -563,9 +636,15 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   loads the config (`REPORT_ONLY`), so a CLI run reads it too.
 - The service: the page's write POSTs (`REPORT_ONLY_POSTS`, Apply to all and its Undo all included), Recommended
   setup's Apply the ticked… (its Check my setup again still runs: it only reads), Keep it fixed's date fix config
-  save, and every `/act` that isn't a read are refused (409, "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list (a report); the
-  upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's holds say
-  "writes held: Report only is on". A banner on every page says it is on.
+  save, To fix's bulk commands except Skip the ticked for 30 days…, and every `/act` that isn't a read or the Skip
+  family are refused (409, "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list
+  (a report); the upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's
+  holds say "writes held: Report only is on". A banner on every page says it is on.
+- **Skip works while Report only is on** (owner decision, 1.0.9), single and bulk: Skip in upgrade search, Stop
+  skipping, Skip the whole series, Stop skipping the series (`ACT_REPORT_ONLY_OK`: `snooze`, `unsnooze`,
+  `snooze-series`, `unsnooze-series`) and **Skip the ticked for 30 days…**. They only hide rows here: they write
+  `sweep-meta.json` and the journal (`sweep_snooze`, `sweep_snooze_series`), never an app, so arrtool's
+  `report_only_gate` has nothing to stop. Their rate limits, journal, cap and the bulk tick box are unchanged.
 - Turning it **on** is a plain config save (backup, model check). Turning it **off** is a red danger confirm with
   its own tick box (`REPORT_ONLY_UNDERSTOOD`), checked by the service; Roll back to a config that has it off when the
   live one has it on lists it among the writers it turns on. Undo: turn it on again.
@@ -610,7 +689,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already
   queued or running); every page POST, button and Settings section has a row in those tables, or `()` with the reason
   (a test checks none is missing). A save's config check (verify) waits until nothing is staged and is the real check:
-  nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page.
+  nothing marks it passed. **Run all** buttons post `job=run-all-…` to `/jobs/run`, with no confirm page (the update
+  bar's `run-all-update` queues the new and out of date checks, the same list; Tasks' Running and queued section
+  only reads the queue).
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
   page button), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
@@ -751,9 +832,65 @@ These may act on any library in the config, protect mode included, unless noted.
   `plex-addedat-*.jsonl` journal so `plex-addedat --undo` covers it) or one Jellyfin/Emby item (`ms-fix-date`).
 
 Never add a delete of a title or more than one file, a profile, format, tag, path or settings change (beyond the Apps
-fix buttons), a bulk search, monitor change, rename or unblock, a Usenet blocklist or client delete, or another app
-to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent, quarantine) and in
-Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), each with its own cap and confirm. They have no undo apart from the date fixes, Stop skipping and the Apps fix buttons.
+fix buttons), a bulk monitor-on, rename beyond Rename selected… or unblock, a Usenet blocklist or client delete, or
+another app to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent,
+quarantine), in Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), and in To fix's
+bulk forms of the one-title commands below, each with its own cap and confirm. They have no undo apart from the date
+fixes, Stop skipping and the Apps fix buttons.
+
+### To fix's bulk forms of the one-title commands (`/fix/bulk-act`, 1.0.9)
+
+Each To fix section has one bulk bar (`bulk_bar`: the form its tick boxes belong to, sticky while a row is ticked, "N
+ticked" counted by CSS, Select all in this section and Select all N in this group). Beside Hide selected and Stage
+selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at least one row of the section offers
+(`FIX_BULK_BUTTONS`: one line a list). Each is the bulk form of a single command above, and nothing else:
+
+| Button | The single command | Cap a press (`arrtool.BULK_ACT_MAX`) | Undo |
+|---|---|---|---|
+| **Search the ticked…** | Search now / Search season N / Search episode (`search`, `episode-search`) | 10 | none: a search can't be taken back; a download it starts shows on Queue |
+| **Search subtitles for the ticked…** | Bazarr's Search subtitles (`subs`) | 10 | none here: delete a subtitle in Bazarr |
+| **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
+| **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
+| **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
+| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
+
+- **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
+  each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
+  (`fix_row_bulk_fs`), never from the request; a group row stands for its titles; a hidden row and a Broken now row
+  have none. A ticked row without that button is listed as left out, with why.
+- **Confirm:** the first press shows a blue confirm page (`render_fix_bulk_confirm`) listing every command (title,
+  library, what is sent), the rows left out, the cap and the commands past it, and the three lines (what happens,
+  what stays, undo). It sends nothing. The confirm carries each listed command's fingerprint (`cmd=`,
+  `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
+- **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
+  go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
+  names the count too (**Search 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows the
+  same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes `--understood`
+  with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads anything.
+- **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
+  didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
+  Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
+  `ACT_BURST` rate limits, `act_slots`), one after another, behind the Working… page; one refusal doesn't stop the
+  others, and the result names each one not sent.
+- **Cap, in the service and in arrtool:** the service counts the press and sends at most the kind's cap (the rest
+  are counted on the confirm).
+  Each command passes `--bulk=N`: the count the service made.
+  `arrtool act` can only check the count it is given: it refuses a command with no bulk form, or a count past
+  `BULK_ACT_MAX` for it (`bulk_act_refusal`), before it reads or writes anything.
+- **Libraries in the confirm's list:** each `cmd=` names its library with arrtool's own instance-name pattern
+  (`INSTANCE_NAME_RX`). Only **Refresh the ticked in Plex…** leaves it empty: a Plex item is its ratingKey alone.
+- **Journal:** each command is journaled by `arrtool act` as the single one is (attempt, then ok / error), and the
+  service log notes the press first.
+- **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
+- Refused without a page password (the buttons show, off), for a viewer and cross-origin.
+- **Report only:** while it is on, every kind that sends to an app (search, subs, refresh, plex-refresh, unmonitor)
+  and any kind that isn't one is refused, its confirm page included (409, checked by kind in `_fix_bulk_act_post` and
+  `fix_bulk_send`, `FIX_BULK_REPORT_ONLY_KINDS`). Only **Skip the ticked for 30 days…** (`snooze`) still works (owner
+  decision, 1.0.9, like the row's own Skip): it only hides rows here, writing this tool's own state and never an app,
+  with the same cap, tick box, journal and rate limits. `arrtool act` checks it too: an `--bulk` command other than
+  `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
+- Never a schedule, Run now or webhook. Never a delete, move, removal, grab, import or monitor
+  turned on: those stay one at a time (or on their own bulk pages).
 
 ## Apps fix buttons
 
@@ -918,7 +1055,7 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 | `keep_fixed.prefer_torrent` | Delay profiles preferring Usenet → torrent, only in a library with no Usenet download client at all and a torrent one on (read again before each write) | `delay-protocol`'s field shape (`PUT /api/v3/delayprofile/{id}`, `preferredProtocol`) | 20 | Apps → Changed from this page |
 | `keep_fixed.date_fix_libraries` | A Plex/Jellyfin/Emby library a Radarr/Sonarr library newly feeds (`media_known_libraries`) is added to that server's `sections` list. Only a list the owner already saved; the ones not ticked when the switch was turned on stay the owner's | the service's own config save (`save_config`: model check, the old file in `state/config-backups/`), journaled in `journals/keep-fixed-*.jsonl` | 10 | untick it on the server card's library list (it then stays off), or Config backups → Roll back |
 | `keep_fixed.indexer_priorities` | Weekly, each Prowlarr indexer's priority moves toward the scorecard's suggestion, at most 5 a week (`KEEP_FIXED_STEP`); one changed in Prowlarr since the scorecard, or since this switch set it, stays | `indexer-priority`'s field shape (`PUT /api/v1/indexer/{id}`, `priority`), journaled as that fix with `via: keep-fixed` | 20 | Apps → Changed from this page |
-| `keep_fixed.fake_4k_labels` | Files labelled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
+| `keep_fixed.fake_4k_labels` | Files labeled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
 | `keep_fixed.audio_language` | Files with no track in a wanted language get the low score (the ones there now, oldest found first, then new ones), only when the title's original language (as the arr reports it) is a wanted one; a title first made in another language never | `relabel-replace --file LIB:FILE:LABEL:no-language … --apply --understood --max=50` | 50 | Activity log → Undo this run… (`replace-label-*` journal) |
 
 The page links each single fix to its switch: **Keep this fixed** beside Apps' Turn it on… and Prefer torrent…,
@@ -978,7 +1115,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
     request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
-  - A file labelled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
+  - A file labeled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
     naming format carries `{Release Group}`, so a rename would write the label into the file name. `rename-plan`
     lists such files in `rename-plan.json` (`tool_labels`) with that reason; they are never in its mis-scored list.
   - **I checked the pilot**: a required tick box; it records the pilot's naming hash in
@@ -1201,7 +1338,7 @@ the arr labels Remux-1080p / Remux-2160p that is an encode.
 
 ### Set the quality label from To fix (the page's "Set to 1080p…")
 
-To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labelled
+To fix → **4K HDR** (`area=hdr`, from hdr-audit): a file the arr labels 2160p whose measured video is smaller ("labeled
 2160p but the video is 1920x800: not a 4K file"). The arr counts it as 4K, so the profile's cutoff and upgrades treat
 it wrongly.
 
@@ -1627,7 +1764,7 @@ named per file in the confirm, the journal and the undo):
   the median GB/h of the library's other `LEGACY265` files at that resolution and codec (at least 5): group-audit's
   own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
   `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
-  cap of 300 as before. A legacy-labelled row there gets only this button, never the red **Replace file…** the
+  cap of 300 as before. A legacy-labeled row there gets only this button, never the red **Replace file…** the
   real groups' rows have.
 
 The button gives such a file the label `LEGACYREPLACE`: its own format (plan → apply, `data/tiers.json`
@@ -1636,9 +1773,9 @@ pace.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labelled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
-| Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labelled file of the ticked rows |
-| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labelled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
+| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labeled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
+| Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labeled file of the ticked rows |
+| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labeled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.
@@ -1695,7 +1832,7 @@ pace.
 - **Undo:** **Undo this run…** on Activity log → Undo (Runs you can undo), the journal-undo gate of "Undo a
   media-server run" above with this journal kind added (`undo_spec`: only `replace-label-YYYYmmdd-HHMMSS.jsonl` in the
   service's own journals folder). Its first press runs `relabel-replace --undo JOURNAL --page` (a dry run) and lists
-  each file still labelled `LEGACYREPLACE`, now → after, on the danger confirm with *I read the list: undo these
+  each file still labeled `LEGACYREPLACE`, now → after, on the danger confirm with *I read the list: undo these
   changes*; the service and arrtool (`--page --apply` refuses without `--understood`) both check the tick box. The
   apply reads each file again right before its write and leaves one whose label changed since (an upgrade replaced
   it: a new file id, counted as no longer there); only back to a legacy label; at most 200 files a run; journaled in
@@ -1722,6 +1859,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 |---|---|---|---|
 | Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
 | Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
+| Let the upgrade search replace the ticked… / try other copies of the ticked… (1.0.9) | the Dubbed and Foreign-language sections' bulk bar, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row (up to 200 row ids, `REALLOW_FORM_MAX`) | the same, with every ticked row's files: at most 50 files a press |
 
 - **Off by default:** `sub_audit.low_score_real_groups` (a writer switch, `PAGE_SWITCHES`, `WRITER_SWITCH_KEYS`: Settings
   → Rules → Subtitle check → **Turn the low score for these files on…**, a red confirm with its tick box; **Turn
@@ -1755,11 +1893,14 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
   blocklisted, it says the upgrade search can grab that same release again and that Looping titles shows it if so
   (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
-  subtitles, so the new copy may arrive without them too (N4). The tick box is *I read the list and the warnings:
-  give these files the low score, so the upgrade search replaces them*; the service refuses without it, and arrtool
-  refuses `relabel-real --apply` without `--understood` before it reads anything.
+  subtitles, so the new copy may arrive without them too (N4). The tick box is *I checked the list and the warnings:
+  give these N files the low score, so the upgrade search replaces them* (with the count, `realow_check`; the row and
+  the bar's bulk press alike); the service refuses without it, and arrtool refuses `relabel-real --apply` without
+  `--understood` before it reads anything.
 - **Cap:** at most 50 files a press (`REALLOW_MAX`): the service passes no more (the rest are counted) and arrtool
-  refuses more `--file`s and stops at `--max`.
+  refuses more `--file`s and stops at `--max`. The bar's bulk press is the same gate with more row ids: the same cap,
+  confirm, switch, re-check, journal and Undo this run…; the files past 50 are counted on the confirm ("press again
+  for them after this"), and a ticked row it can't act on is listed under Left as they are with why.
 - **Re-check:** the dry run and the apply each read the file again and leave it alone when its id or group differs
   from what the check saw, or its reason no longer holds (its audio, an embedded subtitle, or for `no-subtitle` an
   external one Bazarr knows now), or any condition above; the apply reads it once more right before its write.
@@ -1767,7 +1908,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   file id, the title, the reason, `releaseGroup` after and before only, `kind: replace-real`; never the record.
 - **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `replace-real-YYYYmmdd-HHMMSS.jsonl` in the
   service's own journals folder): `relabel-real --undo JOURNAL --page` (a dry run), then `… --apply --understood` on
-  the danger confirm. It puts the journal's old release group back exactly, on each file still labelled
+  the danger confirm. It puts the journal's old release group back exactly, on each file still labeled
   `LEGACYREPLACE` (a file whose label changed since, or that was replaced, is left), at most 200 files a run
   (`REALLOW_UNDO_MAX`), journaled in `replace-real-undo-….jsonl`. A file already replaced stays replaced.
 - **The label is never undone or flagged** (building block 8, `tool_set_label`): group-audit never lists a
@@ -1790,7 +1931,7 @@ starting app said it, and the arr may have applied the write.
   the run expected.
   - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files); `relabel-hq`: a big x264 file (at or above
     `hq_gbh` GB/h, under the Large x264 size, not a low-quality group) → `LEGACY264HQ`.
-  - `relabel-replace` (`replace-label-…jsonl`): a legacy-labelled file whose first audio track isn't a wanted language
+  - `relabel-replace` (`replace-label-…jsonl`): a legacy-labeled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
   - `relabel-real` (`replace-real-…jsonl`): a file with a real release group that is dubbed, or foreign-language with
@@ -1850,7 +1991,7 @@ starting app said it, and the arr may have applied the write.
   - Undo: `repair-quality --undo JOURNAL` (dry run), then `--apply`: puts back the old quality of each file still at
     the quality the run set (one changed since stays), then renames them. Its writes go in `quality-undo-…jsonl`.
     `undo-labels` leaves these rows alone and says so.
-- **fix-resolution-label** (`res-label-…jsonl`): files labelled 2160p whose video is smaller get the label of the
+- **fix-resolution-label** (`res-label-…jsonl`): files labeled 2160p whose video is smaller get the label of the
   same source at the measured size, through repair-quality's editor shape; the page's **Set to 1080p…** (see "Set the
   quality label from To fix" above for the gate, cap, journal and undo).
 - **restore BACKUP --apply --understood** (`--understood` required: the dry run was read): refused while the sweep

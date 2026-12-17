@@ -220,7 +220,7 @@ class Wanted(unittest.TestCase):
 class Search(unittest.TestCase):
     """G19"""
 
-    def test_need_unraid_is_grey(self):
+    def test_need_unraid_is_gray(self):
         guards = [{"guard": "queue", "state": "ok", "detail": "9 downloads (limit 25)"}] + [
             {"guard": g, "state": "n/a", "detail": "static connection: can't run here"} for g in ("cache", "mover",
                                                                                                   "parity")]

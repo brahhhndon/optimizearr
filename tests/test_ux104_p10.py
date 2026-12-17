@@ -104,7 +104,7 @@ class Copies(Auth):
         self.FILES = self.FILES[:2] + [frow("radarr-kids", 7, 71, "Quiet Orchard", 8e9, 101)]
         g = S.storage_copies(self.FILES, "")[0]
         self.assertFalse(S.copies_is_4k_pair(g))
-        self.assertEqual(S.copies_same_kind(g), ["radarr-kids"])           # the smaller HD copy, not the 4K's neighbour
+        self.assertEqual(S.copies_same_kind(g), ["radarr-kids"])           # the smaller HD copy, not the 4K's neighbor
         self.assertEqual(S.copies_back(g), 8e9)
         self.assertEqual(S.copies_smaller_words(g), "The radarr-kids copy: 8.0\xa0GB back")
         h = self.page({})

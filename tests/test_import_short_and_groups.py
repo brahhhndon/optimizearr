@@ -75,7 +75,7 @@ class SmallBitrate(unittest.TestCase):
     def test_measured_resolution_and_the_hevc_movie_floor(self):
         mi = {"runTime": "2:00:00", "audioCodec": "EAC3", "audioChannels": 6, "resolution": "1280x720"}
         f = {"id": 1, "size": 500e6, "quality": {"quality": {"resolution": 1080}}, "mediaInfo": dict(mi)}  # 0.56
-        # labelled 1080p but measured 720p: the 1080p floor doesn't apply (the label is its own problem)
+        # labeled 1080p but measured 720p: the 1080p floor doesn't apply (the label is its own problem)
         self.assertFalse(any("Mbit/s" in p for p in T.file_problems(f, 120, "radarr")))
         hd = dict(f, mediaInfo=dict(mi, resolution="1920x800"))
         self.assertTrue(any("Mbit/s" in p for p in T.file_problems(hd, 120, "radarr")))       # x264: under 0.8

@@ -292,7 +292,7 @@ class NotificationsTab(unittest.TestCase):
 class IntegrationCards(unittest.TestCase):
     def test_queue_rules_show_their_defaults_and_where_removals_turn_on(self):
         html = S._integration_card("queue_clean", None, None, None)
-        # 1.0.5 (owner's call): the default is the field's grey placeholder, said once
+        # 1.0.5 (owner's call): the default is the field's gray placeholder, said once
         self.assertIn("name='strikes' value='' size=20 type=number min=1 max=50 placeholder='3 (default)'>", html)
         self.assertNotIn("Blank: 3 (the default).", html)
         self.assertIn("<option value=default selected>default (on)</option>", html)    # remove_from_client
@@ -304,7 +304,7 @@ class IntegrationCards(unittest.TestCase):
         self.assertIn("Either an API key (qBittorrent 5.2 and later) or a user name and password", html)
         self.assertIn("e.g. http://192.168.1.10:8080", html)              # examples under the field (6.2)
         self.assertIn("e.g. /downloads = /mnt/user/downloads", html)
-        # no grey example; only the number field's default (1.0.5)
+        # no gray example; only the number field's default (1.0.5)
         self.assertEqual(re.findall(r"placeholder='([^']*)'", html), ["20 (default)"])
 
     def test_seen_indexers_are_tick_boxes_merged_on_save(self):
@@ -359,7 +359,7 @@ class KeysAndWebhooks(unittest.TestCase):
         hooks = [{"source": "tautulli", "label": "Tautulli", "set": False, "ready": False, "count": 0},
                  {"source": "radarr", "label": "Radarr", "set": False, "ready": True, "count": 0}]
         html = S.render_webhooks(hooks, "password")
-        # C22 (1.0.8): no greyed Create that looks like the live one: the step that comes first, as a link
+        # C22 (1.0.8): no grayed Create that looks like the live one: the step that comes first, as a link
         self.assertIn("Create needs Tautulli first: <a class=nw href='/settings?tab=integrations&amp;open=tautulli"
                       "#int-tautulli'>Set up Tautulli →</a>", html)
         self.assertEqual(html.count("<button disabled"), 0)

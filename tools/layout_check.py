@@ -22,13 +22,14 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              of a crowded row is narrow on a phone. Also a table cell holding COLUMN_MIN_CHARS+ characters wrapped to COLUMN_MIN_LINES+
              lines that is under COLUMN_MAX_SHARE of its row's width while a sibling cell in that row is at least
              COLUMN_RATIO times wider and fits its own text in COLUMN_SIBLING_LINES lines or fewer (a text column
-             starved by its neighbours). Only the outermost squeezed box of a nest is reported.
+             starved by its neighbors). Only the outermost squeezed box of a nest is reported.
   overflow   The document scrolls sideways (scrollWidth wider than the viewport), or a visible element's box runs past
              the viewport's left or right edge by more than OVERFLOW_TOL px while no ancestor scrolls or clips it
              sideways. Elements entirely off screen (skip links, visually hidden text) are not counted; only the
              outermost offender of a nest is reported.
   overlap    Two interactive elements (a, button, input, select, textarea, summary) whose line boxes overlap by at
-             least OVERLAP_MIN px both ways, where neither contains the other. Padding on an element with no
+             least OVERLAP_MIN px both ways, where neither contains the other. Each box is first cut to the
+             ancestors that clip its overflow (a Read more clamp): the part cut off is not on screen. Padding on an element with no
              background or border counts as tap area, not box, so it is left out. Pinned (fixed/sticky) elements are only
              compared with other pinned elements, since the page scrolls under them.
   spill      A table cell whose content runs past its own right edge into the next column by more than SPILL_MIN_PX px
@@ -40,12 +41,22 @@ The rules (each finding names the page, the width, a CSS selector path to the el
   sticky     A sticky table header cell that, with the page at the top, sits more than STICKY_TOL px below its own
              table's top: its sticky offset is measured from a card that keeps its own scroll, not the window, so it
              covers the first rows (1.0.8's Ranks ladder hid rank 3 under its header).
+  bar        A sticky bulk bar (form.bulk.stick) that is not sticky, or that sits inside a box that scrolls or hides
+             its overflow (any overflow but visible or clip): it would stick to that box, not the window, so it never
+             stays in view (1.0.9's bars stuck nowhere: their card scrolled sideways). On a phone (760 px or less)
+             a bar whose section has nothing ticked sits at the end of its list on purpose, so it is checked only
+             in the pass with every row ticked.
+  cut        A button, field, summary or a.btn that a box which hides its overflow (hidden or clip, so no scrolling
+             reaches it) cuts by more than CUT_MIN_PX px either way: a control a reader can't see whole or can't
+             reach. (The overlap rule leaves out what such a box hides; this one reports the control itself.)
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
 
 The page itself runs no JavaScript (its CSP has no script source); the measurements run through Runtime.evaluate,
 which DevTools runs outside the page's CSP. Closed <details> folds are measured closed, then again open (all opened
-at once; the open pass skips the overlap rule, since opened menus are meant to sit over the page).
+at once; the open pass skips the overlap rule, since opened menus are meant to sit over the page). The open pass also
+ticks every row tick box (input.bsel: the bulk bars' ticked state, Leaving Soon's bar shows only then) and turns the
+light theme on (html[data-theme=light]), so the second look covers those states without another load.
 
 Nothing here contacts a host but 127.0.0.1: Chrome runs with its background networking off and a resolver that
 maps every other name to nothing."""
@@ -73,6 +84,7 @@ CLIP_MIN_PX = 24
 CLIP_MIN_SHARE = 0.10
 HTTP_FAIL = 500
 STICKY_TOL = 2               # px a sticky header may sit below its table's top at scroll 0
+CUT_MIN_PX = 4               # px of a control a hiding box may cut (a border, subpixel rounding)
 
 # a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
 # Next time under Run now) and a phone
@@ -344,7 +356,12 @@ MEASURE_JS = r"""
 (async (openAll) => {
   await document.fonts.ready;
   const D = document.documentElement, VW = D.clientWidth;
-  if (openAll) for (const d of document.querySelectorAll('details:not([open])')) d.open = true;
+  if (openAll) {
+    for (const d of document.querySelectorAll('details:not([open])')) d.open = true;
+    // the second look: every row ticked (the bulk bars' ticked state) and the light theme
+    for (const b of document.querySelectorAll('input.bsel')) b.checked = true;
+    D.dataset.theme = 'light';
+  }
   // let the page settle: two frames, then every finite animation or transition (folds animate as they open)
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   const finite = document.getAnimations().filter(a => isFinite(a.effect && a.effect.getComputedTiming().endTime));
@@ -356,7 +373,9 @@ MEASURE_JS = r"""
     const parts = [];
     while (el && el.nodeType === 1 && el !== D) {
       let s = el.tagName.toLowerCase();
-      if (el.id) { parts.unshift(s + '#' + el.id); break; }
+      // the attribute, not el.id: a form with a field named "id" answers el.id with that field
+      const id = el.getAttribute('id');
+      if (id) { parts.unshift(s + '#' + id); break; }
       const cls = [...el.classList].slice(0, 2);
       if (cls.length) s += '.' + cls.join('.');
       const p = el.parentElement;
@@ -390,7 +409,7 @@ MEASURE_JS = r"""
   const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
-               clipped: [], spill: [], inter: [], links: [], sticky: []};
+               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -452,6 +471,45 @@ MEASURE_JS = r"""
     }
     window.scrollTo(sx, sy);
   }
+  // sticky bulk bars: sticky, and no box between them and the window that scrolls or hides its overflow
+  for (const f of document.querySelectorAll('form.bulk.stick')) {
+    if (!shown(f)) continue;
+    // a phone's bar sticks only while a row of its section is ticked (unticked it sits at the end of its list)
+    const sec = f.closest('section');
+    if (innerWidth <= 760 && !(sec && sec.querySelector('input.bsel:checked'))) continue;
+    const pos = cs(f).position;
+    let holder = null;
+    for (let a = f.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {
+      const c = cs(a);
+      if (![c.overflowX, c.overflowY].every(v => v === 'visible' || v === 'clip')) { holder = a; break; }
+    }
+    if (pos !== 'sticky' || holder)
+      out.bars.push({sel: sel(f), pos, holder: holder ? sel(holder) : null,
+                     ov: holder ? cs(holder).overflowX + '/' + cs(holder).overflowY : ''});
+  }
+  // controls a box that hides its overflow (no scrolling reaches the rest) cuts: the box a reader sees of each
+  for (const el of document.querySelectorAll('button,select,textarea,summary,a.btn,input:not([type=hidden])')) {
+    if (!shown(el) || parseFloat(cs(el).opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) continue;
+    let box = [r.left, r.top, r.right, r.bottom];
+    for (let a = el.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {
+      const c = cs(a);
+      // only along an axis that hides: a box that scrolls that way lets a reader reach the rest
+      const hx = c.overflowX === 'hidden' || c.overflowX === 'clip', hy = c.overflowY === 'hidden' || c.overflowY === 'clip';
+      if (hx || hy) {
+        const q = a.getBoundingClientRect();
+        box = [hx ? Math.max(box[0], q.left) : box[0], hy ? Math.max(box[1], q.top) : box[1],
+               hx ? Math.min(box[2], q.right) : box[2], hy ? Math.min(box[3], q.bottom) : box[3]];
+      }
+      if (c.position === 'absolute' || c.position === 'fixed') break;
+    }
+    const w = Math.max(0, box[2] - box[0]), h = Math.max(0, box[3] - box[1]);
+    const cutw = Math.round(r.width - w), cuth = Math.round(r.height - h);
+    if (cutw > 0 || cuth > 0)
+      out.cut.push({sel: sel(el), w: Math.round(r.width), h: Math.round(r.height), cutw, cuth,
+                    text: (words(el) || el.getAttribute('aria-label') || '').slice(0, 60)});
+  }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
     const cells = [...tr.children].filter(c => c.tagName === 'TD' || c.tagName === 'TH');
@@ -475,6 +533,22 @@ MEASURE_JS = r"""
       const v = p === 'fixed' || p === 'sticky' || isPinned(el.parentElement);
       pinned.set(el, v); return v;
     };
+    // the part of an element its clipping ancestors (overflow other than visible) let through: text a Read more
+    // clamp cuts off is not on screen, so it overlaps nothing. Only ancestors in the element's normal flow count:
+    // an absolute or fixed box on the way may escape them, so the walk stops there (no cut is the strict reading)
+    const clipOf = el => {
+      let box = null;
+      for (let e = el; e && e !== D && e !== document.body; e = e.parentElement) {
+        const c = cs(e);
+        if (e !== el && (c.overflowX !== 'visible' || c.overflowY !== 'visible')) {
+          const r = e.getBoundingClientRect();
+          box = box ? [Math.max(box[0], r.left), Math.max(box[1], r.top), Math.min(box[2], r.right),
+                       Math.min(box[3], r.bottom)] : [r.left, r.top, r.right, r.bottom];
+        }
+        if (c.position === 'absolute' || c.position === 'fixed') break;
+      }
+      return box;
+    };
     list.forEach((el, i) => {
       if (!shown(el) || parseFloat(cs(el).opacity) === 0) return;
       // the box a reader sees: padding with no background or border around it only widens the tap area
@@ -484,9 +558,13 @@ MEASURE_JS = r"""
         !parseFloat(c.borderRightWidth);
       const pad = k => bare ? parseFloat(c['padding' + k]) || 0 : 0;
       const rs = [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      const cut = clipOf(el);
       const rects = rs.map((r, j) => [Math.round(r.left + (j === 0 ? pad('Left') : 0)), Math.round(r.top + pad('Top')),
                                       Math.round(r.right - (j === rs.length - 1 ? pad('Right') : 0)),
-                                      Math.round(r.bottom - pad('Bottom'))]);
+                                      Math.round(r.bottom - pad('Bottom'))])
+        .map(b => cut ? [Math.max(b[0], cut[0]), Math.max(b[1], cut[1]), Math.min(b[2], cut[2]), Math.min(b[3], cut[3])]
+                      : b)
+        .filter(b => b[2] - b[0] > 1 && b[3] - b[1] > 1);
       if (!rects.length) return;
       const anc = [];
       for (let a = el.parentElement; a; a = a.parentElement) if (idx.has(a)) anc.push(idx.get(a));
@@ -636,7 +714,29 @@ def rule_sticky(m):
     return uniq
 
 
-RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky)
+def rule_bar(m):
+    out = []
+    for b in m.get("bars", []):
+        if b.get("pos") != "sticky":
+            why = f"it is position: {b.get('pos')}, not sticky"
+        else:
+            why = f"{b['holder']} ({b['ov']}) holds it: it sticks to that box, not the window"
+        out.append(dict(rule="bar", sel=b["sel"], detail=f"a sticky bulk bar that never stays in view: {why}"))
+    return out
+
+
+def rule_cut(m):
+    out = []
+    for c in m.get("cut", []):
+        if max(c["cutw"], c["cuth"]) <= CUT_MIN_PX:
+            continue
+        out.append(dict(rule="cut", sel=c["sel"],
+                        detail=f"a {c['w']}x{c['h']}px control cut by {c['cutw']}px across and {c['cuth']}px down by "
+                               f"a box that hides its overflow: {c['text']!r}"))
+    return _outermost(out)
+
+
+RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut)
 
 
 def check(m, overlap=True):

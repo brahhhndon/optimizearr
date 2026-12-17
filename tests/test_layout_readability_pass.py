@@ -48,7 +48,7 @@ class IntegrationCards(unittest.TestCase):
 
     def test_empty_number_fields_show_their_default(self):
         html = S.render_integration_forms(integ_view())
-        # 1.0.5 (owner's call, reversing 6.2): a number's default is its grey placeholder, and not said again
+        # 1.0.5 (owner's call, reversing 6.2): a number's default is its gray placeholder, and not said again
         self.assertIn("name='min_score' value='' size=20 type=number min=0 max=100 placeholder='80 (default)'>"
                       "<span class=fhelp>", html)
         for frag in ("placeholder='24 (default)'", "placeholder='365 (default)'", "placeholder='6 (default)'",

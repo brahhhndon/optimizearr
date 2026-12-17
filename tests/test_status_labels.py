@@ -79,7 +79,7 @@ class Tiles(unittest.TestCase):
         h = S.status_tiles(st)
         self.assertIn("<span>sonarr-anime: 1 warning</span>", h)
         self.assertIn(S._e('sonarr-anime: ' + msg) + "'", h)                    # the message is the hover text
-        # two lines at most, never the whole row stretched; six tiles fit a laptop row; the value takes its colour
+        # two lines at most, never the whole row stretched; six tiles fit a laptop row; the value takes its color
         self.assertIn("a.tile span:last-child{display:-webkit-box;-webkit-line-clamp:2", S.CSS)
         self.assertIn("minmax(170px,1fr)", S.CSS)
         self.assertIn("a.tile.ok b{color:var(--ok)}", S.CSS)

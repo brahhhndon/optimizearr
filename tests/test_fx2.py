@@ -13,7 +13,7 @@ import service as S  # noqa: E402
 
 
 class SetAllNeedsNoTick(unittest.TestCase):
-    """1: Set all N to 1080p… acts on the whole list, so the nothing-ticked rule doesn't grey it out"""
+    """1: Set all N to 1080p… acts on the whole list, so the nothing-ticked rule doesn't gray it out"""
     def test_css_exempts_whole_list_buttons(self):
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;"
                       "pointer-events:none}", S.CSS)
@@ -27,7 +27,7 @@ class SetAllNeedsNoTick(unittest.TestCase):
         b = S.reslabel_bulk_button(items)
         self.assertIn("<button class=whole formaction=", b)
         self.assertIn("Set all 2 to 1080p…", b)
-        # the ticked-rows button stays greyed until a row is ticked
+        # the ticked-rows button stays grayed until a row is ticked
         self.assertIn("<button formaction='" + S.RESLABEL_POST + "' title='Sets the quality label of the ticked", b)
         S.PAGE_AUTH_FN = lambda: None
         self.assertIn("<button class=whole disabled", S.reslabel_bulk_button(items))

@@ -106,7 +106,7 @@ class Palette(unittest.TestCase):
                 self.assertGreaterEqual(ratio(t["onfill"], t[fill]), 4.5, (theme, fill))
 
     def test_status_pills_read_on_their_tint(self):
-        """dark: the state colour on a 15% tint; light: a 10% tint and the text 85% state colour, 15% --hi"""
+        """dark: the state color on a 15% tint; light: a 10% tint and the text 85% state color, 15% --hi"""
         self.assertIn("background:color-mix(in srgb,var(--c) 15%,transparent)", S.CSS)
         self.assertIn(":where(html[data-theme=light]) .content .pill:not(.zz){background:color-mix(in srgb,var(--c) 10%,"
                       "transparent);color:color-mix(in srgb,var(--c) 85%,var(--hi))}", S.CSS)
@@ -125,8 +125,8 @@ class Palette(unittest.TestCase):
         self.assertIn("<meta name=theme-color content='#10171f'>", S.THEME_COLOR["light"])
         self.assertIn("content='#0a0e13'", S.THEME_COLOR["dark"])
 
-    def test_no_colour_outside_the_token_blocks(self):
-        """a colour lives in :root (or the light theme's :root) and nowhere else, so a new rule can only pick a
+    def test_no_color_outside_the_token_blocks(self):
+        """a color lives in :root (or the light theme's :root) and nowhere else, so a new rule can only pick a
         token (VI3)"""
         css = re.sub(r"/\*.*?\*/", "", S.CSS, flags=re.S)
         css = re.sub(r"@media \(prefers-color-scheme:light\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
@@ -137,7 +137,7 @@ class Palette(unittest.TestCase):
             bad += [(sel.strip()[-50:], h) for h in re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", body)]
         self.assertEqual(bad, [])
 
-    def test_no_group_colours_in_the_sidebar(self):
+    def test_no_group_colors_in_the_sidebar(self):
         self.assertNotRegex(S.CSS, r"nav \.grp\.g\d\{--gc")
         self.assertIn("nav .grp{--gc:var(--sideline2);--gt:var(--sidehi)}", S.CSS)   # the dark band's own line
 
@@ -222,7 +222,7 @@ class AllClear(unittest.TestCase):
         self.assertIn("<b>All good.</b>", h)
         a = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 0,
                                   "summary": "3 changes", "verify_summary": "ok"})
-        self.assertIn("<div class=allclear role=status><svg class=ac", a)
+        self.assertIn("<div class='allclear sc' role=status><svg class=ac", a)
         self.assertIn("Applied and checked", a)
         f = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 1})
         self.assertNotIn("allclear", f)

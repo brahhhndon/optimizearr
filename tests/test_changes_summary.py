@@ -105,7 +105,7 @@ class Summary(unittest.TestCase):
         self.assertIn("puts back each library's formats, profiles, size limits, naming and media management", h)
         # a library where nothing changes is not a row: it is named once, under the table
         self.assertNotIn("<b>binhex-radarr-docs</b></div></td>", h)
-        self.assertIn("Nothing changes in the other 1 managed library: binhex-radarr-docs.", h)
+        self.assertIn("Nothing changes in the other 1 managed library:</p>" + S.sc_chips(["binhex-radarr-docs"]), h)
 
     def test_unusual_library_note_links_settings(self):
         h = page()
@@ -140,7 +140,7 @@ class Summary(unittest.TestCase):
         h = page()
         warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
         self.assertIn("its points still add to this tool's rank scores", warn)
-        for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri", " (recommended)"),
+        for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri fkrec", " (recommended)"),
                                    ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
                           f"value='{c}'><button class='{cls}' aria-label='{label}{rec}: PMTP - Example in "
@@ -206,7 +206,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         self.assertLess(h.index("Applied and checked"), h.index("<section id=staged"))
         self.assertEqual(h.count("Applied and checked"), 1)                 # step 3 keeps the plain line only
         self.assertIn("<a class='btn small nav' href='/naming'>Next: Fix the file names →</a>", h)
-        self.assertIn("no file was touched", h)
+        self.assertIn("No file was touched.", h)
         self.assertIn("live in binhex-radarr and binhex-radarr-music", h)  # the libraries the plan wrote to
         self.assertNotIn("What Apply changes", h)
         self.assertIn("Setup is done", self.applied(()))
@@ -326,7 +326,7 @@ class Staging(TC.Base):
         self.assertEqual(self.runner.calls, [])                         # nothing ran, nothing reached an arr
 
 
-class PlanHonoursChoices(RV.Base):
+class PlanHonorsChoices(RV.Base):
     def live_with(self, name, score):
         path, _, _ = self.plan()
         rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)

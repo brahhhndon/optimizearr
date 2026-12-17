@@ -80,7 +80,7 @@ class OneAnswer(unittest.TestCase):
     def test_everything_applied_is_green_only_when_nothing_is_held(self):
         self.assertIn(f"<h2 class='answer ok'><span class=anstick aria-hidden=true>✓</span>{S.NOTHING_TO_APPLY}",
                       nothing_page())
-        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_TO_APPLY}</h2>", nothing_page(HELD))
+        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_ELSE_TO_APPLY}</h2>", nothing_page(HELD))
 
     def test_at_most_one_line_under_the_answer(self):
         h = top(nothing_page(HELD))
@@ -98,7 +98,7 @@ class OnlyWhatChanges(unittest.TestCase):
         self.assertIn("<b>binhex-radarr</b>", tab)
         self.assertNotIn("binhex-radarr-docs", tab)
         self.assertNotIn("nothing changes", tab)
-        self.assertIn("Nothing changes in the other 1 managed library: binhex-radarr-docs.", h)
+        self.assertIn("Nothing changes in the other 1 managed library:</p>" + S.sc_chips(["binhex-radarr-docs"]), h)
 
     def test_no_table_when_nothing_changes(self):
         h = nothing_page()
@@ -128,9 +128,9 @@ class OptionalFormats(unittest.TestCase):
             with self.subTest(f["name"]):
                 buttons = re.findall(r"<input type=hidden name='choice' value='(\w+)'><button class='([^']*)'", row)
                 self.assertEqual([c for c, _ in buttons], ["keep", "zero"])
-                self.assertEqual(dict(buttons)[rec], "small pri rowpri")
+                self.assertEqual(dict(buttons)[rec], "small pri rowpri fkrec")      # the recommended one (quiet)
                 self.assertEqual([cls for c, cls in buttons if c != rec], ["small"])
-                self.assertIn("class='pill p-rec fkrecp'", row)
+                self.assertNotIn("fkrecp", row)                            # no tag beside it any more
 
     def test_staged_rows_keep_the_order_and_mark_the_recommended_under_change(self):
         f = FC.SIX[0]
@@ -139,7 +139,7 @@ class OptionalFormats(unittest.TestCase):
         row = h[h.index(f"<b>{f['name']}</b>"):]
         row = row[:row.index("</tr>")]
         buttons = re.findall(r"name='choice' value='(\w+)'><button class='([^']*)'", row)
-        self.assertIn((rec, "small pri rowpri"), buttons)
+        self.assertIn((rec, "small pri rowpri fkrec"), buttons)
         self.assertEqual([c for c, _ in buttons], [c for c in S.FMTKEEP_WORDS if c in dict(buttons)])
 
     def test_no_warning_marks_or_amber(self):
@@ -227,7 +227,7 @@ class Steps(unittest.TestCase):
         self.assertIn("binhex-radarr-4k, binhex-sonarr-4k", h)
         # with a table at the top, its last line says how many are left out and links to the note
         h = CS.page(read_only=["binhex-radarr-4k", "binhex-sonarr-4k"])
-        self.assertIn("2 read-only libraries are left out: <a href='#readonly'>why ↓</a>", top(h))
+        self.assertIn("<p class=mut>2 read-only libraries are left out: <a href='#readonly'>why ↓</a></p>", top(h))
         self.assertEqual(h.count("id=readonly"), 1)
 
     def test_steps_that_need_the_owner_stay_open(self):

@@ -162,7 +162,7 @@ class EveryPageAnswers(unittest.TestCase):
             with self.subTest(state=name):
                 self.assertEqual(self.crawl(demo), [])
                 self.assertEqual(demo.spawned, [])
-                self.assertEqual(demo.dialled, [])
+                self.assertEqual(demo.dialed, [])
 
     def test_no_owner_words_on_any_page(self):
         # the contributor's own list when there is one (OPTIMIZEARR_CLEAN_WORDS), and always the shapes no demo may
@@ -277,7 +277,8 @@ class TheBigInstall(unittest.TestCase):
         words = text(get(STAGED.port, "/changes")[1])
         self.assertIn(f"{total} changes ready in {len(managed)} libraries", words)
         # step 2 counts it the same way (round 26 E/F: plan_total_words, "planned in")
-        self.assertIn(f"ok {total} changes planned in {len(managed)} libraries", words)
+        # 1.0.9 item 17: the result and the count each on a line of their own
+        self.assertIn(f"{total} changes planned in {len(managed)} libraries.", words)
 
     def test_results_from_an_older_version(self):
         svc = APPLIED.svc
@@ -303,7 +304,7 @@ class TheBigInstall(unittest.TestCase):
         st, page = get(APPLIED.port, "/title?lib=radarr-kids&id=999999")
         self.assertEqual(st, 502)                               # not found, answered from memory
         self.assertIn("no title with id 999999", text(page))
-        self.assertEqual(APPLIED.dialled, [])
+        self.assertEqual(APPLIED.dialed, [])
 
     def test_area_hooks_are_laid_out(self):
         for area in ("fleet", "prowlarr", "tasks", "fix", "wanted", "title", "upgrades", "search", "storage", "media",
@@ -330,11 +331,15 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
     def test_apps_says_the_same_about_its_count(self):
         _, page = get(APPLIED.port, "/apps")
         t = text(page)
-        self.assertIn("4 Radarr/Sonarr libraries among them are Read only (radarr-4k, radarr-docs, sonarr-4k, "
-                      "sonarr-kids): Optimizearr never changes their formats, profiles or scores, so Changes leaves "
-                      "them out. The fix buttons on this page still work on them (each asks first).", t)
+        self.assertIn("4 Radarr/Sonarr libraries among them are Read only:", t)
+        self.assertIn("Optimizearr never changes their formats, profiles or scores, so Changes leaves "
+                      "them out.", t)
+        self.assertIn("The fix buttons on this page still work on them (each asks first).", t)
+        # the names are chips (a list), not a sentence
+        for n in ("radarr-4k", "radarr-docs", "sonarr-4k", "sonarr-kids"):
+            self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
         # the fix buttons write to these libraries too: the line never says they aren't written
-        note = text(re.search(r"<p class=mut id=readonly-count>.*?</p>", page).group(0))
+        note = text(re.search(r"<div class=sc-block id=readonly-count>.*?</div>", page, re.S).group(0))
         self.assertNotIn("never written", note)
 
     def test_the_note_in_words(self):
@@ -344,10 +349,14 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
                                        "changes its formats"), one)
         self.assertIn("change its type from Read only on Settings → Libraries", one)
         one_app = text(S.readonly_note_html(["radarr-4k"], "apps"))
-        self.assertTrue(one_app.startswith("1 Radarr/Sonarr library among them is Read only (radarr-4k): "), one_app)
+        self.assertTrue(one_app.startswith("1 Radarr/Sonarr library among them is Read only:"), one_app)
+        self.assertIn("<ul class=sc-chips><li><span class=chip>radarr-4k</span></li></ul>",
+                      S.readonly_note_html(["radarr-4k"], "apps"))
         self.assertIn("still work on it (each asks first)", one_app)
         many = text(S.readonly_note_html([f"lib{i}" for i in range(14)], "apps"))
-        self.assertIn("lib11 and 2 more", many)
+        self.assertIn("lib11", many)
+        self.assertIn("and 2 more", many)
+        self.assertNotIn("lib12", many)
         self.assertIn("&lt;b&gt;", S.readonly_note_html(["<b>"]))
         libs = {"a": {"app": "radarr", "mode": "protect"}, "b": {"app": "sonarr", "mode": "tiered"},
                 "_archive-x": {"app": "radarr", "mode": "protect"}, "c": {"app": "radarr", "mode": "protect",
@@ -614,7 +623,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("no runtime: the file may be unreadable", t)           # the unreadable file
         t = area("language")
         # 1.0.7: the 3 "English is in the file, just not first" titles share one tip row; 1.0.8: a group row with
-        # them in its fold, and the 9 legacy-labelled ones one group row with one button (22 rows before)
+        # them in its fold, and the 9 legacy-labeled ones one group row with one button (22 rows before)
         self.assertIn("Audio language (14)", t)
         self.assertIn("3 titles: English is in the file, just not first", t)
         self.assertIn("9 titles: English is in the file, just not first", t)

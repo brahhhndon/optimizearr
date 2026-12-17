@@ -1,7 +1,7 @@
-"""1.0.4 UX, package P31: colour, phone layout and Help.
+"""1.0.4 UX, package P31: color, phone layout and Help.
 
 2.2 amber means "needs you" only (Findings has its own neutral blue pill, Ranks' "differs" is bold, selected chips and
-Setup's "next" take the accent colour, x264 bars and growth are grey); 2.F2 the phone-only Sort pills are hidden on a
+Setup's "next" take the accent color, x264 bars and growth are gray); 2.F2 the phone-only Sort pills are hidden on a
 wide screen and wrap on a phone; 2.F13 the Checksums fold reads; 2.F16 Wanted's library tabs fold into a select on a
 phone; 3.F6 Help's "Where is what" lists every sidebar page; 3.F29 a glossary link's entry is highlighted;
 7.F1 the upgrade search states Help lists are the ones the pages show, Held has one meaning; 7.F2 entries for the
@@ -52,16 +52,16 @@ class AmberMeansNeedsYou(unittest.TestCase):
         if S.needs_setup(j):
             self.assertIn("p-find", S.job_pill("audit", j)[1])
 
-    def test_2_2_the_note_pill_has_a_colour_that_is_not_amber(self):
+    def test_2_2_the_note_pill_has_a_color_that_is_not_amber(self):
         self.assertTrue(css_has_rule(".p-note", "background"))
         self.assertIn(".pill.p-note{--c:var(--link)}", S.CSS)
 
-    def test_2_2_x264_is_grey_not_amber(self):
+    def test_2_2_x264_is_gray_not_amber(self):
         self.assertNotIn("--x264:#e8a33a", S.CSS)
         self.assertNotIn("--x264:#9a5b00", S.CSS)
         self.assertIn("--x264:#a9b4c3", S.CSS)
 
-    def test_2_2_selected_chip_is_the_accent_colour(self):
+    def test_2_2_selected_chip_is_the_accent_color(self):
         self.assertIn("a.chip.on{background:var(--accent);border-color:var(--accent);color:var(--onfill)}", S.CSS)
 
     def test_2_2_ranks_difference_is_bold_not_amber(self):
@@ -86,7 +86,7 @@ class AmberMeansNeedsYou(unittest.TestCase):
         self.assertRegex(h, r"<span class='pill p-warn'>next</span>")
         self.assertNotRegex(h, r"p-find'>next")
 
-    def test_2_2_growth_bars_are_grey(self):
+    def test_2_2_growth_bars_are_gray(self):
         self.assertIn(".sbar.up>span{background:var(--x264)}", S.CSS)
         self.assertEqual(css_winner(".sbar.up>span", ".sbar.up>span", "background"), ".sbar.up>span")
 
@@ -103,7 +103,7 @@ class AmberMeansNeedsYou(unittest.TestCase):
                 self.assertNotIn(m.group(1).strip().lower(), ("next", "findings", "ok", "done"), path)
 
 
-class NeutralStatesAreGrey(unittest.TestCase):
+class NeutralStatesAreGray(unittest.TestCase):
     def test_2_2_read_only_and_plain_waits_are_not_amber_on_the_big_demo(self):
         prof = get(DEMO.port, "/profiles")[1]
         self.assertNotRegex(prof, r"pill p-find'[^>]*>read only")

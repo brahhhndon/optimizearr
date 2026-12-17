@@ -335,6 +335,22 @@ class Upgrades(RV.Base):
         self.assertEqual(r["counts"], {"up": 2, "down": 1, "new": 1})
         self.assertEqual(self.radarr.writes, [])
 
+    def test_tool_scores_the_replaced_file_as_a_file(self):
+        # no score recorded by the arr: the replaced one was a file on disk, so it is scored with its file name (a
+        # listed x264 file you own lists 'x264 kept'), not as a release title with its extension stripped
+        mv = {"title": "Fast Five"}
+        self.radarr.history = [
+            {"eventType": "movieFileDeleted", "movieId": 1, "date": utc(days=-3, minutes=-1), "movie": mv,
+             "data": {"reason": "Upgrade"}, "sourceTitle": "/m/Fast Five (2011)/Fast Five (2011) [Bluray-1080p][x264]-NTb.mkv"},
+            {"eventType": "downloadFolderImported", "movieId": 1, "date": utc(days=-3), "movie": mv,
+             "sourceTitle": "Fast.Five.2011.1080p.BluRay.x264-NTb"}]
+        rows, _ = T.upgrade_ledger(self.model, "radarr", self.radarr, "radarr", 30)
+        (r,) = rows
+        self.assertEqual(r["by"], "tool")
+        kept = T.Builder(self.model, "radarr").build()["scores"][T.FILE_MARKER_KEPT_CF]
+        self.assertEqual(r["old_score"] - r["score"], kept)
+        self.assertEqual(r["change"], "down")
+
     def test_uses_the_arrs_recorded_scores(self):
         # the deleted record names the renamed file; the arr's own score (size formats included) is the truth
         mv = {"title": "The Tomorrow War"}
@@ -409,8 +425,8 @@ class ImportCheck(RV.Base):
         thin = dict(ok, size=300e6)
         self.assertIn("Mbit/s", T.file_problems(thin, 120, "radarr")[0])
         sd = dict(ok, mediaInfo=dict(ok["mediaInfo"], resolution="720x480"))
-        self.assertIn("labelled 1080p", T.file_problems(sd, 120, "radarr")[0])
-        self.assertEqual(T.file_problems({"size": 1}, 120, "radarr"), [])   # not analysed: nothing to say
+        self.assertIn("labeled 1080p", T.file_problems(sd, 120, "radarr")[0])
+        self.assertEqual(T.file_problems({"size": 1}, 120, "radarr"), [])   # not analyzed: nothing to say
 
     def test_command_writes_report(self):
         f = self.radarr.files[0]

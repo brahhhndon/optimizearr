@@ -155,14 +155,14 @@ class TopAndCard(unittest.TestCase):
     def test_top_line_neutral_while_formats_wait(self):
         h = changes()
         # one answer, not green while something is held back; the optional formats are one line under it, no ⚠
-        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_TO_APPLY}</h2><p class=optline><a href='#formats'>6 "
+        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_ELSE_TO_APPLY}</h2><p class=optline><a href='#formats'>6 "
                       "optional choices about formats you didn't build ↓</a></p>", h)
         self.assertNotIn("answer ok", h)
         self.assertNotIn("marked ⚠", h)
 
     def test_nothing_to_apply_said_once(self):
         t = text(changes())
-        self.assertEqual(t.count(S.NOTHING_TO_APPLY), 1)
+        self.assertEqual(t.count(S.NOTHING_ELSE_TO_APPLY), 1)
         self.assertNotIn("Nothing to apply", t)
 
     def test_step_3_done_after_a_passed_apply(self):
@@ -317,7 +317,7 @@ class ProfilesPage(unittest.TestCase):
 class LidarrTab(unittest.TestCase):
     """5.F10"""
 
-    def test_about_and_toolbar_like_its_neighbours(self):
+    def test_about_and_toolbar_like_its_neighbors(self):
         st, h = get(DEMO.port, "/profiles/lidarr")
         self.assertEqual(st, 200)
         self.assertIn("<details class=intro><summary><b>About this page</b></summary>", h)

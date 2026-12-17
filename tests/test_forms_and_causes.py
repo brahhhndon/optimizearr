@@ -434,7 +434,7 @@ class PageForms(SC.Base):
             body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
         self.assertIn("last test failed<div class=errbox><span class=errp>the arr refused &lt;this&gt; key</span>",
                       body)
-        # conn_words' sentence: the plain words first, the exact error (its closing brackets) after, small and grey
+        # conn_words' sentence: the plain words first, the exact error (its closing brackets) after, small and gray
         self.svc.note_key_test(env, False, "radarr API key failed the test: Nothing answered at http://radarr:7878. "
                                            "Is Radarr running, and is the port right? ([Errno 111] Connection refused)")
         with mock.patch.dict(os.environ, {env: "k" * 32}):

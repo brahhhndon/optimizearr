@@ -1,6 +1,6 @@
 """1.0.8 package B1: the structure of To fix rows. Stable row ids built from report facts, with a one-time carry-over
 of hidden rows when an id changes form (N8); group rows with a fold of their members (the "just not first" tip, the
-legacy-labelled ones with one Let the upgrade search replace these N…, a season's episodes, one change in several
+legacy-labeled ones with one Let the upgrade search replace these N…, a season's episodes, one change in several
 libraries); "Select all N in this group" and bulk Hide for good (item 13, N9); Looping titles' help said once with a
 chain line per row (A1); Filed as fine grouped by reason (A5) and opened by its link (CSS :target); Upgrades' legacy
 label chip and filter (A22); Trends' thousands separator and Profiles' Allowed fold (B14).
@@ -100,7 +100,7 @@ class StableIds(Base):
 
 
 class LegacyGroup(Base):
-    """item 9: a library's legacy-labelled "just not first" titles are one group row with one button"""
+    """item 9: a library's legacy-labeled "just not first" titles are one group row with one button"""
 
     def report(self, rows):
         wj(self.state, "import-check.json", {"at": "2026-12-15T10:00:00", "instances": {"radarr": {
@@ -264,7 +264,7 @@ class BulkBar(Base):
 
     def test_the_bar_offers_for_good_and_a_hidden_row_says_it(self):
         h = S.hide_form("/fix", "/fix?area=language#language", False, area="language", fid="bh-language")
-        self.assertIn("<button name=days value=30>Hide selected for 30 days</button>", h)
+        self.assertIn("<button name=days value=30 title='At most 200 rows a press'>Hide selected for 30 days</button>", h)
         self.assertIn("<button name=days value=forever ", h)
         self.assertIn("Hide selected for good</button>", h)
         svc = self.service(jobs={})
@@ -317,9 +317,12 @@ class LoopsAndFiled(Base):
         items = svc.fix_items()
         h = S.render_fix(items, area="loops")
         self.assertEqual(h.count("<ul class=steps>"), 1)                  # the help once, above the rows
-        self.assertEqual(h.count("class='mut chainl'"), 3)                 # each row: what replaced what
-        self.assertIn("LQ -7,930 <span class=bad", h)
-        self.assertIn("replaced Tier 1 2,000", h)
+        self.assertEqual(h.count("<div class=wasnow>"), 3)                 # each row: what replaced what
+        self.assertIn("<b class=wnsc>-7,930</b> <span class='bad sdel'", h)
+        self.assertIn(">−9,930</span>", h)
+        self.assertIn("<b class=wnsc>2,000</b>", h)
+        self.assertIn("Replaced", h)                                       # the verdict, not the flags
+        self.assertNotIn("radarr · score went down", h)
         self.assertNotIn("replaced a legacy label", h)
         legacy = [dict(c, old="Made.Up.Film.1080p.x264-LEGACY264.mkv") if c["change"] == "down" else c for c in chain]
         self.assertTrue(S.loop_chain_pick({"chain": legacy})["legacy"])

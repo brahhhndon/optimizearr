@@ -2,7 +2,7 @@
 
 1. the sidebar's To fix badge shows Status' split: a red pill for broken now, an amber one for the more problems, and
    To fix's headline says the same two numbers (one count: problem_split / status_split);
-2. number fields show their default as a grey placeholder, "3 (default)", said once (reverses 6.2's "never a
+2. number fields show their default as a gray placeholder, "3 (default)", said once (reverses 6.2's "never a
    placeholder");
 3. Set to 1080p… (fix-resolution-label) has a page Undo: Undo this run… on Activity log → Undo, through the journal-
    undo gate; its confirm names the button and says file names keep the old label until the next rename;

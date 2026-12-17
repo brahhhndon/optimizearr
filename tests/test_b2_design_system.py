@@ -1,10 +1,10 @@
-"""1.0.8 package B2: the design system and wayfinding. Button roles in one stylesheet block, colour with one meaning
+"""1.0.8 package B2: the design system and wayfinding. Button roles in one stylesheet block, color with one meaning
 each, the section pills (To fix, and the long pages page() gives them to), the bulk bar's CSS count, Read more on long
 advice, Status as triage (Review N problems, the x265 share and Disk tiles) and the sidebar's foot. Offline.
 Run: python3 -m unittest discover -s tests -v
 
 About the CSS-string assertions in this file: they pin whole rules of the shipped stylesheet on purpose. They protect
-the design system's promises (one block that says what each button role looks like, colour that means one thing)
+the design system's promises (one block that says what each button role looks like, color that means one thing)
 against a later edit or merge that drops or rewords a rule, and a failure means "read the rule you changed", not "the
 layout is broken". The real guard of the layout is tools/layout_check.py (Chrome, run before a release, and by
 test_layout_check where Chrome exists); when you change a rule on purpose, update the string after layout_check
@@ -96,13 +96,13 @@ class FixPills(unittest.TestCase):
 class BulkBar(unittest.TestCase):
     def test_the_bar_counts_the_ticks_in_css(self):
         h = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkn aria-hidden=true></span><span class='mut tksel'>Selected in this section:</span>",
-                      h)
-        self.assertIn("<span class=tkoff>Tick rows first (up to 200 at once</span>", h)
+        # the count is read out too (no aria-hidden): "N ticked:" is the bar's first words once a row is ticked
+        self.assertIn("<span class=tkn></span><span class='mut tksel'>Selected in this section:</span>", h)
+        self.assertIn("<span class=tkoff>Tick rows first. </span>", h)
         css = b2_css()
         self.assertIn("section:has(form.bulk){counter-reset:tk}section:has(form.bulk) input.bsel:checked"
                       "{counter-increment:tk}", css)
-        self.assertIn("section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked:'}", css)
+        self.assertIn("section:has(input.bsel:checked) form.bulk span.tkn::before{content:counter(tk) ' ticked'}", css)
         # the faded buttons while nothing is ticked are the bar's earlier rule, still in place
         self.assertIn("section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole){opacity:.5;"
                       "pointer-events:none}", S.CSS)
@@ -123,6 +123,32 @@ class ReadMore(unittest.TestCase):
         self.assertIn(":is(p,div.fxone):has(+input.rmt:not(:checked)){display:-webkit-box;-webkit-line-clamp:3;", css)
         self.assertNotIn("max-width:75ch", css)               # round 18: never a 75ch column
 
+    def test_a_folded_advice_keeps_its_links_out_of_the_fold(self):
+        long_ = ("First sentence here. Second one follows, see Settings → Rules. Third says more. " * 4)
+        h = S.fix_advice_block(long_, "<p><b>What to do:</b> ", "</p>")
+        folded, _, rest = h.partition("<input type=checkbox class=rmt")
+        self.assertNotIn("<a ", folded)                              # nothing to Tab to inside the clamp
+        self.assertIn("Settings → Rules", folded)
+        self.assertIn("<div class='mut rmgo'>Go to: <a href='", rest)
+        # short advice: no fold, its link stays in the words
+        self.assertIn("<a href=", S.fix_advice_block("See Settings → Rules.", "<p>", "</p>"))
+        self.assertIn("-webkit-box-orient:vertical;overflow:clip}", S.CSS)
+
+    def test_three_sentences_read_as_a_first_line_and_steps(self):
+        t = "Queue cleaning would remove these. Remove… on the row takes one out. For a torrent, see Settings → Rules."
+        h = str(S.advice_steps_html(t))
+        self.assertTrue(h.startswith("Queue cleaning would remove these.<ul class=fxsteps><li>Remove… on the row"))
+        self.assertEqual(h.count("<li>"), 2)
+        self.assertIn("<a href=", h)                                   # its Settings place still a link
+        self.assertEqual(str(S.advice_steps_html("One. Two.")), "One. Two.")
+        # a <p> block becomes a div (a list can't sit in a <p>)
+        self.assertTrue(S.fix_advice_block(t, "<p><b>What to do:</b> ", "</p>").startswith(
+            "<div class=fxp><b>What to do:</b> Queue cleaning"))
+        # the bulk bar sticks to the window's foot ticked or not on a wide window; on a phone only while ticked
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        self.assertIn("@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
+                      S.CSS)
+
     def test_a_long_shared_advice_box_carries_it(self):
         long_ = "First sentence here. Second one follows. Third says more. " * 6
         h = S.render_fix([row("hdr", "A", fix=long_), row("hdr", "B", "radarr-4k", fix=long_)], area="hdr")
@@ -140,7 +166,7 @@ class Roles(unittest.TestCase):
         # filled red only on a confirm page
         self.assertIn("button.danger{background:transparent;color:var(--bad);border-color:var(--bad)}", css)
         self.assertIn(":is(.dlg-f,.dlg) button.danger,:is(.dlg-f,.dlg) button.danger:hover{background:var(--bad);", css)
-        # a button that is off is dashed and grey, not only faded
+        # a button that is off is dashed and gray, not only faded
         self.assertIn("button[disabled]:not(.zz):not(.zz),button[disabled]:not(.zz):not(.zz):hover{opacity:1;"
                       "background:transparent;border-style:dashed;", css)
         # a link to another page is never filled
@@ -157,8 +183,8 @@ class Roles(unittest.TestCase):
             self.assertIn("<button class='small sec'>Turn the Cloudflare cache off…</button>", fh.read())
 
 
-class Colour(unittest.TestCase):
-    def test_problems_amber_to_decide_grey(self):
+class Color(unittest.TestCase):
+    def test_problems_amber_to_decide_gray(self):
         css = b2_css()
         self.assertIn("ol.todo>li.prob{border-left-color:var(--amber)}ol.todo>li.th.prob{color:var(--warn)}", css)
         self.assertIn("ol.todo>li.dec{border-left-color:var(--line2)}", css)

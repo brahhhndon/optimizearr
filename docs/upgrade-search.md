@@ -29,7 +29,7 @@ an ordinary save. Their searches count toward the same pace and caps as the rest
 On **Settings → Schedule**, the upgrade search's row has **Use recommended** (1.0.7): it fills in each fix lane's
 searches a day from what it would search now (Upgrade search → Fix searches), at most 10 for `language` and 5 each for
 `hdr` and `badfile`, and 0 for one with nothing to search. Nothing is saved until you press Save schedule… (turning a
-lane on asks first). With no Managed 4K library the `hdr` lane is greyed: it would never search.
+lane on asks first). With no Managed 4K library the `hdr` lane is grayed: it would never search.
 
 **The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
 library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
@@ -49,6 +49,8 @@ deletes that one file and searches again, and asks first):
   rests 90 days and is listed as "the search didn't fix it".
 
 A file that is also far below its profile's best rank is usually already in `cf_score` (or `x264`), which come first.
+
+The `x264` lane is unchanged by the size rules in 1.0.9: every x265 Tier 7 release still beats every x264 release and replaces every listed x264 file (a Tier 7 release with an edition tag it lacks is the one exception: an edition file is not swapped for a plain cut), and a big x264 file you own from an unknown group keeps Large x264 (2450). What changed is the other way round: a *new* big x264 Bluray release from an unknown group now scores about 1300, under every listed group, so the arr no longer grabs it over a better-ranked file ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
 `sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
 day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.
 
@@ -87,19 +89,19 @@ host; every other check above still does, plus any `sweep.disk_guards` you add.
 **Upgrade search** gives its state in one word, the same in the pill, the answer line at the top, Tasks' row and
 Status' tile:
 
-| Word | What it means | Colour |
+| Word | What it means | Color |
 |---|---|---|
 | searching | it is searching now | green |
-| between runs | the last run finished; it starts again by itself at the time shown | grey |
-| quiet hours | your quiet hours; it goes on by itself when they end | grey |
-| limit reached | the hourly or daily limit is used up; it goes on as older searches age out | grey |
+| between runs | the last run finished; it starts again by itself at the time shown | gray |
+| quiet hours | your quiet hours; it goes on by itself when they end | gray |
+| limit reached | the hourly or daily limit is used up; it goes on as older searches age out | gray |
 | waiting on a safety check | a check holds it (named: the download queue, the mover…); a cache, mover or parity check that isn't set up, or is set but can't be read (a missing mount), says so with its **Set up** button and won't clear by itself | amber |
 | paused | the config check runs or a plan is being applied, or the settings file has an error | amber |
 | stopping | it ends after its current batch | amber |
 | held | the config check failed; **What to do** follows the cause: a format or score differs → **Open Changes**, run the plan and Apply; a library didn't answer → **Open Apps**; a key isn't saved → **Settings → Keys**; the check stopped on an error → its log. It starts again once the check passes (the Tasks row links to the Config check row) | amber: it waits on purpose, nothing broke |
 | error | it stopped on an error; it starts again after the next config check passes | red |
-| stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | grey |
-| off | it doesn't search until you turn it on on **Settings → Schedule** | grey |
+| stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | gray |
+| off | it doesn't search until you turn it on on **Settings → Schedule** | gray |
 
 While it is held, stopped, paused or off, or waits on a check that isn't set up or can't be read, the page shows no
 hit rate and no time estimate. An empty Upgrade search log
@@ -188,6 +190,13 @@ and the verdict. It searches nothing. More, with What if and the naming trap: [w
 
 **Skip in upgrade search** (7, 30, 90 days or for good; on title pages, To fix and Upgrade search) rests one title, or
 a whole series with **Skip the whole series**. **Stop skipping** ends the rest.
+
+**Skip the ticked for 30 days…** on a To fix section's bar skips many at once:
+
+- Tick the rows, then press it. A confirm page lists each title, season or series first.
+- At most 40 a press (the page sends at most 40 commands in 10 minutes). Press again for the rest.
+- Each is the row's own Skip 30 days, checked again right before it is sent.
+- Undo: **Stop skipping** on each title, one at a time, or wait 30 days.
 
 ## Coming from another upgrade searcher
 

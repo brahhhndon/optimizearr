@@ -72,7 +72,7 @@ class FourK(unittest.TestCase):
         c = W.fixture()
         offered = dict(S.kinds_offered("radarr-4k", c["instances"]["radarr-4k"]))
         self.assertIn("uhd", offered)
-        self.assertTrue(offered["tiered"])                               # the 1080p ladder: greyed, with why
+        self.assertTrue(offered["tiered"])                               # the 1080p ladder: grayed, with why
         self.assertEqual(S.wiz_suggest("radarr-4k", "radarr", c["instances"]["radarr-4k"], c)[0], "uhd")
         S.set_library_mode(c, "radarr-4k", "addon", None, "uhd")
         i = c["instances"]["radarr-4k"]

@@ -1,5 +1,5 @@
 """Round 26, Batch A: the shared CSS and components (the phone toolbar, tab grids, filter rows, pills, button rows,
-"Nothing to put back", the UTC card, numbers with separators, relative times, the greyed Turn on button)."""
+"Nothing to put back", the UTC card, numbers with separators, relative times, the grayed Turn on button)."""
 import datetime, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
@@ -91,7 +91,7 @@ class Times(unittest.TestCase):
 
 
 class Components(unittest.TestCase):
-    def test_turn_on_off_is_a_greyed_button_with_no_form(self):
+    def test_turn_on_off_is_a_grayed_button_with_no_form(self):
         h = S.turn_on_off_html(2)
         self.assertNotIn("<form", h)
         self.assertIn("disabled", h)

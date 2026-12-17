@@ -71,13 +71,19 @@ class Estimate(unittest.TestCase):
         self.assertEqual(T.estimate_rank(D, "ZZNEW", x265(3, 2.6), norms)["tier"], "mid")
 
     def test_never_a_top_rank(self):
-        # however big, an x264 encode is at most x264 Tier 2 (or no rank: big ones already score Large x264)
+        # however big, an x264 encode is at most x264 Tier 2 (or no rank: 1.0.9 gives big unknown x264 Bluray
+        # releases the other-group lift, and the files you have keep Large x264)
         norms = {"lib": [{"tier": "t1", "res": 1080, "codec": "x264", "n": 9, "median": 5.0},
                          {"tier": "t3", "res": 1080, "codec": "x264", "n": 9, "median": 1.5}]}
         x264 = [ev(f"Film.{i}.2024.1080p.BluRay.x264-ZZNEW", 4.8) for i in range(3)]
         self.assertEqual(T.estimate_rank(D, "ZZNEW", x264, norms)["tier"], "t2")
         big = [ev(f"Film.{i}.2024.1080p.BluRay.x264-ZZNEW", 6.0, runtime=120) for i in range(3)]
-        self.assertEqual(T.estimate_rank(D, "ZZNEW", big, norms)["tier"], "none")
+        r = T.estimate_rank(D, "ZZNEW", big, norms)
+        self.assertEqual(r["tier"], "none")
+        self.assertIn("with no rank the files you already have keep Large x264 (2450) and its new Bluray releases get "
+                      "the other-group lift (1200, under every ranked x264 group); an x264 rank would score its "
+                      "releases higher but its files lower", r["why"])
+        self.assertNotIn("already score Large", r["why"])
         for n in (1, 3, 9):
             for g in (0.3, 3, 12):
                 r = T.estimate_rank(D, "ZZNEW", x265(n, g), norms)
