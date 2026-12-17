@@ -15,8 +15,8 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T          # noqa: E402
 import service as S          # noqa: E402
 
-M4 = "/mediadata/media/movies4k/"
-M = "/mediadata/media/movies/"
+M4 = "/data/media/movies4k/"
+M = "/data/media/movies/"
 
 
 def mv(i, title, year, tmdb, imdb, folder, root, has=True):
