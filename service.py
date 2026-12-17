@@ -21959,19 +21959,26 @@ def zone_is_utc():
         return False
 
 
-ZONE_HOW = ("To see your own time on Unraid, check Settings → Date and Time (Unraid passes that zone to the container), "
-            "and if Docker → Optimizearr → Edit shows an empty TZ field, remove it or fill in your zone (for example "
-            "America/New_York), then Apply. On other hosts, set the container's TZ variable.")
-
-
 def zone_note(where=""):
     """the one note that the pages' times are UTC because no time zone is set, and how to set it; "" when a real zone
     is set. where: what it is about on this page ("Air times and days", "Quiet hours"), else "Times on these pages"
     """
     if not zone_is_utc():
         return ""
-    return (f"<p class='mut zone'>{_e(where or 'Times on these pages')} are in UTC: the container's time zone is "
-            f"UTC (none set, or TZ isn't a zone name), so dates, \"today\" and schedule times can be hours off yours. {_e(ZONE_HOW)}</p>")
+    # one fact a line, then the steps as a numbered list, as Status' card says them (folded: it sits under a page's
+    # own content)
+    return (f"<div class='mut zone'><p>{_e(where or 'Times on these pages')} are in UTC: the container's time zone is "
+            f"UTC (none set, or TZ isn't a zone name).</p><p>Dates, \"today\" and schedule times can be hours off "
+            f"yours.</p><details class=hmore><summary>Set your time zone</summary>{ZONE_STEPS_HTML}</details></div>")
+
+
+# the steps to set the container's time zone (Status' card and every page's note)
+ZONE_STEPS_HTML = ("<p>To fix it on Unraid:</p><ol>"
+                   "<li>Settings → Date and Time: check Unraid's own time zone. Unraid passes it to the container.</li>"
+                   "<li>Docker → Optimizearr → Edit: if it shows an empty TZ field (an older template), remove it or "
+                   "fill in your zone, for example America/New_York.</li>"
+                   "<li>Press Apply in Unraid: the container restarts on your time.</li></ol>"
+                   "<p class=mut>On another host, set the container's TZ variable.</p>")
 
 
 def zone_card():
@@ -21980,12 +21987,7 @@ def zone_card():
     if not zone_is_utc():
         return ""
     return ("<section class=warn id=tz><h2>Times are in UTC</h2><p>The container has no time zone, so every date, "
-            "\"today\" and schedule time on these pages can be hours off yours. To fix it on Unraid:</p><ol>"
-            "<li>Settings → Date and Time: check Unraid's own time zone. Unraid passes it to the container.</li>"
-            "<li>Docker → Optimizearr → Edit: if it shows an empty TZ field (an older template), remove it or fill in "
-            "your zone, for example America/New_York.</li>"
-            "<li>Press Apply in Unraid: the container restarts on your time.</li></ol>"
-            "<p class=mut>On another host, set the container's TZ variable.</p></section>")
+            "\"today\" and schedule time on these pages can be hours off yours.</p>" + ZONE_STEPS_HTML + "</section>")
 
 
 # the arr health checks seen most, in words (the arr's own name stays on hover)
@@ -30767,10 +30769,11 @@ def setup_action(key, st):
     if key == "guards working":
         gaps = guard_gaps(st.get("guards"))
         if len(gaps) == 1:
-            return (f"<a class=btn href='{guard_fix_href(gaps[0])}'>Fix the {_e(GUARD_NAMES[gaps[0]])} check "
-                    "→</a> <a href='/search#safety'>See them on Upgrade search</a>")
-        return (f"<a class=btn href='{GUARD_SETUP_HREF}'>Set them up →</a> "
-                "<a href='/search#safety'>See them on Upgrade search</a>")
+            return (f"<span class=stacts><a class=btn href='{guard_fix_href(gaps[0])}'>Fix the "
+                    f"{_e(GUARD_NAMES[gaps[0]])} check →</a> <a href='/search#safety'>See them on Upgrade search</a>"
+                    "</span>")
+        return (f"<span class=stacts><a class=btn href='{GUARD_SETUP_HREF}'>Set them up →</a> "
+                "<a href='/search#safety'>See them on Upgrade search</a></span>")
     if key == "private trackers":
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list them →</a> " +
@@ -70317,6 +70320,11 @@ CSS += (
     # Apps → Recommendations: the bullet list on the labelled blocks' indent; no extra space at a card's foot
     "details.icard[id^=rec-]>ul.alist{padding-left:38px}details.icard[id^=rec-]>:last-child{margin-bottom:0}"
     "details.icard[id^=rec-][open]{padding-bottom:10px}p.sclab{margin:10px 0 4px;color:var(--mut)}"
+    # Setup: a step's button and the link beside it, 8px apart on one baseline
+    "span.stacts{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:flex-end}"
+    "@media (min-width:1100px){span.stacts{flex-wrap:nowrap;white-space:nowrap}}"
+    # the UTC note under a page: its lines close together, its steps folded
+    "div.zone>p{margin:2px 0}div.zone{margin:10px 0}div.zone ol{margin:4px 0;padding-left:22px}"
     # To fix: a What to do's first sentence, then its steps one a line
     "ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}"
     # To fix: a folded What to do's links, on their own line under Read more

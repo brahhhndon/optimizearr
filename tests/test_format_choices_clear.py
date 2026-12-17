@@ -680,6 +680,7 @@ class SafetyCheckFix(unittest.TestCase):
     def test_setup_step_9_names_the_one_open_check(self):
         h = S.setup_action("guards working", {"guards": self.guards()})
         self.assertIn("<a class=btn href='/settings?tab=general#guard-mover'>Fix the mover check →</a>", h)
+        self.assertIn("<span class=stacts>", h)
         self.assertIn("<a href='/search#safety'>See them on Upgrade search</a>", h)
         self.assertNotIn("Set them up", h)
         words = S.guard_choices_words("mover")

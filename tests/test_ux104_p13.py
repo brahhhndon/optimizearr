@@ -75,6 +75,10 @@ class Zone(unittest.TestCase):
                 self.assertIn("are in UTC", n)
                 self.assertIn("Settings → Date and Time", n)
                 self.assertIn("Quiet hours are in UTC", S.zone_note("Quiet hours"))
+                # one fact a line, the steps a numbered list (the same as Status' card)
+                self.assertIn("<ol><li>Settings → Date and Time", n)
+                self.assertIn(S.ZONE_STEPS_HTML, S.zone_card())
+                self.assertIn("<summary>Set your time zone</summary>", n)
         with tz("America/New_York"):
             self.assertFalse(S.zone_is_utc())
             self.assertEqual(S.zone_note(), "")
