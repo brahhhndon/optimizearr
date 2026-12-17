@@ -67719,9 +67719,13 @@ CSS += (
     # (a table with an actions column, Storage's when its rows have buttons, can be wider than the card: it keeps the
     # card's own sideways scroll, and so no sticky header)
     "section:has(tbody>tr:nth-child(16)):not(:has(th.act)){overflow:visible}section#words{overflow:visible}"
-    "main table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{position:sticky;"
+    # (G1 B1) never inside a card that keeps its own scroll (an actions column): there sticky would measure from the
+    # card, not the window, and push the header down over the first rows (Ranks' ladder, Wanted)
+    "main table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table)>tbody>tr:first-child:has(>th)>th{"
+    "position:sticky;"
     "top:calc(var(--headh) + 61px);z-index:2;background:var(--surf);box-shadow:0 1px 0 var(--line2)}"
-    "main:has(div.sidx) table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{"
+    "main:has(div.sidx) table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table)>tbody>tr:first-child:has(>th)"
+    ">th{"
     "top:calc(var(--headh) + 61px + 40px)}"
     # Help's A-Z stays in view while the words scroll (under the section pills); a jump lands below it
     "section#words>div.gaz{position:sticky;top:calc(var(--headh) + 61px + 40px);z-index:3;background:var(--surf);"

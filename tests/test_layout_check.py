@@ -163,6 +163,16 @@ class Rules(unittest.TestCase):
         self.assertIn("20px into the next column", f[0]["detail"])
         self.assertIn(L.rule_spill, L.RULES)
 
+    def test_sticky_header_below_its_table(self):
+        """1.0.8 RC: Ranks' ladder header was sticky inside a card that scrolls, 134 px down over rank 3"""
+        f = L.rule_sticky({"sticky": [
+            {"sel": "section.ladder > table.cards > tbody > tr > th:nth-of-type(1)", "gap": 134, "text": "#"},
+            {"sel": "section.ladder > table.cards > tbody > tr > th:nth-of-type(2)", "gap": 134, "text": "rank"},
+            {"sel": "section#x > table > tbody > tr > th", "gap": 1, "text": "ok"}]})          # rounding
+        self.assertEqual(len(f), 1)
+        self.assertIn("134px below", f[0]["detail"])
+        self.assertIn(L.rule_sticky, L.RULES)
+
     def test_widths_include_a_window_with_the_side_menu_open(self):
         self.assertIn(1280, L.WIDTHS)
         self.assertIn(390, L.WIDTHS)
