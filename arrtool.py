@@ -9580,7 +9580,7 @@ REALLOW_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"]
 REALLOW_MAX = 50                      # files one press may relabel (the page passes no more; arrtool refuses more)
 REALLOW_UNDO_MAX = 200                # files one undo puts back (the rest counted)
 REALLOW_KIND = "replace-real"
-REALLOW_UNDERSTOOD = ("I read the list and the warnings: give these files the low score, so the upgrade search "
+REALLOW_UNDERSTOOD = ("I checked the list and the warnings: give these files the low score, so the upgrade search "
                       "replaces them")
 REALLOW_SWITCH = ("sub_audit", "low_score_real_groups")
 REALLOW_GROUP_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}\Z")       # a stored release group this gate takes
@@ -32930,6 +32930,10 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 # well as in the service. Never a delete, a move, a removal or a monitor turned on.
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
                 "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
+# the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
+# --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
+BULK_ACT_UNTICKED = ("--bulk needs --understood (the confirm page's tick box \"I checked the list: …\"); "
+                     "nothing was sent")
 
 
 def bulk_act_refusal(do, n):
@@ -35066,6 +35070,8 @@ def cmd_act_send(model, args):
     bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
     if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
         die(bulk_why or "--bulk: not with --preview")
+    if getattr(args, "bulk", None) is not None and not getattr(args, "understood", False):
+        die(BULK_ACT_UNTICKED)
     if do in FIX_ACTIONS:
         return act_fix(model, args, jpath, out)
     if do in QBIT_ACTIONS:
@@ -45100,7 +45106,8 @@ def main(argv=None):
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
     sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
                                                               "replace-corrupt: you "
-                                                              "ticked the danger confirm's box")
+                                                              "ticked the danger confirm's box; with --bulk: "
+                                                              "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="read-only: Keep/Efficient and 4K suggestions from Tautulli watch history")
     sp.add_argument("--show", type=int, default=25)
     p("arr-settings", help="read-only: snapshot each arr's settings (download clients, indexers, lists, "

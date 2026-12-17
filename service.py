@@ -573,6 +573,15 @@ REALLOW_UNDERSTOOD = arrtool.REALLOW_UNDERSTOOD
 REALLOW_FORM_MAX = 96 * 1024     # bytes: the ticked row ids (a section's bulk bar: up to BULK_HIDE_MAX, each at most
                                  # 400 characters) and the confirm's file list (at most REALLOW_MAX entries)
 REALLOW_TIMEOUT = 900            # seconds: up to REALLOW_MAX files, each read again before its write
+
+
+def realow_check(n):
+    """the red confirm's tick box with the count (REALLOW_UNDERSTOOD's words): "… give these 3 files the low …" """
+    if n == 1:
+        return "I checked the list and the warnings: give this file the low score, so the upgrade search replaces it"
+    return REALLOW_UNDERSTOOD.replace("give these files", f"give these {_int(n)} files")
+
+
 # the labels the tool sets on purpose (arrtool.tool_set_label: data/tiers.json legacy_labels.legacyreplace; a test
 # keeps the two the same): never a "Release group stored wrong" row, never a Relabel… target
 TOOL_LABELS = ("LEGACYREPLACE",)
@@ -11986,7 +11995,9 @@ class Service:
             why_ = arrtool.bulk_act_refusal(do, n_) if n_ else "bulk: how many commands the press sends"
             if why_:
                 raise ValueError(why_)
-            args = args + [f"--bulk={n_}"]
+            if f.get("understood") != "1":
+                raise ValueError(FIX_BULK_UNTICKED)     # the bulk confirm's tick box; arrtool requires it too
+            args = args + [f"--bulk={n_}"] + ([] if "--understood" in args else ["--understood"])
         now = self.clock()
 
         def limited():
@@ -15084,11 +15095,14 @@ class Service:
                 cmds.append((rid, title, str(row.get("library") or "")[:100], f))
         return {"kind": kind, "ids": ids, "cmds": cmds, "left": left[:50], "over": over}
 
-    def fix_bulk_send(self, kind, ids, only, back):
+    def fix_bulk_send(self, kind, ids, only, back, understood=False):
         """the confirmed bulk press: plans again from this service's own To fix list (each row re-checked now), keeps
         only the commands the confirm page listed, then sends each as the single command (act(): its own checks, rate
-        limits and arrtool's journal line, attempt first). One refusal doesn't stop the others. -> {"ok", "message",
-        "refs"}"""
+        limits and arrtool's journal line, attempt first). One refusal doesn't stop the others. understood: the
+        confirm's tick box was ticked (refused without it; each command passes --understood with --bulk).
+        -> {"ok", "message", "refs"}"""
+        if understood is not True:
+            raise ValueError(FIX_BULK_UNTICKED)
         only = {str(k) for k in only or () if FIX_BULK_ACT_KEY_RX.match(str(k))}
         if not only or len(only) > FIX_BULK_ACTS.get(kind, {}).get("max", 0):
             raise ValueError("this press didn't come from the confirm page's list: nothing was sent. Press the button "
@@ -15102,7 +15116,7 @@ class Service:
         ok, bad = [], []
         for _rid, title, _lib, f in p["cmds"]:
             try:
-                res = self.act(dict(f, bulk=str(n), back=back))
+                res = self.act(dict(f, bulk=str(n), back=back, understood="1"))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
                 bad.append(f"{title}: {split_said(arrtool.redact(e))[0]}"[:200])
                 continue
@@ -25101,7 +25115,7 @@ def render_realow_confirm(p):
     return render_confirm(
         "Let the upgrade search replace", body, REALLOW_POST, {},
         f"Give {plural(n, 'file')} the low score" if go else None, back, danger=True,
-        check=REALLOW_UNDERSTOOD if go else None, inputs=inputs,
+        check=realow_check(n) if go else None, inputs=inputs,
         does=(f"{'The' if one else 'Each'} file's release group in the arr becomes the low-scoring label "
               f"{label} (the table shows it), and nothing else now. Later, the upgrade search downloads a new copy "
               f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
@@ -26105,13 +26119,18 @@ def realow_bulk_button(items):
 FIX_BULK_ACT_POST = "/fix/bulk-act"
 FIX_BULK_ACT_FORM_MAX = BULK_HIDE_FORM_MAX + 16 * 1024   # bytes: the ticked row ids, and the confirm's command list
 FIX_BULK_NONE = "No rows ticked. Tick the rows first, then press the button again."
+# the bulk confirm's tick box (owner's choice, 1.0.9): a second deliberate step, nothing to type. The go button stays
+# off until it is ticked (required), the service refuses a confirmed press without understood=1 and shows the confirm
+# again, and each command passes --understood with --bulk, which arrtool requires (BULK_ACT_UNTICKED)
+FIX_BULK_CHECK = "I checked the list: "
+FIX_BULK_UNTICKED = "Nothing was sent: tick “I checked the list” beside the button, then press it again."
 # the library part is arrtool's own instance-name pattern (INSTANCE_NAME_RX, so the two always agree); only Refresh in
 # Plex names no library (a Plex item is its ratingKey alone), so only its fingerprint may leave the library empty
 FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
                                  r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
 FIX_BULK_ACTS = collections.OrderedDict([
     ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search",
-                "head": "Search {n}?", "go": "Search {n}",
+                "head": "Search {n}?", "go": "Search {n}", "check": "search {these}",
                 "does": "The arr searches your indexers for each title, season or episode listed, as its Search "
                         "button does, one after another. A release it finds is grabbed by your profiles' usual rules.",
                 "keeps": "Your files, settings and monitoring. Nothing is deleted.",
@@ -26119,23 +26138,25 @@ FIX_BULK_ACTS = collections.OrderedDict([
                         "remove it."}),
     ("subs", {"dos": ("subs",), "button": "Search subtitles for the ticked…", "verb": "Search subtitles",
               "head": "Search subtitles for {n}?", "go": "Search subtitles for {n}",
+              "check": "search subtitles for {these}",
               "does": "Bazarr searches its providers for the missing subtitles of each title listed, as its Search "
                       "subtitles button does, one after another.",
               "keeps": "The video files and the arrs. Nothing is deleted.",
               "undo": "none here: a subtitle Bazarr saves stays; delete one in Bazarr."}),
     ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan",
-                 "head": "Rescan {n}?", "go": "Rescan {n}",
+                 "head": "Rescan {n}?", "go": "Rescan {n}", "check": "rescan {these}",
                  "does": "The arr reads each title's files again from disk (Refresh and Scan), as its Rescan button "
                          "does.",
                  "keeps": "Everything: a rescan only reads the files again.",
                  "undo": "none needed: nothing changes but what the arr knows about the files."}),
     ("plex-refresh", {"dos": ("plex-refresh",), "button": "Refresh the ticked in Plex…", "verb": "Refresh in Plex",
                       "head": "Refresh {n} in Plex?", "go": "Refresh {n} in Plex",
+                      "check": "refresh {these} in Plex",
                       "does": "Plex reads each item's metadata and files again, as its Refresh button does.",
                       "keeps": "Your files and the arrs.",
                       "undo": "none needed: Plex only reads the item again."}),
     ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "verb": "Unmonitor",
-                   "head": "Unmonitor {n}?", "go": "Unmonitor {n}",
+                   "head": "Unmonitor {n}?", "go": "Unmonitor {n}", "check": "unmonitor {these}",
                    "does": "Each title (or season) listed is set to unmonitored in the arr, as its Unmonitor… "
                            "button does: the arr stops searching for it, and the upgrade search skips it.",
                    "keeps": "The files: unmonitoring deletes nothing.",
@@ -26144,6 +26165,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
     ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…",
                 "verb": "Skip in upgrade search for 30 days",
                 "head": "Skip {n} in the upgrade search for 30 days?", "go": "Skip {n} for 30 days",
+                "check": "skip {these} in the upgrade search for 30 days",
                 "does": "The upgrade search skips each title (or season, or whole series) listed for 30 days, as "
                         "its Skip 30 days button does.",
                 "keeps": "Everything in the arrs: only this tool's own upgrade-search state changes.",
@@ -26232,20 +26254,35 @@ def fix_bulk_what(f):
     return words + (" Specials" if sn == "0" else f" season {sn}" if sn else "")
 
 
-def render_fix_bulk_confirm(p, back):
+def fix_bulk_noun(cmds):
+    """a bulk press's count in words: "3 titles", "2 titles or seasons" """
+    seasons = any(f.get("season") or f.get("episode") for _r, _t, _l, f in cmds)
+    n = len(cmds)
+    return plural(n, "title or season", "titles or seasons") if seasons else plural(n, "title")
+
+
+def fix_bulk_check(kind, cmds):
+    """the bulk confirm's tick box words, with the count: "I checked the list: search these 3 titles" """
+    noun = fix_bulk_noun(cmds)
+    these = ("this " + noun.split(" ", 1)[1]) if len(cmds) == 1 else "these " + noun
+    return FIX_BULK_CHECK + FIX_BULK_ACTS[kind]["check"].format(these=these)
+
+
+def render_fix_bulk_confirm(p, back, error=None):
     """the confirm page of a To fix bulk press: every command it sends (title, library, what), the rows it leaves out
-    and why, the cap, and the three fixed lines (what happens, what stays, undo). Blue: each command is one the row
-    sends with one click or after a blue confirm"""
+    and why, the cap, the three fixed lines (what happens, what stays, undo) and the tick box "I checked the list: …"
+    (fix_bulk_check) the go button needs. Blue: each command is one the row sends with one click or after a blue
+    confirm. error: one line above the list (a press without the tick box comes back here with FIX_BULK_UNTICKED)"""
     spec = FIX_BULK_ACTS[p["kind"]]
     cmds = p["cmds"]
     n = len(cmds)
-    seasons = any(f.get("season") or f.get("episode") for _r, _t, _l, f in cmds)
-    noun = plural(n, "title or season", "titles or seasons") if seasons else plural(n, "title")
+    noun = fix_bulk_noun(cmds)
     trs = "".join(f"<tr><td>{_e(t)}</td><td>{_e(lib)}</td><td>{_e(fix_bulk_what(f))}</td></tr>"
                   for _r, t, lib, f in cmds)
     left = "".join(f"<li>{_e(t) + ': ' if t else ''}{_e(w)}</li>" for t, w in p.get("left") or [])
     body = (f"<h2>{_e(spec['head'].format(n=noun))}</h2>"
-            f"<p>{_e(plural(n, 'command'))}, sent one after another. At most {spec['max']} a press.</p>"
+            + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "")
+            + f"<p>{_e(plural(n, 'command'))}, sent one after another. At most {spec['max']} a press.</p>"
             + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
                if trs else "")
             + (f"<p class=mut>{_int(p.get('over'))} more are not in this press: press again for them after this.</p>"
@@ -26256,6 +26293,7 @@ def render_fix_bulk_confirm(p, back):
     return render_confirm(
         "Confirm", body, FIX_BULK_ACT_POST, {"kind": p["kind"], "back": back},
         spec["go"].format(n=noun) if n else None, back, tone="info", inputs=inputs,
+        check=fix_bulk_check(p["kind"], cmds) if n else None,
         does=_e(spec["does"]) + " Each one is checked again right before it is sent, and a row fixed since is left "
                                "out.",
         keeps=_e(spec["keeps"]), undo=_e(spec["undo"]),
@@ -67432,8 +67470,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._readable = True
                 return self._send(200, render_fix_bulk_confirm(p, back), "text/html; charset=utf-8")
             only = [v for k, v in got if k == "cmd"]
+            if f.get("understood") != "1":
+                # confirmed=1 alone isn't enough: the confirm page again, as it listed, with one line saying why
+                keys = {str(k) for k in only if FIX_BULK_ACT_KEY_RX.match(str(k))}
+                if not html_ or not keys or len(keys) > FIX_BULK_ACTS[kind]["max"]:
+                    raise ValueError(FIX_BULK_UNTICKED)
+                p = svc.fix_bulk_plan(kind, ids, only=keys)
+                if not p["cmds"]:
+                    raise ValueError(FIX_BULK_UNTICKED)
+                self._readable = True
+                return self._send(200, render_fix_bulk_confirm(p, back, error=FIX_BULK_UNTICKED),
+                                  "text/html; charset=utf-8")
             job_f = {"do": "fix-bulk", "kind": kind}
-            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back))
+            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back, understood=True))
             if not html_:
                 return self._send(200, json.dumps(fn()), "application/json")
             tok, done = svc.act_start(job_f, back, fn)

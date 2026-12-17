@@ -28,8 +28,12 @@ same write you already had, one press for several titles, behind a confirm page 
 - Each press lists every command on a confirm page first, sends only what it listed, re-checks each title, and is capped
   (40 skips, 10 searches or unmonitors, 20 rescans or Plex refreshes). It needs a page password, never runs while
   Report only is on, and never deletes or moves a file.
+- So a bulk button can't be pressed by accident, its confirm has a tick box with the count (*I checked the list: search
+  these 3 titles*) and the button names it too (**Search 3 titles**). Nothing to type. Without the tick nothing is sent
+  and the confirm shows again with one line saying so; arrtool refuses a bulk command without it as well.
 - Dubbed and foreign-language rows: **Let the upgrade search replace the ticked…** (the low-score writer from 1.0.8,
-  still off until you turn it on, red confirm, 50 files a press, Undo).
+  still off until you turn it on, red confirm, 50 files a press, Undo). Its tick box now names the count too (*I
+  checked the list and the warnings: give these 3 files the low score, …*).
 - The audit of every ticking list is in `private/launch/item-15-audit.md` (not shipped).
 
 **Apps → Recommendations**
