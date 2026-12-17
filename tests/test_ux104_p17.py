@@ -122,7 +122,7 @@ class LatestImports(unittest.TestCase):
         rec = [{"title": f"T{i}", "date": "2026-12-03T10:00:00", "release": f"R{i}", "change": "up"}
                for i in range(S.ROW_CAP + 3)]
         h = S.render_upgrade_titles(report(recent=rec), {}, None)
-        self.assertIn(f"Showing {S.ROW_CAP} of {S.ROW_CAP + 3} · all {S.ROW_CAP + 3} are in the download", h)
+        self.assertIn(f"This list holds {S.ROW_CAP} of the {S.ROW_CAP + 3} · all {S.ROW_CAP + 3} are in the download", h)
         self.assertIn("not every import in the arr", h)
         self.assertNotIn("the download has every row", h)
 

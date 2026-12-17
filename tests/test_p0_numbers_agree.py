@@ -117,8 +117,8 @@ class MismatchesLine(unittest.TestCase):
         h = S.render_import_check(self.IC, None, tally)
         self.assertIn("on To fix: <b>10</b> to look at", h)
         self.assertIn("lists 85 files that look broken", h)
-        self.assertIn("To fix has them as 30 rows (a season whose episodes are all short is one row): 15 hidden, "
-                      "5 filed as fine.", h)
+        # G1 S3: the parts add up to the rows (10 to look at + 15 hidden + 5 filed as fine = 30)
+        self.assertIn("To fix has them as 30 rows: 10 to look at, 15 hidden, 5 filed as fine.", h)
         self.assertIn("on To fix: <b>3</b> to look at", h)
         # the same number Status shows from fix_counts
         st = {"jobs": {}, "to_fix": {"import": 10, "language": 3}}

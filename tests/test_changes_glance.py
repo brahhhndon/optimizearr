@@ -112,7 +112,8 @@ class OptionalFormats(unittest.TestCase):
         b = h[h.index("<div class=fmtblock id=formats>"):]
         return b[:b.index("</table>")]
 
-    def test_the_recommended_button_is_first_in_every_row(self):
+    def test_the_buttons_keep_one_order_and_the_recommended_is_marked(self):
+        """G1 S10: Keep | Stop scoring in every row (the columns line up); the recommended one is the bold button"""
         seven = FC.SIX + [{"instance": "lib-a", "name": "HD Bluray Tier 02", "profiles": [["1080p", 1650]],
                            "kind": "groups", "conds": ["release group Basalt"]}]
         h = FC.page(pd=dict(FC.SIXPD, foreign=seven))
@@ -126,18 +127,20 @@ class OptionalFormats(unittest.TestCase):
         for row, f, rec in zip(rows, fs, recs):
             with self.subTest(f["name"]):
                 buttons = re.findall(r"<input type=hidden name='choice' value='(\w+)'><button class='([^']*)'", row)
-                self.assertEqual([c for c, _ in buttons][0], rec)
-                self.assertEqual(buttons[0][1], "small pri rowpri")
-                self.assertEqual([cls for _, cls in buttons[1:]], ["small"])
+                self.assertEqual([c for c, _ in buttons], ["keep", "zero"])
+                self.assertEqual(dict(buttons)[rec], "small pri rowpri")
+                self.assertEqual([cls for c, cls in buttons if c != rec], ["small"])
+                self.assertIn("class='pill p-rec fkrecp'", row)
 
-    def test_staged_rows_keep_the_recommended_first_under_change(self):
+    def test_staged_rows_keep_the_order_and_mark_the_recommended_under_change(self):
         f = FC.SIX[0]
         rec = S.fmt_recommend(f)[0]
         h = FC.page([FC.keep(f["instance"], f["name"], "later" if rec != "later" else "keep")])
         row = h[h.index(f"<b>{f['name']}</b>"):]
         row = row[:row.index("</tr>")]
         buttons = re.findall(r"name='choice' value='(\w+)'><button class='([^']*)'", row)
-        self.assertEqual(buttons[0], (rec, "small pri rowpri"))
+        self.assertIn((rec, "small pri rowpri"), buttons)
+        self.assertEqual([c for c, _ in buttons], [c for c in S.FMTKEEP_WORDS if c in dict(buttons)])
 
     def test_no_warning_marks_or_amber(self):
         for h in (FC.page(), nothing_page(HELD)):

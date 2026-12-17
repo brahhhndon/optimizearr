@@ -151,7 +151,8 @@ class StickyAndIndex(unittest.TestCase):
     def test_long_tables_sticky_on_wide_screens(self):
         c = css()
         self.assertIn("section:has(tbody>tr:nth-child(16)):not(:has(th.act)){overflow:visible}", c)
-        self.assertIn("main table:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{position:sticky;", c)
+        self.assertIn("main table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table)>tbody>tr:first-child:has(>th)"
+                      ">th{position:sticky;", c)
 
     def test_help_letters_stay_in_view(self):
         c = css()

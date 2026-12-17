@@ -164,10 +164,17 @@ class OneRowAdvice(unittest.TestCase):
         rows = [row("hdr", "A", fix="Shared advice."), row("hdr", "B", fix="Shared advice."),
                 row("hdr", "C", fix="Its own advice."), row("hdr", "D", fix="Shared advice.")]
         html = S.render_fix(rows, area="hdr")
-        self.assertEqual(html.count("<tr class=grp>"), 1)
+        # G1 S9: once a section has a band, a row alone with its advice gets a band too, without Select all
+        self.assertEqual(html.count("<tr class=grp>"), 2)
         self.assertIn("<b>What to do:</b> Shared advice. <a class=bsel-g ", html)            # 1.0.8: and its group's select
         self.assertIn(">Select all 3 in this group</a></div></td></tr>", html)
-        self.assertIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
+        self.assertIn("<b>What to do:</b> Its own advice.</div></td></tr>", html)
+        self.assertNotIn("Select all 1 in this group", html)
+        self.assertNotIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
+        # a section with no band over two rows keeps each row's own advice in the row
+        alone = S.render_fix([row("hdr", "A", fix="One."), row("hdr", "B", fix="Two.")], area="hdr")
+        self.assertEqual(alone.count("<tr class=grp>"), 0)
+        self.assertIn("<div class=fxone><b>What to do:</b> One.</div>", alone)
 
     def test_rename_advice_is_short(self):
         for k in ("scores_as_x264", "name_lacks_group", "no_release_name"):

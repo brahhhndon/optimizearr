@@ -227,8 +227,8 @@ A few things work the same on every page:
 - Changes to apply, Apps, Indexers and Tasks carry a badge when changes are staged, an app reports a health error,
   an indexer needs a look (Indexers' own amber badge, never added into Apps') or a job is failing (the System group
   sums them). To fix's badge is Status' own count, in
-  two small pills: red for broken now, amber for the more problems (hover, or a screen reader: *9 broken now, 11 more
-  problems*); with nothing broken it is one amber count. Setup shows a badge such as *9/10* until every step is done.
+  two small pills: red for broken now, amber for the more problems, written *9 +11* (hover, or a screen reader: *9
+  broken now, 11 more problems*); with nothing broken it is one amber count. Setup shows a badge such as *9/10* until every step is done.
 - A page whose report hasn't been written yet says what it will show, when its job runs next, and offers **Run
   now**. An empty page whose job is off offers **Turn on and run now…** (a Settings save, confirm page first), only
   for jobs that only read. While Changes to apply holds staged changes that button shows greyed, with why beside it
@@ -556,7 +556,8 @@ Settings' Save buttons are off, with links to review or discard them.
    **Optional: formats you didn't build** is last, calm (no ⚠): formats from TRaSH, Recyclarr or by hand that still
    carry a score in a profile this tool scores, so both could count on a release. It says once that leaving them is
    safe: the plan keeps them as they are. Each row has the format's name, one sentence of what it does, its library
-   and its score, then two buttons, the recommended one always first: **Keep it scored as it is** (`keep_formats`)
+   and its score, then two buttons in the same order on every row, the recommended one bold with a small green
+   *recommended* tag after them: **Keep it scored as it is** (`keep_formats`)
    or **Stop scoring it** (`zero_formats`: 0 in the profiles it scores, a planned change). A format whose every score
    is negative, one tied to some titles, or one that scores something the rank formats don't (a remux, a resolution)
    is best kept; one that ranks release groups or codecs on its own counts twice with the rank formats, so stopping
@@ -1092,7 +1093,10 @@ page; a Leaving Soon run that wrote only the collection shows "Nothing left to u
   config, off in an older one until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day and
   grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
-- **Tasks and logs → Tasks** (`/system/tasks`): every job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
+- **Tasks and logs → Tasks** (`/system/tasks`): each job's name carries a badge for what it does now: amber
+  **Changes things** for a writer that writes when it runs, grey **Reads only (its writing switch is off)** (or
+  *Report only is on*, *not set up yet*) for a writer that only reports now, grey **Reads only** for the rest. Every
+  job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
   its page whenever a report's summary counts something to look at, such as "3 mis-scored files", "7 flagged", "22
   warnings" from the Apps check (to Apps) or "18 titles looping" (to To fix), with *N rows on To fix →* opening an
   area that has rows (the scorecard's flagged indexers: *See them on Indexers →*); grey **from before the update** for

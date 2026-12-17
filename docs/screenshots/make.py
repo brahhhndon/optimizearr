@@ -2466,9 +2466,9 @@ def big_reports(svc, sd):
                    ["Manually marked as failed", 9 + i], ["queue-clean: not_upgrade", 3], ["queue-clean: malware", 1]]
         stalled = [] if i else [
             {"release": "Arrival.2016.1080p.BluRay.DDP5.1.x265-SEV", "tier": "Tier 1", "date": utc(9), "id": 4121,
-             "item": 0, "title": "Arrival", "protocol": "torrent", "message": "stalled for 26 h"},
+             "item": 8, "title": "Arrival", "protocol": "torrent", "message": "stalled for 26 h"},
             {"release": "Heat.1995.1080p.BluRay.DTS.x265-TAoE", "tier": "Tier 2", "date": utc(13), "id": 4087,
-             "item": 0, "title": "Heat", "protocol": "torrent", "message": "stalled for 31 h"}]
+             "item": 1, "title": "Heat", "protocol": "torrent", "message": "stalled for 31 h"}]
         bl[n] = {"count": sum(k for _, k in reasons), "by_reason": reasons,
                  "by_indexer": [["TorrentHub", 19 - i], ["Lumen Torrents", 8], ["Orbit NZB", 6], ["OldTracker", 4]],
                  "indexer_gone": {"OldTracker": 4} if i == 0 else {}, "stalled_good_tier": stalled}
@@ -2933,6 +2933,10 @@ def big_wanted(svc, sd):
     across the first page's end, a series with 2 of its 6 episodes aired). 8.3 for 11.x (Wanted)"""
 
 
+# the Wanted totals each big-demo library answers: radarr's 37 missing films and sonarr's 436 missing episodes
+# (big_wanted_answer), sonarr-anime's 3 cutoff unmet (wanted()); every other library none
+BIG_WANTED_MISSING = {"radarr": 37, "sonarr": 436}
+BIG_WANTED_CUTOFF = {"sonarr-anime": 3}
 BIG_WANTED_FOLD = 8           # one show's missing episodes that straddle the end of the first page
 
 
@@ -2942,7 +2946,7 @@ def big_wanted_answer(lib, page_n=1, sort="newest"):
     size = T.WANTED_PAGE
     if app == "radarr":
         recs = []
-        for i, (t, y) in enumerate([big_name(6000 + k, 4) for k in range(37)]):
+        for i, (t, y) in enumerate([big_name(6000 + k, 4) for k in range(BIG_WANTED_MISSING["radarr"])]):
             dated = i < 3
             recs.append({"id": 8000 + i, "title": t, "year": 2028 if dated else y, "monitored": True,
                          "hasFile": False, "digitalRelease": f"2028-0{i + 3}-14T00:00:00Z" if dated else
@@ -2966,7 +2970,7 @@ def big_wanted_answer(lib, page_n=1, sort="newest"):
                 "collections": T.collection_gaps(mem), "collections_total": len(T.collection_gaps(mem, every=True))}
     shows = [k for (n, k) in BIG_INDEX if n == "sonarr"]
     recs = []
-    for i in range(436):
+    for i in range(BIG_WANTED_MISSING["sonarr"]):
         # newest first; the eight of one show sit at 46-53, across the first page's end
         sid = shows[7] if 45 <= i < 45 + BIG_WANTED_FOLD else shows[(i // 6) % len(shows)]
         sid = shows[8] if sid == shows[7] and not 45 <= i < 45 + BIG_WANTED_FOLD else sid
@@ -3485,8 +3489,12 @@ def big_activity(svc, sd):
                 fh.write(json.dumps({"at": stamp.isoformat(timespec="seconds"), "instance": n, "app": APP[n],
                                      "files": len(rows), "bytes": int(sum(r["size"] for r in rows)),
                                      "codec": {"x265": x265 - d * 3, "x264": len(rows) - x265 + d * 3}, "tier": {},
-                                     "misscored": mis.get(n, 0), "monitored": len(rows), "cutoff_unmet": 0,
-                                     "missing": 0, "free_bytes": int(4.1e12 + d * 3.1e10), "data_sha": "demo"})
+                                     "misscored": mis.get(n, 0), "monitored": len(rows),
+                                     # the totals Wanted answers (big_wanted_answer, wanted()), so Trends' Cutoff
+                                     # unmet and Wanted say one number
+                                     "cutoff_unmet": BIG_WANTED_CUTOFF.get(n, 0),
+                                     "missing": BIG_WANTED_MISSING.get(n, 0),
+                                     "free_bytes": int(4.1e12 + d * 3.1e10), "data_sha": "demo"})
                          + "\n")
     shutil.rmtree(os.path.join(sd, "reports"), ignore_errors=True)
     try:
