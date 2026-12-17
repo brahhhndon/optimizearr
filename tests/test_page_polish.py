@@ -69,11 +69,10 @@ class Forms(unittest.TestCase):
         self.assertIn("aria-label='Season (optional)'", y)
 
     def test_login_field_has_a_label_and_focus(self):
+        # behaviour, off the served page (test_g3_login_page.py asks the real /login); here the source is only checked
+        # for the label-to-field link the page must keep
         self.assertIn("<label for=login-pw>Password</label>", SRC)
         self.assertIn("id=login-pw name=token autocomplete=current-password autofocus>", SRC)
-        # the card: the field first, the lost-password help folded under it
-        self.assertIn("<section class=login>", SRC)
-        self.assertIn("<details class=lost{' open' if lost_open else ''}><summary>Lost your password?</summary>", SRC)
 
 
 class Phone(unittest.TestCase):
@@ -188,10 +187,20 @@ class OldDecisionAndAreaLinks(C.ServiceBase):
         self.assertIn("require_x264_text", ch["decisions"])
 
     def test_area_links_never_break_inside_a_name(self):
-        # 1.0.8 (B2): the area links are one row of pills (section_index), each name on one line
-        self.assertIn("out.append(section_index(links, ", SRC)
-        self.assertIn("border-radius:999px;color:var(--text);font-size:13px;line-height:1.3;white-space:nowrap", SRC)
-        self.assertIn("<p class='mut arealinks2'>", SRC)
+        # 1.0.8 (B2): the area links are one row of pills (section_index), each name on one line. Behaviour: render a
+        # To fix tab with rows of three areas and read the pills off the page, not off the source text
+        rows = [{"id": f"{a}:-:0", "area": a, "library": None, "what": f"{a} 0", "detail": "", "fix": "do it",
+                 "cmd": None, "link": None, "overlay": None, "ignored": False} for a in ("drift", "language", "problem")]
+        html = S.render_fix(rows, tab="problems")
+        row = re.search(r"<div class=sidx role=navigation aria-label='Problems: sections'>(.*?)</div>", html, re.S)
+        self.assertIsNotNone(row, "no pill row of the areas")
+        pills = re.findall(r"<a class='sp[^']*' href='([^']*)'>([^<]*)", row.group(1))
+        self.assertEqual([t for _, t in pills], ["Broken now ", "Edits in the arrs ", "Audio language ", "Top ↑"])
+        self.assertTrue(all(h.startswith(("/fix?tab=problems", "#top")) for h, _ in pills))
+        for _, t in pills:
+            self.assertNotIn("\n", t)
+        # the pill style keeps a name on one line (the rule that protects it is pinned in test_b2_design_system)
+        self.assertIn("white-space:nowrap", S.CSS[S.CSS.index(".sidx"):][:2500])
 
 
 class SetupRows(C.ServiceBase):
@@ -200,7 +209,7 @@ class SetupRows(C.ServiceBase):
         html = S.render_setup(svc.status())
         self.assertIn("<tr class=cur>", html)                    # the next step is marked
         self.assertNotIn("<tr class=grp>", html)                 # the group-heading style is smaller
-        self.assertIn("tr.cur td{background:var(--panel2)}", SRC)
+        self.assertIn("tr.cur td{background:var(--panel2)}", S.CSS)       # the shipped CSS, not the source text
         for gone in ("docker exec", "arrtool.py", "VERIFY PASSED"):
             self.assertNotIn(gone, html)
 

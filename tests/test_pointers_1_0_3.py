@@ -13,7 +13,7 @@ import test_setup_wizard as W  # noqa: E402
 import test_changes_summary as CS  # noqa: E402
 from test_ux_changes_settings import changes_cs, CHOICES  # noqa: E402
 
-SRC = open(S.__file__, encoding="utf-8").read()
+SRC = _testenv.read(S.__file__)
 
 
 class NamingFix(unittest.TestCase):

@@ -1,7 +1,14 @@
 """1.0.8 package B2: the design system and wayfinding. Button roles in one stylesheet block, colour with one meaning
 each, the section pills (To fix, and the long pages page() gives them to), the bulk bar's CSS count, Read more on long
 advice, Status as triage (Review N problems, the x265 share and Disk tiles) and the sidebar's foot. Offline.
-Run: python3 -m unittest discover -s tests -v"""
+Run: python3 -m unittest discover -s tests -v
+
+About the CSS-string assertions in this file: they pin whole rules of the shipped stylesheet on purpose. They protect
+the design system's promises (one block that says what each button role looks like, colour that means one thing)
+against a later edit or merge that drops or rewords a rule, and a failure means "read the rule you changed", not "the
+layout is broken". The real guard of the layout is tools/layout_check.py (Chrome, run before a release, and by
+test_layout_check where Chrome exists); when you change a rule on purpose, update the string after layout_check
+passes."""
 import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))

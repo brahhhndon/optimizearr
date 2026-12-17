@@ -3,6 +3,7 @@ is a yes/no), and still never keeps a secret: a "hash" field with text, a key, a
 "(set)"."""
 import copy, json, os, sys, unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # also for `python3 -m unittest tests.NAME`
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402

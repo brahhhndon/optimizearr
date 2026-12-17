@@ -380,7 +380,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("form.wform label>input[name^='ptext~']{margin-left:8px}", S.CSS)
 
 
-SRC_TEXT = open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8").read()
+SRC_TEXT = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_setup_wizard as W  # noqa: E402
 
-SRC = open(S.__file__, encoding="utf-8").read()
+SRC = _testenv.read(S.__file__)
 
 
 class NavButtons(unittest.TestCase):
@@ -214,7 +214,7 @@ class Confirms(unittest.TestCase):
 
 class PackUpgradesNote(unittest.TestCase):
     def test_note_text_in_the_plan(self):
-        src = open(T.__file__, encoding="utf-8").read()
+        src = _testenv.read(T.__file__)
         self.assertIn("has Upgrades Allowed off: its new scores never upgrade a file", src)
 
 

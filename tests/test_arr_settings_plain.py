@@ -229,10 +229,13 @@ class Apps(unittest.TestCase):
 
 
 def journal(state_dir, rows):
+    """rows -> the day files of the actions journal, each row in the file of its own date (so a test that runs across
+    local midnight, or with an old row, still finds each row where the tool looks for it)"""
     d = os.path.join(state_dir, "journals")
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, f"actions-{datetime.datetime.now():%Y%m%d}.jsonl"), "a") as fh:
-        for at, fx in rows:
+    for at, fx in rows:
+        day = str(at)[:10].replace("-", "")
+        with open(os.path.join(d, f"actions-{day}.jsonl"), "a") as fh:
             fh.write(json.dumps({"at": at, "instance": "prowlarr", "method": "PUT", "path": "/indexer/7",
                                  "phase": "ok", "fix": fx}) + "\n")
 
@@ -274,7 +277,7 @@ class OwnWrites(unittest.TestCase):
 
     def test_a_prowlarr_priority_set_from_the_page_is_filed_as_ours(self):
         self.assertEqual(self.run_(PrioArr())[0], 0)                      # first snapshot
-        now = datetime.datetime.now().isoformat()
+        now = datetime.datetime.now().isoformat()          # one clock reading; the journal files it by its own date
         journal(self.m.state_dir, [(now, {"do": "indexer-priority", "via": "keep-fixed", "instance": "", "target": 7,
                                           "name": "Tracker", "field": "priority", "before": 25, "after": 50})])
         rc, out, rep = self.run_(PrioArr(prio=50))
@@ -315,11 +318,11 @@ class OwnWrites(unittest.TestCase):
         self.assertIsNone(T.settings_change_own(chg("Download client", name="Own", fields=f), "r", rb))
 
     def test_journal_window_and_rows_read(self):
+        NOW = datetime.datetime.now().isoformat()           # read once: every row below uses this one reading
         journal(self.m.state_dir, [
             ("2020-01-01T00:00:00", {"do": "indexer-priority", "instance": "", "name": "Old", "after": 50}),
-            (datetime.datetime.now().isoformat(), {"do": "mm-propers", "instance": "r", "after": "doNotPrefer"}),
-            (datetime.datetime.now().isoformat(), {"do": "indexer-priority", "instance": "", "name": "New",
-                                                   "after": 50})])
+            (NOW, {"do": "mm-propers", "instance": "r", "after": "doNotPrefer"}),
+            (NOW, {"do": "indexer-priority", "instance": "", "name": "New", "after": 50})])
         got = T.settings_own_writes(os.path.join(self.m.state_dir, "journals"), time.time() - 3600, time.time() + 60)
         self.assertEqual([g["name"] for g in got], ["New"])
         self.assertEqual(T.settings_own_writes(os.path.join(self.tmp, "nope"), 0, time.time()), [])
