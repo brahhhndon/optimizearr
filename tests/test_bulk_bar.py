@@ -48,6 +48,18 @@ class Units(unittest.TestCase):
                                  "force-import", "add-title") + T.DANGER_ACTIONS)
         self.assertLessEqual(S.FIX_BULK_ACTS["search"]["max"], S.ACT_BURST[0])
 
+    def test_arrtool_needs_the_tick_box_with_bulk(self):
+        # arrtool refuses act --bulk without --understood before it reads, journals or sends anything
+        src = inspect.getsource(T.cmd_act_send)
+        self.assertLess(src.index("BULK_ACT_UNTICKED"), src.index("act_fix(model"))
+        args = mock.Mock(do="search", instance=None, item=1, bulk=2, understood=False, preview=False)
+        with mock.patch.object(T, "state_path", lambda *a: "/nonexistent/actions.jsonl"), \
+                mock.patch.object(T, "act_fix", side_effect=AssertionError("went past the check")), \
+                mock.patch.object(T, "die", side_effect=SystemExit) as die:
+            with self.assertRaises(SystemExit):
+                T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
+        self.assertIn("--understood", die.call_args[0][0])
+
     def test_arrtool_refusal(self):
         self.assertIsNone(T.bulk_act_refusal("search", None))
         self.assertIsNone(T.bulk_act_refusal("search", 10))
@@ -130,6 +142,24 @@ class Units(unittest.TestCase):
         self.assertIn(">Search 2 titles</button>", h)
         self.assertIn("dlg-info", h)
         self.assertNotIn("dlg-bad", h)
+        # the tick box the go button needs (owner's choice: a second deliberate step, nothing to type)
+        self.assertIn("<input type=checkbox name=understood value=1 required> I checked the list: search these 2 "
+                      "titles</label>", h)
+        self.assertNotIn("type=password", h)
+        self.assertNotIn("role=alert", h)
+        h = S.render_fix_bulk_confirm(dict(p, cmds=cmds[:1]), "/fix?area=search", error=S.FIX_BULK_UNTICKED)
+        self.assertIn("I checked the list: search this title</label>", h)
+        self.assertIn(f"<div class='banner warn' role=alert>{S._e(S.FIX_BULK_UNTICKED)}</div>", h)
+        self.assertNotIn("\n", S.FIX_BULK_UNTICKED)
+        # seasons and the other kinds' words
+        sea = [("r", "Made Up 9", "sonarr", {"do": "search", "instance": "sonarr", "item": "9", "season": "2"})] * 3
+        self.assertEqual(S.fix_bulk_check("search", sea), "I checked the list: search these 3 titles or seasons")
+        self.assertEqual(S.fix_bulk_check("snooze", cmds),
+                         "I checked the list: skip these 2 titles in the upgrade search for 30 days")
+        self.assertEqual(S.fix_bulk_check("plex-refresh", cmds[:1]), "I checked the list: refresh this title in Plex")
+        # nothing to send: no button, so no tick box
+        h = S.render_fix_bulk_confirm(dict(p, cmds=[]), "/fix?area=search")
+        self.assertNotIn("name=understood", h)
 
 
 def act_ok(args, timeout, **kw):
@@ -180,7 +210,8 @@ class Http(D.HttpBase):
         self.assertEqual(len(keys), 10)
         # a command the confirm didn't list is never sent; a row fixed since is left out
         self.rows = [r for r in self.rows if r["id"] != "search:radarr:2"]
-        code, _, h = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1")] + ids +
+        code, _, h = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1"),
+                                    ("understood", "1")] + ids +
                                [("cmd", k) for k in keys if k != "search|radarr|3||||"])
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/fix?area=search"), h["Location"])
@@ -188,11 +219,53 @@ class Http(D.HttpBase):
         for a in self.ran:
             self.assertIn("--do=search", a)
             self.assertIn("--bulk=8", a)                         # arrtool checks the press's size too
+            self.assertIn("--understood", a)                     # and the tick box
         self.assertNotIn("--item=11", sum(self.ran, []))
         self.assertNotIn("--item=2", sum(self.ran, []))
         self.assertNotIn("--item=3", sum(self.ran, []))
         msg = list(self.svc.flash.values())[-1]
         self.assertIn("Search: 8 commands sent.", msg)
+
+    def test_confirmed_without_the_tick_box_is_refused(self):
+        # confirmed=1 alone isn't enough: the confirm page again with one line, and nothing is sent
+        ck = self.login()
+        ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
+        code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search")] + ids)
+        keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
+        self.assertEqual(len(keys), 2)
+        for extra in ([], [("understood", "0")], [("understood", "yes")]):
+            code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1")] +
+                                      extra + ids + [("cmd", k) for k in keys])
+            body = body.decode()
+            self.assertEqual(code, 200, extra)
+            self.assertIn(S._e(S.FIX_BULK_UNTICKED), body)
+            self.assertIn("Search 2 titles?", body)
+            self.assertEqual(re.findall(r"name=cmd value='([^']+)'", body), keys)     # the same list as before
+            self.assertIn("I checked the list: search these 2 titles", body)
+        self.assertEqual(self.ran, [])
+        # a forged list without the tick: refused back to To fix, nothing sent
+        code, _, h = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1"),
+                                    ("cmd", "../x")] + ids)
+        self.assertEqual(code, 303)
+        # not from a page (JSON): refused with the message
+        code, body, _ = self.post(dict(ck, Accept="application/json"),
+                                  [("kind", "search"), ("confirmed", "1")] + ids + [("cmd", k) for k in keys])
+        self.assertEqual(code, 400)
+        self.assertIn("I checked the list", body.decode())
+        self.assertEqual(self.ran, [])
+        # with the tick: sent, each command with --understood
+        code, _, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1"),
+                                    ("understood", "1")] + ids + [("cmd", k) for k in keys])
+        self.assertEqual(code, 303)
+        self.assertEqual(len(self.ran), 2)
+        for a in self.ran:
+            self.assertIn("--understood", a)
+        # the service's own send and act() refuse without it too
+        with self.assertRaises(ValueError):
+            self.svc.fix_bulk_send("search", ["search:radarr:1"], keys, "/fix")
+        with self.assertRaises(ValueError) as e:
+            self.svc.act({"do": "search", "instance": "radarr", "item": "1", "title": "Made Up 1", "bulk": "1"})
+        self.assertEqual(str(e.exception), S.FIX_BULK_UNTICKED)
 
     def test_refusals(self):
         ck = self.login()
@@ -218,14 +291,14 @@ class Http(D.HttpBase):
         code, body, _ = self.post(ck, [("kind", "snooze"), ("id", "search:radarr:3"), ("id", "search:radarr:4")])
         keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
         self.assertEqual(keys, ["snooze|radarr|3||||30", "snooze|radarr|4||||30"])
-        code, _, _ = self.post(ck, [("kind", "snooze"), ("confirmed", "1"), ("id", "search:radarr:3"),
-                                    ("id", "search:radarr:4")] + [("cmd", k) for k in keys])
+        code, _, _ = self.post(ck, [("kind", "snooze"), ("confirmed", "1"), ("understood", "1"),
+                                    ("id", "search:radarr:3"), ("id", "search:radarr:4")] + [("cmd", k) for k in keys])
         self.assertEqual(code, 303)
         self.assertEqual([a[a.index("act"):] for a in self.ran],
                          [["act", "--do=snooze", "--instance=radarr", "--item=3", "--title=Made Up 3", "--days=30",
-                           "--bulk=2"],
+                           "--bulk=2", "--understood"],
                           ["act", "--do=snooze", "--instance=radarr", "--item=4", "--title=Made Up 4", "--days=30",
-                           "--bulk=2"]])
+                           "--bulk=2", "--understood"]])
 
 
     def test_every_kind_confirms_then_sends(self):
@@ -261,8 +334,10 @@ class Http(D.HttpBase):
                 for k in keys:
                     self.assertRegex(k, S.FIX_BULK_ACT_KEY_RX)
                 self.assertEqual(self.ran, [])
-                code, _, h = self.post(ck, [("kind", kind), ("back", "/fix?area=search"), ("confirmed", "1")] + ids +
-                                       [("cmd", k) for k in keys])
+                self.assertIn(f"I checked the list: {spec['check'].format(these='these 2 titles')}</label>", body)
+                self.assertIn(">" + spec["go"].format(n="2 titles") + "</button>", body)
+                code, _, h = self.post(ck, [("kind", kind), ("back", "/fix?area=search"), ("confirmed", "1"),
+                                            ("understood", "1")] + ids + [("cmd", k) for k in keys])
                 self.assertEqual(code, 303)
                 msg = list(self.svc.flash.values())[-1]
                 self.assertEqual(len(self.ran), 2, msg)

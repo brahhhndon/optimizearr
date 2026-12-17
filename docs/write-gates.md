@@ -810,6 +810,11 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   library, what is sent), the rows left out, the cap and the commands past it, and the three lines (what happens,
   what stays, undo). It sends nothing. The confirm carries each listed command's fingerprint (`cmd=`,
   `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
+- **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
+  go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
+  names the count too (**Search 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows the
+  same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes `--understood`
+  with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads anything.
 - **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
   didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
@@ -1830,9 +1835,10 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
   blocklisted, it says the upgrade search can grab that same release again and that Looping titles shows it if so
   (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
-  subtitles, so the new copy may arrive without them too (N4). The tick box is *I read the list and the warnings:
-  give these files the low score, so the upgrade search replaces them*; the service refuses without it, and arrtool
-  refuses `relabel-real --apply` without `--understood` before it reads anything.
+  subtitles, so the new copy may arrive without them too (N4). The tick box is *I checked the list and the warnings:
+  give these N files the low score, so the upgrade search replaces them* (with the count, `realow_check`; the row and
+  the bar's bulk press alike); the service refuses without it, and arrtool refuses `relabel-real --apply` without
+  `--understood` before it reads anything.
 - **Cap:** at most 50 files a press (`REALLOW_MAX`): the service passes no more (the rest are counted) and arrtool
   refuses more `--file`s and stops at `--max`. The bar's bulk press is the same gate with more row ids: the same cap,
   confirm, switch, re-check, journal and Undo this run…; the files past 50 are counted on the confirm ("press again
