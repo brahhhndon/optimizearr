@@ -140,7 +140,7 @@ class Summary(unittest.TestCase):
         h = page()
         warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
         self.assertIn("its points still add to this tool's rank scores", warn)
-        for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri", " (recommended)"),
+        for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri fkrec", " (recommended)"),
                                    ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
                           f"value='{c}'><button class='{cls}' aria-label='{label}{rec}: PMTP - Example in "

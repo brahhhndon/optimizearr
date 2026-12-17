@@ -64,7 +64,7 @@ class OutOfDate(unittest.TestCase):
                           "stale": True, "last": "2026-12-15T04:00:00"},
                 "audit": {"enabled": True, "rc": 0, "summary": "AUDIT: fine", "last": "2026-12-15T04:00:00"}}
         h = S.render_jobs(jobs, "2026-12-15T10:00:00", old_n=3)
-        self.assertIn("; 3 out of date (", h)
+        self.assertIn("<p class=mut>3 out of date.</p>", h)
         self.assertNotIn("from before the update or the last Apply,", h)
 
 

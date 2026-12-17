@@ -242,8 +242,6 @@ class RealPage(unittest.TestCase):
 
     def test_a_link_cut_off_by_a_clamp_overlaps_nothing(self):
         # a link in the lines a clamp hides sits under the button after it: not an overlap; unclipped, it is one
-        if not os.path.exists(L.chrome_path()):
-            self.skipTest("no Chrome")
         page = ("<style>p{width:200px;line-height:20px;margin:0}p.c{height:20px;overflow:clip}"
                 "button{display:block;margin-top:-20px;width:200px;height:20px}</style>"
                 "<p class=c>word word word word word word word word word word <a href='#x'>a link here</a></p>"
