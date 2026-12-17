@@ -373,7 +373,7 @@ class RunNowWait(unittest.TestCase):
     def test_wait_words(self):
         h = S.run_now_cell("audit", {"run_now": True, "run_now_wait": 70})
         self.assertIn("<button disabled", h)
-        self.assertIn("Run now (ready in 2 min)", h)
+        self.assertIn("Run now</button><span class='mut rnwait'>Ready in 2 min.</span>", h)
         self.assertIn("Once every 2 minutes per job.", text(h))
         self.assertIn("rnwait", h)
         self.assertIn(".rnwait{display:block", S.CSS)

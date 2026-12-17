@@ -333,7 +333,7 @@ class Coverage(unittest.TestCase):
         self.assertIn("<a class=tl href='/title?lib=radarr-4k&amp;id=5'>A (2001)</a>, B (2002)", h)
         self.assertIn("<a class=tl href='/title?lib=radarr&amp;id=7'>C (2003)</a> <span class=mut>and 12,344 more"
                       "</span>", h)
-        self.assertIn("<td>12,345<div", h)
+        self.assertIn("<td><b>12,345</b><div", h)
 
     def test_old_report_plain(self):
         c = {"uhd": "radarr-4k", "hd": "radarr", "only_4k": 1, "only_4k_titles": ["A"], "only_hd": 0,

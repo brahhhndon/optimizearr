@@ -7998,6 +7998,7 @@ class Service:
         out["minutes"] = max(1, int(round(secs / 60))) if secs else 0
         reasons = self.out_of_date_reasons()
         out["old_jobs"] = [(n, reasons[n]) for n in reasons if n not in busy]
+        out["new"] = [n for n in self.new_jobs() if n not in busy]       # an update's new checks: as Status' bar
         return out
 
     def _src_words(self, n, manual=False):
@@ -17181,6 +17182,28 @@ def _org_cut_row(c, total_cols=5):
     return f"<tr class=cutrow><td colspan={total_cols}><span class=cutl>{head}</span>{sub}</td></tr>"
 
 
+def _org_ghost_row(c, total_cols=5):
+    """a faint line where a cutoff will be once the next Apply sets it (the arr has another number today)"""
+    who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
+           ) or "every profile this library scores"
+    return (f"<tr class='cutrow ghost'><td colspan={total_cols}><span class=cutl>After the next Apply, upgrades stop "
+            f"at {_e(fmt_n(c['apply']))}</span> · {_e(who)}<br><span class=mut>Radarr/Sonarr has "
+            f"{_e(fmt_n(c['arr']))} today.</span></td></tr>")
+
+
+def _org_cut_lines(cuts):
+    """the cutoff lines and, where the next Apply moves one, a ghost line at its new score; best first"""
+    out = [dict(c, at=c["arr"]) for c in cuts]
+    out += [dict(c, at=c["apply"], ghost=True) for c in cuts
+            if c.get("read") and c.get("differs") and isinstance(c.get("apply"), int)]
+    out.sort(key=lambda c: (-c["at"], bool(c.get("ghost"))))
+    return out
+
+
+def _org_cut_html(c):
+    return _org_ghost_row(c) if c.get("ghost") else _org_cut_row(c)
+
+
 def render_organiser(v, note="", err=""):
     """/tiers/organise: one Managed library's ladder, best first, with the owner's own rows movable (Up, Down,
     Place: each a staged change), the cutoff lines and the files on each row, now and once the staged changes are
@@ -17222,13 +17245,13 @@ def render_organiser(v, note="", err=""):
         out.append("<p class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANISE_PATH, lib=lib)},
                                "Run the library audit", "small") + "</p>")
-    rows, cuts = v.get("rows") or [], list(v.get("cutoffs") or [])
+    rows, cuts = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or [])
     out.append("<section class='ladder organise'><table><tr><th>rank</th><th>kind</th><th class=num>score</th>"
                "<th class=num>files</th><th class=act><span class=sr>Actions</span></th></tr>")
     for r in rows:
         sc = r["after"] if r.get("after") is not None else r["score"]
-        while cuts and isinstance(sc, int) and sc < cuts[0]["arr"]:
-            out.append(_org_cut_row(cuts.pop(0)))
+        while cuts and isinstance(sc, int) and sc < cuts[0]["at"]:
+            out.append(_org_cut_html(cuts.pop(0)))
         extra = ""
         if r["kind"] == "own":
             extra = (f"<br><span class=mut>{_e(', '.join(r.get('groups') or [])[:200])} · "
@@ -17241,7 +17264,7 @@ def render_organiser(v, note="", err=""):
                    f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:
-        out.append(_org_cut_row(c))
+        out.append(_org_cut_html(c))
     out.append("</table></section>")
     out.append(organiser_own_html(v))
     out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "
@@ -17939,7 +17962,9 @@ CSS += ("\n.rdots{display:inline-flex;gap:3px;vertical-align:middle;margin-left:
         "span.rdot.gone.rd-findings,span.rdot.gone.rd-setup{background:var(--warn)}"
         "span.rdot.gone.rd-failed{background:var(--bad)}"
         # a cooling-down Run now's reason: its own small line under the button, not four wrapped lines beside it
-        ".rnwait{display:block;font-size:.8em;line-height:1.3;margin-top:2px}"
+        "table.rq{width:100%}table.rq :is(th,td).num{width:4ch;text-align:left}table.rq td.nw{white-space:nowrap}"
+        "p.rbhead{margin:0 0 2px}p.rbhead+p.mut{margin-top:0}"
+        ".rnwait{display:block;font-size:.8em;line-height:1.3;margin-top:2px;white-space:normal}"
         "pre .lrun{display:block;color:var(--hi);font-weight:600;margin-top:6px}pre .lrun:target{background:var(--panel2)}"
         "pre .lerr{color:var(--bad)}tr.gone td{opacity:.6}"
         # Interactive Search: a release scoring below the file you have, tinted neutral (not an error)
@@ -18327,8 +18352,9 @@ CSS += ("\n@media (min-width:761px){ul.arealinks{grid-auto-flow:column;grid-temp
         "form.bulk.stick span.nohint{margin-left:8px;font-size:12.5px}"
         "section.fold:has(input.bsel:checked) form.bulk.stick span.nohint{display:none}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.cap{display:none}"
-        "section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static;box-shadow:none;border:0;"
-        "padding:4px 0;margin:4px 0 0;background:none}"
+        # (1.0.9 review) the bar sticks to the window's foot while its section is on screen, ticked or not, so its
+        # buttons are in reach from any row; quiet (no shadow) until a row is ticked
+        "section.fold:not(:has(input.bsel:checked)) form.bulk.stick{box-shadow:none;margin:4px 0 0}"
         "section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.mut:first-of-type{display:none}"
         ".howto{width:auto;max-width:none}.howto p{max-width:130ch}"
         "th .srts a{display:inline-block;padding:4px 0;min-height:24px}"
@@ -21946,19 +21972,26 @@ def zone_is_utc():
         return False
 
 
-ZONE_HOW = ("To see your own time on Unraid, check Settings → Date and Time (Unraid passes that zone to the container), "
-            "and if Docker → Optimizearr → Edit shows an empty TZ field, remove it or fill in your zone (for example "
-            "America/New_York), then Apply. On other hosts, set the container's TZ variable.")
-
-
 def zone_note(where=""):
     """the one note that the pages' times are UTC because no time zone is set, and how to set it; "" when a real zone
     is set. where: what it is about on this page ("Air times and days", "Quiet hours"), else "Times on these pages"
     """
     if not zone_is_utc():
         return ""
-    return (f"<p class='mut zone'>{_e(where or 'Times on these pages')} are in UTC: the container's time zone is "
-            f"UTC (none set, or TZ isn't a zone name), so dates, \"today\" and schedule times can be hours off yours. {_e(ZONE_HOW)}</p>")
+    # one fact a line, then the steps as a numbered list, as Status' card says them (folded: it sits under a page's
+    # own content)
+    return (f"<div class='mut zone'><p>{_e(where or 'Times on these pages')} are in UTC: the container's time zone is "
+            f"UTC (none set, or TZ isn't a zone name).</p><p>Dates, \"today\" and schedule times can be hours off "
+            f"yours.</p><details class=hmore><summary>Set your time zone</summary>{ZONE_STEPS_HTML}</details></div>")
+
+
+# the steps to set the container's time zone (Status' card and every page's note)
+ZONE_STEPS_HTML = ("<p>To fix it on Unraid:</p><ol>"
+                   "<li>Settings → Date and Time: check Unraid's own time zone. Unraid passes it to the container.</li>"
+                   "<li>Docker → Optimizearr → Edit: if it shows an empty TZ field (an older template), remove it or "
+                   "fill in your zone, for example America/New_York.</li>"
+                   "<li>Press Apply in Unraid: the container restarts on your time.</li></ol>"
+                   "<p class=mut>On another host, set the container's TZ variable.</p>")
 
 
 def zone_card():
@@ -21967,12 +22000,7 @@ def zone_card():
     if not zone_is_utc():
         return ""
     return ("<section class=warn id=tz><h2>Times are in UTC</h2><p>The container has no time zone, so every date, "
-            "\"today\" and schedule time on these pages can be hours off yours. To fix it on Unraid:</p><ol>"
-            "<li>Settings → Date and Time: check Unraid's own time zone. Unraid passes it to the container.</li>"
-            "<li>Docker → Optimizearr → Edit: if it shows an empty TZ field (an older template), remove it or fill in "
-            "your zone, for example America/New_York.</li>"
-            "<li>Press Apply in Unraid: the container restarts on your time.</li></ol>"
-            "<p class=mut>On another host, set the container's TZ variable.</p></section>")
+            "\"today\" and schedule time on these pages can be hours off yours.</p>" + ZONE_STEPS_HTML + "</section>")
 
 
 # the arr health checks seen most, in words (the arr's own name stays on hover)
@@ -26539,6 +26567,38 @@ def read_more(text):
             f"<label class=rml for={rid} aria-hidden=true>Read more</label>")
 
 
+_ADVICE_LINK_RX = re.compile(r"<a href='[^'<>]*'>(.*?)</a>", re.S)
+_ADVICE_SPLIT_RX = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+ADVICE_STEPS_MIN = 3             # sentences: a What to do this long shows its first, then the rest as a list
+
+
+def advice_steps_html(text):
+    """a What to do as its first sentence, then each further one as a step in a list (one fact a line); shorter
+    advice as running text (fix_advice_html)"""
+    parts = [x for x in _ADVICE_SPLIT_RX.split(str(text or "").strip()) if x]
+    if len(parts) < ADVICE_STEPS_MIN:
+        return fix_advice_html(text)
+    return Html(f"{fix_advice_html(parts[0])}<ul class=fxsteps>"
+                + "".join(f"<li>{fix_advice_html(x)}</li>" for x in parts[1:]) + "</ul>")
+
+
+def fix_advice_block(text, start, end):
+    """a What to do block (start + the advice + end) and its Read more. When Read more folds it, the links the advice
+    names (Settings places, the Naming fix) move out of the folded words into a Go to line under it: a link cut off
+    by the fold would be hidden yet still take a Tab press"""
+    rm = read_more(text)
+    if not rm:
+        # a <p> can't hold a list: its steps go in a div of the same look
+        steps = str(advice_steps_html(text))
+        if "<ul class=fxsteps>" in steps and start.startswith("<p>"):
+            return f"<div class=fxp>{start[3:]}{steps}</div>"
+        return f"{start}{steps}{end}"
+    body = str(fix_advice_html(text))
+    links = [m.group(0) for m in _ADVICE_LINK_RX.finditer(body)]
+    go = f"<div class='mut rmgo'>Go to: {' · '.join(links)}</div>" if links else ""
+    return f"{start}{_ADVICE_LINK_RX.sub(lambda m: m.group(1), body)}{end}{rm}{go}"
+
+
 def fix_howto(area, shared, back, means=None, cmd=None):
     """the box above an area's rows: what to do (when every row shares it), what it means and the command (when every
     row has the same), and Check again. Nothing when it would hold only the check: fix_check_line says that"""
@@ -26547,7 +26607,7 @@ def fix_howto(area, shared, back, means=None, cmd=None):
     when, btn, j = fix_check_parts(area, back)
     job = fix_check_job(area, JOB_INFO_FN)
     # one paragraph each, joined: never a tag closed inside a string (an empty <p></p> when only the meaning is shared)
-    paras = ([f"<p><b>What to do:</b> {fix_advice_html(shared)}</p>{read_more(shared)}"] if shared else []) + \
+    paras = ([fix_advice_block(shared, "<p><b>What to do:</b> ", "</p>")] if shared else []) + \
         ([f"<p class=mut><b>What it means:</b> {_e(means)}</p>"] if means else [])
     cmd = (fix_area_cmd(area, shared) if shared else "") + fix_cmd_html(area, cmd)
     old = stale_report_html(job, j.get("last")) if j and j.get("last") else ""
@@ -27293,15 +27353,15 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
             if not shared and not per_row and not alone and i["fix"] != last:
                 # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
-                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {fix_advice_html(i['fix'])}"
+                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {advice_steps_html(i['fix'])}"
                            f"{fix_area_cmd(a, i['fix'])}{band_select(i)}</td></tr>")
                 last = i["fix"]
             advice = f"<div class=mut><b>What to do:</b> {fix_advice_html(i['fix'])}</div>" if per_row else ""
             if alone and i["fix"]:
                 acmd = fix_area_cmd(a, i["fix"])
                 # Read more folds the words only: a row whose box holds a command fold too shows it whole
-                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}"
-                          f"{acmd}</div>{'' if acmd else read_more(i['fix'])}")
+                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}{acmd}</div>" if acmd
+                          else fix_advice_block(i["fix"], "<div class=fxone><b>What to do:</b> ", "</div>"))
                 last = None
             if i.get("members") and i["id"] in members_of:
                 ms_ = members_of[i["id"]]
@@ -27309,7 +27369,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 out.append(row_html(i, advice, group=ms_))
                 for m in ms_[:FIX_GROUP_SHOWN]:
                     # a member whose advice differs from its group's says its own
-                    madv = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(m['fix'])}</div>{read_more(m['fix'])}"
+                    madv = (fix_advice_block(m["fix"], "<div class=fxone><b>What to do:</b> ", "</div>")
                             if m.get("fix") and m["fix"] != i["fix"] else "")
                     out.append(row_html(m, madv, member=True))
                 if len(ms_) > FIX_GROUP_SHOWN:
@@ -28315,8 +28375,8 @@ def run_now_wait_html(wait, label="Run now"):
     words beside it (not only in its hover text)"""
     mins = max(1, -(-_int(wait) // 60))
     why = f"Once every {plural(RUN_NOW_EVERY // 60, 'minute')} per job."
-    return (f"<button disabled title='{_e(why)}'>{_e(label)} (ready in {mins} min)</button> "
-            f"<span class='mut rnwait'>{_e(why)}</span>")
+    return (f"<button disabled title='{_e(why)}'>{_e(label)}</button>"
+            f"<span class='mut rnwait'>Ready in {mins} min.</span><span class='mut rnwait'>{_e(why)}</span>")
 
 
 JOB_RUNS_KEPT = 7                   # runs a job keeps for Tasks' history dots (in the jobs state: bounded)
@@ -28589,8 +28649,15 @@ def verify_changed_html(n, j, back="/system/tasks"):
     if not verify_changed(n, j):
         return ""
     btn = run_now_cell(n, j, back, "Check config again", "small")
-    return ("<div class='warn oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
-            f"check. {btn}</div>")
+    # the pill above is the warning (amber); the words under it are a plain line
+    return ("<div class='mut oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
+            f"check.</div><div class=oldres>{btn}</div>")
+
+
+def sentence_start(t):
+    """t with its first letter a capital (the rest kept: "from before the last Apply" -> "From before the last Apply")"""
+    t = str(t or "")
+    return t[:1].upper() + t[1:]
 
 
 def ood_row_html(n, j, kind):
@@ -28600,8 +28667,8 @@ def ood_row_html(n, j, kind):
     r = j.get("ood") if isinstance(j, dict) else ""
     if not r:
         return ""
-    return (f"<div class='oodrow'><span class='pill p-warn nw' title='Its result is not current'>out of date</span> "
-            f"<span class=mut>{_e(OOD_WORDS.get(r, r))}</span></div>")
+    return (f"<div class='oodrow'><span class='pill p-warn nw' title='Its result is not current'>out of date</span>"
+            f"<div class=mut>{_e(sentence_start(OOD_WORDS.get(r, r)))}.</div></div>")
 
 
 def old_result_html(n, j, back="/system/tasks"):
@@ -28841,19 +28908,24 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally = f"{plural(len(on), 'job')} on" + (f": {tally}" if tally else "")
     # out of date: the same count as Run all out of date and Status (Service.out_of_date_jobs), when it is known
     n_old = counts["old"] if old_n is None else _int(old_n)
+    ood_line = ""
     if n_old:
         names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
-        tally += (f"; {n_old} out of date" + (f": {', '.join(names)}" if names else "") +
-                  " (from before the update, the last Apply or a settings change; marked in its row, "
-                  "filter: Out of date)")
+        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (f": {_e(', '.join(names))}" if names else "") + ".</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
-    out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}. Findings = the report "
-           "found something to look at; the job itself worked."
-           + (" The dots after a job are its last runs, oldest first: green worked, blue found something, amber "
-              "needs a setting, red failed; each links to that run in the log (a faded dot's run is no longer in the "
-              "lines the log page shows)." if dots else "")
-           + "</p>"]
+    legend = ["Findings: the report found something to look at; the job itself worked."]
+    if n_old:
+        legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
+                      "filter shows only those.")
+    if dots:
+        legend += ["The dots after a job are its last runs, oldest first.",
+                   "Green worked, blue found something, amber needs a setting, red failed.",
+                   "Each dot links to that run in the log. A faded dot's run is no longer in the lines the log page "
+                   "shows."]
+    out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}.</p>{ood_line}"
+           "<details class=hmore><summary>What the pills and dots mean</summary><ul class=mut>"
+           + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
         return _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now)
     out.append("<table class=tasks>" + head + "".join(row(x) for x in on) + "</table>")
@@ -30578,6 +30650,9 @@ def render(st, libs=None):
     out.append(render_recent_upgrades(st.get("recent_upgrades"), st.get("now"), libs, limit=RECENT_UPGRADES_SHOWN,
                                       total=st.get("recent_upgrades_total")))
     out.append(now_playing_html(st.get("now_playing")))
+    # the after-update bar is amber only when nothing else on Status is: beside other warnings it is a plain note
+    if out[1] and any(re.search(r"class=(?:'warn\b|warn\b|\"warn\b)", x) for i, x in enumerate(out) if i != 1):
+        out[1] = out[1].replace("<section class='warn afterup'", "<section class='note afterup'", 1)
     return page("Status", "".join(out), refresh=30 if busy else False, current="/")
 
 
@@ -30722,10 +30797,11 @@ def setup_action(key, st):
     if key == "guards working":
         gaps = guard_gaps(st.get("guards"))
         if len(gaps) == 1:
-            return (f"<a class=btn href='{guard_fix_href(gaps[0])}'>Fix the {_e(GUARD_NAMES[gaps[0]])} check "
-                    "→</a> <a href='/search#safety'>See them on Upgrade search</a>")
-        return (f"<a class=btn href='{GUARD_SETUP_HREF}'>Set them up →</a> "
-                "<a href='/search#safety'>See them on Upgrade search</a>")
+            return (f"<span class=stacts><a class=btn href='{guard_fix_href(gaps[0])}'>Fix the "
+                    f"{_e(GUARD_NAMES[gaps[0]])} check →</a> <a href='/search#safety'>See them on Upgrade search</a>"
+                    "</span>")
+        return (f"<span class=stacts><a class=btn href='{GUARD_SETUP_HREF}'>Set them up →</a> "
+                "<a href='/search#safety'>See them on Upgrade search</a></span>")
     if key == "private trackers":
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list them →</a> " +
@@ -35303,17 +35379,16 @@ def fmtkeep_state(cs):
 def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     """the choice buttons a format row shows: every allowed choice but the one it has now, always in one order (Keep,
     Stop scoring, Decide later: the columns line up from row to row, G1 S10); first: the recommended choice, marked
-    (pri rowpri) with a small "recommended" tag after the buttons"""
+    (a filled pri button; its aria label says recommended)"""
     lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
     lab.update(labels or {})
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
+    # the recommended one is the filled button (its aria label says "recommended"): no tag beside it
     return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c],
-                             "small pri rowpri" if c == first else "small",
+                             "small pri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
                                                           f"{name} in {n}")
-                   for c in order) + (f"<span class='pill p-rec fkrecp' aria-hidden=true title='We recommend "
-                                      f"{_e(lab[first])}'>recommended: {_e(lab[first].split(' it')[0].lower())}</span>"
-                                      if first in order else "")
+                   for c in order)
 
 
 # names of TRaSH formats that rank release groups or codecs: what a plan from before 1.0.4 (no conditions in it) is
@@ -35521,12 +35596,12 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
     undecided = fmt_undecided(pd, staged)
     n_left = sum(len(v) for v in undecided.values())
     one = f_total == 1
-    out = [f"<div class=fmtblock id=formats>{flash_top}<h3>{FMT_OPTIONAL_HEAD}</h3>"
-           f"<p>{plural(f_total, 'format')} in your profiles {'was' if one else 'were'} not made by Optimizearr and "
-           f"still {'adds' if one else 'add'} points. <b>Leaving {'it' if one else 'them'} is safe:</b> the plan "
-           f"keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}. One that ranks release groups or "
-           "codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place does "
-           "this). Each row marks the choice we recommend (its bold button, and the green tag).</p>",
+    out = [f"<div class=fmtblock id=formats>{flash_top}<h3>{FMT_OPTIONAL_HEAD}</h3><ul class=fmtfacts>"
+           f"<li>{plural(f_total, 'format')} in your profiles {'was' if one else 'were'} not made by Optimizearr and "
+           f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
+           f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
+           "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
+           "does this).</li><li>The filled button on each row is the choice we recommend.</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
@@ -35632,6 +35707,8 @@ def plan_has_nothing(pd, pl):
 
 
 NOTHING_TO_APPLY = "Everything is applied: Radarr and Sonarr match your settings."
+# the same, while the plan holds some moves back (Held back until you fix it, under it): never "everything"
+NOTHING_ELSE_TO_APPLY = "Everything else is applied. Some changes are held back until you fix them (below)."
 
 
 def answer_html(text, tone="", extra=""):
@@ -35758,7 +35835,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = "warn", f"{fresh[1]} {fresh[2]}"
     elif nothing:
         pnote = changes_profiles_note(cs)
-        tone, text = ("plain" if held or pnote else "ok"), NOTHING_TO_APPLY
+        tone, text = ("plain" if held or pnote else "ok"), (NOTHING_ELSE_TO_APPLY if held else NOTHING_TO_APPLY)
         flash = pnote + flash
     else:
         tone, text = "", changes_ready_words(pd, pl, 0 if plan_out_of_date(cs, pl) else
@@ -39440,7 +39517,8 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             tf_ = (f"<p class=mut>On To fix: <b>{_int(lt.get('todo')):,}</b> to do"
                    + (f" ({_e(rest)})" if rest else "") + ".</p>"
                    if _int(lt.get("todo")) != nflag or rest else "")
-        needs = (f"<section id=needs class=warn><h2 class=warn>{_e(UPGRADE_LOOP_HEAD)} "
+        # the cards carry their own red bar: the section around them stays plain (no amber frame)
+        needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)} "
                  f"<span class=mut>({nflag:,})</span></h2>{tf_}{body}</section>")
     else:
         needs = ""
@@ -43541,14 +43619,39 @@ CSS += ("\n@media (min-width:761px){section.legacy table td:first-child{min-widt
 
 
 # M26 (1.0.6): the ladder's legend swatches (a token colour each, as the rungs) and its Explain buttons with their word
-CSS += ("\nsection.organise tr.cutrow td{border-top:2px dashed var(--amber);border-bottom:2px dashed var(--amber);"
-        "background:var(--wash)}section.organise tr.cutrow .cutl{color:var(--amber)}"
+CSS += ("\nsection.organise tr.cutrow td{border-top:2px dashed var(--accent);border-bottom:2px dashed var(--accent);"
+        "background:var(--wash)}section.organise tr.cutrow .cutl{color:var(--hi);font-weight:600}"
+        "section.organise tr.cutrow .cutl b{font-weight:600}"
+        "section.organise tr.cutrow.ghost td{border-top:1px dashed var(--line2);border-bottom:1px dashed var(--line2);"
+        "background:none;color:var(--mut)}section.organise tr.cutrow.ghost .cutl{color:var(--mut);font-weight:500}"
         "section.organise tr.own td:first-child{border-left:3px solid var(--accent)}"
         "section.organise td.act .btnrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
-        "section.organise form.lgpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}"
-        "section.organise form.lgpick select{max-width:16em}"
+        "section.organise td.act .btnrow>form.lgpick{flex:1 1 100%}"
+        "section.organise form.lgpick{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;margin:0}"
+        "section.organise form.lgpick select{flex:1 1 auto;min-width:0;max-width:16em}"
         "#own form.ctform{display:grid;gap:8px;max-width:34em;margin:8px 0}"
-        "#own form.ctform label{display:grid;gap:4px}#own form.ctform input,#own form.ctform select{max-width:100%}")
+        "#own form.ctform>label{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;text-align:left}"
+        "#own form.ctform input,#own form.ctform select{max-width:100%}"
+        "#own form.ctform>button{justify-self:start;margin:8px 0 0}"
+        "section.organise td.act .btnrow{justify-content:flex-end}section.organise td.act .btnrow form{margin:0}"
+        "@media (min-width:1100px){section.organise td.act .btnrow{flex-wrap:nowrap}"
+        "section.organise td.act .btnrow>form.lgpick{flex:0 1 auto}}"
+        # the phone: each row a small grid, name and score on top, kind and files under them, its buttons below
+        "\n@media (max-width:760px){section.ladder.organise table.cards tr:not(:first-child):not(.cutrow){display:grid;"
+        "grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'name score' 'kind files' 'act act';"
+        "column-gap:12px;align-items:baseline}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(1){grid-area:name;min-width:0}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(2){grid-area:kind;min-width:0}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(3){grid-area:score;text-align:right}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(4){grid-area:files;text-align:right;"
+        "color:var(--mut);white-space:nowrap}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td:nth-child(4)>.v::after{content:' files'}"
+        "section.organise td.act .btnrow{justify-content:flex-start}"
+        "section.ladder.organise table.cards tr:not(.cutrow)>td.act{grid-area:act}"
+        "section.ladder.organise table.cards tr.own{border-left:3px solid var(--accent);padding-left:10px}"
+        "section.ladder.organise table.cards tr.own>td:first-child{border-left:0}"
+        "section.ladder.organise table.cards tr.cutrow>td{flex:1 1 100%;min-width:0;max-width:100%;"
+        "overflow-wrap:anywhere}section.organise form.lgpick select{max-width:none}}")
 CSS += ("\np.ladleg{margin:0 0 8px;font-size:13px}p.ladleg i{display:inline-block;width:14px;height:6px;border-radius:3px;"
         "background:var(--tc);margin:0 3px 1px 0;vertical-align:middle}p.ladleg i+i{margin-left:-1px}"
         "section.ladder a.ib.lab{width:auto;padding:0 8px;gap:5px}section.ladder a.ib.lab::after{content:attr(data-l);"
@@ -52733,7 +52836,10 @@ def rec_card_html(c):
     k = str(c["key"])
     body = []
     if c["found"]:
-        body.append("<p><b>Found by:</b> " + "; ".join(_e(x) for x in c["found"][:4]) + ".</p>")
+        fb = [_e(x) for x in c["found"][:4]]
+        body.append("<p><b>Found by:</b> " + fb[0] + "." if len(fb) == 1 else
+                    "<p><b>Found by:</b><br>" + "<br>".join(f"{x}." for x in fb))
+        body[-1] += "</p>"
     if c["parts"]:
         body.append("<p><b>Overlaps here:</b> Optimizearr's " + _e(", ".join(c["parts"])) + ".</p>")
     body.append("<p><b>Warnings it can cause:</b></p><ul class=alist>" + "".join(
@@ -60407,7 +60513,7 @@ def render_coverage(rep, libs=None):
             out.append(f"<tr><td class=nw>{_e(c.get('uhd'))} ↔ {_e(c.get('hd'))}</td>"
                        f"<td><b>{_int(c.get('only_4k')):,}</b><div class=mut>{ex4}</div>"
                        f"{coverage_lookup_html(c, '4k', c.get('hd'), 12)}</td>"
-                       f"<td>{_int(c.get('only_hd')):,}<div class=mut>{exh}</div>"
+                       f"<td><b>{_int(c.get('only_hd')):,}</b><div class=mut>{exh}</div>"
                        f"{coverage_lookup_html(c, 'hd', c.get('uhd'), 8)}</td></tr>")
             out.append(coverage_elsewhere_html(c, libs))
         out.append("</table>" + help_list(
@@ -60440,11 +60546,28 @@ def coverage_lookup_html(c, side, other, shown):
     if not isinstance(looks, list) or not titles:
         return ""
     idw = _e(c.get("matched_by") or ("TMDb" if c.get("app") != "sonarr" else "TVDb"))
-    lines = "".join(f"<li>{_e(t)}<br><span class=mut>{_e(looks[i])}</span></li>" for i, t in enumerate(titles)
-                    if i < len(looks) and isinstance(looks[i], str) and looks[i])
+    pairs = [(t, looks[i]) for i, t in enumerate(titles) if i < len(looks) and isinstance(looks[i], str) and looks[i]]
+    # a title no way found is named once in a list under one line that says so; one with a hit shows each way on a line
+    none = [t for t, lk in pairs if lookup_all_none(lk)]
+    some = [(t, lk) for t, lk in pairs if not lookup_all_none(lk)]
+    body = (f"<p class=mut>Not found by {idw} id, IMDb id, folder name, or title and year:</p>"
+            f"<ul class=help>{''.join(f'<li>{_e(t)}</li>' for t in none)}</ul>" if none else "")
+    if some:
+        body += "<ul class=help>" + "".join(f"<li>{_e(t)}<br>{lookup_lines_html(lk)}</li>" for t, lk in some) + "</ul>"
     return (f"<details class=hmore><summary>How these were looked up</summary><p class=mut>Looked up in {_e(other)} "
-            f"by {idw} id, then IMDb id, folder name, title and year.</p>"
-            + (f"<ul class=help>{lines}</ul>" if lines else "") + "</details>")
+            f"by {idw} id, then IMDb id, folder name, title and year.</p>" + body + "</details>")
+
+
+def lookup_all_none(lk):
+    """a coverage lookup line ("TMDb 70000: none; IMDb: none; folder: none; title and year: none") where no way found
+    anything"""
+    parts = [x for x in str(lk or "").split("; ") if x]
+    return bool(parts) and all(x.rstrip().endswith(": none") for x in parts)
+
+
+def lookup_lines_html(lk):
+    """a coverage lookup line, one way (id, IMDb, folder, title and year) a line"""
+    return "<br>".join(f"<span class=mut>{_e(x)}</span>" for x in str(lk or "").split("; ") if x)
 
 
 def coverage_elsewhere_html(c, libs=None):
@@ -60462,7 +60585,7 @@ def coverage_elsewhere_html(c, libs=None):
         f"<span class=mut>in {_e(c.get('uhd'))}, {idw} {_e(e.get('uhd_key'))}</span><br>"
         f"{title_link(e.get('hd_title'), c.get('hd'), e.get('hd_id'), libs)} "
         f"<span class=mut>in {_e(c.get('hd'))}, {idw} {_e(e.get('hd_key'))}</span><br>"
-        f"<span class=mut>Found by: {_e(e.get('how'))}</span></li>" for e in rows)
+        f"<span class=mut>Found by:</span><br>{lookup_lines_html(e.get('how'))}</li>" for e in rows)
     return (f"<tr><td></td><td colspan=2><b>{n:,}</b> with the other copy under another entry"
             f"<p class=mut>Not counted above.<br>The two entries have different {idw} ids.<br>"
             f"One of them is probably matched to the wrong title: open both in {app} and fix the wrong one.</p>"
@@ -61029,9 +61152,12 @@ def apps_summary_html(probs, rep):
     below says what each one is), the other apps (Prowlarr, clients, those not read) as the short table"""
     libs_ = [(a, t) for a, t in probs if str(a).startswith("i-")]
     rest = [(a, t) for a, t in probs if not str(a).startswith("i-")]
-    line = (f"<p>{plural(len(libs_), 'library', 'libraries')} with something to look at: "
-            f"<a href='#arrs'>see the table below ↓</a></p>" if libs_ else "")
-    body = line + fleet_summary_table(rest, rep)
+    # the libraries are under Radarr and Sonarr: named as that section, so the short table here (the other apps)
+    # isn't read as theirs
+    line = (f"<p>{plural(len(libs_), 'Radarr/Sonarr library', 'Radarr/Sonarr libraries')} with something to look at: "
+            f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>" if libs_ else "")
+    tab = fleet_summary_table(rest, rep)
+    body = line + (f"<p class=sclab>Other apps:</p>{tab}" if tab and line else tab)
     return f"<div class=sc-block>{body}</div>" if body else ""
 
 
@@ -64789,20 +64915,21 @@ def run_all_form(kind, label, back, n, cls="small"):
 def run_all_row(ra, back="/system/tasks"):
     """Tasks' Run all buttons: the checks out of date, and every read-only check that is on (with a rough time from
     their last runs). Nothing here changes anything, so no confirm page"""
-    if not isinstance(ra, dict) or not (ra.get("old") or ra.get("checks")):
+    if not isinstance(ra, dict) or not (ra.get("old") or ra.get("checks") or ra.get("new")):
         return ""
-    named = ""
     olds = [x for x in (ra.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
-    if olds:
-        named = ("<ul class='oodlist'>" + "".join(
-            f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>{_e(OOD_WORDS.get(r, r))}</span></li>"
-            for n, r in olds) + "</ul>")
-    old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
+    new = [n for n in (ra.get("new") or []) if isinstance(n, str)]
+    named = update_job_lines(new, olds)
+    if new:          # after an update: the same button, set of jobs and words as Status' update bar
+        old = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, len(set(new) | {n for n, _ in olds}), "small pri")
+    else:
+        old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
     allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
-    return (f"<section class=runall id=run-all><div class=btnrow>{old} {allc}</div>{named}<p class=mut>Read-only checks only, "
-            "one after another" + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins
-                                   else "") + ". The jobs that change things never run from here.</p></section>")
+    return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
+            "<p class=mut>Read-only checks only, one after another"
+            + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins else "") + ".</p>"
+            "<p class=mut>The jobs that change things never run from here.</p></section>")
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",
@@ -64817,9 +64944,13 @@ def left_words(secs, known=True):
     return "under a minute" if m < 1 else f"about {plural(m, 'minute')}"
 
 
-def run_batch_html(rb, back="/system/tasks"):
-    """Tasks' queue panel: the jobs the last Run all queued, in order, each with its state and a rough time left from
-    its last run. A reload or Refresh updates it; Tasks shows it again until an hour after the last job ended"""
+BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
+               "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
+               "not run": "<span class='pill p-mut'>not run</span>"}
+
+
+def run_batch_head(rb):
+    """the last Run all in one line, and when it started: "2 checks still to run, about 8 minutes left." """
     if not isinstance(rb, dict) or not rb.get("jobs"):
         return ""
     kinds = " and ".join(BATCH_KIND_WORDS.get(k, "Run all") for k in rb.get("kinds") or [])
@@ -64827,48 +64958,75 @@ def run_batch_html(rb, back="/system/tasks"):
     at = local_dt(rb.get("at"))
     head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))} left"
             if pend else "All finished")
-    pills = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
-             "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
-             "not run": "<span class='pill p-mut'>not run</span>"}
-    rows = []
-    for i, r in enumerate(rb["jobs"], 1):
-        n, stt = str(r.get("job")), str(r.get("state"))
-        if stt in ("waiting", "running"):
-            t = left_words(r.get("left"), r.get("known")) + (" left" if r.get("known") else "")
-        elif r.get("took") not in (None, ""):
-            t = "took " + fmt_secs(r.get("took"))
-        else:
-            t = ""
-        extra = (f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else "")
-        rows.append(f"<tr><td class=num>{i}</td><td><a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a></td>"
-                    f"<td>{pills.get(stt, _e(stt))}{extra}</td><td class=mut>{_e(t)}</td></tr>")
-    return (f"<h3>Last Run all</h3><p>{_e(head)}.</p>"
-            f"<p class=mut>Started by {_e(kinds)}" + (f" at {at:%H:%M}" if at else "") +
-            ". Read-only checks only, one after another. The time left comes from each check's last run, and counts "
-            "any checks ahead of it.</p>"
-            "<table class=tasks><tr><th class=num>#</th><th>check</th><th>state</th><th>time</th></tr>"
-            + "".join(rows) + "</table>")
+    return (f"<p class=rbhead><b>Last Run all:</b> {_e(head)}.</p><p class=mut>Started by {_e(kinds)}"
+            + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only, one after another.</p>")
 
 
-def run_queue_html(live, rb, back="/system/tasks"):
-    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, when it
-    started and how long so far, its place in the queue), then the last Run all's progress. A reload or Refresh
-    updates it; the page has no JavaScript"""
+def _batch_time(r):
+    stt = str(r.get("state"))
+    if stt in ("waiting", "running"):
+        return left_words(r.get("left"), r.get("known")) + (" left" if r.get("known") else "")
+    if r.get("took") not in (None, ""):
+        return "took " + fmt_secs(r.get("took"))
+    return ""
+
+
+def run_batch_html(rb, back="/system/tasks"):
+    """the last Run all on its own (kept for callers that show no queue): its line and each check, in order, with its
+    state and a rough time left from its last run"""
+    if not isinstance(rb, dict) or not rb.get("jobs"):
+        return ""
+    return run_queue_html([], rb, back, section=False)
+
+
+def run_queue_html(live, rb, back="/system/tasks", section=True):
+    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
+    and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
+    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+    rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
+    batch = {str(r.get("job")): r for r in (rb or {}).get("jobs") or []}
+    # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
+    chip = " <span class='pill p-mut rbchip'>from Run all</span>" if live else ""
     rows = []
+    shown = set()
     for r in live if isinstance(live, list) else []:
         n, stt = str(r.get("job")), str(r.get("state"))
+        shown.add(n)
         at = local_dt(r.get("started"))
         el = r.get("elapsed")
-        pill = "<span class='pill p-run'>running</span>" if stt == "running" else "<span class='pill p-mut'>waiting</span>"
-        rows.append(f"<tr><td class=num>{'' if stt == 'running' else _e(r.get('pos'))}</td>"
-                    f"<td><a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a></td><td>{pill}</td>"
-                    f"<td class=mut>{_e(r.get('src'))}</td>"
-                    f"<td class=mut>{f'since {at:%H:%M}, {fmt_secs(el)} so far' if at and el is not None else ''}</td></tr>")
-    body = ("<table class=tasks><tr><th class=num>place</th><th>job</th><th>state</th><th>started by</th>"
-            "<th>running</th></tr>" + "".join(rows) + "</table>") if rows else "<p class=mut>Nothing running or queued.</p>"
-    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{body}"
+        b = batch.get(n)
+        if stt == "running" and at and el is not None:
+            t = f"since {at:%H:%M}, {fmt_secs(el)} so far"
+        else:
+            t = _batch_time(b) if b else ""
+        pill = BATCH_PILLS["running" if stt == "running" else "waiting"]
+        rows.append((f"{'' if stt == 'running' else _e(r.get('pos'))}",
+                     f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip if b else ''}", pill,
+                     _e(r.get("src")), _e(t)))
+    for n, b in batch.items():                   # the Run all's checks that are not running or waiting any more
+        if n in shown:
+            continue
+        stt = str(b.get("state"))
+        extra = f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else ""
+        rows.append(("", f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip}",
+                     BATCH_PILLS.get(stt, _e(stt)) + extra, "", _e(_batch_time(b))))
+    has_t = any(r[4] for r in rows)
+    has_src = any(r[3] for r in rows)
+    has_p = any(r[0] for r in rows)
+    if rows:
+        head = (("<tr><th class=num>place</th>" if has_p else "<tr>") + "<th>job</th><th>state</th>"
+                + ("<th>started by</th>" if has_src else "") + ("<th>time</th>" if has_t else "") + "</tr>")
+        body = "<table class=rq>" + head + "".join(
+            "<tr>" + (f"<td class=num>{p}</td>" if has_p else "") + f"<td>{j}</td><td>{s_}</td>"
+            + (f"<td class='mut nw'>{src}</td>" if has_src else "")
+            + (f"<td class='mut nw'>{t}</td>" if has_t else "") + "</tr>" for p, j, s_, src, t in rows) + "</table>"
+    else:
+        body = "<p class=mut>Nothing running or queued.</p>"
+    if not section:
+        return run_batch_head(rb) + body
+    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{run_batch_head(rb)}{body}"
             "<p class=mut>Every job running or waiting now, whatever started it: its schedule, Run now, a Run all button "
-            "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p>" + run_batch_html(rb, back) + "</section>")
+            "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p></section>")
 
 
 def fix_check_all_html():
@@ -64898,31 +65056,39 @@ def run_all_words(queued, skipped):
             "minute; Tasks shows each one." + left)
 
 
+UPDATE_RUN_LABEL = "Run new and out of date checks"
+
+
+def update_job_lines(new, olds):
+    """the new and out of date read-only checks, one per line, in the same words on Status and Tasks"""
+    lines = [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>new: it has not run yet</span></li>" for n in new]
+    lines += [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span></li>"
+              for n, r in olds if n not in new]
+    return f"<ul class='oodlist'>{''.join(lines)}</ul>" if lines else ""
+
+
 def after_update_html(au, back="/"):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it"""
     if not au:
         return ""
-    out = []
+    out = [f"<h3>Updated to {_e(au.get('version'))}</h3>"]
     if au.get("plan"):
-        out.append(f"<p>Updated to {_e(au.get('version'))}. Run plan and Apply so the new formats reach your arrs. "
+        out.append("<p>Run plan and Apply so the new formats reach your arrs. "
                    "<a class=nw href='/changes'>Changes to apply →</a></p>")
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
-        btn = run_all_form(RUN_ALL_UPDATE, "Run new and out of date checks", back, total, "small pri")
-        lines = [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>new: it has not run yet</span></li>" for n in new]
-        lines += [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span></li>"
-                  for n, r in olds if n not in new]
-        out.append("<p class=mut>These read-only checks are new or from before the update, the last Apply or a "
-                   "settings change. They run again by themselves, a minute apart; or now, one after another:</p>"
-                   f"<ul class='oodlist'>{''.join(lines)}</ul><div class=btnrow>{btn}</div>")
+        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small pri")
+        out.append("<p class=mut>These read-only checks are new, or from before the update, the last Apply or a "
+                   "settings change.</p><p class=mut>They run again by themselves, a minute apart; or now, one after "
+                   f"another:</p>{update_job_lines(new, olds)}<div class=btnrow>{btn}</div>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         out.append("<p class=mut>Run by you from their own page (they change things, so no button here runs them): "
                    + ", ".join(f"<a href='{schedule_href(n)}'>{_e(job_label(n)[0])}</a>" for n in wr) + ".</p>")
-    return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if out else ""
+    return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if len(out) > 1 else ""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -69951,7 +70117,7 @@ CSS += (
     "input.rmt{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}"
     "label.rml{display:none}"
     ":is(p,div.fxone):has(+input.rmt:not(:checked)){display:-webkit-box;-webkit-line-clamp:3;"
-    "-webkit-box-orient:vertical;overflow:hidden}"
+    "-webkit-box-orient:vertical;overflow:clip}"
     ":is(p,div.fxone):has(+input.rmt:not(:checked))+input.rmt+label.rml{display:inline-block;margin:2px 0 6px;"
     "font-size:13px;color:var(--text);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}"
     "input.rmt:focus-visible+label.rml{outline:2px solid var(--focus);outline-offset:2px}"
@@ -70156,6 +70322,43 @@ CSS += (
     # is left to the tab's page (its lead says it)
     "@media (max-width:760px){div.tabs:has(+input.fxtt)>a{white-space:nowrap}div.tabs:has(+input.fxtt)>a>span.mut{"
     "display:none}}"
+)
+# 1.0.9 visual review: layout fixes, one block
+CSS += (
+    # Tasks on a phone: Run now on its own line under the row (it sat over the log's dots); the dots wrap
+    "\n@media (max-width:760px){table.tasks.cards tr:not(.grp)>td:first-child{padding-right:0}"
+    "table.tasks.cards tr:not(.grp)>td:last-child{position:static;grid-column:1/-1}"
+    "table.tasks.cards tr:not(.grp)>td:last-child:has(>.v:empty){display:none}"
+    "table.tasks.cards span.rdots{white-space:normal;flex-wrap:wrap}}"
+    "span.rdots{flex-wrap:wrap}"
+    # To fix's Looping row is a finding card: its recommended Interactive Search is filled, as on Upgrades (one per row)
+    "table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);border-color:var(--accent);"
+    "color:var(--onfill)}table.fixt tr:has(div.lrow) button.pri.rowpri:hover{background:var(--prih);"
+    "border-color:var(--prih)}table.fixt tr:has(div.lrow) button.pri.rowpri .wt{color:inherit;opacity:.8}"
+    # Changes' optional formats: the recommended choice is a filled button (the table's rule makes row buttons
+    # outline); the facts above the table one a line
+    "table.fmttab td button.pri.fkrec{background:var(--pri);border-color:var(--accent);color:var(--onfill)}"
+    "table.fmttab td button.pri.fkrec:hover{background:var(--prih);border-color:var(--prih)}"
+    "ul.fmtfacts{margin:4px 0 8px;padding-left:20px}ul.fmtfacts>li{margin:2px 0}"
+    # the Profiles-vs-plan note when the plan is the newer read: neutral (nothing to fix), a line a fact
+    "div.note#profiles-vs-plan{border-left:3px solid var(--line2);padding:2px 0 2px 12px;margin:8px 0}"
+    "div.note#profiles-vs-plan>p{margin:2px 0}"
+    # Apps → coverage on a phone: every cell's label over its count, as radarr's (a bare count put them side by side)
+    "@media (max-width:760px){#coverage table.cards td{display:block}#coverage table.cards td::before{display:block}}"
+    # Apps → Recommendations: the bullet list on the labelled blocks' indent; no extra space at a card's foot
+    "details.icard[id^=rec-]>ul.alist{padding-left:38px}details.icard[id^=rec-]>:last-child{margin-bottom:0}"
+    "details.icard[id^=rec-][open]{padding-bottom:10px}p.sclab{margin:10px 0 4px;color:var(--mut)}"
+    # Setup: a step's button and the link beside it, 8px apart on one baseline
+    "span.stacts{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:flex-end}"
+    "@media (min-width:1100px){span.stacts{flex-wrap:nowrap;white-space:nowrap}}"
+    # the UTC note under a page: its lines close together, its steps folded
+    "div.zone>p{margin:2px 0}div.zone{margin:10px 0}div.zone ol{margin:4px 0;padding-left:22px}"
+    # To fix: a What to do's first sentence, then its steps one a line
+    "ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}"
+    # To fix: a folded What to do's links, on their own line under Read more
+    "div.rmgo{margin:0 0 6px;font-size:13px}label.rml+div.rmgo{margin-top:-2px}"
+    # Status' after-update bar: its heading, then one fact a line
+    "section.afterup>h3:first-child{margin:0 0 6px;font-size:15px}section.afterup>p{margin:4px 0}"
 )
 
 SETTINGS_TAB_LEAD = {
@@ -70481,9 +70684,10 @@ def profiles_plan_note(n, libs_n, read_at, plan):
                 f"{when_text(read_at)}), after the last plan ({when_text(plan['at'])}) found nothing to "
                 "change: run the plan again on <a href='/changes'>Changes</a> to include them.</p>")
     seen = when_text(read_at) if read_at else "an older one"
-    return (f"<p class=warn id=profiles-vs-plan>Profiles' last read ({seen}) lists {what} that differ from your "
-            f"config, but the plan from {when_text(plan['at'])}, which read the arrs later, found them matching. "
-            "Check again on <a href='/profiles'>Profiles</a> reads them now.</p>")
+    # nothing to do here (the newer read found them matching): a plain note, one fact a line
+    return (f"<div class=note id=profiles-vs-plan><p>Profiles' last read ({seen}) lists {what} that differ from your "
+            f"config.</p><p>The plan from {when_text(plan['at'])} read the arrs later and found them matching.</p>"
+            "<p>Check again on <a href='/profiles'>Profiles</a> reads them now.</p></div>")
 
 
 def changes_profiles_note(cs):

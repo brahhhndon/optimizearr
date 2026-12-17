@@ -186,7 +186,7 @@ class Table(unittest.TestCase):
         self.assertIn("We recommend <b>Keep it scored as it is</b>", det)
         self.assertIn("<span class=fkrec>It only applies to titles matching Islanders and PMTP: your own pick for "
                       "those.</span>", row)
-        self.assertLess(row.index("class='small pri rowpri'"), row.index(">Stop scoring it</button>"))
+        self.assertLess(row.index("class='small pri fkrec'"), row.index(">Stop scoring it</button>"))
         self.assertLess(row.index(">Keep it scored as it is</button>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)
@@ -680,6 +680,7 @@ class SafetyCheckFix(unittest.TestCase):
     def test_setup_step_9_names_the_one_open_check(self):
         h = S.setup_action("guards working", {"guards": self.guards()})
         self.assertIn("<a class=btn href='/settings?tab=general#guard-mover'>Fix the mover check →</a>", h)
+        self.assertIn("<span class=stacts>", h)
         self.assertIn("<a href='/search#safety'>See them on Upgrade search</a>", h)
         self.assertNotIn("Set them up", h)
         words = S.guard_choices_words("mover")

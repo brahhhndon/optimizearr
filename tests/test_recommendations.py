@@ -175,6 +175,11 @@ class Page(unittest.TestCase):
         self.assertIn(f"action='{S.REC_POST}'", h)
         self.assertIn("This is mine, stop telling me", h)
         self.assertIn("<div class=warn>seen now: 5 grabs in sonarr-a (last 7 days)</div>", h)
+        # Found by: one way a line when there are several
+        c = dict(self.recs()["shown"][0], found=["a connection named X in sonarr", "a folder named x in appdata"])
+        self.assertIn("<p><b>Found by:</b><br>a connection named X in sonarr.<br>a folder named x in appdata.</p>",
+                      S.rec_card_html(c))
+        self.assertIn("<p><b>Found by:</b> one way.</p>", S.rec_card_html(dict(c, found=["one way"])))
         self.assertEqual(S.render_app_recs({"shown": [], "hidden": [], "quiet": ["X"]}), "")
         self.assertEqual(S.render_app_recs(None), "")
 
