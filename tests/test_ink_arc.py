@@ -222,7 +222,7 @@ class AllClear(unittest.TestCase):
         self.assertIn("<b>All good.</b>", h)
         a = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 0,
                                   "summary": "3 changes", "verify_summary": "ok"})
-        self.assertIn("<div class=allclear role=status><svg class=ac", a)
+        self.assertIn("<div class='allclear sc' role=status><svg class=ac", a)
         self.assertIn("Applied and checked", a)
         f = S.render_apply_state({"at": "2026-12-10T10:00:00", "by": "page", "rc": 0, "verify_rc": 1})
         self.assertNotIn("allclear", f)

@@ -17884,6 +17884,19 @@ stroke-linecap:round;stroke-linejoin:round}
 .allclear>svg.ac path{stroke-dasharray:100}
 .allclear>div{min-width:0}.allclear b.ach{display:block;color:var(--hi);font-size:var(--fs-card)}
 .allclear>div>p{margin:2px 0 0;color:var(--text)}div.allclear{border-radius:var(--r);margin:6px 0 10px}
+/* the summary card (1.0.9): a headline, then each fact on its own line, an amber note apart, names as chips, optional
+   notes quiet and apart from real findings, and a quiet footer. Used by Applied and checked and the Apps summary */
+.sc .sc-facts{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}.sc .sc-facts li{margin:0}
+.sc .sc-block{margin:14px 0 0}.sc .sc-block>p{margin:0 0 6px}.sc .sc-block>p.mut{margin:6px 0 0}
+.sc .sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 0;padding:0}.sc .sc-chips li{margin:0}
+.sc .sc-chips .chip{font-size:13px;padding:3px 10px}
+.sc .sc-warn{margin:12px 0 0;padding:8px 12px;border-left:3px solid var(--warn);border-radius:0 6px 6px 0;
+background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--text)}
+.sc .sc-quiet{margin:14px 0 0;padding:8px 0 0;border-top:1px dashed var(--line);color:var(--mut);font-size:13.5px}
+.sc .sc-quiet>p{margin:0 0 4px}.sc .sc-quiet details.hmore{margin:4px 0 0}
+.sc .sc-foot{margin:14px 0 0;padding:8px 0 0;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+.sc .sc-actions{margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.sc .sc-actions>a.btn{margin:0}
 section.needs.hero.allclear p.verdict{margin:0}
 /* the confirm card: a tinted header with an icon for its kind, Cancel quiet on the left, the action on the right */
 .dlg{--c:var(--sky);border:1px solid var(--line2);border-radius:12px;box-shadow:0 12px 40px var(--sh3)}
@@ -33165,9 +33178,12 @@ def apply_card(ap, nxt=None, libs=None):
     libs = [str(x) for x in libs or []]
     where = (" in " + _e(", ".join(libs[:-1]) + " and " + libs[-1] if len(libs) > 1 else libs[0])) if libs else ""
     # who pressed it and from where stay in the service log and the Activity log, not on the card
-    line = (f"Applied {_when(ap['at'])} and checked: the formats and scores are live{where}, the "
-            "config check passed, and no file was touched." +
-            (f" {_e(promoted_words(ap['promoted']))}" if ap.get("promoted") else ""))
+    # the summary card pattern: one fact a line, the amber note apart, then the Undo line, then the buttons
+    facts = [f"Applied {_when(ap['at'])} and checked: the formats and scores are live{where}.",
+             "The config check passed.", "No file was touched."]
+    if ap.get("promoted"):
+        facts.append(_e(promoted_words(ap["promoted"])))
+    line = "<ul class=sc-facts>" + "".join(f"<li>{f}</li>" for f in facts) + "</ul>"
     if nxt:
         btn = f"<a class='btn small nav' href='{_e(nxt[1])}'>Next: {_e(nxt[0])} →</a>"
     elif nxt == ():
@@ -33175,18 +33191,18 @@ def apply_card(ap, nxt=None, libs=None):
     else:
         btn = "<a class='btn small nav' href='/setup'>Next: Setup's next step →</a>"
     bk = str(ap.get("backup") or "")
-    undo = (f"<p class=mut>Undo: Restore… on <a href='/backups?show={_e(bk)}#b-{_e(bk)}'>Undo an apply</a> (backup "
+    undo = (f"<p class=sc-quiet>Undo: Restore… on <a href='/backups?show={_e(bk)}#b-{_e(bk)}'>Undo an apply</a> (backup "
             f"<code>{_e(bk)}</code>), one library at a time.</p>" if BACKUP_DIR_RX.match(bk) else "")
     if ap.get("config_changed"):
         # the check vouched for the settings as they were: the upgrade search waits until one passes again
         vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
         again = run_now_cell("verify", vj, "/changes", "Check config again", "small") or \
             "<a class='btn small nav' href='/system/tasks#job-verify'>Check config again →</a>"
-        line += (" <span class=warn>The settings changed since that check, so the upgrade search waits for the next "
-                 "one.</span>")
+        line += ("<p class=sc-warn>The settings changed since that check, so the upgrade search waits for the next "
+                 "one.</p>")
         btn = again + " " + btn
-    return (f"<div class=allclear role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
-            f"<p>{line}</p>{undo}<p>{btn}</p></div></div>")
+    return (f"<div class='allclear sc' role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
+            f"{line}{undo}<p class=sc-actions>{btn}</p></div></div>")
 
 
 def _apply_changed_words(m):
@@ -33332,20 +33348,21 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     def stop(t):
         t = str(t or "").strip()
         return t if not t or t[-1] in ".!?:" else t + "."
-    out = [f"<p>Last Apply {_when(ap['at'])}: "
-           + (f"<span class='pill p-warn'>applied, check found something</span> " if landed else
-              f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
-           + _e(stop(said))]
+    # the summary card pattern: each fact its own line (Apply, then the config check, then the files updated)
+    facts = [f"Last Apply {_when(ap['at'])}: "
+             + (f"<span class='pill p-warn'>applied, check found something</span> " if landed else
+                f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
+             + _e(stop(said))]
     if ap.get("verify_rc") is not None:
         why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
-        out.append(f" The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
-                   f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
-                   + (f": {_e(stop(why))}" if why else "."))
+        facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
+                     f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
+                     + (f": {_e(stop(why))}" if why else "."))
     if ap.get("promoted"):
-        out.append(f" {_e(promoted_words(ap['promoted']))}")
+        facts.append(_e(promoted_words(ap["promoted"])))
     if ap.get("promote_error"):
-        out.append(f" <b class=bad>{_e(stop(ap['promote_error']))}</b>")
-    out.append("</p>")
+        facts.append(f"<b class=bad>{_e(stop(ap['promote_error']))}</b>")
+    out = ["<div class=sc><ul class=sc-facts>" + "".join(f"<li>{f}</li>" for f in facts) + "</ul></div>"]
     rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
     if ok and rb:
         # the config was rolled back after this Apply, so "live and checked" no longer holds
@@ -58889,6 +58906,14 @@ def readonly_libraries(libs):
                   and c.get("app") in ("radarr", "sonarr") and not is_archived(n, libs))
 
 
+def sc_chips(names, cap=12):
+    """names as a list of chips (the summary card pattern), never a sentence; past cap, "and N more" as a quiet chip"""
+    names = [str(x) for x in names or []]
+    more = f"<li><span class=chip>and {len(names) - cap} more</span></li>" if len(names) > cap else ""
+    return ("<ul class=sc-chips>" + "".join(f"<li><span class=chip>{_e(x)}</span></li>" for x in names[:cap]) + more
+            + "</ul>")
+
+
 def readonly_note_html(names, where="changes"):
     """one line naming the Read only libraries (readonly_libraries) and why a page leaves them out or counts them
     apart, in the page's own name for the type (Settings → Libraries says "Read only"). where: "changes" (the plan
@@ -58904,10 +58929,13 @@ def readonly_note_html(names, where="changes"):
     fix = (" To have Optimizearr manage one, change its type from Read only on "
            "<a href='/settings?tab=libraries'>Settings → Libraries</a>.")
     if where == "apps":
-        return (f"<p class=mut id=readonly-count>{plural(n, 'Radarr/Sonarr library', 'Radarr/Sonarr libraries')} "
-                f"among them {'is' if one else 'are'} Read only ({shown}): Optimizearr never changes {their} formats, "
-                f"profiles or scores, so <a href='/changes'>Changes</a> leaves {'it' if one else 'them'} out. The "
-                f"fix buttons on this page still work on {'it' if one else 'them'} (each asks first).{fix}</p>")
+        # the summary card pattern: what it is, the names as chips, then one short line for each fact
+        return (f"<div class=sc-block id=readonly-count><p>{plural(n, 'Radarr/Sonarr library', 'Radarr/Sonarr libraries')} "
+                f"among them {'is' if one else 'are'} Read only:</p>{sc_chips(names)}"
+                f"<p class=mut>Optimizearr never changes {their} formats, profiles or scores, so "
+                f"<a href='/changes'>Changes</a> leaves {'it' if one else 'them'} out.</p>"
+                f"<p class=mut>The fix buttons on this page still work on {'it' if one else 'them'} (each asks first).</p>"
+                f"<p class=mut>{fix.strip()}</p></div>")
     return (f"<p class=mut id=readonly>{plural(n, 'library', 'libraries')} {'is' if one else 'are'} set to Read only "
             f"and left out ({shown}): Optimizearr never changes {their} formats, profiles or scores.{fix}</p>")
 
@@ -58946,7 +58974,7 @@ def as_folds(html, open_=False):
     return _FOLD_SEC_RX.sub(one, html or "")
 
 
-FLEET_DISK_LINK = "<p class=mut>Disk space is on <a href='/storage#disk'>Storage</a>.</p>"
+FLEET_DISK_LINK = "<p class=sc-foot>Disk space is on <a href='/storage#disk'>Storage</a>.</p>"
 
 # an archived copy that answers: one phrase, whether it was read with the others or apart (7.20)
 ARCHIVED_OK_WORDS = "answers · nothing to do"
@@ -59183,13 +59211,15 @@ def allowed_hosts_note(rep, libs=None):
     who = (f"all {len(names)} apps{checked}" if len(names) == total and len(names) > 1 else
            f"{plural(len(names), 'app')} of {'the ' if unread else ''}{total}{checked}" if total > len(names) else
            "1 app")
-    return (f"<p class=mut id=allowed-hosts>Optional, on {who}: Allowed Hosts isn't set, so "
-            f"{'it answers' if len(names) == 1 else 'each answers'} to any host name. Setting Allowed Hosts (each app's Settings → General) limits that. Not a problem, and not counted "
+    # optional, so quiet and apart from the real findings (the summary card's quiet block)
+    return (f"<div class=sc-quiet id=allowed-hosts><p>Optional, on {who}: Allowed Hosts isn't set, so "
+            f"{'it answers' if len(names) == 1 else 'each answers'} to any host name.</p>"
+            "<p>Setting Allowed Hosts (each app's Settings → General) limits that. Not a problem, and not counted "
             "here.</p>" + (f"<details class=hmore><summary>Open each app's Settings → General ↗ ({len(names)})"
                            "</summary><p class=mut>"
                            # each app's own Settings → General, as every app's Open link (Lidarr's too: 3.F38)
                            + ", ".join(ext_link(uis[n].rstrip("/") + "/settings/general", n) if uis.get(n) else _e(n)
-                                       for n in names) + "</p></details>"))
+                                       for n in names) + "</p></details>") + "</div>")
 
 
 def _fleet_problems(rep, libs):
@@ -59419,7 +59449,8 @@ def apps_summary_html(probs, rep):
     rest = [(a, t) for a, t in probs if not str(a).startswith("i-")]
     line = (f"<p>{plural(len(libs_), 'library', 'libraries')} with something to look at: "
             f"<a href='#arrs'>see the table below ↓</a></p>" if libs_ else "")
-    return line + fleet_summary_table(rest, rep)
+    body = line + fleet_summary_table(rest, rep)
+    return f"<div class=sc-block>{body}</div>" if body else ""
 
 
 def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect=None, extra=(), cfg=None,
@@ -59460,7 +59491,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
               f"<span class=bad>{n_bad} couldn't be read</span>" if n_bad else
               f"<b>{plural(n_ok, 'app')}</b> checked {when_text(rep.get('at'))}")
     out = [flash_html(note, err), stale_report_html("fleet", rep.get("at")),
-           f"<section class=fleetsum id=summary><p>{head_n}{summ}</p>"
+           f"<section class='fleetsum sc' id=summary><p>{head_n}{summ}</p>"
            f"{readonly_note_html([n for n in readonly_libraries(libs) if n in (rep.get('instances') or {})], 'apps')}"
            f"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}"
            f"{FLEET_DISK_LINK if disk else ''}</section>"]

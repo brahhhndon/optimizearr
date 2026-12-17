@@ -206,7 +206,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         self.assertLess(h.index("Applied and checked"), h.index("<section id=staged"))
         self.assertEqual(h.count("Applied and checked"), 1)                 # step 3 keeps the plain line only
         self.assertIn("<a class='btn small nav' href='/naming'>Next: Fix the file names →</a>", h)
-        self.assertIn("no file was touched", h)
+        self.assertIn("No file was touched.", h)
         self.assertIn("live in binhex-radarr and binhex-radarr-music", h)  # the libraries the plan wrote to
         self.assertNotIn("What Apply changes", h)
         self.assertIn("Setup is done", self.applied(()))

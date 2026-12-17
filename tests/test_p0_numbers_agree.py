@@ -296,7 +296,7 @@ class ApplyLine(unittest.TestCase):
               "summary": "APPLIED: every change written and read back; a fresh plan finds nothing left to change.",
               "promoted": ["overlay.json"]}
         h = S.render_apply_state(ap, lead=True)
-        line = h[:h.index("</p>")]
+        line = h[:h.index("</ul>")]
         self.assertNotIn(".;", line)
         self.assertNotIn(". ;", line)
         self.assertIn("<span class='pill p-ok'>applied</span>", line)
