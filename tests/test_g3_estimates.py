@@ -56,14 +56,13 @@ class EstimateRank(unittest.TestCase):
             r = T.estimate_rank(D, "ZZNEW", [e] * 3)
             self.assertFalse(r["strong"] and not e["gbh"], (size, runtime))
 
-    @unittest.expectedFailure
-    def test_BUG_zero_size_an_hour_with_group_audit_sizes_raises_math_domain_error(self):
-        # REAL BUG (found by this review, in arrtool._nearest): a grab so small its size an hour rounds to 0.0, with
+    def test_zero_size_an_hour_with_group_audit_sizes_is_no_size(self):
+        # Fixed in 1.0.8 (found by the ship review, in arrtool._nearest): a grab so small its size an hour rounds to 0.0, with
         # group-audit sizes to compare against, runs math.log(0) and raises ValueError, which stops groups-report.
         # Input: T.grab_evidence("lib", "radarr", "Film.1.2024.1080p.WEB-DL.x265-ZZNEW", 1, 60) -> gbh 0.0.
         e = T.grab_evidence("lib", "radarr", TITLE, 1, 60)
-        self.assertEqual(e["gbh"], 0.0)
-        self.assertEqual(T.estimate_rank(D, "ZZNEW", [e] * 3, NORMS)["tier"], "compact")
+        self.assertIsNone(e["gbh"])          # a size that rounds to 0 an hour is no size at all
+        T.estimate_rank(D, "ZZNEW", [e] * 3, NORMS)   # and no longer raises
         x264 = T.grab_evidence("lib", "radarr", "Film.1.2024.1080p.BluRay.x264-ZZNEW", 1, 60)
         self.assertIn(T.estimate_rank(D, "ZZNEW", [x264] * 3, NORMS264)["tier"], ("t2", "t3"))
 
@@ -234,11 +233,11 @@ class MediaDurations(unittest.TestCase):
         self.assertEqual(sorted(out), ["/a", "/g"])
         self.assertEqual(out["/a"][:2], (1290.0, "Plex"))
 
-    def test_the_first_report_wins_a_path_and_a_long_label_is_cut(self):
+    def test_the_newest_report_wins_a_path_and_a_long_label_is_cut(self):
         mc = {"servers": {"jf": {"at": "2026-12-02T00:00:00", "label": "J" * 50, "durations": {"/a": 5, "/b": 7}}}}
         pc = {"at": "2026-12-01T00:00:00", "durations": {"/a": 9}}
         out = T.media_durations(self.model(plex_check=pc, media_check=mc))
-        self.assertEqual(out["/a"][0], 9.0)
+        self.assertEqual(out["/a"][0], 5.0)   # the newer report (2026-12-02) wins over the older one
         self.assertEqual(out["/b"][1], "J" * 20)
 
 
