@@ -26548,6 +26548,22 @@ def read_more(text):
             f"<label class=rml for={rid} aria-hidden=true>Read more</label>")
 
 
+_ADVICE_LINK_RX = re.compile(r"<a href='[^'<>]*'>(.*?)</a>", re.S)
+
+
+def fix_advice_block(text, start, end):
+    """a What to do block (start + the advice + end) and its Read more. When Read more folds it, the links the advice
+    names (Settings places, the Naming fix) move out of the folded words into a Go to line under it: a link cut off
+    by the fold would be hidden yet still take a Tab press"""
+    body = str(fix_advice_html(text))
+    rm = read_more(text)
+    if not rm:
+        return f"{start}{body}{end}"
+    links = [m.group(0) for m in _ADVICE_LINK_RX.finditer(body)]
+    go = f"<div class='mut rmgo'>Go to: {' · '.join(links)}</div>" if links else ""
+    return f"{start}{_ADVICE_LINK_RX.sub(lambda m: m.group(1), body)}{end}{rm}{go}"
+
+
 def fix_howto(area, shared, back, means=None, cmd=None):
     """the box above an area's rows: what to do (when every row shares it), what it means and the command (when every
     row has the same), and Check again. Nothing when it would hold only the check: fix_check_line says that"""
@@ -26556,7 +26572,7 @@ def fix_howto(area, shared, back, means=None, cmd=None):
     when, btn, j = fix_check_parts(area, back)
     job = fix_check_job(area, JOB_INFO_FN)
     # one paragraph each, joined: never a tag closed inside a string (an empty <p></p> when only the meaning is shared)
-    paras = ([f"<p><b>What to do:</b> {fix_advice_html(shared)}</p>{read_more(shared)}"] if shared else []) + \
+    paras = ([fix_advice_block(shared, "<p><b>What to do:</b> ", "</p>")] if shared else []) + \
         ([f"<p class=mut><b>What it means:</b> {_e(means)}</p>"] if means else [])
     cmd = (fix_area_cmd(area, shared) if shared else "") + fix_cmd_html(area, cmd)
     old = stale_report_html(job, j.get("last")) if j and j.get("last") else ""
@@ -27309,8 +27325,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if alone and i["fix"]:
                 acmd = fix_area_cmd(a, i["fix"])
                 # Read more folds the words only: a row whose box holds a command fold too shows it whole
-                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}"
-                          f"{acmd}</div>{'' if acmd else read_more(i['fix'])}")
+                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}{acmd}</div>" if acmd
+                          else fix_advice_block(i["fix"], "<div class=fxone><b>What to do:</b> ", "</div>"))
                 last = None
             if i.get("members") and i["id"] in members_of:
                 ms_ = members_of[i["id"]]
@@ -27318,7 +27334,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 out.append(row_html(i, advice, group=ms_))
                 for m in ms_[:FIX_GROUP_SHOWN]:
                     # a member whose advice differs from its group's says its own
-                    madv = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(m['fix'])}</div>{read_more(m['fix'])}"
+                    madv = (fix_advice_block(m["fix"], "<div class=fxone><b>What to do:</b> ", "</div>")
                             if m.get("fix") and m["fix"] != i["fix"] else "")
                     out.append(row_html(m, madv, member=True))
                 if len(ms_) > FIX_GROUP_SHOWN:
@@ -70028,7 +70044,7 @@ CSS += (
     "input.rmt{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}"
     "label.rml{display:none}"
     ":is(p,div.fxone):has(+input.rmt:not(:checked)){display:-webkit-box;-webkit-line-clamp:3;"
-    "-webkit-box-orient:vertical;overflow:hidden}"
+    "-webkit-box-orient:vertical;overflow:clip}"
     ":is(p,div.fxone):has(+input.rmt:not(:checked))+input.rmt+label.rml{display:inline-block;margin:2px 0 6px;"
     "font-size:13px;color:var(--text);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}"
     "input.rmt:focus-visible+label.rml{outline:2px solid var(--focus);outline-offset:2px}"
@@ -70242,6 +70258,8 @@ CSS += (
     "table.tasks.cards tr:not(.grp)>td:last-child:has(>.v:empty){display:none}"
     "table.tasks.cards span.rdots{white-space:normal;flex-wrap:wrap}}"
     "span.rdots{flex-wrap:wrap}"
+    # To fix: a folded What to do's links, on their own line under Read more
+    "div.rmgo{margin:0 0 6px;font-size:13px}label.rml+div.rmgo{margin-top:-2px}"
     # Status' after-update bar: its heading, then one fact a line
     "section.afterup>h3:first-child{margin:0 0 6px;font-size:15px}section.afterup>p{margin:4px 0}"
 )

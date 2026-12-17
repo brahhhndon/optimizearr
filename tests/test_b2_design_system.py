@@ -123,6 +123,17 @@ class ReadMore(unittest.TestCase):
         self.assertIn(":is(p,div.fxone):has(+input.rmt:not(:checked)){display:-webkit-box;-webkit-line-clamp:3;", css)
         self.assertNotIn("max-width:75ch", css)               # round 18: never a 75ch column
 
+    def test_a_folded_advice_keeps_its_links_out_of_the_fold(self):
+        long_ = ("First sentence here. Second one follows, see Settings → Rules. Third says more. " * 4)
+        h = S.fix_advice_block(long_, "<p><b>What to do:</b> ", "</p>")
+        folded, _, rest = h.partition("<input type=checkbox class=rmt")
+        self.assertNotIn("<a ", folded)                              # nothing to Tab to inside the clamp
+        self.assertIn("Settings → Rules", folded)
+        self.assertIn("<div class='mut rmgo'>Go to: <a href='", rest)
+        # short advice: no fold, its link stays in the words
+        self.assertIn("<a href=", S.fix_advice_block("See Settings → Rules.", "<p>", "</p>"))
+        self.assertIn("-webkit-box-orient:vertical;overflow:clip}", S.CSS)
+
     def test_a_long_shared_advice_box_carries_it(self):
         long_ = "First sentence here. Second one follows. Third says more. " * 6
         h = S.render_fix([row("hdr", "A", fix=long_), row("hdr", "B", "radarr-4k", fix=long_)], area="hdr")

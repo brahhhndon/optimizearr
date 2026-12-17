@@ -28,7 +28,8 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              sideways. Elements entirely off screen (skip links, visually hidden text) are not counted; only the
              outermost offender of a nest is reported.
   overlap    Two interactive elements (a, button, input, select, textarea, summary) whose line boxes overlap by at
-             least OVERLAP_MIN px both ways, where neither contains the other. Padding on an element with no
+             least OVERLAP_MIN px both ways, where neither contains the other. Each box is first cut to the
+             ancestors that clip its overflow (a Read more clamp): the part cut off is not on screen. Padding on an element with no
              background or border counts as tap area, not box, so it is left out. Pinned (fixed/sticky) elements are only
              compared with other pinned elements, since the page scrolls under them.
   spill      A table cell whose content runs past its own right edge into the next column by more than SPILL_MIN_PX px
@@ -475,6 +476,22 @@ MEASURE_JS = r"""
       const v = p === 'fixed' || p === 'sticky' || isPinned(el.parentElement);
       pinned.set(el, v); return v;
     };
+    // the part of an element its clipping ancestors (overflow other than visible) let through: text a Read more
+    // clamp cuts off is not on screen, so it overlaps nothing. Only ancestors in the element's normal flow count:
+    // an absolute or fixed box on the way may escape them, so the walk stops there (no cut is the strict reading)
+    const clipOf = el => {
+      let box = null;
+      for (let e = el; e && e !== D && e !== document.body; e = e.parentElement) {
+        const c = cs(e);
+        if (e !== el && (c.overflowX !== 'visible' || c.overflowY !== 'visible')) {
+          const r = e.getBoundingClientRect();
+          box = box ? [Math.max(box[0], r.left), Math.max(box[1], r.top), Math.min(box[2], r.right),
+                       Math.min(box[3], r.bottom)] : [r.left, r.top, r.right, r.bottom];
+        }
+        if (c.position === 'absolute' || c.position === 'fixed') break;
+      }
+      return box;
+    };
     list.forEach((el, i) => {
       if (!shown(el) || parseFloat(cs(el).opacity) === 0) return;
       // the box a reader sees: padding with no background or border around it only widens the tap area
@@ -484,9 +501,13 @@ MEASURE_JS = r"""
         !parseFloat(c.borderRightWidth);
       const pad = k => bare ? parseFloat(c['padding' + k]) || 0 : 0;
       const rs = [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      const cut = clipOf(el);
       const rects = rs.map((r, j) => [Math.round(r.left + (j === 0 ? pad('Left') : 0)), Math.round(r.top + pad('Top')),
                                       Math.round(r.right - (j === rs.length - 1 ? pad('Right') : 0)),
-                                      Math.round(r.bottom - pad('Bottom'))]);
+                                      Math.round(r.bottom - pad('Bottom'))])
+        .map(b => cut ? [Math.max(b[0], cut[0]), Math.max(b[1], cut[1]), Math.min(b[2], cut[2]), Math.min(b[3], cut[3])]
+                      : b)
+        .filter(b => b[2] - b[0] > 1 && b[3] - b[1] > 1);
       if (!rects.length) return;
       const anc = [];
       for (let a = el.parentElement; a; a = a.parentElement) if (idx.has(a)) anc.push(idx.get(a));

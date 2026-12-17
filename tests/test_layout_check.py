@@ -240,6 +240,26 @@ class RealPage(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)["findings"], [])
 
 
+    def test_a_link_cut_off_by_a_clamp_overlaps_nothing(self):
+        # a link in the lines a clamp hides sits under the button after it: not an overlap; unclipped, it is one
+        if not os.path.exists(L.chrome_path()):
+            self.skipTest("no Chrome")
+        page = ("<style>p{width:200px;line-height:20px;margin:0}p.c{height:20px;overflow:clip}"
+                "button{display:block;margin-top:-20px;width:200px;height:20px}</style>"
+                "<p class=c>word word word word word word word word word word <a href='#x'>a link here</a></p>"
+                "<button>after</button>")
+        ch = L.Chrome()
+        try:
+            ch.viewport(800)
+            found = {}
+            for name, html in (("clamped", page), ("open", page.replace("p class=c", "p"))):
+                ch.load("data:text/html;base64," + base64.b64encode(html.encode()).decode())
+                found[name] = L.rule_overlap(json.loads(ch.evaluate(L.MEASURE_JS + "(false)")))
+        finally:
+            ch.close()
+        self.assertEqual(found["clamped"], [])
+        self.assertEqual(len(found["open"]), 1, found["open"])
+
 
 class FoundByTheLayoutCheck(unittest.TestCase):
     """page bugs the layout check found, fixed with a text test each"""
