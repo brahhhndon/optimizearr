@@ -675,8 +675,14 @@ class Model:
                 die(f"config: {e}")
 
     def library_moves(self, name):
-        """{group: move} the owner made for library `name` only (empty when none)"""
-        return ((self.rank_moves or {}).get("libraries") or {}).get(name) or {}
+        """{group: move} the owner made for library `name` only (empty when none), less the moves made for a library
+        of that name on another server (library_move_inactive "moved": never picked up by a new library)"""
+        mm = ((self.rank_moves or {}).get("libraries") or {}).get(name) or {}
+        ic = (self.c.get("instances") or {}).get(name)
+        if not any(isinstance(m, dict) and m.get("where") for m in mm.values()):
+            return mm
+        return collections.OrderedDict((g, m) for g, m in mm.items()
+                                       if (library_move_inactive(name, m, ic) or ("",))[0] != "moved")
 
     def _library_moves_skipped(self):
         """{library: [(group, target, why)]}: the library moves that are not laid on. A library the config doesn't
@@ -689,10 +695,13 @@ class Model:
             elif cfg.get("mode") != "tiered":
                 out[lib] = [(g, m["to"], f"{lib} is not a Managed library, so its ranks are never planned")
                             for g, m in mm.items()]
-            elif isinstance(self.d, dict) and "x265_tiers" in self.d:
-                sk = lay_rank_moves(self.d, mm)[1]
-                if sk:
-                    out[lib] = sk
+            else:
+                moved = [(g, m["to"], library_move_inactive(lib, m, cfg)[1]) for g, m in mm.items()
+                         if (library_move_inactive(lib, m, cfg) or ("",))[0] == "moved"]
+                sk = lay_rank_moves(self.d, self.library_moves(lib))[1] \
+                    if isinstance(self.d, dict) and "x265_tiers" in self.d else []
+                if moved or sk:
+                    out[lib] = moved + sk
         return out
 
     def d_for(self, name):
@@ -9709,6 +9718,12 @@ def cmd_relabel_real(model, args):
             sn = f.get("seasonNumber")
             if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0:
                 row["season"] = sn
+            if f.get("id") == fid and row["from"].upper() == str(label).upper() and grp.upper() != str(label).upper():
+                # pressed before: this file has the low score already (the page's list is from before that press)
+                refused.append(dict(row, code="already", why=f"it already has the low score ({label}) from an "
+                                                              "earlier press; the upgrade search replaces it at its "
+                                                              "normal pace"))
+                continue
             if f.get("id") != fid or row["from"] != grp:
                 changed += 1
                 refused.append(dict(row, code="changed", why="its release group changed since the check that "
@@ -10565,6 +10580,43 @@ def new_rank_moves():
     return collections.OrderedDict([("schema", 1), ("moves", collections.OrderedDict())])
 
 
+_LIB_WHERE_RX = re.compile(r"^[0-9a-f]{12}\Z")
+
+
+def library_where(ic):
+    """a short fingerprint of the server a library points to (its app and the host:port of its url or discovery_url),
+    kept with each move made for one library: a library added later under the same name but on another server never
+    picks up the old library's moves (library_move_inactive). Only the hash is kept, never the address"""
+    if not isinstance(ic, dict):
+        return ""
+    u = str(ic.get("url") or ic.get("discovery_url") or "")
+    try:
+        sp = urllib.parse.urlsplit(u)
+        host, port = (sp.hostname or "").lower(), sp.port
+    except ValueError:
+        host, port = "", None
+    if port is None:
+        port = 443 if u.lower().startswith("https:") else 80 if host else 0
+    return hashlib.sha1(f"{ic.get('app') or ''}|{host}:{port}".encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def library_move_inactive(lib, m, ic):
+    """why a move made for library `lib` alone is not active, or None: ("gone", words) when the config has no library
+    of that name, ("unmanaged", words) when it isn't Managed (Read only, add-on: its ranks are never planned),
+    ("moved", words) when the library of that name now points to another server than the one the move was made for
+    (library_where). A move from before the fingerprint (no "where") follows the name, as it always did"""
+    if not isinstance(ic, dict):
+        return "gone", f"there is no library named {lib} in the config"
+    if ic.get("mode") != "tiered":
+        return "unmanaged", (f"{lib} is Read only, so its ranks are never planned" if ic.get("mode") == "protect" else
+                             f"{lib} is not a Managed library, so its ranks are never planned")
+    w = m.get("where") if isinstance(m, dict) else None
+    if isinstance(w, str) and w and w != library_where(ic):
+        return "moved", (f"the library named {lib} now points to another server than the one this move was made for, "
+                         "so it is not used there")
+    return None
+
+
 def _check_move_map(moves, where, lib=None):
     """one map of group -> {"to": target, "shipped": [positions]} (the global moves, or one library's), or STOP"""
     seen, out = set(), collections.OrderedDict()
@@ -10576,6 +10628,9 @@ def _check_move_map(moves, where, lib=None):
                 not isinstance(m.get("shipped", []), list) or not all(isinstance(x, str) for x in m.get("shipped", [])):
             die(f"STOP: {where}: the move{what} for {g!r} must be {{\"to\": \"<rank>\", \"shipped\": [...]}} and the "
                 "group letters, digits and . _ + - (up to 40)")
+        if "where" in m and (lib is None or not isinstance(m["where"], str) or not _LIB_WHERE_RX.match(m["where"])):
+            die(f"STOP: {where}: the move{what} for {g!r} has an odd \"where\" (a library move's server fingerprint, "
+                "12 hex digits)")
         if g.lower() in seen:
             die(f"STOP: {where}: {g!r} is listed twice{what}")
         seen.add(g.lower())
@@ -10643,12 +10698,16 @@ def rank_moves_to_save(doc):
 
 
 def rank_moves_flat(doc):
-    """{(group, library or None): target}: every move in the document, the global ones with no library"""
+    """{(group, library or None): target}: every move in the document, the global ones with no library. A
+    hand-edited file whose "moves" or "libraries" is not an object reads as no moves (never a crash: the Roll back
+    page must still open; check_rank_moves refuses such a file for every write)"""
     out = {}
-    for g, m in ((doc or {}).get("moves") or {}).items():
+    doc = doc if isinstance(doc, dict) else {}
+    mv, libs = doc.get("moves"), doc.get("libraries")
+    for g, m in (mv if isinstance(mv, dict) else {}).items():
         if isinstance(m, dict):
             out[(str(g), None)] = str(m.get("to"))
-    for lib, mm in ((doc or {}).get("libraries") or {}).items():
+    for lib, mm in (libs if isinstance(libs, dict) else {}).items():
         for g, m in (mm if isinstance(mm, dict) else {}).items():
             if isinstance(m, dict):
                 out[(str(g), str(lib))] = str(m.get("to"))
@@ -10736,7 +10795,7 @@ def rank_target(d, g):
     return "lq" if p == "lq_groups" else None
 
 
-def set_rank_move(doc, shipped, g, t, library=None):
+def set_rank_move(doc, shipped, g, t, library=None, where=None):
     """record one move in the rank-moves document (in place): a move back to the group's shipped rank, or to
     RANK_SHIPPED, takes the entry out, so the shipped rank (and its later fixes) applies again. With a library, the
     move is that library's own: it is laid on after the moves for every library (it wins there), and a move to the
@@ -10761,6 +10820,8 @@ def set_rank_move(doc, shipped, g, t, library=None):
         del mm[k]
     if t != RANK_SHIPPED and rank_target(base, g) != t:
         mm[g] = collections.OrderedDict([("to", t), ("shipped", rank_positions(shipped, g))])
+        if isinstance(where, str) and _LIB_WHERE_RX.match(where):
+            mm[g]["where"] = where           # the server the library pointed to: library_move_inactive
     if not mm:
         del libs[library]
     if not libs:
@@ -10769,11 +10830,13 @@ def set_rank_move(doc, shipped, g, t, library=None):
     return doc
 
 
-def rank_moves_rows(shipped, doc):
+def rank_moves_rows(shipped, doc, insts=None):
     """the Ranks panel: each move with the shipped rank then and now -> [{group, library, to, shipped_then,
-    shipped_now, changed, unused, why}]. library: None for a move in every library, else the library it is for (its
-    rows follow the global ones). unused: the move is left out when the moves are laid on this data (lay_rank_moves:
-    a rank this version lacks, or a move that would empty an x265 rank), why: the reason in words"""
+    shipped_now, changed, unused, why, inactive}]. library: None for a move in every library, else the library it is
+    for (its rows follow the global ones). unused: the move is left out when the moves are laid on this data
+    (lay_rank_moves: a rank this version lacks, or a move that would empty an x265 rank), why: the reason in words.
+    insts: the config's instances; with them a library move whose library is gone, not Managed, or now on another
+    server gets inactive = (kind, words) (library_move_inactive) and counts as unused"""
     out = []
     base, sk = apply_rank_moves(shipped, doc)
     skipped = {(g, None): why for g, _, why in sk}
@@ -10784,9 +10847,11 @@ def rank_moves_rows(shipped, doc):
     for g, lib, m in items:
         now = rank_positions(shipped, g)
         then = list(m.get("shipped") or [])
+        ina = library_move_inactive(lib, m, insts.get(lib)) if lib is not None and isinstance(insts, dict) else None
         out.append({"group": g, "library": lib, "to": m["to"], "shipped_then": then, "shipped_now": now,
-                    "changed": "shipped" in m and sorted(then) != sorted(now), "unused": (g, lib) in skipped,
-                    "why": skipped.get((g, lib))})
+                    "changed": "shipped" in m and sorted(then) != sorted(now),
+                    "unused": (g, lib) in skipped or bool(ina), "why": ina[1] if ina else skipped.get((g, lib)),
+                    "inactive": list(ina) if ina else None})
     return sorted(out, key=lambda r: (r["library"] is not None, str(r["library"] or "").lower(), r["group"].lower()))
 
 
@@ -11411,6 +11476,8 @@ def grab_evidence(inst, app, title, size, runtime_min):
     gib = round(b / 2 ** 30, 2) if b > 0 else None
     h = (runtime_min or 0) / 60 if isinstance(runtime_min, (int, float)) and not isinstance(runtime_min, bool) else 0
     gbh = round(b / 1e9 / h, 2) if b > 0 and h >= 0.25 and not pack else None
+    if not gbh or gbh <= 0:                 # a few MB rounds to 0.0 GB/h: no size to compare, never a log(0)
+        gbh = None
     return {"inst": inst, "app": app, "title": t, "codec": codec, "source": source, "res": ctx["resolution"],
             "pack": pack, "gib": gib, "gbh": gbh}
 
@@ -11570,7 +11637,11 @@ def _est_median(xs):
 
 
 def _nearest(gbh, refs):
-    """the key whose reference size is nearest gbh (by ratio), refs [(size, key)]"""
+    """the key whose reference size is nearest gbh (by ratio), refs [(size, key)]; None when gbh or every
+    reference is not a positive size (a ratio of 0 has no log)"""
+    refs = [r for r in refs if isinstance(r[0], (int, float)) and r[0] > 0]
+    if not isinstance(gbh, (int, float)) or gbh <= 0 or not refs:
+        return None
     return min(refs, key=lambda r: abs(math.log(gbh / r[0])))[1]
 
 
@@ -11580,6 +11651,8 @@ def _grab_estimate(d, ev, norms, lq_rx):
         if rx.search(ev.get("title") or ""):
             return "lq", f"its name matches the LQ title pattern {nm} in the rank data"
     codec, src, gbh, res = ev.get("codec"), ev.get("source"), ev.get("gbh"), ev.get("res") or 1080
+    if not isinstance(gbh, (int, float)) or isinstance(gbh, bool) or gbh <= 0:
+        gbh = None                          # zero, negative or odd: no size to compare
     if src == "remux" or codec not in ("x264", "x265"):
         return None, ""
     here = [x for x in norms if x.get("res") == res and x.get("codec") == codec]
@@ -11590,7 +11663,7 @@ def _grab_estimate(d, ev, norms, lq_rx):
         if gbh is None:
             return "mid", "an x265 encode (no size to compare)"
         if mid and small:
-            k = _nearest(gbh, [(mid, "mid"), (small, "compact")])
+            k = _nearest(gbh, [(mid, "mid"), (small, "compact")]) or "mid"
         elif mid:
             k = "compact" if gbh < 0.5 * mid else "mid"
         else:
@@ -11616,7 +11689,7 @@ def _grab_estimate(d, ev, norms, lq_rx):
         k = "t2" if gbh >= lo else "t3"
         return k, (f"an x264 encode at {lo:g} GB/h or more" if k == "t2" else f"a small x264 encode, under {lo:g} "
                    "GB/h") + " (no group-audit sizes yet to compare with)"
-    k = _nearest(gbh, refs)
+    k = _nearest(gbh, refs) or "t3"
     return k, ("an x264 encode sized like your x264 Tier 1-2 groups" if k == "t2" else
                "a small x264 encode, sized like your x264 Tier 3 groups")
 
@@ -11647,7 +11720,8 @@ def estimate_rank(d, group, evidence, norms=None):
     n = len(per)
     codecs = sorted({ev.get("codec") for _, _, ev in per if ev.get("codec")})
     sources = [s for s in dict.fromkeys(_SOURCE_WORDS.get(ev.get("source"), "") for _, _, ev in per) if s]
-    sizes = [ev["gbh"] for _, _, ev in per if isinstance(ev.get("gbh"), (int, float))]
+    sizes = [ev["gbh"] for _, _, ev in per if isinstance(ev.get("gbh"), (int, float))
+             and not isinstance(ev["gbh"], bool) and ev["gbh"] > 0]
     gbh = _est_median(sizes)
     basis = plural_n(n, "grab") + (": " + " ".join(x for x in ("/".join(codecs), " and ".join(sources[:3])) if x)
                                  if codecs or sources else "") + \
@@ -25257,7 +25331,8 @@ def runtime_suspect(f, expected):
 
 def media_durations(model):
     """{arr path: (seconds, server name, report time as a timestamp)} from the latest plex-check and media-check
-    reports: the media server's own duration of the files the arr said run short (plex_check keeps them)"""
+    reports: the media server's own duration of the files the arr said run short (plex_check keeps them). Two
+    reports with the same path: the newest wins (a file replaced between them was read again by the later one)"""
     out = {}
     reps = [read_json_quiet(state_path(model, "plex-check.json"))]
     mc = read_json_quiet(state_path(model, MS_CHECK_REPORT))
@@ -25272,7 +25347,7 @@ def media_durations(model):
             continue
         who = str(rep.get("label") or "Plex")[:20]
         for p, v in rep["durations"].items():
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and p not in out:
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and (p not in out or at > out[p][2]):
                 out[p] = (float(v), who, at)
     return out
 
@@ -35075,11 +35150,23 @@ def sub_row_extra(item, ok):
 SUB_FILES_MAX = 50     # per-file entries a sub-audit row keeps (the rest counted in files_more)
 
 
-def sub_file_entries(files):
+def _sub_done_label(model):
+    """the label Let the upgrade search replace… gives (replace_label), or None without the tier data"""
+    try:
+        return replace_label(model)[1]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def sub_file_entries(files, done_label=None):
     """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season"}] for the files
     it counts (file id in the arr, the release group the arr stores for it, its season or None), at most
     SUB_FILES_MAX -> (entries, how many more). A row without this key is from a report before 1.0.8: the page offers
-    no per-file button on it until the next check"""
+    no per-file button on it until the next check. done_label: files that already carry it (an earlier Let the
+    upgrade search replace… press) go last, so the next check's first SUB_FILES_MAX are the ones still to do"""
+    if done_label:
+        files = sorted(files, key=lambda f: str(f.get("releaseGroup") or "").strip().upper()
+                       == str(done_label).upper())
     out = []
     for f in files:
         fid = f.get("id")
@@ -35546,7 +35633,7 @@ def sub_audit(model, clients, make_bazarr=None):
                 if lack:
                     ents, more = sub_file_entries(sorted((f for f, _ in lack), key=lambda f: (
                         f.get("seasonNumber") if isinstance(f.get("seasonNumber"), int) else -1,
-                        f.get("id") if isinstance(f.get("id"), int) else 0)))
+                        f.get("id") if isinstance(f.get("id"), int) else 0)), done_label=_sub_done_label(model))
                     res["missing"].append({**sub_row_extra(it, ok), "title": it.get("title"), "year": it.get("year"),
                                            "file_rows": ents, "files_more": more,
                                            "id": it.get("id"),
@@ -39183,13 +39270,24 @@ ARR_SETTINGS_HOST_KEEP = ("bindAddress", "port", "sslPort", "enableSsl", "launch
                           "backupFolder", "backupInterval", "backupRetention", "proxyEnabled", "proxyType",
                           "certificateValidation", "trustCgnatIpAddresses")
 # a field whose name says this is a secret: its value is never kept, only whether it is set
-_SETTINGS_SECRET_RX = re.compile(r"pass|key|token|secret|cookie|auth|credential|user|login|session|cert|sid|hash|"
-                                 r"webhook|signature|private|chatid|channel|topic|email|phone|recipient", re.I)
+# One word list for every place that masks a field by its name (the settings diff here, the journal's change words on
+# the page): a word added here masks it in both (N4)
+SECRET_FIELD_WORDS = ("pass", "key", "token", "secret", "cookie", "auth", "credential", "user", "login", "session",
+                      "cert", "sid", "hash", "webhook", "signature", "private", "chatid", "channel", "topic", "email",
+                      "phone", "recipient", "guid")
+_SETTINGS_SECRET_RX = re.compile("|".join(SECRET_FIELD_WORDS), re.I)
 # 1.0.8 (item 57): a name that is a secret only because it says "hash" (Reject Blocklisted Torrent Hashes While
 # Grabbing) is compared when its value is a yes/no switch: a bool holds no secret. Any other secret word in the name
 # (pass, key, token, cookie...), a privacy flag or a password field still masks it, and a "hash" field holding text
 # (a pass hash) stays "(set)"
-_SETTINGS_SECRET_NO_HASH_RX = re.compile(_SETTINGS_SECRET_RX.pattern.replace("hash|", ""), re.I)
+_SETTINGS_SECRET_NO_HASH_RX = re.compile("|".join(w for w in SECRET_FIELD_WORDS if w != "hash"), re.I)
+
+
+def secret_field_name(name, value=None):
+    """does a field's name say it holds a secret (SECRET_FIELD_WORDS)? A yes/no value is a secret only by a word other
+    than "hash" (a bool holds no secret: Reject Blocklisted Torrent Hashes)"""
+    rx = _SETTINGS_SECRET_NO_HASH_RX if isinstance(value, bool) else _SETTINGS_SECRET_RX
+    return bool(rx.search(str(name)))
 # plain text fields kept as they are (after the secret check)
 _SETTINGS_PLAIN = {"host", "urlbase", "category", "moviecategory", "tvcategory", "musiccategory", "directory",
                    "moviedirectory", "tvdirectory", "destination", "destinationdirectory", "watchfolder", "nzbfolder",

@@ -351,7 +351,7 @@ class LoopsAndFiled(Base):
                      "what": "Made Up Odd", "filed": "A reason of its own.", "info": True, "ignored": False})
         h = S.filed_fold(rows, None, "language")
         self.assertEqual(h.count("original language (Japanese)"), 1)
-        self.assertIn("<h4 class=fwhy>4 titles: ", h)
+        self.assertIn("<h3 class=fwhy>4 titles, one reason</h3><p class=fwhyr>", h)
         self.assertIn("A reason of its own.", h)
         self.assertIn("<div class=filed id='filed-language'>", h)
         self.assertIn("href='#filed-language'", h)

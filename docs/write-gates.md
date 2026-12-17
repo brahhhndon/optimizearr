@@ -79,7 +79,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     (1.0.8: `/changes/move` with `library`, a Managed library of the config, else refused) is the same staging into
     the same file, under `libraries` (schema 2); it never replaces a move for every library, nor the other way round.
     A file with no library move is written as schema 1, stamped `written_by`; a schema this version doesn't know is
-    refused in words, never rewritten. Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
+    refused in words, never rewritten. Each library move keeps `where`, a 12-hex-digit fingerprint of the library's
+    app and host:port (never the address): a library added later under the same name on another server doesn't use
+    it (Ranks in use says "not active", and verify fails for that library until it is taken out). A move whose library
+    is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
+    Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
+    Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an

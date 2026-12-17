@@ -4748,9 +4748,14 @@ class Service:
             return None
         doc = self.live_moves()
         shipped = self._read_json(IMAGE_TIERS)
+        insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
         for e in edits:
             if e["kind"] == "move":
-                arrtool.set_rank_move(doc, shipped, e["group"], e["tier"], library=e.get("instance"))
+                lib = e.get("instance")
+                # a library move keeps a fingerprint of the server the library points to (never the address): a
+                # library added later under the same name on another server doesn't pick it up
+                arrtool.set_rank_move(doc, shipped, e["group"], e["tier"], library=lib,
+                                      where=arrtool.library_where(insts.get(lib)) if lib else None)
         return doc
 
     def library_rank_data(self, moves, lib):
@@ -4980,7 +4985,8 @@ class Service:
         try:
             doc = arrtool.load_rank_moves(self.moves_path)
             shipped = self._read_json(IMAGE_TIERS)
-            rows = arrtool.rank_moves_rows(shipped, doc)
+            insts = (self.cfg or {}).get("instances")
+            rows = arrtool.rank_moves_rows(shipped, doc, insts if isinstance(insts, dict) else {})
         except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
             return {"rows": [], "error": arrtool.redact(str(e).replace("STOP: ", "", 1))[:300]}
         return {"rows": rows, "error": None, "file": doc is not None}
@@ -10665,17 +10671,24 @@ class Service:
 
     def replabel_left_why(self, ids):
         """[(library, why)] for each pressed row Let the upgrade search replace… leaves out: a read-only or add-on
-        library's own reason (replabel_rows "why"), else that the row has no legacy-labelled file in the reports"""
-        rows, out = self.replabel_rows(), []
+        library's own reason (replabel_rows "why"), else that the row has no legacy-labelled file in the reports, or
+        that the row is no longer on the page"""
+        rows, out, known = self.replabel_rows(), [], None
         for i in ids or []:
             i = str(i or "")[:600]
             r = rows.get(i)
             if r and r["ok"]:
                 continue
-            parts = i.split(":")
-            lib = r["library"] if r else (parts[1] if len(parts) > 2 else "")
-            out.append((str(lib)[:100], r["why"] if r else
-                        "no legacy-labelled file in it, as the last check saw it (Check again to refresh)"))
+            # a To fix row with no legacy file names its library from this service's own list; an id that is no row
+            # at all says so, never with a library name taken from the posted id (N2)
+            known = known if known is not None else self._fix_row_libraries()
+            if r:
+                out.append((str(r["library"])[:100], r["why"]))
+            elif i in known:
+                out.append((str(known[i] or "")[:100],
+                            "no legacy-labelled file in it, as the last check saw it (Check again to refresh)"))
+            else:
+                out.append(("", ROW_GONE_WORDS))
         return out[:50]
 
     def replabel_preview(self, ids):
@@ -10727,6 +10740,13 @@ class Service:
                     "files not replaced yet, after its own confirm.")
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
 
+    def _fix_row_libraries(self):
+        """{To fix row id: its library} from this service's own To fix list ({} when it can't be built)"""
+        try:
+            return {i["id"]: i.get("library") for i in self.fix_items() if isinstance(i, dict) and i.get("id")}
+        except Exception:
+            return {}
+
     def realow_rows(self):
         """the To fix rows Let the upgrade search replace… for a real release group may act on -> {To fix row id:
         {"library", "files": [(file id, reason, stored group)], "ok", "why", "other": files left out (a legacy label,
@@ -10773,8 +10793,11 @@ class Service:
                         other += 1
                 if files or other:
                     ok, why = lib_ok(n)
+                    # files past SUB_FILES_MAX: the check counted them, not listed (they show after the next check,
+                    # which lists the files an earlier press relabelled last)
                     out[f"{area}:{n}:{_int(r.get('id'))}"] = {"library": n, "files": files, "ok": ok and bool(files),
-                                                              "why": why, "other": other, "lib_ok": ok}
+                                                              "why": why, "other": other, "lib_ok": ok,
+                                                              "more": max(0, _int(r.get("files_more")))}
         return out
 
     def realow_argv(self, ids, only=None):
@@ -10814,17 +10837,20 @@ class Service:
 
     def realow_left_why(self, ids):
         """[(library, why)] for each pressed row the button leaves out"""
-        rows, out = self.realow_rows(), []
+        rows, out, known = self.realow_rows(), [], None
         for i in ids or []:
             i = str(i or "")[:600]
             r = rows.get(i)
             if r and r["ok"]:
                 continue
-            parts = i.split(":")
-            lib = r["library"] if r else (parts[1] if len(parts) > 2 else "")
+            # a To fix row this button doesn't act on names its library from this service's own list; an id that is
+            # no row at all says so, never with a library name taken from the posted id (N2)
+            if not r:
+                known = known if known is not None else self._fix_row_libraries()
+            lib = r["library"] if r else (known.get(i) or "")
             why = r["why"] if r and r["why"] else (
                 "no file with a real release group in it (a legacy label has its own button on Audio language)"
-                if r else "not on the last subtitle check (Check again to refresh)")
+                if r or i in known else ROW_GONE_WORDS)
             out.append((str(lib)[:100], why))
         return out[:50]
 
@@ -10837,9 +10863,16 @@ class Service:
         if not rows and not refused and not res.get("needs_plan"):
             raise ValueError("nothing to do: a fresh read finds none of these files as the subtitle check saw them; "
                              "press Check again")
+        more_ = sum(_int((self.realow_rows().get(str(i)[:600]) or {}).get("more")) for i in ids)
+        if not rows and refused and all(x.get("code") == "already" for x in refused):
+            # a second press on the same list: every file it names has the low score already
+            raise ValueError("Nothing was changed: every file this button lists already has the low score from "
+                             "an earlier press, and the upgrade search replaces them at its normal pace."
+                             + (realow_more_words(more_) + " Press Check again to list them now."
+                                if more_ else " The row goes away after the next subtitle check."))
         return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
                 "left": left, "left_why": self.realow_left_why(ids) if left else [],
-                "more": over + _int(res.get("more")),
+                "more": over + _int(res.get("more")), "series_more": more_,
                 "needs_plan": [str(x) for x in res.get("needs_plan") or []][:20],
                 "format": str(res.get("format") or ""), "label": str(res.get("label") or ""),
                 "switch_on": arrtool.realow_on(self.cfg or {}),
@@ -13348,6 +13381,12 @@ class Service:
             it["ignored_until"] = f"{parse_iso(until):%b} {parse_iso(until).day}"
         if it["ignored"] and until == "forever":
             it["ignored_forever"] = True
+        # hidden together with its group row (Hide on a group row stores its members too): it still joins that group,
+        # and stays hidden on its own if the group later breaks up
+        gs = it.get("gspec")
+        gid = gs.get("id") if isinstance(gs, dict) else None
+        if it["ignored"] and isinstance(gid, str) and gid and self.ignored.get(gid) == until:
+            it["ignored_with_group"] = True
         it["new"] = not fix_seen_before(it, seen) and bool(seen)
 
     def fix_row_carry(self, items):
@@ -14534,11 +14573,28 @@ class Service:
         if days not in BULK_HIDE_DAYS:
             raise ValueError(STALE_FORM)
         until = "forever" if days == "forever" else iso(self.clock() + datetime.timedelta(days=int(days)))
+        members = self._fix_hide_members(ids)
         with self.lock:
             for i in ids:
                 self.ignored[i] = until
+                for m in members.get(i) or ():
+                    self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
         self.save()
         return len(ids)
+
+    def _fix_hide_members(self, ids):
+        """{group row id: its members' ids} for the group rows among ids, from this service's own To fix list (never
+        from the request): Hide on a group row stores its titles too. {} when no id looks like a group row"""
+        ids = [str(i) for i in ids if i]
+        if not any(":first-legacy:" in i or ":eps:" in i or ":same:" in i or ":first-tip:" in i for i in ids):
+            return {}
+        try:
+            items = self.fix_items()
+        except Exception:                    # an odd report: the group id alone is hidden, as before
+            return {}
+        want = set(ids)
+        return {i["id"]: [m for m in i.get("members") or [] if isinstance(m, str)] for i in items
+                if i.get("members") and i.get("id") in want}
 
     def ignore_fix(self, item_id, days):
         """hide one item (writes state only). Broken now rows can't be hidden: they clear when fixed."""
@@ -14546,11 +14602,17 @@ class Service:
             raise ValueError("this item can't be ignored")
         until = None if days == "0" else "forever" if days == "forever" else \
             iso(self.clock() + datetime.timedelta(days=int(days)))
+        members = self._fix_hide_members([item_id]).get(item_id) or []
         with self.lock:                  # save() walks self.ignored under the lock from other threads
             if until is None:
-                self.ignored.pop(item_id, None)
+                was = self.ignored.pop(item_id, None)
+                for m in members:        # Show again on a group row: its titles hidden with it come back too
+                    if was is not None and self.ignored.get(m) == was:
+                        self.ignored.pop(m, None)
             else:
                 self.ignored[item_id] = until
+                for m in members:
+                    self.ignored[m] = until
         self.save()
 
     def _job_view(self, n):
@@ -19993,8 +20055,9 @@ def width_field(wide):
 def width_cookie(want, https=False):
     """the Full width cookie's Set-Cookie value for "normal" or "full" (WIDTH_POST and the General card's Save)"""
     secure = "; Secure" if https else ""
-    return (f"{WIDE_COOKIE}=1; Path=/; SameSite=Strict; Max-Age=31536000{secure}" if want == "full" else
-            f"{WIDE_COOKIE}=; Path=/; SameSite=Strict; Max-Age=0{secure}")
+    # HttpOnly like the session cookie: the page has no script, so nothing on it needs to read this one (N3)
+    return (f"{WIDE_COOKIE}=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}" if want == "full" else
+            f"{WIDE_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}")
 
 
 def width_form(wide):
@@ -20345,9 +20408,19 @@ def realow_on_row(it, rr, sub_files, more_fix):
         return
     if rr.get("ok"):
         it["gate"] = realow_gate(it["id"], len(rr["files"]))
-        it["fix"] = str(it.get("fix") or "") + more_fix
+        it["fix"] = str(it.get("fix") or "") + more_fix + realow_more_words(rr.get("more"))
     elif rr.get("files") and not rr.get("lib_ok"):
         it["fix"] = str(it.get("fix") or "") + realow_no_button(rr.get("why"))
+
+
+def realow_more_words(more):
+    """" N more files in this series will show after the next subtitle check." when the check listed SUB_FILES_MAX
+    of a title's files and counted the rest (the button acts on the listed ones only); "" otherwise"""
+    k = _int(more)
+    if k <= 0:
+        return ""
+    return (f" {k:,} more {'file' if k == 1 else 'files'} in this series will show after the next subtitle check "
+            f"(the check lists {arrtool.SUB_FILES_MAX} at a time; the button covers those).")
 
 
 def realow_no_button(why):
@@ -22918,7 +22991,9 @@ FIX_TAB_SORTS = collections.OrderedDict([("suggested", "Suggested order"), ("wha
 def fix_row_gb(i):
     """the GB a To fix row could free, from its detail ("3 files, 10.9 GB · …"); a duplicate counts its smaller
     copy, as Storage ideas' headline does. None: the row names no size"""
-    nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?) GB", str(i.get("detail") or ""))]
+    # a thousands separator ("1,234.5 GB") is read as one number, never as 234.5
+    nums = [float(x.replace(",", "")) for x in re.findall(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?) GB",
+                                                          str(i.get("detail") or ""))]
     if not nums:
         return None
     return min(nums) if str(i.get("id") or "").split(":")[2:3] == ["dup"] else nums[0]
@@ -23825,6 +23900,10 @@ def replabel_next_step(x, back):
     return ""
 
 
+# a pressed row id the last check doesn't list: said in these words, never with a library read from the posted id
+ROW_GONE_WORDS = "this row is no longer on the page (the last check doesn't list it; Check again to refresh)"
+
+
 def replabel_left_html(p):
     """the ticked rows a Let the upgrade search replace… press leaves out, with why (N16: a read-only or add-on
     library says so, so a missing button is never a mystery)"""
@@ -23840,7 +23919,8 @@ def replabel_left_html(p):
         by.setdefault((str(lib), str(why)), 0)
         by[(str(lib), str(why))] += 1
     return (f"<p class=mut>{plural(k, 'ticked row')} can't be given the low score here:</p><ul class=mut>"
-            + "".join(f"<li>{plural(c, 'row')} of <b>{_e(lib) or '?'}</b>: {_e(why)}</li>"
+            + "".join((f"<li>{plural(c, 'row')} of <b>{_e(lib)}</b>: {_e(why)}</li>" if lib else
+                       f"<li>{plural(c, 'row')}: {_e(why)}</li>")
                       for (lib, why), c in list(by.items())[:10])
             + "</ul>")
 
@@ -24001,6 +24081,8 @@ def render_realow_confirm(p):
                + trs + "</table>" if rows else "")
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
+            + (f"<p class=mut>{_e(realow_more_words(p.get('series_more')).strip())}</p>"
+               if _int(p.get("series_more")) > 0 else "")
             + (f"<p><b>Left as they are:</b></p><ul class=rleft>{rtr}</ul>" if rtr else "")
             + replabel_left_html(p))
     shown = [f"{x.get('library')}:{x.get('file')}:{x.get('reason')}:{x.get('from')}" for x in rows]
@@ -25516,7 +25598,9 @@ def filed_fold(rows, libs=None, a=""):
         if len(ts) < 2 or not whys:
             lone += ts
             continue
-        blocks.append(f"<h4 class=fwhy>{_e(plural(len(ts), 'title'))}: " + "<br>".join(_e(w) for w in whys) + "</h4>"
+        # a short h3 (the fold sits under the section's h2), the reasons in the body under it (a11y: no h2 -> h4)
+        blocks.append(f"<h3 class=fwhy>{_e(plural(len(ts), 'title'))}, one reason</h3>"
+                      "<p class=fwhyr>" + "<br>".join(_e(w) for w in whys) + "</p>"
                       "<ul class=fcols>" + "".join(
                           f"<li>{w}" + (f" <span class=mut>{_e(tl)}</span>" if tl else "")
                           + (f" <span class='mut flib'>· {_e(lb)}</span>" if lb and many_libs else "") + "</li>"
@@ -37701,10 +37785,11 @@ def upgrade_flagged(r):
 
 
 def upgrade_flag_counts(insts):
-    """{kind: count} over every library's flagged titles (only what the page lists: ROW_CAP a library)"""
+    """{kind: count} over every library's flagged titles: all of them, the set To fix's Looping titles counts too (the
+    list on Upgrades shows ROW_CAP a library and says how many more there are)"""
     out = collections.Counter()
     for r in (insts or {}).values():
-        for it in upgrade_flagged(r)[:ROW_CAP]:
+        for it in upgrade_flagged(r):
             out[upgrade_flag_kind(it)] += 1
     return out
 
@@ -37922,13 +38007,19 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # downgrades or those apart (?kind=real|legacy); the real ones come first, the biggest drop first
     fkind = qq.get("kind") if qq.get("kind") in UPGRADE_FLAG_FILTERS else ""
     n_leg = 0
+    over = []                        # (library, titles past ROW_CAP): counted above, not listed
     for n, r in insts.items():
-        for it in upgrade_flagged(r)[:ROW_CAP]:
+        fl_ = upgrade_flagged(r)
+        if len(fl_) > ROW_CAP:
+            over.append((n, len(fl_) - ROW_CAP))
+        for k_, it in enumerate(fl_):
+            # every flagged title counts (the number To fix's Looping titles says too); the list shows ROW_CAP a
+            # library
             nflag += 1
             pick = loop_chain_pick(it) or {}
             leg = bool(pick.get("legacy")) and pick.get("change") == "down"
             n_leg += leg
-            if (fkind == "real" and leg) or (fkind == "legacy" and not leg):
+            if k_ >= ROW_CAP or (fkind == "real" and leg) or (fkind == "legacy" and not leg):
                 continue
             rid = row_id("u", n, it.get("item"), it.get("title"))
             b = row_back("/upgrades", rid)
@@ -37966,6 +38057,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 # A21: the key to the symbols before the rows that use them
                 + UPGRADE_CHAIN_KEY
                 + fold_rows(("upgrades", "needs"), "<tr><th>title</th><th>imports, newest last</th></tr>", frows)
+                + "".join(f"<p class=mut>{_e(n_)}: {more_:,} more {'title is' if more_ == 1 else 'titles are'} "
+                          f"counted above but not listed here (the list shows the first {ROW_CAP:,} a library); "
+                          "To fix's Looping titles lists them all.</p>" for n_, more_ in over)
                 + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
                 "and again usually means two formats keep outscoring each other, or a release keeps arriving under a "
                 "new name. A single lower-scoring copy is often a release the arr grabbed on its own (an RSS grab) or "
@@ -41860,7 +41954,24 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                    "<th class=act><span class=sr>Actions</span></th></tr>")
         for r in rows:
             lib = r.get("library")
-            if r.get("unused"):
+            ina = r.get("inactive") if isinstance(r.get("inactive"), (list, tuple)) and len(r["inactive"]) == 2 \
+                else None
+            if ina and ina[0] in ("gone", "unmanaged"):
+                # its library is gone or Read only: no Stage button (Changes would refuse a library that isn't
+                # Managed); how to take it out, with the gates that exist
+                note = (f"not active: {ina[1]}. Nothing uses it. To take it out, make {lib} Managed again and press "
+                        "Stage: every library's rank here, or put back a rank-moves copy from before the move with "
+                        "Roll back… on Settings → General → Config backups")
+                out.append(f"<tr><td>{_e(r['group'])}</td>" +
+                           (f"<td>{_e(lib + ' only')}</td>" if per_lib else "") +
+                           f"<td>{_e(tier_word(r['to']))} (not active)</td>"
+                           f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
+                           "<td class=act></td></tr>")
+                continue
+            if ina:
+                note = (f"not active: {ina[1]}. Stage: every library's rank takes it out; then move the group again "
+                        "for this library if you want it there")
+            elif r.get("unused"):
                 # the move is left out when the moves are laid on (the group is on this version's rank): say why
                 note = "not used: " + (str(r.get("why") or "") or "this version has no such rank") + \
                     (". The group stays on the rank every library uses" if lib else ". The group stays on this "
@@ -43046,11 +43157,16 @@ def fix_group_rows(items, cfg, state):
     by = collections.OrderedDict()
     for it in items:
         gs = it.get("gspec")
-        if isinstance(gs, dict) and isinstance(gs.get("id"), str) and gs["id"] and not it.get("ignored") and \
+        if isinstance(gs, dict) and isinstance(gs.get("id"), str) and gs["id"] and \
+                (not it.get("ignored") or it.get("ignored_with_group")) and \
                 not it.get("resolved") and not it.get("staged") and not it.get("info") and not it.get("filed"):
             by.setdefault(gs["id"], []).append(it)
     first = {}
     for gid, ms in by.items():
+        if any(m.get("ignored_with_group") for m in ms):
+            # a group hidden with its members: only those members make it up; a title that joined since is a row of
+            # its own, never hidden unseen
+            ms[:] = [m for m in ms if m.get("ignored_with_group")]
         if len(ms) < FIX_GROUP_MIN:
             continue
         g = fix_group_row(gid, ms, cfg)
@@ -43100,6 +43216,11 @@ def fix_group_row(gid, ms, cfg=None):
     g = {"id": gid, "area": ms[0]["area"], "library": ", ".join(libs) or None, "what": "", "detail": "",
          "fix": ms[0].get("fix") or "", "cmd": None, "link": None, "overlay": None,
          "members": [m["id"] for m in ms], "gkind": kind}
+    # the members' earlier ids (1.0.7 forms) too: a group of rows the last 1.0.7 scan saw under their old ids is not
+    # "new to fix" after the upgrade (fix_seen_before reads "was")
+    was = list(dict.fromkeys(w for m in ms for w in (m.get("was") or ()) if isinstance(w, str) and w))
+    if was:
+        g["was"] = was
     details = list(dict.fromkeys(str(m.get("detail") or "") for m in ms if m.get("detail")))
     if kind == "first-tip":
         who = str(gs.get("who") or "")
@@ -43630,7 +43751,8 @@ def tail_lines(path, limit, max_bytes=1 << 20):
     return lines[-limit:]
 
 
-JOURNAL_SECRET_KEY_RX = re.compile(r"pass|key|token|secret|cookie|auth|guid", re.I)
+# the same word list as the settings diff's mask (arrtool.SECRET_FIELD_WORDS), never a narrower one (N4)
+JOURNAL_SECRET_KEY_RX = arrtool._SETTINGS_SECRET_RX
 
 
 def journal_row_title(r):
@@ -43664,7 +43786,8 @@ def journal_change_words(body, old):
         return ""
     parts = []
     for k, was in old.items():
-        if not isinstance(k, str) or k.startswith("_") or k not in body or JOURNAL_SECRET_KEY_RX.search(k):
+        if not isinstance(k, str) or k.startswith("_") or k not in body or arrtool.secret_field_name(
+                k, body[k] if isinstance(body[k], bool) and isinstance(was, bool) else None):
             continue
         a, b = _journal_value_words(was), _journal_value_words(body[k])
         if a == b:
@@ -67690,7 +67813,8 @@ CSS += (
     "\nspan.fanch{display:block;height:0}div.filed{margin:10px 0}div.filed p.fsum{margin:6px 0}"
     "div.filed p.fsum a::before{content:'▸ ';color:var(--mut)}div.filed p.fsum a.fclose::before{content:'▾ '}"
     "div.filed:not(:target)>.fbody,div.filed:not(:target) a.fclose,div.filed:target a.fopen{display:none}"
-    "div.filed h4.fwhy{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--text);max-width:110ch}"
+    "div.filed h3.fwhy{margin:12px 0 2px;font-size:13px;font-weight:600;color:var(--text)}"
+    "div.filed p.fwhyr{margin:0 0 4px;font-size:13px;color:var(--text);max-width:110ch}"
     "div.filed ul.fcols{columns:3 16em;column-gap:24px;margin:0 0 8px;padding-left:18px;font-size:13px}"
     "div.filed ul.fcols>li{break-inside:avoid;margin:0 0 2px}"
     "\ntable.pft details.pfal>summary{cursor:pointer}table.pft details.pfal[open]>summary{margin-bottom:4px}"
