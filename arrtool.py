@@ -1510,7 +1510,8 @@ class Builder:
 
     def x264_size_formats(self, with_lift=True):
         """[(format name, conditions, score)] for the 1.0.9 x264 size rules (data/tiers.json x264_size): the Bluray
-        size bands of a named group's 1080p x264 release (release-only, a sweet spot: never higher for bigger), the
+        size bands of a named group's 1080p x264 release (a listed group's only when with_lift is False: then no Large
+        keeps an unknown group's file) (release-only, a sweet spot: never higher for bigger), the
         one lift for an unknown group's big x264 Bluray release (release-only; with_lift False when the instance
         has large264 off), "x264 kept" for a listed group's file on disk or repack release, and the top service bonus
         back for a listed x264 WEB file whose name lost its service tag. Built only with the file marker on"""
@@ -1535,11 +1536,14 @@ class Builder:
                          negate=True, required=True)
         not_file = self.file_marker_spec(negate=True)
         not_repack = spec("Not a repack", "ReleaseTitleSpecification", m.rx("repack_any"), negate=True, required=True)
+        # who gets a band: any named non-legacy group while Large keeps an unknown group's big file; with large264 off
+        # nothing gives an unknown group's FILE its band back, so the bands go to listed groups only (no self-loop)
+        who = [named, not_label] if with_lift else [listed]
         out = []
         for band in ("small", "sweet", "big"):
             lo, hi = lims[band]
             out.append((X264_SIZE_CF[band], enc + x264_text + bluray + not_remux + no_pack +
-                        [size_spec("Size", lo, hi), named, not_label, not_file, not_repack],
+                        [size_spec("Size", lo, hi)] + who + [not_file, not_repack],
                         S["x264_size_" + band]))
         if with_lift:
             lo, hi = lims["lift"]
@@ -4532,6 +4536,20 @@ def hold_for_rollout(ops, stage, checked=False):
     return ops
 
 
+def rollout_held_changes(model, name, live):
+    """between the file marker's rounds the plan holds every change, so verify's 'live differs from desired' can't
+    see a hand edit. None when live is what the last apply left (applied.json rollout_held), else why not, in words
+    (fail closed: no record counts as a change)"""
+    prev = read_json_quiet(state_path(model, "applied.json"))
+    held = prev.get("rollout_held") if isinstance(prev, dict) else None
+    rec = held.get(name) if isinstance(held, dict) else None
+    if rec and rec == fingerprint(live):
+        return None
+    return (f"{name}: between the rollout's rounds verify sees only round 1, and the arr's formats, profiles or "
+            "settings are not what the last Apply left" + ("" if rec else " (no record of round 1's Apply)")
+            + ": plan and Apply round 2 (its plan shows every change), then verify again")
+
+
 def rollout_words(ops):
     """'' or the rollout state in a few words, for doctor and audit"""
     ro = ops.get("rollout") or {}
@@ -5418,7 +5436,8 @@ def bonus_stack(R, season_pack=True):
 def cf_score_headroom(model, name, R=None, fmt=None):
     """the highest score one of the owner's own custom formats (fmt, by name: its current score is left out) can
     have in tiered library `name` and still keep tiered_score_invariants' promises: every bonus together stays
-    under the x265 tier gap, and a block stays a block under the best tier plus every bonus. None where no such
+    under the x265 tier gap, an unknown group's fully stacked x264 release stays under every listed one (I4, the
+    smaller room wins), and a block stays a block under the best tier plus every bonus. None where no such
     limit applies (not a tiered library). A library whose rank scores are overridden on purpose keeps only the block
     limit. Can be 0 or less: then no positive score fits."""
     model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
@@ -5442,6 +5461,12 @@ def cf_score_headroom(model, name, R=None, fmt=None):
     compressed = any(t in (cfg.get("score_overrides") or {}) for t in lad)
     lims = [min(gaps) - 1 - stack] if gaps and not compressed else []
     lims += [floor - 1 - eff[k] - top - stack for k, v in d["scores"].items() if v <= -10000 and k in eff]
+    # 1.0.9 (I4): every own format together stays under the room between an unknown group's fully stacked x264
+    # release and the lowest listed one (Tier 3 Hulu stereo); skipped where I4 is (t1/t2/t3 set by the library)
+    room = x264_unknown_room(model, name, R, eff)
+    if room:
+        others = sum(max(S.get(n, 0), 0) for n in R.get("user_cfs") or []) - own
+        lims.append(room[1] - 1 - room[0] - others)
     return min(lims) if lims else None
 
 
@@ -5484,6 +5509,23 @@ def tiered_score_invariants(model, name, R):
     return fails
 
 
+def x264_unknown_room(model, name, R, eff=None):
+    """(ceiling, low) for I4, or None where I4 does not apply (no lift built, or a library that sets t1/t2/t3 itself):
+    ceiling = an unknown group's x264 Bluray release with every bonus but the owner's own formats (the larger of a
+    repack and the best size band: a repack is never in a band); low = the lowest listed one (Tier 3, Hulu, stereo).
+    The owner's own formats (user_cfs) can match an unknown release too: I4 and cf_score_headroom add them"""
+    S, cfg = R["scores"], model.inst(name) or {}
+    if not (X264_LIFT_CF in R["cfs"] and X264_LIFT_CF in S) or set(cfg.get("score_overrides") or {}) & {"t1", "t2", "t3"}:
+        return None
+    eff = eff or Builder(model, name).scores()
+    g = lambda *ns: max([S.get(n, 0) for n in ns] + [0])
+    bands = [S[n] for n in X264_SIZE_CF.values() if n in S and n in R["cfs"]]
+    ceil = S[X264_LIFT_CF] + S.get("x264 Bluray source", 0) + max([g("Repack/Proper", "Repack v2", "Repack v3")] + bands) \
+        + g("Audio lossless") + g("Audio surround") + g("Preferred edition") + g("Criterion Collection")
+    low = eff["t3"] + min([S.get("Streaming service: Hulu (penalty)", 0), 0]) + min([S.get("Audio stereo only", 0), 0])
+    return ceil, low
+
+
 def x264_size_invariants(model, name, R, eff, step):
     """1.0.9 (I1-I11): the x264 tiers, the Bluray size bands, the unknown-group lift and "x264 kept" keep their
     promises on the resolved scores (score_overrides included): tier steps under the upgrade step, size alone never
@@ -5508,9 +5550,6 @@ def x264_size_invariants(model, name, R, eff, step):
     g = lambda *ns: max([S.get(n, 0) for n in ns] + [0])
     repack = g("Repack/Proper", "Repack v2", "Repack v3")
     lossless, surround = g("Audio lossless"), g("Audio surround")
-    edition, criterion = g("Preferred edition"), g("Criterion Collection")
-    stereo = min([S.get("Audio stereo only", 0), 0])
-    hulu = min([S.get("Streaming service: Hulu (penalty)", 0), 0])
     x264br = S.get("x264 Bluray source", 0)
     mid = S.get(R["tier_cf"].get("mid") or "", None)
     bands = {k: S[n] for k, n in X264_SIZE_CF.items() if n in S and n in R["cfs"]}
@@ -5534,17 +5573,17 @@ def x264_size_invariants(model, name, R, eff, step):
         if len(bands) == 3 and not (bands["small"] < bands["sweet"] > bands["big"]):
             fails.append(f"{name}: x264 Bluray size bands {bands['small']} / {bands['sweet']} / {bands['big']}: the "
                          "sweet spot must score more than the bands beside it")
-    else:
-        bmax = 0
     if X264_LIFT_CF in R["cfs"] and X264_LIFT_CF in S:
         lift = S[X264_LIFT_CF]
         # I4: the fully stacked unknown release stays under the lowest listed one (Tier 3, Hulu, stereo). A repack is
-        # never in a size band, so the stack holds the larger of the two
-        ceil = lift + x264br + max(repack, bmax) + lossless + surround + edition + criterion
-        low = t3 + hulu + stereo
-        if ceil >= low and not own & {"t1", "t2", "t3"}:
-            fails.append(f"{name}: an unknown group's x264 Bluray release with every bonus ({ceil}) reaches the lowest "
-                         f"listed x264 release (Tier 3 Hulu stereo, {low})")
+        # never in a size band, so the stack holds the larger of the two. The owner's own formats count too: one
+        # could match an unknown release (an audio or HDR format)
+        room = x264_unknown_room(model, name, R, eff)
+        if room:
+            ceil, low = room[0] + sum(max(S.get(n, 0), 0) for n in R.get("user_cfs") or []), room[1]
+            if ceil >= low:
+                fails.append(f"{name}: an unknown group's x264 Bluray release with every bonus ({ceil}, your own "
+                             f"formats included) reaches the lowest listed x264 release (Tier 3 Hulu stereo, {low})")
         # I5: and over Tier 8 compact x265 Bluray
         compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S]
         if compact and not own & {"compact", "compact2"}:
@@ -5559,16 +5598,17 @@ def x264_size_invariants(model, name, R, eff, step):
             fails.append(f"{name}: x264_size lift {lims} must start at least {gap} GiB above large264 min "
                          f"{big['min']} and end at or under its max {big['max']}")
     if mid is not None and R["tier_cf"].get("mid") in R["cfs"]:
-        # I7: plain Tier 7 replaces every listed x264 file, like for like (edition and Criterion on both sides)
+        # I7: plain Tier 7 replaces every listed x264 file, like for like (edition and Criterion on both sides); a
+        # library that sets Tier 1 or Tier 7 itself (score_overrides t1 / mid) placed them on purpose: skipped
         best = t1 + max(x264br + lossless, eff["streaming_top"] + g("Streaming service: MA (below 2160p)")) + \
             surround + repack + kept
-        if mid < best + step:
+        if mid < best + step and not own & {"t1", "mid"}:
             fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces the best listed x264 file ({best}) by the "
                          f"upgrade step {step}")
         # I8: and a LEGACY264 file that is not big (unless the owner placed the label on purpose: Ranks → Legacy
         # labels stages a score override, "Prefer legacy files over low ranks" puts it over Tier 7)
         leg = eff["legacy264"] + x264br + lossless + surround
-        if mid - leg < step and "legacy264" not in own:
+        if mid - leg < step and not own & {"legacy264", "mid"}:
             fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces a LEGACY264 file ({leg}) by the upgrade "
                          f"step {step}")
     # the file marker never carries points: it only tells a file from a release
@@ -7044,6 +7084,12 @@ def cmd_apply(model, args):
         logf.write(s + "\n")
         logf.flush()
     fails = []
+    # between the file marker's two rounds the plan shows only the held view, so verify can't see a hand edit:
+    # apply records what a held library looks like now (rollout_held, by library), and verify fails while live
+    # differs from it (rollout_held_changes)
+    prev = read_json_quiet(state_path(model, "applied.json"))
+    prev = prev.get("rollout_held") if isinstance(prev, dict) else None
+    rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
     for n in names:
         cli, app, ver = clients[n]
         cli.journal = journal
@@ -7073,6 +7119,8 @@ def cmd_apply(model, args):
                     + ("they match the plan now" if _ok else "still the old sizes"))
         if count_ops(ops2):
             f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
+        if (ops2.get("rollout") or {}).get("held"):
+            rollout_held[n] = fingerprint(live)
         fails += f
     logf.close()
     if fails:
@@ -7082,7 +7130,8 @@ def cmd_apply(model, args):
         print(f"restore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
         return 1
     write_json_atomic(state_path(model, "applied.json"),
-                      {"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir})
+                      dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
+                           **({"rollout_held": rollout_held} if rollout_held else {})))
     print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
     return 0
 
@@ -7449,6 +7498,9 @@ def cmd_verify(model, args):
                     fails.append(f"{n}: file marker (X9) - {label}")
             untested += [f"{n}: {x}" for x in x9["notes"]]
             if stage == "P1":
+                why = rollout_held_changes(model, n, live)
+                if why:
+                    fails.append(why)
                 rollout_pending.append(n)
                 warns.append(f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
                 # the formats round 2 adds aren't there yet: the parser cases don't ask for them
@@ -12400,8 +12452,10 @@ def _grab_estimate(d, ev, norms, lq_rx):
         sc = d.get("scores") or {}
         lift, large = sc.get("unknown_x264_lift", 1200), sc.get("large264", 2450)
         # 1.0.9: Large x264 is file-only; a big unknown x264 Bluray release gets the lift, a WEB one nothing
-        return "none", (f"a big x264 encode: with no rank its Bluray releases score the other-group lift ({lift}, "
-                        f"under every ranked x264 group) and the files you already have keep Large x264 ({large})")
+        return "none", (f"a big x264 encode: with no rank the files you already have keep Large x264 ({large}) and "
+                        f"its new Bluray releases get the other-group lift ({lift}, under every ranked x264 group); "
+                        "an x264 rank would score its releases higher but its files lower (Large x264 is only for "
+                        "groups no rank lists)")
     if src in ("webrip", "hdtv"):
         return "t3", f"an x264 {_SOURCE_WORDS[src]}"
     if gbh is None:
@@ -25644,8 +25698,8 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
         R = Builder(model, n).build()
         cfs = list(R["cfs"].values())
 
-        def scorer(t):
-            names = evaluate(cfs, t, app)
+        def scorer(t, filename=None):
+            names = evaluate(cfs, t, app, filename=filename)
             return sum(R["scores"].get(c, 0) for c in names), _label(names, R)
     key = (lambda r: r.get("movieId")) if app == "radarr" else (lambda r: r.get("episodeId"))
     imp_types = ("downloadFolderImported", 3)
@@ -25703,7 +25757,10 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                 row["score"], row["tier"] = scorer(t)
                 row["by"] = "tool"
                 if ot:
-                    row["old_score"], row["old_tier"] = scorer(ot)
+                    # the replaced one was a file on disk: scored with its file name, as every stored file is (the
+                    # previous import's release title stands in as an .mkv when the arr kept no delete record)
+                    row["old_score"], row["old_tier"] = scorer(
+                        ot, filename=ot if ARR_MEDIA_EXT_RX.search(ot) else ot + ".mkv")
             if "old_score" in row:
                 row["change"] = "up" if row["score"] > row["old_score"] else "down" \
                     if row["score"] < row["old_score"] else "same"

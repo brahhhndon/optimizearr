@@ -126,6 +126,30 @@ class Switches(unittest.TestCase):
         _, got = self.names(m, "radarr")
         self.assertEqual(sorted(got), sorted(set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) - {T.X264_LIFT_CF}))
 
+    def test_large264_off_bands_for_listed_groups_only(self):
+        # nothing gives an unknown group's file its band back when Large is off, so its release gets none either (a
+        # band on the release alone was a self-loop risk); a listed group keeps its bands, and with Large on (the
+        # default) an unknown group's release keeps them
+        for app, title, ren, gib in (
+                ("radarr", "Movie.2019.1080p.BluRay.DD5.1.x264-{g}", "Movie (2019) [Bluray-1080p][DD 5 1][x264]-{g}", 10.0),
+                ("sonarr", "Show.S01E01.1080p.BluRay.DD5.1.x264-{g}",
+                 "Show - S01E01 - Title [Bluray-1080p][DD 5 1][x264]-{g}", 2.0)):
+            for large, unknown_band in ((False, False), (True, True)):
+                m = model(**{app: {"large264": large}})
+                R_ = T.Builder(m, app).build()
+                cfs = list(R_["cfs"].values())
+                band = set(T.X264_SIZE_CF.values())
+                got = T.evaluate(cfs, title.format(g="ADDICTION"), app, size_gib=gib, group="ADDICTION")
+                self.assertEqual(bool(got & band), unknown_band, (app, large))
+                self.assertTrue(T.evaluate(cfs, title.format(g="NTb"), app, size_gib=gib, group="NTb") & band,
+                                (app, large))
+                if not large:
+                    # the release no longer scores over its own renamed file
+                    sc = lambda x: sum(R_["scores"].get(n, 0) for n in x)
+                    f = T.evaluate(cfs, ren.format(g="ADDICTION"), app, filename=ren.format(g="ADDICTION") + ".mkv",
+                                   size_gib=gib, group="ADDICTION")
+                    self.assertLessEqual(sc(got), sc(f), app)
+
     def test_ladder_addon_protect_get_nothing_new(self):
         for n in ("sonarr-cartoons", "sonarr-4k", "radarr-4k"):
             self.assertEqual(self.names(M, n)[1], [], n)
@@ -153,7 +177,19 @@ class Invariants(unittest.TestCase):
         for k, (v, why) in cases.items():
             self.assertTrue(any(why in f for f in self.fails({k: v})), (k, v))
         self.assertTrue(any("not over Tier 8" in f for f in self.fails({"unknown_x264_lift": 600})))
-        self.assertTrue(any("Tier 7" in f for f in self.fails({"t1": 1810, "t2": 1760, "t3": 1710})))
+
+    def test_owner_rank_overrides_skip_their_checks(self):
+        # owner's rule: a library that sets t1/t2/t3/mid itself placed them on purpose; I7 (Tier 7 over every listed
+        # x264 file) and I8 (over LEGACY264) are skipped like I1/I4, on both apps
+        for n in ("radarr", "sonarr"):
+            for ov in ({"t1": 1810, "t2": 1760, "t3": 1710}, {"t1": 2150}, {"mid": 1900}):
+                self.assertFalse([f for f in self.fails(ov, n) if "Tier 7" in f], (n, ov))
+        # the new keys are not ranks: breaking them still refuses, rank overrides or not
+        t = {"t1": 1810, "t2": 1760, "t3": 1710}
+        for k, (v, why) in {"x264_size_sweet": (100, "size alone"), "x264_size_big": (95, "sweet spot must score more"),
+                            "x264br": (95, "LEGACY264 file"), "unknown_x264_lift": (600, "not over Tier 8")}.items():
+            self.assertTrue(any(why in f for f in self.fails(dict(t, **{k: v}))), k)
+        self.assertTrue(any("lowest listed" in f for f in self.fails({"streaming_hulu": -300, "mid": 1900})))
 
     def test_data_tier_steps(self):
         m = model()

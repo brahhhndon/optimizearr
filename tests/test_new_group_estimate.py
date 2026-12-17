@@ -80,8 +80,9 @@ class Estimate(unittest.TestCase):
         big = [ev(f"Film.{i}.2024.1080p.BluRay.x264-ZZNEW", 6.0, runtime=120) for i in range(3)]
         r = T.estimate_rank(D, "ZZNEW", big, norms)
         self.assertEqual(r["tier"], "none")
-        self.assertIn("score the other-group lift (1200, under every ranked x264 group) and the files you already "
-                      "have keep Large x264 (2450)", r["why"])
+        self.assertIn("with no rank the files you already have keep Large x264 (2450) and its new Bluray releases get "
+                      "the other-group lift (1200, under every ranked x264 group); an x264 rank would score its "
+                      "releases higher but its files lower", r["why"])
         self.assertNotIn("already score Large", r["why"])
         for n in (1, 3, 9):
             for g in (0.3, 3, 12):

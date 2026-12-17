@@ -64,7 +64,7 @@ A format, score or profile was edited in the arr since the last apply. The next 
 
 ## File on disk
 
-A custom format Optimizearr adds in 1.0.9 that scores 0 and matches only a file the arr has already imported, whose name ends in .mkv, .mp4 or another media extension. A release an indexer offers never has an extension, so the format tells a file you own from a release. The size rules and Large x264 use it, so a big x264 file you own is kept while a new release is ranked on merit. It shows on every file of a Managed library and costs nothing. `features.file_marker: false` turns it off.
+A custom format Optimizearr adds in 1.0.9 that scores 0 and matches only a file the arr has already imported, whose name ends in .mkv, .mp4 or another media extension. An indexer's release title can end in one, but the arr strips it before any format sees the title, so the format tells a file you own from a release. The size rules and Large x264 use it, so a big x264 file you own is kept while a new release is ranked on merit. It shows on every file of a Managed library and costs nothing. `features.file_marker: false` turns it off.
 
 ## Filed as fine
 

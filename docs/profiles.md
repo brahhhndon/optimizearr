@@ -170,8 +170,10 @@ the tool runs; NOTICE names the commit). No job is needed.
 
 - **Stage** (one format) puts it into one Managed or Language guards only library's `custom_formats` with the score you type (0
   marks matching releases without changing which wins; TRaSH's score is shown beside it). **Stage the group** stages
-  the group's required and default formats at score 0. Positive scores count in the bonus stack the tier gap must
-  stay above, so Changes refuses one that would cross it.
+  the group's required and default formats at score 0. Positive scores count in the bonus stack the x265 tier gap must
+  stay above, and (Managed libraries, 1.0.9) in the room an unknown group's fully stacked x264 Bluray release has
+  under the lowest listed x264 release (about 20 on Radarr, 40 on Sonarr), so Changes refuses one that would cross
+  either.
 - Formats TRaSH's `conflicts.json` lists together (SDR and SDR (no WEBDL), for one) are never staged into the same
   library; a same-named format the library keeps with `keep_formats` counts too.
 - A format whose regex only .NET understands (a variable-length look-behind) is listed but can't be staged.
