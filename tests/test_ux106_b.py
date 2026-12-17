@@ -56,7 +56,8 @@ class PhoneLayout(unittest.TestCase):
         self.assertIn("placeholder='Find a title or release name'", S.page("Status", ""))
 
     def test_m2_select_arrow_has_room(self):
-        self.assertIn("select{padding-right:24px}", CSS)
+        # 1.0.9: the arrow is drawn 12px in, with 34px kept for it (test_select_arrow.py has the rest)
+        self.assertIn("select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:34px!important;", CSS)
 
     def test_m3_queue_chips_wrap_and_m4_area_chips_stay_whole(self):
         self.assertIn("div.qjump{flex-wrap:wrap}", PHONE)

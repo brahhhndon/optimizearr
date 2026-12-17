@@ -63,6 +63,8 @@ same write you already had, one press for several titles, behind a confirm page 
 - **Replaced with a worse file** and Looping titles: one card per title with a plain verdict, a Was / Now pair with the
   score change as a colored number, a timeline for three or more imports, one **Explain**, and one recommended button.
 - Phone layout fixes on Organize, Tasks and Dubbed / Subtitles To fix.
+- **Dropdowns** have room for their arrow: the page draws it 12px in from the right edge in the text's color (the
+  browser's own sat against the edge). List boxes and Windows high-contrast mode keep the browser's look.
 - **No count without its items:** the sidebar badges (Tasks, Apps, Indexers, a closed group's sum) name what they
   count on hover; Status' Tasks tile names its jobs; the Apps summary lists its libraries as chips; Changes to apply
   counts the planned changes, and says *1 step to do* when its 1 is a step.

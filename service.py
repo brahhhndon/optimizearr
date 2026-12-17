@@ -15989,7 +15989,17 @@ button.small,form.small button,td:last-child button{font-size:12px;padding:3px 9
 form.inline{display:inline}label{display:block;margin:6px 0}
 input,select,textarea{font:inherit;font-size:14px;max-width:100%;color:var(--hi);background:var(--input);
 border:1px solid var(--inb);border-radius:4px;padding:6px 10px;box-shadow:inset 0 1px 1px var(--sh1)}
-select{padding-right:24px}
+/* a dropdown's arrow is drawn here, 12px in from its right edge (the native one sat against it): two gradient
+halves of a small triangle in the text's color, so it follows the theme; no image, so the CSP needs no img-src data:.
+!important because compact rows and :user-invalid reset padding and background. A list box (multiple, size) keeps its
+own look, and so does forced colors */
+select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:34px!important;
+background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),
+linear-gradient(135deg,currentColor 50%,transparent 50%)!important;
+background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%!important;background-size:5px 5px,5px 5px!important;
+background-repeat:no-repeat!important}
+@media (forced-colors:active){select:not([multiple]):not([size]){-webkit-appearance:auto;appearance:auto;
+background-image:none!important;padding-right:24px!important}}
 input:focus,select:focus,textarea:focus{border-color:var(--focus);box-shadow:none}
 input[type=checkbox],input[type=radio]{padding:0;vertical-align:middle;accent-color:var(--accent);box-shadow:none}
 /* input:focus above drops the outline for text fields (they get the glow); a tick box or radio has no glow, so it
