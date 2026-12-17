@@ -51,6 +51,11 @@ same write you already had, one press for several titles, behind a confirm page 
 **Easier to read**
 - **Applied and checked**, the Apps summary and the Last Apply line: one fact to a line, the amber note apart, names
   as chips, a quiet footer.
+- The same for the other result lines that ran facts together: what to do after a failed Apply (read what it printed,
+  then Undo an apply, each a line), each thing a check after Apply found, a rolled-back config (an amber note of two
+  lines), step 2's last plan (when and how it went, then each count), the Apply confirm's Renamed and Updated (a line
+  each, the names as chips), Status' grouped job failures and a restored library, a roll back's message, and the
+  Upgrades space lines (one window a line). The words are the same.
 - **Replaced with a worse file** and Looping titles: one card per title with a plain verdict, a Was / Now pair with the
   score change as a coloured number, a timeline for three or more imports, one **Explain**, and one recommended button.
 - Phone layout fixes on Organise, Tasks and Dubbed / Subtitles To fix.

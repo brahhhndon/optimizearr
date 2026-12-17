@@ -97,13 +97,16 @@ class M16RenamedUpdated(unittest.TestCase):
         libs = [{"instance": "radarr", "changes": 3, "summary": {"formats_updated": 1, "formats_renamed": 2},
                  "renamed_names": ["x265 Sev → x265 SEV"], "updated_names": ["x264 Tier 2"]}]
         out = S.apply_confirm_counts(libs)
-        self.assertIn("Renamed: x265 Sev → x265 SEV. Updated: x264 Tier 2", out)
+        # 1.0.9 item 17: Renamed and Updated each on a line of their own, the names as chips
+        self.assertIn("<div class=sc-names>Renamed: <ul class=sc-chips><li><span class=chip>x265 Sev → x265 SEV</span>"
+                      "</li></ul></div><div class=sc-names>Updated: <ul class=sc-chips><li><span class=chip>x264 Tier 2"
+                      "</span>", out)
 
     def test_big_demo_confirm(self):
         st, h = get(BIG.port, "/changes/apply", {"plan": BIG.svc.changes_status()["plan"]["at"]})
         self.assertEqual(st, 200)
         self.assertIn("Renamed: ", h)
-        self.assertIn("Updated: x264 Tier 2", h)
+        self.assertIn("Updated: <ul class=sc-chips><li><span class=chip>x264 Tier 2</span>", h)
 
 
 class M17Forms(unittest.TestCase):

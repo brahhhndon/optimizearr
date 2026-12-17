@@ -465,8 +465,9 @@ class Running(unittest.TestCase):
                          "idempotent); lib-b: re-plan after apply still shows 1 change(s) (not idempotent)"}
         h = S.render_apply_state(ap)
         self.assertIn("<span class='pill p-warn'>applied, check found something</span>", h)
-        self.assertIn("Applied, but a check after it found 2 things: lib-a", h)
-        self.assertIn("Run plan again to see whether they", h)
+        # 1.0.9 item 17: each thing found on its own line, Run plan again the button with its hint
+        self.assertIn("Applied, but a check after it found 2 things:<ul class=sc-sub><li>lib-a", h)
+        self.assertIn("Run plan again</button></form> <span class=mut>to see whether they", h)
         self.assertIn("<a href='/backups'>Undo an apply</a>", h)
         self.assertNotIn("class=bad", h)
         self.assertNotIn("--understood", h.split("<details")[0])
@@ -650,10 +651,13 @@ class ApplyConfirm(unittest.TestCase):
         self.assertIn("<h2>Apply Require x264 in the name (35 changes in 7 libraries)?</h2>", h)
         self.assertIn("<b>You staged:</b> Turn on: Require x264 in the name", h)
         self.assertLess(h.index("You staged"), h.index("Plan is current"))
+        # 1.0.9 item 17: the counts, then the names on a line of their own as chips
         self.assertIn("<b>In each of the 7 libraries</b> (lib-0, lib-1, lib-2, lib-3, lib-4, lib-5, lib-6): 5 formats "
-                      "updated. Updated: x264 Tier 1, x264 Tier 2, x264 Tier 3, x264 Bluray source, Large x264 (other "
-                      "group)", h)
-        self.assertEqual(h.count("<li>"), 1)
+                      "updated<div class=sc-names>Updated: <ul class=sc-chips><li><span class=chip>x264 Tier 1</span>"
+                      "</li>", h)
+        self.assertIn("<span class=chip>Large x264 (other group)</span>", h)
+        self.assertEqual(h.count("<li><b>"), 1)
+        self.assertEqual(h.count("<span class=chip>"), 5)
         self.assertNotIn("<table", h)                                       # no foreign-formats table
         self.assertNotIn("class=warn", h)
         self.assertIn("<p class=mut>6 formats you didn&#x27;t build stay as they are (you can decide them on "
@@ -665,7 +669,10 @@ class ApplyConfirm(unittest.TestCase):
         h = S.apply_confirm_text({"plan": ""}, pd, {})
         # nothing staged: the counts title; a name's hyphen never breaks (U+2011)
         self.assertIn("<h2>Apply 10 changes to lib\u2011a, lib\u2011b?</h2>", h)
-        self.assertIn("<li><b>lib-b</b>: 5 formats updated. Updated: F0, F1, F2, F3, F4, F5, +3 more</li>", h)
+        self.assertIn("<li><b>lib-b</b>: 5 formats updated<div class=sc-names>Updated: <ul class=sc-chips>", h)
+        lib_b = h[h.index("<b>lib-b</b>"):]
+        self.assertIn("<span class=chip>F5</span></li><li><span class=chip>and 3 more</span>", lib_b)
+        self.assertNotIn(">F6<", lib_b)
         self.assertNotIn("You staged", h)
 
 

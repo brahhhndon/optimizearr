@@ -7417,9 +7417,10 @@ class Service:
         if isinstance(self.apply_result, dict) and self.apply_result.get("at"):
             self.apply_result = dict(self.apply_result, rolled_back={"name": name, "at": iso(self.clock())})
             self.save()
-        return (f"Rolled back to {name}. The config it replaced is state/config-backups/{saved}; "
+        # one fact a line (1.0.9 item 17): flash_html shows each on its own line
+        return (f"Rolled back to {name}.\nThe config it replaced is state/config-backups/{saved}; "
                 "roll back to that one to undo." +
-                (" The config loads, so the service restarts on it within a few seconds and leaves safe mode."
+                ("\nThe config loads, so the service restarts on it within a few seconds and leaves safe mode."
                  if getattr(self, "safe_mode", None) and getattr(self, "restart_wanted", None) else ""))
 
     # -- the rank-moves.json copies Apply keeps (_keep_config_copy), listed and rolled back like instances-*
@@ -7552,7 +7553,7 @@ class Service:
         if isinstance(self.apply_result, dict) and self.apply_result.get("at"):
             self.apply_result = dict(self.apply_result, rolled_back={"name": name, "at": iso(self.clock())})
             self.save()
-        return (f"Rank moves rolled back to {name}." + (f" The file it replaced is state/config-backups/{saved}; "
+        return (f"Rank moves rolled back to {name}." + (f"\nThe file it replaced is state/config-backups/{saved}; "
                                                        "roll back to that one to undo." if saved else ""))
 
     def webhook_rate_ok(self, source):
@@ -18706,6 +18707,10 @@ background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--text)}
 .sc .sc-foot{margin:14px 0 0;padding:8px 0 0;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
 .sc .sc-actions{margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 .sc .sc-actions>a.btn{margin:0}
+.sc .sc-warn>p{margin:0}.sc .sc-warn>p+p{margin-top:4px}.sc .sc-actions>form{margin:0}
+.sc .sc-names{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 0}
+.sc .sc-names>.sc-chips{margin:0}.sc .sc-facts ul.sc-sub{margin:4px 0 0;padding-left:20px}
+.sc .sc-facts ul.sc-sub li{margin:2px 0 0}
 section.needs.hero.allclear p.verdict{margin:0}
 /* the confirm card: a tinted header with an icon for its kind, Cancel quiet on the left, the action on the right */
 .dlg{--c:var(--sky);border:1px solid var(--line2);border-radius:12px;box-shadow:0 12px 40px var(--sh3)}
@@ -29052,7 +29057,9 @@ def _also_failing(tied):
     if not names:
         return ""
     said = " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
-    return f"<span class='fixline mut'>{_e(said)} failed because of it too. Check again runs them again.</span>"
+    # 1.0.9 item 17: what else failed, then what Check again does: a line each
+    return (f"<span class='fixline mut'>{_e(said)} failed because of it too.</span>"
+            "<span class='fixline mut'>Check again runs them again.</span>")
 
 
 # a guard that can't be evaluated (its path unset or unreadable: arrtool's "cannot …"): what is wrong is the reading's
@@ -29145,9 +29152,11 @@ def _same_cause_html(cause, names):
     else:
         card = error_html(ew, strong=True, after_head=f" · {len(names)} jobs failed")
     labels = [job_label(n)[0] for n in names]
-    return (card + f"<span class='fixline mut'>Failed: {_e(', '.join(labels))}. " +
-            ("Fix the cause first: each one fails the same way until then. " if ew.kind == "setup"
-             else "") + "Each one's Run again is on <a href='/system/tasks'>Tasks</a>.</span>")
+    # 1.0.9 item 17: which jobs, what to do first, where each one's Run again is: a line each
+    return (card + f"<span class='fixline mut'>Failed: {_e(', '.join(labels))}.</span>" +
+            ("<span class='fixline mut'>Fix the cause first: each one fails the same way until then.</span>"
+             if ew.kind == "setup" else "")
+            + "<span class='fixline mut'>Each one's Run again is on <a href='/system/tasks'>Tasks</a>.</span>")
 
 
 def _same_cause_btn(cause):
@@ -29269,8 +29278,8 @@ def status_lists(st):
     ra = st.get("restored_after_apply")
     if ra:
         broken.append(row("warn", f"<b>{_e(ra.get('instance') or 'A library')} was restored</b> <span class=mut>"
-                          f"{when_text(ra.get('at'))}</span>: " + restore_config_note(ra.get("kept"),
-                                                                                     ra.get("after_apply", True)),
+                          f"{when_text(ra.get('at'))}</span>" + restore_config_note(ra.get("kept"),
+                                                                                   ra.get("after_apply", True), True),
                           "<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>"
                           " <a class='btn small' href='/changes#plan'>Run plan →</a>"))
     # job failures with the same cause (one arr down) are one card, not ten; each job's own
@@ -29420,19 +29429,23 @@ def problem_rank(a):
     return PROBLEM_ORDER.index(a) if a in PROBLEM_ORDER else len(PROBLEM_ORDER)
 
 
-def restore_config_note(kept=None, after_apply=True):
+def restore_config_note(kept=None, after_apply=True, lines=False):
     """what a Restore… leaves alone, on its confirm page and on Status after it: Optimizearr's own config (HTML).
-    after_apply: the backup was taken before an Apply ("this Apply's changes"); else said for any backup"""
+    after_apply: the backup was taken before an Apply ("this Apply's changes"); else said for any backup. lines: each
+    sentence on a line of its own (a span.fixline each, for a Status row: 1.0.9 item 17)"""
     names = [str(x) for x in kept or [] if x][:4]
     link = ("<a href='/settings?tab=general#config-backups'>Settings → General → Config backups</a>"
             + (f" ({_e(', '.join(names))})" if names else ""))
     if after_apply:
-        return ("Restore puts the arr back, but your config still asks for this Apply's changes (rank-moves.json, "
-                f"instances.json). Roll the config back too on {link}, or stage the moves back on Changes. Until one "
-                "of those is done, the nightly config check fails and the upgrade search waits.")
-    return ("Restore puts the arr back as the backup has it; your config (rank-moves.json, instances.json) doesn't "
-            f"change. If it asks for something the backup lacks, roll the config back too on {link}, or stage the "
-            "moves back on Changes. Until the two match, the nightly config check fails and the upgrade search waits.")
+        said = ["Restore puts the arr back, but your config still asks for this Apply's changes (rank-moves.json, "
+                "instances.json).", f"Roll the config back too on {link}, or stage the moves back on Changes.",
+                "Until one of those is done, the nightly config check fails and the upgrade search waits."]
+    else:
+        said = ["Restore puts the arr back as the backup has it; your config (rank-moves.json, instances.json) "
+                "doesn't change.", f"If it asks for something the backup lacks, roll the config back too on {link}, "
+                "or stage the moves back on Changes.",
+                "Until the two match, the nightly config check fails and the upgrade search waits."]
+    return "".join(f"<span class=fixline>{x}</span>" for x in said) if lines else " ".join(said)
 
 
 # setup steps Setup lists but never counts: an optional step never keeps setup open, nor the banner, the sidebar's
@@ -34330,8 +34343,19 @@ def apply_checks_failed(summary):
     return bool(re.match(r"(?:STOP:\s*)?POST-APPLY CHECKS FAILED", str(summary or "").strip()))
 
 
+def _apply_check_items(text):
+    """the things a check after Apply found, one each, from what follows "POST-APPLY CHECKS FAILED:" """
+    return [x.strip().lstrip("- ").strip() for x in str(text or "").split(";") if x.strip().lstrip("- ").strip()]
+
+
+def apply_check_items(summary):
+    """the things a check after Apply found (POST-APPLY CHECKS FAILED), one each: [] when it names none"""
+    m = re.match(r"(?:STOP:\s*)?POST-APPLY CHECKS FAILED:?\s*(.*)", str(summary or "").strip(), re.S)
+    return _apply_check_items(m.group(1)) if m else []
+
+
 def _apply_checks_words(m):
-    items = [x.strip().lstrip("- ").strip() for x in m.group(1).split(";") if x.strip().lstrip("- ").strip()]
+    items = _apply_check_items(m.group(1))
     return (f"Applied, but a check after it found {plural(len(items), 'thing')}" if items else
             "Applied, but a check after it failed") + (": " + "; ".join(items) if items else "") + \
         ". Run plan again to see whether they're still there."
@@ -34465,10 +34489,13 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
         t = str(t or "").strip()
         return t if not t or t[-1] in ".!?:" else t + "."
     # the summary card pattern: each fact its own line (Apply, then the config check, then the files updated)
+    found = apply_check_items(ap.get("summary")) if landed else []
     facts = [f"Last Apply {_when(ap['at'])}: "
              + (f"<span class='pill p-warn'>applied, check found something</span> " if landed else
                 f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
-             + _e(stop(said))]
+             # 1.0.9 item 17: what the check found, one a line (Run plan again is the button under the card)
+             + (f"Applied, but a check after it found {plural(len(found), 'thing')}:<ul class=sc-sub>"
+                + "".join(f"<li>{_e(stop(x))}</li>" for x in found) + "</ul>" if found else _e(stop(said)))]
     if ap.get("verify_rc") is not None:
         why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
         facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
@@ -34478,24 +34505,26 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
         facts.append(_e(promoted_words(ap["promoted"])))
     if ap.get("promote_error"):
         facts.append(f"<b class=bad>{_e(stop(ap['promote_error']))}</b>")
-    out = ["<div class=sc><ul class=sc-facts>" + "".join(f"<li>{f}</li>" for f in facts) + "</ul></div>"]
+    # the rest of the card (1.0.9 item 17), each its own block as on Applied and checked: the amber note, what to
+    # read next, the Undo line, the button
+    rest = ""
     rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
     if ok and rb:
         # the config was rolled back after this Apply, so "live and checked" no longer holds
-        out.append(f"<p class=warn>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
-                   f"{_when(rb.get('at'))}): run plan to see where the arrs and the config differ.</p>")
-    elif ok and ap.get("verify_rc") == 0 and not lead:     # the goal state gets the all-clear card
-        out = [apply_card(ap, nxt, libs)]
+        rest += (f"<div class=sc-warn><p>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
+                 f"{_when(rb.get('at'))}).</p><p>Run plan to see where the arrs and the config differ.</p></div>")
+    undo = ("<p class=sc-quiet>To put an arr back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>")
     if landed:
-        out.append("<p class=fixline>" + post_form("/changes/plan", {}, "Run plan again", "small") + " <span class=mut>"
-                   "to see whether they're still there. To put an "
-                   "arr back as it was, <a href='/backups'>Undo an apply</a> has Restore…</span></p>")
+        rest += undo + ("<div class=sc-actions>" + post_form("/changes/plan", {}, "Run plan again", "small")
+                        + " <span class=mut>to see whether they're still there.</span></div>")
     elif not ok:
         # what next: the output below, the config check's log, and the arrs' own backups taken before the write
-        out.append("<p class=fixline>Read what Apply printed below"
-                   + (", then the <a href='/system/logs?job=verify&amp;level=error'>config check log</a>"
-                      if ap.get("verify_rc") not in (0, None) else "")
-                   + ". To put an arr back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>")
+        rest += ("<div class=sc-block><p>Read what Apply printed below"
+                 + (", then the <a href='/system/logs?job=verify&amp;level=error'>config check log</a>"
+                    if ap.get("verify_rc") not in (0, None) else "") + ".</p></div>" + undo)
+    out = ["<div class=sc><ul class=sc-facts>" + "".join(f"<li>{f}</li>" for f in facts) + f"</ul>{rest}</div>"]
+    if ok and not rb and ap.get("verify_rc") == 0 and not lead:     # the goal state gets the all-clear card
+        out = [apply_card(ap, nxt, libs)]
     raw = str(ap.get("summary") or "").strip()
     run, earlier = apply_log_runs(ap.get("log"))
     if run or (raw and not ok and (fw or raw != apply_words(raw))):
@@ -34648,12 +34677,6 @@ def staged_title_words(e):
     return describe_edit(e)
 
 
-def fmt_names_words(names, most=6):
-    """format names for a line: up to most, then "+N more" """
-    names = [str(n) for n in names or []]
-    return ", ".join(names[:most]) + (f", +{len(names) - most} more" if len(names) > most else "")
-
-
 def apply_confirm_counts(libs):
     """the Apply confirm's per-library lines: counts in words and the updated formats by name; libraries whose
     changes are the same collapse into one line"""
@@ -34664,15 +34687,16 @@ def apply_confirm_counts(libs):
         return ""
 
     def tail(names):
-        # 1.0.6 M16: Renamed (yours, taken over) and Updated said apart, each by name
+        # 1.0.6 M16: Renamed (yours, taken over) and Updated said apart, each by name; 1.0.9 item 17: each on its
+        # own line, the names as chips (the summary card pattern), never run on after the counts
         ren, upd = names
-        return ((f". Renamed: {fmt_names_words(ren)}" if ren else "")
-                + (f". Updated: {fmt_names_words(upd)}" if upd else ""))
+        return "".join(f"<div class=sc-names>{w}: {sc_chips(xs, 6)}</div>" for w, xs in (("Renamed", ren),
+                                                                                         ("Updated", upd)) if xs)
     if len(rows) > 1 and len({(c, n) for _, c, n in rows}) == 1:
-        return (f"<ul class=plancounts><li><b>In each of the {len(rows)} libraries</b> "
-                f"({_e(', '.join(r[0] for r in rows))}): {_e(rows[0][1] + tail(rows[0][2]))}</li></ul>")
-    return "<ul class=plancounts>" + "".join(f"<li><b>{_e(n)}</b>: {_e(c + tail(nm))}</li>" for n, c, nm in rows) + \
-        "</ul>"
+        return (f"<div class=sc><ul class='sc-facts plancounts'><li><b>In each of the {len(rows)} libraries</b> "
+                f"({_e(', '.join(r[0] for r in rows))}): {_e(rows[0][1])}{tail(rows[0][2])}</li></ul></div>")
+    return "<div class=sc><ul class='sc-facts plancounts'>" + "".join(
+        f"<li><b>{_e(n)}</b>: {_e(c)}{tail(nm)}</li>" for n, c, nm in rows) + "</ul></div>"
 
 
 # what a failed write was saving, by the arr API path it sent ("PUT /customformat/12" -> "a format")
@@ -35096,6 +35120,19 @@ def plan_counts_words(summary):
             one, many = PLAN_COUNT_WORDS[k]
             bits.append(f"{n} {one if n == 1 else many}")
     return ", ".join(bits) or "no changes"
+
+
+def plan_result_html(pl, counted="", pill="", busy=False):
+    """step 2's last plan as a summary card (1.0.9 item 17), one fact a line: when and how it went (and its pill:
+    current, applied, out of date), then each count of plan_total_words ("7 changes planned in 3 libraries", "1 format
+    delete"), or, with no count, the line the plan printed. busy: a new plan runs, so this one is the previous one"""
+    cls = "ok" if pl.get("rc") == 0 else "bad"
+    said = [x for x in (str(counted).split("; ") if counted else
+                        [summary_text(pl.get("changes") or pl.get("summary"))]) if str(x or "").strip()]
+    return (f"<div class='sc planres'><ul class=sc-facts><li>{'Previous plan' if busy else 'Last plan'} "
+            f"{_when(pl.get('at'))}: <b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>"
+            f"{' ' + pill if pill else ''}</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
+            + "</ul></div>")
 
 
 def plan_lib_changes(lib):
@@ -36255,7 +36292,6 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                              "pri" if fresh[0] in ("stale", "none") and not moved else "") +
                    " <span class='mut bhint'>read-only: reads Radarr/Sonarr and writes a plan file</span>")
     if pl.get("at"):
-        cls = "ok" if pl.get("rc") == 0 else "bad"
         # while a new plan runs, the last one stays readable but folded, dimmed and named as the previous one
         out.append(f"<details class='old prevplan'><summary class=mut>From the previous plan ({when_text(pl['at'])})"
                    "</summary>" if busy else "")
@@ -36265,9 +36301,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         pd = cs.get("plan_details") or {}
         # the count from the plan file, as the answer at the top and the Apply confirm count it (not the printed line)
         counted = plan_total_words(pd) if pl.get("rc") == 0 else ""
-        out.append(f"<p>{'Previous plan' if busy else 'Last plan'} {_when(pl['at'])}: <b class={cls}>"
-                   f"{'ok' if pl.get('rc') == 0 else 'failed'}</b> "
-                   f"{_e(counted or summary_text(pl.get('changes') or pl.get('summary')))} {pill}</p>")
+        out.append(plan_result_html(pl, counted, pill, busy))
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
@@ -38019,7 +38053,9 @@ def flash_html(note="", err=""):
     either may carry its fix link and an Undo (flash_fix_html)."""
     # G1 (nice to have 13): "pressed too soon, wait 30 seconds" is not an error: amber, not the red of a failure
     tone = "warn" if err and _TOO_SOON_RX.search(str(err)) else "bad"
-    return (f"<section class=ok id=msg role=status tabindex=-1><p>{_e(note)}</p>{flash_fix_html(note)}</section>"
+    # 1.0.9 item 17: a note that says several things puts each on its own line ("\n" between them)
+    lines = "".join(f"<p>{_e(x)}</p>" for x in str(note or "").split("\n") if x.strip()) or f"<p>{_e(note)}</p>"
+    return (f"<section class=ok id=msg role=status tabindex=-1>{lines}{flash_fix_html(note)}</section>"
             if note else "") + \
         (f"<section class={tone}{'' if note else ' id=msg'} role=alert tabindex=-1>{flash_err_html(err)}"
          f"{flash_fix_html(err)}</section>" if err else "")
@@ -39428,8 +39464,8 @@ def upgrade_space_html(r, n):
                    + f" · <a href='{_e(href)}'>Files that grew</a>")
     if not out:
         return ""
-    return ("<p>" + ". ".join(out) + "</p>"
-            + (f"<p class=mut>{'. '.join(sp_ for sp_ in splits)}.</p>" if splits else ""))
+    # 1.0.9 item 17: saved, grew and each window's split on a line of their own, never run on with ". "
+    return "".join(f"<p>{x}</p>" for x in out) + "".join(f"<p class=mut>{sp_}.</p>" for sp_ in splits)
 
 
 def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None, loops=None):
@@ -60643,6 +60679,12 @@ def readonly_libraries(libs):
     copy never shows in the count"""
     return sorted(str(n) for n, c in (libs or {}).items() if isinstance(c, dict) and c.get("mode") == "protect"
                   and c.get("app") in ("radarr", "sonarr") and not is_archived(n, libs))
+
+
+def sc_line(text):
+    """one fact for its own line of a summary card: a capital first letter and a full stop, the words as they are"""
+    t = sentence(str(text or "").strip())
+    return t if not t or t[-1] in ".!?:…" else t + "."
 
 
 def sc_chips(names, cap=12):

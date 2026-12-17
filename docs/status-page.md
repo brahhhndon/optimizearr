@@ -550,7 +550,8 @@ Settings' Save buttons are off, with links to review or discard them.
    instead, and the green Apply… is the one in the box below; with an out-of-date plan, **Run plan again ↓**; with
    Apply off, nothing). When the strip has the green Apply…, the box below says in words what Apply does instead of
    showing a second button.
-   The Apply confirm and its result say **Renamed** (formats of yours the plan takes over) apart from **Updated**.
+   The Apply confirm and its result say **Renamed** (formats of yours the plan takes over) apart from **Updated**,
+   each on its own line under the library's counts with the format names as chips.
 
    **Held back until you fix it** comes next when the plan holds something back: which library, what (moves out of
    Keep or Efficient) and why (a title on the lists that the library no longer has, named), then what to do (correct
@@ -602,8 +603,12 @@ Settings' Save buttons are off, with links to review or discard them.
    with a small spinner (still when the system asks for less motion), its steps (backups → write → read-back →
    config check) and when it started, and step 2's Run plan waits for it (the page refuses a plan meanwhile). Wait
    for **Applied and checked** on Changes, or **Config check: passed** on Status. If the writes landed but a check
-   after them found something, the result says **applied, check found something** with the list and a Run plan
-   again, instead of a red failed; the restore command stays in what Apply printed. **What Apply printed** holds only
+   after them found something, the result says **applied, check found something** with each thing found on its own
+   line and a Run plan again button under them, instead of a red failed; the restore command stays in what Apply
+   printed. A failed Apply says what to read next and the Undo an apply line apart, and a config rolled back after an
+   Apply is an amber note of two lines (what changed, then run plan). Step 2's **Last plan** is the same kind of card:
+   when and how it went with its pill, then each count on a line ("7 changes planned in 2 libraries.", "1 format
+   delete."). **What Apply printed** holds only
    the last Apply (its config check's lines are in the Config check log); an earlier run in the same log is a closed fold of its own after it, **An
    earlier Apply (failed)**, so its restore line never reads as this run's. **Applied and checked** names Setup's next
    step on its button and says which settings file it updated; who pressed Apply and from where stay in the logs.
