@@ -277,7 +277,8 @@ class TheBigInstall(unittest.TestCase):
         words = text(get(STAGED.port, "/changes")[1])
         self.assertIn(f"{total} changes ready in {len(managed)} libraries", words)
         # step 2 counts it the same way (round 26 E/F: plan_total_words, "planned in")
-        self.assertIn(f"ok {total} changes planned in {len(managed)} libraries", words)
+        # 1.0.9 item 17: the result and the count each on a line of their own
+        self.assertIn(f"{total} changes planned in {len(managed)} libraries.", words)
 
     def test_results_from_an_older_version(self):
         svc = APPLIED.svc
