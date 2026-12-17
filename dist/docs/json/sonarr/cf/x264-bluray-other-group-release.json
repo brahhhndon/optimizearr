@@ -1,0 +1,139 @@
+{
+  "trash_id": "195a690e4f0efcd27590fea015bd49ff",
+  "trash_scores": {
+    "default": 1200,
+    "keep": 1200,
+    "efficient": 1200
+  },
+  "name": "x264 Bluray (other group, release)",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "1080p",
+      "implementation": "ResolutionSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 1080
+      }
+    },
+    {
+      "name": "Not x265",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+      }
+    },
+    {
+      "name": "x264",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "[xh][ ._-]?264|\\bAVC\\b"
+      }
+    },
+    {
+      "name": "BLURAY",
+      "implementation": "SourceSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 6
+      }
+    },
+    {
+      "name": "Not REMUX",
+      "implementation": "SourceSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": 7
+      }
+    },
+    {
+      "name": "Not a season pack",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(?!.*\\bS\\d{1,4}[ ._-]?E\\d{1,4}\\b).*\\b(?:S\\d{1,4}|Season[ ._-]?\\d{1,4})\\b"
+      }
+    },
+    {
+      "name": "Size",
+      "implementation": "SizeSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "min": 3,
+        "max": 12
+      }
+    },
+    {
+      "name": "Named group",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "."
+      }
+    },
+    {
+      "name": "Not a listed group (1/5)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(0BSiDiAN|126811|24xHD|3cTWeB|3Li|41RGB|4K4U|4kHdHub|ABBiE|ABM|AccomplishedYak|ADWeb|afm72|AFO|AGLET|Ainz|Aisha|AJJMIN|AJP69|alfahd|ALLEYESONME|ALLiANCE|AMIABLE|AMRAP|ANDY|ANONAZ|AOC|APEX|PAXA|PEXA|XEPA|AppleTor|ARCADE|Archie|ArcX|AROMA|ASCENDANCE|ATELiER|aXXo|AZAZE|BAE|Bandi|BARC0DE|BAT|BAUCKLEY|BBQ|bccornfo|BdC|beAst|BeyondHD|BHDStudio|BiOMA|BiPOLAR|BiTOR|BlackBit|BLASPHEMY|BLOOM|bluegreeen|Bluespots|BLUTONiUM|BMF|BNd|BOLS|BONE|BRiNK|BTM|BTN|BTW|BV|BYNDR|C\\.A\\.A|c0kE|C1NEM4|C4K|C76|CAKES|CAPRiCORN|Casius08|CasSt(?:udio|udi|u)?|CBFM|CBGB|CDDHD|Celdra|CHAOS|CHD|CHDWEB|Chivaman|CHORTLE|Chotab|CHX|CiNE|Cinefeel|CiNEFiLE|CiT|CLASSiCALHD|CLEANUP|CMRG|coffee|COLLECTiVE|Coo7|Cory|CPTN5DW|CREATiVE24|CrEwSaDe|CRFW|CRiMSON|CRiSC|CRYPTIC|CTFOH|CtrlHD|CUPCAKES|cXcY|CYPHER|D\\-Z0N3|D0ct0rLew|d3g|Dariush|DARKFLiX|DarQ|dB|DDR|de\\[42\\]|decibeL|DEEP|DEFLATE|DepraveD|DEPTH|DeViSiVE|DIMENSION)$"
+      }
+    },
+    {
+      "name": "Not a listed group (2/5)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(DiMEPiE(?:CE)?|DiRT|dkore|DNL|DNU|DOLORES|DON|Dooky|DRACULA|DrainedDay|DRONES|DRX|DUHIT|E|EA|EbP|ECLiPSE|edge2020|EDITH|EDPH|ELiTE|EmHD|END|EniaHD|EPiC|Erie|eSev|ETHEL|ETHiCS|EuReKA|EVO|eXterminator|EXTREME|FaNGDiNG0|FC|FF|FGT|FHC|FHC_CREW|FIEND|Flights|FLUX|FMD|FoRM|FOXX|FRDS|FreetheFish|Frys|FS|FULCRUM|FZHD|G4RiS|GalaxyRG|GalaxyRG265|Garshasp|GECKOS|Geek|GGEZ|GGWP|GHD|Ghost|GHOSTS|GLHF|GNOME|Goki|GPRS|GPTHD|GRACE|GRiMM|Grym|GUACAMOLE|GUEIRA|hallowed|HDCTV|HDHUB4U|HDMaNiAcS|HDS|HDT|HDTime|HDWinG|HeavenlyOppa|HHWEB|HiDt|HiFi|HiP|HiQVE|HiSD|HODL|HONE|honeyvera|HOTDOGWATER|HTFS|HxD|IDE|iFT|iJP|iKA|ImE|IMNEWHERE|iNFAMOUS|INFINITY|INFLATE|InquisitiveHonestWeaselOfStorm|iNTENSO|iPlanet|iT00NZ|iTsOK|iVy|jb2049|JBENT|jennaortegaUHD|JETIX|JFF|JKCT|jmux|Kappa|KBOX|KC|KHN|KiMCHI|KiNGDOM|KiNGS|KiNGSMAN|(?-i:KIRA)|Kira|Kitsune|KNiVES|KOGi|KOMPOST|KONTRAST|KyoGo|L0SERNIGHT|LACTATO|LAMA|Langbard)$"
+      }
+    },
+    {
+      "name": "Not a listed group (3/5)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LAZY|LCD|Leffe|LEGACY264|LEGACY264HQ|LEGACY264LO|LEGACY265|LEGACYREPLACE|Liber8|LiGaS|LION|LolHD|LoRD|LoveBug|LSt|LUCY|Luvmichelle|MADSKY|MagicStar|MAMA|MARK|MarkII|MeGusta|Mesc|METCON|MgB|MGE\\b.*|mHD|MiU|MLH|MMR|MNHD|monkee|MONOLITH|MrHulk|mSD|MTeam|MT|MySiLU|MZABI|N3G4N|NAHOM|NAISU|NAN0|NaNi|Natty|NCmt|NeoNoir|NEXT|NGP|NhaNc3|nHD|NiCEHEVC|nikt0|NIMA4K|NINJACENTRAL|NoGr(ou)?p|NOSiViD|Nostradamus|Nostromo|noxxus|NPMS|nSD|NTb|NTG|NYH|OEPlus|OFT|OldT|ONLYMOViE|OnlyWeb|OPUS|orbitron|OurTV|OUTPOST31|Pahe(\\.(ph|in))?|Panda|PandaMoon|PATOMiEL|PD|PECULATE|PFa|Phanteam|PHOCiS|PHOENiX|PiGNUS|PiRaTeS|playHD|play(?:WEB)?|PLUTONiUM|pmHD|PMI|POKE|PrimeFix|PRODJi|Prof|PSA|PSiG|PSYCHD|PTer|PTHome|PTNK|PublicHD|QOQ|QxR|r00t|r0b0t|R1GY3B|Ralphy|RARBG|RAWR|RBB|RCVR|RDN|REBORN|Replica|RGB|RGzsRutracker|Rifftrax|RiPER|RK|RL|ROCCaT|ROVERS|RTFM|RTN|RU4HD|RUGGED|RZeroX|SA89|SADPANDA|SALT|SAMPA|SANTi|Sartre)$"
+      }
+    },
+    {
+      "name": "Not a listed group (4/5)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(SasukeducK|sbR|Scene|SCOPE|SDCC|SECTOR7|seedpool|SEV|SH3LBY|SHD|ShieldBearer|SHiNE|SiC|SiGLA|SIGMA|Silence|SiNNERS|Skazhutin|SLiGNOME|SLOT|SM737|SMURF|SNEAkY|SneaKyTPB|SoLaR|Species180|SPHD|SPiRiT|SPRiNTER|SPWEB|SPx|SQS|STRiFE|STRONTiUM|STUTTERSHIT|SuccessfulCrab|SumVision|SUNSCREEN|SwAgLaNdEr|SWTYBLZ|SyncUP|SYNFM|t3nzin|T4H|T6D|Taengoo|TAoE|Tars|tarunk9c|TayTO|TBS|TDD|TeamSyndicate|TEKNO3D|Telly|TENEIGHTY|TEPES|TG|TheSickle|Tigole|TIKO|TimeDistortion|TM|TnP|tokar86a|TOMMY|ToNaTo|TOSSATO|tQx|TRB|TURG|TvR|TVSmash|unco|UnKn0wn|UNVEiL|USURY|UTR|VD0N|VECTOR|VETO|Vialle|VIDEOHOLE|VietHD|ViETNAM|ViSiON|VISIONPLUSHDR|VisionXpert|ViSTA|ViSUM|vnlls|Vyndros|W4F|W4NK3R|WAF|WATCHABLE|WELP|WEM|Wendy|WhiteHat|WiKi|Will1869|WKS|WMING|worldmkv|WTV|x0r|XEBEC|4KBEC|CEBEX|XiQUEXiQUE|XLF|xtrem3x|Yatogam1|YAWNiX|YAWNTiC|YELLO|YIFY|YOGI|YTS(\\.(MX|LT|AG))?|YusukeFLA|Zero00|Zeus|ZigZag|ZiroMB|ZNM|ZoroSenpai)$"
+      }
+    },
+    {
+      "name": "Not a listed group (5/5)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(ZQ)$"
+      }
+    },
+    {
+      "name": "Not a file on disk",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$"
+      }
+    }
+  ]
+}

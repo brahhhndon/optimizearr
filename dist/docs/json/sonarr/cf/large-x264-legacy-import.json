@@ -1,9 +1,9 @@
 {
   "trash_id": "e31d3a6e1b2d24be29830bbb74106340",
   "trash_scores": {
-    "default": 500,
-    "keep": 500,
-    "efficient": 500
+    "default": 460,
+    "keep": 460,
+    "efficient": 460
   },
   "name": "Large x264 (legacy import)",
   "includeCustomFormatWhenRenaming": false,

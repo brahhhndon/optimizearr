@@ -180,7 +180,7 @@ class Staging(CH.Base):
         v = self.svc.legacy_view("radarr")
         self.assertEqual(v["preset_at"], "x265 Tier 7 (all three rows)")
         pre = {(n, k): (a, b) for n, k, a, b in v["preset"]}
-        self.assertEqual(pre[("radarr", "legacy264")], (1950, 2350))
+        self.assertEqual(pre[("radarr", "legacy264")], (1990, 2350))
         self.assertNotIn(("radarr", "legacy265"), pre)                  # 5600: already higher, never lowered
         self.assertNotIn(("radarr", "legacy264hq"), pre)                # 2450, like Large x264: already higher
         self.assertNotIn(("radarr", "legacy264lo"), pre)                # low-bitrate files stay replaceable
@@ -204,13 +204,13 @@ class Block(CH.Base):
         self.assertIn("<option value='above:mid'>just above x265 Tier 7 (all three rows) · 2,350</option>", h)
         self.assertIn("<option value='below:mid'>just below x265 Tier 7 (all three rows) · 2,100</option>", h)
         self.assertIn("<option value='never'>never replaced · 5,600</option>", h)
-        self.assertIn("<option value=default>the default · 1,950</option>", h)
+        self.assertIn("<option value=default>the default · 1,990</option>", h)
         self.assertIn("<option value='*'>all Managed libraries</option>", h)
         self.assertIn(f"action='{S.LEGACY_POST}'", h)
         self.assertIn("radarr-disney 1,550 <span class=mut>your override</span>", h)
         self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
         self.assertIn("Prefer legacy files over low ranks", h)
-        self.assertIn("<li>radarr: Legacy import x264 (LEGACY264) 1,950 → 2,350</li>", h)
+        self.assertIn("<li>radarr: Legacy import x264 (LEGACY264) 1,990 → 2,350</li>", h)
         self.assertNotIn("<script", h)
         self.svc.stage_legacy("legacy264", "radarr", "above:mid")
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
@@ -276,7 +276,7 @@ class Pages(CH.Base):
         sc = h[h.index("action='/changes/score'"):]
         sc = sc[:sc.index("</form>")]
         self.assertIn("<optgroup label='Legacy labels (older files)'><option value='legacy264'>Legacy import x264 "
-                      "(LEGACY264) · 1,950</option>", sc)
+                      "(LEGACY264) · 1,990</option>", sc)
         self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", sc)
         self.assertIn("<a href='/tiers#legacy'>Ranks → Legacy labels</a>", sc)
 

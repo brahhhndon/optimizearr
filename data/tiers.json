@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "version": "2026.12.10",
+ "version": "2026.12.17",
  "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
  "regex": {
   "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
@@ -24,6 +24,8 @@
   "ten_bit": "\\b10[ .-]?bit\\b|\\bHi10P?\\b",
   "pirates_nonweb": "^(?!.*\\bweb[ ._-]?(dl|rip)?\\b).*-PiRaTeS\\b",
   "ext": "(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?",
+  "file_on_disk": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$",
+  "repack_any": "\\b(?:Repack|Proper|Rerip)\\d?\\b",
   "tracker_suffix": "(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?",
   "extras": "\\b[12]\\d{3}\\b.*\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material)?|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b"
  },
@@ -1288,7 +1290,7 @@
    "MA"
   ]
  },
- "_streaming_tiers_note": "The service decides WEB picture quality. top +60 / good +40 / any other known service +25 (under the 100-point upgrade gap, so service alone never triggers a re-download). Hulu (consistently weak HD; Wu-Tang: 1.24 GiB Hulu vs 2.08 GiB Disney+ per episode) -700, only on x264 releases from an x264 tier group, so a Tier 1 Hulu WEB ranks with Tier 3 and loses to a tier-group release from any other service; unknown-group Hulu releases stay at 0 instead of being rejected. Bluray vs WEB: x264 Bluray source 25 -> 75 and Large x264 Bluray source 50 -> 0, so a Bluray x264 beats a top-service WEB x264 of the same tier (by 15, Large or not), while a large Bluray release still scores exactly what it did (2450 + 75) against a protected Large or LEGACY264HQ file.",
+ "_streaming_tiers_note": "The service decides WEB picture quality. top +60 / good +40 / any other known service +25 (under the 100-point upgrade gap, so service alone never triggers a re-download). Hulu (consistently weak HD; Wu-Tang: 1.24 GiB Hulu vs 2.08 GiB Disney+ per episode) -200, only on x264 releases from an x264 tier group: one band of quality under its own tier (Tier 1 Hulu 1610), so it loses to a same-tier release from any other service and still ranks over every unknown-group x264 release (tiered_score_invariants); unknown-group Hulu releases stay at 0 instead of being rejected. Bluray vs WEB: x264 Bluray source 25 -> 75 and Large x264 Bluray source 50 -> 0, so a Bluray x264 beats a top-service WEB x264 of the same tier (by 15, Large or not), while a large Bluray release still scores exactly what it did (2450 + 75) against a protected Large or LEGACY264HQ file.",
  "audio": [
   [
    "Audio lossless",
@@ -1336,13 +1338,13 @@
   "compact": 600,
   "compact2": 600,
   "t1": 1800,
-  "t2": 1450,
-  "t3": 1100,
+  "t2": 1750,
+  "t3": 1700,
   "x264br": 75,
   "fallback": 650,
   "megusta": 650,
   "lq": -10000,
-  "legacy264": 1950,
+  "legacy264": 1990,
   "legacy264lo": 1050,
   "legacy265": 5600,
   "x265br": 100,
@@ -1364,7 +1366,7 @@
   "streaming_top": 60,
   "streaming_good": 40,
   "streaming_ma_1080": 10,
-  "streaming_hulu": -700,
+  "streaming_hulu": -200,
   "edition": 40,
   "season_pack": 50,
   "polish_block": -10000,
@@ -1384,9 +1386,13 @@
   "repack3": 104,
   "obfuscated": -25,
   "dual_extra_addon": -2000,
-  "legacyreplace": 100
+  "legacyreplace": 100,
+  "x264_size_small": 30,
+  "x264_size_sweet": 90,
+  "x264_size_big": 20,
+  "unknown_x264_lift": 1200
  },
- "_legacyreplace_note": "LEGACYREPLACE: a legacy-labelled file a new copy would fix: its first (or default) audio track is in a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a LEGACY265 file far smaller than the library's other LEGACY265 files (relabel-replace, To fix → Audio language and Encodes far smaller). 100 sits under every ranked tier (Tier 8 compact 600, MeGusta and fallback 650, x264 Tier 3 1100, LEGACY264LO 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; and at the upgrade step (100) above a group the tiers don't know (0), so an unranked release needs 200 points of bonuses to replace it, and an LQ one (-25, -10000) never does.",
+ "_legacyreplace_note": "LEGACYREPLACE: a legacy-labelled file a new copy would fix: its first (or default) audio track is in a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a LEGACY265 file far smaller than the library's other LEGACY265 files (relabel-replace, To fix → Audio language and Encodes far smaller). 100 sits under every ranked tier (Tier 8 compact 600, MeGusta and fallback 650, x264 Tier 3 1700, LEGACY264LO 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; and at the upgrade step (100) above a group the tiers don't know (0), so an unranked release needs 200 points of bonuses to replace it, and an LQ one (-25, -10000) never does.",
  "_x265br_radarr_note": "Movies only. Groups like QxR release a WEB encode first and a Bluray encode about a month later; with x265br at 100 the Bluray scored only 40-50 above a WEB file that carries a service tag (+60), under the 100-point upgrade gap, so it never replaced it. At 160 the same-tier Bluray replaces a top-service WEB file with the same audio (by 100), and Tier 7 with every bonus (160 + edition 40 + REPACK3 110 + lossless and surround audio 30) stays under the 100-point step that would replace a protected Large or LEGACY264HQ file (only Tier 6 and up do). TV keeps 100, so Bluray season packs don't re-download whole WEB seasons. Not given to the WEB-only tier (midweb): its Bluray encodes are the last-resort PiRaTeS ones.",
  "thresholds": {
   "minFormatScore": -1000,
@@ -1403,6 +1409,11 @@
    "max": 12
   }
  },
+ "x264_size": {
+  "radarr": {"small": [6, 8], "sweet": [8, 14], "big": [14, 20], "lift": [7, 1000]},
+  "sonarr": {"small": [1.5, 2.5], "sweet": [2.5, 6], "big": [6, 9], "lift": [3, 12]}
+ },
+ "_x264_size_note": "Bluray size for a named group's 1080p x264 release: a sweet spot, never higher for bigger. Release-only (negated File on disk). Unknown groups get one lift from lift[0] GiB to lift[1] GiB (at least 1 GiB / 0.5 GiB per episode above large264.min, never above large264.max). Season packs get none (Size sees the whole pack). Files are size-blind: a listed x264 file scores x264_size_sweet ('x264 kept').",
  "variants": {
   "Keep": {
    "fields": {
@@ -1534,7 +1545,7 @@
   ]
  ],
  "_edition_traps_note": "blocked only where an instance sets features.edition_traps (kids, cartoon, Disney libraries). Each pattern must follow the year (movies) or the SxxEyy tag (TV), so a title word never matches. Noir counts only as 'Noir Edition': a group called Noir (-Noir.mkv) and NeoNoir never match.",
- "_repack_note": "REPACK/PROPER +100, a second repack (REPACK2, REAL.REPACK, REAL.PROPER) +102, a third (REPACK3, REAL.REAL) +104. Each version is its own format, so a later fix of the same release ranks above an earlier one when both are offered; the 2-point steps stay under minUpgradeFormatScore, so they never trigger an upgrade on their own, and the whole bonus stack stays under every tier gap (tests/test_regex.py).",
+ "_repack_note": "REPACK/PROPER +100, a second repack (REPACK2, REAL.REPACK, REAL.PROPER) +102, a third (REPACK3, REAL.REAL) +104. Each version is its own format, so a later fix of the same release ranks above an earlier one when both are offered; the 2-point steps stay under minUpgradeFormatScore, so they never trigger an upgrade on their own, and the whole bonus stack stays under every tier gap (tests/test_regex.py). A listed x264 group's repack or proper release also scores 'x264 kept (listed group)' (x264_size_sweet), like that group's file on disk, so a repack still replaces its own file.",
  "_extras_note": "an extras or bonus disc after the year blocks the release (Radarr; TV episode titles like 'Bonus' are too common for a Sonarr version). TRaSH lists Extras in its default unwanted formats.",
  "generated_hdr_groups": [
   "BiTOR",
