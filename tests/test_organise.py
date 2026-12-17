@@ -190,7 +190,13 @@ class Staging(CH.Base):
         self.svc.stage_custom_tier(self.req(do="edit", key="Fav", name="Fav2", groups="ZZTOP Other", codec="any"))
         cts = self.svc._ctier_live("radarr")
         self.assertEqual([(c["name"], c["groups"], c["score"]) for c in cts], [("Fav2", ["ZZTOP", "Other"], 2100)])
-        self.svc.stage_custom_tier(self.req(do="remove", key="Fav2"))
+        rm = self.req(do="remove", key="Fav2")
+        # review 1.0.9: the remove confirm says plainly that its groups stay on "no rank" (the moves stay)
+        h = S.ctier_confirm_text(rm)
+        self.assertIn("Its groups stay on “no rank” in radarr:</b> ZZTOP, Other.", h)
+        self.assertIn("Removing the rank doesn't move them back", h)
+        self.assertIn("What if", h)
+        self.svc.stage_custom_tier(rm)
         self.assertEqual(self.svc._ctier_live("radarr"), [])
 
     def test_refusals(self):

@@ -236,6 +236,9 @@ ladder (the same places as Rank it like). A confirm page shows what will be stag
 - Managed libraries only. Read only, Language guards only and add-on libraries refuse it.
 - Remove one with **Remove…** (a confirm page). The next plan scores its format 0 in every profile; the format
   itself stays in the arr until you delete it there.
+- Removing a rank leaves its groups on "no rank" in that library. The confirm page says so.
+  Their files get no rank score until you move each group back: with What if, or **Stage: every library's rank** on
+  Ranks → Ranks in use.
 
 They are kept in `config/instances.json`, per library, under `custom_tiers`:
 

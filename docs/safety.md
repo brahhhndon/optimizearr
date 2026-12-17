@@ -68,6 +68,16 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Caps and re-checks.** Bulk buttons are capped per press (20 by default for quarantine and the torrent buttons), and each
   item is checked again right before it is sent. Queue cleaning removes nothing from a library where one run would
   remove more than `queue_clean.max_removals` (25).
+- **To fix's bulk commands.** Tick rows, then press a section bar's button: **Search the ticked…**, **Search
+  subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…** or
+  **Skip the ticked for 30 days…**.
+  - Each is only the row's own one-title button, sent once per title. Never a delete, a move, a grab or a monitor
+    turned on.
+  - Capped per press: 10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips. The page sends at most 40
+    commands in 10 minutes, all buttons together.
+  - A blue confirm page lists every command first, and the rows left out and why. It sends nothing.
+  - Each command is checked again right before it is sent: a row fixed or hidden since is left out.
+  - Each is logged in the Activity log, as the single button is. [write-gates.md](write-gates.md) has the details.
 - **Things it never does:** delete or blocklist a Usenet download (the arr's Remove Failed would then delete its
   data); delete a torrent's files when another torrent or a hardlink shares them (it removes the torrent and keeps
   the files); take a cross-seeded download out of its client when cleaning the queue; or change a login or

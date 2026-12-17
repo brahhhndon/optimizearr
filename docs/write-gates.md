@@ -101,6 +101,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     attempt → ok / error: library, rank name, score, the groups moved and the file only). Undo: Unstage on Changes before Apply; after Apply, stage the
     old place or Remove…, or Roll back… (instances.json is kept in `state/config-backups/`). A removed rank's format
     is scored 0 by the next plan, never deleted.
+    Remove… doesn't take back the rank moves to `none` that adding the rank staged: its groups stay on "no rank" in
+    that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
+    says so.
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
@@ -797,7 +800,7 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
-| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 50 | Stop skipping on each title, or wait 30 days |
+| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
@@ -812,9 +815,13 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
   `ACT_BURST` rate limits, `act_slots`), one after another, behind the Working… page; one refusal doesn't stop the
   others, and the result names each one not sent.
-- **Cap, in the service and in arrtool:** at most the kind's cap a press (the rest are counted on the confirm).
-  Each command passes `--bulk=N` (how many the press sends); `arrtool act` refuses a command with no bulk form or a
-  press past `BULK_ACT_MAX` for it (`bulk_act_refusal`) before it reads or writes anything.
+- **Cap, in the service and in arrtool:** the service counts the press and sends at most the kind's cap (the rest
+  are counted on the confirm).
+  Each command passes `--bulk=N`: the count the service made.
+  `arrtool act` can only check the count it is given: it refuses a command with no bulk form, or a count past
+  `BULK_ACT_MAX` for it (`bulk_act_refusal`), before it reads or writes anything.
+- **Libraries in the confirm's list:** each `cmd=` names its library with arrtool's own instance-name pattern
+  (`INSTANCE_NAME_RX`). Only **Refresh the ticked in Plex…** leaves it empty: a Plex item is its ratingKey alone.
 - **Journal:** each command is journaled by `arrtool act` as the single one is (attempt, then ok / error), and the
   service log notes the press first.
 - **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
