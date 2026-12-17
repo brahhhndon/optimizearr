@@ -7998,6 +7998,7 @@ class Service:
         out["minutes"] = max(1, int(round(secs / 60))) if secs else 0
         reasons = self.out_of_date_reasons()
         out["old_jobs"] = [(n, reasons[n]) for n in reasons if n not in busy]
+        out["new"] = [n for n in self.new_jobs() if n not in busy]       # an update's new checks: as Status' bar
         return out
 
     def _src_words(self, n, manual=False):
@@ -17956,7 +17957,9 @@ CSS += ("\n.rdots{display:inline-flex;gap:3px;vertical-align:middle;margin-left:
         "span.rdot.gone.rd-findings,span.rdot.gone.rd-setup{background:var(--warn)}"
         "span.rdot.gone.rd-failed{background:var(--bad)}"
         # a cooling-down Run now's reason: its own small line under the button, not four wrapped lines beside it
-        ".rnwait{display:block;font-size:.8em;line-height:1.3;margin-top:2px}"
+        "table.rq{width:100%}table.rq :is(th,td).num{width:4ch;text-align:left}table.rq td.nw{white-space:nowrap}"
+        "p.rbhead{margin:0 0 2px}p.rbhead+p.mut{margin-top:0}"
+        ".rnwait{display:block;font-size:.8em;line-height:1.3;margin-top:2px;white-space:normal}"
         "pre .lrun{display:block;color:var(--hi);font-weight:600;margin-top:6px}pre .lrun:target{background:var(--panel2)}"
         "pre .lerr{color:var(--bad)}tr.gone td{opacity:.6}"
         # Interactive Search: a release scoring below the file you have, tinted neutral (not an error)
@@ -28309,8 +28312,8 @@ def run_now_wait_html(wait, label="Run now"):
     words beside it (not only in its hover text)"""
     mins = max(1, -(-_int(wait) // 60))
     why = f"Once every {plural(RUN_NOW_EVERY // 60, 'minute')} per job."
-    return (f"<button disabled title='{_e(why)}'>{_e(label)} (ready in {mins} min)</button> "
-            f"<span class='mut rnwait'>{_e(why)}</span>")
+    return (f"<button disabled title='{_e(why)}'>{_e(label)}</button>"
+            f"<span class='mut rnwait'>Ready in {mins} min.</span><span class='mut rnwait'>{_e(why)}</span>")
 
 
 JOB_RUNS_KEPT = 7                   # runs a job keeps for Tasks' history dots (in the jobs state: bounded)
@@ -28583,8 +28586,15 @@ def verify_changed_html(n, j, back="/system/tasks"):
     if not verify_changed(n, j):
         return ""
     btn = run_now_cell(n, j, back, "Check config again", "small")
-    return ("<div class='warn oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
-            f"check. {btn}</div>")
+    # the pill above is the warning (amber); the words under it are a plain line
+    return ("<div class='mut oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
+            f"check.</div><div class=oldres>{btn}</div>")
+
+
+def sentence_start(t):
+    """t with its first letter a capital (the rest kept: "from before the last Apply" -> "From before the last Apply")"""
+    t = str(t or "")
+    return t[:1].upper() + t[1:]
 
 
 def ood_row_html(n, j, kind):
@@ -28594,8 +28604,8 @@ def ood_row_html(n, j, kind):
     r = j.get("ood") if isinstance(j, dict) else ""
     if not r:
         return ""
-    return (f"<div class='oodrow'><span class='pill p-warn nw' title='Its result is not current'>out of date</span> "
-            f"<span class=mut>{_e(OOD_WORDS.get(r, r))}</span></div>")
+    return (f"<div class='oodrow'><span class='pill p-warn nw' title='Its result is not current'>out of date</span>"
+            f"<div class=mut>{_e(sentence_start(OOD_WORDS.get(r, r)))}.</div></div>")
 
 
 def old_result_html(n, j, back="/system/tasks"):
@@ -28835,19 +28845,24 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally = f"{plural(len(on), 'job')} on" + (f": {tally}" if tally else "")
     # out of date: the same count as Run all out of date and Status (Service.out_of_date_jobs), when it is known
     n_old = counts["old"] if old_n is None else _int(old_n)
+    ood_line = ""
     if n_old:
         names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
-        tally += (f"; {n_old} out of date" + (f": {', '.join(names)}" if names else "") +
-                  " (from before the update, the last Apply or a settings change; marked in its row, "
-                  "filter: Out of date)")
+        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (f": {_e(', '.join(names))}" if names else "") + ".</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
-    out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}. Findings = the report "
-           "found something to look at; the job itself worked."
-           + (" The dots after a job are its last runs, oldest first: green worked, blue found something, amber "
-              "needs a setting, red failed; each links to that run in the log (a faded dot's run is no longer in the "
-              "lines the log page shows)." if dots else "")
-           + "</p>"]
+    legend = ["Findings: the report found something to look at; the job itself worked."]
+    if n_old:
+        legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
+                      "filter shows only those.")
+    if dots:
+        legend += ["The dots after a job are its last runs, oldest first.",
+                   "Green worked, blue found something, amber needs a setting, red failed.",
+                   "Each dot links to that run in the log. A faded dot's run is no longer in the lines the log page "
+                   "shows."]
+    out = [f"<section id=jobs><h2>Tasks</h2><p class=mut>{_e(tally)}.</p>{ood_line}"
+           "<details class=hmore><summary>What the pills and dots mean</summary><ul class=mut>"
+           + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
         return _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now)
     out.append("<table class=tasks>" + head + "".join(row(x) for x in on) + "</table>")
@@ -30572,6 +30587,9 @@ def render(st, libs=None):
     out.append(render_recent_upgrades(st.get("recent_upgrades"), st.get("now"), libs, limit=RECENT_UPGRADES_SHOWN,
                                       total=st.get("recent_upgrades_total")))
     out.append(now_playing_html(st.get("now_playing")))
+    # the after-update bar is amber only when nothing else on Status is: beside other warnings it is a plain note
+    if out[1] and any(re.search(r"class=(?:'warn\b|warn\b|\"warn\b)", x) for i, x in enumerate(out) if i != 1):
+        out[1] = out[1].replace("<section class='warn afterup'", "<section class='note afterup'", 1)
     return page("Status", "".join(out), refresh=30 if busy else False, current="/")
 
 
@@ -64808,20 +64826,21 @@ def run_all_form(kind, label, back, n, cls="small"):
 def run_all_row(ra, back="/system/tasks"):
     """Tasks' Run all buttons: the checks out of date, and every read-only check that is on (with a rough time from
     their last runs). Nothing here changes anything, so no confirm page"""
-    if not isinstance(ra, dict) or not (ra.get("old") or ra.get("checks")):
+    if not isinstance(ra, dict) or not (ra.get("old") or ra.get("checks") or ra.get("new")):
         return ""
-    named = ""
     olds = [x for x in (ra.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
-    if olds:
-        named = ("<ul class='oodlist'>" + "".join(
-            f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>{_e(OOD_WORDS.get(r, r))}</span></li>"
-            for n, r in olds) + "</ul>")
-    old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
+    new = [n for n in (ra.get("new") or []) if isinstance(n, str)]
+    named = update_job_lines(new, olds)
+    if new:          # after an update: the same button, set of jobs and words as Status' update bar
+        old = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, len(set(new) | {n for n, _ in olds}), "small pri")
+    else:
+        old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
     allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
-    return (f"<section class=runall id=run-all><div class=btnrow>{old} {allc}</div>{named}<p class=mut>Read-only checks only, "
-            "one after another" + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins
-                                   else "") + ". The jobs that change things never run from here.</p></section>")
+    return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
+            "<p class=mut>Read-only checks only, one after another"
+            + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins else "") + ".</p>"
+            "<p class=mut>The jobs that change things never run from here.</p></section>")
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",
@@ -64836,9 +64855,13 @@ def left_words(secs, known=True):
     return "under a minute" if m < 1 else f"about {plural(m, 'minute')}"
 
 
-def run_batch_html(rb, back="/system/tasks"):
-    """Tasks' queue panel: the jobs the last Run all queued, in order, each with its state and a rough time left from
-    its last run. A reload or Refresh updates it; Tasks shows it again until an hour after the last job ended"""
+BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
+               "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
+               "not run": "<span class='pill p-mut'>not run</span>"}
+
+
+def run_batch_head(rb):
+    """the last Run all in one line, and when it started: "2 checks still to run, about 8 minutes left." """
     if not isinstance(rb, dict) or not rb.get("jobs"):
         return ""
     kinds = " and ".join(BATCH_KIND_WORDS.get(k, "Run all") for k in rb.get("kinds") or [])
@@ -64846,48 +64869,75 @@ def run_batch_html(rb, back="/system/tasks"):
     at = local_dt(rb.get("at"))
     head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))} left"
             if pend else "All finished")
-    pills = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
-             "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
-             "not run": "<span class='pill p-mut'>not run</span>"}
-    rows = []
-    for i, r in enumerate(rb["jobs"], 1):
-        n, stt = str(r.get("job")), str(r.get("state"))
-        if stt in ("waiting", "running"):
-            t = left_words(r.get("left"), r.get("known")) + (" left" if r.get("known") else "")
-        elif r.get("took") not in (None, ""):
-            t = "took " + fmt_secs(r.get("took"))
-        else:
-            t = ""
-        extra = (f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else "")
-        rows.append(f"<tr><td class=num>{i}</td><td><a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a></td>"
-                    f"<td>{pills.get(stt, _e(stt))}{extra}</td><td class=mut>{_e(t)}</td></tr>")
-    return (f"<h3>Last Run all</h3><p>{_e(head)}.</p>"
-            f"<p class=mut>Started by {_e(kinds)}" + (f" at {at:%H:%M}" if at else "") +
-            ". Read-only checks only, one after another. The time left comes from each check's last run, and counts "
-            "any checks ahead of it.</p>"
-            "<table class=tasks><tr><th class=num>#</th><th>check</th><th>state</th><th>time</th></tr>"
-            + "".join(rows) + "</table>")
+    return (f"<p class=rbhead><b>Last Run all:</b> {_e(head)}.</p><p class=mut>Started by {_e(kinds)}"
+            + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only, one after another.</p>")
 
 
-def run_queue_html(live, rb, back="/system/tasks"):
-    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, when it
-    started and how long so far, its place in the queue), then the last Run all's progress. A reload or Refresh
-    updates it; the page has no JavaScript"""
+def _batch_time(r):
+    stt = str(r.get("state"))
+    if stt in ("waiting", "running"):
+        return left_words(r.get("left"), r.get("known")) + (" left" if r.get("known") else "")
+    if r.get("took") not in (None, ""):
+        return "took " + fmt_secs(r.get("took"))
+    return ""
+
+
+def run_batch_html(rb, back="/system/tasks"):
+    """the last Run all on its own (kept for callers that show no queue): its line and each check, in order, with its
+    state and a rough time left from its last run"""
+    if not isinstance(rb, dict) or not rb.get("jobs"):
+        return ""
+    return run_queue_html([], rb, back, section=False)
+
+
+def run_queue_html(live, rb, back="/system/tasks", section=True):
+    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
+    and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
+    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+    rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
+    batch = {str(r.get("job")): r for r in (rb or {}).get("jobs") or []}
+    # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
+    chip = " <span class='pill p-mut rbchip'>from Run all</span>" if live else ""
     rows = []
+    shown = set()
     for r in live if isinstance(live, list) else []:
         n, stt = str(r.get("job")), str(r.get("state"))
+        shown.add(n)
         at = local_dt(r.get("started"))
         el = r.get("elapsed")
-        pill = "<span class='pill p-run'>running</span>" if stt == "running" else "<span class='pill p-mut'>waiting</span>"
-        rows.append(f"<tr><td class=num>{'' if stt == 'running' else _e(r.get('pos'))}</td>"
-                    f"<td><a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a></td><td>{pill}</td>"
-                    f"<td class=mut>{_e(r.get('src'))}</td>"
-                    f"<td class=mut>{f'since {at:%H:%M}, {fmt_secs(el)} so far' if at and el is not None else ''}</td></tr>")
-    body = ("<table class=tasks><tr><th class=num>place</th><th>job</th><th>state</th><th>started by</th>"
-            "<th>running</th></tr>" + "".join(rows) + "</table>") if rows else "<p class=mut>Nothing running or queued.</p>"
-    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{body}"
+        b = batch.get(n)
+        if stt == "running" and at and el is not None:
+            t = f"since {at:%H:%M}, {fmt_secs(el)} so far"
+        else:
+            t = _batch_time(b) if b else ""
+        pill = BATCH_PILLS["running" if stt == "running" else "waiting"]
+        rows.append((f"{'' if stt == 'running' else _e(r.get('pos'))}",
+                     f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip if b else ''}", pill,
+                     _e(r.get("src")), _e(t)))
+    for n, b in batch.items():                   # the Run all's checks that are not running or waiting any more
+        if n in shown:
+            continue
+        stt = str(b.get("state"))
+        extra = f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else ""
+        rows.append(("", f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip}",
+                     BATCH_PILLS.get(stt, _e(stt)) + extra, "", _e(_batch_time(b))))
+    has_t = any(r[4] for r in rows)
+    has_src = any(r[3] for r in rows)
+    has_p = any(r[0] for r in rows)
+    if rows:
+        head = (("<tr><th class=num>place</th>" if has_p else "<tr>") + "<th>job</th><th>state</th>"
+                + ("<th>started by</th>" if has_src else "") + ("<th>time</th>" if has_t else "") + "</tr>")
+        body = "<table class=rq>" + head + "".join(
+            "<tr>" + (f"<td class=num>{p}</td>" if has_p else "") + f"<td>{j}</td><td>{s_}</td>"
+            + (f"<td class='mut nw'>{src}</td>" if has_src else "")
+            + (f"<td class='mut nw'>{t}</td>" if has_t else "") + "</tr>" for p, j, s_, src, t in rows) + "</table>"
+    else:
+        body = "<p class=mut>Nothing running or queued.</p>"
+    if not section:
+        return run_batch_head(rb) + body
+    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{run_batch_head(rb)}{body}"
             "<p class=mut>Every job running or waiting now, whatever started it: its schedule, Run now, a Run all button "
-            "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p>" + run_batch_html(rb, back) + "</section>")
+            "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p></section>")
 
 
 def fix_check_all_html():
@@ -64917,31 +64967,39 @@ def run_all_words(queued, skipped):
             "minute; Tasks shows each one." + left)
 
 
+UPDATE_RUN_LABEL = "Run new and out of date checks"
+
+
+def update_job_lines(new, olds):
+    """the new and out of date read-only checks, one per line, in the same words on Status and Tasks"""
+    lines = [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>new: it has not run yet</span></li>" for n in new]
+    lines += [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span></li>"
+              for n, r in olds if n not in new]
+    return f"<ul class='oodlist'>{''.join(lines)}</ul>" if lines else ""
+
+
 def after_update_html(au, back="/"):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it"""
     if not au:
         return ""
-    out = []
+    out = [f"<h3>Updated to {_e(au.get('version'))}</h3>"]
     if au.get("plan"):
-        out.append(f"<p>Updated to {_e(au.get('version'))}. Run plan and Apply so the new formats reach your arrs. "
+        out.append("<p>Run plan and Apply so the new formats reach your arrs. "
                    "<a class=nw href='/changes'>Changes to apply →</a></p>")
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
-        btn = run_all_form(RUN_ALL_UPDATE, "Run new and out of date checks", back, total, "small pri")
-        lines = [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>new: it has not run yet</span></li>" for n in new]
-        lines += [f"<li><b>{_e(job_label(n)[0])}</b> <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span></li>"
-                  for n, r in olds if n not in new]
-        out.append("<p class=mut>These read-only checks are new or from before the update, the last Apply or a "
-                   "settings change. They run again by themselves, a minute apart; or now, one after another:</p>"
-                   f"<ul class='oodlist'>{''.join(lines)}</ul><div class=btnrow>{btn}</div>")
+        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small pri")
+        out.append("<p class=mut>These read-only checks are new, or from before the update, the last Apply or a "
+                   "settings change.</p><p class=mut>They run again by themselves, a minute apart; or now, one after "
+                   f"another:</p>{update_job_lines(new, olds)}<div class=btnrow>{btn}</div>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         out.append("<p class=mut>Run by you from their own page (they change things, so no button here runs them): "
                    + ", ".join(f"<a href='{schedule_href(n)}'>{_e(job_label(n)[0])}</a>" for n in wr) + ".</p>")
-    return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if out else ""
+    return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if len(out) > 1 else ""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -70175,6 +70233,17 @@ CSS += (
     # is left to the tab's page (its lead says it)
     "@media (max-width:760px){div.tabs:has(+input.fxtt)>a{white-space:nowrap}div.tabs:has(+input.fxtt)>a>span.mut{"
     "display:none}}"
+)
+# 1.0.9 visual review: layout fixes, one block
+CSS += (
+    # Tasks on a phone: Run now on its own line under the row (it sat over the log's dots); the dots wrap
+    "\n@media (max-width:760px){table.tasks.cards tr:not(.grp)>td:first-child{padding-right:0}"
+    "table.tasks.cards tr:not(.grp)>td:last-child{position:static;grid-column:1/-1}"
+    "table.tasks.cards tr:not(.grp)>td:last-child:has(>.v:empty){display:none}"
+    "table.tasks.cards span.rdots{white-space:normal;flex-wrap:wrap}}"
+    "span.rdots{flex-wrap:wrap}"
+    # Status' after-update bar: its heading, then one fact a line
+    "section.afterup>h3:first-child{margin:0 0 6px;font-size:15px}section.afterup>p{margin:4px 0}"
 )
 
 SETTINGS_TAB_LEAD = {

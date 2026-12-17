@@ -272,7 +272,7 @@ class StatusPage(C.ServiceBase):
         self.assertEqual(st["jobs"]["verify"]["run_now_wait"], 90)
         row = re.search(r"<tr id='job-verify'.*?</tr>", S.render_tasks(st), re.S).group(0)
         self.assertIn("<button disabled", row)
-        self.assertIn("Run now (ready in 2 min)", row)
+        self.assertIn("Run now</button><span class='mut rnwait'>Ready in 2 min.</span>", row)
         self.clock.advance(minutes=2)
         st = svc.status()
         self.assertEqual(st["jobs"]["verify"]["run_now_wait"], 0)
