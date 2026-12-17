@@ -466,7 +466,8 @@
     "codec_rules": true,
     "size_floor": true,
     "profile_language_any": true,
-    "hq_label": true
+    "hq_label": true,
+    "file_marker": true
    }
   },
   "sonarr": {
@@ -508,7 +509,8 @@
     "language_blocks": true,
     "lo_label": true,
     "codec_rules": true,
-    "size_floor": true
+    "size_floor": true,
+    "file_marker": true
    }
   }
  }

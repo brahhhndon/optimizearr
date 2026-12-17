@@ -1,0 +1,480 @@
+"""1.0.9's file marker: offline file scoring passes the file name with its extension (releases never carry one), and
+the two-round rollout (plan round 1 writes only 'File on disk'; round 2 only after a read-only check proves it on the
+live arr), what verify (X9, the ROLLOUT warning) and drift say between and after the rounds. Every arr here is the
+in-memory MemArr; nothing reaches a server. Run from the tool folder:
+python3 -m unittest tests.test_file_marker_gate -v"""
+import copy, io, json, os, shutil, sys, tempfile, unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import test_integration as I  # noqa: E402  (its helpers only; a module attribute holds no test case)
+
+FILE_RX = (r"\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|"
+           r"asf|m2v|strm|nuv|qt)$")
+KEPT = T.FILE_MARKER_KEPT_CF
+ORIG_BUILD = T.Builder.build
+
+
+def marker_build(self):
+    """the build with 1.0.9's marker formats, for as long as the data and Builder (built alongside) don't make them:
+    'File on disk', one format that relies on it ('x264 kept (listed group)'), the marker on Large x264 (other
+    group), and one re-scored key (x264 Tier 2 +100) that round 1 must hold"""
+    R = ORIG_BUILD(self)
+    if R.get("mode") != "tiered" or not T.file_marker_on(self.m, self.name) or T.FILE_MARKER_CF in R["cfs"]:
+        return R
+    marker = T.spec(T.FILE_MARKER_CF, "ReleaseTitleSpecification", FILE_RX, required=True)
+    R["cfs"][T.FILE_MARKER_CF] = {"name": T.FILE_MARKER_CF, "includeCustomFormatWhenRenaming": False,
+                                  "specifications": [copy.deepcopy(marker)]}
+    R["scores"][T.FILE_MARKER_CF] = 0
+    R["cfs"][KEPT] = {"name": KEPT, "includeCustomFormatWhenRenaming": False, "specifications": [
+        copy.deepcopy(marker), T.spec("Listed", "ReleaseGroupSpecification", r"^(?:NTb|FLUX|KNiVES)$", required=True)]}
+    R["scores"][KEPT] = 90
+    large = R["cfs"].get(T.FILE_MARKER_LARGE_CF)
+    if large is not None:
+        large["specifications"].append(copy.deepcopy(marker))
+    t2 = self.m.d["x264_tier_cf"]["t2"]
+    if isinstance(R["scores"].get(t2), int):
+        R["scores"][t2] += 100
+    return R
+
+
+def q(source="bluray"):
+    return {"quality": {"id": 7, "name": "Bluray-1080p", "source": source, "resolution": 1080}}
+
+
+MOVIES = [{"id": 1, "title": "Fast Five", "year": 2011, "qualityProfileId": 1, "monitored": True, "runtime": 130},
+          {"id": 2, "title": "Hacksaw Ridge", "year": 2016, "qualityProfileId": 1, "monitored": True, "runtime": 139},
+          {"id": 3, "title": "Barbershop", "year": 2002, "qualityProfileId": 1, "monitored": True, "runtime": 102}]
+FILES = [{"id": 11, "movieId": 1, "size": 10.5 * 1024 ** 3, "releaseGroup": "NTb", "quality": q(),
+          "sceneName": "Fast.Five.2011.1080p.BluRay.DD5.1.x264-NTb", "relativePath": "Fast Five (2011) Bluray-1080p.mkv",
+          "mediaInfo": I.mi("x264", "AC3")},
+         {"id": 12, "movieId": 2, "size": 4 * 1024 ** 3, "releaseGroup": "Silence", "quality": q(),
+          "sceneName": "Hacksaw.Ridge.2016.1080p.BluRay.x265-Silence", "relativePath": "Hacksaw Ridge (2016).mkv",
+          "mediaInfo": I.mi("x265", "EAC3")},
+         {"id": 13, "movieId": 3, "size": 18 * 1024 ** 3, "releaseGroup": "ADDICTION", "quality": q(),
+          "sceneName": "Barbershop.2002.1080p.BluRay.DD5.1.x264-ADDICTION", "relativePath": "Barbershop (2002).mkv",
+          "mediaInfo": I.mi("x264", "AC3")}]
+
+
+def fresh_state(model, name):
+    """an arr in step with the build as it was before the marker (1.0.8's shape)"""
+    R = ORIG_BUILD(T.Builder(model, name))
+    cfs = []
+    for i, body in enumerate(R["cfs"].values(), start=1):
+        b = copy.deepcopy(body)
+        b["id"] = i
+        cfs.append(b)
+    prof = {"id": 1, "name": "1080p", "upgradeAllowed": True, "cutoff": 1000, "items": I.quality_items(),
+            "minFormatScore": 0, "cutoffFormatScore": 5600, "minUpgradeFormatScore": 100,
+            "language": {"id": 1, "name": "English"},
+            "formatItems": [{"format": c["id"], "name": c["name"], "score": R["scores"].get(c["name"], 0)} for c in cfs]}
+    qdefs = [{"id": 1, "quality": {"name": "WEBDL-1080p"}, "minSize": 4},
+             {"id": 2, "quality": {"name": "Bluray-1080p"}, "minSize": 25}]
+    return cfs, [prof], qdefs
+
+
+class Base(unittest.TestCase):
+    files = FILES
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.model = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.model.state_dir = os.path.join(self.tmp, "state")
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        cfs, profiles, qdefs = fresh_state(self.model, "radarr")
+        self.mem = T.MemArr("radarr", cfs, profiles, qdefs, items=copy.deepcopy(MOVIES), files=copy.deepcopy(self.files),
+                            version="6.4.4")
+        self._connect = T.connect
+
+        def connect(model, only=None, journal=None, need_all_listed=False, undo=False, queue_clean=False):
+            model.unreachable = []
+            return {"radarr": (self.mem, "radarr", "6.4.4")}
+        T.connect = connect
+        self.addCleanup(setattr, T, "connect", self._connect)
+        # 1.0.8: plan and apply until live is the desired state, before the marker exists
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        p = mock.patch.object(T.Builder, "build", marker_build)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def run_cmd(self, fn, **kw):
+        # apply takes no --only (it writes what the plan holds); the stubbed connect reads radarr alone anyway
+        args = type("A", (), dict({"only": None if fn is T.cmd_apply else ["radarr"]}, **kw))()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = fn(self.model, args)
+        return rc, buf.getvalue()
+
+    @staticmethod
+    def plan_file(out):
+        return out.split("plan file: ")[1].split()[0]
+
+    def plan_ops(self, out):
+        with open(self.plan_file(out)) as fh:
+            return json.load(fh)["instances"]["radarr"]["ops"]
+
+    def score(self, name):
+        return next(fi["score"] for fi in self.mem.profiles[0]["formatItems"] if fi["name"] == name)
+
+    def round_one(self):
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        rc, out2 = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out2)
+        return out
+
+
+class TwoRounds(Base):
+    def test_round_one_writes_only_the_marker_and_holds_the_rest(self):
+        t2 = self.model.d["x264_tier_cf"]["t2"]
+        before = self.score(t2)
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        ops = self.plan_ops(out)
+        self.assertEqual([b["name"] for b in ops["cf_create"]], [T.FILE_MARKER_CF])
+        self.assertEqual((ops["cf_update"], ops["cf_delete"], ops["profile_update"]), ([], [], []))
+        self.assertEqual(ops["rollout"]["stage"], "P0")
+        self.assertTrue(ops["rollout"]["held"])
+        self.assertGreaterEqual(ops["rollout"]["held_formats"], 2)        # the kept format and Large's marker
+        self.assertGreaterEqual(ops["rollout"]["held_profiles"], 1)       # the re-scored x264 Tier 2
+        self.assertIn("held until round 2", out)
+        self.assertIn("the file marker must be proven first", out)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK", out)
+        names = {c["name"] for c in self.mem.cfs}
+        self.assertIn(T.FILE_MARKER_CF, names)
+        self.assertNotIn(KEPT, names)
+        self.assertEqual(self.score(t2), before)                          # held: no score changed
+        self.assertEqual(self.score(T.FILE_MARKER_CF), 0)
+        # the round-1 view between the rounds: nothing left to do until round 2 is planned
+        ops, _ = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.mem, "radarr"))
+        self.assertEqual(T.count_ops(ops), 0, T.describe(ops))
+        self.assertEqual(ops["rollout"], dict(ops["rollout"], stage="P1", held=True))
+
+    def test_between_rounds_verify_passes_with_rollout_warning_and_drift_is_pending(self):
+        self.round_one()
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("warn  ROLLOUT: round 2 of 2 pending on radarr: plan and Apply again", out)
+        self.assertIn("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: radarr)",
+                      out)
+        self.assertIn(f"[ok  ] '{T.FILE_MARKER_CF}' exists with its exact condition", out)
+        self.assertIn("lists 'File on disk'", out)
+        self.assertNotIn(f"lists '{KEPT}'", out)                         # X9 c waits for round 2
+        with open(os.path.join(self.model.state_dir, "verified.json")) as fh:
+            self.assertEqual(json.load(fh)["rollout_pending"], ["radarr"])
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("rollout round 2 pending", out)
+        self.assertNotIn("no drift", out)
+
+    def test_round_two_after_the_check_and_x9_after_it(self):
+        self.round_one()
+        t2 = self.model.d["x264_tier_cf"]["t2"]
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("[ok  ] radarr: file marker: file 'Fast Five (2011) Bluray-1080p.mkv' lists 'File on disk'", out)
+        self.assertIn("file marker: test release 'Optimizearr.Marker.Check.2020.1080p.BluRay.x264-NOGRP.mkv' lists no "
+                      "file-only format", out)
+        ops = self.plan_ops(out)
+        self.assertEqual(ops["rollout"], {"stage": "P1", "held": False})
+        self.assertIn(KEPT, [b["name"] for b in ops["cf_create"]])
+        self.assertIn(T.FILE_MARKER_LARGE_CF, [u["old_name"] for u in ops["cf_update"]])
+        self.assertTrue(ops["profile_update"])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK", out)
+        self.assertEqual(self.score(KEPT), 90)
+        self.assertEqual(self.score(t2), ORIG_BUILD(T.Builder(self.model, "radarr"))["scores"][t2] + 100)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("ROLLOUT", out)
+        self.assertIn("VERIFY PASSED - sweep unlocked for this exact tool/data/config.", out)
+        self.assertIn(f"[ok  ] listed-group x264 file 'Fast Five (2011) Bluray-1080p.mkv' lists '{KEPT}'", out)
+        self.assertIn("[ok  ] big unknown-group x264 file 18.0 GiB 'Barbershop (2002).mkv' lists 'Large x264 (other "
+                      "group)'", out)
+        with open(os.path.join(self.model.state_dir, "verified.json")) as fh:
+            self.assertNotIn("rollout_pending", json.load(fh))
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertNotIn("rollout", out)
+
+    def test_x9_fails_closed_when_a_file_loses_the_marker_after_round_two(self):
+        self.round_one()
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        real = self.mem._scored_file
+
+        def lost(f):
+            f = real(f)
+            f["customFormats"] = [c for c in f["customFormats"] if c["name"] != T.FILE_MARKER_CF]
+            return f
+        self.mem._scored_file = lost
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("VERIFY FAILED - the sweep is locked. Why: radarr: file marker (X9)", out)
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
+
+
+class Refusals(Base):
+    def assert_refused(self, fn, **kw):
+        writes = len(self.mem.writes)
+        with self.assertRaises(T.Abort) as e:
+            self.run_cmd(fn, **kw)
+        msg = str(e.exception)
+        self.assertIn("the file marker check failed", msg)
+        self.assertIn("set instances.radarr.features.file_marker: false to keep 1.0.9 without the size rules; "
+                      "nothing has changed", msg)
+        self.assertEqual(len(self.mem.writes), writes)
+        return msg
+
+    def test_plan_refuses_round_two_when_a_release_lists_the_marker(self):
+        self.round_one()
+        get = self.mem.get
+
+        def leaky(path):
+            r = get(path)
+            if path.startswith("/parse"):
+                r["customFormats"].append({"name": T.FILE_MARKER_CF})
+            return r
+        self.mem.get = leaky
+        msg = self.assert_refused(T.cmd_plan)
+        self.assertIn("Optimizearr.Marker.Check", msg)
+
+    def test_plan_refuses_round_two_when_a_file_lacks_the_marker(self):
+        self.round_one()
+        real = self.mem._scored_file
+        self.mem._scored_file = lambda f: dict(real(f), customFormats=[])
+        self.assert_refused(T.cmd_plan)
+
+    def test_plan_refuses_when_the_parser_does_not_read_the_test_title(self):
+        self.round_one()
+        get = self.mem.get
+        self.mem.get = lambda path: {"title": "x"} if path.startswith("/parse") else get(path)
+        self.assertIn("did not read it", self.assert_refused(T.cmd_plan))
+
+    def test_apply_checks_again_and_refuses_a_round_two_plan_once_the_marker_broke(self):
+        self.round_one()
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        real = self.mem._scored_file
+        self.mem._scored_file = lambda f: dict(real(f), customFormats=[])
+        self.assert_refused(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertNotIn(KEPT, {c["name"] for c in self.mem.cfs})
+
+    def test_round_one_needs_no_check(self):
+        # the probe isn't there yet: nothing to read, and a broken parser can't stop round 1
+        get = self.mem.get
+        self.mem.get = lambda path: {"title": "x"} if path.startswith("/parse") else get(path)
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([b["name"] for b in self.plan_ops(out)["cf_create"]], [T.FILE_MARKER_CF])
+
+
+class NoFilesYet(Base):
+    files = []
+
+    def test_round_two_proceeds_with_a_note(self):
+        self.round_one()
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no file to check yet; verify re-checks the marker once one exists", out)
+        self.assertEqual(self.plan_ops(out)["rollout"]["held"], False)
+
+
+class FeatureOff(Base):
+    def test_file_marker_false_builds_and_gates_nothing(self):
+        self.model.c["instances"]["radarr"].setdefault("features", {})["file_marker"] = False
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        ops = self.plan_ops(out)
+        self.assertNotIn("rollout", ops)
+        self.assertNotIn(T.FILE_MARKER_CF, [b["name"] for b in ops["cf_create"]])
+
+
+class NewLibrary(Base):
+    """a library made Managed on 1.0.9: nothing scored yet. Round 1 must not fail on the held scores (its planned
+    state is not the desired state by design); round 2 scores it"""
+
+    def setUp(self):
+        super().setUp()
+        self.model.c["instances"]["radarr"]["score_profiles"] = ["1080p"]
+        self.mem.cfs = []
+        for p in self.mem.profiles:
+            p["formatItems"] = []
+
+    def test_two_rounds_from_nothing(self):
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([b["name"] for b in self.plan_ops(out)["cf_create"]], [T.FILE_MARKER_CF])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([c["name"] for c in self.mem.cfs], [T.FILE_MARKER_CF])
+        rc, out = self.run_cmd(T.cmd_verify)               # nothing scored yet: the sweep stays locked
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no quality profile carries format scores", out)
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.score(KEPT), 90)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+
+
+class ConfigCheck(unittest.TestCase):
+    def load(self, value):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(I.CONFIG) as fh:
+            c = json.load(fh)
+        c["instances"]["radarr"].setdefault("features", {})["file_marker"] = value
+        p = os.path.join(tmp, "instances.json")
+        with open(p, "w") as fh:
+            json.dump(c, fh)
+        return T.Model(config_path=p, need_overlay=False)
+
+    def test_file_marker_is_a_known_boolean_feature(self):
+        self.assertIn("file_marker", T.KNOWN_FEATURES)
+        self.assertFalse(T.file_marker_on(self.load(False), "radarr"))
+        self.assertTrue(T.file_marker_on(self.load(True), "radarr"))
+        with self.assertRaises(T.Abort) as e:
+            self.load("no")
+        self.assertIn("features.file_marker must be true or false", str(e.exception))
+
+    def test_default_is_on(self):
+        m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.assertTrue(T.file_marker_on(m, "radarr"))
+
+    def test_schema_and_example_know_it(self):
+        with open(os.path.join(ROOT, "config", "schema", "instances.schema.json")) as fh:
+            s = json.load(fh)
+        found = []
+
+        def walk(x):
+            if isinstance(x, dict):
+                if isinstance(x.get("features"), dict) and "file_marker" in (x["features"].get("properties") or {}):
+                    found.append(x["features"]["properties"]["file_marker"])
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+        walk(s)
+        self.assertEqual(found, [{"type": "boolean"}])
+        with open(os.path.join(ROOT, "config", "instances.example.json")) as fh:
+            ex = json.load(fh)
+        for n, ic in ex["instances"].items():
+            if isinstance(ic, dict) and ic.get("mode") == "tiered":
+                self.assertIs(ic["features"].get("file_marker"), True, n)
+
+
+class FileNames(unittest.TestCase):
+    """offline scoring: a file is scored with its file name and extension, a release never carries one"""
+    marker = {"name": T.FILE_MARKER_CF, "specifications": [
+        T.spec(T.FILE_MARKER_CF, "ReleaseTitleSpecification", FILE_RX, required=True)]}
+
+    def test_release_titles_lose_a_media_extension(self):
+        for t in ("A.2020.1080p.BluRay.x264-GRP.mkv", "A.2020.1080p.BluRay.x264-GRP.MKV",
+                  "A.2020.1080p.BluRay.x264-GRP.mts", "A.2020.1080p.BluRay.x264-GRP.par2"):
+            self.assertEqual(T.release_title(t), "A.2020.1080p.BluRay.x264-GRP", t)
+            self.assertEqual(T.evaluate([self.marker], t, "radarr"), set(), t)
+        self.assertEqual(T.release_title("A.2020.1080p.BluRay.x264-GRP.txt"), "A.2020.1080p.BluRay.x264-GRP.txt")
+
+    def test_a_file_is_scored_with_its_file_name(self):
+        t = "A.2020.1080p.BluRay.x264-GRP"
+        self.assertEqual(T.evaluate([self.marker], t, "radarr", filename="A (2020).mkv"), {T.FILE_MARKER_CF})
+        self.assertEqual(T.evaluate([self.marker], t, "radarr", filename="A (2020).mts"), set())   # not listed
+        self.assertEqual(T.evaluate([self.marker], t, "radarr"), set())
+
+    def test_stored_file_name_and_old_snapshots(self):
+        self.assertEqual(T.stored_file_name({"file": "x.mp4", "name": "Scene-GRP", "scene": True}), "x.mp4")
+        self.assertEqual(T.stored_file_name({"name": "Season 1/Show - S01E01.mkv", "scene": False}), "Show - S01E01.mkv")
+        self.assertEqual(T.stored_file_name({"name": "Season 1\\Show - S01E01.mp4"}), "Show - S01E01.mp4")
+        self.assertEqual(T.stored_file_name({"name": "Show.S01E01.1080p.WEB.x264-NTb", "scene": True}),
+                         "Show.S01E01.1080p.WEB.x264-NTb.mkv")
+        self.assertEqual(T.stored_file_name({"name": ""}), "")
+
+    def test_snapshot_keeps_the_file_name(self):
+        f = {"sceneName": "A.2020.1080p.BluRay.x264-GRP", "relativePath": "A (2020)/A (2020).mkv", "size": 1}
+        s = T.snapshot_file({"id": 1, "title": "A"}, f, {})
+        self.assertEqual(s["file"], "A (2020).mkv")
+        self.assertEqual(s["name"], "A.2020.1080p.BluRay.x264-GRP")
+
+    def test_memarr_scores_files_with_the_extension_and_parse_without(self):
+        mem = T.MemArr("radarr", [dict(self.marker, id=1)], [], [], files=[
+            {"id": 1, "movieId": 1, "sceneName": "A.2020.1080p.BluRay.x264-GRP", "relativePath": "A (2020).mkv",
+             "size": 1},
+            {"id": 2, "movieId": 2, "sceneName": "B.2020.1080p.BluRay.x264-GRP", "relativePath": "B (2020).mts",
+             "size": 1}])
+        self.assertEqual([c["name"] for c in mem.get("/moviefile/1")["customFormats"]], [T.FILE_MARKER_CF])
+        self.assertEqual(mem.get("/moviefile/2")["customFormats"], [])
+        self.assertEqual(mem.get("/parse?title=A.2020.1080p.BluRay.x264-GRP.mkv")["customFormats"], [])
+
+
+class CallSites(unittest.TestCase):
+    """every offline scorer of a stored file passes the file name; release scorers don't"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.model = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.model.state_dir = os.path.join(self.tmp, "state")
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        p = mock.patch.object(T.Builder, "build", marker_build)
+        p.start()
+        self.addCleanup(p.stop)
+        self.new = {"item": 1, "title": "NTb Film", "year": 2020, "season": None,
+                    "name": "NTb.Film.2020.1080p.WEB-DL.DDP5.1.H.264-NTb", "file": "NTb Film (2020).mkv",
+                    "scene": True, "group": "NTb", "size": 6e9, "res": 1080, "codec": "x264", "monitored": True,
+                    "profile": "1080p"}
+        self.old = dict(self.new, item=2, title="Old Film", name="Old.Film.2020.1080p.WEB-DL.DDP5.1.H.264-NTb")
+        self.old.pop("file")
+        T.write_snapshot(self.model, "snapshot-files.json.gz",
+                         {"radarr": {"app": "radarr", "files": [self.new, self.old]}})
+
+    def filenames(self, fn):
+        with mock.patch.object(T, "evaluate", wraps=T.evaluate) as ev:
+            out = fn()
+        return out, [c.kwargs.get("filename") for c in ev.call_args_list]
+
+    def test_ladder_file_scores(self):
+        _, names = self.filenames(lambda: T.ladder_file_scores(self.model, "radarr", [self.new, self.old]))
+        self.assertEqual(names, ["NTb Film (2020).mkv", self.old["name"] + ".mkv"])
+
+    def test_day_one_estimate(self):
+        _, names = self.filenames(lambda: T.day_one_estimate(self.model))
+        self.assertEqual(sorted(names), sorted(["NTb Film (2020).mkv", self.old["name"] + ".mkv"]))
+
+    def test_what_if_files_have_a_file_name_and_grabs_none(self):
+        T.write_snapshot(self.model, "snapshot-grabs.json.gz", {"radarr": {"app": "radarr", "grabs": [
+            {"title": "Grab.2024.1080p.WEB-DL.H.264-NTb.mkv", "group": "NTb", "date": "2026-12-01T10:00:00Z"}]}})
+        _, names = self.filenames(lambda: T.what_if(self.model, [("NTb", "t3")]))
+        self.assertEqual(names.count("NTb Film (2020).mkv"), 2)              # old and new data
+        self.assertEqual(names.count(self.old["name"] + ".mkv"), 2)
+        self.assertEqual(names.count(None), 2)                               # the grab, both sides
+
+    def test_explain_scores_a_title_as_a_release(self):
+        mem = T.MemArr("radarr", [], [], [])
+        out = T.explain_title(self.model, "radarr", mem, "radarr", "A.2020.1080p.BluRay.x264-GRP.mkv")
+        self.assertNotIn(T.FILE_MARKER_CF, out["expected"]["formats"])
+
+    def test_misscored_counts_the_kept_format_as_x264(self):
+        f = {"mediaInfo": {"videoCodec": "x265"}, "releaseGroup": "Tigole",
+             "customFormats": [{"name": KEPT}], "quality": q()}
+        bad, _, hit = T.file_misscored(self.model, set(), f)
+        self.assertIn(KEPT, hit)
+
+
+if __name__ == "__main__":
+    unittest.main()
