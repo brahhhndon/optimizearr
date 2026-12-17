@@ -7828,13 +7828,16 @@ def scored_movie_files(cli, movie_ids, chunk=200):
     return out
 
 
-def misscored_files(model, name, cli, app, items=None, collect=None, profiles=None, episode_files=None, remux=None):
+def misscored_files(model, name, cli, app, items=None, collect=None, profiles=None, episode_files=None, remux=None,
+                    file_lists=None):
     """x265 files from a ranked encoder (by stored group) that match no x265 tier format, or match x264 formats.
     collect: a list that gets a slim record of EVERY file seen (the what-if snapshot; no extra API calls).
     episode_files: a dict that gets {seriesId: [files]} as they are read (Sonarr), so queue_review can reuse them.
     remux: a list that gets the files held as Remux that are encodes (remux_row), judged from the same reads: each
     /episodefile as it is read, and each Radarr movie the list says is a Remux from its /moviefile record (the
-    scored re-read below when it is one of those, else one more batch for the rest), so the audit reads each once."""
+    scored re-read below when it is one of those, else one more batch for the rest), so the audit reads each once.
+    file_lists: a dict that gets {seriesId: its /episodefile list} (Sonarr) or {movieId: its scored /moviefile record}
+    (Radarr, the ones read here) as read, so the file-only check reuses them."""
     model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
     R = Builder(model, name).build()
     tier_names = set(R["tier_cf"].values())
@@ -7856,6 +7859,8 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
     for it in items:
         if app == "sonarr":
             files = cli.get(f"/episodefile?seriesId={it['id']}") or []
+            if file_lists is not None:
+                file_lists[it["id"]] = files
             if episode_files is not None:            # only what queue_review reads, so a big library stays small
                 episode_files[it["id"]] = [{"id": f.get("id"), "size": f.get("size"),
                                             "releaseGroup": f.get("releaseGroup"),
@@ -7886,12 +7891,17 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
         scored = scored_movie_files(cli, [it["id"] for it, f in part])
         for it, f in part:
             judge(it, scored.get(f["id"], f))
+        if file_lists is not None:
+            file_lists.update({rec.get("movieId"): rec for rec in scored.values()})
         if remux is not None:
             seen.update({rec.get("movieId"): rec for rec in scored.values()})
     if remux is not None and remux_ids:
         rest = [i for i in remux_ids if i not in seen]
         for i in range(0, len(rest), 200):
-            seen.update({rec.get("movieId"): rec for rec in scored_movie_files(cli, rest[i:i + 200]).values()})
+            got = scored_movie_files(cli, rest[i:i + 200])
+            seen.update({rec.get("movieId"): rec for rec in got.values()})
+            if file_lists is not None:
+                file_lists.update({rec.get("movieId"): rec for rec in got.values()})
         titles = {it["id"]: (str(it.get("title") or "?") + (f" ({it['year']})" if it.get("year") else ""))
                   for it in items if it.get("id") is not None}
         for mid in remux_ids:
@@ -11090,16 +11100,16 @@ def cmd_audit(model, args):
         rep.append(f"- drift: {count_ops(ops)} difference(s) from desired{rollout_words(ops)}; {len(f)} invariant "
                    "failure(s)")
         rep += [f"  - {x}" for x in f[:20]]
-        files, ep_files, remux = [], {}, []          # remux: files held as Remux that are encodes (repair-quality)
+        files, ep_files, remux, all_eps = [], {}, [], {}   # remux: files held as Remux that are encodes (repair-quality)
         mis = misscored_files(model, n, cli, app, live["items"], collect=files,
                               profiles={p["id"]: p["name"] for p in live["profiles"]}, episode_files=ep_files,
-                              remux=remux)
+                              remux=remux, file_lists=all_eps)
         # the profiles with Upgrades Allowed off, so the estimate leaves out files no upgrade can replace
         snap[n] = {"app": app, "files": files,
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
-        rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"])
+        rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"], all_eps)
         if remux:
             rep.append(f"- held as Remux but encoded: {len(remux)} file(s) (repair-quality shows them, --apply fixes)")
         try:
@@ -12121,9 +12131,9 @@ def _file_only_row(it, f, hit):
                 file=_base_name(f.get("relativePath") or f.get("path") or "")[:200])
 
 
-def file_only_scan(model, n, cli, app, items=None, profiles=None, limit=FILE_ONLY_PARSE_MAX):
+def file_only_scan(model, n, cli, app, items=None, profiles=None, limit=FILE_ONLY_PARSE_MAX, file_lists=None):
     """every flagged file of one library (Managed or protected; reading only). -> {app, rows, unchecked} or None
-    for a library in another mode. items/profiles: the lists the caller already read (else read here)"""
+    for a library in another mode. items/profiles/file_lists: what the caller already read (else read here)"""
     if (model.inst(n) or {}).get("mode") not in FILE_ONLY_MODES or app not in ("radarr", "sonarr"):
         return None
     profiles = (cli.get("/qualityprofile") or []) if profiles is None else profiles
@@ -12141,13 +12151,20 @@ def file_only_scan(model, n, cli, app, items=None, profiles=None, limit=FILE_ONL
             out["rows"].append(_file_only_row(it, f, hit))
     if app == "radarr":
         have = {it.get("id"): it for it in items if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
-        for f in scored_movie_files(cli, list(have)).values():
-            if f.get("movieId") in have:
-                look(have[f["movieId"]], f)
+        got = {mid: (file_lists or {}).get(mid) for mid in have}
+        for mid, f in got.items():
+            if f is not None:
+                look(have[mid], f)
+        rest = [mid for mid, f in got.items() if f is None]
+        for i in range(0, len(rest), 200):
+            for f in scored_movie_files(cli, rest[i:i + 200]).values():
+                if f.get("movieId") in have:
+                    look(have[f["movieId"]], f)
     else:
         for it in items:
             if isinstance(it, dict) and (it.get("statistics") or {}).get("episodeFileCount", 1):
-                for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+                got = (file_lists or {}).get(it["id"])
+                for f in (got if got is not None else cli.get(f"/episodefile?seriesId={it['id']}") or []):
                     if isinstance(f, dict):
                         look(it, f)
     out["unchecked"] = budget[1]
@@ -12209,11 +12226,11 @@ def file_only_audit_lines(n, res):
     return out
 
 
-def _audit_file_only(model, n, cli, app, keep, items=None, profiles=None):
+def _audit_file_only(model, n, cli, app, keep, items=None, profiles=None, file_lists=None):
     """audit's file-only check of one library: its report lines; its rows go into keep (file-only-penalty.json). A
     failed read is said and never stops the audit"""
     try:
-        res = file_only_scan(model, n, cli, app, items, profiles)
+        res = file_only_scan(model, n, cli, app, items, profiles, file_lists=file_lists)
     except Exception as e:                           # a side check: never let it stop the audit
         return [f"- {FILE_ONLY_SECTION.lower()}: not checked ({str(e)[:100]})"]
     if res is None:
