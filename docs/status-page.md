@@ -1231,7 +1231,8 @@ The jobs in detail:
   back) until then; if the check finds it again it says **Still found after the fix**.
 - **Run now** is offered for every read-only job (the config check, edits in the arrs, the Apps check, the audit and
   every report job, 35 in all: `RUN_NOW` in service.py), once per job per 2 minutes; while it cools down the button
-  is greyed, with two quiet lines under it: when it is ready ("Ready in 2 min.") and why. detect-deletions gets it only once it is on (it sends only Refresh). Jobs that
+  is greyed, with two quiet lines under it: when it is ready ("Ready in 2 min.") and why. detect-deletions gets it
+  only once it is on (it sends only Refresh). Jobs that
   write (the upgrade search, repair-imports, queue-clean, plex-addedat, media-addedat, leaving-soon, qbit-tag,
   qbit-signals, qbit-category, space-pause and mover-pause) have none, and the ones that write on their own are held
   while the config can't be read. A Run now config check unblocks an upgrade search held by a failed config check,
