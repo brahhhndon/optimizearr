@@ -283,12 +283,14 @@ A few things work the same on every page:
   *The upgrade search is waiting for the mover check*, its two ways out as two short steps, and one button to
   Settings → General → Safety checks. While it shows, the Setup banner stays hidden (the card is its next step),
   unless the banner has a warning of its own.
-- **After an update:** an amber notice under the headline, *Updated to 1.0.7. Run plan and Apply so the new formats
-  reach your arrs*, with a link to Changes to apply, until the next Apply passes (only while a library is Managed).
+- **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the new
+  formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
+  plain note when other amber boxes already show. It stays until the next Apply passes (only while a library is Managed).
   When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
   **Run new and out of date checks (N)** beside it: the read-only checks that are new (never run) or out of date, one
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
-  runs them. The checks also run again by themselves, a minute apart, after the update.
+  runs them. The checks also run again by themselves, a minute apart, after the update. Tasks' **Run checks now**
+  card shows the same list, the same button and the same count.
 - **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
   has rows).
 - **Recent upgrades** (**Recent downloads and upgrades** when a first download is among them, marked *(new)*): the
@@ -566,8 +568,8 @@ Settings' Save buttons are off, with links to review or discard them.
    **Optional: formats you didn't build** is last, calm (no ⚠): formats from TRaSH, Recyclarr or by hand that still
    carry a score in a profile this tool scores, so both could count on a release. It says once that leaving them is
    safe: the plan keeps them as they are. Each row has the format's name, one sentence of what it does, its library
-   and its score, then two buttons in the same order on every row, the recommended one bold with a small green
-   *recommended* tag after them: **Keep it scored as it is** (`keep_formats`)
+   and its score, then two buttons in the same order on every row, the recommended one filled:
+   **Keep it scored as it is** (`keep_formats`)
    or **Stop scoring it** (`zero_formats`: 0 in the profiles it scores, a planned change). A format whose every score
    is negative, one tied to some titles, or one that scores something the rank formats don't (a remux, a resolution)
    is best kept; one that ranks release groups or codecs on its own counts twice with the rank formats, so stopping
@@ -1190,7 +1192,10 @@ The jobs in detail:
   first sentence; the lead-in "Reads only." is its badge), Schedule links beside it, and on a phone a short card.
   Both choices are in the address, so a sorted or filtered list can be linked to; anything else in the address is
   ignored.
-- **Run all out of date (N)** and **Run all read-only checks (N)** sit above the jobs: the first queues every
+- **Run checks now** (a card above the jobs) lists the checks that are new or out of date, each with its reason on
+  one line. After an update it has the update bar's button, **Run new and out of date checks (N)**, with the same
+  checks and count as Status; otherwise **Run all out of date (N)**. **Run all read-only checks (N)** sits beside
+  it. **Run all out of date (N)** and **Run all read-only checks (N)**: the first queues every
   read-only check whose result is from before the update or the last Apply, or stopped on a setting saved since; the
   second every read-only check that is on, with a rough time from their last runs. No confirm page (nothing changes),
   and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
@@ -1202,8 +1207,10 @@ The jobs in detail:
 - **Running and queued** sits under the Run all buttons and is always there ("Nothing running or queued" when it is
   empty). It lists every job running or waiting now, whatever started it (its schedule, Run now, a Run all button, a
   re-check, a webhook): its place in the queue, what started it, and for the running one when it started and how long
-  so far. Under it, **Last Run all** lists the checks that button queued with waiting, running, done or failed and a
-  rough time left from each check's last run time; it stays an hour after the last one ends. The page reloads itself
+  so far. A check the last Run all queued is marked *from Run all*, with a rough time left from each check's last run
+  time; the line above the table says how many are still to run. Its finished checks (done, failed, not run) follow
+  in the same table, so each job is listed once; they stay an hour after the last one ends. Columns with nothing in
+  them (place, started by, time) are left out. The page reloads itself
   every ten seconds while something runs; Refresh reloads it by hand. It only reads.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the read-only check behind it a minute later (several presses in a row queue one run; a check already queued
@@ -1220,7 +1227,7 @@ The jobs in detail:
   back) until then; if the check finds it again it says **Still found after the fix**.
 - **Run now** is offered for every read-only job (the config check, edits in the arrs, the Apps check, the audit and
   every report job, 35 in all: `RUN_NOW` in service.py), once per job per 2 minutes; while it cools down the button
-  says when it is ready ("Run now (ready in 2 min)") with the reason beside it. detect-deletions gets it only once it is on (it sends only Refresh). Jobs that
+  is greyed, with two quiet lines under it: when it is ready ("Ready in 2 min.") and why. detect-deletions gets it only once it is on (it sends only Refresh). Jobs that
   write (the upgrade search, repair-imports, queue-clean, plex-addedat, media-addedat, leaving-soon, qbit-tag,
   qbit-signals, qbit-category, space-pause and mover-pause) have none, and the ones that write on their own are held
   while the config can't be read. A Run now config check unblocks an upgrade search held by a failed config check,

@@ -35348,17 +35348,16 @@ def fmtkeep_state(cs):
 def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     """the choice buttons a format row shows: every allowed choice but the one it has now, always in one order (Keep,
     Stop scoring, Decide later: the columns line up from row to row, G1 S10); first: the recommended choice, marked
-    (pri rowpri) with a small "recommended" tag after the buttons"""
+    (a filled pri button; its aria label says recommended)"""
     lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
     lab.update(labels or {})
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
+    # the recommended one is the filled button (its aria label says "recommended"): no tag beside it
     return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c],
-                             "small pri rowpri" if c == first else "small",
+                             "small pri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
                                                           f"{name} in {n}")
-                   for c in order) + (f"<span class='pill p-rec fkrecp' aria-hidden=true title='We recommend "
-                                      f"{_e(lab[first])}'>recommended: {_e(lab[first].split(' it')[0].lower())}</span>"
-                                      if first in order else "")
+                   for c in order)
 
 
 # names of TRaSH formats that rank release groups or codecs: what a plan from before 1.0.4 (no conditions in it) is
@@ -35566,12 +35565,12 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
     undecided = fmt_undecided(pd, staged)
     n_left = sum(len(v) for v in undecided.values())
     one = f_total == 1
-    out = [f"<div class=fmtblock id=formats>{flash_top}<h3>{FMT_OPTIONAL_HEAD}</h3>"
-           f"<p>{plural(f_total, 'format')} in your profiles {'was' if one else 'were'} not made by Optimizearr and "
-           f"still {'adds' if one else 'add'} points. <b>Leaving {'it' if one else 'them'} is safe:</b> the plan "
-           f"keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}. One that ranks release groups or "
-           "codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place does "
-           "this). Each row marks the choice we recommend (its bold button, and the green tag).</p>",
+    out = [f"<div class=fmtblock id=formats>{flash_top}<h3>{FMT_OPTIONAL_HEAD}</h3><ul class=fmtfacts>"
+           f"<li>{plural(f_total, 'format')} in your profiles {'was' if one else 'were'} not made by Optimizearr and "
+           f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
+           f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
+           "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
+           "does this).</li><li>The filled button on each row is the choice we recommend.</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
@@ -35677,6 +35676,8 @@ def plan_has_nothing(pd, pl):
 
 
 NOTHING_TO_APPLY = "Everything is applied: Radarr and Sonarr match your settings."
+# the same, while the plan holds some moves back (Held back until you fix it, under it): never "everything"
+NOTHING_ELSE_TO_APPLY = "Everything else is applied. Some changes are held back until you fix them (below)."
 
 
 def answer_html(text, tone="", extra=""):
@@ -35803,7 +35804,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = "warn", f"{fresh[1]} {fresh[2]}"
     elif nothing:
         pnote = changes_profiles_note(cs)
-        tone, text = ("plain" if held or pnote else "ok"), NOTHING_TO_APPLY
+        tone, text = ("plain" if held or pnote else "ok"), (NOTHING_ELSE_TO_APPLY if held else NOTHING_TO_APPLY)
         flash = pnote + flash
     else:
         tone, text = "", changes_ready_words(pd, pl, 0 if plan_out_of_date(cs, pl) else
@@ -70280,6 +70281,14 @@ CSS += (
     "table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);border-color:var(--accent);"
     "color:var(--onfill)}table.fixt tr:has(div.lrow) button.pri.rowpri:hover{background:var(--prih);"
     "border-color:var(--prih)}table.fixt tr:has(div.lrow) button.pri.rowpri .wt{color:inherit;opacity:.8}"
+    # Changes' optional formats: the recommended choice is a filled button (the table's rule makes row buttons
+    # outline); the facts above the table one a line
+    "table.fmttab td button.pri.fkrec{background:var(--pri);border-color:var(--accent);color:var(--onfill)}"
+    "table.fmttab td button.pri.fkrec:hover{background:var(--prih);border-color:var(--prih)}"
+    "ul.fmtfacts{margin:4px 0 8px;padding-left:20px}ul.fmtfacts>li{margin:2px 0}"
+    # the Profiles-vs-plan note when the plan is the newer read: neutral (nothing to fix), a line a fact
+    "div.note#profiles-vs-plan{border-left:3px solid var(--line2);padding:2px 0 2px 12px;margin:8px 0}"
+    "div.note#profiles-vs-plan>p{margin:2px 0}"
     # To fix: a What to do's first sentence, then its steps one a line
     "ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}"
     # To fix: a folded What to do's links, on their own line under Read more
@@ -70611,9 +70620,10 @@ def profiles_plan_note(n, libs_n, read_at, plan):
                 f"{when_text(read_at)}), after the last plan ({when_text(plan['at'])}) found nothing to "
                 "change: run the plan again on <a href='/changes'>Changes</a> to include them.</p>")
     seen = when_text(read_at) if read_at else "an older one"
-    return (f"<p class=warn id=profiles-vs-plan>Profiles' last read ({seen}) lists {what} that differ from your "
-            f"config, but the plan from {when_text(plan['at'])}, which read the arrs later, found them matching. "
-            "Check again on <a href='/profiles'>Profiles</a> reads them now.</p>")
+    # nothing to do here (the newer read found them matching): a plain note, one fact a line
+    return (f"<div class=note id=profiles-vs-plan><p>Profiles' last read ({seen}) lists {what} that differ from your "
+            f"config.</p><p>The plan from {when_text(plan['at'])} read the arrs later and found them matching.</p>"
+            "<p>Check again on <a href='/profiles'>Profiles</a> reads them now.</p></div>")
 
 
 def changes_profiles_note(cs):
