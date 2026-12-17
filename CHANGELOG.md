@@ -144,6 +144,10 @@ same write you already had, one press for several titles, behind a confirm page 
 - Smaller: a Settings save no longer fails on `"notify": null`; a Leaving Soon episode with no id no longer stops the
   season delete; one name in two Unicode forms is one folder for coverage; the out-of-date lists keep their spacing on
   a desktop; Running and queued fits a phone; a read Read more leaves the tab order; "no estimate yet" without "left".
+- **Scored down by a file-only format (new, read-only):** a format that matches only a stored file (one named for a
+  `.mp4` container, say) scores your file below the same name as a release, so the arr shows an upgrade the new copy
+  can't keep. `audit`, `why-not`, `sweep --preview` and To fix → Suggestions now name such files; nothing is skipped
+  or changed.
 - **LQ groups:** a release from `YTS MX` (a space, not a dot) is now low quality like `YTS.MX`. Radarr read the group that way, so it scored 0 and looked like an upgrade over a YIFY file.
 
 **Docs**

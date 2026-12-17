@@ -1837,6 +1837,7 @@ FIX_AREAS = collections.OrderedDict([
     ("mislabeled-remux", "Encodes the arr holds as Remux"),
     ("import", "Files that look broken (import check)"), ("language", "Audio language"), ("hdr", "4K HDR"),
     ("group", "Release group stored wrong"), ("size", "Encodes far smaller than their group's norm"),
+    ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("loops", "Looping titles: replaced with worse, or back and forth"), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing found"),
@@ -1859,7 +1860,7 @@ FIX_TABS = collections.OrderedDict([
     ("problems", ("Problems", ("problem", "queue", "drift", "health", "misscored", "mislabeled-remux", "import",
                                "language", "loops",
                                "usenet", "decode", "safety"))),
-    ("suggestions", ("Suggestions", ("hdr", "group", "size", "newgroups", "trash", "dict", "search", "lqcand", "plex",
+    ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "newgroups", "trash", "dict", "search", "lqcand", "plex",
                                      "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup"))),
     ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
 ])
@@ -1877,7 +1878,7 @@ def tab_counts(counts):
 # areas whose job already alerts on its own (or that are problems): the hub doesn't alert for them again
 FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
-               "audit": ("misscored",), "queue-clean": ("queue",), "search-report": ("search",),
+               "audit": ("misscored", "fileonly"), "queue-clean": ("queue",), "search-report": ("search",),
                "scorecard": ("lqcand",), "plex-check": ("plex",), "sub-audit": ("subs", "dubbed", "subscore"),
                "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),
@@ -10348,6 +10349,32 @@ class Service:
         inst = mm.get("instances") if isinstance(mm.get("instances"), dict) else {}
         return dict(mm, instances={str(k): v for k, v in inst.items() if isinstance(v, dict)})
 
+    FILE_ONLY_FIX_MAX = 50           # To fix rows per library for files scored down by a file-only format
+
+    def file_only_fix_rows(self, add):
+        """To fix → Suggestions: files the last audit found scored down by a format only a stored file can carry
+        (arrtool file-only-penalty.json). Words only: no button, nothing to send (a search can't fix these)"""
+        try:
+            with open(os.path.join(self.state_dir, arrtool.FILE_ONLY_FILE)) as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            return
+        insts = (self.cfg or {}).get("instances") if isinstance(self.cfg, dict) else None
+        for n, v in sorted(d.get("instances").items()) if isinstance(d, dict) and isinstance(d.get("instances"),
+                                                                                              dict) else []:
+            if not isinstance(v, dict) or not isinstance(v.get("rows"), list) or \
+                    (isinstance(insts, dict) and n not in insts):
+                continue
+            app = v.get("app") if v.get("app") in ("radarr", "sonarr") else "the arr"
+            for r in [x for x in v["rows"] if isinstance(x, dict)][:self.FILE_ONLY_FIX_MAX]:
+                words = arrtool.file_only_words(app, r)
+                sn = f" S{_int(r.get('season')):02d}" if _int(r.get("season")) else ""
+                yr = f" ({_int(r.get('year'))})" if _int(r.get("year")) else ""
+                add("fileonly", n, f"{_int(r.get('item'))}:{_int(r.get('file_id'))}",
+                    f"{str(r.get('title') or '?')[:200]}{yr}{sn}", words[0], " ".join(words[2:]),
+                    link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None,
+                    why=words[1:2] + ([f"File: {str(r.get('file'))[:200]}"] if r.get("file") else []))
+
     def report(self, kind):
         """the last result a report job saved (queue, upgrades, import-check, trash), or None"""
         try:
@@ -13516,6 +13543,7 @@ class Service:
                     + ([f"Grabbed as: {grabbed}"] if grabbed else []),
                     cmd=self.cli_line(["repair-quality", "--only", n]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
+        self.file_only_fix_rows(add)
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
@@ -42513,7 +42541,7 @@ def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=
         out.append(f"<section class=mut>No movie or series matches “{_e(res.get('query') or title)}”"
                    f"{' (with that year)' if '(' in str(res.get('query') or title) else ''}.</section>")
     for t in titles:
-        out.append(why_not_card(t, libs, ov, back))
+        out.append(why_not_card(t, libs, ov, back) + why_not_file_only_html(t))
     if res.get("sweep_waiting"):
         word, plain, _d = sweep_reason_words("waiting", res["sweep_waiting"])
         out.append(f"<section class={'mut' if word in SWEEP_NORMAL_WAITS else 'warn'}>The upgrade search's last "
@@ -42524,6 +42552,23 @@ def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=
     out.append(f"<p class=mut><a href='/search'>← Upgrade search</a> · <a href='{_e(again)}'>Check again</a> · "
                "<a href='/system/logs?job=sweep'>Upgrade search log</a></p>")
     return page("Why not", "".join(out), current="/search")
+
+
+def why_not_file_only_html(t):
+    """Why not: the title's files scored down by a format only a stored file can carry (arrtool file_only_for_item),
+    one point per line. Words only"""
+    rows = [r for r in t.get("file_only") if isinstance(r, dict)] if isinstance(t.get("file_only"), list) else []
+    if not rows:
+        return ""
+    app = t.get("app") if t.get("app") in ("radarr", "sonarr") else "the arr"
+    out = []
+    for r in rows[:5]:
+        f = f": {_e(str(r.get('file'))[:200])}" if r.get("file") else ""
+        out.append(f"<p><b>{_e(arrtool.FILE_ONLY_SECTION)}</b>{f}</p><ul>"
+                   + "".join(f"<li>{_e(w)}</li>" for w in arrtool.file_only_words(app, r)) + "</ul>")
+    if len(rows) > 5:
+        out.append(f"<p class=mut>{_e(plural(len(rows) - 5, 'more file'))} like this.</p>")
+    return "<section class=warn>" + "".join(out) + "</section>"
 
 
 def render_search_caps(caps):
