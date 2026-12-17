@@ -72,7 +72,9 @@ class Rows(unittest.TestCase):
         self.assertNotIn("type=checkbox name='spk~films-4k", ro)
         # the field still goes with the form (a greyed field that didn't would empty the saved names)
         self.assertIn("<input type=hidden name='sp_films-4k' value='UHD'>", ro)
-        self.assertNotIn("disabled", ro.split("<td>", 3)[3].split("</td>", 1)[0])
+        cell = next((c.split("</td>", 1)[0] for c in ro.split("<td>") if "name='sp_films-4k'" in c), None)
+        self.assertIsNotNone(cell, "the cell that holds the hidden field was not found")     # not a fixed cell number
+        self.assertNotIn("disabled", cell)
         # a Read only row staged to Managed: the pick counts now, with its boxes or field
         v = view()
         v["modes"]["films-4k"]["staged"] = ("addon", None, "uhd")
