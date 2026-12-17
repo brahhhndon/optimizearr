@@ -165,6 +165,40 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   refuse the key when the config loads. The pre-apply backup holds the definitions (and the profiles), and restore
   writes them back. No schedule writes it: only the owner's apply.
 
+### The file marker and its two-round rollout (1.0.9)
+
+No new write shape: the 1.0.9 formats (`File on disk`, the three `x264 Bluray size` formats, `x264 Bluray (other group,
+release)`, `x264 kept (listed group)`, `x264 kept WEB file, no service tag`, and the file-only condition on the Large
+x264 formats) are ordinary custom-format and profile-score writes through plan → apply → verify. Only a **tiered**
+(Managed) library gets them; ladder, add-on and Read only libraries get nothing new. `File on disk` scores 0
+everywhere.
+
+- **Round 1.** `plan` finds no `File on disk` (or one whose condition differs) and plans only that format and its
+  0-point profile items. Everything else is held and printed as one note ("held until round 2: N format, M profile
+  changes (the file marker must be proven first)"). Applies to a new library too. It changes no score.
+- **Round 2.** With the marker there and the rest missing, `plan` reads the live arr first (GETs it already uses:
+  `/customformat`, `/moviefile` or `/episodefile`, `/parse`): up to 3 stored files list `File on disk`, and `/parse` of
+  a test release title, with and without `.mkv`, does not. Pass: the full desired state is planned. Fail: `plan`
+  **refuses** (`Abort`) and says which check failed and the way out, `instances.<name>.features.file_marker: false`
+  (keeps 1.0.9 without the size rules and without the marker; nothing has changed). A library with no file yet
+  proceeds with a note, and `verify` checks the marker once one exists. `apply` re-checks right before it writes
+  round 2. Everything is stateless: the stage is read from the live arr each time and is part of the plan's hash.
+- **Between the rounds** `verify` runs its usual cases plus X9 a, b and d, passes with `warn ROLLOUT: round 2 of 2
+  pending on <library>: plan and Apply again` and prints `VERIFY PASSED - sweep unlocked ... (rollout round 2
+  pending: <libraries>)`; that is safe because round 1 changes no score. `drift` exits 1 ("changes pending", rollout
+  round 2 pending): never "done".
+- **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
+  every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
+  group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
+  of `File on disk`, `Large x264 (other group)`, `Large x264 Bluray source`, `x264 kept (listed group)`; e. one big
+  unknown-group x264 file lists `Large x264 (other group)` (a note if none); f. a count of files whose extension is
+  not in the marker's list (they score as releases; a note, never a failure). Any failure: VERIFY FAILED, sweep
+  locked.
+- `large264: false` on an instance removes the three Large formats and the lift only; `features.file_marker: false`
+  removes every format above and the file-only condition, and keeps the re-scored x264 tiers, Hulu and LEGACY264.
+- The `dist/` exports for Recyclarr, Configarr and Profilarr are not gated: importing them gives file-only Large x264
+  and the size rules at once, in one sync.
+
 ## The page's own config (Settings)
 
 - A config save (Schedule, Notifications, General, Integrations, Rules, **Turn on and run now…**, **Turn delete on…**,

@@ -276,14 +276,14 @@ purple, …): [FAQ](docs/FAQ.md#small-things-that-save-you-hours).
 ## The ladder
 
 The default ladder puts **x265 first: the smallest file that still looks good**. Good x264, lossless audio and big
-encodes are kept from being replaced by worse ones. Small bonuses (edition, streaming service, repack, Bluray
+encodes you already own are kept from being replaced by worse ones. Small bonuses (edition, streaming service, repack, Bluray
 source) only break ties.
 
 | Score | What lands here |
 |---:|:---|
 | 5200–&#8288;3200 | **Top and very good x265 encoders** |
-| 2950–&#8288;2200 | **Good and decent x265**, big x264 encodes from unknown groups |
-| 1800–&#8288;1100 | **x264**, ranked by group quality |
+| 2950–&#8288;2200 | **Good and decent x265**, big x264 files you already own from unknown groups (2450) |
+| 1800–&#8288;1700 | **x264**, ranked by group quality (a new big x264 Bluray from an unknown group scores about 1300) |
 | 650–&#8288;600 | **Small x265 files**, when nothing better exists |
 | −500&nbsp;/&nbsp;−900 | **AV1 and VVC**, last resort only |
 | −10000 | **Blocked**: fakes, low-quality groups, 3D, wrong-language dubs (HDR/DV on 1080p is −20000) |
