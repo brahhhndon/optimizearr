@@ -246,6 +246,9 @@ def short_key_words(slot):
 
 
 # the row buttons that only read (a timeout there changed nothing); every other one sent something
+# Report only (owner decision 1.0.9): the Skip family writes only this tool's own state (sweep-meta.json and the
+# journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
+ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series")
 ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
              "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
 
@@ -67311,7 +67314,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
-            if svc.report_only_on() and f.get("do") not in ACT_READS:
+            if svc.report_only_on() and f.get("do") not in ACT_READS + ACT_REPORT_ONLY_OK:
                 return self._refused_page(409, REPORT_ONLY_REFUSAL, back=back or "/")
             if (f.get("do") in CONFIRM_ACTS or grab_needs_confirm(f)) and f.get("confirmed") != "1":
                 f.pop("files", None)                         # a rename's files come from its preview, never the form

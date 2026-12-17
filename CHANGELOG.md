@@ -27,8 +27,8 @@ same write you already had, one press for several titles, behind a confirm page 
   **Unmonitor the ticked…** and **Skip the ticked for 30 days…**, each only where a row has that single button.
 - Each press lists every command on a confirm page first, sends only what it listed, re-checks each title, and is capped
   (40 skips, 10 searches or unmonitors, 20 rescans or Plex refreshes). It needs a page password set and you logged in
-  (nothing to type per press), the buttons that write to an app never run while Report only is on (Skip only hides
-  rows here and still works), and none of them deletes or moves a file.
+  (nothing to type per press), the buttons that write to an app never run while Report only is on (Skip, single and
+  bulk, only hides rows here and still works), and none of them deletes or moves a file.
 - So a bulk button can't be pressed by accident, its confirm has a tick box with the count (*I checked the list: search
   these 3 titles*) and the button names it too (**Search 3 titles**). Nothing to type. Without the tick nothing is sent
   and the confirm shows again with one line saying so; arrtool refuses a bulk command without it as well.

@@ -393,8 +393,8 @@ find anything.
     Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every command on a confirm
     page first, then sends each one as its row's own button would, with a cap a press (10 searches or unmonitors, 20
     rescans or Plex refreshes, 40 skips). Its button needs the tick box *I checked the list: search these 3 titles*;
-    without it nothing is sent. While Report only is on, only **Skip the ticked for 30 days…** works (it writes
-    only this tool's own state); the others are refused. Dubbed and Foreign-language have
+    without it nothing is sent. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
+    own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
     **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
     until you turn it on).
   - **Hidden** above the list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New
@@ -1300,8 +1300,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 
 - **Report only** (General): one switch that holds every writer at once, for troubleshooting. While it is on, a
   banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
-  something is refused ("Report only is on"), except To fix's **Skip the ticked for 30 days…** (it only hides rows
-  here); each job keeps its own setting. Turning it on is a plain save; turning
+  something is refused ("Report only is on"), except Skip: a row's **Skip in upgrade search** (and Stop skipping)
+  and To fix's **Skip the ticked for 30 days…** still work, because they only hide rows here and never write to an
+  app; each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
   a field of the General card (its one **Save general…** sets it; nothing goes into the config).

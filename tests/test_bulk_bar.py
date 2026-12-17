@@ -338,6 +338,46 @@ class Http(D.HttpBase):
         self.assertNotIn(S.FIX_BULK_ACT_POST, S.REPORT_ONLY_POSTS)
         self.assertEqual(S.FIX_BULK_REPORT_ONLY_KINDS, {"snooze"})
 
+    def test_report_only_lets_the_single_skip_through(self):
+        # owner decision 1.0.9: the row's own Skip and Stop skipping work under Report only (this tool's own state,
+        # never an app); every other /act that isn't a read is refused, an unknown do included
+        ck = self.login()
+        self.svc.cfg["report_only"] = {"enabled": True}
+        self.svc.cfg["instances"]["sonarr"] = {"app": "sonarr", "url": "http://s"}
+        base = {"instance": "radarr", "item": "3", "title": "Made Up 3", "back": "/fix"}
+        tv = {"instance": "sonarr"}
+        for do, extra in (("snooze", {"days": "30"}), ("unsnooze", {}), ("snooze-series", dict(tv, days="30")),
+                          ("unsnooze-series", tv)):
+            with self.subTest(do=do):
+                self.ran = []
+                self.svc.act_times.clear()
+                self.svc.act_at.clear()
+                code, body, _ = self.req("POST", "/act", ck, dict(base, do=do, **extra))
+                self.assertNotIn("Report only is on", body.decode(), do)
+                self.assertNotEqual(code, 409, do)
+                self.assertEqual(len(self.ran), 1, (do, code, body[:300]))     # sent to arrtool, as ever
+                self.assertIn(f"--do={do}", self.ran[0])
+        self.ran = []
+        for do in ("search", "subs", "refresh", "plex-refresh", "unmonitor", "monitor", "delete-file", "grab",
+                   "nope", ""):
+            with self.subTest(do=do):
+                code, body, _ = self.req("POST", "/act", ck, dict(base, do=do))
+                self.assertEqual(code, 409, do)
+                self.assertIn("Report only is on", body.decode())
+        self.assertEqual(self.ran, [])
+        self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series"))
+        # arrtool agrees: these write sweep-meta.json and the journal only (no connect, no client), and a bulk
+        # press of them passes its Report only check
+        src = inspect.getsource(T.cmd_act_send)
+        skip = src[src.index('if do in ("snooze-series", "unsnooze-series"):'):src.index('if do == "ls-keep":')]
+        self.assertNotIn("connect(", skip)
+        for fn in (T.sweep_snooze, T.sweep_snooze_series):
+            body = inspect.getsource(fn)
+            self.assertNotIn("connect(", body)
+            self.assertNotIn("Client(", body)
+            self.assertIn("save_meta(", body)
+        self.assertTrue(set(T.BULK_REPORT_ONLY_OK) <= set(S.ACT_REPORT_ONLY_OK))
+
     def test_report_only_lets_only_skip_through(self):
         # owner decision 1.0.9: under Report only, Skip the ticked for 30 days… works (it writes only this tool's
         # own state, never an app); every other kind, and a kind that isn't one, is refused, confirm page included
