@@ -3,7 +3,75 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Unreleased (1.1.0)
+## Version 1.1.0 (2026-12-18)
+
+The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every
+page still works fully with script off, and every write still goes through its gate on the server. Also a state
+database, faster pages, a stricter check on confirmed writes, and the two big files split into parts. No new write
+to an arr or a client, and nothing turns itself on.
+
+**The page script (works without it)**
+- The page now loads one small script of its own, served from the container (Preact 11.3.0 and htm 3.1.1, vendored
+  with their licenses; their hashes are pinned in `ui/js/vendor/MANIFEST.json`). No CDN, no build step, nothing from
+  Node in the image.
+- A page with the script gets its own security header: scripts from the page only, no inline script, no eval,
+  Trusted Types on. Pages without it (confirm pages, login, password and setup-code pages, a secret shown once) keep
+  the old script-free header.
+- The script may send only a short fixed list of requests in place (`JS_POSTS`); any other request from script is
+  refused, and a confirmed write (a confirm page's button, a danger tick box) never comes from script.
+- Without the script every page works as in 1.0.10, and the release check runs every page both ways.
+
+**Live updates (with the script)**
+- The sidebar badges, the running pill and Tasks' Running and queued list stay current (a small read every few
+  seconds, paused while the tab is hidden), instead of the whole page reloading.
+- When a page's own data changes, a quiet **Updated: reload** link appears beside its heading. Pages never reload on
+  their own, except the Working… page once its result is in.
+- Logs follow new lines as they arrive (secrets hidden as on the log page; at most 8 open at once, 2 per address).
+- With script off, pages keep their timed refresh as before.
+
+**Fewer page loads (with the script)**
+- Hide / Show again on To fix (with its Undo), Run now on Tasks, Stop on the upgrade search, Up/Down (and a legacy label's Place) on Ranks →
+  Organize and the Changes staging buttons work in place, with a short message on the page. Each keeps its own check,
+  cap and journal on the server.
+- Interactive Search shows its progress in the button.
+- Settings → Schedule shows when a job would run as you type its time; Profiles' size fields say when min,
+  preferred and max are out of order; number fields show their limits under the field.
+- An in-page confirm dialog is built but **off** (`service.confirm_dialog`): it is for HTTPS or localhost only and
+  waits for a check in Chrome, Firefox and Safari.
+
+**Power features (with the script)**
+- **Drag to rank** on Ranks → Organize, by mouse, finger or keyboard, with the new score and the files below each
+  cutoff shown while you drag. A drop picks the place; you still press Place.
+- **Jump to** in the header: page names and titles as you type; a pasted release name offers Explain.
+- **Keys**: `/` goes to Find and `?` lists the keys. On To fix, `j`/`k` move between rows, `o` opens the title and
+  `e` Explain; `s` and `h` move to the row's Search or Hide button for you to press.
+- **Trends**: values under the pointer, and a larger chart with lines you can turn on and off.
+- **What if** preview on Ranks, answered in place.
+- **Long lists** (Storage's space hogs, Upgrades) draw only the rows on screen, with a filter and a **Show every row**
+  button.
+
+**Faster pages**
+- The To fix list, the problem count and the sidebar are worked out once per change, not on every request, and an
+  unchanged Status, To fix or Changes page is answered from the browser's copy. On a large demo library the main
+  pages load two to three times faster.
+- Jobs start in about 0.08 s instead of 0.3 s: the tool's code is compiled once, when the image is built.
+
+**Setup and help**
+- **Your formats and the ladder** (`/wizard?map=1`, linked from the wizard's last page): for each library, what the
+  plan will do with every format it already has (kept, replaced, renamed, held, deleted), what the ladder adds and
+  which profiles get Upgrades Allowed. Read only; each row links to the control that changes it.
+- **Room for your own formats** on Profiles: how many points your own formats may add in each Managed library (20 on
+  Radarr, 40 on Sonarr), which formats use it, and a plain warning when they go past it. Read only.
+- **HTTPS**: a new guide ([docs/https.md](docs/https.md)) for SWAG, Nginx Proxy Manager, Caddy and Traefik, and a
+  quiet line on Settings → General when the page is opened over plain HTTP from another machine.
+
+**Safety**
+- **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that
+  wasn't a person's own press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it
+  instead; `"report"` is the default until the three-browser check. Requests without Fetch Metadata (plain HTTP on
+  the LAN, curl) work as before.
+- The confirm endpoints that take a one-step `confirmed=1` from a logged-in script are listed in
+  docs/write-gates.md.
 
 **State database**
 - A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends
@@ -30,6 +98,16 @@ minor, and 2.0.0 is kept for a major update.
 - Copy buttons beside the commands to paste and the full paths.
 - A Full width switch in the header (the Settings → General choice, a cookie for this browser).
 - Add a notification target sends only the fields of the type you picked.
+
+**Under the hood**
+- service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
+  so `python3 arrtool.py …` and every command work as before. The write gates live in `arrtool_parts/gates.py`.
+- The page's CSS moved out of Python into `ui/css/`; the served stylesheet was checked byte for byte at the move.
+- CI checks Python with ruff (syntax and pyflakes rules) and the script with Node (syntax, types, lint and unit
+  tests); Node is used only in CI and development.
+- The release layout check loads every page with script on and with script off, and fails on console errors, CSP
+  errors or a script that doesn't load.
+- The CI test job may run 45 minutes (from 1.0.10's last fix).
 
 ## Version 1.0.10 (2026-12-17)
 
