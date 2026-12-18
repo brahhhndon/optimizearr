@@ -188,6 +188,25 @@ class Rules(unittest.TestCase):
         self.assertEqual([x["sel"] for x in f], ["div.x > button"])
         self.assertIn(L.rule_cut, L.RULES)
 
+    def test_a_wall_of_text(self):
+        def w(chars, lines, inrow=True):
+            return {"sel": f"td > div.v{chars}x{lines}", "chars": chars, "lines": lines, "w": 300, "inrow": inrow,
+                    "text": "radarr, radarr-anime, radarr-classics"}
+        walls = [w(L.WALL_MAX_CHARS + 1, 2), w(150, L.WALL_MAX_LINES + 1, False), w(L.WALL_MAX_CHARS, L.WALL_MAX_LINES)]
+        f = L.rule_wall({"vw": 1400, "walls": walls})
+        self.assertEqual([x["sel"] for x in f], [walls[0]["sel"], walls[1]["sel"]])
+        self.assertIn("in a table row", f[0]["detail"])
+        self.assertIn("in a card", f[1]["detail"])
+        # on a phone every sentence wraps: only the characters count there
+        self.assertEqual([x["sel"] for x in L.rule_wall({"vw": 390, "walls": walls})], [walls[0]["sel"]])
+        self.assertIn(L.rule_wall, L.RULES)
+
+    def test_the_realistic_demo_is_checked_by_default_on_its_own_pages(self):
+        self.assertEqual(L.DEMOS["realistic"], ["--unraid", "--big", "--out-of-step"])
+        self.assertIn("realistic", L.DEFAULT_DEMOS)
+        self.assertIn("/system/tasks", L.DEMO_PAGES["realistic"])
+        self.assertIn("  wall ", L.__doc__)
+
     def test_the_second_look_ticks_rows_and_turns_the_light_theme_on(self):
         self.assertIn("for (const b of document.querySelectorAll('input.bsel')) b.checked = true;", L.MEASURE_JS)
         self.assertIn("D.dataset.theme = 'light';", L.MEASURE_JS)
@@ -276,6 +295,23 @@ class RealPage(unittest.TestCase):
             ch.close()
         self.assertEqual(found["clamped"], [])
         self.assertEqual(len(found["open"]), 1, found["open"])
+
+
+@unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")
+class RealWalls(unittest.TestCase):
+    def test_a_joined_list_in_a_cell_is_a_wall_and_code_or_a_short_line_is_not(self):
+        names = ", ".join(f"The Amber Frontier {i} (19{60 + i})" for i in range(12))
+        page = ("<style>td{width:400px}</style><section><table><tr><td><div id=long>" + names + "</div></td>"
+                "<td><div id=short>radarr, sonarr</div></td></tr></table><pre id=log>" + names + "</pre>"
+                "<p id=card>" + names + "</p></section><p id=outside>" + names + "</p>")
+        ch = L.Chrome()
+        try:
+            ch.viewport(1400)
+            ch.load("data:text/html;base64," + base64.b64encode(page.encode()).decode())
+            f = L.rule_wall(json.loads(ch.evaluate(L.MEASURE_JS + "(false)")))
+        finally:
+            ch.close()
+        self.assertEqual(sorted(x["sel"] for x in f), ["div#long", "p#card"])
 
 
 @unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")

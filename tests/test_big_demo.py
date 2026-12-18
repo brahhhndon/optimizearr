@@ -837,7 +837,10 @@ class LegacyImportTag(unittest.TestCase):
         legacy = [r for r in M.ALL_FILES if r["path"][:-4].rsplit("-", 1)[-1] in M.LEGACY_SCORE]
         self.assertTrue(legacy)
         for r in legacy:
-            self.assertEqual(r["score"], M.LEGACY_SCORE[r["path"][:-4].rsplit("-", 1)[-1]], r["path"])
+            # the label's own score, plus what arrtool's other formats add to that file (x264 kept, size bands)
+            self.assertGreaterEqual(r["score"], M.LEGACY_SCORE[r["path"][:-4].rsplit("-", 1)[-1]], r["path"])
+            self.assertEqual(r["score"], M.demo_score(r["lib"], os.path.basename(r["path"]), r["size"], None),
+                             r["path"])
         r = next(r for r in legacy if r["lib"] == "radarr" and r["path"].endswith("-LEGACY265.mkv"))
         f = M.title_info("radarr", r["item"])["files"][0]
         self.assertEqual(f["formats"][0], "Legacy import x265")

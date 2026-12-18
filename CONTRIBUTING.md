@@ -84,6 +84,7 @@ For reviews, two flags make the demo look like a real-sized install (not for the
 python3 docs/screenshots/make.py --unraid --big                  # just applied, nothing staged
 python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
 python3 docs/screenshots/make.py --unraid --big --jellyfin       # with a connected Jellyfin beside Plex
+python3 docs/screenshots/make.py --unraid --big --out-of-step    # every library out of step, long error lists
 ```
 
 - `--unraid`: the local connection (the apps found in a made-up appdata folder), the cache, mover and parity checks
@@ -93,6 +94,17 @@ python3 docs/screenshots/make.py --unraid --big --jellyfin       # with a connec
   Allowed Hosts warning, Leaving Soon and quarantine off, no notification target, Plex with no library picked, and a
   job result stored the way 1.0.1 stored it. `--state applied` (its default) is just after an Apply; `--state staged`
   is the README's mid-review Changes.
+
+`--out-of-step` (only with `--big`) is a real server on a bad morning: the eight Managed libraries out of step with the
+plan (verify and drift fail, two of them with another tool writing), the two read-only movie libraries down, and
+import-check stopped twice by one library's long exact error. The three jobs run through the service's own `run_job`,
+so Status' Broken now, Tasks' failed rows and To fix's Problems carry the lists the service itself words
+(`big_demo(out_of_step=True)` in tests).
+
+File scores are worked out the way arrtool scores a file offline (its `ladder_file_scores`: the library's own formats
+matched against the name, group, size and height), so a demo score carries the bonuses (x264 kept, Bluray, size bands,
+the LEGACY labels), not only the rank's score; the upgrades' before and after scores are the same (`demo_scores` in
+`make.py`). Read-only libraries keep the arr's own made-up scores.
 
 `--jellyfin` (only with `--big`) connects a Jellyfin too: last night's date snapshot, a dry run of the date fix and
 the weekly check with two movies it lacks (`big_demo(jellyfin=True)` in tests). Both work with `--shoot` and
@@ -112,17 +124,25 @@ Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed 
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
 text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
-text, controls a box cuts off, sticky bulk bars that a scrolling card holds, and 5xx answers. Each page is looked at
+text, controls a box cuts off, sticky bulk bars that a scrolling card holds, walls of text (one block in a table row
+or card over about 220 characters, or over three lines at desktop widths: usually a list joined into a sentence), and
+5xx answers. Each page is looked at
 twice: as it loads, then with every fold open, every row ticked and the light theme on. Run it before
 every release, and after any page or CSS change; it must pass:
 
 ```bash
-python3 tools/layout_check.py                    # about three minutes; exit 1 on any finding
+python3 tools/layout_check.py                    # about four minutes; exit 1 on any finding
 python3 tools/layout_check.py --only /setup /fix # just these pages
 python3 tools/layout_check.py --demo broken --width 390 --json report.json
 ```
 
-Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` with the reason, never a looser rule.
+It starts three demos: normal, `--unraid --big`, and `realistic` (`--unraid --big --out-of-step`). The realistic one
+only changes Status, Tasks and To fix, so by default it is checked on its own short page list (`DEMO_PAGES`, about a
+minute); `--crawl` crawls it from `/` like the others.
+
+Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` with the reason, never a looser rule. A
+`wall` is fixed by breaking the list into rows or a fold, not by allowlisting it; only help prose a reader opens on
+purpose (a job's More fold) is allowlisted.
 
 ## Pull requests
 

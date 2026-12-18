@@ -7,8 +7,10 @@ data the screenshots use) on a free 127.0.0.1 port, drives headless Chrome over 
 websocket client below), crawls every same-origin GET link from / and measures each page at a desktop and a phone
 width. It exits 1 when any finding is not in ALLOWLIST. Run it before every release; it must pass.
 
-    python3 tools/layout_check.py                       # normal + big demos, 1400, 1280 and 390 px: the release check
+    python3 tools/layout_check.py                       # normal, big and realistic demos, 1400, 1280 and 390 px:
+                                                        # the release check
     python3 tools/layout_check.py --demo big --width 390
+    python3 tools/layout_check.py --demo realistic --crawl  # crawl the realistic demo too, not just its own pages
     python3 tools/layout_check.py --only /setup /fix    # just these pages (path or path?query), no crawl
     python3 tools/layout_check.py --json report.json    # the findings as JSON too ("-" for stdout)
     python3 tools/layout_check.py --root /some/checkout # check another tree's service.py with its own make.py
@@ -49,8 +51,19 @@ The rules (each finding names the page, the width, a CSS selector path to the el
   cut        A button, field, summary or a.btn that a box which hides its overflow (hidden or clip, so no scrolling
              reaches it) cuts by more than CUT_MIN_PX px either way: a control a reader can't see whole or can't
              reach. (The overlap rule leaves out what such a box hides; this one reports the control itself.)
+  wall       A wall of text: one text block (an innermost block box with text of its own and no block box inside it
+             that holds text) inside a table row or a card (a section) with more than WALL_MAX_CHARS characters, or,
+             at desktop widths, wrapped to more than WALL_MAX_LINES lines. On a phone (under WALL_PHONE_W px) only
+             the characters count, since every sentence wraps there. Code, logs and form fields are left out. Lists
+             joined into one sentence ("radarr, radarr-anime, radarr-classics ...") are what it finds; break them into
+             rows or a fold. Help prose a reader opens on purpose is in ALLOWLIST, each entry with its reason.
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
+
+The demos: normal (the README's), big (make.py --unraid --big: twelve libraries) and realistic (--unraid --big
+--out-of-step: every Managed library out of step with the plan, two read-only ones down, a job stopped by a long exact
+error). The first two are crawled; realistic only changes Status, Tasks and To fix, so it is checked on DEMO_PAGES
+(its own pages, about a minute) unless --crawl is given.
 
 The page itself runs no JavaScript (its CSP has no script source); the measurements run through Runtime.evaluate,
 which DevTools runs outside the page's CSP. Closed <details> folds are measured closed, then again open (all opened
@@ -85,12 +98,22 @@ CLIP_MIN_SHARE = 0.10
 HTTP_FAIL = 500
 STICKY_TOL = 2               # px a sticky header may sit below its table's top at scroll 0
 CUT_MIN_PX = 4               # px of a control a hiding box may cut (a border, subpixel rounding)
+WALL_MAX_CHARS = 220         # characters one text block in a table row or card may hold
+WALL_MAX_LINES = 3           # rendered lines it may wrap to (counted at desktop widths only)
+WALL_PHONE_W = 768           # below this viewport width only the characters count: every sentence wraps on a phone
 
 # a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
 # Next time under Run now) and a phone
 WIDTHS = (1400, 1280, 390)
-DEMOS = {"normal": [], "big": ["--unraid", "--big"], "broken": ["--broken"]}
-DEFAULT_DEMOS = ("normal", "big")
+DEMOS = {"normal": [], "big": ["--unraid", "--big"], "broken": ["--broken"],
+         # every library out of step with the plan and a job's long exact error: the long per-library lists
+         "realistic": ["--unraid", "--big", "--out-of-step"]}
+DEFAULT_DEMOS = ("normal", "big", "realistic")
+# demos checked on a fixed list of pages, not crawled: the realistic demo is the big one with its Status, Tasks and
+# To fix states changed, so only the pages those states reach are looked at again (about a minute, not three more).
+# --crawl crawls them from / like the others
+DEMO_PAGES = {"realistic": ["/", "/fix", "/fix?area=problem", "/fix?area=drift", "/system/tasks", "/system/logs",
+                            "/changes", "/apps", "/indexers"]}
 MAX_PAGES = 400              # per demo
 PER_SHAPE = 15               # pages per path and set of query keys (/title?lib=&id= has thousands)
 
@@ -101,6 +124,10 @@ SKIP_QUERY = re.compile(r"(?:^|&)(?:download|format|fmt)=")
 
 # Intentional cases: (rule, page regex, selector regex, reason). Each must say why the layout is right as it is.
 ALLOWLIST = [
+    ("wall", r"^/system/tasks", r"details\.jmore > div",
+     "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
+    ("wall", r".", r"details\.hcmd > p",
+     "the paragraph under a Command line fold that says what the command does: help prose, opened on purpose"),
 ]
 
 
@@ -409,7 +436,7 @@ MEASURE_JS = r"""
   const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
-               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: []};
+               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -509,6 +536,26 @@ MEASURE_JS = r"""
     if (cutw > 0 || cuth > 0)
       out.cut.push({sel: sel(el), w: Math.round(r.width), h: Math.round(r.height), cutw, cuth,
                     text: (words(el) || el.getAttribute('aria-label') || '').slice(0, 60)});
+  }
+  // walls of text: each innermost text block (a block box with its own text and no block box inside that holds
+  // text) inside a table row or a card (a section), with its characters and rendered lines. Code, logs and fields
+  // are left out: they are text to read as it is, not sentences
+  const WALLY = new Set(['block', 'list-item', 'table-cell', 'flow-root', 'table-caption']);
+  const ownText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const holdsBlock = el => [...el.querySelectorAll('*')].some(d => {
+    const dc = cs(d); return WALLY.has(dc.display) || dc.display === 'flex' || dc.display === 'grid' ||
+      dc.display === 'table' ? words(d).length > 0 : false; });
+  for (const el of all) {
+    const c = cs(el);
+    if (!WALLY.has(c.display) || !ownText(el) || !shown(el)) continue;
+    if (el.closest('pre,code,textarea,kbd,samp,select,script,style,svg')) continue;
+    const box = el.closest('tr,section');
+    if (!box) continue;
+    if (holdsBlock(el)) continue;
+    const t = words(el);
+    if (t.length < 120) continue;
+    out.walls.push({sel: sel(el), chars: t.length, lines: textLines(el, c), w: Math.round(el.clientWidth),
+                    inrow: box.tagName === 'TR', text: t.slice(0, 80)});
   }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
@@ -736,7 +783,24 @@ def rule_cut(m):
     return _outermost(out)
 
 
-RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut)
+def rule_wall(m):
+    out = []
+    phone = m.get("vw", 0) < WALL_PHONE_W
+    for w in m.get("walls", []):
+        long_ = w["chars"] > WALL_MAX_CHARS
+        tall = not phone and w["lines"] > WALL_MAX_LINES
+        if not (long_ or tall):
+            continue
+        why = " and ".join(x for x in (f"{w['chars']} chars" if long_ else "",
+                                       f"{w['lines']} lines" if tall else "") if x)
+        out.append(dict(rule="wall", sel=w["sel"],
+                        detail=f"a wall of text in a {'table row' if w.get('inrow') else 'card'} ({why}; "
+                               f"{w['chars']} chars on {w['lines']} lines, {w['w']}px wide): {w['text']!r}"))
+    return out
+
+
+RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
+         rule_wall)
 
 
 def check(m, overlap=True):
@@ -907,6 +971,9 @@ def main(argv=None):
     ap.add_argument("--demo", choices=sorted(DEMOS), action="append",
                     help=f"which demo (repeatable; default {', '.join(DEFAULT_DEMOS)})")
     ap.add_argument("--max-pages", type=int, default=MAX_PAGES, help="pages per demo (default %(default)s)")
+    ap.add_argument("--crawl", action="store_true",
+                    help="crawl every demo from /, also the ones checked on a fixed page list "
+                         f"({', '.join(DEMO_PAGES)})")
     ap.add_argument("--json", metavar="FILE", help="write the findings as JSON (- for stdout)")
     ap.add_argument("--root", default=ROOT, help="the checkout whose make.py and service.py to run")
     ap.add_argument("--quiet", action="store_true", help="no per-page progress")
@@ -921,11 +988,12 @@ def main(argv=None):
         for variant in variants:
             demo = Demo(variant, os.path.abspath(a.root))
             try:
-                fs, skipped, pages = run_demo(chrome, demo, variant, widths, only, a.max_pages, log)
+                pick = only or (None if a.crawl else DEMO_PAGES.get(variant))
+                fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log)
             finally:
                 demo.close()
             findings += fs
-            skipped_all[variant], pages_all[variant] = skipped, (only or pages)
+            skipped_all[variant], pages_all[variant] = skipped, (pick or pages)
     finally:
         chrome.close()
     for f in findings:
