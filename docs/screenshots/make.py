@@ -3570,10 +3570,10 @@ def big_media(svc, sd):
     if not VARIANT["jellyfin"]:
         return
     f = T.ms_files("jellyfin")
-    movies = {str(3000 + k): {"added": ts(400 + k)} for k in range(412)}
+    movies = {str(3000 + k): {"added": ts(400 + k)} for k in range(28)}
     shows = {str(5000 + k): {"added": ts(500 + k)} for k in range(190)}
     wj(os.path.join(sd, f["snapshot"]), {"at": at(0, 9), "sections": {
-        "1": {"title": "Movies", "type": "movie", "seen": 412, "items": movies},
+        "1": {"title": "Movies", "type": "movie", "seen": 28, "items": movies},
         "2": {"title": "Shows", "type": "show", "seen": 190, "items": shows}}})
     wj(os.path.join(sd, f["state"]), {"last_ok": None, "undone": {}})
     rows = []
@@ -3599,13 +3599,13 @@ def big_media(svc, sd):
     rep["counts"] = {k: len(rep[k]) for k in ("missing", "stale", "duplicates", "unmatched", "watched_lost",
                                               "shared_ids")}
     wj(os.path.join(sd, T.MS_CHECK_REPORT), {"at": at(1, 3), "servers": {"jellyfin": rep}})
-    # the Jobs fold and Tasks tell the same story: the snapshot ran last night (Movies 412 items, Shows 190), the
+    # the Jobs fold and Tasks tell the same story: the snapshot ran last night (Movies 28 items, Shows 190), the
     # weekly check yesterday (its findings exit 1, as arrtool's), in arrtool's own summary lines. The date fix stays
     # off and never ran on the schedule: its dry run above was typed by hand
-    seen = 412 + 190
+    seen = 28 + 190
     _job(svc, "media-snapshot", 9, 0, S.summary_of([f"JELLYFIN SNAPSHOT: {seen} item(s) in 2 library(ies)",
                                                     "MEDIA SNAPSHOT: done"]), 12,
-         log_lines=["  Movies                         movie 412 item(s) now, 412 remembered",
+         log_lines=["  Movies                         movie 28 item(s) now, 28 remembered",
                     "  Shows                          show  190 item(s) now, 190 remembered",
                     f"JELLYFIN SNAPSHOT: {seen} item(s) in 2 library(ies)", "MEDIA SNAPSHOT: done"])
     found = ", ".join(f"jellyfin {k.replace('_', ' ')} {v}" for k, v in rep["counts"].items() if v)

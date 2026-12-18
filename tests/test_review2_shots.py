@@ -43,12 +43,14 @@ class Stylesheet(unittest.TestCase):
         self.assertIn("html.js .tchart .tcbar>button.tcleg[aria-pressed=false] svg.tcsw{opacity:.3}", CSS)
 
     def test_no_second_green_line(self):
-        # c0 is the accent green; c3 was --ok, a second green: now violet, defined in both themes
-        self.assertIn("html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--violet);border-left-color:var(--violet)}", CSS)
-        self.assertIn("--violet:", _testenv.read(os.path.join(ROOT, "ui", "css", "light", "base.css")))
+        # c0 is the accent green; c3 was --ok, a second green: now the link blue with its own dashes (violet stays
+        # out of the page since B2), defined in both themes
+        self.assertIn("html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--link);border-left-color:var(--link)}"
+                      "html.js .tcl.c3{stroke-dasharray:12 3 2 3}", CSS)
+        self.assertIn("--link:", _testenv.read(os.path.join(ROOT, "ui", "css", "light", "base.css")))
 
     def test_space_hogs_fits_its_card(self):
-        self.assertIn("@media (min-width:1280px){table.hogs td:first-child .mut.hp{max-width:34ch}}", CSS)
+        self.assertIn("@media (min-width:1280px){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}", CSS)
 
     def test_the_dragged_row_is_lifted_not_dimmed(self):
         self.assertRegex(CSS, r"html\.js \.organize tr\.dragging\{opacity:1;[^}]*outline:2px solid var\(--accent\)")

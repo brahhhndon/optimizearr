@@ -78,7 +78,6 @@ ALLOWED = {
     "journal_change_words": (1, JOURNAL),
     "ladder_other_variants": (1, CELL),
     "lanes_recommended_words": (1, WORDS),
-    "lang_form_words": (1, WORDS),
     "list_text": (1, CELL),
     "loop_verdict": (1, CELL),
     "ls_keep_servers": (1, JOURNAL),
