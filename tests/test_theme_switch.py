@@ -272,7 +272,7 @@ class ViewerOwn(VR.Base):
         self.assertIn("Read-only viewer", page)
         self.assertIn("name=back value='/queue'", switch(page))
         posts = re.findall(r"<form\b[^>]*method=post[^>]*action='([^']*)'", page)
-        self.assertEqual(set(posts), {"/logout", S.THEME_POST})
+        self.assertEqual(set(posts), {"/logout", S.THEME_POST, S.WIDTH_POST})      # its own cookies only (A7)
 
     def test_viewer_sets_its_own_theme_and_width(self):
         before = _testenv.read(self.cpath)

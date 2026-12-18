@@ -149,6 +149,20 @@ to an arr or a client, and nothing turns itself on.
 - Run now, Check again and Wanted's Check again look like buttons.
 - Phone: the Status card is left-aligned, with Hide beside Next step. Row tick boxes, the Storage pager, the drag grip
   and Run now are at least 40 px to tap.
+- The header's Full width is on every page, About and the setup wizard's formats map too, and works with script
+  off. The page head is one height on every tab, so a page no longer jumps when you switch tabs.
+- Phone: the running pill is a dot beside Find, and a page's head buttons stay on one row that scrolls. Settings'
+  tabs scroll in one row too.
+- Phone: a strip that scrolls sideways fades at the edge that has more.
+- A path's Copy button sits on the path's line.
+- Queue: a row's state and buttons line up at the top, the release name wraps instead of being cut, and the ⓘ
+  button says Explain.
+- Short label columns (Upgrade search's kinds, rank names, Profiles' Set by Optimizearr, episode titles) no longer
+  wrap a word or two a line.
+- Every fold heading has one look: plain text with its arrow, never blue or underlined like a link. Folds in a card
+  have even gaps.
+- Keys: the Test button sits under a key's state, not in the middle of it. Media servers: the date fix card is
+  left-aligned like every other card.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

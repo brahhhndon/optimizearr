@@ -1,8 +1,9 @@
 // @ts-check
-// Page width in the header (1.1.0 PR 5, quick wins): a "Full width" switch next to Help and Settings, the same choice
-// as Settings → General → Page width. It posts to /ui/width (in JS_POSTS: a cookie for this browser, nothing in the
-// config), then widens or narrows the page in place. With script off the choice stays on Settings → General.
-// The theme has its own switch beside it (quick-theme.mjs, a form the server builds, its own cookie route).
+// Page width in the header (1.1.0 PR 5, quick wins; a server form since the screenshot review, A7): the server puts
+// a "Full width" form beside the theme switch on every page (one button, width=<the other one>, back=<this page>),
+// so it is there with script off too and on a page that loads no script. With script on, this sends the same choice
+// in place (/ui/width is in JS_POSTS: a cookie for this browser, nothing in the config) and widens or narrows the
+// page at once. The theme has its own switch beside it (quick-theme.mjs, its own cookie route).
 
 import { postForm } from "./net.mjs";
 
@@ -18,18 +19,22 @@ export function nextWidth(wide) {
 }
 
 function init() {
-  const bar = document.querySelector("header.top .hl");
-  if (!bar) {
+  const form = document.querySelector("header.top form.wdt");
+  const btn = form?.querySelector("button.qk-width");
+  if (!(form instanceof HTMLFormElement) || !(btn instanceof HTMLButtonElement)) {
     return;
   }
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "qk-width";
-  btn.textContent = "Full width";
-  btn.title = "Full width for wide tables (this browser only)";
-  const show = () => btn.setAttribute("aria-pressed", document.body.classList.contains("wide") ? "true" : "false");
+  const show = () => {
+    const wide = document.body.classList.contains("wide");
+    btn.setAttribute("aria-pressed", wide ? "true" : "false");
+    btn.value = nextWidth(wide);
+  };
   show();
-  btn.addEventListener("click", async () => {
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (btn.disabled) {
+      return;
+    }
     const want = nextWidth(document.body.classList.contains("wide"));
     btn.disabled = true;
     try {
@@ -44,7 +49,6 @@ function init() {
       show();
     }
   });
-  bar.prepend(btn);
 }
 
 if (typeof document !== "undefined") {

@@ -1,7 +1,7 @@
 // @ts-check
 // Copy buttons for commands and paths (1.1.0 PR 5, quick wins): a small Copy after each command to paste
-// (code.cmd) and each path the page shows in full (div.path). A page that shows a secret once loads no
-// script at all, so it never gets one. Copying reads only the text already on the page.
+// (code.cmd) and each path the page shows in full (div.path), on the path's own line. A page that shows a secret
+// once loads no script at all, so it never gets one. Copying reads only the text already on the page.
 
 /** what gets a Copy button */
 export const COPYABLE = "code.cmd, div.path";
@@ -67,6 +67,14 @@ function addButton(el) {
       btn.textContent = "Copy";
     }, COPIED_MS);
   });
+  if (el.matches("div.path") && el.parentElement) {
+    // a path and its Copy share one line (div.qk-pathrow, 23-review-layout.css): never a bar across a whole column
+    const row = document.createElement("div");
+    row.className = "qk-pathrow";
+    el.before(row);
+    row.append(el, btn);
+    return;
+  }
   el.after(btn);
 }
 

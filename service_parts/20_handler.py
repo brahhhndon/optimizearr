@@ -2141,7 +2141,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Settings → General → Page width and the header's Full width: a cookie for this browser only; nothing else
         is saved. A read-only viewer may use it too: it writes only that browser's own cookie"""
         try:
-            f = self._form(1024)
+            f = self._form(2048)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
         want = f.get("width")
@@ -2153,8 +2153,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True, "message": "Full width" if want == "full" else
                                                "Normal width", "width": want}), "application/json",
                               extra={"Set-Cookie": ck})
-        return self._send(303, "page width set", extra={"Location": "/settings?tab=general#page-width",
-                                                        "Set-Cookie": ck})
+        # the header's Full width (a form, script off) comes back to its page, as the theme switch does; Settings →
+        # General's Save (no back) to its field
+        loc = self._theme_return(f.get("back")) if f.get("back") else "/settings?tab=general#page-width"
+        return self._send(303, "page width set", extra={"Location": loc, "Set-Cookie": ck})
 
     def _theme_post(self):
         """decision 7: the header's theme switch, a cookie for this browser only (nothing goes into the config);

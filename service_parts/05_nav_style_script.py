@@ -2205,7 +2205,9 @@ def page_prefs_html(body, cookie, report_only=False, back="/"):
         body = body.replace(m.group(0), f"<html lang=en data-theme={want}>", 1)
         body = body.replace(THEME_COLOR[theme], THEME_COLOR[want], 1)
     if THEME_SLOT in body:
-        body = body.replace(THEME_SLOT, theme_switch_html(want or THEME_SETTINGS, back, theme if m else None), 1)
+        # the header's Full width first, then the theme switch: both on every page, script or not (A7)
+        body = body.replace(THEME_SLOT, width_switch_html(cookie_wide(cookie), back)
+                            + theme_switch_html(want or THEME_SETTINGS, back, theme if m else None), 1)
     if report_only and "id=report-only-on" not in body:
         body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
     return body
@@ -2219,6 +2221,18 @@ def width_field(wide):
                       for k, w in (("normal", "Normal"), ("full", "Full width (wide tables)"))) + "</select>"
             + help_line("For this browser only (a cookie): Full width lets long tables use a big screen.")
             + "</label>")
+
+
+def width_switch_html(wide, back="/"):
+    """the header's Full width (1.1.0 review A7): one form, one button, on every page, so it is the same on a page
+    that loads no script (About, a confirm's neighbors) and works with script off (a navigation that comes back to
+    back). Pressed (aria-pressed=true) while this browser's page is wide; pressing asks for the other width. Page
+    script sends the same form in place (quick-header.mjs). Hidden on a phone (CSS), where a page is one column"""
+    want = "normal" if wide else "full"
+    return (f"<form class=wdt method=post action='{WIDTH_POST}'><input type=hidden name=back "
+            f"value='{_e(login_next(back) or '/')}'><button class=qk-width name=width value={want} "
+            f"aria-pressed={'true' if wide else 'false'} title='Full width for wide tables (this browser only)'>"
+            "Full width</button></form>")
 
 
 def width_cookie(want, https=False):
