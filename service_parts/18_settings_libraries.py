@@ -2022,8 +2022,9 @@ def naming_confirm_text(kind, st, meta):
                      "back in the arr.", detail=nxt))
 
 
-HISTORY_KINDS = (("", "This tool's changes"), ("overnight", "Overnight"), ("apply", "Applies"), ("command", "Buttons pressed"),
-                 ("write", "Writes"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
+# E36: "All changes" is every entry; "Job writes" only what the jobs wrote (two names that can't be read as one)
+HISTORY_KINDS = (("", "All changes"), ("overnight", "Overnight"), ("apply", "Applies"), ("command", "Buttons pressed"),
+                 ("write", "Job writes"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
                  ("undo", "Undo"))
 # kinds whose entries never name a library: no Library filter there (it would only ever find nothing)
 HISTORY_NO_LIB_KINDS = frozenset({"config", "undo"})
@@ -2052,7 +2053,7 @@ HISTORY_PAGE = 100
 # the tabs that list the runs (journals) and their undo, and that list's name (J8)
 HISTORY_RUN_KINDS = frozenset({"", "write", "undo"})
 HISTORY_RUNS_TITLE = "Runs you can undo"          # the Undo tab: only runs with a button or a command
-HISTORY_RUNS_ALL = "Runs and how to undo them"     # This tool's changes and Writes: every run, its undo in words too
+HISTORY_RUNS_ALL = "Runs and how to undo them"     # All changes and Job writes: every run, its undo in words too
 HISTORY_CMD_FOLD = "Command for the server (advanced)"     # a run's undo command, folded (J19)
 HISTORY_RUNS_SHOWN = 5          # C2 (1.0.8): the runs listed at the top before "Older runs (n)"
 HISTORY_RUN_GROUP_MIN = 2       # C1 (1.0.8): this many writes of one run in a row fold under one line
@@ -2788,10 +2789,16 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     def n_of(k):
         return len(events) if not k else len(night) if k == "overnight" else \
             len(undoable) + len(restorable) if k == "undo" else counts[k]
+    # E36: a kind with nothing in it isn't a tab of its own (All changes and the open one always are): the empty
+    # ones are one quiet line of links under the tabs
+    empty = [(k, lbl) for k, lbl in HISTORY_KINDS if k and k != kind and not n_of(k)]
     out = ["<div class='qf kinds' aria-label='Activity kinds'>" + "".join(
         f"<a href='{_e(page_url('/activity', kind=k))}'{' aria-current=page' if k == kind else ''}>{_e(lbl)}"
         f"<span class=sr> </span><span class=c>{n_of(k)}</span></a>"
-        for k, lbl in HISTORY_KINDS) + "</div>"]
+        for k, lbl in HISTORY_KINDS if (k, lbl) not in empty) + "</div>"
+           + ("<p class='mut kzero'>Empty so far: " + ", ".join(
+               f"<a href='{_e(page_url('/activity', kind=k))}'>{_e(lbl)}</a>" for k, lbl in empty) + ".</p>"
+              if empty else "")]
     if n_of(kind) or q or lib or (kind == "undo" and files):
         # A13: no filter on a tab with nothing to filter
         out.append(filter_bar("/activity", {"q": q, "lib": lib}, None if kind in HISTORY_NO_LIB_KINDS else
@@ -2801,11 +2808,11 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     lead_in = ""                          # a line inside the rows' card, above the table (Overnight's window)
     if kind == "overnight" and n_start:
         z = zone_name()
-        # 1.0.10 (36): the window, what it holds and how it differs from This tool's changes: a line each
+        # 1.0.10 (36): the window, what it holds and how it differs from All changes: a line each
         lead_in = (f"<p class=mut><span class=ln>From {n_start:%a %H:%M} to {n_end:%a %H:%M}"
                    f"{(' ' + _e(z)) if z else ''}.</span><span class=ln>This tool's own entries, plus each job's runs, "
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
-                   "<span class=ln>So it can count more than This tool's changes, which lists only what this tool "
+                   "<span class=ln>So it can count more than All changes, which lists only what this tool "
                    "changed.</span></p>")
         out.append(zone_note("These hours"))
     if lib and kind not in HISTORY_NO_LIB_KINDS:
@@ -2842,7 +2849,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                    + "".join(history_unit_html(u, now, libs, runs_listed) for u in shown) + "</table>")
         out.append(pager(lambda n: page_url("/activity", kind=kind, page=n, **keep), pg, pages))
         out.append("</section>")
-    # J8: the runs and their undo only where they belong (This tool's changes, Writes, Undo); on Undo a table of its
+    # J8: the runs and their undo only where they belong (All changes, Job writes, Undo); on Undo a table of its
     # own, elsewhere a fold at the top of the page (C2, 1.0.8: above the rows, the newest few, the rest folded)
     if files and kind in HISTORY_RUN_KINDS:
         by_journal = collections.defaultdict(list)          # each journal's rows (what its buttons did), for its undo words
