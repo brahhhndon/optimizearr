@@ -1,0 +1,107 @@
+/** Optimizearr's stylesheet, part 25: the 1.1.0 screenshot review, round 2, layout fixes (items 2, 6, 11, 12, 14,
+    15, 16, 17 and 19 of private/planning-1.1.0/screenshot-review-2-combined.md). Every rule here works with script
+    off too, unless it names an element only script makes (html.js …). */
+/** 2: Organize's "after Apply" cutoff line is drawn like the other cutoff lines: a dashed rule above and below, in
+    the amber Profiles uses for a change the next Apply makes, and the plain card behind its words (no pattern). The
+    one shorthand sets every background part, so no earlier rule's repeat or size is left to tile it into stripes */
+section.organize tr.cutrow.ghost>td{background:linear-gradient(90deg,var(--warn) 6px,transparent 6px) 0 0/10px 2px repeat-x,linear-gradient(90deg,var(--warn) 6px,transparent 6px) 0 100%/10px 2px repeat-x;border-top-color:transparent;border-bottom-color:transparent;color:var(--text)}
+section.organize tr.cutrow.ghost .cutl{color:var(--hi);font-weight:600}
+section.organize tr.cutrow.ghost .cutl b{font-weight:600}
+section.organize tr.cutrow.ghost .pill{margin-left:4px;vertical-align:1px}
+/** 6: a relative time ("2 h ago", "in 42 min") never breaks between its number and its unit, wherever a page prints
+    one (when_text's <time>) */
+time{white-space:nowrap}
+/** 11: the page head's boxed buttons sit inside the head band with room above and below (46 px in a 60 px band),
+    their icon and word at the same height as the links' beside them, and 6 px apart */
+@media (min-width:761px){.toolbar .tb{gap:6px}
+.toolbar .tb form.tba{align-self:center}
+.toolbar .tb form.tba>button,.toolbar .tb a.tbact{align-self:center;height:46px;padding-top:2px}
+.toolbar .tb form.tba>button::before,.toolbar .tb a.tbact::before{margin-bottom:5px}
+.toolbar .tb form.tba>button:has(.wt)::before{width:16px;height:16px;margin-bottom:3px}}
+/** 12: a phone's sideways strips (tabs, the section index, To fix's area chips, a page's head buttons, Trends' chart
+    toggles) fade their right edge strongly enough to read as "more": the last 16 px are clear and the fade is
+    48 px wide. The strip ends in 64 px of room, so its last item, scrolled to, is never under the fade, and a strip
+    that fits keeps its items clear of it. This fixed fade is also what a browser shows that has no scroll-driven
+    animations, or that asks for less motion (that setting stops every animation, and with it the moving fade) */
+@media (max-width:760px){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,ul.arealinks,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)),html.js .tchart .tcbar{padding-right:64px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,#000 calc(100% - 64px),transparent calc(100% - 16px))}}
+@keyframes oa-edge2{0%{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,#000 calc(100% - 64px),transparent calc(100% - 16px))}
+3%,97%{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 44px,#000 calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,transparent 8px,#000 44px,#000 calc(100% - 64px),transparent calc(100% - 16px))}
+100%{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 44px);mask-image:linear-gradient(to right,transparent 8px,#000 44px)}}
+@supports (animation-timeline:scroll()){@media (max-width:760px) and (prefers-reduced-motion:no-preference){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,ul.arealinks,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)),html.js .tchart .tcbar{-webkit-mask-image:none;mask-image:none;animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)}}}
+/** 12: Trends' chart toggles on a phone: each group (what the chart shows, the libraries) is one row that scrolls
+    sideways, so the chart starts right under them */
+@media (max-width:760px){html.js .tchart .tcbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+html.js .tchart .tcbar::-webkit-scrollbar{display:none}
+html.js .tchart .tcbar>*{flex:none}}
+/** 12: Report only's "?" is the size of a line of text, so it stays on its line instead of opening a taller one;
+    its tap area is still 40 px (an invisible ring around it) */
+@media (max-width:760px),(pointer:coarse){:is(div.ropara,p)>details.fq:not(.fqb)>summary{position:relative;width:24px;height:24px}
+:is(div.ropara,p)>details.fq:not(.fqb)>summary::after{content:'';position:absolute;inset:-8px}
+:is(div.ropara,p)>details.fq:not(.fqb){vertical-align:-5px}}
+/** 12: a long list's pager on a phone is one row: « ‹ Page 1 of 26 › », the page numbers left to a wide screen (the
+    40 px tap rule showed them again) */
+@media (max-width:760px){div.pager{flex-wrap:nowrap}
+div.pager :is(a,span).pn{display:none}}
+/** 12: To fix's "checked 12 min ago" (and its Check again) goes under the section's title on a phone, so the title
+    keeps the whole line */
+@media (max-width:760px){section>details>summary:has(>.fxsum){flex-wrap:wrap;row-gap:2px}
+section>details>summary:has(>.fxsum) h2{flex:1 1 0;min-width:0}
+section>details>summary>.fxsum{flex:0 0 100%;box-sizing:border-box;margin-left:0;padding-left:21px;white-space:normal}}
+/** 12: Profiles' library chips: the change count's pill keeps a gap from the library's name and the chip's edge */
+div.chips[role=navigation]>a.chip:has(>.pill){display:inline-flex;align-items:center;gap:8px;padding-right:6px}
+div.chips[role=navigation]>a.chip>.pill{margin:0}
+/** 14: a sortable column heading has one look everywhere: the heading's own gray, the sorted one with its ▲ or ▼,
+    an underline only on hover (never blue or underlined like a link). A heading that links to its Help word is
+    gray with a faint dotted underline */
+th a.srt,:is(div.ixsort,div.applibs) th a.srt,table.tasks th a.srt{color:inherit;text-decoration:none}
+th a.srt:hover,:is(div.ixsort,div.applibs) th a.srt:hover,table.tasks th a.srt:hover{color:var(--hi);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+:is(div.ixsort,div.applibs) th a.srt:not(.asc):not(.desc)::after{content:none}
+th a.gl{color:inherit;text-decoration:underline dotted color-mix(in srgb,var(--mut) 70%,transparent);text-underline-offset:3px}
+th a.gl:hover{color:var(--hi);text-decoration-style:solid}
+/** 14: the phone's Sort: row marks the order that is on: a list in its page's own order shows "Default" boxed, as
+    a sorted column's pill is */
+div.qf>span.sdef{display:inline-flex;align-items:center;flex:none;min-height:40px;padding:0 9px;border-radius:8px;color:var(--hi);background:var(--surf);box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent),0 1px 2px var(--sh1)}
+/** 15: narrow label columns don't stack a word a line while another column has room: Upgrade search's kind names
+    stay on one line, the Ranks ladder's rank names get room for two lines at most, a series' episode titles more
+    room. Profiles' table is laid out fixed on a wide screen, so its Set by Optimizearr column is widened there
+    (min-width does nothing in a fixed table) */
+@media (min-width:761px){section#lanes table td:first-child>span:first-child{white-space:nowrap}
+table.eps td.ept{min-width:13em}}
+@media (min-width:1100px){section.ladder:not(.organize) table td:nth-child(2){min-width:19em}}
+@media (min-width:1400px){table.pft:has(th.pfa) tr:first-child>th:last-child{width:15em;white-space:normal}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:10em}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(7){width:9.5em}}
+/** 16: a Queue row's buttons sit at the top of the row with its state (the general "act column in the middle" rule
+    named the cell more closely than round 1's fix), and the Fake row's three buttons stay on one line */
+table:has(>colgroup.qcols) td.act.fx{vertical-align:top}
+@media (min-width:761px){table:has(>colgroup.qcols) td.act.fx .acts{margin-top:-4px}}
+@media (min-width:1280px){col.qc-dl{width:23%}
+col.qc-act{width:344px}
+table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:nowrap}}
+/** 17: Organize's own and legacy rows are as tall as the others, their buttons on the name's line (the button row's
+    own margins made them 65 px tall, the buttons 11 px under the text) */
+@media (min-width:761px){section.organize tr.own>td.act>div.btnrow{margin:-5px 0}
+section.organize tr.own>td.act>div.btnrow button{margin:0}}
+/** 19: a fold row has one spacing and one left edge everywhere: 8 px above and below, the summary 4 px tall
+    padding, lined up with the body text. A fold right under a help list keeps its indent (it reads with the list's
+    words), as does one in a table cell or a flat one */
+details.hmore:where(:not(ul.help+*,td *,.flat)),details.hfold:where(:not(td *)),details.hcmd,details.cmdfold{margin:8px 0}
+details.hmore:where(:not(ul.help+*,td *,.flat))>summary{padding:4px 0}
+details.hfold:where(:not(td *))>summary,details.hcmd>summary,details.cmdfold>summary{padding:4px 0}
+section>details:not([class])>summary:not(:has(h2,h3)){padding-block:4px}
+/** 19: Media servers' Plex date fix card (nothing run yet): one left-aligned column, the icon and title included,
+    like every other card (named more closely than round 1's rule) */
+section.empty.msempty:not(.x){text-align:left}
+section.empty.msempty:not(.x)>:is(h2,p,ul,div,form,details){margin-left:0;margin-right:0;max-width:640px;text-align:left}
+section.empty.msempty:not(.x)>details{max-width:none}
+section.empty.msempty:not(.x)>.eic{display:block;margin:0 0 10px}
+/** 19: "Keep this fixed" is the size of the row's other links and buttons, with room on both sides */
+a.kfl{font-size:13px;margin:0 10px 0 6px;align-self:center}
+/** 19: Activity: a run's result sits in the Result column on one line */
+section.hist td.hres{white-space:nowrap}
+/** 19: Jump to's list is as wide as its box (a phone's box is narrow, so it is at least 280 px there) */
+html.js header.top form.find .jumpl{left:0;right:0;width:auto;min-width:min(280px,90vw)}
+/** 19: Changes' format rows: the buttons sit at the top of the row with the name, not in its middle */
+table.fmttab td.act.fx{vertical-align:top}
+/** 19: Settings → General: the update check's help sits right under its switch, as wide as the other fields' help */
+main .content section:not(.empty) form p.relhelp{margin-top:-6px;max-width:440px}

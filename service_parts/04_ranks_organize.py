@@ -540,9 +540,11 @@ def _org_ghost_row(c, total_cols=5):
     """a faint line where a cutoff will be once the next Apply sets it (the arr has another number today)"""
     who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
            ) or "every profile this library scores"
-    return (f"<tr class='cutrow ghost'><td colspan={total_cols}><span class=cutl>After the next Apply, upgrades stop "
-            f"at {_e(fmt_n(c['apply']))}</span> · {_e(who)}<br><span class=mut>Radarr/Sonarr has "
-            f"{_e(fmt_n(c['arr']))} today.</span></td></tr>")
+    # review 2 (2): drawn like the other cutoff lines (a dashed rule, no pattern behind the words), with an "after
+    # Apply" pill as Profiles marks a setting the next Apply changes
+    return (f"<tr class='cutrow ghost'><td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
+            f"{_e(fmt_n(c['apply']))}</b></span> <span class='pill p-warn'>after Apply</span> · {_e(who)}<br>"
+            f"<span class=mut>Radarr/Sonarr has {_e(fmt_n(c['arr']))} today.</span></td></tr>")
 
 
 def _org_cut_lines(cuts):

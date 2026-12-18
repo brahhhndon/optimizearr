@@ -541,6 +541,10 @@ def sort_pills(head):
         arrow = (" <span aria-hidden=true>▼</span>" if re.search(r"\bdesc\b", c) else
                  " <span aria-hidden=true>▲</span>" if re.search(r"\basc\b", c) else "")
         out.append(f"<a href='{h}'{cur}>{t}{arrow}</a>")
+    # review 2 (14): a list in its page's own order (no column sorted yet) says so, marked as the sorted pill is,
+    # so the row always shows which order is on
+    if not any("aria-current" in x for x in out):
+        out.insert(0, "<span class=sdef aria-current=true>Default</span>")
     return "<div class='qf sortp'><span class=mut>Sort:</span>" + "".join(out) + "</div>"
 
 
