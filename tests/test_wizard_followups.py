@@ -19,7 +19,7 @@ SRC = _testenv.read(S.__file__)
 
 class NavButtons(unittest.TestCase):
     def test_nav_class_is_the_link_color_on_the_surface(self):
-        self.assertIn("a.btn.nav,button.nav{background:var(--surf);border-color:var(--link);color:var(--link);", SRC)
+        self.assertIn("a.btn.nav,button.nav{background:var(--surf);border-color:var(--link);color:var(--link);", S.CSS)
 
     def test_every_forward_stepper_button_is_nav(self):
         # To fix review's Next/Done, the apply all-clear's next step. Round 26 J11: the setup wizard's Next and
@@ -44,8 +44,8 @@ class NavButtons(unittest.TestCase):
             c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
             c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
             return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-        links = re.findall(r"--link:(#[0-9a-f]{6})", SRC)
-        surfs = re.findall(r"--surf:(#[0-9a-f]{6}|#fff)\b", SRC)
+        links = re.findall(r"--link:(#[0-9a-f]{6})", S.CSS)
+        surfs = re.findall(r"--surf:(#[0-9a-f]{6}|#fff)\b", S.CSS)
         self.assertGreaterEqual(len(links), 2)
         for ln, sf in zip(links[:2], surfs[:2]):
             sf = "#ffffff" if sf == "#fff" else sf

@@ -183,12 +183,16 @@ class Charts(unittest.TestCase):
         self.assertIn(".allclear>svg.ac circle{opacity:1;stroke-opacity:.35;fill:", CSS)
 
     def test_no_color_literal_in_the_new_block(self):
-        i = S_SRC.index("# ---- 1.0.6 UI round, package B")
-        blk = S_SRC[i:S_SRC.index("SETTINGS_TAB_LEAD = {", i)]
+        # the block and every CSS after it: ui/css from its note to the last file, and the light rules it added
+        def read(*p):
+            return _testenv.read(os.path.join(S.CSS_DIR, *p))
+        names = S.css_files()
+        first = names.index("13-settings-1.0.6.css")
+        blk = read(names[first])
+        blk = blk[blk.index("/** ---- 1.0.6 UI round, package B"):]
+        blk += "".join(read(n) for n in names[first + 1:]) + read("light", "b106.css") + read("light", "fix1.css")
         self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", blk))
 
-
-S_SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
 
 if __name__ == "__main__":
     unittest.main()
