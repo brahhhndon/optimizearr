@@ -1,7 +1,7 @@
 // node:test for ui/js/lib/dialog-rules.mjs (1.1.0 PR 7): routes, links, quality size checks and a slow button's words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { routeOf, safeLink, sizeProblem, sizeValue, slowWords } from "../../../ui/js/lib/dialog-rules.mjs";
+import { inplaceRoute, routeOf, safeLink, sizeProblem, sizeValue, slowWords } from "../../../ui/js/lib/dialog-rules.mjs";
 
 test("a form's route, without the url base", () => {
   assert.equal(routeOf("/fix/ignore", ""), "/fix/ignore");
@@ -19,6 +19,22 @@ test("a form's route, without the url base", () => {
   ]) {
     assert.equal(routeOf(bad, ""), "", bad);
   }
+});
+
+test("an in-place press: the button's formaction first, and /act only as Search now's own route", () => {
+  const posts = ["/fix/ignore-bulk", "/changes/overlay-bulk", "/act/search-now"];
+  const sn = "/act/search-now";
+  assert.equal(inplaceRoute("/fix/ignore-bulk", null, "", posts, sn), "/fix/ignore-bulk");
+  assert.equal(inplaceRoute("/fix/ignore-bulk", "/changes/overlay-bulk", "", posts, sn), "/changes/overlay-bulk");
+  // a bar's other button (a command to the arrs, a confirm) posts as a page
+  assert.equal(inplaceRoute("/fix/ignore-bulk", "/fix/bulk-act", "", posts, sn), "");
+  assert.equal(inplaceRoute("/act", null, "", posts, sn), sn);
+  assert.equal(inplaceRoute("/oa/act", undefined, "/oa", posts, sn), sn);
+  assert.equal(inplaceRoute("/fix/ignore-bulk", "/act", "", posts, sn), "");
+  assert.equal(inplaceRoute("/act", null, "", ["/fix/ignore-bulk"], sn), "");
+  assert.equal(inplaceRoute("/act/search-now", null, "", posts, sn), sn);
+  assert.equal(inplaceRoute("/settings/config", null, "", posts, sn), "");
+  assert.equal(inplaceRoute("https://x/act", null, "", posts, sn), "");
 });
 
 test("a link from the server's answer is one of the page's own plain paths", () => {

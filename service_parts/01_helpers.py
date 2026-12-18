@@ -108,6 +108,9 @@ RUN_NOW_EVERY = 120
 TOOLBAR_REFRESH_EVERY = RUN_NOW_EVERY
 UI_THEMES = ("dark", "light", "auto")
 ACT_POST = "/act"            # the safe commands (search, refresh, Interactive Search, Bazarr, resume SABnzbd)
+# 1.1.0: Search now of one title, sent in place by the page script (JS_POSTS, the owner's decision 8 of 2026-12-18);
+# it runs /act's own code (Handler._act_post) and takes only script_form_refusal's Search now shape
+SEARCH_NOW_POST = "/act/search-now"
 ACT_EVERY = 30               # seconds: the same button on the same title once per 30 seconds
 ACT_BURST = (40, 600)        # at most 40 safe commands per 10 minutes, all buttons together
 QUEUE_ACTED_KEEP = 6 * 3600   # seconds the Queue page marks a row acted on (or until the next queue-clean report)

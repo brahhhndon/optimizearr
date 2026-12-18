@@ -468,8 +468,10 @@ def _org_actions(r, v):
                 out.append(post_form(CTIER_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
                                      "Up" if up else "Down", "small",
                                      aria=f"Move your rank {r['key']} {'up' if up else 'down'} one place"))
-        out.append(f"<form class='inline lgpick' method=post action='{CTIER_POST}'><input type=hidden name=do "
-                   f"value=place><input type=hidden name=instance value='{_e(lib)}'><input type=hidden name=key "
+        # the hidden fields in post_form's quoted shape: script_form_refusal reads them, so Place goes in place too
+        # (the owner's decision 9 of 2026-12-18), as a legacy label's does
+        out.append(f"<form class='inline lgpick' method=post action='{CTIER_POST}'><input type=hidden name='do' "
+                   f"value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden name='key' "
                    f"value='{_e(r['key'])}'>{_org_place_select(places, 'place', 'place ' + r['key'])}"
                    f"<button class=small aria-label='Stage the place of {_e(r['key'])}'>Place</button></form>")
         # a jump down the page to that rank's own fold, opened (?open=, as Apps' "details ↓"): no confirm ellipsis

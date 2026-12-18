@@ -6,7 +6,10 @@
 // Every POST carries SCRIPT_HEADER, so the server knows script sent it: it refuses such a request to any other
 // route, and refuses one that tries to confirm. A write that needs a confirm stays a form a person submits.
 
-/** POST routes page script may call: service.py JS_POSTS. Never a write to an app, a client, a file or the config. */
+/**
+ * POST routes page script may call: service.py JS_POSTS. Never a write to an app, a client, a file or the config,
+ * with one exception the owner approved on 2026-12-18: "/act/search-now", Search now of one title (an arr's search).
+ */
 export const JS_POSTS = Object.freeze([
   "/ui/width",
   "/ui/theme",
@@ -18,6 +21,12 @@ export const JS_POSTS = Object.freeze([
   "/changes/move",
   "/changes/format-choice",
   "/changes/overlay",
+  "/act/search-now",
+  "/fix/ignore-bulk",
+  "/status/hide-setup",
+  "/changes/score",
+  "/changes/decision",
+  "/changes/overlay-bulk",
 ]);
 
 /** The request header that marks a request as sent by page script: service.py SCRIPT_HEADER. */

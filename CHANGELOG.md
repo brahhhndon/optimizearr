@@ -33,6 +33,11 @@ to an arr or a client, and nothing turns itself on.
 - Hide / Show again on To fix (with its Undo), Run now on Tasks, Stop on the upgrade search, Up/Down (and a legacy label's Place) on Ranks →
   Organize and the Changes staging buttons work in place, with a short message on the page. Each keeps its own check,
   cap and journal on the server.
+- More buttons work in place too: Place for your own ranks on Organize, Hide selected and Stage selected on To fix
+  and Upgrades, a review card's Hide, Setup's Hide and "No thanks", Run all and Check again, Keep all formats, and the
+  Score override and Decision forms on Changes.
+- **Search now** works in place. It has its own route that takes one title in one library. It runs the same checks,
+  limits and journal as before. This is the one in-place button that sends something to Radarr or Sonarr.
 - Interactive Search shows its progress in the button.
 - Settings → Schedule shows when a job would run as you type its time; Profiles' size fields say when min,
   preferred and max are out of order; number fields show their limits under the field.

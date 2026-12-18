@@ -33,6 +33,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
+  The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (Safe commands,
+  below).
 
 ## Formats and profiles: plan → apply → verify
 
@@ -770,6 +772,12 @@ These may act on any library in the config, protect mode included, unless noted.
   can read; arrtool checks it as it checks `--guid` (one line, at most `SAFE_GUID_MAX`, no control characters).
   A Grab of a torrent the indexer reported with no seeders (the list's `seeds=0`) shows a confirm page first that
   says so; the write is the same Grab.
+- **Search now in place** (1.1.0, the owner's decision 8 of 2026-12-18): with the page script on, Search now of one
+  title is sent to `POST /act/search-now` instead of `/act`. Gate: `search_now_refusal` and `_script_shape_gate`
+  (only `do=search`, one library, one title id, no season, each field once, never `confirmed` or `understood`; only
+  the page script's request), then `/act`'s own `_act_post` and `Service.act`. Journal: arrtool's
+  `act --do=search`, as from `/act`. Undo: none, like any search; a download it starts shows on Queue. With script
+  off the button is the same `/act` form.
 - **episode search** and **episode releases** (`POST /command {"name": "EpisodeSearch", "episodeIds": [one id]}`,
   `GET /release?episodeId=`; the episode is checked to be the series' own).
 - **queue Grab now** (`POST /queue/grab/<id>` for one item the arr lists as `delay` or `pending`, checked to be the
@@ -2089,14 +2097,21 @@ starting app said it, and the arr may have applied the write.
   a secret shown once and any page with a `confirmed`, `understood`, setup-code or password field load no script
   (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in service.py, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
-    may call. In 1.1.0 it holds the owner's decision 4 list, less Search now (that is `/act`, a search sent to an
-    arr, so it stays a form): `/ui/width` (the page-width cookie), `/ui/theme` (the theme cookie, decision 7),
-    `/fix/ignore` (Hide and Show again), `/jobs/run`
-    (Run now), `/api/stop-sweep`, `/changes/custom-tier` and `/changes/legacy` (Ranks → Organize's Up and Down), and
-    the staging buttons `/changes/move`, `/changes/format-choice` and `/changes/overlay` (a staged change, nothing
-    sent until plan → Apply). A test checks it never meets Apply,
-    `/act`, a delete, quarantine, queue removal, a Settings or config save, an import, a writer switch, a danger
-    confirm, `/login` or `/logout`.
+    may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
+    page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
+    `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again), `/api/stop-sweep`,
+    `/changes/custom-tier` and `/changes/legacy` (Ranks → Organize's Up, Down and Place), the staging buttons
+    `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
+    `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
+    `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
+    or config save, an import, a writer switch, a danger confirm, `/login` or `/logout`.
+  - **The one app write: Search now** (`/act/search-now`, `SEARCH_NOW_POST`), approved by the owner on 2026-12-18
+    (decision 8). It takes only Search now of one title in one library: `do=search`, `instance`, `item` (one id),
+    `title` and `back`, each once (`search_now_refusal`); no season, episode, release or anything else. It answers
+    only the page script (a request without `X-Optimizearr-Fetch: 1` gets a 404: a person's form and an API client
+    use `/act`). After that it is `/act`'s own code (`Handler._act_post`): same origin, the login, a page password,
+    Report only, `Service.act_args`, `ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`, `act --do=search` as a subprocess and
+    its journal. `JS_APP_WRITES` names it, and a test fails if any other `JS_POSTS` route reaches an app.
   - `_script_gate` in `_post`, right after the route check: a request `script_sent` says script sent (the
     `X-Optimizearr-Fetch` header, or `Sec-Fetch-Mode` other than `navigate`) gets a 403 on any route outside
     `JS_POSTS`, and on a `JS_POSTS` route unless it carries `X-Optimizearr-Fetch: 1`. This holds in every
@@ -2104,10 +2119,13 @@ starting app said it, and the arr may have applied the write.
   - `_press_gate` refuses a script-sent request whose form carries `confirmed=1` or `understood=1` (403, every mode,
     plain HTTP included, `JS_POSTS` routes included): script never confirms.
   - `_script_shape_gate`, after the login: a script's request to a `JS_POSTS` route must also fit that route's
-    in-place shape (`script_form_refusal`): one To fix row's Hide or Show again (not Setup's "No thanks" or a review
-    card's Hide), Run now of a `RUN_NOW` job (not Run all or Check again), Up and Down only (not add, change, remove
-    or the preset), one staged move or one format's choice (not Keep all). Anything else gets a 403 and nothing is
-    done. The same function marks the forms the page script takes over (`data-inplace`, `inplace_forms`), so every
+    in-place shape (`script_form_refusal`): one To fix row's Hide or Show again, a review card's Hide or Setup's
+    "No thanks" (not "No private trackers"), Hide selected for 30 days or for good, Run now of a `RUN_NOW` job or
+    Run all and Check again (read-only checks only), Up, Down and Place (not add, change, remove or the preset), one
+    staged move, one format's choice or Keep all (not Use the recommendations), a Decision without Setup's "then
+    Run plan", Stage selected as Keep or Efficient, and Search now of one title. A field sent twice is refused, but on
+    the two bulk bars (their ticked rows). The form may be at most 8 KiB, or the bulk handler's own limit. Anything
+    else gets a 403 and nothing is done. The same function marks the forms the page script takes over (`data-inplace`, `inplace_forms`), so every
     other form on those routes stays a page load. A script's request gets JSON (`{"ok", "message" or "error"}`, and
     for Hide the same Undo the page offers), never a redirect; every gate, cap, re-check and journal is unchanged.
   - **The confirm dialog** (`service.confirm_dialog`, off by default; a page setting, not a writer switch). With it
@@ -2121,8 +2139,9 @@ starting app said it, and the arr may have applied the write.
     navigation a person presses and `_press_gate` judges it as any other. Every other reply keeps
     `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain HTTP and
     script off: the full confirm page, as before.
-  - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS`; never
-    relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
+  - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS` (Search
+    now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login
+    or secret page a script.
 - **One-shot confirms from non-browser clients.** These POSTs answer a client that doesn't ask for HTML ("add
   confirmed=1 to …") instead of showing the confirm page, so a logged-in script (session cookie and the page's own
   `Origin`; never a bearer token) can send `confirmed=1` in one step. Each keeps its own checks either way: the model

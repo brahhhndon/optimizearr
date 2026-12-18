@@ -97,7 +97,10 @@ with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` pos
 only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in service.py (a test compares them), and sends the
 `X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
 carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
-an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm. A
+an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm. The
+one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
+It takes only Search now of one title in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
+never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
 route that joins also gets its in-place shape in `script_form_refusal` (service.py): the server refuses a script's
 request that doesn't fit it, and marks only the forms that fit with `data-inplace`, which `lib/dialog-inplace.mjs`
 sends.

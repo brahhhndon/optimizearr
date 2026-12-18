@@ -1550,13 +1550,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             n = -1
         why = ""
-        if self.headers.get("Transfer-Encoding") or n < 0 or n > SCRIPT_FORM_MAX:
+        if self.headers.get("Transfer-Encoding") or n < 0 or n > SCRIPT_FORM_MAX_FOR.get(path, SCRIPT_FORM_MAX):
             why = "the form is too large or has no length"
         else:
             try:
                 if self._body_peek is None:
                     self._body_peek = self._read_body(n) if n else b""
-                f = dict(urllib.parse.parse_qsl(self._body_peek.decode("utf-8", "replace"), keep_blank_values=True))
+                got = urllib.parse.parse_qsl(self._body_peek.decode("utf-8", "replace"), keep_blank_values=True)
+                f = dict(got)
+                if len(f) != len(got) and path not in SCRIPT_REPEATS_OK:
+                    why = "a field came more than once"      # two titles, two rows: one press is one of them
             except ValueError:
                 f, why = {}, "the form came too slowly"
             why = why or script_form_refusal(path, f)
@@ -1761,7 +1764,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._webhook(path)          # its secret is its login; nothing else skips the checks below
         self._note_proxy()
         if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
-                        ACT_POST, WIZARD_POST,
+                        ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST) + \
@@ -1773,7 +1776,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
         # support bundle, the webhook settings, Settings and every Changes POST (stage, unstage, Discard, Run plan)
         # too: they are for the owner's browser, not an API
-        if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, WEBHOOK_POST, BUNDLE_POST, WIZARD_POST,
+        if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, SEARCH_NOW_POST, WEBHOOK_POST,
+                                                          BUNDLE_POST, WIZARD_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
@@ -1868,6 +1872,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._apply_post()
         if path == ACT_POST:
             return self._act_post()
+        if path == SEARCH_NOW_POST:
+            if not self._script():
+                # only the page script's Search now comes here; a person's press, curl or an API client uses /act
+                return self._send(404, "not found")
+            return self._act_post(search_now=True)
         if path == LS_DELETE_POST:
             return self._ls_delete_post()
         if path == QUEUE_BULK_POST:
@@ -1935,6 +1944,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError(STALE_FORM)
                 n = self.service.ignore_fix_bulk([v for k, v in got if k == "id"], f["days"])
             except (ValueError, KeyError) as e:
+                if self._script():
+                    return self._js_reply(False, e)
                 bk = f.get("back") if f.get("back") in FIX_BACKS else ""
                 if bk and "text/html" in (self.headers.get("Accept") or ""):
                     # nothing ticked (or a stale form): back to the same list, its tabs and filter, with the reason
@@ -1943,10 +1954,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         arrtool.redact(e)))})
                 return self._refused_page(400, arrtool.redact(e), "/fix")
             back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
-            return self._send(303, "ok", extra={"Location": flash_to(back, "msg", self.service.flash_error(
-                f"Hid {plural(n, 'row')} " + ("for good: they stay off To fix and never alert again" if
-                                              f["days"] == "forever" else "for 30 days")
-                + ". Show one again from the Hidden link above the list."))})
+            words = (f"Hid {plural(n, 'row')} " + ("for good: they stay off To fix and never alert again" if
+                                                   f["days"] == "forever" else "for 30 days")
+                     + ". Show one again from the Hidden link above the list.")
+            if self._script():
+                # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list
+                return self._js_reply(True, words, hidden=n)
+            return self._send(303, "ok", extra={"Location": flash_to(back, "msg", self.service.flash_error(words))})
         if path == BULK_RENAME_POST:
             return self._bulk_rename_post()
         if path == WIZARD_POST:
@@ -1956,9 +1970,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._form()
                 self.service.hide_setup_banner()
             except (ValueError, OSError) as e:
+                if self._script():
+                    return self._js_reply(False, e)
                 return self._send(400, f"{arrtool.redact(e)}\n")
-            return self._send(303, "hidden", extra={"Location": flash_to("/", "msg", self.service.flash_error(
-                "Setup banner hidden. Setup is still under System → Setup."))})
+            words = "Setup banner hidden. Setup is still under System → Setup."
+            if self._script():
+                return self._js_reply(True, words, hidden=True)     # 1.1.0: in place, the banner leaves the page
+            return self._send(303, "hidden", extra={"Location": flash_to("/", "msg", self.service.flash_error(words))})
         if path == "/fix/ignore":
             try:
                 f = self._form()
@@ -1977,6 +1995,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
             words = ignore_words(f["days"])
+            review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
+                re.match(r"^\d{1,5}\Z", f.get("i", ""))
+            if self._script() and f["id"] == PHONE_ALERTS_ID:
+                # 1.1.0: Setup's "No thanks" in place: the same words, and Setup shown again to see the step done
+                return self._js_reply(True, PHONE_ALERTS_NOTED, hidden=True,
+                                      link={"href": "/setup", "label": "Show Setup"})
+            if self._script() and review:
+                # 1.1.0: a review card's Hide in place: the same words as its page; the next card is one press away
+                return self._js_reply(True, ignore_words(f["days"], False), hidden=True,
+                                      link={"href": f"/fix/review?area={f['review']}&i={int(f['i'])}",
+                                            "label": "Next card"})
             if self._script():
                 # 1.1.0: Hide / Show again in place: the same words, and the same Undo (Show again) as the page's
                 undo = ({"path": "/fix/ignore", "label": "Undo: show it again",
@@ -1984,12 +2013,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo)
             if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
-                    "Noted: no phone alerts. Add one any time on Settings → Notifications."))})
+                    PHONE_ALERTS_NOTED))})
             if f["id"] == PRIVATE_TRACKERS_ID:          # Setup's "No private trackers"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no private trackers. Change it any time on Settings → Rules → Queue cleaning."))})
-            if (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
-                    re.match(r"^\d{1,5}\Z", f.get("i", "")):     # back to the review card
+            if review:                                  # back to the review card
                 back = f"/fix/review?area={f['review']}&i={int(f['i'])}"
                 return self._send(303, "ok", extra={"Location": back_with(back, "msg", self.service.flash_error(
                     ignore_words(f["days"], False)))})
@@ -2089,19 +2117,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                "theme": want}), "application/json", extra={"Set-Cookie": ck})
         return self._send(303, "theme set", extra={"Location": login_next(f.get("back")) or "/", "Set-Cookie": ck})
 
-    def _act_post(self):
-        """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs)"""
+    def _act_post(self, search_now=False):
+        """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs).
+        search_now: SEARCH_NOW_POST, the page script's Search now of one title (1.1.0, the owner's decision 8): this
+        same code, its form checked to be exactly Search now first, its answer JSON instead of a page"""
         svc = self.service
         try:
             f = self._form(ACT_FORM_MAX)
         except ValueError as e:
+            if search_now:
+                return self._js_reply(False, e)
             return self._send(400, f"{arrtool.redact(e)}\n")
         back = act_back(f.get("back"))
+        if search_now and search_now_refusal(f):          # _script_shape_gate checked it too: never anything else
+            return self._js_reply(False, f"Press this button with the page reloaded: {search_now_refusal(f)}. "
+                                         "Nothing was done.", 403)
         try:
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
             if svc.report_only_on() and f.get("do") not in ACT_READS + ACT_REPORT_ONLY_OK:
+                if search_now:
+                    return self._js_reply(False, REPORT_ONLY_REFUSAL, 409)
                 return self._refused_page(409, REPORT_ONLY_REFUSAL, back=back or "/")
+            if search_now:
+                return self._search_now_reply(f, back)
             if (f.get("do") in CONFIRM_ACTS or grab_needs_confirm(f)) and f.get("confirmed") != "1":
                 f.pop("files", None)                         # a rename's files come from its preview, never the form
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
@@ -2179,6 +2218,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             res = svc.act(f)
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             why = act_error_words(f, e)
+            if search_now:
+                return self._js_reply(False, why, 429 if isinstance(e, BlockingIOError) else 400)
             if self._framed_confirm() and f.get("confirmed") != "1" and "text/html" in (self.headers.get("Accept") or ""):
                 # the confirm dialog asked for a confirm that can't be shown: the reason on a confirm with no button
                 # (a page the dialog may frame), not a redirect to a page it may not
@@ -2198,6 +2239,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg",
                                                                  svc.flash_error(str(res.get("message"))))})
+
+    def _search_now_reply(self, f, back):
+        """Search now in place: the same slow-button run as /act's (Service.act_start, so act(): act_args, the rate
+        limits, the arrtool subprocess and its journal), its answer as JSON. Done within ACT_WAIT_FIRST seconds: its
+        result; still working: said so, with the Working… page as the link (it shows the result once it is in)"""
+        svc = self.service
+        tok, done = svc.act_start(f, back)
+        if not done:
+            return self._js_reply(True, f"Search now of {str(f.get('title') or 'this title')[:120]} was sent. The arr "
+                                        "is still answering: the link shows the result once it is in.",
+                                  link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"})
+        job = svc.act_take(tok) or {}
+        if job.get("err"):
+            return self._js_reply(False, job["err"], 400)
+        res = job.get("res") or {}
+        return self._js_reply(True, str(res.get("message") or "Search sent."))
 
     def _act_result(self, job, tok=None, q=None):
         """a finished slow button, for the browser: Interactive Search's releases page (tok, q: its /act/wait token and

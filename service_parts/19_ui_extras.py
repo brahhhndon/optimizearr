@@ -2108,47 +2108,100 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Ranks → Organize's Up and Down (CTIER_POST,
 # LEGACY_POST) and the Changes staging buttons (/changes/move, FMTKEEP_POST, /changes/overlay). Each is this tool's
 # own state or a staged change (nothing reaches an arr until plan → Apply). A script's request to one of them must
-# also fit script_form_refusal (one row, one read-only job, one place), checked after the login; Search now stays a
-# form (it is /act, which sends a search to an arr)
+# also fit script_form_refusal (one row, one read-only job, one place), checked after the login.
+# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Ranks → Organize's Place for your own ranks (CTIER_POST
+# do=place), To fix's bulk Hide (BULK_HIDE_POST), a review card's Hide, Setup's banner Hide (SETUP_HIDE_POST) and its
+# "No thanks" (phone alerts), Check all again / Run all / Check again (RUN_ALL_RX, RECHECK_APPS: read-only checks
+# only), and the staging buttons Keep all formats, /changes/score, /changes/decision and Keep/Efficient in bulk
+# (BULK_POST). Each writes this tool's own state or a staged change (pending files), never the config.
+# SEARCH_NOW_POST is the ONE route here that reaches an app: Search now of one title in one library, approved by the
+# owner on 2026-12-18 (decision 8). It is /act's own code (Handler._act_post): the same checks, rate limits, arrtool
+# subprocess and journal; /act itself never joins this list
 # 1.1.0 decision 7 adds the header's theme switch (THEME_POST): a cookie for this browser, like WIDTH_POST
 JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
-                      "/changes/move", FMTKEEP_POST, "/changes/overlay"})
-# the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused)
+                      "/changes/move", FMTKEEP_POST, "/changes/overlay", SEARCH_NOW_POST, BULK_HIDE_POST,
+                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST})
+# the one JS_POSTS route that sends something to an app (an arr's search); the tests name it as the one exception
+JS_APP_WRITES = frozenset({SEARCH_NOW_POST})
+# the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused);
+# the two bulk forms carry their ticked rows, so they may be as long as their own handler takes
 SCRIPT_FORM_MAX = 8192
+SCRIPT_FORM_MAX_FOR = {BULK_HIDE_POST: BULK_HIDE_FORM_MAX, BULK_POST: BULK_FORM_MAX}
+# the routes whose form may name a field more than once (their ticked rows); on every other a repeated field is refused
+SCRIPT_REPEATS_OK = frozenset({BULK_HIDE_POST, BULK_POST})
 FIX_IGNORE_DAYS = ("0", "30", "7", "90", "forever")
+# Search now's own route takes exactly the fields /act's Search now button sends (act_form, tb_act): no season (Search
+# season N stays a page load), no episode, nothing else
+SEARCH_NOW_FIELDS = frozenset({"do", "instance", "item", "title", "back"})
+
+
+def search_now_refusal(f):
+    """why SEARCH_NOW_POST may not take this form ("" when it may): Search now of one title in one library, the
+    fields /act's Search now button sends and nothing more. /act's own checks run after this (Service.act_args: the
+    library is one in the config, the title's id a number), then arrtool's"""
+    if f.get("do") != "search":
+        return "only Search now"
+    extra = sorted(set(f) - SEARCH_NOW_FIELDS)
+    if extra:
+        return "only the fields Search now sends"
+    if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
+        return "one library"
+    if not re.match(r"^[1-9]\d{0,8}\Z", str(f.get("item") or "")):
+        return "one title"
+    return ""
 
 
 def script_form_refusal(path, f):
     """why page script may not send this form to this JS_POSTS route ("" when it may): the narrow shape each in-place
     button has. The same function marks the forms script takes over (inplace_forms), so a form script sends in place
-    always fits. Everything else on these routes (Setup's "No thanks", a review card's Hide, Run all, a typed Changes
-    form, add/edit/remove a rank, Keep all) stays a form a person submits, answered with a page as before"""
+    always fits. Everything else on these routes (Setup's "No private trackers", Search season N, add/edit/remove a
+    rank, the preset, Use the recommendations, Setup's focused decision card) stays a form a person submits, answered
+    with a page as before. A bulk form's ticked rows and a typed form's values are not hidden fields: marking reads
+    what is there, and the handler checks every value as it always did"""
     f = f if isinstance(f, dict) else {}
-    if path in (WIDTH_POST, "/api/stop-sweep", "/changes/overlay"):
+    if path in (WIDTH_POST, "/api/stop-sweep", "/changes/overlay", SETUP_HIDE_POST, "/changes/score"):
         return ""
     if path == THEME_POST:
         return "" if f.get("theme") in UI_THEMES else "theme must be dark, light or auto"
+    if path == SEARCH_NOW_POST:
+        return search_now_refusal(f)
     if path == "/fix/ignore":
         if f.get("days") not in FIX_IGNORE_DAYS:
             return "days must be 0, 7, 30, 90 or forever"
-        if f.get("id") in (PHONE_ALERTS_ID, PRIVATE_TRACKERS_ID) or "review" in f:
-            return "this Hide goes on to another page: press it on the page"
+        if f.get("id") == PRIVATE_TRACKERS_ID:
+            return "this answer goes on to another page: press it on the page"
+        if f.get("id") == PHONE_ALERTS_ID and f.get("days") != "forever":
+            return "only No thanks"
+        if "review" in f and not ((f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and
+                                  re.match(r"^\d{1,5}\Z", str(f.get("i") or ""))):
+            return "only a review card's own Hide"
         return ""
+    if path == BULK_HIDE_POST:
+        return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
+    if path == BULK_POST:
+        return "" if f.get("variant", "Keep") in OVERLAY_VARIANTS else "only Stage selected as Keep or Efficient"
     if path == "/jobs/run":
-        return "" if f.get("job") in RUN_NOW else "only Run now of a job that only reads"
+        j = f.get("job")
+        return "" if j in RUN_NOW or j == RECHECK_APPS or RUN_ALL_RX.match(str(j or "")) else \
+            "only Run now, Run all or Check again of jobs that only read"
     if path == CTIER_POST:
-        return "" if f.get("do") in ("up", "down") else "only Up and Down"
+        return "" if f.get("do") in ("up", "down", "place") else "only Up, Down and Place"
     if path == LEGACY_POST:
         return "" if "preset" not in f and f.get("back") == "organize" else "only Up, Down and Place on Organize"
     if path == "/changes/move":
         return "" if f.get("group") and f.get("tier") else "only a staged move of one group"
     if path == FMTKEEP_POST:
-        return "" if "all" not in f and f.get("name") else "only one format's choice"
+        if f.get("all") == "1":
+            return "" if f.get("choice", "keep") == "keep" else "only Keep all"
+        return "" if "all" not in f and f.get("name") else "only one format's choice or Keep all"
+    if path == "/changes/decision":
+        return "" if "then" not in f else "Setup's card goes on to Run plan: press it on the page"
     return "not a route page script may post to"
 
 
 _INPLACE_FORM_RX = re.compile(
-    r"<form\b([^>]*?)\baction='(" + "|".join(re.escape(p) for p in sorted(JS_POSTS - {WIDTH_POST, THEME_POST})) +
+    r"<form\b([^>]*?)\baction='(" +
+    "|".join(re.escape(p) for p in sorted(JS_POSTS - {WIDTH_POST, THEME_POST, SEARCH_NOW_POST})) +
     r")'([^>]*)>(.*?)</form>", re.S)
 _HIDDEN_RX = re.compile(r"<input type=hidden name='([A-Za-z0-9_-]{1,40})' value='([^']*)'>")
 # an /act button that opens a confirm page (CONFIRM_ACTS; a grab only sometimes, so never): with service.confirm_dialog
@@ -2162,7 +2215,8 @@ def _hidden_fields(inner):
 
 def inplace_forms(body, dialog=False):
     """a page's forms marked for its script: data-inplace on a JS_POSTS form whose hidden fields fit
-    script_form_refusal (script sends it and shows the answer as a toast); with dialog, data-dialog on an /act form
+    script_form_refusal (script sends it and shows the answer as a toast), and on an /act form that is Search now of
+    one title (search_now_refusal: script sends it to SEARCH_NOW_POST); with dialog, data-dialog on an /act form
     that opens a confirm page. Inert without script: the forms post as they always did"""
     def one(m):
         tag_a, act, tag_b, inner = m.groups()
@@ -2170,6 +2224,15 @@ def inplace_forms(body, dialog=False):
             return m.group(0)
         return f"<form{tag_a}action='{act}'{tag_b} data-inplace>{inner}</form>"
     body = _INPLACE_FORM_RX.sub(one, body)
+
+    def search(m):
+        # /act's Search now of one title: script sends it to SEARCH_NOW_POST instead (dialog-inplace.mjs); with
+        # script off it is the same /act form as ever
+        tag_a, tag_b, inner = m.groups()
+        if "data-inplace" in tag_a + tag_b or search_now_refusal(_hidden_fields(inner)):
+            return m.group(0)
+        return f"<form{tag_a}action='/act'{tag_b} data-inplace>{inner}</form>"
+    body = _ACT_FORM_RX.sub(search, body)
     if dialog:
         def act(m):
             tag_a, tag_b, inner = m.groups()
@@ -2955,7 +3018,7 @@ RECHECK_POSTS = {
     THEME_POST: ((), "a page preference cookie"),
     "/fix/remux-label": ("act", ""),
     "/apps/apply-all": ("act", ""), "/apps/undo-all": ("act", ""), "/setup/recommended": ("act", ""),
-    "/act": ("act", ""), "/settings/config": ("section", ""),
+    "/act": ("act", ""), "/act/search-now": ("act", ""), "/settings/config": ("section", ""),
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
     "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),

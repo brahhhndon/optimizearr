@@ -21,6 +21,27 @@ export function routeOf(action, base) {
   return a.startsWith(`${base}/`) ? a.slice(base.length) : "";
 }
 
+/**
+ * The route an in-place press goes to: the pressed button's own formaction when it has one, else the form's action,
+ * as routeOf reads it. /act (only a form the server marked: Search now of one title) goes to searchNow, its own
+ * route, and only from the form's action, never a button's. "" when the route is not in posts: the form posts as a
+ * page.
+ * @param {string} action the form's action attribute
+ * @param {string | null | undefined} own the pressed button's formaction attribute, if it has one
+ * @param {string} base the page's url base
+ * @param {readonly string[]} posts JS_POSTS
+ * @param {string} searchNow the Search now route (one of posts)
+ * @returns {string}
+ */
+export function inplaceRoute(action, own, base, posts, searchNow) {
+  const hasOwn = own !== null && own !== undefined;
+  const route = routeOf(hasOwn ? own : action, base);
+  if (route === "/act") {
+    return hasOwn || !posts.includes(searchNow) ? "" : searchNow;
+  }
+  return posts.includes(route) ? route : "";
+}
+
 /** A same-origin path the server sent in its JSON for a link ("/changes"): letters, digits and / _ - ? = & only. */
 const LINK_RX = /^\/[A-Za-z0-9/_-]{0,80}(?:\?[A-Za-z0-9_=&-]{0,120})?$/;
 
