@@ -18691,7 +18691,10 @@ CSS += (
     "@media (max-width:1100px){.toolbar details.intro{position:static}.toolbar details.intro>.aboutp{left:16px;"
     "right:16px;width:auto;max-width:560px}}"
     # To fix's actions: on a wide screen the column is as wide as its buttons (three fit on one line)
-    "@media (min-width:1100px){td.act.fx,table:has(td.act.fx) th.act{width:1%;min-width:260px}td.act.fx .acts{flex-wrap:nowrap}}"
+    "@media (min-width:1100px){td.act.fx,table:has(td.act.fx) th.act{width:1%;min-width:260px}td.act.fx .acts{flex-wrap:nowrap}"
+    # (1.0.10) a row with two or more buttons wraps them: in one line they took 900 px and left its text 220 px
+    "td.act.fx:has(.acts>form:nth-of-type(2)){white-space:normal}td.act.fx:has(.acts>form:nth-of-type(2)) .acts{"
+    "flex-wrap:wrap}}"
     # between a phone and a wide screen: long file and release names break, so the table's last columns show
     "@media (min-width:761px) and (max-width:1100px){section td :is(.path,code,.rel,span.t){overflow-wrap:anywhere;white-space:normal}"
     "table.keyst td.kst{white-space:normal}table.keyst td.act{min-width:0}"
@@ -19276,7 +19279,8 @@ ol.todo .dhd>b.tn{flex:none;margin-left:0}
 ol.todo .vhead{display:block;margin:6px 0 2px}ol.todo .vlist{display:flex;flex-direction:column;gap:4px;margin:2px 0 6px}
 ol.todo .vrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
 ol.todo .vrow>span.chip{min-height:0;padding:1px 8px;color:var(--hi);overflow-wrap:anywhere}
-ol.todo .vlast{display:block}ol.todo>li.tdl>.tdw{flex-basis:100%}
+ol.todo .vlast{display:block}ol.todo>li.tdl{align-items:flex-start}
+@media (max-width:760px){ol.todo>li.tdl>.tdw{flex-basis:100%}}
 ol.todo .vnames{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 ol.todo .vnames>span.chip{min-height:0;padding:1px 8px}
 .ln{display:block}div.pres{margin:10px 0}ul.fxlines{margin:4px 0 0;padding-left:20px;color:var(--mut)}ul.fxlines>li{margin:2px 0 0}ul.fxlines>li.lh{list-style:none;margin-left:-20px}
@@ -29722,7 +29726,8 @@ def status_lists(st):
     broken = []
 
     def row(cls, text, btns=""):
-        # a row with a list (one library a line): its buttons go under the list, never squeezed beside it
+        # a row with a list (one library a line): its buttons beside it on a wide screen, under the list on a phone
+        # (1.0.10, the owner's call), never squeezed beside it there
         cls += " tdl" if "class=vlist" in text or "class=sc-chips" in text else ""
         return f"<li class='{cls}'><span class=tdw>{text}</span><span class=tda>{btns}</span></li>"
     # one app down is one row: the Apps check, the config check and Check for edits that failed because of it go
@@ -42763,7 +42768,8 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
                 held = ("It rests after empty searches and comes back by itself; <b>Stop skipping</b> under Details "
                         "wakes it now.")
             elif "(sweep.skip_file_only)" in sk:
-                held = ("<b>Skip titles a search can't fix</b> is on (<a href='/settings?tab=schedule#job-sweep-pace'>"
+                # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
+                held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
                         "Settings → Schedule</a>). Lowering or removing that format's score in the arr ends it.")
             elif sk.startswith("naming fix not applied"):
                 held = ("Its library's file names don't carry the codec yet: finish the <a href='/naming'>Naming "
@@ -57117,6 +57123,16 @@ def sweep_pace_form(f, cfg):
     return out
 
 
+def schedule_save_tone(f, cfg):
+    """the plain Schedule save's confirm color: amber when it turns sweep.skip_file_only on or off (it changes what
+    the upgrade search does, as the other sweep switches' amber confirms; the owner's call, 1.0.10), else the
+    default (None)"""
+    if (f or {}).get("section") != "schedule":
+        return None
+    sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
+    return "warn" if _skip_file_only_form(f, sw) else None
+
+
 def _skip_file_only_form(f, sw):
     """1.0.10: the sweep.skip_file_only tick (off unless set): ticked sets true, unticked takes a true out (off is
     its default); a false the file holds stays. {} when the form didn't show the tick"""
@@ -57371,8 +57387,8 @@ def sweep_pace_cell(sw, typed=None, lanes=None):
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
 
-# 1.0.10: sweep.skip_file_only on the upgrade search's row, a tick saved with the schedule (a plain confirm: it only
-# searches less). The owner ticks it; an agent never does (AGENTS.md rule 8)
+# 1.0.10: sweep.skip_file_only on the upgrade search's row, a tick saved with the schedule (an amber confirm, the
+# owner's call: it changes what the upgrade search does, as the other sweep switches). The owner ticks it; an agent never does (AGENTS.md rule 8)
 SKIP_FILE_ONLY_WORDS = (
     "Ticked, the upgrade search skips a title the last audit found scored down by a format only a stored file can "
     "carry (often your own format, such as one for MP4 files): a new copy would carry the same penalty, so searching "
@@ -69145,7 +69161,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, render_confirm(
                         "Nothing to save" if nothing else "Confirm", sbody, CONFIG_POST, f,
                         None if nothing else save_confirm_words(f, what)[1], back,
-                        tone="info" if nothing else None,
+                        tone="info" if nothing else schedule_save_tone(f, svc.cfg),
                         # R3: the secrets this save names, pasted here in the same step (drawn empty, never echoed)
                         inputs="" if nothing else paste_fields_html(offered), **slots), "text/html; charset=utf-8")
                 qc_on = queue_removals_on(svc.cfg)

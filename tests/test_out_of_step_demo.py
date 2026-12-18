@@ -57,8 +57,10 @@ class OutOfStep(unittest.TestCase):
         st, page = get(DEMO.port, "/")
         self.assertEqual(st, 200)
         t = text(page)
-        for n in ("radarr", "radarr-anime", "radarr-classics", "radarr-kids"):
-            self.assertIn(f"{n} doesn't match the plan yet", t)
+        # 1.0.10 (35): one library a line under one lead, its name and how many changes are not applied
+        self.assertIn("These libraries don't match the plan yet:", t)
+        for n, k in (("radarr", 48), ("radarr-anime", 17), ("radarr-classics", 29), ("radarr-kids", 12)):
+            self.assertIn(f"{n} {k} changes not applied", t)
         self.assertIn("database disk image is malformed", t)
 
     def test_tasks_show_the_failed_rows(self):
@@ -73,7 +75,7 @@ class OutOfStep(unittest.TestCase):
             st, page = get(DEMO.port, path)
             self.assertEqual(st, 200, path)
         t = text(get(DEMO.port, "/fix?area=problem")[1])
-        self.assertIn("radarr-classics doesn't match the plan yet (29 changes not applied)", t)
+        self.assertIn("radarr-classics doesn't match the plan yet: 29 changes not applied.", t)    # a line each
         self.assertIn("database disk image is malformed", t)
         t = text(get(DEMO.port, "/fix?area=drift")[1])
         self.assertIn("radarr-classics: 29 formats or scores differ from what Optimizearr set", t)

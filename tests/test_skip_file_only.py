@@ -190,13 +190,31 @@ class Page(SC.Base):
         self.assertNotIn("skip_file_only", self.live()["sweep"])
         self.assertIn("sweep.skip_file_only", S.form_config_paths("<input type=hidden name=section value=schedule>"))
 
+    def test_turning_it_on_or_off_asks_in_amber(self):
+        # 1.0.10 (the owner's call): amber, as the other sweep switches that change what the search does
+        self.go()
+        ck = self.set_password()
+        live = self.live()
+        on = S.service_config(live)["jobs"]["sweep"].get("enabled")
+        form = {"section": "schedule", "en_sweep": "on" if on else "", "sw_fo_shown": "1", "sw_skip_file_only": "on"}
+        self.assertEqual(S.schedule_save_tone(form, live), "warn")
+        code, body, _ = self.req("POST", S.CONFIG_POST, self.html(ck), form)
+        self.assertEqual(code, 200)
+        self.assertIn("class='dlg dlg-warn'", body.decode())
+        # off again: amber too; a Schedule save that leaves the tick as it is keeps the plain confirm
+        self.assertEqual(S.schedule_save_tone({k: v for k, v in form.items() if k != "sw_skip_file_only"},
+                                              dict(live, sweep=dict(live.get("sweep") or {}, skip_file_only=True))),
+                         "warn")
+        self.assertIsNone(S.schedule_save_tone({k: v for k, v in form.items() if k != "sw_skip_file_only"}, live))
+        self.assertIsNone(S.schedule_save_tone(dict(form, section="general"), live))
+
     def test_the_title_page_says_why_and_where(self):
         sk = T.file_only_skip_words({"keys": {("lib", 1, ""): [{"formats": [["MP4", -500]]}]}, "error": ""},
                                     {"instance": "lib", "id": 1, "season": "", "lane": "x264"})
         html = S.why_not_sentence({"targets": [{"lane": "x264", "season": "", "skip": sk}]})
         self.assertIn("a search can&#x27;t fix it: scored down by MP4 (-500)", html.replace("&#39;", "&#x27;"))
         self.assertIn("Skip titles a search can't fix</b> is on", html)
-        self.assertIn("/settings?tab=schedule#job-sweep-pace", html)
+        self.assertIn("/settings?tab=schedule&amp;open=sweep#job-sweep-pace", html)
 
     def test_saved_words(self):
         self.assertEqual(S.schedule_saved_words({"sweep": {}}, {"sweep": {"skip_file_only": True}}),

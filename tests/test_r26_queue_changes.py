@@ -188,7 +188,7 @@ class ChangesPage(unittest.TestCase):
 
     def test_f8_details_say_only_which_button(self):
         src = SRC
-        self.assertIn("We recommend <b>{_e(rec_w)}</b>.</p></details>", src)
+        self.assertIn('f"We recommend <b>{_e(rec_w)}</b>."]) + "</div></details>"', src)   # its own line (1.0.10)
 
     def test_f9_the_confirm_names_two_kinds_of_untouched_library(self):
         cfg = {"instances": {"radarr": {"mode": "tiered"}, "sonarr": {"mode": "tiered"},

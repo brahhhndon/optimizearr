@@ -277,7 +277,7 @@ class Activity(unittest.TestCase):
         self.assertNotIn("see the searches", h)
         self.assertIn("<span class='pill p-mut'>searched</span>", h)
         self.assertIn("<span class='pill p-run'>grabbed</span> Dune.<wbr>2021.<wbr>x265-GRP", h)
-        self.assertRegex(h, r"<section class=hist><p class=mut>From [^<]*</p>(<div class='qf sortp'>.*?</div>)?<table")
+        self.assertRegex(h, r"<section class=hist><p class=mut><span class=ln>From [^<]*</span>.*?</p>(<div class='qf sortp'>.*?</div>)?<table")
 
     def test_empty_states_and_tab_names(self):
         self.assertEqual(S.HISTORY_EMPTY["apply"][0], "No applies yet")

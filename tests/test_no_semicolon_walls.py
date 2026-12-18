@@ -10,9 +10,12 @@ alert pushed to an outside service, a refusal of three items at most), add it he
 import ast
 import collections
 import os
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 SERVICE = os.path.join(HERE, "..", "service.py")
 
 # why a join is not a page wall (one reason a kind)

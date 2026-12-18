@@ -117,7 +117,11 @@ class LogNextStep(unittest.TestCase):
                 "groups-report": {"enabled": True, "rc": 2, "last": "2026-12-10T03:00:00"}}
         self.assertEqual(S.job_pill("groups-report", jobs["groups-report"])[0], "failed")
         h = S.status_tiles({"jobs": jobs, "strip": {}})
-        self.assertIn("href='/system/tasks#job-groups-report'", h)        # sorted, as the counter's first job
+        # 1.0.10 (16): two failing: the tile opens Tasks showing just the failing jobs, as the sidebar counter does
+        self.assertIn("href='/system/tasks?show=failed'", h)
+        # one failing: both open that job's own row
+        h = S.status_tiles({"jobs": {"groups-report": jobs["groups-report"]}, "strip": {}})
+        self.assertIn("href='/system/tasks#job-groups-report'", h)
 
 
 class EmptyPageWords(unittest.TestCase):
