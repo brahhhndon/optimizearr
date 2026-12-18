@@ -155,5 +155,10 @@ class PhoneRows(unittest.TestCase):
         self.assertIn("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>", part)
 
 
+class HogsScoreHeader(unittest.TestCase):
+    def test_score_points_header_may_wrap(self):
+        self.assertIn("table.cards.hogs th.num:last-child{white-space:normal}", CSS)
+
+
 if __name__ == "__main__":
     unittest.main()

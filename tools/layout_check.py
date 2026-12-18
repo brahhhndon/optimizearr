@@ -195,7 +195,7 @@ ALLOWLIST = [
      "a section's What it means / What to do: fixed explanation of that kind of problem"),
     ("wall", r"^/(?:fix|title)", r"> div\.(?:fxone|mut\.fxadv)" + _N + r"\Z",
      "a row's What to do: fixed advice for its kind of problem (advice over 480 characters is shown as steps)"),
-    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v\Z",
+    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v(?: > div\.bgrp > div\.bgtx)?\Z",
      "a What to do band over the rows it covers: fixed advice for that kind of problem"),
     ("wall", r"^/apps", r"^tr#r-f-[\w-]+ > td:nth-of-type\(3\) > div\.v\Z",
      "a finding's What it means column: the fixed meaning of that check, the same for every library"),

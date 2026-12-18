@@ -60,3 +60,5 @@ html.js .tchart .tcbar{flex-wrap:wrap;overflow:visible;row-gap:6px;padding-right
 details.qusnet{margin:-4px 0 10px}
 /** B1: a phone card keeps the sub-heading row's side padding the other card rows have */
 @media (max-width:760px){table.fixt.cards tr.grp>td{padding:12px 12px 6px}}
+/* merge check: Space hogs' "Score (points)" header may wrap at 1280 (the unit pushed the table 6 px past the edge) */
+table.cards.hogs th.num:last-child{white-space:normal}
