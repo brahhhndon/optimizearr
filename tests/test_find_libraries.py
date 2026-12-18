@@ -11,6 +11,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
@@ -132,7 +133,7 @@ class Page(unittest.TestCase):
         self.assertIn("<a href='/indexers'>Indexers</a>", html)
         self.assertIn("Add one by hand", html)                               # the manual form stays
         self.assertIn("value=instance_add>", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         self.assertNotIn(KEY, html)
 
     def test_button_and_static(self):

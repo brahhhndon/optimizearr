@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
@@ -439,7 +440,7 @@ class LsWhy(D.HttpBase):
         self.assertEqual(self.ran, [])
         body = self.req("GET", "/leaving-soon?why=CleanTree&lib=radarr")[1].decode()
         self.assertIn("STOP watched: 3 days ago", body)
-        self.assertNotIn("<script", body)
+        assert_scripts_ok(self, body)
         body = self.req("GET", "/leaving-soon?why=%3Cb%3E&lib=nope")[1].decode()
         self.assertIn("library: one of the Leaving Soon libraries", body)
         self.assertNotIn("<b>'", body)

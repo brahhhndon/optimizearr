@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 
 HEAD = "<tr><th>title</th><th>library</th></tr>"
@@ -91,7 +92,7 @@ class AutoFold(unittest.TestCase):
         out = S.page("Upgrades", "<section>" + self.table(60) + "</section>")
         self.assertIn("<table class=cards>", out)
         self.assertIn("<tbody class=more>", out)
-        self.assertNotIn("<script", out.lower())
+        assert_scripts_ok(self, out)
 
 
 class Upgrades(unittest.TestCase):

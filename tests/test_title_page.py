@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
@@ -230,7 +231,7 @@ class TitleRender(unittest.TestCase):
         self.assertIn(">Skip in upgrade search:</span>", html)
         self.assertNotIn("Run Why not", html)                                    # the toolbar's Why not asks
         self.assertIn("/title?lib=radarr&amp;id=5&amp;why=1#whynot", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
     def test_series_page_has_seasons(self):
         html = S.render_title(SERIES, {}, [], self.LIBS, {})

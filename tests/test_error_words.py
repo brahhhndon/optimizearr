@@ -8,6 +8,7 @@ from unittest import mock
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: F401,E402
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 
@@ -172,7 +173,7 @@ class Rendering(unittest.TestCase):
             h = S.error_html(S.error_words(raw, "evil'><x", "a'b"))
             for href in re.findall(r"href='([^']*)'", h):
                 self.assertTrue(href.startswith(("/settings?", "/system/about", "/changes")), href)
-            self.assertNotIn("<script", h)
+            assert_scripts_ok(self, h)
 
     def test_unknown_says_so_and_points_at_the_bundle(self):
         ew = S.error_words("ZeroDivisionError happened in {x}")

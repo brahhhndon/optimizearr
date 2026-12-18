@@ -41,6 +41,30 @@ jobs:
           ruff --version && ruff check .
       - run: python3 --version && python3 -m unittest discover -s tests -v
 
+  # the page script (ui/js): syntax, unit tests, types and lint. Node is here for CI and dev only: the image installs
+  # none (tests/test_page_script.py checks the Dockerfile). The tools are pinned by dev/js/package-lock.json and
+  # installed with no install scripts
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: node:22.21.1-bookworm-slim     # pinned: a new Node changes these checks only by a reviewed commit
+    defaults:
+      run:
+        working-directory: dev/js
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - run: node --version && npm ci --ignore-scripts --no-audit --no-fund
+      - name: node --check on every module the page serves
+        run: npm run check
+      - name: unit tests (node:test)
+        run: npm test
+      - name: types (tsc, JSDoc, // @ts-check files)
+        run: npm run types
+      - name: lint and format (Biome)
+        run: npm run lint
+
   # pull requests: build the image for both platforms without pushing, so a Dockerfile or COPY mistake shows up
   # before main
   image-check:
@@ -83,7 +107,7 @@ jobs:
           echo "$out" | python3 -c "import sys; d=sys.stdin.read().split('---'); s=[x for x in d if 'kind: Service' in x]; lb=[x for x in s if 'LoadBalancer' in x]; assert len(s) == 2 and len(lb) == 1 and '8191' not in lb[0] and 'cfcache' not in lb[0], d"
 
   image:
-    needs: [test, helm]
+    needs: [test, js, helm]
     # main only: a manual run from another branch must not push :latest
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

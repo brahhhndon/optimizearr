@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_fixhub as FH  # noqa: E402
@@ -142,7 +143,7 @@ class Page(TP.Base):
         self.assertIn(f"Stage these {S.BULK_MAX} as Efficient", html)
         self.assertIn("name=from_rule value=1", html)
         self.assertIn("the first 50 of 60", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         # a library that doesn't take the variant, a hidden row, a bad id: no form
         self.assertEqual(S.rule_stage_forms(self.items(3, inst="radarr-4k"), ov, "/fix"), "")
         self.assertEqual(S.rule_stage_forms([dict(i, ignored=True) for i in self.items(3)], ov, "/fix"), "")

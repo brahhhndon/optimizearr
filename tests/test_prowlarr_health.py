@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
@@ -225,7 +226,7 @@ class Page(unittest.TestCase):
         html = S.render_scorecard({"at": "x", "days": 30, "grabs": 0, "indexers": [], "indexer_health": ih})
         self.assertIn("Prowlarr indexer health", html)
         self.assertIn("&lt;script&gt;x&lt;/script&gt;", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         self.assertIn("&lt;b&gt;404", html)
         self.assertIn("<b class=warn>slow</b>", html)
         self.assertIn("<b class=bad>failing</b>", html)

@@ -12,5 +12,5 @@ import { h, render } from "../vendor/preact.mjs";
 
 /** htm bound to Preact's h: html`<b>${text}</b>` makes Preact elements (text is always text, never markup). */
 export const html = htm.bind(h);
-export { render };
 export { useCallback, useEffect, useMemo, useRef, useState } from "../vendor/hooks.mjs";
+export { render };

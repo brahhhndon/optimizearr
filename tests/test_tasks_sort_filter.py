@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 15, 12, 0)
@@ -95,7 +96,7 @@ class Sorting(unittest.TestCase):
                       "sort=took&amp;dir=desc'", h)
         self.assertEqual(h.count("aria-sort"), 1)
         self.assertIn("href='/system/tasks?show=findings&amp;sort=job&amp;dir=asc'", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
 
     def test_off_fold_is_sorted_too(self):
         jobs = {"backup": {"enabled": False}, "backup-check": {"enabled": False}}

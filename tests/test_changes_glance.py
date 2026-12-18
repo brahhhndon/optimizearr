@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_changes_summary as CS  # noqa: E402
 import test_format_choices_clear as FC  # noqa: E402
@@ -281,7 +282,7 @@ class SameForms(unittest.TestCase):
     def test_no_script_and_every_answer_escaped(self):
         h = S.answer_html("<b>x</b> & y", "warn")
         self.assertIn("&lt;b&gt;x&lt;/b&gt; &amp; y", h)
-        self.assertNotIn("<script", CS.page())
+        assert_scripts_ok(self, CS.page())
 
 
 if __name__ == "__main__":

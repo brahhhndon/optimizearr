@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 import test_ui as U  # noqa: E402
@@ -85,7 +86,7 @@ class Choices(Base):
         why["titles"][1].update(instance="sonarr", id=42)
         html = S.render_why_not(why, "x", ov=ov)
         self.assertEqual(html.count("Stage: Keep this copy"), 1)                         # sonarr's card, not radarr's
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
 
 class Resolve(Base):

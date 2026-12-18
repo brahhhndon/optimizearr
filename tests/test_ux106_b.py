@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_ink_arc as INK  # noqa: E402
 from test_layout_responsive import media  # noqa: E402
@@ -44,7 +45,7 @@ class Owner1FlashClose(unittest.TestCase):
 
     def test_the_control_is_css_only_focusable_and_hides_the_banner(self):
         self.assertIn("<input type=checkbox class=fxc aria-label='Close this message'>", S.FLASH_CLOSE)
-        self.assertNotIn("<script", S.FLASH_CLOSE)
+        assert_scripts_ok(self, S.FLASH_CLOSE)
         self.assertIn("section:has(>label.fx>input.fxc:checked){display:none}", CSS)
         self.assertIn("label.fx:has(>input.fxc:focus-visible){outline:2px solid var(--focus)", CSS)
         self.assertIn("label.fx{top:4px;right:4px;width:40px;height:40px}", PHONE)       # a phone's tap target

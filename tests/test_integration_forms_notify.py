@@ -8,6 +8,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
@@ -123,7 +124,7 @@ class Editors(unittest.TestCase):
         for name in S.INTEGRATION_ORDER:
             self.assertIn(S.INTEGRATION_EDITORS[name][0].split(" (")[0].replace("'", "&#x27;"), html)
         self.assertIn("Several Bazarr servers: each row is one", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
 
 class EditorsSave(C.ServiceBase):

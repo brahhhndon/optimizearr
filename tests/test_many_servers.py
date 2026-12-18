@@ -10,6 +10,7 @@ ROOT = os.environ.get("OPTIMIZEARR_ROOT") or os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 
@@ -455,7 +456,7 @@ class Cards(unittest.TestCase):
         self.assertIn("Add another Bazarr", html)
         self.assertIn("Blank: BAZARR3_API_KEY", html)
         self.assertIn("integration_remove", html)
-        self.assertNotIn("<script", html.lower())
+        assert_scripts_ok(self, html)
         html = S._integration_card("nzbget", [{"name": "nzbget", "url": "http://a:6789"},
                                               {"name": "nzbget2", "url": "http://b:6789"}], None, None)
         self.assertIn("name='server' value='nzbget2'", html)       # Test the connection names the server

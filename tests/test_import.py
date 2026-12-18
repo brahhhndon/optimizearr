@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_title_page as P3  # noqa: E402
@@ -990,7 +991,7 @@ class Stage(P3.Base):
         self.assertIn("enctype='multipart/form-data'", empty)
         self.assertIn("<option value='radarr'>radarr</option>", empty)
         self.assertNotIn("radarr-4k", empty)                                   # protected: never a target
-        self.assertNotIn("<script", empty)
+        assert_scripts_ok(self, empty)
         rec = {"id": "a" * 16, "at": "2026-12-10T10:00:00", "source": "decluttarr", "result": {
             "proposal": {"blocks": {"sweep": {"exclude_tags": ["<b>x</b>"]}}, "instances": {}},
             "mapped": [{"from": "<i>", "to": "sweep.exclude_tags", "value": ["<b>x</b>"], "note": "<u>"}],

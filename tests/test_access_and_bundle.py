@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
@@ -182,7 +183,7 @@ class Sandbox(PageBase):
         self.assertEqual(len(calls), 1)
         self.assertNotIn("--offline", calls[0])
         self.assertIn("Radarr/Sonarr's own parser", body.decode())
-        self.assertNotIn("<script", body.decode())
+        assert_scripts_ok(self, body.decode())
         self.assertEqual(self.req("GET", "/explain?sandbox=1&titles=x&regex=(bad")[0], 400)
         self.assertEqual(self.req("HEAD", f"/explain?sandbox=1&titles={t}")[0], 405)
 
