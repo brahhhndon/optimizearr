@@ -36,10 +36,10 @@ class CheckLine(unittest.TestCase):
         with JobInfo():
             html = S.render_fix(rows, area="hdr")
         self.assertNotIn("<div class=howto>", html)
-        self.assertIn("<div class='btnrow rv fxchkl'><span><a href='/fix/review?area=hdr'>Review one by one →</a>",
-                      html)
-        self.assertIn("<span class=fxchk><span class=mut>checked ", html)
-        self.assertIn(">Check again</button>", html)
+        # review 2 (13): the check is in the section's heading row; Review one by one is a line of its own
+        self.assertIn("<p class=rv><span><a href='/fix/review?area=hdr'>Review one by one →</a>", html)
+        self.assertIn("<span class='fxsum mut fxsumb'><span class=mut>checked ", html)
+        self.assertRegex(html, r"<button form=fxchk-hdr [^>]*>Check again</button></span></summary>")
 
     def test_shared_advice_keeps_its_box(self):
         rows = [row("hdr", f"T{n}") for n in range(3)]

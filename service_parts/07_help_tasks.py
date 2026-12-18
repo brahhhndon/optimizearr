@@ -159,7 +159,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+-]+' size=14><datalist id=wgroups>{groups}</datalist> "
             f"<span class=wto>to</span> <select name=tier required aria-label='Rank (best first)'>{opts}</select> "
             f"{whatif_lib_select(libs, lib)}<button>Show</button></form>"
-            "<p class=mut>Read only: nothing is changed.</p>" + (WHATIF_EXAMPLE if example else "") +
+            + WHATIF_READ_ONLY + (WHATIF_EXAMPLE if example else "") +
             # B12 (1.1.0 review): the longer notes folded, one fact a line, the studio note only here
             "<details class=hmore><summary>More about this</summary><ul class='help mut'>"
             "<li>It scores the files from the last library audit and the grabs from the last release-group report "
@@ -173,6 +173,8 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
                 if by_lib else "") + "</ul></details></section>")
 
 
+# review 2 (19): What if's read-only line, the same words on the What if tab and in Ranks' in-place card
+WHATIF_READ_ONLY = "<p class=mut>Read only: nothing is changed.</p>"
 # B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
                   "or down.<br>Example answer (not a real result): radarr: 0 files would score up and 4 down (of 12).</p>")
@@ -193,8 +195,7 @@ def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
             "pattern='[A-Za-z0-9._+-]+' size=14> <span class=wto>to</span> "
             f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
             f"</select> {keep}<button>Show</button></form>"
-            "<p class=mut>Read only: the files of the last library audit and the grabs of the last release-group "
-            "report, scored with the group moved. A group chip below fills in the group.</p>"
+            + WHATIF_READ_ONLY + "<p class=mut>A group chip below fills in the group.</p>"
             "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 
 
@@ -1194,12 +1195,15 @@ def task_name_html(n, jlog="", j=None):
     short, cut = tasks_first_line(line)
     full = re.sub(r"^Reads only\.\s+", "", str(line or "").strip())
     desc = ""
+    more = (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}</div></details>"
+            if short and cut and full else "")
+    if more and str(jlog).startswith("<div class=jlog>"):
+        # review 2 (19): three lines a job, not five: the name, one line of what it does, then More, its log and
+        # Schedule on one line (the whole sentence opens under it)
+        return (f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}<div class='mut jdesc cut'>"
+                f"{settings_links_html(short)}</div><div class=jfoot>{more}{jlog}</div>")
     if short:
-        desc = f"<div class='mut jdesc'>{settings_links_html(short)}"
-        if cut and full:
-            desc += (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}"
-                     "</div></details>")
-        desc += "</div>"
+        desc = f"<div class='mut jdesc'>{settings_links_html(short)}{more}</div>"
     return f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}{desc}{jlog}"
 
 
@@ -2077,6 +2081,21 @@ def apps_tile_words(worst, one, fl):
 TILE_SUB_MAX = 56         # characters under a Status tile's value (two lines at the narrowest tile)
 
 
+def fit_names(lead, names, cap=None):
+    """lead + as many whole names as fit `cap` characters, then "+N more" for the rest: a Status tile's line is never
+    cut inside a name (review 2, item 5). The first name is always said whole, even past cap (the tile then takes a
+    third line: status_tiles passes whole=True, so tile() doesn't cut it)"""
+    cap = TILE_SUB_MAX if cap is None else cap
+    names = [str(n) for n in names]
+    if not names:
+        return lead.rstrip(": ·")
+    for k in range(len(names), 0, -1):
+        t = lead + ", ".join(names[:k]) + (f" +{len(names) - k} more" if k < len(names) else "")
+        if len(t) <= cap or k == 1:
+            return t
+    return lead.rstrip(": ·")
+
+
 def status_tiles(st):
     """the Status page's dashboard: one tile per thing worth a glance, each a link to its page"""
     s = st.get("strip") or {}
@@ -2084,10 +2103,11 @@ def status_tiles(st):
     tiles = []
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
-    def tile(href, label, value, sub="", cls="", hint=""):
-        # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi")
+    def tile(href, label, value, sub="", cls="", hint="", whole=False):
+        # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi").
+        # whole: a line fit_names made, already whole names (review 2, item 5)
         sub = str(sub or "")
-        if len(sub) > TILE_SUB_MAX:
+        if len(sub) > TILE_SUB_MAX and not whole:
             hint = hint or sub
             sub = sub[:TILE_SUB_MAX].rsplit(" ", 1)[0].rstrip(":,;·") + "…"
         tt = f" title='{_e(hint)}'" if hint else ""
@@ -2194,26 +2214,33 @@ def status_tiles(st):
     # jobs whose last run found something, as Tasks counts them ("N with findings"): never "all OK" beside them
     # (review A3). Findings are To fix's rows, not a fault, so the tile is plain, not amber
     found = [n for n in on if job_pill(n, jobs[n])[0] == "findings"]
-    # 1.0.9 (16): every count here names its jobs: the first three under the value, all of them on hover; the jobs
-    # scheduled by name too (cut at a word, whole on hover), never a bare "6 reports scheduled"
+    # 1.0.9 (16): every count here names its jobs, all of them on hover. Review 2 (5): the line names as many whole
+    # names as fit TILE_SUB_MAX and counts the rest ("+6 more"), never a name cut mid-word
     named = [job_label(n)[0] for n in (failing or setup or found)]
     sched = plural(n_on, word) + " scheduled" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
     # 1.0.10 (16): a count of failing jobs opens Tasks showing just those (show=failed also holds those needing setup)
     # (one job: its own row)
     one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
+    if found and not (failing or setup):
+        # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
+        line = fit_names(f"{plural(n_on, word)} scheduled · with findings: ", named)
+    elif named:
+        line = fit_names("", named)
+    elif n_on:
+        line = fit_names(plural(n_on, word) + " scheduled: ", [job_label(n)[0] for n in on])
+    else:
+        line = sched if not jobs else "all jobs off"
+    whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
          else "/system/tasks?show=findings" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
-         # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
-         f"{plural(n_on, word)} scheduled · with findings: " + ", ".join(named[:3])
-         + (f" +{len(named) - 3} more" if len(named) > 3 else "") if found and not (failing or setup) else
-         ", ".join(named[:3]) + (f" +{len(named) - 3} more" if len(named) > 3 else "") if named else
-         sched if n_on or not jobs else "all jobs off",
-         "bad" if failing else "warn" if setup else "" if found else "ok" if ran else "warn",
-         (("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named))
-         if len(named) > 3 else sched if on and (not named or found and not (failing or setup)) else "")
+         line,
+         # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
+         "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
+         (whole + " · " + sched if found and not (failing or setup) else whole) if named and line != whole
+         else sched if on and line != sched else "", whole=True)
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:

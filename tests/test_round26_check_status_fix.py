@@ -65,12 +65,15 @@ class NoReleaseName(unittest.TestCase):
 
 class CheckedLine(unittest.TestCase):
     def test_files_line_carries_the_check(self):
-        # R5: no Review line: "checked …" ends the "3 files in 3 groups" line, not a line of its own
+        # review 2 (13): "checked …" and Check again are in the heading row, as in every section; the files line
+        # ("2 files in 2 groups") stays a line of its own
         rows = [row("misscored", "1 file: x", nfiles=1, fix="A."), row("misscored", "1 file: y", nfiles=1, fix="B.")]
         with JobInfo():
             html = S.render_fix(rows, area="misscored")
-        self.assertIn("<div class='btnrow fxchkl'><span class=mut>2 files in 2 groups", html)
-        self.assertNotIn("<p class=mut>2 files in 2 groups", html)
+        self.assertIn("<p class=mut>2 files in 2 groups", html)
+        self.assertRegex(html, r"</h2> <span class='fxsum mut fxsumb'><span class=mut>checked [^\n]*?>Check again"
+                               r"</button></span></summary>")
+        self.assertNotIn("fxchkl", html)
 
     def test_heading_carries_the_check_when_there_is_no_line(self):
         # R5: nothing to sit beside: the section's heading row says when it was checked

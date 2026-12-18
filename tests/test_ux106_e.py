@@ -122,7 +122,9 @@ class Profiles(unittest.TestCase):
         if "details class='hfold pchg'" in h:
             self.assertRegex(h, r"<summary>What changes \(\d+\)</summary>")
         self.assertNotIn("your settings ✓", h)
-        self.assertIn("How to stage a profile setting", h)
+        # review 2 (19): how staging works opens each library's Stage a profile setting fold, not a second fold
+        self.assertNotIn("How to stage a profile setting", h)
+        self.assertRegex(h, r"<summary>Stage a profile setting</summary>.*?Each form changes one setting in your config")
 
 
 class Libraries(unittest.TestCase):

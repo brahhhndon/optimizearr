@@ -1,0 +1,42 @@
+/** Optimizearr's stylesheet, part 26: the 1.1.0 second screenshot review's fixes (items 5, 9, 10, 13, 18, 19).
+    Every rule here works with script off too, unless it names an element only script makes (qk-*). */
+/** 5: Status tiles on a wide screen wrap like words: at most four a row, and a last row of fewer tiles shares the
+    whole width (4 + 3, never a hole at the right). A phone keeps its two columns */
+@media (min-width:761px){.tiles{display:flex;flex-wrap:wrap}
+.tiles>a.tile{flex:1 1 max(190px,calc((100% - 42px) / 4));min-width:0}}
+/** 10: the phone's running dot says what runs by color and shape: the upgrade search a green circle, a job a blue
+    triangle (pulsing, as the pill's dot does). Its words stay its name for a screen reader (aria-label) and hover */
+@media (max-width:760px){header.top a.pill.runpill.rp-search{--c:var(--sok)}
+header.top a.pill.runpill.rp-job{--c:var(--ssky)}
+header.top a.pill.runpill.rp-search::before{width:12px;height:12px;border-radius:50%}
+header.top a.pill.runpill.rp-job::before{width:12px;height:13px;border-radius:0;clip-path:polygon(15% 0,100% 50%,15% 100%)}
+/** 10: the "About this page" i on a phone is a plain icon, not a ringed disc that looks focused: no border or fill,
+    open or closed (the focus ring still shows when it has the keyboard's focus) */
+.toolbar details.intro,.toolbar>details.intro[open]>summary{border-color:transparent;background:transparent;box-shadow:none}}
+/** 13: To fix shows each of its three things one way in every section. "What to do" is one band (a tinted strip with
+    a bar at the left), whether it heads the section, heads a group of rows, or sits in a row; "checked … Check
+    again" is at the right of the section's heading row (the server puts it there); "Select all in this section" is
+    a line of its own at the bottom left of the section's bar */
+.howto{display:block;width:auto;max-width:none;margin:8px 0 10px;padding:8px 12px;background:var(--surf2);border:0;border-left:3px solid var(--line2);border-radius:0;font-size:13px}
+.howto p{max-width:110ch}
+table.fixt :is(div.fxone,div.fxadv){margin-top:6px;padding:6px 10px;background:var(--surf2);border:0;border-left:3px solid var(--line2);font-size:13px}
+form.bulk span.bsall{display:block;flex:1 1 100%;width:100%;margin:6px 0 0;text-align:left}
+/** 13: on a phone the heading row's check goes under the title: 25-review2-layout.css (item 12) */
+/** 18: the formats map: a score and its label share a line (a format scored the same in every profile is one line,
+    "-10,000 in all 3 profiles"), and the formats the plan leaves alone fold under one count after the ones it changes */
+table.wmap td:nth-child(2){white-space:nowrap}
+details.wsame{margin:10px 0 0}
+details.wsame>summary{cursor:pointer;padding:6px 0;color:var(--hi);font-weight:600}
+details.wsame>summary .mut{font-weight:400}
+table.wmap1{width:auto;min-width:min(100%,520px)}
+/** 19: a job on Tasks is three lines: its name, one line of what it does (cut with "…"; More has the whole
+    sentence), then More, its log, dots and Schedule on one line. The legend fold above the table starts at the
+    left edge, with room above it */
+table.tasks .jdesc.cut{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+table.tasks div.jfoot{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin-top:2px}
+table.tasks div.jfoot>details.jmore{margin:0}
+table.tasks div.jfoot>details.jmore[open]{order:2;flex:1 1 100%}
+table.tasks div.jfoot>div.jlog{margin:0}
+#jobs div.jtally~details.hmore{margin:10px 0 12px}
+#jobs div.jtally~details.hmore>summary{padding-left:0}
+@media (max-width:760px){table.cards.tasks div.jfoot>details.jmore{display:none}}

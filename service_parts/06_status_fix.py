@@ -936,10 +936,12 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
              "</button> ") if hide else ""
     # what the tick boxes are for, before any button shows (round 26, D10); while none is ticked the faded buttons say
     # why (H4: they work once a row is ticked). Each button's cap: the caps line (and its tip, and its confirm)
+    # review 2 (13): Select all in this section is on a line of its own at the bar's bottom left, in every section
+    # (never after a sentence or beside another button)
     note = ("<span class=mut><span class=tkoff>Tick rows first. </span>"
-            + ("Staging changes nothing in the arrs until you Apply on Changes. " if vs else "") + f"{sel}</span>"
+            + ("Staging changes nothing in the arrs until you Apply on Changes. " if vs else "") + "</span>"
             + bulk_caps_line(([("to hide", BULK_HIDE_MAX)] if hide else []) + ([("to stage", BULK_MAX)] if vs else [])
-                             + list(caps or ())))
+                             + list(caps or ())) + f"<span class=bsall>{sel}</span>")
     return bulk_bar(fid, BULK_HIDE_POST, back, [hides, stage, extra], note)
 
 
@@ -3710,6 +3712,8 @@ def fix_check_in_summary(area, when, btn):
     form its button sends) -> (summary html, body html). A check that is running (a pill, no form) is said there as
     is; anything else keeps its own line"""
     btn = str(btn or "")
+    if not btn:
+        return f" <span class='fxsum mut'>{str(when).strip()}</span>", ""
     m = _FIX_CHK_FORM_RX.match(btn)
     if m:
         fid = "fxchk-" + re.sub(r"[^a-z0-9-]", "-", str(area).lower())[:40]
@@ -3814,11 +3818,12 @@ def fix_advice_block(text, start, end):
 
 def fix_howto(area, shared, back, means=None, cmd=None):
     """the box above an area's rows: what to do (when every row shares it), what it means and the command (when every
-    row has the same), and Check again. Nothing when it would hold only the check: fix_check_line says that"""
+    row has the same). Its check ("checked … Check again") is in the section's heading row (fix_check_in_summary) or,
+    on a page with no section head, on its own line (fix_check_line), never in this box (review 2, item 13)"""
     if not fix_has_howto(area, shared, means, cmd):
         return ""
-    when, btn, j = fix_check_parts(area, back)
     job = fix_check_job(area, JOB_INFO_FN)
+    j = JOB_INFO_FN(job) if job else None
     # one paragraph each, joined: never a tag closed inside a string (an empty <p></p> when only the meaning is shared)
     paras = ([fix_advice_block(shared, "<p><b>What to do:</b> ", "</p>")] if shared else []) + \
         ([f"<p class=mut><b>What it means:</b> {_e(means)}</p>"] if means else [])
@@ -3828,8 +3833,7 @@ def fix_howto(area, shared, back, means=None, cmd=None):
     if j and old_result_kind(job, j):
         old = (f"<p class=mut><b>{_e(OLD_RESULT_WORDS[old_result_kind(job, j)][:1].upper() + OLD_RESULT_WORDS[old_result_kind(job, j)][1:])}"
                f":</b> {_e(OLD_RESULT_WHY[old_result_kind(job, j)])} Check again makes it anew.</p>") + old
-    return (f"<div class=howto><div>{old}{''.join(paras)}{cmd}</div><div class=acts>{when}{btn}</div>"
-            "</div>")
+    return f"<div class=howto><div>{old}{''.join(paras)}{cmd}</div></div>"
 
 
 def fix_lib_match(i, lib):
@@ -4235,8 +4239,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             none_ = (f"Nothing to free here. Watch history has {_e(plural(kept_, 'note'))} on often-watched titles "
                      f"to protect: <a href='/fix?area=keep'>see {'it' if kept_ == 1 else 'them'} →</a>")
         out.append(f"<section class=ok id='{_e(area)}'><h2>{_e(FIX_AREAS[area])}</h2>"
-                   + (f"<p>{none_}</p>" + fix_howto(area, None, here_url) if fix_has_howto(area, None) else
-                      fix_check_line(area, here_url, none_, cls="")) + "</section>")
+                   + (f"<p>{none_}</p>" + fix_howto(area, None, here_url) + fix_check_line(area, here_url, cls="")
+                      if fix_has_howto(area, None) else fix_check_line(area, here_url, none_, cls="")) + "</section>")
     elif not in_tab:
         if tab == "problems" and not checked:
             # nothing has looked yet (first start): no all-clear before a check has run
@@ -4357,12 +4361,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         review = (f"<span><a href='/fix/review?area={_e(a)}'>Review one by one →</a> <span class=mut>one "
                   "card at a time, with Next and Hide</span></span>") if live_n >= FIX_REVIEW_MIN and not lib \
             and not q and not (tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN) else ""
-        # the advice box when there is advice; else "checked … Check again" on the Review one by one line (D2)
-        if fix_has_howto(a, shared, one_means, one_cmd):
-            howto = fix_howto(a, shared, back, one_means, one_cmd)
-            review = f"<p class=rv>{review}</p>" if review else ""
-        else:
-            howto, review = "", fix_check_line(a, back, review) if review else ""
+        # the advice box when there is advice, then Review one by one on its own line. Review 2 (13): "checked …"
+        # and Check again are in the section's heading row in every section (below), never in the box or this line
+        howto = fix_howto(a, shared, back, one_means, one_cmd) if fix_has_howto(a, shared, one_means, one_cmd) else ""
+        review = f"<p class=rv>{review}</p>" if review else ""
         here = flash_html(note) if a == flash_at else ""
         if here:
             flash_at = ""                                    # shown: not again at the end
@@ -4375,22 +4377,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         mis_n = (f"<p class=mut>{_e(mismatch_count_words(shown_) + part_)}"
                  ". <a href='/mismatches'>Mis-scored files</a> lists every file.</p>"
                  if a == "misscored" and any(r.get("nfiles") for r in rows) else "")
-        sum_chk = ""
-        if not howto and not review:
-            # no Review line to sit on (round 26, R5): "checked …" ends the files line ("3 files in 3 groups. …"),
-            # or, with no line at all, the section's own heading row; its Check again starts a line of its own
-            when_, btn_, _j = fix_check_parts(a, back, "small")
-            if mis_n:
-                review = fix_check_line(a, back, mis_n.replace("<p class=mut>", "<span class=mut>", 1)[:-4] + "</span>",
-                                        cls="")
-                mis_n = ""
-            elif when_ and not btn_:
-                sum_chk = f" <span class='fxsum mut'>{when_.strip()}</span>"
-            elif btn_:
-                # G1 S8: "checked … Check again" in the section's heading row, as the other tabs put "checked …"
-                # there, not on a row of its own over an empty left side. A summary holds phrasing content only, so
-                # the button sits there and its form (hidden, the same fixed fields) in the section (form=)
-                sum_chk, review = fix_check_in_summary(a, when_, btn_)
+        # review 2 (13): one place for "checked … Check again" in every section: the right of its heading row (G1 S8).
+        # A summary holds phrasing content only, so the button sits there and its form (hidden, the same fixed
+        # fields) in the section (form=); a check running now says so there as a pill
+        when_, btn_, _j = fix_check_parts(a, back, "small")
+        sum_chk, chk_form = fix_check_in_summary(a, when_, btn_) if when_ or btn_ else ("", "")
+        review = chk_form + review
         kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
             "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "

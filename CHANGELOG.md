@@ -214,6 +214,19 @@ to an arr or a client, and nothing turns itself on.
 - Space hogs' table fits its card when its rows have Stage: Efficient buttons.
 - README screenshots are taken with the page script started, without the empty strip on the right, with the
   sidebar's names on one line. The Organize drag and Trends chart shots show the drag and the pointer's values.
+- Status' Tasks tile names whole jobs and counts the rest ("+6 more"), never a name cut short. "N with findings" is
+  amber, like Apps' "to look at". A last row of fewer tiles shares the row's width, with no hole at the right.
+- The header's theme switch says what it is: "Theme: Dark", or "Theme: Dark (Settings)" while it follows Settings.
+- Phone: the running dot is green and round while the upgrade search runs, blue and a triangle while a job runs, and
+  a screen reader hears its name. The About this page "i" has no ring until it has focus.
+- To fix: every section says "checked … Check again" at the right of its heading. "What to do" has one look, and
+  Select all in this section is a line of its own.
+- The formats-and-ladder map lists the formats the plan changes first and folds the ones it leaves alone under a
+  count. A score that is the same in every profile is said once. The browser tab has the page's heading.
+- Profiles: one fold for the room for your own formats, and how staging works is inside Stage a profile setting.
+- Tasks: a job is three lines: its name, one line of what it does, then More, its log and Schedule.
+- Settings → Rules → Torrent jobs reads in short lines, with the mover script case under More about this.
+- What if says "Read only: nothing is changed." on the What if tab and in Ranks' card alike.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

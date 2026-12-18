@@ -21,7 +21,7 @@ export const FAILS_BEFORE_FALLBACK = 3;
  * @typedef {{n: number, c: string, w: string}} Count
  * @typedef {{n?: number, c?: string, w?: string, split?: number[], ring?: number[]}} Badge
  * @typedef {{h: string, d: string, t: string, ron?: boolean}} FootRow
- * @typedef {{t: string, h: string, c: string, title: string, bar: boolean}} RunPill
+ * @typedef {{t: string, h: string, c: string, title: string, bar: boolean, k?: string, a?: string}} RunPill
  * @typedef {{pos: string, job: string, label: string, chip: boolean, state: string, src: string, time: string,
  *   log: boolean, since: string|null, started: number|null}} QueueRow
  * @typedef {{v: number, gen: string, state: string, running: RunPill|null,

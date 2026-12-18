@@ -2867,14 +2867,27 @@ def wiz_map_fate(f):
 
 
 def wiz_map_scores(scores):
-    """a format's scores as lines: "HD-1080p: 100 → 0", "not scored" when it has none"""
-    out = []
+    """a format's scores as lines: "HD-1080p: 100 → 0", "not scored" when it has none. Review 2 (18): when every
+    profile has the same score (and the same change), one line says it once ("-10,000 in all 3 profiles")"""
+    out, same = [], []
     for x in scores or ():
         if not (isinstance(x, list) and len(x) == 3 and isinstance(x[1], int)):
             continue
         after = "deleted" if x[2] is None else (fmt_n(x[2]) if isinstance(x[2], int) else "?")
-        out.append(f"{x[0]}: {fmt_n(x[1])}" + ("" if x[2] == x[1] else f" → {after}"))
+        val = fmt_n(x[1]) + ("" if x[2] == x[1] else f" → {after}")
+        out.append(f"{x[0]}: {val}")
+        same.append(val)
+    if len(same) > 1 and len(set(same)) == 1:
+        return [f"{same[0]} in all {len(same)} profiles"]
     return out or ["not scored"]
+
+
+def wiz_map_no_change(f):
+    """is this ladder_map row one the plan leaves exactly as it is (already the ladder's, every score the same)? Those
+    rows fold behind a count on the map page (review 2, item 18)"""
+    if not isinstance(f, dict) or f.get("fate") != "ladder":
+        return False
+    return all(isinstance(x, list) and len(x) == 3 and x[1] == x[2] for x in f.get("scores") or ())
 
 
 def wiz_map_rollout(ro, file_only):
@@ -2963,7 +2976,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                 f"<li>{_e(plural(counts[w], 'format'))}: {_e(w.lower())}</li>" for w in WIZ_MAP_ORDER if counts[w])
                 + (f"<li class=mut>{_e(plural(_int(m.get('more')), 'more format'))} not listed.</li>"
                    if _int(m.get("more")) else "") + "</ul>")
-            rows = []
+            rows, same_rows = [], []
             for w in WIZ_MAP_ORDER:
                 for f, fw, t in words:
                     if fw != w:
@@ -2980,10 +2993,23 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                         ch = "<a href='/changes#add'>Delete unused formats: a decision on Changes</a>"
                     else:
                         ch = ""
-                    rows.append(f"<tr><td>{_e(name)}</td><td>" + "<br>".join(_e(x) for x in wiz_map_scores(
-                        f.get("scores"))) + f"</td><td><b>{_e(fw)}</b><br>{_e(t)}</td><td>{ch}</td></tr>")
-            sec.append("<table class=wmap><tr><th>Format</th><th>Score now → after</th><th>What the plan does</th>"
-                       "<th>Change it</th></tr>" + "".join(rows) + "</table>")
+                    sc = "<br>".join(_e(x) for x in wiz_map_scores(f.get("scores")))
+                    if wiz_map_no_change(f) and not ch:
+                        # review 2 (18): a row the plan doesn't touch is one line: its name and its score
+                        same_rows.append(f"<tr><td>{_e(name)}</td><td>{sc}</td></tr>")
+                        continue
+                    rows.append(f"<tr><td>{_e(name)}</td><td>{sc}</td><td><b>{_e(fw)}</b><br>{_e(t)}</td>"
+                                f"<td>{ch}</td></tr>")
+            if rows:
+                # the formats the plan changes (or that have a note) first, then the ones it leaves alone, folded
+                sec.append("<table class=wmap><tr><th>Format</th><th>Score now → after</th><th>What the plan does"
+                           "</th><th>Change it</th></tr>" + "".join(rows) + "</table>")
+            if same_rows:
+                sec.append(f"<details class=wsame{'' if rows else ' open'}><summary>"
+                           f"{_e(plural(len(same_rows), 'format'))} kept, no change "
+                           "<span class=mut>(already the ladder's)</span></summary>"
+                           "<table class='wmap wmap1'><tr><th>Format</th><th>Score</th></tr>"
+                           + "".join(same_rows) + "</table></details>")
         else:
             sec.append("<p>This library has no formats of its own yet.</p>")
         if added:
@@ -3018,7 +3044,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
     out.append("<p><a href='/wizard?done=1'>← Back to the wizard's summary</a></p>")
     # the heading is the words of the links that lead here (Setup, the wizard's summary)
     return page("Setup wizard", "".join(out), refresh=10 if busy else False,
-                h1=SETUP_MAP_WORDS, current="/wizard")
+                h1=SETUP_MAP_WORDS, current="/wizard", doc_title=SETUP_MAP_WORDS)
 
 
 LOG_EXTRA = ("sweep", "service", "plan", "apply", "page-write", "cfcache")

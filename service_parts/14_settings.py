@@ -669,13 +669,19 @@ def render_torrent_jobs(v):
     switches = torrent_switch_list(sw)
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
     # first, then the three switches under their own heading, apart from its Save
-    return ("<section id=int-torrent_jobs class=tjobs><h2>Torrent jobs</h2><p class=help>Jobs that stop, start or "
-            "recategorize torrents on their own. Each needs a torrent client with its buttons on, its job on Settings "
-            "→ Schedule, and its own switch at the bottom of this card (turning one on asks first).</p>"
-            "<h3 id=mover-pause>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
-            "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
-            "</p><p class=help>" + mover_script_html() + "</p>" + lead + form
-            + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
+    # review 2 (19): short lines, not paragraphs: what each job needs, what mover pause does, and the mover script
+    # case under More about this (as Rules' own top card does)
+    return ("<section id=int-torrent_jobs class=tjobs><h2>Torrent jobs</h2>"
+            + help_list(["Each needs a torrent client with its buttons on.",
+                         "Each needs its job on Settings → Schedule.",
+                         "Each has its own switch at the bottom of this card. Turning one on asks first."],
+                        lead="Jobs that stop, start or recategorize torrents on their own.")
+            + "<h3 id=mover-pause>Mover pause</h3>"
+            + help_list(["Unraid's mover can't move a file a torrent is seeding.",
+                         "Mover pause stops those torrents just before the mover runs, and starts them after.",
+                         "It follows Unraid's mover schedule, or the Mover's schedule field below."],
+                        more=MOVER_SCRIPT_LINES)
+            + lead + form + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
 def torrent_switch_list(sw, auth=True):

@@ -214,10 +214,13 @@ class FixPage(unittest.TestCase):
         old = S.JOB_INFO_FN
         try:
             S.JOB_INFO_FN = lambda n: {"run_now": True, "running": True, "last": "2026-12-01T00:00:00"}
-            html = S.fix_howto("hdr", "Search.", "/fix?area=hdr")
+            box = S.fix_howto("hdr", "Search.", "/fix?area=hdr")
+            html = S.render_fix([row("hdr", "A", fix="Search."), row("hdr", "B", fix="Search.")], area="hdr")
         finally:
             S.JOB_INFO_FN = old
-        self.assertIn("checking now", html)
+        # review 2 (13): the check is said in the section's heading row, never in the advice box
+        self.assertNotIn("checking now", box)
+        self.assertRegex(html, r"<span class='fxsum mut fxsumb'>.*checking now.*</span></summary>")
         self.assertNotIn("Check again", html)
 
 
