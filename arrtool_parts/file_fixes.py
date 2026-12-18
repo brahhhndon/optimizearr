@@ -818,6 +818,9 @@ def cmd_relabel_lo(model, args):
         items = cli.get("/movie" if app == "radarr" else "/series")
         hits, big = collections.Counter(), collections.Counter()
         ep = "/episodefile" if app == "sonarr" else "/moviefile"
+        # 1.1.0 (owner's call): the Large-sized starved files take a cap a run (lo_label_cap); the rest wait for the
+        # next run and are counted, never labeled past the cap
+        cap, waiting = model.lo_label_cap(n), 0
         for it, f in iter_files(cli, app, [i for i in items if variant_of(profs.get(i["qualityProfileId"], "")) is None]):
             h = runtime_hours(f.get("mediaInfo"), it.get("runtime"))
             g = (f.get("releaseGroup") or "").strip()
@@ -832,6 +835,9 @@ def cmd_relabel_lo(model, args):
                 scored = cli.get(f"{ep}/{f['id']}") or {}
                 if LARGE_OTHER_CF not in {c.get("name") for c in scored.get("customFormats") or []}:
                     continue
+                if sum(big.values()) >= cap:
+                    waiting += 1
+                    continue
                 big[it["title"]] += 1
                 if args.apply:
                     write_label(cli, app, journal, n, f, "LEGACY264LO", g)
@@ -839,7 +845,9 @@ def cmd_relabel_lo(model, args):
         print(f"  {n}: {sum(hits.values())} legacy x264 files under {model.d['lo_gbh']} GB/h in {len(hits)} titles "
               f"{'relabeled' if args.apply else '(dry run)'}")
         print(f"  {n}: {sum(big.values())} x264 files scoring Large x264 by size but under {model.d['lo_gbh']} GB/h "
-              f"in {len(big)} titles {'relabeled' if args.apply else '(dry run)'}")
+              f"in {len(big)} titles {'relabeled' if args.apply else '(dry run)'} (at most {cap} a run)")
+        if waiting:
+            print(f"  {n}: {waiting} more wait past the cap of {cap}: run relabel-lo again for them")
     print(f"{total} file(s); journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
     return 0
 

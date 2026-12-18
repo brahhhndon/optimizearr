@@ -181,7 +181,10 @@ KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "s
                        "merge_qualities", "features", "url", "discovery_url", "api_key_env", "rename", "naming",
                        "score_profiles", "group_relabel", "pack", "quality_profiles", "delay_profiles",
                        "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "verify_cases", "archived", "uhd",
-                       "custom_formats", "custom_tiers"}
+                       "custom_formats", "custom_tiers",
+                       # 1.1.0: how many Large-sized starved x264 files relabel-lo labels a run (data lo_label_cap)
+                       "lo_label_cap"}
+LO_LABEL_CAP_MAX = 500
 KNOWN_CONFIG_KEYS = {"schema", "connection", "state_dir", "notify", "decisions", "sweep", "ladders", "instances", "service",
                      "queue_clean", "fleet", "prowlarr", "qbit", "import_check", "trash_watch", "cloudflare",
                      "plex", "tautulli", "bazarr", "seerr", "sab", "sub_audit", "storage",
@@ -563,6 +566,11 @@ class Model:
                 die(f"config: instance {inst} uhd must be true or false")
             if not isinstance(cfg.get("archived", False), bool):
                 die(f"config: instance {inst} archived must be true or false")
+            cap = cfg.get("lo_label_cap")
+            if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or
+                                    not 1 <= cap <= LO_LABEL_CAP_MAX):
+                die(f"config: instance {inst} lo_label_cap must be a whole number from 1 to {LO_LABEL_CAP_MAX} (how "
+                    "many files relabel-lo labels a run that score Large x264 by size but are under lo_gbh)")
             url = cfg.get("url")
             if url not in (None, "") and not (isinstance(url, str) and re.match(r"^https?://[^\s/]", url, re.I)):
                 die(f'config: instance {inst} url must start with http:// or https://, e.g. '
@@ -693,6 +701,16 @@ class Model:
 
     def feat(self, name, f):
         return (self.inst(name) or {}).get("features", {}).get(f)
+
+    def lo_label_cap(self, name):
+        """1.1.0: the most files relabel-lo labels a run in library `name` that score Large x264 by size but are under
+        lo_gbh: the library's lo_label_cap, else data/tiers.json's (50); never above LO_LABEL_CAP_MAX, never under 1"""
+        v = (self.inst(name) or {}).get("lo_label_cap")
+        if v is None:
+            v = self.d.get("lo_label_cap", 50)
+        if isinstance(v, bool) or not isinstance(v, int):
+            return 50
+        return max(1, min(v, LO_LABEL_CAP_MAX))
 
     def lang_code_re(self):
         return self.d["lang_code_tag_template"].format(codes=self.rx("lang_codes"))

@@ -1479,6 +1479,8 @@
  },
  "lossless_audio_re": "TrueHD|DTS[- ]?HD|DTS[-:]?X|FLAC|PCM",
  "lo_gbh": 2.0,
+ "lo_label_cap": 50,
+ "_lo_label_cap_note": "1.1.0 (owner's call on 22B): relabel-lo labels at most this many files a run in one library that score Large x264 by size but are under lo_gbh (each one becomes replaceable). A library may set its own lo_label_cap in the config, 1 to arrtool.LO_LABEL_CAP_MAX. LEGACY264 files are not counted (as before).",
  "hq_gbh": 3.5,
  "_hq_gbh_note": "x264 files at or above hq_gbh GB/h but under the Large x264 size get the LEGACY264HQ label (relabel-hq), scored like a Large x264 file: no x264 release replaces them (a bigger x264 is not an upgrade), Tier 6 x265 and above still do.",
  "size_floor": {

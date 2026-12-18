@@ -816,6 +816,11 @@
      "type": "string"
     },
     "large264": {},
+    "lo_label_cap": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500
+    },
     "lq_exclude": {},
     "merge_qualities": {},
     "mode": {
