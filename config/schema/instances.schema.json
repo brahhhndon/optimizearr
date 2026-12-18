@@ -595,6 +595,9 @@
     "root_free_margin_gb": {},
     "sab_guard": {},
     "seerr_first": {},
+    "skip_file_only": {
+     "type": "boolean"
+    },
     "skip_guards": {},
     "skip_keep": {},
     "skip_recent_grab_days": {},

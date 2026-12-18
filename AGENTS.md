@@ -46,7 +46,7 @@ tests, regex fixes, pull requests and versions.
    `cross_seed.trigger_after_upgrade`, `sub_audit.low_score_real_groups`,
    `qbit_writes.remove_files_to_quarantine`, `queue_clean.change_category`, `queue_clean.remove_from_client`, `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`, `allow_protected`, `add_import_exclusion`, `service.jobs.sweep.enabled`,
    `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
-   `sweep.repair_quality`, the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
+   `sweep.repair_quality`, `sweep.skip_file_only`, the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
    `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
    `keep_fixed.audio_language`, ...), and never turns `report_only` off (Report only on Settings → General: off sends
    again from every writer that is on).

@@ -256,7 +256,9 @@ everywhere.
   It saves the three fix lanes too, `sweep.lanes.language`, `sweep.lanes.hdr` and `sweep.lanes.badfile`
   (`sweep_lanes_form`: a whole number 0 to 5,000, only the lanes that changed; blank or 0 takes the key out, which is
   off; every other lane is kept as written). A fix lane going from off to a number of searches a day is a writer
-  turned on (below). They only search.
+  turned on (below). They only search. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
+  tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
+  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save.
 - **Integrations** reads only the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,

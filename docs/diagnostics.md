@@ -169,8 +169,11 @@ a `.mp4` that scores the same low score again.
 name (the scene name, else the file name without its extension). A file is listed when formats its profile scores below
 zero are on the file but not on the release, and the gap is at least the profile's upgrade step. The tool's own
 file-only formats (`File on disk`, `x264 kept`, `Large x264`) never score below zero and are never listed. The check only
-reads, and the upgrade search still searches these titles. Whether to keep that format is your call: if you don't mind
-the container, change its score or remove it in the arr.
+reads, and the upgrade search still searches these titles unless you turn on `sweep.skip_file_only` (Settings →
+Schedule, the upgrade search's row: **skip titles a search can't fix**; off by default), which skips the titles the last
+audit listed in the x264 and cf_score lanes ([upgrade-search.md](upgrade-search.md#what-it-searches)). The cause is
+often your own format, such as one for MP4 files. Whether to keep it is your call: if you don't mind the container,
+change its score or remove it in the arr, and the loop ends.
 
 ### Naming presets and folder names
 

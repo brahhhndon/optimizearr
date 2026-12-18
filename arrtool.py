@@ -342,7 +342,9 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     "include_tags", "exclude_tags", "release_grace_days", "seerr_first", "protected_libraries",
                     # build 5: an hourly cap, season searches for the cutoff lane, a retry window right after
                     # release, and tag excludes per lane (sweep_extras_check)
-                    "max_searches_per_hour", "cutoff_season_search", "recent_release_retry", "lane_exclude_tags"}
+                    "max_searches_per_hour", "cutoff_season_search", "recent_release_retry", "lane_exclude_tags",
+                    # 1.0.10: skip a title the last audit found scored down by a file-only format (off unless set)
+                    "skip_file_only"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",
                    "validate_cached", "validate_timeout_seconds", "max_concurrent_solves", "failure_threshold",
@@ -456,6 +458,9 @@ class Model:
         rq = (c.get("sweep") or {}).get("repair_quality") if isinstance(c.get("sweep"), dict) else None
         if rq is not None and not isinstance(rq, bool):
             die("config: sweep.repair_quality is true or false (off by default)")
+        sfo = (c.get("sweep") or {}).get("skip_file_only") if isinstance(c.get("sweep"), dict) else None
+        if sfo is not None and not isinstance(sfo, bool):
+            die("config: sweep.skip_file_only is true or false (off by default)")
         sweep_extras_check(c)
         for e in report_only_conf_errors(c) + ignored_downloads_errors(c):
             die(f"config: {e}")
@@ -12044,7 +12049,8 @@ def mismatch_report(n, app, mis, files, remux=None):
 # A format whose condition matches only a stored file (one whose name ends in .mp4: a release title never carries an
 # extension) can score a file down where no release ever is. The arr then shows a release of the same file as an
 # upgrade, the sweep searches for it, and the copy it imports scores the same again. These readers find such files and
-# say so. They only read: GET /qualityprofile, the file lists, /parse. They never write and never skip a search.
+# say so. They only read: GET /qualityprofile, the file lists, /parse. They never write; a search is skipped only
+# when the owner turns sweep.skip_file_only on (file_only_skip_list, below).
 FILE_ONLY_FILE = "file-only-penalty.json"
 FILE_ONLY_PARSE_MAX = 250        # /parse calls one library's audit makes at most (cached by name)
 FILE_ONLY_ITEM_PARSE_MAX = 40    # /parse calls why-not makes for one title at most
@@ -12261,6 +12267,99 @@ def file_only_preview_tag(flagged, r):
         return ""
     return (f" [scored down by {file_only_formats_words(rows[0])}, which only a stored file carries: a search can't "
             "fix it (audit)]")
+
+
+# 1.0.10: sweep.skip_file_only (off unless the owner sets it). On, the x264 and cf_score lanes skip a title the last
+# audit flagged: a new copy would carry the same file-only penalty and the search would loop. It reads
+# file-only-penalty.json only (no /parse). A missing or unreadable list skips nothing (the sweep searches as before:
+# this setting only ever searches less), and says so. Off, nothing is skipped for it from the next run.
+FILE_ONLY_SKIP_LANES = ("x264", "cf_score")
+FILE_ONLY_STALE_DAYS = 7
+
+
+def file_only_skip_list(model, sw, now_ts=None):
+    """the titles sweep.skip_file_only skips, from the last audit's file-only-penalty.json. -> None when the setting
+    is off; else {"keys": {(library, item id, season): [rows]}, "at": local datetime or None, "age_days": float or
+    None, "capped": [(library, rows kept, files found)], "unchecked": {library: files}, "error": words or ""}"""
+    if not (isinstance(sw, dict) and sw.get("skip_file_only") is True):
+        return None
+    out = {"keys": {}, "at": None, "age_days": None, "capped": [], "unchecked": {}, "error": ""}
+    try:
+        with open(state_path(model, FILE_ONLY_FILE)) as fh:
+            d = json.load(fh)
+    except FileNotFoundError:
+        out["error"] = f"there is no file-only list yet ({FILE_ONLY_FILE}: audit writes it)"
+        return out
+    except (OSError, ValueError) as e:
+        out["error"] = f"the file-only list ({FILE_ONLY_FILE}) can't be read ({type(e).__name__})"
+        return out
+    if not (isinstance(d, dict) and isinstance(d.get("instances"), dict)):
+        out["error"] = f"the file-only list ({FILE_ONLY_FILE}) isn't in the shape audit writes"
+        return out
+    try:
+        at = datetime.datetime.fromisoformat(str(d.get("at") or "").replace("Z", "+00:00"))
+        if at.tzinfo is not None:
+            at = at.astimezone().replace(tzinfo=None)
+    except ValueError:
+        at = None
+    if at is not None:
+        out["at"] = at
+        ref = datetime.datetime.fromtimestamp(now_ts) if now_ts else now()
+        out["age_days"] = max(0.0, (ref - at).total_seconds() / 86400)
+    for n, v in d["instances"].items():
+        if not isinstance(v, dict):
+            continue
+        rows = [r for r in v.get("rows") or [] if isinstance(r, dict) and _cf_int(r.get("item"))] \
+            if isinstance(v.get("rows"), list) else []
+        for r in rows:
+            sn = r.get("season")
+            out["keys"].setdefault((n, r["item"], sn if _cf_int(sn) else ""), []).append(r)
+        found = v.get("count")
+        if _cf_int(found) and found > len(rows):
+            out["capped"].append((n, len(rows), found))
+        if _cf_int(v.get("unchecked")) and v["unchecked"] > 0:
+            out["unchecked"][n] = v["unchecked"]
+    return out
+
+
+def file_only_skip_words(fo, r):
+    """why sweep.skip_file_only skips this target, or "" (another lane, a title the list doesn't name, the setting
+    off or its list missing)"""
+    if not fo or fo.get("error") or r.get("lane") not in FILE_ONLY_SKIP_LANES:
+        return ""
+    sn = r.get("season")
+    rows = fo["keys"].get((r.get("instance"), r.get("id"), sn if _cf_int(sn) else ""))
+    if not rows:
+        return ""
+    return (f"a search can't fix it: scored down by {file_only_formats_words(rows[0])}, which only a stored file "
+            "carries, and a new copy would carry it too (sweep.skip_file_only)")
+
+
+def file_only_skip_lines(fo, skipped=None):
+    """the sweep's lines about sweep.skip_file_only: the list's age (plainly when it is over FILE_ONLY_STALE_DAYS),
+    how many titles it skips, a library whose list hit FILE_ONLY_ROWS_MAX, and a missing list. [] when it is off"""
+    if fo is None:
+        return []
+    if fo.get("error"):
+        return [f"  sweep.skip_file_only is on, but {fo['error']}: nothing is skipped for it, titles are searched as "
+                "before"]
+    age = fo.get("age_days")
+    when = (f"from {fo['at']:%Y-%m-%d %H:%M}, " + ("under a day old" if age < 1 else
+                                                   f"{int(age)} day{'s' if int(age) != 1 else ''} old")
+            if fo.get("at") is not None else "of unknown age")
+    n = len(skipped) if skipped is not None else len(fo["keys"])
+    out = [f"  sweep.skip_file_only: the last audit's file-only list is {when}; {n} title(s) it flags are skipped in "
+           "the x264 and cf_score lanes"]
+    if age is None or age > FILE_ONLY_STALE_DAYS:
+        old = f"more than {FILE_ONLY_STALE_DAYS} days old" if age is not None else "undated"
+        out.append(f"  that list is {old}: run audit for a fresh one (a title fixed since is still skipped, one "
+                   "flagged since is not)")
+    for lib, kept, found in fo.get("capped") or []:
+        out.append(f"  {lib}: the audit found {found} flagged files but the list keeps {kept}, so some flagged titles "
+                   "may not be skipped")
+    for lib, k in sorted((fo.get("unchecked") or {}).items()):
+        out.append(f"  {lib}: {k} file(s) were not checked in that audit, so they can't be skipped")
+    return out
 
 
 def explain_title(model, n, cli, app, title):
@@ -14945,12 +15044,14 @@ def requested_first(rows, req):
     return sorted(rows, key=hit)
 
 
-def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None):
+def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None,
+               file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
     lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile).
     include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
-    can't fix (fix_lane_targets)."""
+    can't fix (fix_lane_targets). file_only: file_only_skip_list (sweep.skip_file_only), its titles skipped in the
+    x264 and cf_score lanes (each such row gets file_only_skip: True)"""
     now_ts = now_ts or time.time()
     lanes = sweep_lanes(sw)
     rows = sweep_targets(model, clients, sw)
@@ -14986,6 +15087,9 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
                 seen.add(k)
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
+            if not r["skip"] and file_only:
+                r["skip"] = file_only_skip_words(file_only, r)
+                r["file_only_skip"] = bool(r["skip"])
             out.append(r)
         if lane == "missing":       # a retry in the window after release goes first: its window is short
             out.sort(key=lambda r: not (r.get("hot") and not r["skip"]))
@@ -15031,7 +15135,7 @@ def search_target(model, cli, app, r, near):
     return "searched", None, True
 
 
-def print_preview(plan, lanes, show, why, listed=None, flagged=None):
+def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None):
     print(f"\n  guards now: {why or 'all clear'}")
     for lane, rs in plan.items():
         ok = [r for r in rs if not r["skip"]]
@@ -15044,7 +15148,15 @@ def print_preview(plan, lanes, show, why, listed=None, flagged=None):
             extra = f" {r['gbh']:.1f} GB/h" if lane == "x264" else f" gain {r['gain']}" if r.get("gain") else ""
             w = f" ({r['watch']})" if r.get("watch") else ""
             print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}"
-                  + file_only_preview_tag(flagged, r))
+                  + ("" if r.get("file_only_skip") else file_only_preview_tag(flagged, r)))
+    if fo_skipped:
+        print(f"\n  == skipped by sweep.skip_file_only: {len(fo_skipped)} title(s) a search can't fix (the last "
+              "audit's file-only list)")
+        for r in fo_skipped[:show * 3]:
+            sn = f" S{r['season']:02d}" if isinstance(r.get("season"), int) else ""
+            print(f"    [{r['lane']}] {r['instance']} {r['title']}{sn}: {r['skip']}")
+        if len(fo_skipped) > show * 3:
+            print(f"    … and {len(fo_skipped) - show * 3} more (sweep-targets.csv lists them all)")
     if listed:
         print(f"\n  == not searched: {len(listed)} file(s) a search can't fix (the fix lanes list them for Replace "
               "file…, which asks first)")
@@ -15144,11 +15256,19 @@ def _cmd_sweep(model, args):
         die(f"could not read the grab history of {', '.join(sorted(hist_failed))}: the sweep can't tell what was "
             "grabbed recently, so it searches nothing. Try again when the arr answers.")
     fix_listed = []
+    fo = file_only_skip_list(model, sw)
     plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
-                      listed=fix_listed)
+                      listed=fix_listed, file_only=fo)
     path = write_sweep_targets(model, plan)
     print(f"  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
                                              for k, v in plan.items()) + f"; list: {path}")
+    fo_skipped = [r for rs in plan.values() for r in rs if r.get("file_only_skip")]
+    for line in file_only_skip_lines(fo, fo_skipped):
+        print(line)
+    if fo_skipped and getattr(args, "preview", None) is None:
+        print("  skipped by sweep.skip_file_only: " + ", ".join(
+            f"{r['title']}" + (f" S{r['season']:02d}" if isinstance(r.get("season"), int) else "")
+            for r in fo_skipped[:10]) + (" …" if len(fo_skipped) > 10 else ""))
     near_p = state_path(model, "near-misses.json")
     try:
         with open(near_p) as fh:
@@ -15157,7 +15277,7 @@ def _cmd_sweep(model, args):
         near = {}
     if getattr(args, "preview", None) is not None:
         why = sweep_guards(model, clients, sw, state)
-        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model))
+        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped)
         return 0
     if getattr(args, "probe", None):
         k = 0
@@ -15679,6 +15799,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
     hist = load_sweep_history(state_path(model, "sweep-history.jsonl"))
     plan_rows, plan_at = _last_plan(model)
     lanes = sweep_lanes(sw)
+    fo = file_only_skip_list(model, sw, now_ts)          # sweep.skip_file_only: the same skip as sweep_plan
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
     for n, it in picks or []:
@@ -15762,6 +15883,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                     continue
                 t = {"lane": lane, "season": r["season"], "reason": r["reason"],
                      "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
+                if not t["skip"] and fo:
+                    t["skip"] = file_only_skip_words(fo, r)
                 if (n, r["id"], r["season"] if app == "sonarr" else "") in queued[n] or \
                         (app == "sonarr" and any(q[0] == n and q[1] == r["id"] and q[2] is None for q in queued[n])):
                     t["queued"] = True

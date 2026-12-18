@@ -50,6 +50,26 @@ deletes that one file and searches again, and asks first):
 
 A file that is also far below its profile's best rank is usually already in `cf_score` (or `x264`), which come first.
 
+**Titles a search can't fix** (`sweep.skip_file_only`, off unless you tick it; 1.0.10). A file scored down by a format
+only a stored file can carry (often your own format, such as one that marks `.mp4` files) looks like an upgrade, but the
+copy a search brings scores the same again, so the title loops. `audit` lists these files (To fix → Suggestions). Tick
+**skip titles a search can't fix** on **Settings → Schedule**, on the upgrade search's row (a plain confirm, like the
+rest of that row), and the `x264` and `cf_score` lanes skip every title the last audit flagged:
+
+- It reads audit's list (`file-only-penalty.json`) as it is and asks the arr nothing more. `sweep --preview` and each
+  run say how old the list is, and say plainly when it is more than 7 days old: run `audit` for a fresh one.
+- The skipped titles are listed in `sweep --preview` with the reason, and all of them in `sweep-targets.csv`.
+  `why-not` gives the same reason.
+- The list keeps 200 rows per library. When a library had more, the sweep says some flagged titles may not be
+  skipped.
+- With no list yet, or one that can't be read, nothing is skipped and the sweep says so. That is the safe side here:
+  this setting only ever searches less, so without it the search runs as it did before.
+- On Sonarr a season is skipped when any of its flagged episodes is in it.
+- Untick it and those titles are searched again from the next run.
+
+The skip only stops the loop. To end it, lower or remove that format's score in the arr (often the cause is a
+format you added yourself); the next audit then drops the title from the list.
+
 The `x264` lane is unchanged by the size rules in 1.0.9: every x265 Tier 7 release still beats every x264 release and replaces every listed x264 file (a Tier 7 release with an edition tag it lacks is the one exception: an edition file is not swapped for a plain cut), and a big x264 file you own from an unknown group keeps Large x264 (2450). What changed is the other way round: a *new* big x264 Bluray release from an unknown group now scores about 1300, under every listed group, so the arr no longer grabs it over a better-ranked file ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
 `sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
 day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.

@@ -42518,6 +42518,9 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
             elif sk.startswith("resting until"):
                 held = ("It rests after empty searches and comes back by itself; <b>Stop skipping</b> under Details "
                         "wakes it now.")
+            elif "(sweep.skip_file_only)" in sk:
+                held = ("<b>Skip titles a search can't fix</b> is on (<a href='/settings?tab=schedule#job-sweep-pace'>"
+                        "Settings → Schedule</a>). Lowering or removing that format's score in the arr ends it.")
             elif sk.startswith("naming fix not applied"):
                 held = ("Its library's file names don't carry the codec yet: finish the <a href='/naming'>Naming "
                         "fix</a> first.")
@@ -49570,6 +49573,9 @@ def schedule_saved_words(before, after, cap=4):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sa.get(k) != sb.get(k) for k in ("quiet_hours", "batch", "pause", "max_searches_per_day")):
         out.append("upgrade search: quiet hours or pace")
+    if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
+        out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
+                                                                       else "off"))
     for L in SWEEP_FIX_LANES:
         x, y = sweep_lane_now(sa, L), sweep_lane_now(sb, L)
         if x != y:
@@ -49589,8 +49595,9 @@ def schedule_changed_job(before, after):
         return None
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
-    if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_FIX_LANES):
-        return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row
+    if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_FIX_LANES) or \
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
+        return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
     return next((n for n in ["sweep"] + list(JOB_ORDER) if a.get(n) != b.get(n)), None)
 
 
@@ -50766,7 +50773,8 @@ def form_config_paths(form):
     got = dict(_FORM_KEY_RX.findall(form))
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
-        return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day"]
+        return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
+                "sweep.skip_file_only"]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":
@@ -56762,7 +56770,8 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|po_shown|po_per_night|ln_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|"
+                             r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile))\Z")
 
 
@@ -56800,12 +56809,12 @@ _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 def sweep_pace_form(f, cfg):
     """Schedule's upgrade-search row: quiet hours, titles a batch, minutes between batches and searches a
-    day -> {sweep key: new value, or None to drop it (its default)}; only the keys that change. Nothing when the form
-    has no pace fields (an older form)"""
-    if "sw_shown" not in f:
-        return {}
+    day (and 1.0.10's skip_file_only tick) -> {sweep key: new value, or None to drop it (its default)}; only the keys
+    that change. Nothing for fields the form doesn't have (an older form)"""
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
-    out = {}
+    out = _skip_file_only_form(f, sw)
+    if "sw_shown" not in f:
+        return out
     qh = f.get("sw_quiet", "").strip()
     if qh and not _QUIET_RX.match(qh):
         raise ScheduleFieldError("Quiet hours: two times like 23:00-07:00, or leave it blank.", "sweep")
@@ -56836,6 +56845,19 @@ def sweep_pace_form(f, cfg):
         if sec != sw.get("pause") and raw != _minutes(sw.get("pause")):
             out["pause"] = sec
     return out
+
+
+def _skip_file_only_form(f, sw):
+    """1.0.10: the sweep.skip_file_only tick (off unless set): ticked sets true, unticked takes a true out (off is
+    its default); a false the file holds stays. {} when the form didn't show the tick"""
+    if f.get("sw_fo_shown") != "1":
+        return {}
+    want, cur = f.get("sw_skip_file_only") == "on", sw.get("skip_file_only")
+    if want and cur is not True:
+        return {"skip_file_only": True}
+    if not want and cur is True:
+        return {"skip_file_only": None}
+    return {}
 
 
 # Schedule's queue-cleaning tick, for someone who hasn't read the docs: what the box changes, what it removes and
@@ -57075,8 +57097,26 @@ def sweep_pace_cell(sw, typed=None, lanes=None):
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day; set a lower number when your indexers have a daily API limit (each title searches "
-            "every indexer of its library).</div></div><div class=pacecol>"
+            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed) + "</div><div class=pacecol>"
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
+
+
+# 1.0.10: sweep.skip_file_only on the upgrade search's row, a tick saved with the schedule (a plain confirm: it only
+# searches less). The owner ticks it; an agent never does (AGENTS.md rule 8)
+SKIP_FILE_ONLY_WORDS = (
+    "Ticked, the upgrade search skips a title the last audit found scored down by a format only a stored file can "
+    "carry (often your own format, such as one for MP4 files): a new copy would carry the same penalty, so searching "
+    "again only loops. It uses the audit's list as it is; run audit to refresh it. Unticked, those titles are "
+    "searched as before from the next run. To end the loop for good, lower or remove that format's score.")
+
+
+def sweep_skip_file_only_field(sw, typed=None):
+    """the tick for sweep.skip_file_only (off unless set), with what it does"""
+    sw = sw if isinstance(sw, dict) else {}
+    on = ("sw_skip_file_only" in typed) if typed else sw.get("skip_file_only") is True
+    return ("<input type=hidden name=sw_fo_shown value=1><label><input type=checkbox class=sw name=sw_skip_file_only"
+            f"{' checked' if on else ''}> skip titles a search can't fix (scored down by a file-only format)</label>"
+            + field_help(SKIP_FILE_ONLY_WORDS, block=True))
 
 
 def sweep_day_ceiling(sw):
