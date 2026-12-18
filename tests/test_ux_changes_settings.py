@@ -406,7 +406,8 @@ class SetupPage(unittest.TestCase):
         st = {"checklist": self.CL, "setup_na": {"guards working": "fixed addresses", "private trackers": "no client"},
               "jobs": {}}
         html = S.render_setup(st)
-        self.assertIn("3 of 6 needed steps done, 3 to go. 2 more steps aren't needed here.", html)                # not needed isn't counted
+        self.assertIn("3 of 6 needed steps done. Next: step ", html)
+        self.assertIn(" 2 more steps aren't needed here.", html)                # not needed isn't counted
         self.assertIn("<span class='pill p-mut'>not needed</span>", html)
         self.assertIn("<span class=mut>after step 4</span>", html)
         self.assertEqual(html.count("class=cur"), 1)

@@ -1264,6 +1264,11 @@ def apply_unusual_note(n, est):
 
 
 # what Keep and Stop do, in two sentences; where a choice goes and when it reaches the arr
+# the two choices about a format of the owner's the plan would take over (one pair of names everywhere: the buttons,
+# the prose, the recommended line and the formats map's links)
+OWN_TAKE_OVER = "Let the tool take it over"
+OWN_KEEP = "Keep mine separate"
+
 FMTKEEP_EXPLAIN = ("<b>Keep it scored as it is</b>: its points still add to this tool's rank "
                    "scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles; the format itself stays in "
                    "the arr. A choice is staged here and saved in this tool's config; nothing reaches Radarr or Sonarr "
@@ -1279,14 +1284,14 @@ def fmtkeep_state(cs):
 def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     """the choice buttons a format row shows: every allowed choice but the one it has now, always in one order (Keep,
     Stop scoring, Decide later: the columns line up from row to row, G1 S10); first: the recommended choice, marked
-    (a quiet pri button with a ✓ before its words; its aria label says recommended)"""
+    (a quiet pri button with "(recommended)" after its words; its aria label says recommended)"""
     lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
     lab.update(labels or {})
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
-    # the recommended one is the quiet row primary outlined in green, with a tick in its words (D26, 1.1.0 review:
-    # never color alone); its aria label says "recommended"
+    # the recommended one is the quiet row primary outlined in green, with "(recommended)" in its words (round 2:
+    # a tick reads as "already picked"; never color alone); its aria label says "recommended"
     return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c},
-                             f"✓ {lab[c]}" if c == first else lab[c],
+                             f"{lab[c]} (recommended)" if c == first else lab[c],
                              "small pri rowpri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
                                                           f"{name} in {n}")
@@ -1507,7 +1512,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
            f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
-           "does this).</li><li>The button with a ✓, outlined in green, on each row is the choice we recommend.</li></ul>",
+           "does this).</li><li>The button marked (recommended), outlined in green, on each row is the choice we recommend.</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
@@ -1558,21 +1563,21 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                        "This tool's rank formats do its job." if "superseded" in why else
                        f"Why: {why}." if why else "One of this tool's formats replaces it.")
             if same == "differs":
-                rec = ("Recommended: let the tool's format take it over, unless you changed yours on purpose. "
-                       "Keep mine separate keeps yours as it is and also adds the tool's own format beside it, so "
+                rec = (f"Recommended: {OWN_TAKE_OVER}, unless you changed yours on purpose. "
+                       f"{OWN_KEEP} keeps yours as it is and also adds the tool's own format beside it, so "
                        "a release that matches both is scored twice.")
             else:
-                rec = "Recommended: let the tool's format take it over (nothing to press)."
+                rec = f"Recommended: {OWN_TAKE_OVER} (nothing to press)."
             now = staged.get((n, name))
-            aria = (f"Keep mine separate: {name} stays; the tool's {to or 'format'} is added beside it; both score")
+            aria = (f"{OWN_KEEP}: {name} stays; the tool's {to or 'format'} is added beside it; both score")
             if now == "keep":
                 state = ("<span class=fkstaged>Staged: keep yours separate; the tool's format is added beside it, both "
                          "score" + (" (run plan again to see it)" if plan_moved else "") + ".</span>")
-                btn = fmtkeep_buttons(n, name, "keep", ("later",), {"later": "Let the tool's format take it over"},
-                                      arias={"later": f"Let the tool's format take over {name} (unstage keeping it)"})
+                btn = fmtkeep_buttons(n, name, "keep", ("later",), {"later": OWN_TAKE_OVER}, first="later",
+                                      arias={"later": f"{OWN_TAKE_OVER} (recommended): {name} (unstage keeping it)"})
             else:
                 state = ""
-                btn = fmtkeep_buttons(n, name, now or "later", ("keep",), {"keep": "Keep mine separate"},
+                btn = fmtkeep_buttons(n, name, now or "later", ("keep",), {"keep": OWN_KEEP},
                                       arias={"keep": aria})
             rows.append(f"<li id='{_e(rid)}'><span class=ownwhat><span>{what}</span>"
                         f"<span class='mut fkcond'>{_e(how)}</span><span class=fkrec>{_e(rec)}</span>{state}</span>"
@@ -1588,8 +1593,9 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
     return ("<h3 id=own-formats>Formats of yours this tool takes over</h3><p class=mut>These are formats already in "
             "the library that match one of this tool's rank formats. The plan renames each to the tool's name and "
             "sets its conditions and scores to the tool's, so you end up with one format, not two. One it deletes is "
-            "replaced by one of the tool's formats. If you press nothing, the plan takes them over: that is the "
-            "recommended choice. <b>Keep mine separate</b> leaves yours as it is and adds the tool's own format "
+            "replaced by one of the tool's formats.</p><p class=mut>The choices are <b>" + OWN_TAKE_OVER + "</b> and <b>" + OWN_KEEP +
+            "</b>.</p><p class=mut><b>" + OWN_TAKE_OVER + "</b> is recommended, and it is what happens if you press "
+            "nothing.</p><p class=mut><b>" + OWN_KEEP + "</b> leaves yours as it is and adds the tool's own format "
             "beside it, so both score.</p>"
             + "".join(out))
 
@@ -3445,7 +3451,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              "by itself") if cat == "unpacking" else \
             ("Removing this kind is off in the queue rules (Settings → Rules → Queue cleaning rules)"
              if not on.get(cat) else
-             ("Once its strikes run out it is removed" if strikes else "It is removed") +
+             ("Once its strikes run out (a strike is each check that still finds it wrong) it is removed" if strikes else "It is removed") +
              (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
              " (only while removals are on)")
         if srt:

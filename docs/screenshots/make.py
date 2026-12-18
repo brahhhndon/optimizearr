@@ -848,8 +848,8 @@ def write_plex_check(sd):
         "sections": [{"key": "1", "title": "Movies", "type": "movie", "roots": ["/data/media/movies"]},
                      {"key": "2", "title": "TV Shows", "type": "show", "roots": ["/data/media/tv"]},
                      {"key": "3", "title": "Home Videos", "type": "movie", "roots": ["/data/media/home"]}],
-        "instances": {"radarr": {"files": 412, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/movies"]},
-                      "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/tv"]}}})
+        "instances": {"radarr": {"files": 30, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/movies"]},
+                      "sonarr": {"files": 411, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/tv"]}}})
 
 
 def write_keep_fixed(sd):
@@ -3592,8 +3592,8 @@ def big_media(svc, sd):
     missing = [{"title": f"{MOVIE[mid][1]}", "year": MOVIE[mid][2], "path": f"/movies/{MOVIE[mid][1]}"}
                for mid in (21, 27)]
     rep = {"at": at(1, 3), "sections": [], "instances": {
-        "radarr": {"files": 414, "missing": 2, "in_plex_roots": True},
-        "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True}},
+        "radarr": {"files": 30, "missing": 2, "in_plex_roots": True},
+        "sonarr": {"files": 411, "missing": 0, "in_plex_roots": True}},
         "missing": missing, "stale": [], "duplicates": [], "unmatched": [], "watched_lost": [], "label": "Jellyfin",
         "shared_ids": [], "watch_read": True}
     rep["counts"] = {k: len(rep[k]) for k in ("missing", "stale", "duplicates", "unmatched", "watched_lost",

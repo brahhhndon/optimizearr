@@ -44,7 +44,7 @@ A custom format is a rule in Radarr/Sonarr that matches release names (a group, 
 
 ## Cutoff
 
-The quality (and score) at which the arr stops upgrading a title. Below it, the title is on the arr's Cutoff Unmet list.
+The quality (and score) at which the arr stops upgrading a title. Below it, the title is on the arr's Cutoff unmet list.
 
 ## Decision
 
@@ -280,7 +280,7 @@ A popular community set of custom formats and scores. TRaSH compare (Ranks) comp
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff Unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you give them searches a day. It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you give them searches a day. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 

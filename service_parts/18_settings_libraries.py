@@ -2022,9 +2022,9 @@ def naming_confirm_text(kind, st, meta):
                      "back in the arr.", detail=nxt))
 
 
-# E36: "All changes" is every entry; "Job writes" only what the jobs wrote (two names that can't be read as one)
+# E36: "All changes" is every entry; "Changes by jobs" only what the jobs wrote (two names that can't be read as one)
 HISTORY_KINDS = (("", "All changes"), ("overnight", "Overnight"), ("apply", "Applies"), ("command", "Buttons pressed"),
-                 ("write", "Job writes"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
+                 ("write", "Changes by jobs"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
                  ("undo", "Undo"))
 # kinds whose entries never name a library: no Library filter there (it would only ever find nothing)
 HISTORY_NO_LIB_KINDS = frozenset({"config", "undo"})
@@ -2053,7 +2053,7 @@ HISTORY_PAGE = 100
 # the tabs that list the runs (journals) and their undo, and that list's name (J8)
 HISTORY_RUN_KINDS = frozenset({"", "write", "undo"})
 HISTORY_RUNS_TITLE = "Runs you can undo"          # the Undo tab: only runs with a button or a command
-HISTORY_RUNS_ALL = "Runs and how to undo them"     # All changes and Job writes: every run, its undo in words too
+HISTORY_RUNS_ALL = "Runs and how to undo them"     # All changes and Changes by jobs: every run, its undo in words too
 HISTORY_CMD_FOLD = "Command for the server (advanced)"     # a run's undo command, folded (J19)
 HISTORY_RUNS_SHOWN = 5          # C2 (1.0.8): the runs listed at the top before "Older runs (n)"
 HISTORY_RUN_GROUP_MIN = 2       # C1 (1.0.8): this many writes of one run in a row fold under one line
@@ -2815,6 +2815,8 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                    "<span class=ln>So it can count more than All changes, which lists only what this tool "
                    "changed.</span></p>")
         out.append(zone_note("These hours"))
+    if kind == "write":
+        out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
     if lib and kind not in HISTORY_NO_LIB_KINDS:
         out.append(f"<p class=mut>Only entries about {_e(lib)}: Applies and backups that hold it, its page buttons "
                    "and writes. Job runs and config saves aren't about one library, so they're left out.</p>")
@@ -3205,10 +3207,11 @@ def render_prowlarr_sync(fleet):
     def names(v):
         """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell)"""
         return "<br>".join(_e(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
-    out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut>Each arr's indexers against what Prowlarr syncs to it, "
-           "as of the last Apps check. " + ("Sync now… asks Prowlarr to push its indexers to every app (it asks "
-                                            "first); the next Apps check shows the result." if drift else
-                                            "Nothing differs.") + (f" {opn}" if opn else "") + "</p>"]
+    out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each arr's indexers against what Prowlarr syncs to it, "
+           "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app.</span> "
+                                                   "<span class=ln>It asks first.</span> "
+                                                   "<span class=ln>The next Apps check shows the result.</span>" if drift else
+                                                   "<span class=ln>Nothing differs.</span>") + (f" {opn}" if opn else "") + "</p>"]
     if drift:
         # one button for the table: Prowlarr's sync covers every app at once (the prowlarr-sync gate, no target)
         out.append("<div class=acts>" + act_form({"do": "prowlarr-sync", "label": "Sync now…"}, "/indexers",
@@ -3518,7 +3521,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
 
 MATRIX_COLS = (("profile", "profile"), ("cutoff", "cutoff"), ("upgrades", "upgrades"), ("min_score", "Minimum score"),
                ("until_score", "upgrade until score"), ("min_upgrade", "Minimum upgrade step"), ("naming_codec", "name has codec"),
-               ("naming_group", "name has group"), ("downloadPropersAndRepacks", "Propers and repacks"),
+               ("naming_group", "name has group"), ("downloadPropersAndRepacks", "Propers and repacks (re-releases that fix a flaw)"),
                ("recycleBin set", "Recycle Bin"), ("recycleBinCleanupDays", "Recycle Bin: days kept"),
                ("rssSyncInterval", "RSS check, minutes"), ("minimumFreeSpaceWhenImporting", "Minimum free space (MB)"),
                ("copyUsingHardlinks", "Hardlinks instead of copy"), ("roots", "root folders"), ("tags", "tags"))

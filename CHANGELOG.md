@@ -135,7 +135,17 @@ to an arr or a client, and nothing turns itself on.
 - Add a notification target sends only the fields of the type you picked.
 
 **Polish**
-- The recommended choice on Changes has a ✓ in its words, not only a green outline.
+- The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
+- Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
+  Keep mine separate. The buttons, the prose and the formats map use the same words.
+- Setup counts one way: "9 of 10 steps done. Next: step 9, ...", with not-needed steps in a sentence of their own.
+- One name each: Upgrades says "replaced with worse" (not "downgrades"), Status' button says "Check for edits in the
+  arrs", and the Activity tab is "Changes by jobs". The loop card's next step names Stop skipping.
+- Profiles' Used, Left and over are in points. Storage says how many of its files are in Read only libraries, which
+  Trends doesn't count.
+- Plain phrases on first use: cutoff unmet, strike, propers and repacks, writers, "takes only renames", a bold score
+  in the ladder, a size rule. Long chained sentences on Profiles, Upgrades, Wanted, the mover note and Status are one
+  fact a line.
 - A bulk bar's buttons stay readable before a row is ticked, and a filter's selected segment is clearly marked.
 - Light theme: card edges stand out from the page.
 - Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".

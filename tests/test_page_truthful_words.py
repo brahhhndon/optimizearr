@@ -272,7 +272,9 @@ class Setup(unittest.TestCase):
                             ["sweep enabled", False, "y"], ["x264 text required", False, "z"]],
               "setup_na": {"sweep enabled": "not here"}, "jobs": {}}
         h = S.render_setup(st)
-        self.assertIn("1 of 3 needed steps done, 2 to go. 1 more step isn't needed here.", h)
+        self.assertIn("1 of 3 needed steps done. Next: step 2, ", h)
+        self.assertIn(" 1 more step isn't needed here.", h)
+        self.assertNotIn("to go.", h)
         self.assertNotIn("<span class=sr>4. </span>", h)
         self.assertIn("<span class=sr>3. </span>", h)
 

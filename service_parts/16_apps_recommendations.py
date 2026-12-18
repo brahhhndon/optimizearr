@@ -335,7 +335,8 @@ def render_app_recs(recs):
     if not (shown or hid):
         return ""
     body = ["<p class=help>Other tools that do some of Optimizearr's jobs.<br>Found from what this page already "
-            "reads: each arr's connections, Look for apps, and the warnings on Queue and To fix.<br>Suggestions "
+            "reads: each arr's connections, the apps found by the Look for apps button on <a href='/settings?tab=integrations'>"
+            "Settings → Integrations</a>, and the warnings on Queue and To fix.<br>Suggestions "
             "only: Optimizearr never changes another app's settings or logins.</p>"]
     body += [rec_card_html(c) for c in shown]
     if not shown:

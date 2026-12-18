@@ -138,7 +138,7 @@ class Activity(unittest.TestCase):
         h = S.render_history(self.EV, libs=LIBS)
         bar = h[h.index("<div class='qf kinds'"):h.index("</div>", h.index("<div class='qf kinds'"))]
         self.assertIn(">All changes<", bar)
-        self.assertIn(">Job writes<", bar)
+        self.assertIn(">Changes by jobs<", bar)
         self.assertNotIn(">Webhooks<", bar)
         self.assertIn("<p class='mut kzero'>Empty so far: ", h)
         self.assertIn("href='/activity?kind=webhook'>Webhooks</a>", h)
@@ -427,7 +427,7 @@ class UpgradesFiltered(unittest.TestCase):
 
     def test_a_library_filter_names_the_library(self):
         h = self.page({"lib": "sonarr"})
-        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b> Nothing for you to do.", h)
+        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b></span> <span class=ln>Nothing for you to do.", h)
         self.assertNotIn("Last 30 days in", self.page({}))
 
 

@@ -25,7 +25,7 @@ class Render(C.ServiceBase):
         self.assertIn("<section id=folders>", html)
         self.assertIn("name=storage_path_map", html)
         self.assertIn("value=storage_folders", html)
-        self.assertIn("Not set yet", html)
+        self.assertIn("Until you set them", html)
         svc.cfg = dict(svc.cfg, storage={"path_map": {"/data": "/host/media"}, "max_files": 9})
         html = S.render_config_tab("general", S.settings_view(svc), "password")
         self.assertIn("/data = /host/media</textarea>", html)

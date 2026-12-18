@@ -82,8 +82,8 @@ class OnProfiles(unittest.TestCase):
                              "formats": [{"name": "Mine A", "score": 5, "from": "config"},
                                          {"name": "PMTP", "score": 3, "from": "arr"}]})
         self.assertIn("Room for your own formats:</b> 20 points together.", h)
-        self.assertIn("Used: 8, by 2 formats.", h)
-        self.assertIn("Left: 12.", h)
+        self.assertIn("Used: 8 points, by 2 formats.", h)
+        self.assertIn("Left: 12 points.", h)
         self.assertIn("<td>PMTP</td><td class=num>3</td><td class=mut>only in the arr</td>", h)
         self.assertNotIn("p-warn", h)
         self.assertNotIn("could rank above", h)
@@ -93,7 +93,7 @@ class OnProfiles(unittest.TestCase):
     def test_over_the_room_says_what_can_happen(self):
         h = S.own_room_html({"room": 20, "used": 2800, "left": -2780, "plan": True,
                              "formats": [{"name": "PMTP", "score": 2800, "from": "arr"}]})
-        self.assertIn("2,780 over", h)
+        self.assertIn("2,780 points over", h)
         self.assertIn("could rank above one from a better rank", h)
         self.assertIn("href='/changes#formats'", h)
 

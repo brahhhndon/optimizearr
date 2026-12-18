@@ -1397,7 +1397,7 @@ def filter_upgrades(rep, q):
 
 # Upgrades' per-title table: every import the report kept ("recent", newest 50 per library), filtered and sorted
 UPGRADE_WITHIN = {"24h": 1, "7d": 7}
-UPGRADE_SHOWS = {"down": "Downgrades", "grew": "File grew"}
+UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew"}
 UPGRADE_SORTS = {"date": lambda r: r["date"], "title": lambda r: r["title"].lower(),
                  "score": lambda r: (r["score_delta"] is None, r["score_delta"] or 0),
                  "size": lambda r: (r["size_delta_gb"] is None, r["size_delta_gb"] or 0)}
@@ -1482,11 +1482,11 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     pills = ("<div class='qf sub' role=navigation aria-label='When'>" + "".join(
         [link("Any time", within=None), link("Last 24 h", within="24h"), link("Last 7 days", within="7d")]) +
         "</div><div class='qf sub' role=navigation aria-label='Kind'>" + "".join(
-        [link("Every import", show=None), link("Downgrades", show="down"), link("File grew", show="grew")]) + "</div>")
+        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew")]) + "</div>")
 
     def href(key, d):
         return page_url("/upgrades", **dict(keep, within=within or None, show=show or None, sort=key, dir=d)) + "#titles"
-    head = {"down": "Downgrades", "grew": "Files that grew"}.get(show, "Imports")
+    head = {"down": "Replaced with worse", "grew": "Files that grew"}.get(show, "Imports")
     days = _int(rep.get("days")) if isinstance(rep, dict) else 0
     insts_ = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
     total = sum(_int(r.get("imports")) for r in insts_.values() if isinstance(r, dict))
@@ -1641,7 +1641,7 @@ PAGE_INTRO = {
                  "file was imported or replaced (size-based formats included); where it recorded none, this tool's "
                  "formats score the names.",
                  "Look at Replaced with worse, or back and forth; Fix them on To fix has each title's buttons (pick "
-                 "a release, keep the copy you have, or skip it in the upgrade search). A downgraded movie in "
+                 "a release, keep the copy you have, or press Skip in upgrade search). A downgraded movie in "
                  "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
                  "scored only from a legacy label; hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. Read only, apart from the "
@@ -1724,8 +1724,8 @@ PAGE_INTRO = {
                "them now."),
     "Profiles": ("Each library's quality, delay and release profiles as Radarr/Sonarr have them now, next to what "
                  "this tool's config asks for.",
-                 "Read them; to have the tool manage one, stage it below. It goes live only through Changes: plan, "
-                 "read, Apply. Read only libraries can't be staged here."),
+                 "Read them. To have the tool manage one, stage it below. It goes live only through Changes (plan, "
+                 "read, Apply). Read only libraries can't be staged here."),
     "Rank ladder": ("Every rank this tool sorts releases by, highest score first, with the groups in it and the score "
                     "in each variant profile. Read only.",
                     "Find a group; its chip opens What if, to see what moving it would change."),
@@ -1875,7 +1875,7 @@ PAGE_TOOLS = {
 # the other server's check. A lookup here must never strip the suffix.
 NO_ACTIONS_SUFFIX = ": not connected"
 PAGE_ACTIONS = {
-    "Status": (("job", "verify", "Check config", "verify"), ("job", "drift", "Check for edits made in Radarr/Sonarr", "drift")),
+    "Status": (("job", "verify", "Check config", "verify"), ("job", "drift", "Check for edits in the arrs", "drift")),
     # Changes: no Run plan up here: step 2 of the page has the one Run plan button
     "Apps": (("job", "fleet", "Check again", "refresh"),),
     "Plex": (("job", "plex-check", "Check again", "refresh"),),
@@ -1902,7 +1902,7 @@ if not TOOLBAR_JOBS <= set(RUN_NOW) or not TOOLBAR_POSTS <= {"/api/stop-sweep", 
 
 
 # a toolbar label's words from here on show only above the phone line (M10)
-TOOLBAR_PHONE_CUT = " made in "
+TOOLBAR_PHONE_CUT = " in the arrs"
 
 
 def toolbar_actions(title, back=None):
@@ -1947,6 +1947,10 @@ def toolbar_actions(title, back=None):
     return "".join(out)
 
 
+# a toolbar link whose word needs a plain phrase (on hover)
+TOOLBAR_LINK_HINTS = {"Overnight": "What ran and changed between 8 pm and 8 am"}
+
+
 def toolbar_links(title, extra="", back=None, acts_title=None, drop=()):
     """the toolbar's right-hand side: the page's actions, then its links. extra: a page's own buttons (the /title
     page's safe commands), placed first. back: where a Refresh comes back to when it isn't the page's own path (a
@@ -1958,7 +1962,9 @@ def toolbar_links(title, extra="", back=None, acts_title=None, drop=()):
     acts = extra + toolbar_actions(acts_title or title, back)
     if not tools and not acts:
         return ""
-    links = "".join(f"<a href='{_e(u)}' style='--ic:url(/ui/{_e(ic)}.svg)'>{_e(t)}</a>" for u, t, ic in tools or ())
+    links = "".join(f"<a href='{_e(u)}' style='--ic:url(/ui/{_e(ic)}.svg)'"
+                    + (f" title='{_e(TOOLBAR_LINK_HINTS[t])}'" if t in TOOLBAR_LINK_HINTS else "") + f">{_e(t)}</a>"
+                    for u, t, ic in tools or ())
     return "<div class=tb>" + acts + ("<i></i>" if acts and links else "") + links + "</div>"
 
 

@@ -2314,7 +2314,8 @@ def request_blocker_words(text, lib=None):
 LOOP_FIX = ("It was replaced with a worse copy, or swapped back and forth. Pick a release yourself, keep the copy you "
             "have, or let the upgrade search skip it for a while.")
 LOOP_FIX_SKIPPING = ("It was replaced with a worse copy, or swapped back and forth. The upgrade search is skipping it "
-                     "for now; pick a release yourself or keep the copy you have.")
+                     "now. Pick one release with Interactive Search, keep the copy you have, or press Stop skipping to "
+                     "let the search try again.")
 
 
 # 1.0.8 building block 7: a sub-audit row from a report before 1.0.8 names no files, so a per-file button (a later
@@ -2454,8 +2455,8 @@ def hdr_fix(problems, blocked=None):
                     "4K copy, use Interactive Search and grab one anyway: the arr may mark them as no upgrade.")
         # V5: the same words whatever the size (the row's button names it), so one What to do covers the rows
         return ("The arr counts this smaller video as 4K. The row's Set to button corrects the label to the size the "
-                "video really is (the button names it; it lists the files and asks first). Or, for a real 4K copy, use Interactive "
-                "Search and grab one anyway: the arr may mark them as no upgrade.")
+                "video really is. The button names it. It lists the files and asks first. Or, for a real 4K copy, use Interactive "
+                "Search and grab one anyway. The arr may mark them as no upgrade.")
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere; DV-only does not."
     if "generated" in p:

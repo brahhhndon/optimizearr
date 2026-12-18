@@ -1226,6 +1226,8 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
                help_list(["A group chip opens What if for that group."] +
                            (["“= 7”: the same score as rank 7. The arr treats ranks with the same score as equal: it "
                              "won't replace a file of one with a release of the other."] if ties else []) +
+                           (["A bold score in a variant's column differs from Standard's: that variant scores this "
+                             "rank differently (a bold 0 means it gives no points for it)."] if vs else []) +
                            (["Explain parses a sample release with your arr; “no sample” where the tool has none "
                              "for that format."] if explain else [])) + ladder_other_variants(d, others, notes)
                + "</section>" + ranks)
@@ -1399,7 +1401,7 @@ def lang_form_words(lb):
     if not rows:
         return ("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide); this library "
                 "has no scored profile with a language, so every profile is left as it is.")
-    now = "; ".join(f"{p.get('name')}: " + ("Any already" if str(p.get("language")) == "Any" else
+    now = ". ".join(f"{p.get('name')}: " + ("Any already" if str(p.get("language")) == "Any" else
                                              f"{p.get('language')} now, Apply sets Any") for p in rows)
     return (f"{now}. Set by Optimizearr in the scored profiles (the language formats decide); other profiles are "
             "left as they are.")
@@ -1452,7 +1454,7 @@ def suggest_size_html(lb):
             f"<p class=mut>That is about {v * 120 / 1000:.0f} GB for a 2-hour movie, {v * 45 / 1000:.1f} GB for a "
             "45-minute episode.</p>"
             "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
-            "x264 size sweet spot. No score and no upgrade changes.</p>"
+            "usual size range for an x264 Bluray. No score and no upgrade changes.</p>"
             f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage; nothing is set "
             "for you)</span></p></div>")
 
@@ -1844,6 +1846,11 @@ def profile_resolution_html(lb, qps):
 OWN_ROOM_FROM = {"config": "your config", "arr": "only in the arr"}
 
 
+def pts(n):
+    """a score total with its unit: "3,850 points", "1 point" (Profiles' Used, Left and over)"""
+    return f"{fmt_n(n)} point{'' if n == 1 else 's'}"
+
+
 def own_room_html(r):
     """1.1.0 (backlog 29), Profiles: a Managed library's room for the owner's own formats, one fact a line, and the
     formats that use it in a fold. Calm while they fit. Past the room, one plain line says what can happen: a file
@@ -1855,9 +1862,9 @@ def own_room_html(r):
     lines = [f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
              "<b>Room for your own formats:</b> none. A positive score doesn't fit here."]
     if fs:
-        lines.append(f"Used: {_e(fmt_n(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
-        lines.append(f"Left: {_e(fmt_n(left))}." if left >= 0 else
-                     f"Left: none. <span class='pill p-warn'>{_e(fmt_n(-left))} over</span>")
+        lines.append(f"Used: {_e(pts(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
+        lines.append(f"Left: {_e(pts(left))}." if left >= 0 else
+                     f"Left: none. <span class='pill p-warn'>{_e(pts(-left))} over</span>")
     else:
         lines.append("None of your own formats adds points here.")
     if left < 0:
@@ -2038,7 +2045,7 @@ def render_profiles(d, note="", err=""):
                 out.append(f"<p class=mut>Your config sets none of these settings for this library. Apply still sets "
                            f"the format scores in {_e(', '.join(sp))} (the scored "
                            f"{'profile' if len(sp) == 1 else 'profiles'})"
-                           + (", with " + _e(" and ".join(extra)) if extra else "") + "; it leaves the cutoff, "
+                           + (", with " + _e(" and ".join(extra)) if extra else "") + ". It leaves the cutoff, "
                            "allowed qualities, delay and release profiles as they are.</p>")
             else:
                 out.append("<p class=mut>Your config manages none of these for this library: the tool leaves its "

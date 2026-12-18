@@ -111,9 +111,9 @@ class UpgradeTitles(unittest.TestCase):
 
     def test_render_has_links_pills_and_download(self):
         h = S.render_upgrade_titles(upgrades_report(), {"show": "down"}, LIBS, self.NOW)
-        self.assertIn("<h2>Downgrades <span class=mut>(1)</span></h2>", h)                       # the heading follows the filter
+        self.assertIn("<h2>Replaced with worse <span class=mut>(1)</span></h2>", h)                       # the heading follows the filter
         self.assertIn("href='/title?lib=radarr&amp;id=25'", h)
-        self.assertIn("aria-current=page href='/upgrades?show=down#titles'>Downgrades", h)
+        self.assertIn("aria-current=page href='/upgrades?show=down#titles'>Replaced with worse", h)
         self.assertIn("/upgrades/export?show=down&amp;sort=date&amp;dir=desc&amp;fmt=csv", h)
         self.assertIn("No import matches", S.render_upgrade_titles(upgrades_report(rows=[]), {}, LIBS, self.NOW))
         page = S.render_upgrades(upgrades_report(), "", None, LIBS, "", "", {}, self.NOW)

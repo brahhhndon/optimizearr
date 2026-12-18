@@ -576,6 +576,10 @@ def codec_bar(codec):
             f"</div><div class=mut>{cap}</div>")
 
 
+# what "cutoff unmet" means, said once under Trends' table (round 2)
+CUTOFF_UNMET_LINE = ("<p class=mut>Cutoff unmet: files still below the quality you want, so they can still be upgraded.</p>")
+
+
 def burn_text(b):
     if not b:
         return ""
@@ -667,7 +671,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     lib_small = f"scored · {len(ro):,} read only" if ro else "scored"
     top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + "<div class=wtiles>"
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
-           f"<div><span>Files</span><b>{tot('files'):,}</b><small>across libraries</small></div>"
+           f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"
            f"<div><span>Cutoff unmet</span><b>{tot('cutoff_now'):,}</b><small>left to upgrade</small></div>"
            "</div></div>") if share is not None else ""
@@ -702,8 +706,10 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                    "sum across its disks).</p>")
     # the forecast footnote only under a forecast; before there is one, when it comes
     fc = any(v.get("days_left") or v.get("burn") for v in libs.values())
-    out.append(("<p class=mut>Forecasts are a straight line through the history above; the cutoff burn-down compares "
-                "today with about 14 days ago.</p>" if fc else
+    out.append((CUTOFF_UNMET_LINE +
+                "<p class=mut>Forecasts are a straight line through the history above.</p>"
+                "<p class=mut>The line under each cutoff count compares today with about 14 days ago.</p>" if fc else
+                CUTOFF_UNMET_LINE +
                 "<p class=mut>Forecasts appear after about 2 weeks of history: one point a night is added by the "
                 "audit.</p>") + ro_p + "</section>")
     if (sweep or {}).get("libraries"):
@@ -1342,7 +1348,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
             if lb["removed"]:
                 # H12: a taken-out title with its year, as the rows above show theirs
                 # L9 (1.0.6): the title column held to its words (class lsout), so "why" sits beside it, not 500 px off
-                out.append(f"<p><b>{len(lb['removed'])}</b> {verb}taken out:</p><table class=lsout><tr><th>title</th><th>why</th>"
+                out.append(f"<p><b>{plural(len(lb['removed']), 'title')}</b> {verb}taken out of the collection:</p><table class=lsout><tr><th>title</th><th>why</th>"
                            "</tr>" + "".join(f"<tr><td>{_e(ls_title_year(x))}</td><td>{_e(x['why'])}</td></tr>"
                                              for x in lb["removed"][:LS_PAGE_ROWS]) + "</table>"
                            + ls_more(len(lb["removed"])))

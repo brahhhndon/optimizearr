@@ -188,7 +188,7 @@ class Table(unittest.TestCase):
                       "those.</span>", row)
         self.assertLess(row.index("class='small pri rowpri fkrec'"), row.index(">Stop scoring it</button>"))
         # D26 (1.1.0 review): the recommended one says so in its words (a ✓), not by its color alone
-        self.assertLess(row.index(">✓ Keep it scored as it is</button>"), row.index(">Stop scoring it</button>"))
+        self.assertLess(row.index(">Keep it scored as it is (recommended)</button>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)
         self.assertNotIn("Not sure?", h)
@@ -259,7 +259,7 @@ class Table(unittest.TestCase):
         rows = h.split("<li id=")
         self.assertIn("Yours: <b>x265 Sev</b> → becomes the tool's <b>x265 SEV</b>", rows[1])
         self.assertIn("Only the name&#x27;s capital letters differ.", rows[1])
-        self.assertIn("Recommended: let the tool&#x27;s format take it over (nothing to press).", rows[1])
+        self.assertIn("Recommended: Let the tool take it over (nothing to press).", rows[1])
         self.assertIn("Same conditions", rows[2])
         self.assertIn("Conditions differ: only yours: release group Quietbay.", rows[3])
         self.assertIn("unless you changed yours on purpose", rows[3])
@@ -269,7 +269,7 @@ class Table(unittest.TestCase):
         self.assertIn(">Keep mine separate</button>", rows[1])
         self.assertIn("aria-label='Keep mine separate: x265 Sev stays; the tool&#x27;s x265 SEV is added beside it; "
                       "both score'", rows[1])
-        self.assertIn("If you press nothing, the plan takes them over: that is the recommended choice.", h)
+        self.assertIn("is recommended, and it is what happens if you press nothing.", h)
         self.assertNotIn("Doing nothing is the usual choice", h)
         st = S.own_replaced_html({"libraries": [{"instance": "lib-a", "own": own}]}, {("lib-a", "Mine"): "keep"},
                                  ("own-lib-a-1", "<section class=ok id=msg>done</section>"))

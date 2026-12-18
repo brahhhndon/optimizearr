@@ -695,10 +695,10 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertTrue(all(r["old_size"] > r["size"] for v in up.values() for r in v["recent"]
                             if r.get("old_size") and r["change"] == "up"))
         t = text(get(APPLIED.port, "/upgrades")[1])
-        self.assertIn("2,888 upgrades; replacements saved 7.16 TB", t)
+        self.assertIn("2,888 upgrades. Replacements saved 7.16 TB", t)
         self.assertIn("3,147 in 30 days", t)
         # the Downgrades filter lists the downgrades among the kept newest imports
-        self.assertIn("Downgrades (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
+        self.assertIn("Replaced with worse (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
         self.assertNotIn("of them grew a file", t)
         sr = _rd("search-report.json")
         self.assertEqual(len(sr["budget"]["indexers"]), 8)
@@ -749,7 +749,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual(md, [f"audit-{last:%Y%m%d-%H%M%S}.md"])
         t = text(get(APPLIED.port, "/trends")[1])
         self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 of the 8 libraries it read", t)
-        self.assertIn("Files 9,355 across libraries", t)
+        self.assertIn("Files 9,355 in the scored libraries", t)
 
     def test_wizard_profiles_step_answers(self):
         svc = APPLIED.svc
@@ -933,7 +933,7 @@ class HeadlineNumbersAgree(unittest.TestCase):
         status, up = self.page("/"), self.page("/upgrades")
         m = re.search(r"Space saved (\S+ \S+) in the last 30 days", text(status))
         self.assertTrue(m)
-        self.assertIn(f"replacements saved {m.group(1)}", text(up))
+        self.assertIn(f"Replacements saved {m.group(1)}", text(up))
 
     def test_upgrades_headline_is_its_section(self):
         up = self.page("/upgrades")

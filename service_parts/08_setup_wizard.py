@@ -2971,7 +2971,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                     name = str(f["name"])
                     fate = f.get("fate")
                     if fate in ("renamed", "deleted"):
-                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Keep mine separate on Changes</a>"
+                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Let the tool take it over, or Keep mine separate, on Changes</a>"
                               if fmt_anchor(pd, n, name) != "formats" else "")
                     elif fate == "kept_scored":
                         ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Keep it scored as it is, or Stop scoring it, "
@@ -3007,7 +3007,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
         out.append("<p class=mut>Read only, so not planned: " + _e(", ".join(ro_libs[:10])) + ".</p>")
     if shown:
         out.append("<section id=map-change><h2>Change it before Apply</h2><ul class=wwords>"
-                   "<li>Keep one of your formats: Keep mine separate on <a href='/changes#own-formats'>Changes</a>."
+                   "<li>A format of yours the plan takes over: Let the tool take it over, or Keep mine separate, on <a href='/changes#own-formats'>Changes</a>."
                    "</li><li>A format you didn't build: Keep it scored as it is, or Stop scoring it, on "
                    "<a href='/changes#formats'>Changes</a>.</li>"
                    "<li>Move a release group to another rank: try it on <a href='/what-if'>What if</a>, then Move a "

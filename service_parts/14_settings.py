@@ -506,12 +506,20 @@ def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog
 
 
 # E35: what mover.py is, said where it is named (the mover moves new files from the cache pool to the array)
-MOVER_SCRIPT_WORDS = ("The mover is Unraid's job that moves new files from the fast cache pool to the array. A mover "
-                      "user script (for example qbit_manage's mover.py, a script that pauses torrents and runs the "
-                      "mover, in User Scripts) may run it on its own schedule. Unraid's mover schedule (Settings → "
-                      "Scheduler → Mover) may then be weekly or off, and mover pause would stop torrents at the wrong "
-                      "time. Mover pause follows Unraid's schedule, or the Mover's schedule field here: set it to when "
-                      "the mover really runs. Stop the script's own torrent pausing too, so they don't fight.")
+MOVER_SCRIPT_LINES = (
+    "The mover is Unraid's job that moves new files from the fast cache pool to the array.",
+    "A mover user script (for example qbit_manage's mover.py, a script that pauses torrents and runs the mover, in "
+    "User Scripts) may run it on its own schedule.",
+    "Unraid's mover schedule (Settings → Scheduler → Mover) may then be weekly or off.",
+    "Mover pause would then stop torrents at the wrong time.",
+    "Mover pause follows Unraid's schedule, or the Mover's schedule field here: set it to when the mover really runs.",
+    "Stop the script's own torrent pausing too, so they don't fight.")
+MOVER_SCRIPT_WORDS = " ".join(MOVER_SCRIPT_LINES)
+
+
+def mover_script_html():
+    """the mover note one fact a line (round 2: it was one six-clause paragraph)"""
+    return "".join(f"<span class=ln>{_e(x)}</span>" for x in MOVER_SCRIPT_LINES)
 
 
 # the mover pause form's fields (section mover_pause): (form field, key in qbit_writes.mover_pause, label, help).
@@ -666,7 +674,7 @@ def render_torrent_jobs(v):
             "→ Schedule, and its own switch at the bottom of this card (turning one on asks first).</p>"
             "<h3 id=mover-pause>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
             "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
-            "</p><p class=help>" + _e(MOVER_SCRIPT_WORDS) + "</p>" + lead + form
+            "</p><p class=help>" + mover_script_html() + "</p>" + lead + form
             + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
@@ -747,7 +755,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                    "fill it in (Settings → Rules → Torrent jobs → Mover pause).</p>")
                 + mover_preview_html(preview)
                 # a mover script that runs the mover on its own schedule: a warning to read first, not an undo matter
-                + f"<p class=warn>{_e(MOVER_SCRIPT_WORDS)}</p>" + confirm_lines(
+                + f"<p class=warn>{mover_script_html()}</p>" + confirm_lines(
                     does=f"At most {mp['max_per_run']} torrents a run, from {mp['lead_minutes']} minutes before the "
                          f"mover starts; each is started again once the mover is idle, or after "
                          f"{mp['max_pause_hours']} hours, whatever the mover says. Each one is journaled.",
@@ -1490,7 +1498,7 @@ def render_media(d, note="", err=""):
         sj = jobs.get("media-snapshot") or {}
         out.append(f"<section class='empty msempty'><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                    f"<h2>{_e(sv)} date fix</h2><p>Puts an upgraded title's added date back in {_e(sv)}, so it "
-                   f"doesn't show as new. Nothing has been written to {_e(sv)} yet, so there is nothing to undo:</p>"
+                   f"doesn't show as new. Nothing has been written to {_e(sv)} yet, so there is nothing to undo. To use it:</p>"
                    "<ul class=help>"
                    + (ms_pick_libraries_li(sv, f"/settings?tab=integrations&open={kind}#int-{kind}")
                       if d.get("sections_set") is False else
@@ -3784,7 +3792,7 @@ def staged_note_html(tab, n=None):
     k = _int(n)
     what = f"{plural(k, 'change')} waiting" if k else "Changes waiting"
     return (f"<section class=note id=staged-save><p>You have {what} on <a href='/changes'>Changes</a>. Saving here is "
-            "fine: they stay waiting (a plan made before is run again).</p></section>")
+            "fine.</p><p>Your changes stay waiting. If a plan was made before, Apply asks you to plan again.</p></section>")
 
 
 def _render_config_tab(tab, v, auth):
@@ -4258,10 +4266,10 @@ def _render_config_tab(tab, v, auth):
         out.append(width_field(getattr(PAGE_PREFS, "wide", False)))
         out.append("<input type=hidden name=update_check_shown value=1><label class=tick><input type=checkbox class=sw "
                    "name=update_check" + (" checked" if v.get("update_check") else "") + "> Look for a new release "
-                   "once a day</label>" + help_line("One request a day to api.github.com for the latest release; "
-                                                    "nothing about your server is sent. About shows the answer.")
+                   "once a day</label>" + help_line("One request a day to api.github.com for the latest release. "
+                                                    "Nothing about your server is sent. About shows the answer.")
                    .replace("<span class=fhelp>", "<p class='mut relhelp'>").replace("</span>", "</p>"))
-        out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other host names"
+        out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other names for this page"
                    + (f" ({len(v.get('allowed_hosts') or [])} set)" if hosts else "") + "</summary>"
                    "<label>Other host names<br><textarea name=allowed_hosts rows=3 cols=40>" + _e(hosts)
                    + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "
@@ -5309,7 +5317,7 @@ def render_folders_form(v):
             for k, r in list(saved.items())[:50] if not str(k).startswith("_")) + "</ul>"
     return ("<section id=folders><h2>Folders</h2><p class=mut>Where the arrs' folders are inside this container, so "
             "the Storage check, the File integrity scan and quarantine can read the files." +
-            ("" if pm else " Not set yet: those three say so until it is.") + "</p>"
+            ("" if pm else " Until you set them, those three say they have nothing to read.") + "</p>"
             "<p class=help>Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data). Right: the "
             f"same folder as this container sees it, through the template's Media share path ({MEDIA_MOUNT}). "
             f"Example: <code>/data = {MEDIA_MOUNT}</code></p>" + tip +
@@ -5451,7 +5459,7 @@ def render_connection_form(v):
                                           for m, lbl in opts) + "</select></label>"
             "<label class=connlocal>Your Unraid server's IP <input name=conn_host size=20 maxlength=253 "
             f"value='{_e(host)}'>" + help_line(
-                "Local only. The address the arrs' published ports answer on, e.g. 192.168.1.10; discovery uses it "
+                "Local only. The address the arrs' published ports answer on, e.g. 192.168.1.10. Discovery uses it "
                 "with each port.") +
             "</label><label class=connlocal>Appdata folder <input name=conn_appdata size=30 maxlength=250 "
             f"value='{_e(appdata)}'>" + help_line(

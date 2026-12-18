@@ -167,14 +167,15 @@ class Organize(unittest.TestCase):
 
 
 class RecommendedTick(unittest.TestCase):
-    """D26: the recommended choice carries a ✓ in its words, not only its green outline"""
+    """D26 (round 2): the recommended choice says "(recommended)" in its words, never a ✓ (it reads as already picked)"""
 
     def test_tick(self):
         h = S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"], first="keep")
-        self.assertIn(">✓ Keep it scored as it is</button>", h)
+        self.assertIn(">Keep it scored as it is (recommended)</button>", h)
         self.assertIn(">Stop scoring it</button>", h)
-        self.assertEqual(h.count("✓"), 1)
-        self.assertNotIn("✓", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"]))
+        self.assertEqual(h.count("(recommended)</button>"), 1)
+        self.assertNotIn("✓", h)
+        self.assertNotIn("(recommended)</button>", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"]))
 
 
 class LightTheme(unittest.TestCase):

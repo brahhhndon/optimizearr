@@ -445,7 +445,7 @@ def turn_on_back(b):
 
 # the Apps page's check column in words (the id stays on hover): every finding id the jobs write
 CHECK_WORDS = {
-    "recycle-bin": "Recycle Bin", "recycle-shared": "Shared recycle bin", "propers": "Propers and repacks",
+    "recycle-bin": "Recycle Bin", "recycle-shared": "Shared recycle bin", "propers": "Propers and repacks (re-releases that fix a flaw)",
     "hardlinks": "Hardlinks off", "naming-space": "Space in a naming format", "episode-title": "Episode title required",
     "root-folder": "Library folder missing", "root-free": "Library folder almost full",
     "unmapped-folders": "Folders no title owns", "cf-duplicate": "Duplicate custom format",

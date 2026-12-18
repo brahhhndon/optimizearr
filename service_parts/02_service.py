@@ -7956,7 +7956,7 @@ class Service:
             else:
                 ok, why = arrtool.quality_repair_writable(shim, n)
                 if not ok:
-                    why = (f"this library takes only renames. To allow Fix the label… here, tick Quality label fix "
+                    why = (f"this library takes only renames (it may rename files, nothing else). To allow Fix the label… here, tick Quality label fix "
                            f"for it on {RO_EXCEPTIONS_PLACE}" if shim.rename_ok(n) else
                            "this library is Read only, so this page doesn't change its files. To allow Fix the "
                            f"label… here, let it take renames, then tick Quality label fix for it on "
@@ -8064,7 +8064,7 @@ class Service:
                 if not ok:
                     # in words, by what the library is (round 26, D14): a read-only one can't take it at all (the
                     # config check refuses it in the list), a rename-only one once the config file lists it
-                    why = ("this library takes only renames. To let it take this fix too, tick Quality label fix "
+                    why = ("this library takes only renames (it may rename files, nothing else). To let it take this fix too, tick Quality label fix "
                            f"for it on {RO_EXCEPTIONS_PLACE}"
                            if shim.rename_ok(n) else
                            "this library is Read only, so this page doesn't change its files")
@@ -10947,8 +10947,8 @@ class Service:
                     + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in r.get("near") or [])
                        if r.get("near") else ""),
                     ("The upgrade search has stopped trying it for now. Unmonitor it (asks first), stage Keep this "
-                     "copy, or change its profile; Stop skipping lets it be tried again." if sn and sn.get("snoozed")
-                     else "It may not exist at this quality: unmonitor it (asks first), skip it in the upgrade "
+                     "copy, or change its profile. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
+                     else "It may not exist at this quality: unmonitor it (asks first), press Skip in upgrade "
                      "search, or change its profile."),
                     link="/search", acts=acts, snooze=sn,
                     overlay=dict(zip(("instance", "item"), key_item(r.get("key")))) if key_item(r.get("key"))[0]
@@ -13154,10 +13154,11 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
                    f"<td class=nw>{codec}</td><td class=num>{score}{tier}</td></tr>")
     # "10 more ·" kept whole, so a phone never starts a line with a lone dot (L4)
     # B27: what the small bar beside a size shows, said once under the table
-    key_ = (" The bar beside a size: left (green) the new file is smaller than the one it replaced, right (amber) "
-            "bigger; half the bar is 10 GB." if any(isinstance(r.get("size_delta_gb"), (int, float)) and
+    key_ = ("<span class=ln>The bar beside a size: left (green) means the new file is smaller than the one it "
+            "replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar is "
+            "10 GB.</span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
-    out.append(f"</table><p class=mut>From last night's upgrade report.{key_} " +
+    out.append(f"</table><p class=mut><span class=ln>From last night's upgrade report.</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +
                "<a class=nw href='/upgrades'>All upgrades →</a></p></section>")
     return "".join(out)

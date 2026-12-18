@@ -245,7 +245,7 @@ A few things work the same on every page:
   ("Only this button waits while Changes to apply has 2 staged changes (apply or discard them first); Settings →
   Schedule works as usual."); the page names Settings → Schedule once.
 - Each page's toolbar has its actions next to its links, a divider between them (the actions start a read-only
-  job; the links open a page): Check config and Check for edits made in Radarr/Sonarr on Status (*Check for edits*
+  job; the links open a page): Check config and Check for edits in the arrs on Status (*Check for edits*
   on a phone; its To fix link is the sidebar's), and **Check again** (re-runs that page's read-only report; once per 2 minutes) on Apps, Media
   servers, Upgrades, Upgrade search, Indexers, Mis-scored files, Profiles, Lidarr, Templates and Storage. Changes to
   apply has its one Run plan button in its step 2, not up here.
@@ -582,8 +582,8 @@ Settings' Save buttons are off, with links to review or discard them.
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row,
    and the estimate's warnings are ⚠ lines. Then **Formats of yours this tool takes over**: formats already in the
    library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
-   the name's capital letters, the same conditions, or which conditions differ) and a recommendation: doing nothing
-   is the usual choice. **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
+   the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
+   is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
    so both score. Then one box: how many things above are marked ⚠ (when any are), the one **Apply…** button, and
    what Apply does and doesn't do.
 
@@ -1199,7 +1199,7 @@ button at all.
   and get neither; Plan and Apply point to Changes. **How to read this log** explains only the markers that log can
   hold. **About and support** has versions, paths, the login mode, the update check, Get help and the support bundle.
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
-  and config save in one list, in words with title links, with a type filter (**All changes**, **Job writes** for
+  and config save in one list, in words with title links, with a type filter (**All changes**, **Changes by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Overnight** filter
   (20:00–08:00, with job runs and imports, so it can count more than All changes). Each **Apply** (and
@@ -1215,7 +1215,7 @@ button at all.
   only" in amber when nothing closed it), named by its title (the one the writer journaled, else the last audit's for
   its id) with what changed under it ("quality: Remux-1080p → Bluray-1080p"); a run's writes next to each other are
   one line with their count and result ("96 changes in radarr · OK"), the rows in its fold, and **Its undo ↑** to its
-  run. At the top, on All changes and Job writes, **Runs and how to undo them** (the newest five, the rest under
+  run. At the top, on All changes and Changes by jobs, **Runs and how to undo them** (the newest five, the rest under
   **Older runs**) folds each journal with its undo: **Undo this run…** for a plex-addedat, media-addedat, leaving-soon
   or Set to 1080p… run (a Leaving Soon run that wrote only the collection says there is nothing left to undo), the
   command folded under **Command for the server (advanced)** for the rest, and for the others what undo means for what
