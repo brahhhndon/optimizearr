@@ -237,7 +237,9 @@ class LaterNits(unittest.TestCase):
         self.assertNotIn("The arr deletes it: into its", t)
 
     def test_stop_says_it_comes_back_and_where_to_turn_it_off(self):
-        self.assertIn("To stop it for good, turn it \"\n                   \"off on <a href='/settings?tab=schedule'>", SRC)
+        # E33: the restart said first, then how to keep it off
+        self.assertIn("it starts again by itself after the \"\n                   \"next nightly config check passes.", SRC)
+        self.assertIn("To keep it off, turn it off on <a href='/settings?tab=schedule'>", SRC)
 
     def test_leaving_soon_points_at_its_own_check_not_a_command(self):
         self.assertIn("<a href='#why'>Check one title ↓</a>", SRC)
