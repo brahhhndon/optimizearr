@@ -2210,7 +2210,8 @@ def _grab_estimate(d, ev, norms, lq_rx):
             lg["min"] < gib <= (lg.get("max") or 1e9):
         sc = d.get("scores") or {}
         lift, large = sc.get("unknown_x264_lift", 1200), sc.get("large264", 2450)
-        # 1.0.9: Large x264 is file-only; a big unknown x264 Bluray release gets the lift, a WEB one nothing
+        # 1.0.9: Large x264 is file-only; a big unknown x264 Bluray release gets the lift (1.1.0: a big WEB-DL one
+        # too, unknown_x264_web_lift)
         return "none", (f"a big x264 encode: with no rank the files you already have keep Large x264 ({large}) and "
                         f"its new Bluray releases get the other-group lift ({lift}, under every ranked x264 group); "
                         "an x264 rank would score its releases higher but its files lower (Large x264 is only for "

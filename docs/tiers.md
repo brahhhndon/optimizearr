@@ -65,20 +65,22 @@ A group is in one x264 tier, whatever the source: the first list that names it w
 
 **Large x264** scores 2450 and is a rule for **files you own**: any 1080p x264 file from a group not listed above, larger than 6 GiB for movies, or larger than 2.5 GiB and up to 12 GiB per episode on Sonarr (packs and remuxes excluded). A *release* (what Interactive Search or the RSS feed offers) from an unknown group does not score Large x264 any more: see the next section. Listed groups keep their tier score (an 8.9 GiB FLUX WEB-DL is x264 Tier 1, not 2450). Before data version 2026.12.08 a listed group's big release scored 2450 too, through `Large x264 (Tier 1)` to `(Tier 3)`; those formats are retired (`retired_formats`): a copy left in the arr is scored 0 and deleted like any unused format when `decisions.delete_unmanaged_formats` is on.
 
-### How size and unknown groups score (1.0.9)
+### How size and unknown groups score (1.0.9, 1.1.0)
 
 1. A group's tier ranks its x264 first: x264 Tier 1 1800, Tier 2 1750, Tier 3 1700. A step (50) is smaller than one upgrade step (100), so a tier alone never swaps one listed x264 file for another.
 2. Hulu-sourced x264 from a listed group sits 200 lower (one band of quality worse), so Tier 1 Hulu is 1610.
-3. For a named group's 1080p x264 **Bluray release** (any group with a name that is not a legacy label, while Large x264 keeps an unknown group's file you own; listed groups only in a library with `large264: false`, where nothing would give an unknown group's file its band back), size is a sweet spot, never higher for bigger: movies 8-14 GiB +90, 6-8 GiB +30, 14-20 GiB +20, anything else +0; episodes (per file) 2.5-6 GiB +90, 1.5-2.5 +30, 6-9 +20. A 10 GiB Tier 2 Bluray (1925, plain DD5.1) beats a 20 GiB Tier 1 one (1905).
+3. For a named group's 1080p x264 **Bluray release** (any group with a name that is not a legacy label, while Large x264 keeps an unknown group's file you own; listed groups only in a library with `large264: false`, where nothing would give an unknown group's file its band back), size is a sweet spot, never higher for bigger: movies 8-14 GiB +90, 6-8 GiB +30, 14-20 GiB +20, over 20 GiB −30, under 6 GiB +0; episodes (per file) 2.5-6 GiB +90, 1.5-2.5 +30, 6-9 +20, over 9 GiB −30 (not a multi-episode release such as S01E01E02: its size is two episodes). A 10 GiB Tier 2 Bluray (1925, plain DD5.1) beats a 20 GiB Tier 1 one (1905).
 4. An unknown group's big x264 Bluray **release** (movies over 7 GiB, episodes 3-12 GiB) gets one fixed lift of 1200: under every listed group, Hulu included, and over Tier 8 compact x265.
-5. An unknown group's x264 WEB-DL or WEBRip release gets no lift: its size is the service's bitrate, not an encode choice.
+5. An unknown group's big x264 **WEB-DL** release (movies over 7 GiB, episodes 3-12 GiB, not Hulu) gets one lift of 1000 (1.1.0): under every listed group and over Tier 8 compact x265, like the Bluray lift. It starts above the Large x264 size for the same reason: the file it becomes scores Large x264, so the release never scores over its own file and is never grabbed again. Under 7 GiB (most Netflix 1080p) it stays at the service bonus only. A WEBRip and a Hulu WEB-DL get no lift.
 6. A file you already own is never exposed to that: a big unknown x264 **file** keeps Large x264 (2450), exactly as before.
 7. A listed x264 file you own scores as if it were in the sweet spot (+90, `x264 kept (listed group)`); a listed group's repack or proper release carries the same +90, so a repack still replaces its own file.
 8. A listed x264 WEB file whose name lost its service tag gets the top service bonus back (+60, `x264 kept WEB file, no service tag`).
-9. x265 first is unchanged: every x265 Tier 7 release beats every x264 release and replaces every listed x264 file.
+9. x265 first is unchanged: every x265 Tier 7 release beats every x264 release and replaces every listed x264 file, like for like. One case to know: a listed x264 **repack file that names an edition** (a Tier 1 Director's Cut REPACK DTS-HD MA Bluray, 2125) is replaced by a Tier 7 release only when that release names the same edition (2240, +115). A plain Tier 7 release (2200) is +75, under the 100 step, and stays put: a release that doesn't name the Director's Cut is often the theatrical cut. This is on purpose (the owner's call in 1.1.0); it keeps an edition you chose.
 10. Files and releases are told apart by one 0-point format, **File on disk** (the file name ends in a media extension; the arr strips one from a release title before any format sees it). It is added in two plan/apply rounds that stop if the arr does not behave (see [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109)). `instances.<name>.features.file_marker: false` keeps 1.0.9 without the size rules and without the marker.
 
-Season packs get no size bonus (Size sees the whole pack); a multi-episode file reads as its whole size. The bands are in `x264_size` in `data/tiers.json` (GiB, per file on Sonarr); they are not config keys. The Recyclarr, Configarr and Profilarr exports in `dist/` have no rollout gate: whoever imports them gets file-only Large x264 and the size rules straight away, with `File on disk` (the marker) in the same import.
+**Season packs** (1.1.0): Sonarr's Size sees a pack's whole size and a format can't divide it by the episode count, so the per-episode bands never apply to a pack. A named group's x264 Bluray season pack of **15 GiB or more** gets one band instead, `x264 Bluray season pack` +90 (the sweet spot's value; not a repack, which keeps `x264 kept`). A Tier 2 KNiVES Bluray pack of 40 GiB goes from 1885 to 1975, over Tier 1 NTb's AMZN WEB-DL pack (1920). Under 15 GiB a pack keeps 1885. **The one exception to "a tier alone never swaps one listed x264 file for another"** (the owner's call): a pack one tier higher replaces a listed x264 Bluray episode file by tier alone (Tier 1 pack over a Tier 2 episode file: 50 + 50 + 90 − 90 = 100, the upgrade step). It is packs only: a single release one tier higher still doesn't, and a pack of the same tier never does (`verify` checks both). A multi-episode file reads as its whole size.
+
+**Too big** (1.1.0): the −30 band past the big one is the first negative size band. It is release-only, so no file you own scores lower and nothing is upgraded because of it; it only decides between two offers that otherwise score the same. Before it, a 30 GiB Tier 2 Bluray (1835) tied a 3 GiB one, and on a tie the arr takes the larger file. Now the 30 GiB one is 1805. The bands are in `x264_size` in `data/tiers.json` (GiB, per file on Sonarr); they are not config keys. The Recyclarr, Configarr and Profilarr exports in `dist/` have no rollout gate: whoever imports them gets file-only Large x264 and the size rules straight away, with `File on disk` (the marker) in the same import.
 
 | Key | Score | Notes |
 |---|---:|---|
@@ -86,6 +88,9 @@ Season packs get no size bonus (Size sees the whole pack); a multi-episode file 
 | `x264_size_sweet` | 90 | `x264 Bluray size: sweet spot` (movies 8-14 GiB, episodes 2.5-6 GiB). The same 90 is `x264 kept (listed group)`, on a listed x264 file or repack release; under the 100-point upgrade step, so size alone never forces a re-download |
 | `x264_size_big` | 20 | `x264 Bluray size: a bit big`: movies 14-20 GiB, episodes 6-9 GiB |
 | `unknown_x264_lift` | 1200 | `x264 Bluray (other group, release)`: one lift for an unknown group's big x264 Bluray release, never for a file |
+| `x264_size_too_big` | −30 | `x264 Bluray size: too big` (1.1.0): movies over 20 GiB, episodes over 9 GiB, not a multi-episode release; releases only, so it breaks ties and never lowers a file |
+| `x264_size_pack` | 90 | `x264 Bluray season pack` (1.1.0, Sonarr): a named group's x264 Bluray season pack, the whole pack 15 GiB or more, not a repack |
+| `unknown_x264_web_lift` | 1000 | `x264 WEB-DL (other group, release)` (1.1.0): an unknown group's x264 WEB-DL release, movies over 7 GiB, episodes 3-12 GiB, not Hulu, never a file |
 
 What a release scores now (Radarr, plain DD5.1 unless said):
 
@@ -95,8 +100,20 @@ What a release scores now (Radarr, plain DD5.1 unless said):
 | The same, as a file you own | 2515 | 2515 (unchanged) |
 | Tier 2 x264 Bluray, 10.2 GiB, release or file | 1535 | 1925 |
 | Tier 1 x264 AMZN WEB-DL, 5.9 GiB | 1870 | 1870 |
-| Unknown group x264 WEB-DL, 8 GiB, release | 2520 | 70 |
+| Unknown group x264 WEB-DL, 8 GiB, release | 2520 | 1070 (1.1.0) |
 | Unknown group Hulu WEB x264, 7 GiB, release | 2460 | 10 |
+
+What 1.1.0 changed (releases only; no file you own scores differently):
+
+| Case | 1.0.9 | 1.1.0 |
+|---|---:|---:|
+| Unknown group AMZN x264 WEB-DL, 8 GiB | 70 | 1070 |
+| Unknown group AMZN x264 WEB-DL, 6 GiB | 70 | 70 |
+| Tier 2 x264 Bluray, 30 GiB | 1835 | 1805 |
+| Tier 1 x264 Bluray DTS-HD MA, 40 GiB | 1895 | 1865 |
+| Unknown group x264 Bluray, 30 GiB | 1285 | 1255 |
+| Tier 2 x264 Bluray season pack, 40 GiB (Sonarr) | 1885 | 1975 |
+| Unknown group x264 Bluray season pack, 40 GiB (Sonarr) | 135 | 225 |
 
 ## Penalties and blocks
 
