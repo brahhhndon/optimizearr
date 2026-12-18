@@ -1,0 +1,15 @@
+/** Optimizearr's stylesheet, part 26: the 1.1.0 second screenshot review's fixes (items 5, 9, 10, 13, 18, 19).
+    Every rule here works with script off too, unless it names an element only script makes (qk-*). */
+/** 5: Status tiles on a wide screen wrap like words: at most four a row, and a last row of fewer tiles shares the
+    whole width (4 + 3, never a hole at the right). A phone keeps its two columns */
+@media (min-width:761px){.tiles{display:flex;flex-wrap:wrap}
+.tiles>a.tile{flex:1 1 max(190px,calc((100% - 42px) / 4));min-width:0}}
+/** 10: the phone's running dot says what runs by color and shape: the upgrade search a green circle, a job a blue
+    triangle (pulsing, as the pill's dot does). Its words stay its name for a screen reader (aria-label) and hover */
+@media (max-width:760px){header.top a.pill.runpill.rp-search{--c:var(--sok)}
+header.top a.pill.runpill.rp-job{--c:var(--ssky)}
+header.top a.pill.runpill.rp-search::before{width:12px;height:12px;border-radius:50%}
+header.top a.pill.runpill.rp-job::before{width:12px;height:13px;border-radius:0;clip-path:polygon(15% 0,100% 50%,15% 100%)}
+/** 10: the "About this page" i on a phone is a plain icon, not a ringed disc that looks focused: no border or fill,
+    open or closed (the focus ring still shows when it has the keyboard's focus) */
+.toolbar details.intro,.toolbar>details.intro[open]>summary{border-color:transparent;background:transparent;box-shadow:none}}

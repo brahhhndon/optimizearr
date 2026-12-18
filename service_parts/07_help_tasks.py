@@ -2077,6 +2077,20 @@ def apps_tile_words(worst, one, fl):
 TILE_SUB_MAX = 56         # characters under a Status tile's value (two lines at the narrowest tile)
 
 
+def fit_names(lead, names, cap=None):
+    """lead + as many whole names as fit `cap` characters, then "+N more" for the rest: a Status tile's line is never
+    cut inside a name (review 2, item 5)"""
+    cap = TILE_SUB_MAX if cap is None else cap
+    names = [str(n) for n in names]
+    for k in range(len(names), 0, -1):
+        t = lead + ", ".join(names[:k]) + (f" +{len(names) - k} more" if k < len(names) else "")
+        if len(t) <= cap:
+            return t
+    # not even one name fits beside the lead: the lead alone (the names are on hover)
+    return lead.rstrip(": ·") if lead else (names[0] + (f" +{len(names) - 1} more" if len(names) > 1 else "")
+                                             if names else "")
+
+
 def status_tiles(st):
     """the Status page's dashboard: one tile per thing worth a glance, each a link to its page"""
     s = st.get("strip") or {}
@@ -2194,26 +2208,33 @@ def status_tiles(st):
     # jobs whose last run found something, as Tasks counts them ("N with findings"): never "all OK" beside them
     # (review A3). Findings are To fix's rows, not a fault, so the tile is plain, not amber
     found = [n for n in on if job_pill(n, jobs[n])[0] == "findings"]
-    # 1.0.9 (16): every count here names its jobs: the first three under the value, all of them on hover; the jobs
-    # scheduled by name too (cut at a word, whole on hover), never a bare "6 reports scheduled"
+    # 1.0.9 (16): every count here names its jobs, all of them on hover. Review 2 (5): the line names as many whole
+    # names as fit TILE_SUB_MAX and counts the rest ("+6 more"), never a name cut mid-word
     named = [job_label(n)[0] for n in (failing or setup or found)]
     sched = plural(n_on, word) + " scheduled" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
     # 1.0.10 (16): a count of failing jobs opens Tasks showing just those (show=failed also holds those needing setup)
     # (one job: its own row)
     one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
+    if found and not (failing or setup):
+        # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
+        line = fit_names(f"{plural(n_on, word)} scheduled · with findings: ", named)
+    elif named:
+        line = fit_names("", named)
+    elif n_on:
+        line = fit_names(plural(n_on, word) + " scheduled: ", [job_label(n)[0] for n in on])
+    else:
+        line = sched if not jobs else "all jobs off"
+    whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
          else "/system/tasks?show=findings" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
-         # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
-         f"{plural(n_on, word)} scheduled · with findings: " + ", ".join(named[:3])
-         + (f" +{len(named) - 3} more" if len(named) > 3 else "") if found and not (failing or setup) else
-         ", ".join(named[:3]) + (f" +{len(named) - 3} more" if len(named) > 3 else "") if named else
-         sched if n_on or not jobs else "all jobs off",
-         "bad" if failing else "warn" if setup else "" if found else "ok" if ran else "warn",
-         (("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named))
-         if len(named) > 3 else sched if on and (not named or found and not (failing or setup)) else "")
+         line,
+         # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
+         "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
+         (whole + " · " + sched if found and not (failing or setup) else whole) if named and line != whole
+         else sched if on and line != sched else "")
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:

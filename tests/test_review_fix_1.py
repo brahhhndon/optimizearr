@@ -28,7 +28,7 @@ class TasksTile(unittest.TestCase):
         self.assertIn("<b>1 with findings</b>", t)
         self.assertNotIn("all OK", t)
         self.assertIn("href='/system/tasks?show=findings'", t)
-        self.assertIn("<a class='tile ' ", t)                                  # plain: a finding is no fault
+        self.assertIn("<a class='tile warn' ", t)          # review 2 (5): amber like Apps' "to look at", not red
         self.assertIn(S.job_label("drift")[0], t)
 
     def test_failing_and_setup_still_come_first(self):
@@ -145,3 +145,5 @@ class TasksTileKeepsTheCount(unittest.TestCase):
     def test_findings_line_leads_with_the_scheduled_count(self):
         src = _testenv.service_source()
         self.assertIn('f"{plural(n_on, word)} scheduled · with findings: "', src)
+        jobs = {"verify": {"enabled": True, "rc": 0, "summary": "ok"}, "drift": TasksTile.FOUND}
+        self.assertIn("2 reports scheduled · with findings: ", tasks_tile(S.status_tiles({"jobs": jobs, "strip": {}})))

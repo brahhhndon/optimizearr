@@ -16,8 +16,13 @@ export const THEME_NEXT = Object.freeze({ dark: "light", light: "auto", auto: "s
 /** @typedef {"dark" | "light" | "auto"} Theme */
 /** @typedef {Theme | "settings"} Choice */
 
-/** the short word beside the icon on a wide screen: service.py THEME_SHORT */
-export const THEME_SHORT = Object.freeze({ dark: "Dark", light: "Light", auto: "Auto", settings: "Settings" });
+/** the short words beside the icon on a wide screen: service.py THEME_SHORT (a theme, never a bare "Settings") */
+export const THEME_SHORT = Object.freeze({
+  dark: "Theme: Dark",
+  light: "Theme: Light",
+  auto: "Theme: Auto",
+  settings: "Theme: from Settings",
+});
 
 /**
  * Is this one of the three themes a page can show?
@@ -56,6 +61,19 @@ export function nextTheme(now, settingsTheme) {
     nxt = /** @type {Choice} */ (THEME_NEXT[nxt]);
   }
   return /** @type {Choice} */ (THEME_NEXT[from]);
+}
+
+/**
+ * The short words for the state now: service.py theme_short. With no cookie, Settings' theme and where it comes from.
+ * @param {Choice} now
+ * @param {unknown} [settingsTheme]
+ * @returns {string}
+ */
+export function themeShort(now, settingsTheme) {
+  if (now === "settings" && isTheme(settingsTheme)) {
+    return `${THEME_SHORT[settingsTheme]} (Settings)`;
+  }
+  return THEME_SHORT[now] ?? THEME_SHORT.settings;
 }
 
 /**
@@ -102,7 +120,7 @@ function init() {
         const words = themeWords(want, settings);
         const short = btn.querySelector(".thw");
         if (short) {
-          setText(short, THEME_SHORT[want]);
+          setText(short, themeShort(want, settings));
         }
         btn.title = words;
         btn.setAttribute("aria-label", words);

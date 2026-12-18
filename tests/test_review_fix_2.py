@@ -37,12 +37,19 @@ class ThemeSwitch(unittest.TestCase):
         self.assertNotIn(b"M4 7h9M17 7h3", icons["settings"])          # the old sliders glyph
 
     def test_the_short_word_is_the_state_now(self):
-        for now, word in (("dark", "Dark"), ("light", "Light"), ("auto", "Auto"), ("settings", "Settings")):
+        # review 2 (9): the words name a theme, never a bare "Settings" two icons from the Settings gear
+        for now, word in (("dark", "Theme: Dark"), ("light", "Theme: Light"), ("auto", "Theme: Auto"),
+                          ("settings", "Theme: from Settings")):
             self.assertIn(f"<span class=thw>{word}</span></button></form>", S.theme_switch_html(now))
-        self.assertEqual(S.THEME_SHORT, {"dark": "Dark", "light": "Light", "auto": "Auto", "settings": "Settings"})
+        self.assertIn("<span class=thw>Theme: Dark (Settings)</span>", S.theme_switch_html("settings", "/", "dark"))
+        self.assertIn("<span class=thw>Theme: Light</span>", S.theme_switch_html("light", "/", "dark"))
+        self.assertEqual(S.THEME_SHORT, {"dark": "Theme: Dark", "light": "Theme: Light", "auto": "Theme: Auto",
+                                         "settings": "Theme: from Settings"})
         mod = js("quick-theme.mjs")
-        self.assertIn('THEME_SHORT = Object.freeze({ dark: "Dark", light: "Light", auto: "Auto", settings: "Settings" })',
-                      mod)
+        for k, v in S.THEME_SHORT.items():
+            self.assertIn(f'  {k}: "{v}",', mod)                                # the same words both sides
+        self.assertIn("return `${THEME_SHORT[settingsTheme]} (Settings)`;", mod)
+        self.assertIn("setText(short, themeShort(want, settings));", mod)
 
     def test_the_word_shows_on_a_wide_screen_only(self):
         c = css("22-review-features.css")
@@ -61,7 +68,7 @@ class SettingsTheme(VR.Base):
         self.assertEqual(S.theme_cookie_note("neon"), "")
         n = S.theme_cookie_note("light")
         self.assertIn("This browser uses its own theme: <b>Light</b>, from the switch in the header.", n)
-        self.assertIn("press that switch until it says Settings", n)
+        self.assertIn("press that switch until it shows (Settings)", n)
         self.assertIn("<b>Auto (follow the browser)</b>", S.theme_cookie_note("auto"))
 
     def test_the_general_tab_says_it_only_with_the_cookie(self):

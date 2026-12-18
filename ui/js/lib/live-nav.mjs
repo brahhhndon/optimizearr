@@ -221,9 +221,14 @@ function drawRunning(p) {
       bar.setAttribute("aria-hidden", "true");
       head.insertBefore(bar, at);
     }
-    const a = /** @type {HTMLAnchorElement} */ (el("a", `pill ${r.c} runpill`, r.t));
+    // the kind (search or job) colors and shapes the phone's dot; only the two the server sends become a class
+    const kind = r.k === "search" || r.k === "job" ? ` rp-${r.k}` : "";
+    const a = /** @type {HTMLAnchorElement} */ (el("a", `pill ${r.c} runpill${kind}`, r.t));
     a.href = pageHref(r.h);
     a.title = r.title;
+    if (r.a) {
+      a.setAttribute("aria-label", r.a);
+    }
     head.insertBefore(a, at);
   });
 }

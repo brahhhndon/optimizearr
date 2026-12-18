@@ -815,21 +815,24 @@ def running_html(running):
     if not sp:
         return ""
     return (("<span class=runbar aria-hidden=true></span>" if sp["bar"] else "") +
-            f"<a class='pill {sp['c']} runpill' href='{_e(sp['h'])}' title='{_e(sp['title'])}'>{_e(sp['t'])}</a>")
+            f"<a class='pill {sp['c']} runpill rp-{sp['k']}' href='{_e(sp['h'])}' title='{_e(sp['title'])}' "
+            f"aria-label='{_e(sp['a'])}'>{_e(sp['t'])}</a>")
 
 
 def running_spec(running):
-    """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar}), or None:
-    the page script redraws the pill from pulse (pulse_view)"""
+    """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar, "k": what
+    runs, search or job, for the phone's dot (its color and shape), "a": its name for a screen reader}), or None: the
+    page script redraws the pill from pulse (pulse_view)"""
     if not running:
         return None
     r = str(running)[:40]
     if r == "upgrade search":
-        return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False,
+        return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False, "k": "search",
+                "a": "Upgrade search: running",
                 "title": "The upgrade search is running: it searches a few titles at a time, all day"}
     job = next((n for n in JOB_ORDER if job_label(n)[0] == r or n == r), None)
     return {"t": f"Running: {r}", "h": f"/system/tasks#job-{job}" if job else "/system/tasks", "c": "p-run",
-            "bar": True, "title": f"Running now: {r}"}
+            "bar": True, "k": "job", "a": f"Running now: {r}", "title": f"Running now: {r}"}
 
 
 _REFRESH_RX = re.compile(r"<meta http-equiv=refresh content=\d+>")
@@ -2122,8 +2125,9 @@ THEME_CHOICES = UI_THEMES + (THEME_SETTINGS,)
 THEME_NEXT = {"dark": "light", "light": "auto", "auto": THEME_SETTINGS, THEME_SETTINGS: "dark"}
 THEME_NOW_WORDS = {"dark": "dark", "light": "light", "auto": "follows your browser", THEME_SETTINGS: "Settings' theme"}
 THEME_TO_WORDS = {"dark": "dark", "light": "light", "auto": "follow your browser", THEME_SETTINGS: "Settings' theme"}
-# B8 (1.1.0 review): the short word beside the switch's icon on a wide screen (CSS hides it on a phone)
-THEME_SHORT = {"dark": "Dark", "light": "Light", "auto": "Auto", THEME_SETTINGS: "Settings"}
+# B8 (1.1.0 review): the short words beside the switch's icon on a wide screen (CSS hides them on a phone). Review 2
+# (9): they name a theme ("Theme: Dark"), never a bare "Settings" two icons from the Settings gear
+THEME_SHORT = {"dark": "Theme: Dark", "light": "Theme: Light", "auto": "Theme: Auto", THEME_SETTINGS: "Theme: from Settings"}
 _THEME_BACK_DROP = frozenset({"msg", "error", "note"})     # a result shown once is not shown again after a switch
 # a query value the switch never carries back: a step up (..), a slash or backslash (a path inside a value, which no
 # page's own link puts there), a control character. A page that refused such a value shows it nowhere, so its
@@ -2175,6 +2179,14 @@ def theme_next(now, settings_theme=None):
     return THEME_NEXT[now]
 
 
+def theme_short(now, settings_theme=None):
+    """the switch's short words for the state now (quick-theme.mjs themeShort): with no cookie, the theme Settings
+    sets and where it comes from ("Theme: Dark (Settings)")"""
+    if now == THEME_SETTINGS and settings_theme in UI_THEMES:
+        return f"{THEME_SHORT[settings_theme]} (Settings)"
+    return THEME_SHORT.get(now, THEME_SHORT[THEME_SETTINGS])
+
+
 def theme_switch_html(now, back="/", settings_theme=None):
     """the header's theme switch: one form, one button, so it works with script off (a navigation that comes back to
     back). now: what this browser has chosen (dark, light, auto, or "settings": no cookie, Settings' theme). Its icon
@@ -2185,7 +2197,7 @@ def theme_switch_html(now, back="/", settings_theme=None):
     return (f"<form class=thm method=post action='{THEME_POST}'><input type=hidden name=back "
             f"value='{_e(login_next(back) or '/')}'><button class=thm name=theme value={nxt} data-now={now} "
             + (f"data-settings={settings_theme} " if settings_theme in UI_THEMES else "")
-            + f"title='{_e(words)}' aria-label='{_e(words)}'><span class=thw>{THEME_SHORT[now]}</span></button></form>")
+            + f"title='{_e(words)}' aria-label='{_e(words)}'><span class=thw>{_e(theme_short(now, settings_theme))}</span></button></form>")
 
 
 def theme_cookie_note(choice):
@@ -2195,7 +2207,7 @@ def theme_cookie_note(choice):
         return ""
     word = {"dark": "Dark", "light": "Light", "auto": "Auto (follow the browser)"}[choice]
     return (f"<span class='fhelp thmown'>This browser uses its own theme: <b>{word}</b>, from the switch in the "
-            "header.<br>To use the theme set here, press that switch until it says Settings.</span>")
+            "header.<br>To use the theme set here, press that switch until it shows (Settings).</span>")
 
 
 def page_prefs_html(body, cookie, report_only=False, back="/"):

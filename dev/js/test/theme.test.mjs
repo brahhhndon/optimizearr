@@ -9,6 +9,7 @@ import {
   THEME_NEXT,
   THEME_PATH,
   THEME_SHORT,
+  themeShort,
   themeWords,
 } from "../../../ui/js/lib/quick-theme.mjs";
 
@@ -48,6 +49,19 @@ test("a press skips a step that shows the same theme as now", () => {
   assert.equal(nextTheme("settings"), "dark");
 });
 
-test("each state has its own short word beside the icon (service.py THEME_SHORT)", () => {
-  assert.deepEqual({ ...THEME_SHORT }, { dark: "Dark", light: "Light", auto: "Auto", settings: "Settings" });
+test("each state has its own short words beside the icon, naming a theme (service.py THEME_SHORT)", () => {
+  assert.deepEqual(
+    { ...THEME_SHORT },
+    { dark: "Theme: Dark", light: "Theme: Light", auto: "Theme: Auto", settings: "Theme: from Settings" },
+  );
+  for (const w of Object.values(THEME_SHORT)) {
+    assert.notEqual(w, "Settings"); // never a bare "Settings" beside the Settings gear (review 2, item 9)
+  }
+});
+
+test("with no cookie the short words name Settings' theme (service.py theme_short)", () => {
+  assert.equal(themeShort("settings", "dark"), "Theme: Dark (Settings)");
+  assert.equal(themeShort("settings", "auto"), "Theme: Auto (Settings)");
+  assert.equal(themeShort("settings"), "Theme: from Settings");
+  assert.equal(themeShort("light", "dark"), "Theme: Light");
 });
