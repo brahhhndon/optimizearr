@@ -88,6 +88,7 @@ def instances_schema():
                                                "ui_theme": {"enum": sorted(S.UI_THEMES)}, "bind": STR,
                                                "allowed_hosts": STRS, "jobs": OBJ, "update_check": {"type": "boolean"},
                                                "secure_cookies": {"type": "boolean"},
+                                               "fetch_metadata_gate": {"enum": list(S.FETCH_GATE_MODES)},
                                                "url_base": {"type": "string",
                                                             "pattern": "^" + S.URL_BASE_RX.pattern.replace("\\Z", "$")}})
     # the download clients other than qBittorrent: arrtool's DL_CLIENT_KEYS (dl_client_conf_errors checks the rest:
