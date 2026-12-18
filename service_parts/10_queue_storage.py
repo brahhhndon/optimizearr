@@ -1493,7 +1493,7 @@ LOOP_NEXT = {
     "down": ("A lower-scoring copy", "the copy you have now scores lower than the one it replaced.",
              "pick a better release with Interactive Search, or keep this copy on To fix."),
     "loop": ("Going back and forth", "each new import replaces the file again and uses your indexers.",
-             "pick one release with Interactive Search, or skip it in the upgrade search (More)."),
+             "pick one release with Interactive Search, or press Skip in upgrade search (More)."),
     "x264": ("x265 replaced by x264", "an x264 copy is usually bigger than x265 for the same picture.",
              "look for an x265 release with Interactive Search, or keep this one."),
     "legacy": ("Probably fine", "the file it replaced had no release group; its score came only from the label "
@@ -1722,6 +1722,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             # lost to a legacy label (nothing is needed)
             acts = "".join(act_form(a, b, "small pri rowpri" if j == 0 and k != "legacy" else "small")
                            for j, a in enumerate(upgrade_acts(n, r.get("app"), it, libs)))
+            sn_ = None
             if skipped is not None:
                 # A23: Skip in upgrade search under More, as on To fix, so the row's buttons fit on one line
                 sn_ = upgrade_snooze(n, r.get("app"), it, libs, skipped)
@@ -1749,6 +1750,10 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             exp = loop_explain_link(it, pick, n)
             kinds_shown.add(k)
             nxt = LOOP_NEXT.get(k, LOOP_NEXT["other"])[2]
+            if sn_ and sn_.get("snoozed"):
+                # the button on this card is Stop skipping, so the next step says so (round 2)
+                nxt = ("the upgrade search is skipping it now. Pick one release with Interactive Search, or press "
+                       "Stop skipping to let the search try again.")
             head = (f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
                     + (f" {LEGACY_CHIP}" if leg else ""))
             card = finding_card(head, loop_verdict(flags, pick), loop_pair_html(pick) + also if pick else also, side,
@@ -1764,7 +1769,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 href = page_url("/upgrades", lib=qq.get("lib") or "", q=qq.get("q") or "", kind=k) + "#needs"
                 return (f"<a href='{_e(href)}'{' aria-current=true' if k == fkind else ''}>{_e(words)}</a>")
             pills = ("<p class='mut ufk'>Show: " + " · ".join((
-                pill("real", f"Real downgrades ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
+                pill("real", f"Really worse ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
                                                                                     f"({n_leg:,})"), pill("", "All")))
                      + "</p>")
         # one line and the button; the why behind a fold (said once)
@@ -1873,7 +1878,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                        f"{_e(UPGRADE_LOOP_HEAD)} ↑</a></p>")
         # A25: a closed fold says its library's key figures in its heading (imports · upgrades · downgrades)
         figs = (f" <span class=mut>{count_words(r.get('imports'), 'import')} · {count_words(ups, 'upgrade')}"
-                + (f" · <span class=bad>{count_words(c.get('down'), 'downgrade')}</span>" if _int(c.get("down"))
+                + (f" · <span class=bad>{_int(c.get('down')):,} replaced with worse</span>" if _int(c.get("down"))
                    else "") + "</span>")
         lib_secs.append((-_int(c.get("down")), -_int(r.get("imports")), len(lib_secs),
                          fold_section(upgrade_lib_anchor(n), _e(n) + figs, "".join(sec), open_=len(insts) == 1)))
@@ -1940,7 +1945,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None):
     if filt.get("q"):
         where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""
         n_imp = len(upgrade_title_rows(rep, {"q": filt["q"], "lib": filt.get("lib") or ""}, now)[0])
-        pills = [w for w in ({"down": "downgrades", "grew": "files that grew"}.get(filt.get("show"), ""),
+        pills = [w for w in ({"down": "replaced with worse", "grew": "files that grew"}.get(filt.get("show"), ""),
                              {"24h": "in the last 24 h", "7d": "in the last 7 days"}.get(filt.get("within"), "")) if w]
         if pills:
             n_shown = len(upgrade_title_rows(rep, filt, now)[0])
@@ -1985,7 +1990,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None):
     lead = (f"<p class=pans><b>Last {days} days{where}: {count_words(t_up, 'upgrade')}{saved_w}.</b>{nxt} "
             f"<span class=mut>As of {when_text(rep.get('at'))}.</span></p>")
     table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"
-             "<th class=num>downgrades</th><th class=num>saved</th></tr>" + "".join(rows) + "</table>"
+             "<th class=num>replaced with worse</th><th class=num>saved</th></tr>" + "".join(rows) + "</table>"
              "<p class='mut uphone'><a href='#per-library'>Per library ↓</a></p>"
              if len(rows) > 1 else "")
     return lead + table

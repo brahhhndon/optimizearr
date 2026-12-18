@@ -236,11 +236,11 @@ class Search(unittest.TestCase):
         now = S.local_dt("2026-12-04T09:00:00")
         q = {"q": "glass", "show": "down"}
         h = S.render_upgrades(S.filter_upgrades(rep, q)[0], q=q, now=now)
-        self.assertIn("Imports matching “glass”: 2; 1 with the filters below (downgrades).", h)
-        self.assertIn("Downgrades <span class=mut>(1)</span>", h)
+        self.assertIn("Imports matching “glass”: 2; 1 with the filters below (replaced with worse).", h)
+        self.assertIn("Replaced with worse <span class=mut>(1)</span>", h)
         q = {"q": "glass", "show": "down", "within": "24h"}
         h = S.render_upgrades(S.filter_upgrades(rep, q)[0], q=q, now=now)
-        self.assertIn("Imports matching “glass”: 2; 0 with the filters below (downgrades, in the last 24 h).", h)
+        self.assertIn("Imports matching “glass”: 2; 0 with the filters below (replaced with worse, in the last 24 h).", h)
         self.assertIn("No import matches these filters", h)
         self.assertNotIn("Showing imports matching", h)
 
@@ -428,7 +428,7 @@ class BigDemo(unittest.TestCase):
             up = json.load(fh)["instances"]["radarr"]
         self.assertEqual(up["counts"]["down"], 18)                      # the 15 + 3 looping titles' downgrades
         self.assertEqual(len(up["recent"]), T.UPGRADE_RECENT_KEEP)
-        self.assertIn("Downgrades (3)", text(get(DEMO.port, "/upgrades?show=down")[1]))
+        self.assertIn("Replaced with worse (3)", text(get(DEMO.port, "/upgrades?show=down")[1]))
         self.assertIn("No upgrade report for radarr-classics yet",
                       text(get(DEMO.port, "/upgrades?lib=radarr-classics")[1]))
 

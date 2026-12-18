@@ -90,8 +90,8 @@ class AdviceNamesRealButtons(unittest.TestCase):
 class Toolbar(unittest.TestCase):
     def test_check_for_edits_short_on_a_phone(self):
         tb = S.toolbar_links("Status")
-        self.assertIn(">Check for edits<span class=tbl> made in Radarr/Sonarr</span></span></button>", tb)
-        self.assertIn("aria-label='Check for edits made in Radarr/Sonarr: run the", tb)
+        self.assertIn(">Check for edits<span class=tbl> in the arrs</span></span></button>", tb)
+        self.assertIn("aria-label='Check for edits in the arrs: run the", tb)
         self.assertIn("@media (max-width:760px){.toolbar .tb form.tba>button span.tbl{display:none}}", S.CSS)
 
 

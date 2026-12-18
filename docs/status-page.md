@@ -245,7 +245,7 @@ A few things work the same on every page:
   ("Only this button waits while Changes to apply has 2 staged changes (apply or discard them first); Settings →
   Schedule works as usual."); the page names Settings → Schedule once.
 - Each page's toolbar has its actions next to its links, a divider between them (the actions start a read-only
-  job; the links open a page): Check config and Check for edits made in Radarr/Sonarr on Status (*Check for edits*
+  job; the links open a page): Check config and Check for edits in the arrs on Status (*Check for edits*
   on a phone; its To fix link is the sidebar's), and **Check again** (re-runs that page's read-only report; once per 2 minutes) on Apps, Media
   servers, Upgrades, Upgrade search, Indexers, Mis-scored files, Profiles, Lidarr, Templates and Storage. Changes to
   apply has its one Run plan button in its step 2, not up here.

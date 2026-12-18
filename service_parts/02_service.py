@@ -10947,8 +10947,8 @@ class Service:
                     + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in r.get("near") or [])
                        if r.get("near") else ""),
                     ("The upgrade search has stopped trying it for now. Unmonitor it (asks first), stage Keep this "
-                     "copy, or change its profile; Stop skipping lets it be tried again." if sn and sn.get("snoozed")
-                     else "It may not exist at this quality: unmonitor it (asks first), skip it in the upgrade "
+                     "copy, or change its profile. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
+                     else "It may not exist at this quality: unmonitor it (asks first), press Skip in upgrade "
                      "search, or change its profile."),
                     link="/search", acts=acts, snooze=sn,
                     overlay=dict(zip(("instance", "item"), key_item(r.get("key")))) if key_item(r.get("key"))[0]

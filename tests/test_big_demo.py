@@ -698,7 +698,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("2,888 upgrades; replacements saved 7.16 TB", t)
         self.assertIn("3,147 in 30 days", t)
         # the Downgrades filter lists the downgrades among the kept newest imports
-        self.assertIn("Downgrades (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
+        self.assertIn("Replaced with worse (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
         self.assertNotIn("of them grew a file", t)
         sr = _rd("search-report.json")
         self.assertEqual(len(sr["budget"]["indexers"]), 8)

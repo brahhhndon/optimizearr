@@ -2314,7 +2314,8 @@ def request_blocker_words(text, lib=None):
 LOOP_FIX = ("It was replaced with a worse copy, or swapped back and forth. Pick a release yourself, keep the copy you "
             "have, or let the upgrade search skip it for a while.")
 LOOP_FIX_SKIPPING = ("It was replaced with a worse copy, or swapped back and forth. The upgrade search is skipping it "
-                     "for now; pick a release yourself or keep the copy you have.")
+                     "now. Pick one release with Interactive Search, keep the copy you have, or press Stop skipping to "
+                     "let the search try again.")
 
 
 # 1.0.8 building block 7: a sub-audit row from a report before 1.0.8 names no files, so a per-file button (a later
