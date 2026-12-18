@@ -55,8 +55,7 @@ class CommaTitles(unittest.TestCase):
         self.assertEqual(lis(S.plan_note_html(items[1][1])), ["A, b", "C", "D"])
 
     def test_arrtool_quotes_the_titles_it_could_not_find(self):
-        import inspect
-        src = inspect.getsource(S.arrtool)
+        src = _testenv.arrtool_source()
         self.assertIn("', '.join(repr(t) for t in unresolved[:8])", src)
 
 

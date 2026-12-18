@@ -151,6 +151,25 @@ def read(path, encoding="utf-8"):
         return fh.read()
 
 
+ARRTOOL_SOURCE = []      # filled once: the files don't change while the tests run
+
+
+def arrtool_files():
+    """arrtool's source files in the order arrtool.py runs them: arrtool.py, then each part in arrtool_parts/
+    (arrtool.PART_FILES). One module in several files: a test that reads arrtool's source reads all of them"""
+    import arrtool
+    return (os.path.join(os.path.dirname(HERE), "arrtool.py"),) + tuple(getattr(arrtool, "PART_FILES", ()))
+
+
+def arrtool_source():
+    """arrtool's whole source as one text (arrtool_files joined, in order): what arrtool.py alone held up to 1.1.0.
+    A check that scans arrtool's code (a gate before every write, a message's exact words, a name bound once) scans
+    this, never arrtool.py alone"""
+    if not ARRTOOL_SOURCE:
+        ARRTOOL_SOURCE.append("".join(read(p) for p in arrtool_files()))
+    return ARRTOOL_SOURCE[0]
+
+
 def load_json(path):
     import json
     with open(path, encoding="utf-8") as fh:

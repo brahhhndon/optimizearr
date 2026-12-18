@@ -214,7 +214,7 @@ class Confirms(unittest.TestCase):
 
 class PackUpgradesNote(unittest.TestCase):
     def test_note_text_in_the_plan(self):
-        src = _testenv.read(T.__file__)
+        src = _testenv.arrtool_source()
         self.assertIn("has Upgrades Allowed off: its new scores never upgrade a file", src)
 
 

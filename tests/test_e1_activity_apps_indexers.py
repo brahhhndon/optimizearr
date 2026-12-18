@@ -264,8 +264,7 @@ class SettingsCards(unittest.TestCase):
 
 class QualityRepairJournalsItsTitle(unittest.TestCase):
     def test_the_write_carries_the_title(self):
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py")) as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         self.assertIn('file=f["id"], item=r["item"],\n                            title=str(r.get("title") or "")', src)
 
 

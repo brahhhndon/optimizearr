@@ -58,9 +58,7 @@ class ListBlocks(unittest.TestCase):
         # qbit: the config's block (snap["clients"].get("qbit") and the like are client ids, not the block)
         qb_rx = re.compile(r"""\b(c|cfg|self\.cfg|model\.c|self\.model\.c|m\.c|\(self\.cfg or \{\}\)|\(cfg or \{\}\))"""
                            r"""\s*(\.get\(|\[)\s*["']qbit["']""")
-        for path in (T.__file__, S.__file__):
-            with open(path, encoding="utf-8") as fh:
-                src = fh.read()
+        for path, src in ((T.__file__, _testenv.arrtool_source()), (S.__file__, _testenv.read(S.__file__))):
             for fn in ("block_confs", "block_raw"):
                 m = re.search(rf"\ndef {fn}\(.*?\n(?=\S)", src, re.S)
                 if m:

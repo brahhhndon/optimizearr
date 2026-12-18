@@ -271,8 +271,7 @@ class SmallFixes(unittest.TestCase):
                         {"id": 2, "seasonNumber": 1, "monitored": True}, {"id": 9, "seasonNumber": 2,
                                                                           "monitored": True}]
         self.assertEqual(T.season_episodes_monitored(Cli(), 1, [1]), [2, 5, None])
-        import inspect
-        src = inspect.getsource(T)
+        src = _testenv.arrtool_source()
         self.assertIn("cli.monitor_target = None               # a failed unmonitor never leaves the PUT allowed", src)
 
     def test_l9_l10_tally_says_needs_for_one(self):

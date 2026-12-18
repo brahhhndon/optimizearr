@@ -21,7 +21,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
 RUNTIME = ("service.py", "arrtool.py", "cfcache.py")
@@ -86,8 +86,8 @@ def runtime_joins():
     the string parts in order (module-level string constants resolved), complete False when a part is computed"""
     out = []
     for f in RUNTIME:
-        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
-            tree = ast.parse(fh.read())
+        # arrtool is arrtool.py and its parts (arrtool_parts/), one module: its joins and constants are all of them
+        tree = ast.parse(_testenv.arrtool_source() if f == "arrtool.py" else _testenv.read(os.path.join(ROOT, f)))
         consts = {}
         for n in tree.body:
             if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and \

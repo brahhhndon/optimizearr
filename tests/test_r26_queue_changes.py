@@ -15,8 +15,7 @@ LIBS = {"radarr": {"app": "radarr", "mode": "tiered", "ui": "http://radarr:7878"
 AT = "2026-12-08T03:00:00"
 with open(S.__file__, encoding="utf-8") as _f:
     SRC = _f.read()
-with open(T.__file__, encoding="utf-8") as _f:
-    TSRC = _f.read()
+TSRC = _testenv.arrtool_source()
 
 
 def qrep(rows, delayed=()):

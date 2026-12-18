@@ -56,7 +56,7 @@ class ReportOnlyGates(unittest.TestCase):
                 pass
 
     def test_quarantine_undo_and_expire_gate_before_the_journal(self):
-        src = _testenv.read(T.__file__)
+        src = _testenv.arrtool_source()
         for jr in ('j = _ActJournal(jpath, f"Quarantine undo {b}', 'j = _ActJournal(jpath, f"Quarantine: emptied'):
             before = src[:src.index(jr)].rsplit("\n", 3)
             self.assertIn("report_only_gate(", "\n".join(before[-3:]), jr)

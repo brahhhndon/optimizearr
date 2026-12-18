@@ -271,8 +271,7 @@ class Legend(unittest.TestCase):
             self.assertIn(nm, page)
 
     def test_apply_log_says_custom_format(self):
-        with open(T.__file__) as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         for w in ("created CF", "updated CF", "deleted CF"):
             self.assertNotIn(w, src)
         self.assertIn("created custom format", src)
