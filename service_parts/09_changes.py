@@ -3150,7 +3150,7 @@ def queue_import_withheld(r):
 
 def queue_act_cell(r, libs, marks, rid):
     """a queue row's buttons: at most two plus Explain; a torrent's Remove and blocklist… and Force import… go under
-    More when the row also has Import… or Grab now (the row stays on one line)"""
+    More when the row also has Import…, Grab now or Remove… (the row stays on one line)"""
     acts = queue_acts(r, libs, marks)
     back = row_back("/queue", rid)
     main, extra = acts, []
@@ -3172,7 +3172,10 @@ def queue_act_cell(r, libs, marks, rid):
         if extra:
             out += row_menu(f"q|{rid}", r.get("title") or "", [[act_form(a, back) for a in extra]])
         return out + queue_explain(r)
-    if len(acts) > 2:
+    # review 3 (B2): a Remove… beside Remove and blocklist… (a Fake row) puts the blocklist one under More too, so
+    # the row's buttons and Explain stay on one line and the Why column gets the room
+    if len(acts) > 2 or (len(acts) == 2 and any(a.get("blocklist") for a in acts)
+                         and not all(a.get("blocklist") for a in acts)):
         main = [a for a in acts if not a.get("blocklist") and a.get("do") != "force-import"]
         extra = [a for a in acts if a.get("blocklist") or a.get("do") == "force-import"]
     out = "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in main)
@@ -3457,10 +3460,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         head = queue_head(cat)
-        if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
-            how += ". " + QUEUE_USENET_NOIMPORT
         intro = f"<p class=mut>{_e(sentence(what))}. {_e(sentence(how))}.</p>".replace(
             "→ Queue cleaning rules)", f"→ <a href='{PRIVATE_TRACKERS_HREF}'>Queue cleaning rules</a>)")
+        if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
+            # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
+            intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
+                      f"<p class=mut>{_e(sentence(QUEUE_USENET_NOIMPORT))}.</p></details>")
         thead = (QUEUE_COLS + "<tr>" + sort_th("download", "download", srt, d, href) +
                  sort_th("library", "library", srt, d, href)
                  + "<th>why</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>")

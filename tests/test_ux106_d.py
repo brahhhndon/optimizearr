@@ -60,7 +60,7 @@ class H6DiskNote(unittest.TestCase):
 
     def test_efficient_fold_names_its_libraries(self):
         h = page(DEMO, "/storage?view=hogs")
-        self.assertRegex(h, r"Why rows in [\w-]+ and [\w-]+ have no Stage: Efficient button<")
+        self.assertRegex(h, r"Why rows in <span class=nw>[\w-]+</span> and <span class=nw>[\w-]+</span> have no Stage: Efficient button<")
         self.assertIn("are counted once.", h)
 
 

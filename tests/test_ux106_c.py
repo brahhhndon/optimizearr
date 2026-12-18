@@ -166,9 +166,10 @@ class OneRowAdvice(unittest.TestCase):
         html = S.render_fix(rows, area="hdr")
         # G1 S9: once a section has a band, a row alone with its advice gets a band too, without Select all
         self.assertEqual(html.count("<tr class=grp>"), 2)
-        self.assertIn("<b>What to do:</b> Shared advice. <a class=bsel-g ", html)            # 1.0.8: and its group's select
-        self.assertIn(">Select all 3 in this group</a></div></td></tr>", html)
-        self.assertIn("<b>What to do:</b> Its own advice.</div></td></tr>", html)
+        # 1.0.8: and its group's select; review 3 (B1): at the band's right, beside its words
+        self.assertIn("<b>What to do:</b> Shared advice.</div><a class=bsel-g ", html)
+        self.assertIn(">Select all 3 in this group</a></div></div></td></tr>", html)
+        self.assertIn("<b>What to do:</b> Its own advice.</div></div></div></td></tr>", html)
         self.assertNotIn("Select all 1 in this group", html)
         self.assertNotIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
         # a section with no band over two rows keeps each row's own advice in the row

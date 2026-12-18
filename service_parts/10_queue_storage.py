@@ -493,7 +493,8 @@ def _storage_hogs(d, q):
     # each row's buttons, or why it has none; a reason every row of a library shares is said once, above the table
     acts_of, why_of = {}, {}
     for i, r in enumerate(page_rows):
-        acts_of[i] = overlay_buttons(ov, r.get("lib"), r.get("item"), str(r.get("title") or ""), r.get("year"))
+        acts_of[i] = overlay_buttons(ov, r.get("lib"), r.get("item"), str(r.get("title") or ""), r.get("year"),
+                                     short=True)
         if not acts_of[i]:
             why_of[i] = hog_no_action(r, libs, ov, replaced.get(f"{r.get('lib')}|{_int(r.get('item'))}"))
     shared = {}
@@ -525,6 +526,9 @@ def _storage_hogs(d, q):
                    + "".join(f"<li>{_e(n)}</li>" for n in ns) + "</ul></details>")
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
+    if any("value='Efficient'" in a for a in acts_of.values()):
+        # the rows' buttons say only "Stage: Efficient": what it does is said once, here
+        out.append(f"<p class='mut effdoes'>{_e(VARIANT_DOES['Efficient'])}</p>")
     out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs data-oa=virt><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
                # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
@@ -605,8 +609,10 @@ def storage_hogs_summary(files, libs=None):
     # Trends counts only the files the audit scored, so a Read only library's files are in this count and not there
     ro_n = sum(1 for r in rs if libs and (libs.get(r.get("lib")) or {}).get("mode") == "protect")
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
-    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}{shrink}. To free space now, "
-            "see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
+    # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
+    shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
+    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
+            "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
 
 def efficient_missing_html(ns, libs, ov):
@@ -629,11 +635,12 @@ def efficient_missing_html(ns, libs, ov):
         words, href_, link_words, _w = variant_unavailable(n, "Efficient", libs, ov)
         items.append(f"<li><b>{_e(n)}</b>: {_e(words)}"
                      + (f" <a href='{_e(href_)}'>{_e(link_words)} →</a>" if href_ else "") + "</li>")
-    names = ", ".join(ns[:-1]) + " and " + ns[-1]
+    # review 3 (B8): a library's name never breaks inside itself ("sonarr-4k" at its hyphen on a phone)
+    names = Html(", ".join(f"<span class=nw>{_e(n)}</span>" for n in ns[:-1]) + f" and <span class=nw>{_e(ns[-1])}</span>")
     managed = any((libs.get(n) or {}).get("mode") in ("tiered", "ladder") for n in ns)
     # A4: the one "read more" fold style, as About this list beside it
     # 1.0.6 H6: "rows in radarr and sonarr-4k", true whether or not any other row on the page has the button
-    return (f"<details class='hfold effmiss'><summary>Why rows in {_e(names)} have no Stage: Efficient "
+    return (f"<details class='hfold effmiss'><summary>Why rows in {names} have no Stage: Efficient "
             f"button</summary><ul class=alist>{''.join(items)}</ul>"
             + (f"<p class=mut>{_e(more.strip())}</p>" if managed else "") + "</details>")
 
@@ -1260,7 +1267,8 @@ def render_storage(d, q, note="", err="", disk=None):
     """/storage: the disk space header, then Space hogs, Copies side by side, Quarantine, Integrity scan (read-only
     views; the buttons are the existing Stage: Efficient and Delete this copy…, and Empty expired…)"""
     view = d.get("view") if d.get("view") in STORAGE_VIEWS else "hogs"
-    bar = "<div class=tabs>" + "".join(
+    # review 3 (B8): the hubs' tab strip (regular gray tabs, the selected one marked), as every other page's
+    bar = "<div class=hub role=navigation aria-label='Storage views'>" + "".join(
         f"<a href='/storage?view={v}'{' aria-current=page' if v == view else ''}>{_e(lbl)}</a>"
         for v, lbl in STORAGE_VIEWS.items()) + "</div>"
     body = {"hogs": _storage_hogs, "copies": _storage_copies, "quarantine": _storage_quarantine,

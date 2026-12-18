@@ -31,7 +31,8 @@ class Names(unittest.TestCase):
     def test_the_formats_map_uses_the_same_words(self):
         with open(os.path.join(os.path.dirname(HERE), "service_parts", "08_setup_wizard.py")) as f:
             src = f.read()
-        self.assertIn(f"{S.OWN_TAKE_OVER}, or {S.OWN_KEEP}, on Changes", src)
+        # review 3 (B6): the rows say "Choose on Changes →"; the choices' names are said under the tables
+        self.assertIn(f"{S.OWN_TAKE_OVER}, or {S.OWN_KEEP}, on <a href='/changes#own-formats'>", src)
 
 
 class Counts(unittest.TestCase):

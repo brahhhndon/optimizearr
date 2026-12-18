@@ -139,9 +139,9 @@ class Profiles(unittest.TestCase):
     def test_h8_upgrades_already_on(self):
         lb = prof_lib(lang_any=True)
         cell = S.tool_sets_cell(lb, lb["live"]["quality"][0])
-        self.assertIn("scores and language: on Apply (upgrades already on)", cell)
+        self.assertIn("scores and language: <span class=nw>on Apply</span> (upgrades already on)", cell)
         lb["live"]["quality"][0]["upgrades"] = False
-        self.assertIn("scores, upgrades and language: on Apply</span>", S.tool_sets_cell(lb, lb["live"]["quality"][0]))
+        self.assertIn("scores, upgrades and language: <span class=nw>on Apply</span></span>", S.tool_sets_cell(lb, lb["live"]["quality"][0]))
 
     def test_h15_lidarr_intro_matches_its_toolbar(self):
         what, todo = S.PAGE_INTRO["Lidarr"]

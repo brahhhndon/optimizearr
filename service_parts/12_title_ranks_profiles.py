@@ -1320,7 +1320,8 @@ def tool_sets_cell(lb, p):
     if keep:
         already.append("upgrades stay off")
     w = qp_want_text(lb.get("want") or {}, p.get("name") or "")
-    out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)}: on Apply"
+    # review 3 (B2): "on Apply" stays together, never a lone "Apply" on its own line
+    out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)}: <span class=nw>on Apply</span>"
            f"{' (' + _e('; '.join(already)) + ')' if already else ''}</span>" if words else "")
     if w:
         out += ("<br>" if out else "") + managed_cell(lb["instance"], w)

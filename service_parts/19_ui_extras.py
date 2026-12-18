@@ -1793,7 +1793,8 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
 
     def every_total(k):
         return cal_n if k == "calendar" else sum(total(x, k) for _n, x in reads)
-    out.append("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
+    # review 3 (B11): the headline first, then one row of controls (the list switch, and Sort beside it)
+    seg = ("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
         f"<a href='{_e(wanted_all_href(k, sort))}'{' aria-current=page' if k == tab else ''}>{_e(v)}"
         f"<span class=sr> </span><span class=c>{every_total(k)}</span></a>" for k, v in WANTED_ALL_TABS.items()) +
         "</div>")
@@ -1807,6 +1808,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         for n, x in reads:
             errs += [f"{n}: {e}" for e in _strs(x.get("errors")) if e.startswith("calendar")]
         out += [f"<div class='warn errbox'>{e if isinstance(e, Html) else _e(e)}</div>" for e in errs]
+        out.append(f"<div class=wctl>{seg}</div>")
         out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days, every library <span class=mut>"
                    f"({cal_n})</span></h2>" + (_calendar_html(items, back, libs, True) if items else
                                                     "<p class='mut emptyl'>Nothing monitored comes out in the next two weeks."
@@ -1820,7 +1822,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     # 1.0.6 M21: each library's count is on its tab above (wanted_lib_counts), not a second row of library names
     out += [f"<div class='warn errbox'>{e if isinstance(e, Html) else _e(e)}</div>" for e in errs]
     what = (WANTED_MISSING_WORDS if tab == "missing" else WANTED_CUTOFF_WORDS)
-    out.append(_wanted_sort_bar(lambda k: wanted_all_href(tab, k), sort))
+    out.append(f"<div class=wctl>{seg}{_wanted_sort_bar(lambda k: wanted_all_href(tab, k), sort)}</div>")
     tot = sum(total(x, tab) for _n, x in reads)
     shown_n = f"newest {len(items):,} of {tot:,}" if sort == "newest" and len(items) < tot else \
         f"first {len(items):,} of {tot:,}" if len(items) < tot else f"{tot:,}"
@@ -1900,7 +1902,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
                 f"{f' ({cnt[n]:,})' if n in cnt else ''}</option>" for n in choices)
             + "</select></label>" + (f"<input type=hidden name=sort value='{_e(_wsort(sort))}'>" if _wsort(sort) else "")
             + "<button>Show</button></form>")
-    tabs += wzero
+    # review 3 (B11): which libraries have nothing on the list is a footnote: under the list, not above the headline
     out = [tabs, flash_html(note, err)]
     if not choices:
         out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the <a href='/wizard'>setup wizard</a>.</p></section>")
@@ -1908,6 +1910,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         return page("Wanted", "".join(out), current="/wanted")
     if every is not None:
         fresh = _render_wanted_all(out, every, choices, libs, tab, sort)
+        out.append(wzero)
         out.append(_wanted_unlisted_note(unlisted))
         return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(fresh) if fresh else "")
     if not lib:
@@ -1938,16 +1941,20 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         if k == "gaps":                    # every collection with a gap, not the first 100 the page lists
             return max(_int(d.get("collections_total")), len(cols)) if isinstance(cols, list) else 0
         return _int((d.get(k) if isinstance(d.get(k), dict) else {}).get("total"))
-    out.append("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
+    # review 3 (B11): the headline first, then one row of controls (the list switch, and Sort beside it)
+    seg = ("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
         f"<a href='{_e(wanted_href(lib, None, k, sort))}'{' aria-current=page' if k == tab else ''}>"
         f"{_e(WANTED_TABS[k])}<span class=sr> </span><span class=c>{count(k)}</span></a>" for k in shown) + "</div>")
     out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab)))
     fresh = wanted_href(lib, page_n, tab, sort) + "&fresh=1"
     out.append(wanted_fresh_html(d.get("at"), fresh, link=False))
+    sort_bar = (_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort)
+                if tab in ("missing", "cutoff") else "")
     for e in _strs(d.get("errors")):
         # each list's error on its own tab (a Cutoff unmet error isn't Missing's)
         if not any(e.startswith(k) for k in WANTED_TABS) or e.startswith(tab or "missing"):
             out.append(f"<div class='warn errbox'>{error_fix_html(e, lib=lib)}</div>")
+    out.append(f"<div class=wctl>{seg}{sort_bar}</div>")
     size = _int(d.get("page_size")) or arrtool.WANTED_PAGE
     if tab in ("missing", "cutoff"):
         what = (WANTED_MISSING_WORDS if tab == "missing" else WANTED_CUTOFF_WORDS)
@@ -1959,7 +1966,6 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
             rows = [x[2] for x in _wanted_merge([(app, lib, r) for r in rows], sort)]
         total = _int(blk.get("total"))
         pages = min(max(1, -(-total // size) if size else 1), arrtool.WANTED_PAGES_MAX)
-        out.append(_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort))
         # the arr pages by its own date, newest first: a page of titles not out yet says where the released ones are
         more = ""
         if tab == "missing" and min(page_n, pages) < pages:

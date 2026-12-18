@@ -235,9 +235,9 @@ class ProfilesPage(unittest.TestCase):
         h = S.render_profiles({"libraries": [scored_lib()]})
         self.assertIn("<th>Set by Optimizearr</th>", h)
         self.assertNotIn("<th>Managed</th>", h)
-        self.assertIn("scores, upgrades and language: on Apply", h)
+        self.assertIn("scores, upgrades and language: <span class=nw>on Apply</span>", h)
         # the Keep copy: its language is Any already (H8: said as such, not as a change)
-        self.assertIn("scores: on Apply (language already Any; upgrades stay off)", h)
+        self.assertIn("scores: <span class=nw>on Apply</span> (language already Any; upgrades stay off)", h)
         self.assertNotIn("not managed", h)
         self.assertIn("Apply still sets the format scores in HD, HD · Keep (the scored profiles), with upgrades on "
                       "(not in a Keep copy) and the language Any", h)
@@ -349,7 +349,7 @@ class ReviewFixes(unittest.TestCase):
         lb = self.unlisted()
         p = lb["live"]["quality"][2]
         self.assertEqual(S.profile_tool_sets(lb, p), {"scored": True, "upgrades": False, "language": True})
-        self.assertIn("scores and language: on Apply", S.tool_sets_cell(lb, p))
+        self.assertIn("scores and language: <span class=nw>on Apply</span>", S.tool_sets_cell(lb, p))
         self.assertNotIn("leaves this profile as it is", S.tool_sets_cell(lb, p))
         self.assertEqual(S.profile_tool_changes(lb), [("Other", "Language", "English", "Any")])
         h = S.render_profiles({"libraries": [lb]})
@@ -368,7 +368,7 @@ class ReviewFixes(unittest.TestCase):
         son = scored_lib(app="sonarr", instance="sonarr", live={"quality": [
             {"name": "HD", "upgrades": True, "language": "", "allowed": []}]})
         # H8: upgrades are on already: said so, not as something Apply changes
-        self.assertIn("scores: on Apply (upgrades already on)", S.tool_sets_cell(son, son["live"]["quality"][0]))
+        self.assertIn("scores: <span class=nw>on Apply</span> (upgrades already on)", S.tool_sets_cell(son, son["live"]["quality"][0]))
 
     def test_held_moves_words(self):
         """1.20: no control that isn't there; deleted or renamed titles are fixed by hand or pinned"""

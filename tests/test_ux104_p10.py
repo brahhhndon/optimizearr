@@ -328,8 +328,12 @@ class Queue(Auth):
         self.assertNotIn("No Import… here", cells[4])                        # not the buttons' column
         self.assertIn("Open in Radarr ↗", cells[4])
         lead = h[h.index("<p class=mut>", h.index("id='q-needs_you'")):]
+        # review 3 (C21): the why is folded right under the group's lead line
+        fold = lead[lead.index("</p>"):]
+        self.assertTrue(fold.startswith("</p><details class='hmore qusnet'><summary>Why a Usenet download has no "
+                                        "Import…</summary>"), fold[:120])
         self.assertIn("its Remove Completed setting), so import those in the arr (Activity → Queue → Manual "
-                      "Import)", lead[:lead.index("</p>")])
+                      "Import)", fold[:fold.index("</details>")])
         # a torrent row in a Read only library keeps the command (its Import… is withheld for another reason)
         libs = {"radarr": dict(LIBS["radarr"], mode="protect")}
         rep = S.clean_report("queue", {"at": AT, "rows": [qrow(2, "needs_you")], "normal": [], "delayed": []})
