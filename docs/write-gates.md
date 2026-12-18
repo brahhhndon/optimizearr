@@ -1990,7 +1990,7 @@ starting app said it, and the arr may have applied the write.
   - Cap (the owner's call, 1.1.0): `relabel-lo` labels at most **50** of the Large-sized starved files a run in each
     library (`lo_label_cap` in the library's config, 1 to 500; the default is `lo_label_cap` in data/tiers.json).
     It is enforced in arrtool: the files past the cap are counted, never labeled, and the dry run and the run say
-    "N more wait past the cap". `LEGACY264` files and `relabel-hq` have no cap, as before.
+    "up to N more wait" past the cap. `LEGACY264` files and `relabel-hq` have no cap, as before.
   - `relabel-replace` (`replace-label-…jsonl`): a legacy-labeled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
