@@ -93,7 +93,7 @@ class JumpTo(unittest.TestCase):
     def test_script_words_and_the_key_hint(self):
         mod = js("power-jump.mjs")
         self.assertIn('const JUMP_WORDS = "Jump to a page or title";', mod)
-        self.assertIn('const JUMP_WORDS_SHORT = "Find or jump to";', mod)
+        self.assertIn('const JUMP_WORDS_SHORT = "Jump to";', mod)
         self.assertIn('hint.className = "jumpk";', mod)
         c = css("22-review-features.css")
         self.assertIn("html.js header.top form.find kbd.jumpk{display:none}", c)
