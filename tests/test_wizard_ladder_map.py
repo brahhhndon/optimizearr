@@ -129,7 +129,7 @@ class MapPage(unittest.TestCase):
         t = text(h)
         for words in ("x265 Sev", "Becomes the ladder's x265 SEV", "HD-1080p: 1,900 → 2,100",
                       "Deleted: the ladder's LQ replaces it", "HD-1080p: -100 → deleted",
-                      "deleting unused formats is off", "Its points add to the ladder's", "Already the ladder's",
+                      "deleting unused formats is off", "Its points add to the ladder's", "kept, no change (already the ladder's)",
                       "1 format: renamed", "1 format: held", "This plan is round 1 of 2",
                       "Round 2 makes the changes listed here", "Upgrades Allowed turned on",
                       "Read only, so not planned: radarr4k", "Nothing is sent until you press Apply on Changes"):

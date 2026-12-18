@@ -25,3 +25,10 @@ form.bulk span.bsall{display:block;flex:1 1 100%;width:100%;margin:6px 0 0;text-
     title keeps its width */
 @media (max-width:760px){section.fold>details>summary:has(>.fxsum){flex-wrap:wrap}
 section.fold>details>summary>.fxsum{flex:1 0 100%;margin:4px 0 0;padding-left:24px}}
+/** 18: the formats map: a score and its label share a line (a format scored the same in every profile is one line,
+    "-10,000 in all 3 profiles"), and the formats the plan leaves alone fold under one count after the ones it changes */
+table.wmap td:nth-child(2){white-space:nowrap}
+details.wsame{margin:10px 0 0}
+details.wsame>summary{cursor:pointer;padding:6px 0;color:var(--hi);font-weight:600}
+details.wsame>summary .mut{font-weight:400}
+table.wmap1{width:auto;min-width:min(100%,520px)}
