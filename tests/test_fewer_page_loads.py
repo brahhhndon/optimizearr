@@ -32,7 +32,7 @@ class Shapes(unittest.TestCase):
         for p in S.JS_POSTS:
             self.assertEqual(S.script_form_refusal(p, {"days": "30", "id": "x", "job": "audit", "do": "up",
                                                        "back": "organize", "group": "g", "tier": "lq",
-                                                       "name": "n"}), "", p)
+                                                       "name": "n", "theme": "light"}), "", p)
         self.assertTrue(S.script_form_refusal("/changes/discard", {}))
         self.assertTrue(S.script_form_refusal(S.ACT_POST, {"do": "search"}))
 
@@ -75,7 +75,7 @@ class Shapes(unittest.TestCase):
                   S.BULK_HIDE_POST, S.SETUP_HIDE_POST, "/login", "/logout"})
         self.assertEqual(S.JS_POSTS & never, set())
         # every one is a route the page takes, and each writes only this tool's state or a staged change
-        for p in S.JS_POSTS - {S.WIDTH_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep"}:
+        for p in S.JS_POSTS - {S.WIDTH_POST, S.THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep"}:
             self.assertIn(p, S.CHANGE_POSTS, p)
             self.assertEqual(S.RECHECK_POSTS[p][1], S._STAGES_ONLY, p)
 

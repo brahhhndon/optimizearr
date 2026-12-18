@@ -2110,7 +2110,8 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # own state or a staged change (nothing reaches an arr until plan → Apply). A script's request to one of them must
 # also fit script_form_refusal (one row, one read-only job, one place), checked after the login; Search now stays a
 # form (it is /act, which sends a search to an arr)
-JS_POSTS = frozenset({WIDTH_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
+# 1.1.0 decision 7 adds the header's theme switch (THEME_POST): a cookie for this browser, like WIDTH_POST
+JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
                       "/changes/move", FMTKEEP_POST, "/changes/overlay"})
 # the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused)
 SCRIPT_FORM_MAX = 8192
@@ -2125,6 +2126,8 @@ def script_form_refusal(path, f):
     f = f if isinstance(f, dict) else {}
     if path in (WIDTH_POST, "/api/stop-sweep", "/changes/overlay"):
         return ""
+    if path == THEME_POST:
+        return "" if f.get("theme") in UI_THEMES else "theme must be dark, light or auto"
     if path == "/fix/ignore":
         if f.get("days") not in FIX_IGNORE_DAYS:
             return "days must be 0, 7, 30, 90 or forever"
@@ -2145,7 +2148,7 @@ def script_form_refusal(path, f):
 
 
 _INPLACE_FORM_RX = re.compile(
-    r"<form\b([^>]*?)\baction='(" + "|".join(re.escape(p) for p in sorted(JS_POSTS - {WIDTH_POST})) +
+    r"<form\b([^>]*?)\baction='(" + "|".join(re.escape(p) for p in sorted(JS_POSTS - {WIDTH_POST, THEME_POST})) +
     r")'([^>]*)>(.*?)</form>", re.S)
 _HIDDEN_RX = re.compile(r"<input type=hidden name='([A-Za-z0-9_-]{1,40})' value='([^']*)'>")
 # an /act button that opens a confirm page (CONFIRM_ACTS; a grab only sometimes, so never): with service.confirm_dialog
@@ -2949,6 +2952,7 @@ _HIDES = "it hides a row; nothing changed in an app"
 # config check), the jobs, or () with the reason
 RECHECK_POSTS = {
     "/ui/width": ((), "a page preference cookie"),
+    THEME_POST: ((), "a page preference cookie"),
     "/fix/remux-label": ("act", ""),
     "/apps/apply-all": ("act", ""), "/apps/undo-all": ("act", ""), "/setup/recommended": ("act", ""),
     "/act": ("act", ""), "/settings/config": ("section", ""),

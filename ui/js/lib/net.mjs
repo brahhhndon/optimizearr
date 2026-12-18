@@ -9,6 +9,7 @@
 /** POST routes page script may call: service.py JS_POSTS. Never a write to an app, a client, a file or the config. */
 export const JS_POSTS = Object.freeze([
   "/ui/width",
+  "/ui/theme",
   "/fix/ignore",
   "/jobs/run",
   "/api/stop-sweep",

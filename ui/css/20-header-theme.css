@@ -1,0 +1,11 @@
+/** Optimizearr's stylesheet, part 20: 1.1.0 decision 7, the header's theme switch. A form with one button beside
+    Help and Settings, so it works with script off too. Its icon is the theme the page shows now (from <html
+    data-theme>; dark is the default, so no rule names it); a press goes to the next one. A phone keeps its header
+    to Find, Help and Settings, as it does for Full width: the theme stays on Settings → General there. The button's
+    rules name its form, so they win over the page's primary-button rule for a form's last button */
+header.top .hl form.thm{display:flex;margin:0}
+header.top .hl form.thm>button.thm{display:flex;width:40px;height:40px;min-height:0;align-items:center;justify-content:center;padding:0;border:0;border-radius:8px;background:transparent;color:var(--sidetext);box-shadow:none}
+header.top .hl form.thm>button.thm::before{content:'';width:20px;height:20px;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+header.top .hl form.thm>button.thm:hover{color:var(--sideacc);background:var(--sideline)}
+header.top .hl form.thm>button.thm{--ic:url(/ui/theme-dark.svg)}html[data-theme=light] header.top .hl form.thm>button.thm{--ic:url(/ui/theme-light.svg)}html[data-theme=auto] header.top .hl form.thm>button.thm{--ic:url(/ui/theme-auto.svg)}
+@media (max-width:760px){header.top .hl form.thm{display:none}}

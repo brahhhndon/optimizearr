@@ -143,6 +143,11 @@ UI_ICONS = {
     "unmonitored": "<path d='M7 4h10v16l-5-4-5 4z'/>",
     "unmonitor": "<path d='M7 4h10v16l-5-4-5 4z'/><path d='M4 4l16 16'/>",
     "lock": "<rect x='5' y='11' width='14' height='9' rx='2'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/>",
+    # the header's theme switch (decision 7): the theme the page shows now
+    "theme-dark": "<path d='M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'/>",
+    "theme-light": "<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2"
+                   "M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>",
+    "theme-auto": "<circle cx='12' cy='12' r='8'/><path fill='#000' d='M12 4a8 8 0 0 1 0 16z'/>",
 }
 NAV_ICON = {"/": "status", "/fix": "fix", "/queue": "queue", "/changes": "changes", "/apps": "fleet",
             "/indexers": "scorecard", "/report/weekly": "weekly", "/system/tasks": "tasks", "/system/logs": "logs",
@@ -1820,7 +1825,10 @@ FAKES_TOOL = "/fix?area=lqcand"      # Indexers' toolbar link to To fix's fake-s
 # connection, where the keys are found on their own)
 SETTINGS_LANDING = "libraries"
 SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
-HEADER_LINKS = ("<div class=hl><a href='/help' title='Help' aria-label='Help'></a>"
+# 1.1.0 (decision 7): where the theme switch goes; _send fills it for the request (page_prefs_html: the theme this
+# browser sees and the page to come back to)
+THEME_SLOT = "<span class=thm-slot hidden></span>"
+HEADER_LINKS = ("<div class=hl>" + THEME_SLOT + "<a href='/help' title='Help' aria-label='Help'></a>"
                 f"<a href='{SETTINGS_LANDING_HREF}' title='Settings' aria-label='Settings'>"
                 "</a></div>")
 PAGE_TOOLS = {
@@ -2090,11 +2098,66 @@ def cookie_wide(cookie):
     return bool(_WIDE_RX.search(str(cookie or "")))
 
 
-def page_prefs_html(body, cookie, report_only=False):
-    """an HTML page's last touches from the request: Full width (the cookie), and Report only's banner at the top of
-    the content while it is on (every page, a confirm too)"""
+# 1.1.0 (decision 7): the theme for this browser only, from the header's switch (THEME_POST). A cookie, like Full
+# width: it never touches the config, and Settings → General's theme stays the one for every browser without it
+THEME_COOKIE = "oa_theme"
+THEME_POST = "/ui/theme"
+_THEME_COOKIE_RX = re.compile(r"(?:^|;)\s*" + THEME_COOKIE + r"=(dark|light|auto)\s*(?:;|$)")
+_HTML_THEME_RX = re.compile(r"<html lang=en data-theme=(dark|light|auto)>")
+# the switch goes round: dark → light → follow the browser → dark
+THEME_NEXT = {"dark": "light", "light": "auto", "auto": "dark"}
+THEME_NOW_WORDS = {"dark": "dark", "light": "light", "auto": "follows your browser"}
+THEME_TO_WORDS = {"dark": "dark", "light": "light", "auto": "follow your browser"}
+_THEME_BACK_DROP = frozenset({"msg", "error", "note"})     # a result shown once is not shown again after a switch
+
+
+def cookie_theme(cookie):
+    """the theme this browser chose in the header (dark, light or auto), or None: no cookie or another value"""
+    m = _THEME_COOKIE_RX.search(str(cookie or ""))
+    return m.group(1) if m else None
+
+
+def theme_cookie(want, https=False):
+    """the theme cookie's Set-Cookie value for one of UI_THEMES (THEME_POST)"""
+    secure = "; Secure" if https else ""
+    # HttpOnly like the width cookie: the server reads it on each page; script never needs to
+    return f"{THEME_COOKIE}={want}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}"
+
+
+def theme_back(path, query=""):
+    """the page the theme switch comes back to: this page's own path and query (a result's msg/error/note left out),
+    "/" for anything login_next wouldn't take"""
+    q = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(str(query or ""), keep_blank_values=True)
+                                if k not in _THEME_BACK_DROP])
+    return login_next(str(path or "/") + (f"?{q}" if q else "")) or "/"
+
+
+def theme_switch_html(theme, back="/"):
+    """the header's theme switch: one form, one button, so it works with script off (a navigation that comes back to
+    back). Its icon (CSS, from <html data-theme>) is the theme shown now; pressing goes to the next one"""
+    theme = theme if theme in THEME_NEXT else "dark"
+    nxt = THEME_NEXT[theme]
+    words = f"Theme: {THEME_NOW_WORDS[theme]}. Switch to {THEME_TO_WORDS[nxt]} (this browser only)"
+    return (f"<form class=thm method=post action='{THEME_POST}'><input type=hidden name=back "
+            f"value='{_e(login_next(back) or '/')}'><button class=thm name=theme value={nxt} title='{_e(words)}' "
+            f"aria-label='{_e(words)}'></button></form>")
+
+
+def page_prefs_html(body, cookie, report_only=False, back="/"):
+    """an HTML page's last touches from the request: Full width (the cookie), the theme this browser chose (its
+    cookie over the config's), the header's theme switch (coming back to back), and Report only's banner at the top
+    of the content while it is on (every page, a confirm too)"""
     if cookie_wide(cookie):
         body = body.replace("<body>", "<body class=wide>", 1)
+    m = _HTML_THEME_RX.search(body, 0, 200)
+    theme = m.group(1) if m else "dark"
+    want = cookie_theme(cookie)
+    if m and want and want != theme:
+        body = body.replace(m.group(0), f"<html lang=en data-theme={want}>", 1)
+        body = body.replace(THEME_COLOR[theme], THEME_COLOR[want], 1)
+        theme = want
+    if THEME_SLOT in body:
+        body = body.replace(THEME_SLOT, theme_switch_html(theme, back), 1)
     if report_only and "id=report-only-on" not in body:
         body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
     return body
@@ -2258,6 +2321,8 @@ JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
             # PR 5, quick wins: each module wires itself up when app.mjs imports it
             "lib/quick-table.mjs", "lib/quick-forms.mjs", "lib/quick-bulk.mjs", "lib/quick-menus.mjs",
             "lib/quick-header.mjs", "lib/quick-copy.mjs",
+            # decision 7: the header's theme switch, in place (it is a plain form without script)
+            "lib/quick-theme.mjs",
             # 1.1.0 PR 7 (fewer page loads): in-place buttons, the confirm dialog, slow buttons, live checks
             "lib/dialog-rules.mjs", "lib/dialog-toast.mjs", "lib/dialog-inplace.mjs", "lib/dialog-confirm.mjs",
             "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",

@@ -677,6 +677,17 @@ everywhere.
   Since 1.0.8 it is a field of the General card: that card's Save… takes `width` out of the config save and sets the
   same cookie with its answer when the value changed (alone, with no confirm page; a refused save sets nothing).
 
+### Theme switch (the header)
+
+- **The sun/moon button** in the header sets one cookie (`oa_theme`: `dark`, `light` or `auto`, HttpOnly,
+  SameSite=Strict, a year) through a same-origin POST to `/ui/theme` (`_theme_post`). Any other value is refused
+  (400) and sets nothing. It changes only this browser's theme; nothing is written to the config, and Settings →
+  General's theme stays the one for every browser without the cookie.
+- With script off it is a plain form: the answer redirects to `back`, a same-origin path `login_next` takes (else
+  Status). With script on it is in `JS_POSTS`; its shape (`script_form_refusal`) is one `theme` of the three, and it
+  answers JSON. A viewer gets no switch (viewer pages have no POST form) and the route refuses a viewer (403).
+- Undo: press it again (it goes dark → light → follow the browser → dark), or clear the cookie.
+
 ## Jobs, Run now and webhooks
 
 - Scheduled writers: `keep-fixed`, which only reads until a Keep it fixed switch is on ([Keep it fixed](#keep-it-fixed)); the sweep (and its quality repair, only with `sweep.repair_quality`), `repair-imports`,
@@ -2079,7 +2090,8 @@ starting app said it, and the arr may have applied the write.
   (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in service.py, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
     may call. In 1.1.0 it holds the owner's decision 4 list, less Search now (that is `/act`, a search sent to an
-    arr, so it stays a form): `/ui/width` (the page-width cookie), `/fix/ignore` (Hide and Show again), `/jobs/run`
+    arr, so it stays a form): `/ui/width` (the page-width cookie), `/ui/theme` (the theme cookie, decision 7),
+    `/fix/ignore` (Hide and Show again), `/jobs/run`
     (Run now), `/api/stop-sweep`, `/changes/custom-tier` and `/changes/legacy` (Ranks → Organize's Up and Down), and
     the staging buttons `/changes/move`, `/changes/format-choice` and `/changes/overlay` (a staged change, nothing
     sent until plan → Apply). A test checks it never meets Apply,

@@ -123,8 +123,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cur = (getattr(self, "_nav_current", None) if pc in (None, "/settings") else None) or pc or cur
             body = nav_fill(body, cur, n, ns.get("badges"), ns.get("running"))
             body = table_roles(refresh_control(body, pu.path, pu.query))
+            # the theme switch comes back to this page (a POST's answer: the page it stands for, else Status)
+            if self.command == "POST":
+                cp, _, cq = str(cur or "").partition("?")
+                back = theme_back(cp, cq) if cp and cp != pu.path else "/"
+            else:
+                back = theme_back(pu.path, pu.query)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
-                                   bool(getattr(self.service, "report_only_on", lambda: False)()))
+                                   bool(getattr(self.service, "report_only_on", lambda: False)()), back)
             if getattr(self, "_viewer", False):
                 body = viewer_html(body)            # a read-only viewer gets no form that writes
         base = self._url_base()
@@ -1758,7 +1764,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, REC_POST) + \
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
@@ -1771,7 +1777,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
-                                                          FIX_BULK_ACT_POST, WIDTH_POST) + BULK_SETUP_POSTS
+                                                          FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -1844,6 +1850,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                + ("; Secure" if self._https() else "")})
         if path == WIDTH_POST:
             return self._width_post()
+        if path == THEME_POST:
+            return self._theme_post()
         if path == REC_POST:
             return self._rec_post()
         if path in SETTINGS_POSTS:
@@ -2064,6 +2072,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, "width: normal or full\n")
         return self._send(303, "page width set", extra={"Location": "/settings?tab=general#page-width",
                                                         "Set-Cookie": width_cookie(want, self._https())})
+
+    def _theme_post(self):
+        """decision 7: the header's theme switch, a cookie for this browser only (nothing goes into the config). A form
+        comes back to its page (back, a same-origin path login_next takes, else Status); page script gets JSON"""
+        try:
+            f = self._form(2048)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        want = f.get("theme")
+        if want not in UI_THEMES:
+            return self._send(400, "theme: dark, light or auto\n")
+        ck = theme_cookie(want, self._https())
+        if self._script():
+            return self._send(200, json.dumps({"ok": True, "message": f"Theme: {THEME_NOW_WORDS[want]}",
+                                               "theme": want}), "application/json", extra={"Set-Cookie": ck})
+        return self._send(303, "theme set", extra={"Location": login_next(f.get("back")) or "/", "Set-Cookie": ck})
 
     def _act_post(self):
         """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs)"""

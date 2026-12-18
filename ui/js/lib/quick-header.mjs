@@ -2,7 +2,7 @@
 // Page width in the header (1.1.0 PR 5, quick wins): a "Full width" switch next to Help and Settings, the same choice
 // as Settings → General → Page width. It posts to /ui/width (in JS_POSTS: a cookie for this browser, nothing in the
 // config), then widens or narrows the page in place. With script off the choice stays on Settings → General.
-// The theme isn't here: it is saved in the config, by Settings' own Save, which page script never sends.
+// The theme has its own switch beside it (quick-theme.mjs, a form the server builds, its own cookie route).
 
 import { postForm } from "./net.mjs";
 
