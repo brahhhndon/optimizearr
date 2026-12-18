@@ -17,7 +17,6 @@ MODULES = ("arrtool.py", "service.py", "cfcache.py", "statedb.py")
 ALLOW = {
     ("service.py", "CSS"): "the page's style sheet is built in steps: the nav icons, the light theme's scopes and the "
                            "bundled font are laid onto the CSS before them",
-    ("service.py", "_CSS_LIGHT"): "split off CSS, then its closing brace trimmed",
     ("service.py", "CATCH_UP_JOBS"): "a job added further down (arr-settings) joins the catch-up set where it is "
                                      "defined, as its JOB_ARGS and RUN_NOW lines do",
     ("service.py", "FIX_CHECK_ALL"): "every check per area, then only the areas more than one check fills",
