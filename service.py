@@ -19805,6 +19805,10 @@ def script_html():
 NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype=['"]?password\b""")
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
+# the ETags of pages sent with CSP_SCRIPT (a page's CSP follows from its bytes, which its ETag names), so the early
+# 304 (Handler._send_not_modified, which builds no page) repeats the right CSP. Cleared when it reaches ETAG_CSP_KEEP
+_ETAG_CSP = {}
+ETAG_CSP_KEEP = 1024
 
 
 def page_script(title, body, bare=False, script=True):
@@ -64299,6 +64303,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if early:
                 self._etag_early = None
                 self.service.page_etag_store(early[0], early[1], etag)
+            if csp is CSP_SCRIPT:
+                if len(_ETAG_CSP) >= ETAG_CSP_KEEP:
+                    _ETAG_CSP.clear()
+                _ETAG_CSP[etag] = True
             if etag in self._if_none_match():
                 code, data, gz = 304, b"", False
         if gz:
@@ -64350,8 +64358,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", "private, no-cache")
         self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
+        # a 304 updates the browser's stored headers: the CSP its page was sent with (_send noted it by ETag)
+        csp = CSP_SCRIPT if _ETAG_CSP.get(etag) else CSP
         for k, v in self.SECURITY_HEADERS:
-            self.send_header(k, v)
+            self.send_header(k, csp if k == "Content-Security-Policy" else v)
         self.end_headers()
 
     def _session_mac(self, viewer, iat, rid):

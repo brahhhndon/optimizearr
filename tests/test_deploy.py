@@ -147,7 +147,7 @@ class DeployTests(unittest.TestCase):
     def test_publish_runs_one_at_a_time_after_every_check(self):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
-        self.assertIn("needs: [test, helm]", image)
+        self.assertIn("needs: [test, js, helm]", image)                 # 1.1.0: the page script's checks too
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
