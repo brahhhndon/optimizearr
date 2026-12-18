@@ -68,13 +68,17 @@ function virt(table, box) {
 
   const bar = document.createElement("div");
   bar.className = "vbar";
+  // the page's own filter box (form.filters, which Enter still sends to the server) filters these rows as you type;
+  // a list without one gets its own box
+  const own = document.querySelector("main form.filters[method=get] input[type=search][name=q]");
   const label = document.createElement("label");
-  setText(label, "Filter these rows ");
-  const input = document.createElement("input");
-  input.type = "search";
-  input.maxLength = 100;
-  input.setAttribute("aria-controls", table.id || "");
-  label.append(input);
+  const input = own instanceof HTMLInputElement ? own : document.createElement("input");
+  if (input !== own) {
+    setText(label, "Filter these rows ");
+    input.type = "search";
+    input.maxLength = 100;
+    label.append(input);
+  }
   const count = document.createElement("span");
   count.className = "mut";
   count.setAttribute("role", "status");
@@ -82,11 +86,13 @@ function virt(table, box) {
   all.type = "button";
   all.className = "small";
   setText(all, "Show every row");
-  bar.append(label, count, all);
-  box.before(bar);
-  if (!table.id) {
-    input.removeAttribute("aria-controls");
+  if (input === own) {
+    bar.append(count, all);
+  } else {
+    bar.append(label, count, all);
   }
+  box.before(bar);
+  const typed = input.value.trim();
 
   function draw() {
     queued = false;
@@ -147,7 +153,6 @@ function virt(table, box) {
       return;
     }
     if (!shown.includes(row)) {
-      input.value = "";
       shown = rows;
     }
     if (windowed) {
@@ -165,7 +170,8 @@ function virt(table, box) {
   }
 
   input.addEventListener("input", () => {
-    const w = words(input.value);
+    // what the server already filtered by (the page's q) needs no second pass
+    const w = input === own && input.value.trim() === typed ? [] : words(input.value);
     shown = w.length ? rows.filter((r) => holdsAll(textOf(r), w)) : rows;
     draw();
   });

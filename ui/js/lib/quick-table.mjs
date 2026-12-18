@@ -177,7 +177,7 @@ function cellKey(cell) {
  * @param {HTMLAnchorElement} link
  */
 function sortBy(table, th, link) {
-  const rows = simpleRows(table);
+  const rows = table.closest(".virton") ? null : simpleRows(table); // a long list power-virt.mjs draws: the server sorts
   if (!rows) {
     return false;
   }
@@ -235,7 +235,9 @@ function initSort() {
 function tablesFor(form) {
   const main = document.querySelector("main") ?? document.body;
   return Array.from(main.querySelectorAll("table")).filter(
-    (t) => !t.closest("form.filters") && !t.querySelector("table") && t !== form.closest("table"),
+    // a long list power-virt.mjs draws in a window takes the same box itself (most of its rows are off the page)
+    (t) =>
+      !t.closest("form.filters") && !t.querySelector("table") && t !== form.closest("table") && !t.closest(".virton"),
   );
 }
 
