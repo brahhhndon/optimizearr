@@ -1883,14 +1883,15 @@ VIEWER_OWN_POSTS = (WIDTH_POST, THEME_POST)
 
 
 def _viewer_form(m):
-    # the header's theme switch stays (its own cookie only); every other POST form goes
-    return m.group(0) if m.group(0).startswith(f"<form class=thm method=post action='{THEME_POST}'>") else ""
+    # the header's theme switch and Full width stay (each its own cookie only); every other POST form goes
+    return m.group(0) if m.group(0).startswith((f"<form class=thm method=post action='{THEME_POST}'>",
+                                                f"<form class=wdt method=post action='{WIDTH_POST}'>")) else ""
 
 
 def viewer_html(body):
     """a page as a read-only viewer sees it: no POST form or form-bound input, and a note saying so. The forms kept
-    are Log out (added back; for a viewer it only clears its own cookie) and the header's theme switch
-    (VIEWER_OWN_POSTS: this browser's own cookie)."""
+    are Log out (added back; for a viewer it only clears its own cookie) and the header's theme switch and Full
+    width (VIEWER_OWN_POSTS: this browser's own cookie)."""
     body = VIEWER_INPUT_RX.sub("", VIEWER_FORM_RX.sub(_viewer_form, body))
     return body.replace("<div class=content>", "<div class=content>" + VIEWER_NOTE, 1)
 

@@ -108,9 +108,11 @@ class Viewer(Base):
             body = self.req("GET", p, {"Accept": "text/html", "Authorization": f"Bearer {tok}"})[1].decode()
             self.assertIn("Read-only viewer", body, p)
             posts = [x for x in body.split("<form")[1:] if "method=post" in x.split(">")[0]]
-            # Log out, and the header's theme switch (the viewer's own cookie: the owner's answer of 2026-12-18)
+            # Log out, and the header's theme switch and Full width (the viewer's own cookies: the owner's answer of
+            # 2026-12-18; Full width a form since the 1.1.0 review, A7)
             self.assertEqual([x for x in posts if "action='/logout'" not in x.split(">")[0]
-                              and f"action='{S.THEME_POST}'" not in x.split(">")[0]], [], p)
+                              and f"action='{S.THEME_POST}'" not in x.split(">")[0]
+                              and f"action='{S.WIDTH_POST}'" not in x.split(">")[0]], [], p)
             self.assertIn("action='/find'", body)                           # GET forms stay
         owner = self.req("GET", "/system/tasks", self.html(ck))[1].decode()
         self.assertIn("action='/jobs/run'", owner)

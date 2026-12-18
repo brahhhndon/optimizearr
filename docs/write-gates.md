@@ -682,8 +682,9 @@ everywhere.
   redirects back to Settings → General. It changes only this browser's page layout; nothing is written to the config.
   Since 1.0.8 it is a field of the General card: that card's Save… takes `width` out of the config save and sets the
   same cookie with its answer when the value changed (alone, with no confirm page; a refused save sets nothing).
-- With script on, the header's **Full width** button sends the same POST in place and gets JSON instead of the
-  redirect. A read-only viewer may use it too (the owner's answer of 2026-12-18): it writes only that browser's own
+- The header's **Full width** (every page but a phone's, beside the theme switch) is a form with the same POST and
+  a `back` field: with script off it comes back to its page (the theme switch's way back), and with script on it is
+  sent in place and gets JSON instead of the redirect. A read-only viewer may use it too (the owner's answer of 2026-12-18): it writes only that browser's own
   cookie. Every other check still runs (same origin, safe mode, the script's shape, never a confirm).
 
 ### Theme switch (the header)

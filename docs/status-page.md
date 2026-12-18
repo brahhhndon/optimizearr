@@ -1316,7 +1316,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   app; each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
-  a field of the General card (its one **Save general…** sets it; nothing goes into the config).
+  a field of the General card (its one **Save general…** sets it; nothing goes into the config). The header's
+  **Full width** button sets the same cookie from any page (not on a phone, where a page is one column).
 - **Theme switch** (the header, beside Help): the button goes dark → light → follow the browser → **Settings'
   theme** → dark. Its icon shows the choice now (a moon, a sun, a half circle, or sliders for Settings' theme). It
   is a cookie for this browser only and works with script off; nothing goes into the config. Settings' theme clears
