@@ -118,3 +118,39 @@ export function slowWords(seconds, usual) {
   const t = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
   return usual ? `Working… ${t} (usually ${usual})` : `Working… ${t}`;
 }
+
+/**
+ * The pairs an in-place press sends: the form's own string fields in order, every repeat kept (a bulk bar's ticked
+ * rows all share one name), then the pressed button's own name and value, as a browser sends them. The form's data
+ * is read without the button (FormData(form) leaves every button out), so the button's pair is added here on every
+ * browser, also one that ignores FormData's second argument.
+ * @param {Iterable<[string, unknown]>} entries FormData(form)'s entries
+ * @param {{name?: string, value?: string} | null} submitter the pressed button
+ * @returns {[string, string][]}
+ */
+export function formPairs(entries, submitter) {
+  /** @type {[string, string][]} */
+  const out = [];
+  for (const [k, v] of entries) {
+    if (typeof v === "string") {
+      out.push([k, v]);
+    }
+  }
+  const name = submitter?.name ?? "";
+  if (name) {
+    out.push([name, String(submitter?.value ?? "")]);
+  }
+  return out;
+}
+
+/**
+ * Whether Hide selected's answer covers every row the press sent: the server hides all of them or none, and says how
+ * many (hidden). Only then does the page take the rows off the list itself.
+ * @param {readonly string[]} sentIds the ticked rows' ids that went
+ * @param {unknown} hidden the server's count
+ * @returns {boolean}
+ */
+export function bulkHandled(sentIds, hidden) {
+  const n = new Set(sentIds.filter((x) => x)).size;
+  return typeof hidden === "number" && n > 0 && hidden === n;
+}

@@ -45,6 +45,19 @@ export function cutsAfter(cuts, from, to, files) {
 }
 
 /**
+ * The rows of a long list to draw, from where the list's top is on screen: the top edge of the empty row above the
+ * drawn ones (power-virt.mjs's spacer), which stays where the list starts however tall the spacer is. (Its bottom edge
+ * moves with the spacer's height, and a window measured from it jumped back to the list's start every other draw.)
+ * @param {number[]} heights each row's height
+ * @param {number} listTop the list's top relative to the view (getBoundingClientRect().top of the spacer)
+ * @param {number} viewHeight
+ * @param {number} extra
+ */
+export function windowAt(heights, listTop, viewHeight, extra) {
+  return visibleRange(heights, -listTop, viewHeight, extra);
+}
+
+/**
  * The rows of a long list to draw: those within the view, and `extra` pixels above and below it.
  * @param {number[]} heights each row's height (measured, or a guess)
  * @param {number} viewTop the view's top, measured from the list's top (negative while the list is below the view)

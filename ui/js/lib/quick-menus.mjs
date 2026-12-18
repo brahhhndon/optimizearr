@@ -90,6 +90,9 @@ function initMenus() {
     if (e.key !== "Escape" || e.defaultPrevented) {
       return;
     }
+    if (document.querySelector("dialog[open]")) {
+      return; // Escape is the open dialog's own (it closes it): a row menu behind it stays as it is
+    }
     const at = document.activeElement;
     let done = false;
     for (const box of openBoxes()) {

@@ -2397,7 +2397,7 @@ def css_href():
 # is looked up in this list, never opened. A new module is added here (tests/test_page_script.py checks the list
 # matches ui/js); a vendored one also goes in ui/js/vendor/MANIFEST.json (tools/vendor_js.py)
 JS_DIR = os.path.join(HERE, "ui", "js")
-JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
+JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
             # PR 5, quick wins: each module wires itself up when app.mjs imports it
             "lib/quick-table.mjs", "lib/quick-forms.mjs", "lib/quick-bulk.mjs", "lib/quick-menus.mjs",
             "lib/quick-header.mjs", "lib/quick-copy.mjs",

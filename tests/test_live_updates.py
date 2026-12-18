@@ -70,6 +70,9 @@ class Pulse(OX.Base):
         self.assertEqual((row["job"], row["state"]), ("audit", "running"))
         self.assertRegex(row["since"], r"^\d\d:\d\d\Z")
         self.assertIsInstance(row["started"], int)
+        # the seconds so far by the server's clock: the page counts up from it, never its clock against the server's
+        self.assertIsInstance(row["age"], int)
+        self.assertGreaterEqual(row["age"], 0)
         with self.svc.lock:
             self.svc.running = None
 

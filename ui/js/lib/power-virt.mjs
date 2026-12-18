@@ -5,7 +5,7 @@
 // The rows are the server's own, moved, never rebuilt; without script the list is the server's, paged or folded.
 
 import { setText } from "./dom.mjs";
-import { holdsAll, visibleRange, words } from "./power-calc.mjs";
+import { holdsAll, windowAt, words } from "./power-calc.mjs";
 
 const FILTER_FROM = 30;
 const VIRT_FROM = 120;
@@ -101,8 +101,7 @@ function virt(table, box) {
     let padBottom = 0;
     if (windowed) {
       const hs = shown.map((r) => heights.get(r) ?? guess);
-      const viewTop = -top.getBoundingClientRect().bottom;
-      const v = visibleRange(hs, viewTop, window.innerHeight, EXTRA_PX);
+      const v = windowAt(hs, top.getBoundingClientRect().top, window.innerHeight, EXTRA_PX);
       want = shown.slice(v.start, v.end);
       padTop = v.padTop;
       padBottom = v.padBottom;
@@ -163,7 +162,7 @@ function virt(table, box) {
         }
         y += heights.get(r) ?? guess;
       }
-      window.scrollTo({ top: top.getBoundingClientRect().bottom + window.scrollY + y });
+      window.scrollTo({ top: top.getBoundingClientRect().top + window.scrollY + y });
     }
     draw();
     row.scrollIntoView({ block: "start" });
@@ -188,9 +187,11 @@ function virt(table, box) {
   reveal();
 }
 
-for (const box of document.querySelectorAll("main [data-oa=virt]")) {
-  const table = box instanceof HTMLTableElement ? box : box.querySelector("table");
-  if (box instanceof HTMLElement && table instanceof HTMLTableElement) {
-    virt(table, box);
+if (typeof document !== "undefined") {
+  for (const box of document.querySelectorAll("main [data-oa=virt]")) {
+    const table = box instanceof HTMLTableElement ? box : box.querySelector("table");
+    if (box instanceof HTMLElement && table instanceof HTMLTableElement) {
+      virt(table, box);
+    }
   }
 }

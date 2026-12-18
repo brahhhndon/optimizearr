@@ -8,6 +8,8 @@
 // server: its rows are only one page of the list.
 // Nothing here sends anything: it only shows and hides rows the server already wrote.
 
+import { TICKS_CHANGED } from "./quick-bulk.mjs";
+
 /** a filter box's words: lower case, split on spaces, empty words dropped */
 export function filterTerms(/** @type {string} */ q) {
   return String(q || "")
@@ -259,11 +261,15 @@ function initFilter(form) {
   let timer = 0;
 
   const run = () => {
+    const tables = tablesFor(form);
+    if (!tables.length) {
+      return; // no table here to filter (the Logs page's find box): Enter asks the server, as without script
+    }
     const q = box.value.trim();
     const terms = q === first ? [] : filterTerms(q);
     let shown = 0;
     let all = 0;
-    for (const table of tablesFor(form)) {
+    for (const table of tables) {
       for (const tr of dataRows(table)) {
         const grp = tr.classList.contains("grp");
         if (grp) {
@@ -301,6 +307,7 @@ function initFilter(form) {
       unfolded.clear();
     }
     status.textContent = terms.length ? `Showing ${shown} of ${all} rows. Press Enter to ask the server.` : "";
+    document.dispatchEvent(new Event(TICKS_CHANGED)); // a bulk bar says which of its ticks the filter hides
     try {
       history.replaceState(history.state, "", location.pathname + searchWithQ(location.search, q) + location.hash);
     } catch {

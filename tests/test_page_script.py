@@ -179,6 +179,27 @@ class Scan(unittest.TestCase):
         self.assertIn(f'export const SCRIPT_HEADER = "{S.SCRIPT_HEADER}";', src)
         self.assertIn('"1"', src)                                           # the value _script_gate wants
 
+    def test_the_js_mark_is_the_first_import(self):
+        # imports run before app.mjs's own code: the <html class=js> mark is its first import, so it is made before
+        # any module wires itself up (code review 1.1.0, script 17)
+        app = read("ui/js/app.mjs")
+        imports = re.findall(r'^import "([^"]+)";', app, re.M)
+        self.assertEqual(imports[0], "./lib/mark-js.mjs")
+        self.assertNotIn("classList", app)
+        self.assertIn('classList.add("js")', read("ui/js/lib/mark-js.mjs"))
+
+    def test_in_place_presses_send_every_field_and_the_pressed_button(self):
+        # code review 1.1.0, script 1 and 3: a bulk bar's ticked rows share one name and all go (pairs, never a
+        # record keyed by name); the pressed button's name and value are added by the script, not left to
+        # FormData's second argument; a browser without SubmitEvent.submitter posts the form as a page
+        src = read("ui/js/lib/dialog-inplace.mjs")
+        self.assertIn("formPairs(new FormData(form), by)", src)
+        self.assertNotRegex(src, r"new FormData\(form,")
+        self.assertNotRegex(src, r"Record<string, string>} \*/\s*const out = \{\};\s*const data")
+        self.assertIn('"submitter" in SubmitEvent.prototype', src)
+        self.assertIn("untickHidden(form)", src)
+        self.assertIn("[string, string][]", read("ui/js/lib/net.mjs"))
+
     def test_dom_marks_the_same_bidi_controls(self):
         src = read("ui/js/lib/dom.mjs")
         m = re.search(r"export const BIDI_CODES = Object\.freeze\(\[([^\]]*)\]\)", src)

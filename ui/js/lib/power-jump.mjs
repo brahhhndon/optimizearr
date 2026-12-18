@@ -198,8 +198,10 @@ function jump(form, box) {
       }
     }
   });
+  // a press on an entry keeps the focus in the box, so the list stays open however long the button is held, and the
+  // click opens the entry's link
+  list.addEventListener("mousedown", (ev) => ev.preventDefault());
   box.addEventListener("blur", () => {
-    // a press on an entry lands before the list closes
     setTimeout(close, 150);
   });
   box.addEventListener("focus", () => {

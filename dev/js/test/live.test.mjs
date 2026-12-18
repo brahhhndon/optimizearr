@@ -52,11 +52,16 @@ test("the running row counts up; the others keep the server's words", () => {
     log: false,
     since: "14:03",
     started: 1000,
+    age: 120,
   };
-  assert.equal(rowTime(row, 1134), "since 14:03, 2m 14s so far");
-  assert.equal(rowTime(row, 900), "since 14:03, 0s so far"); // this clock behind the server's: never < 0
+  // the server's seconds so far, and the time since that pulse came in: no clock read against the server's
+  assert.equal(rowTime(row, 14), "since 14:03, 2m 14s so far");
+  assert.equal(rowTime(row, 0), "since 14:03, 2m 00s so far");
+  assert.equal(rowTime(row, -30), "since 14:03, 2m 00s so far"); // never counts back
+  // a pulse without age (an older server): the server's own words
+  assert.equal(rowTime({ ...row, age: null }, 14), "x");
   assert.equal(
-    rowTime({ ...row, state: "waiting", since: null, started: null, time: "about 3 minutes left" }, 5),
+    rowTime({ ...row, state: "waiting", since: null, started: null, age: null, time: "about 3 minutes left" }, 5),
     "about 3 minutes left",
   );
 });

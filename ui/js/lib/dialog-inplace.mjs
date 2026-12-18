@@ -13,12 +13,12 @@
 // (SEARCH_NOW, the one JS_POSTS route that reaches an app), never to /act. A button with its own formaction is sent
 // to that route, so a bar's other buttons (a confirm, a command to the arrs) still post as a page.
 
-import { inplaceRoute } from "./dialog-rules.mjs";
+import { bulkHandled, formPairs, inplaceRoute } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
-import { JS_POSTS, postForm, urlBase } from "./net.mjs";
-import { TICKS_CHANGED } from "./quick-bulk.mjs";
+import { JS_POSTS, postForm, statusWords, urlBase } from "./net.mjs";
+import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
 
-/** @typedef {{ok?: boolean, message?: unknown, error?: unknown, hidden?: boolean,
+/** @typedef {{ok?: boolean, message?: unknown, error?: unknown, hidden?: boolean | number,
  *   undo?: {path?: unknown, label?: unknown, fields?: unknown} | null, link?: {href?: unknown, label?: unknown}}} Answer */
 
 /** Ranks → Organize's Up, Down and Place: the staged order shows after a reload. */
@@ -26,6 +26,9 @@ const RANK_ROUTES = ["/changes/custom-tier", "/changes/legacy"];
 
 /** /act's Search now of one title, season or episode goes to its own route (service.py SEARCH_NOW_POST), never to /act. */
 const SEARCH_NOW = "/act/search-now";
+
+/** Organize's Up, Down and Place for a legacy label (Rank it like staging). */
+const LEGACY = "/changes/legacy";
 
 /** The bulk bars: their ticked rows ride along as tick boxes (form=), not hidden fields. */
 const BULK_HIDE = "/fix/ignore-bulk";
@@ -68,39 +71,75 @@ function tickedBoxes(form) {
 }
 
 /**
- * After a bulk bar's answer: Hide selected takes the ticked rows off the list; both untick them.
+ * After a bulk bar's answer, for the boxes that were ticked when it was pressed (sent): Hide selected takes their rows
+ * off the list only when the server says it hid every one of them (its "hidden" count); both untick them.
  * @param {HTMLFormElement} form
+ * @param {HTMLInputElement[]} sent
  * @param {boolean} hide
+ * @param {unknown} hidden the server's count of rows hidden
+ * @returns {boolean} false when the page can't tell which rows the server hid: nothing on the page changed
  */
-function afterBulk(form, hide) {
-  for (const box of tickedBoxes(form)) {
-    if (hide && box.name === "id") {
+function afterBulk(form, sent, hide, hidden) {
+  if (hide) {
+    const ids = sent.filter((b) => b.name === "id");
+    if (
+      !bulkHandled(
+        ids.map((b) => b.value),
+        hidden,
+      )
+    ) {
+      return false;
+    }
+    for (const box of ids) {
       const row = box.closest("tr, li");
       if (row instanceof HTMLElement) {
         row.hidden = true;
       }
     }
+  }
+  for (const box of sent) {
     box.checked = false;
   }
   form.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs counts the ticks again
+  return true;
 }
 
 /**
- * The form's fields as strings (a file never: no in-place form has one).
+ * The form's fields as pairs, every repeat kept, and the pressed button's own name and value (a file never: no
+ * in-place form has one).
  * @param {HTMLFormElement} form
  * @param {HTMLElement | null} submitter
- * @returns {Record<string, string>}
+ * @returns {[string, string][]}
  */
 function fieldsOf(form, submitter) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  const data = submitter ? new FormData(form, submitter) : new FormData(form);
-  for (const [k, v] of data) {
-    if (typeof v === "string") {
-      out[k] = v;
+  const by =
+    submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement
+      ? { name: submitter.name, value: submitter.value }
+      : null;
+  return formPairs(new FormData(form), by);
+}
+
+/**
+ * Organize's Up and Down for a legacy label carry the place they move to, worked out when the page was drawn: after
+ * one has staged, the row's Up and Down wait for a reload (a second press would stage the same place again).
+ * @param {HTMLFormElement} form the pressed form
+ */
+function lockLegacyMoves(form) {
+  const row = form.closest("tr");
+  if (!row) {
+    return;
+  }
+  for (const f of Array.from(row.querySelectorAll("form"))) {
+    if (!(f instanceof HTMLFormElement) || f.querySelector("select") || routeFor(f, null) !== LEGACY) {
+      continue;
+    }
+    for (const b of Array.from(f.querySelectorAll("button"))) {
+      b.disabled = true;
+      b.classList.remove("qk-busy");
+      b.removeAttribute("aria-busy");
+      b.title = "Staged. Reload the page (Show the new order) to move it again.";
     }
   }
-  return out;
 }
 
 /**
@@ -128,7 +167,10 @@ function undoFields(raw) {
  * @param {Response} r
  * @returns {Promise<Answer>}
  */
-async function answerOf(r) {
+export async function answerOf(r) {
+  if (r.status === 401) {
+    return { ok: false, error: statusWords(401, "") }; // the login has ended: the server's words are for a client
+  }
   try {
     const a = /** @type {Answer} */ (await r.json());
     if (a && typeof a === "object") {
@@ -144,10 +186,11 @@ async function answerOf(r) {
  * Send one in-place form and show the answer.
  * @param {HTMLFormElement} form
  * @param {string} route
- * @param {Record<string, string>} fields
+ * @param {[string, string][]} fields
  * @param {HTMLElement | null} button
+ * @param {HTMLInputElement[]} sent the tick boxes that were ticked when it was pressed
  */
-async function send(form, route, fields, button) {
+async function send(form, route, fields, button, sent) {
   form.dataset.busy = "1";
   button?.setAttribute("aria-busy", "true");
   /** @type {Answer} */
@@ -167,8 +210,9 @@ async function send(form, route, fields, button) {
     return;
   }
   const row = form.closest("tr");
-  if (route === BULK_HIDE || route === BULK_STAGE) {
-    afterBulk(form, route === BULK_HIDE);
+  if ((route === BULK_HIDE || route === BULK_STAGE) && !afterBulk(form, sent, route === BULK_HIDE, a.hidden)) {
+    showToast(a.message, { action: { label: "Show the list again", run: () => location.reload() } });
+    return;
   }
   if (route === SETUP_HIDE) {
     const banner = form.closest(".nsrow, section");
@@ -196,6 +240,9 @@ async function send(form, route, fields, button) {
       link: a.link ?? undefined,
     });
     return;
+  }
+  if (route === LEGACY && !form.querySelector("select")) {
+    setTimeout(() => lockLegacyMoves(form), 0); // after clearBusy above has given the pressed button back
   }
   if (RANK_ROUTES.includes(route)) {
     showToast(a.message, { action: { label: "Show the new order", run: () => location.reload() } });
@@ -228,11 +275,23 @@ async function undoNow(path, fields, row) {
   showToast(a.message);
 }
 
+/**
+ * Whether this browser says which button was pressed (SubmitEvent.submitter, Safari 15.4 and later). Without it a
+ * press can't be told from another button's of the same form: every form then posts as a page, as with script off.
+ * @returns {boolean}
+ */
+function knowsSubmitter() {
+  return typeof SubmitEvent !== "undefined" && "submitter" in SubmitEvent.prototype;
+}
+
 /** @param {SubmitEvent} ev */
 function onSubmit(ev) {
   const form = ev.target;
   if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-inplace") || ev.defaultPrevented) {
     return;
+  }
+  if (!knowsSubmitter()) {
+    return; // the form posts as a page
   }
   const submitter = ev.submitter instanceof HTMLElement ? ev.submitter : null;
   const route = routeFor(form, submitter);
@@ -243,7 +302,9 @@ function onSubmit(ev) {
   if (form.dataset.busy) {
     return; // pressed again while the first press is on its way
   }
-  void send(form, route, fieldsOf(form, submitter), submitter);
+  untickHidden(form); // a row the filter or an earlier press took off the list is never sent
+  const sent = tickedBoxes(form);
+  void send(form, route, fieldsOf(form, submitter), submitter, sent);
 }
 
 if (typeof document !== "undefined") {

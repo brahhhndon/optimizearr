@@ -5,11 +5,11 @@
 // this file, and every write is still a form a person submits. Script only makes the page quicker to use.
 // The rules it follows are in CONTRIBUTING.md ("Page script") and checked by tests/test_page_script.py.
 //
-// For now it does one thing: it marks the page as having script (<html class="js">), so the stylesheet can show
-// what only works with script and hide what script replaces. Later features are modules under lib/, imported here.
+// Each feature is a module under lib/, imported here. Imports run before anything else in this file, in the order
+// written, so the page's "has script" mark (<html class="js">) is the first import, lib/mark-js.mjs: it is made
+// before any other module wires itself up.
 
-document.documentElement.classList.add("js");
-
+import "./lib/mark-js.mjs";
 import "./lib/quick-table.mjs";
 import "./lib/quick-forms.mjs";
 import "./lib/quick-bulk.mjs";

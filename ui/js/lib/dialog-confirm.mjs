@@ -13,18 +13,29 @@ import { clearBusy } from "./dialog-toast.mjs";
 
 const FRAME_NAME = "oa-confirm";
 
+/**
+ * Whether the dialog may open: the server's meta tag says "on" and the page is a secure context.
+ * @param {string | null | undefined} meta the content of <meta name=confirm-dialog>, null when the page has none
+ * @param {boolean} secure window.isSecureContext
+ * @returns {boolean}
+ */
+export function dialogOffered(meta, secure) {
+  return meta === "on" && secure === true;
+}
+
 /** @returns {boolean} the server offered the dialog on this page, and the page is a secure context */
 function offered() {
   const m = document.querySelector('meta[name="confirm-dialog"]');
-  return m?.getAttribute("content") === "on" && window.isSecureContext;
+  return dialogOffered(m?.getAttribute("content"), window.isSecureContext);
 }
 
 /**
  * Open the dialog with an empty frame the press will load. One at a time.
  * @param {string} label what the dialog is for (the pressed button's words)
  * @param {HTMLFormElement} form the pressed form
+ * @param {HTMLElement | null} by the pressed button: focus goes back to it when the dialog closes
  */
-function openDialog(label, form) {
+function openDialog(label, form, by) {
   document.getElementById("oa-confirm-dlg")?.remove();
   const dlg = document.createElement("dialog");
   dlg.id = "oa-confirm-dlg";
@@ -52,13 +63,18 @@ function openDialog(label, form) {
   dlg.addEventListener("close", () => {
     dlg.remove();
     clearBusy(form); // the page stayed: its button works again (quick-forms.mjs marked it busy)
+    // the browser puts focus back on the button before clearBusy, while it is still disabled, so it lands on the
+    // page itself: put it back on the button now that it works again
+    if (by?.isConnected) {
+      by.focus();
+    }
   });
   document.body.append(dlg);
   dlg.showModal();
 }
 
 /** @param {SubmitEvent} ev */
-function onSubmit(ev) {
+export function onSubmit(ev) {
   const form = ev.target;
   if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-dialog") || ev.defaultPrevented || !offered()) {
     return;
@@ -67,7 +83,7 @@ function onSubmit(ev) {
   if (by?.hasAttribute("formtarget") || form.hasAttribute("target")) {
     return; // a form that already says where it opens: left alone
   }
-  openDialog((by?.textContent ?? "").trim().slice(0, 120), form);
+  openDialog((by?.textContent ?? "").trim().slice(0, 120), form, by ?? null);
   // this press only: the browser reads the target after the submit event, then it is taken off again
   form.setAttribute("target", FRAME_NAME);
   setTimeout(() => form.removeAttribute("target"), 0);

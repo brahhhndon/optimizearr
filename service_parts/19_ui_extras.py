@@ -3246,7 +3246,8 @@ def run_queue_rows(live, rb):
     """Tasks' Running and queued rows as data, in order (run_queue_html draws them; the page script redraws them from
     pulse, pulse_view): [{"pos" its place ("" running or done), "job", "label", "chip" (from Run all, shown while
     something runs or waits), "state" (a BATCH_PILLS key), "src" what started it, "time" words, "log" (a failed check's
-    log link), "since" HH:MM and "started" (epoch seconds) for the running one, so a page can count up from it}]"""
+    log link), "since" HH:MM, "started" (epoch seconds) and "age" (seconds so far, by the server's clock) for the
+    running one, so a page can count up from when the pulse came without reading its own clock against the server's}]"""
     rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
     batch = {str(r.get("job")): r for r in (rb or {}).get("jobs") or []}
     live = live if isinstance(live, list) else []
@@ -3266,16 +3267,20 @@ def run_queue_rows(live, rb):
             started = int(at.timestamp()) if run and at else None
         except (OverflowError, OSError, ValueError):
             started = None
+        try:
+            age = max(0, int(el)) if run and el is not None else None
+        except (TypeError, ValueError, OverflowError):
+            age = None
         rows.append({"pos": "" if run else str(r.get("pos") if r.get("pos") is not None else ""), "job": n,
                      "label": job_label(n)[0], "chip": bool(b), "state": "running" if run else "waiting",
                      "src": str(r.get("src") or ""), "time": t, "log": False,
-                     "since": f"{at:%H:%M}" if run and at else None, "started": started})
+                     "since": f"{at:%H:%M}" if run and at else None, "started": started, "age": age})
     for n, b in batch.items():                   # the Run all's checks that are not running or waiting any more
         if n in shown:
             continue
         stt = str(b.get("state"))
         rows.append({"pos": "", "job": n, "label": job_label(n)[0], "chip": bool(live), "state": stt, "src": "",
-                     "time": _batch_time(b), "log": stt == "failed", "since": None, "started": None})
+                     "time": _batch_time(b), "log": stt == "failed", "since": None, "started": None, "age": None})
     return rows
 
 

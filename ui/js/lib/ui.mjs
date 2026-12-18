@@ -4,6 +4,10 @@
 // no eval. A component mounts into a spot the server marked, over the server's own HTML, and never replaces a form
 // the page needs with script off.
 //
+// No module imports this yet, on purpose: the owner decided on Preact and htm for 1.1.0 and pinned them, and every
+// feature so far is small enough for plain DOM code. They stay served and pinned (JS_FILES, vendor/MANIFEST.json), so
+// the first component needs no new download or review of the vendored files.
+//
 //   import { html, render, useState } from "./lib/ui.mjs";
 //   render(html`<p>${showText(name)}</p>`, spot);
 

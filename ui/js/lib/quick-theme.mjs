@@ -5,10 +5,13 @@
 // in the config) and changes <html data-theme> at once. The button's data-now is what this browser chose (dark,
 // light, auto, or "settings": no cookie, Settings' theme); its icon follows data-now in the stylesheet.
 
+import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
-import { postForm } from "./net.mjs";
+import { postForm, statusWords } from "./net.mjs";
 
 export const THEME_PATH = "/ui/theme";
+const REFUSED_WORDS = "The theme didn't change. Reload the page and press it again.";
+const UNREACHED_WORDS = "The page couldn't be reached. Check the connection, then reload the page.";
 
 /** dark → light → follow the browser → Settings' theme → dark: service.py THEME_NEXT */
 export const THEME_NEXT = Object.freeze({ dark: "light", light: "auto", auto: "settings", settings: "dark" });
@@ -124,9 +127,11 @@ function init() {
         }
         btn.title = words;
         btn.setAttribute("aria-label", words);
+      } else {
+        showToast(statusWords(r.status, REFUSED_WORDS), { tone: "bad" });
       }
     } catch {
-      // no answer: the page stays as it was
+      showToast(UNREACHED_WORDS, { tone: "bad" }); // the page stays as it was
     } finally {
       btn.disabled = false;
     }

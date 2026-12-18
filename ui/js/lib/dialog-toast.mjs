@@ -14,6 +14,44 @@ const KEEP_MS = 8000;
 const KEEP_LONG_MS = 20000;
 const MAX_SHOWN = 4;
 
+/**
+ * A timer that waits while it is paused (a pointer over the toast, or the focus in it), then runs out the time it
+ * had left.
+ * @param {number} ms
+ * @param {() => void} fn
+ * @param {{now?: () => number, set?: (f: () => void, ms: number) => unknown, clear?: (t: unknown) => void}} [clock]
+ * @returns {{pause: () => void, resume: () => void}}
+ */
+export function pausableTimer(ms, fn, clock = {}) {
+  const now = clock.now ?? (() => Date.now());
+  const set = clock.set ?? ((f, t) => setTimeout(f, t));
+  const clear = clock.clear ?? ((t) => clearTimeout(/** @type {ReturnType<typeof setTimeout>} */ (t)));
+  let left = ms;
+  let since = now();
+  /** @type {unknown} */
+  let t = set(fn, left);
+  let held = 0;
+  return {
+    pause() {
+      held += 1;
+      if (held === 1) {
+        clear(t);
+        left = Math.max(0, left - (now() - since));
+      }
+    },
+    resume() {
+      if (held === 0) {
+        return;
+      }
+      held -= 1;
+      if (held === 0) {
+        since = now();
+        t = set(fn, left);
+      }
+    },
+  };
+}
+
 /** @returns {HTMLElement} the live region, made once */
 function region() {
   const found = document.getElementById("oa-toasts");
@@ -78,7 +116,12 @@ export function showToast(text, opts = {}) {
   t.append(row);
   r.append(t);
   if (opts.tone !== "bad") {
-    setTimeout(() => t.remove(), opts.action ? KEEP_LONG_MS : KEEP_MS);
+    // it stays while the pointer is over it or the focus is in it (an Undo about to be pressed)
+    const timer = pausableTimer(opts.action ? KEEP_LONG_MS : KEEP_MS, () => t.remove());
+    t.addEventListener("mouseenter", timer.pause);
+    t.addEventListener("mouseleave", timer.resume);
+    t.addEventListener("focusin", timer.pause);
+    t.addEventListener("focusout", timer.resume);
   }
   return t;
 }
@@ -103,4 +146,10 @@ export function clearBusy(form) {
       delete b.dataset.qkWords;
     }
   }
+}
+
+// the live region is on the page, empty, before the first toast: a region added with its words already in it is often
+// not read out
+if (typeof document !== "undefined" && document.body) {
+  region();
 }

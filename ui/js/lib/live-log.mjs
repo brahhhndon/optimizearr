@@ -5,12 +5,25 @@
 // text. The stream closes while the tab is hidden and opens again, from where it left off, when it is shown.
 
 import { setText } from "./dom.mjs";
-import { openStream } from "./net.mjs";
+import { getJSON, LOGIN_WORDS, loginEnded, openStream } from "./net.mjs";
 
 /** @import { Stream } from "./net.mjs" */
 
 export const KEEP_LINES = 4000; // lines kept in the box; older ones leave from the top
-const CLOSED = 2; // a stream's readyState once the browser has given up on it (a 503: too many open)
+const CLOSED = 2; // a stream's readyState once the browser has given up on it (a 401, a 404, a 503: too many open)
+const PULSE = "/ui/api/pulse"; // a small read that says whether the login still holds (live-pulse.mjs reads it too)
+
+/**
+ * Why the stream stopped, as far as the page can tell: a stream doesn't say its status, so a read of pulse does.
+ * @param {unknown} e what that read threw, or null when it worked
+ * @returns {string}
+ */
+export function stoppedWords(e) {
+  if (loginEnded(e)) {
+    return LOGIN_WORDS;
+  }
+  return "New lines stopped coming. Reload the page to see new lines.";
+}
 
 /**
  * The class a line gets, as service.py log_view marks it: 1 an error (red), 2 a run's ===== line.
@@ -102,7 +115,10 @@ function start() {
       if (s.readyState === CLOSED) {
         s.close();
         es = null;
-        setText(note, "New lines stopped coming (too many live logs are open). Reload the page to see new lines.");
+        getJSON(PULSE).then(
+          () => setText(note, stoppedWords(null)),
+          (e) => setText(note, stoppedWords(e)),
+        );
       }
     });
   };

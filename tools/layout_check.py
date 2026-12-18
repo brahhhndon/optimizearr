@@ -67,8 +67,9 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              assignment), from any of those sources, or a request the browser blocked for the CSP.
   module     A page script file under /ui/js/ that failed to load (a network failure or an HTTP 4xx/5xx), or a page
              that carries the module tag whose script never started: <html> has no js class SETTLE_MAX_S seconds
-             after load (app.mjs sets it after every import has run). In the script-off pass, a page whose script
-             ran anyway.
+             after load (lib/mark-js.mjs, app.mjs's first import, sets it; every module runs in that same task,
+             and one that throws is a console finding, above). In the script-off pass, a page whose script ran
+             anyway.
              For these three the finding's selector is the message itself (whitespace collapsed, cut at
              MESSAGE_MAX characters), so an ALLOWLIST entry matches the message; its detail says where it came from.
 
@@ -78,7 +79,7 @@ error). The first two are crawled; realistic only changes Status, Tasks and To f
 (its own pages, about a minute) unless --crawl is given.
 
 Two passes (1.1.0): every page is measured with its script on (the pages load ui/js/app.mjs; the tool waits until
-document.readyState is complete and app.mjs has put the js class on <html>, up to SETTLE_MAX_S seconds, so the UI the
+document.readyState is complete and the page script has put the js class on <html>, up to SETTLE_MAX_S seconds, so the UI the
 script adds is measured too), at every width. Then every page of that demo is loaded once more with script execution
 turned off (Emulation.setScriptExecutionDisabled: the page as a reader with JavaScript off sees it, <noscript> parts
 included) at one width only, SCRIPT_OFF_WIDTH (the phone, where a crowded row breaks first; the first --width when

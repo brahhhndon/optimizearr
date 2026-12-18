@@ -21,6 +21,7 @@ import {
   whatIfFailWords,
   whatIfLine,
   whatIfWait,
+  windowAt,
   words,
 } from "../../../ui/js/lib/power-calc.mjs";
 
@@ -212,4 +213,17 @@ test("lines drawn on top of each other are named, in groups", () => {
   assert.equal(andList(["a"]), "a");
   assert.equal(andList(["a", "b"]), "a and b");
   assert.equal(andList(["a", "b", "c"]), "a, b and c");
+});
+
+test("a long list's window: two draws at one scroll position pick the same rows", () => {
+  const hs = new Array(1000).fill(50);
+  const listTop = -20000; // the list's top, 20,000 px above the view
+  const first = windowAt(hs, listTop, 800, 800);
+  assert.equal(first.start, 384);
+  // after the first draw the spacer above the drawn rows is padTop tall; its top edge is still the list's top
+  const second = windowAt(hs, listTop, 800, 800);
+  assert.deepEqual(second, first);
+  // measured from the spacer's bottom edge (the old bug), the second draw jumped back to the list's start
+  const wrong = windowAt(hs, listTop + first.padTop, 800, 800);
+  assert.notEqual(wrong.start, first.start);
 });

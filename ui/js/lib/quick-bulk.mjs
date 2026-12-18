@@ -41,15 +41,20 @@ export function sizeWords(n) {
 }
 
 /**
- * The bar's count line: "3 selected · 12.4 GB · cap 200" (the size only when the rows say theirs).
- * @param {number} count
+ * The bar's count line: "3 selected · 12.4 GB · cap 200" (the size only when the rows say theirs), and the ticked
+ * rows the filter hides, which a press leaves out: "3 selected · 12.4 GB · 2 hidden by the filter, not sent".
+ * @param {number} count the ticked rows on show
  * @param {number | null} bytes
  * @param {number | null} cap
+ * @param {number} [hidden] ticked rows the filter hides
  */
-export function countWords(count, bytes, cap) {
+export function countWords(count, bytes, cap, hidden = 0) {
   const parts = [`${count} selected`];
   if (bytes !== null) {
     parts.push(sizeWords(bytes));
+  }
+  if (hidden > 0) {
+    parts.push(`${hidden} hidden by the filter, not sent`);
   }
   if (cap !== null) {
     parts.push(`cap ${cap}`);
@@ -96,9 +101,25 @@ function buttonName(b) {
 /** The event a bar gets when script changed its tick boxes (dialog-inplace.mjs after an in-place press). */
 export const TICKS_CHANGED = "oa-ticks";
 
-/** @param {HTMLInputElement} box */
+/**
+ * Whether a tick box's row is off the list: the quick filter hides it (quick-table.mjs) or an in-place press took it
+ * off (dialog-inplace.mjs). Its tick is never sent and a shift-click range skips it.
+ * @param {HTMLInputElement} box
+ */
 function rowHidden(box) {
-  return Boolean(box.closest("tr.qk-off"));
+  return Boolean(box.closest("tr.qk-off, tr[hidden], li[hidden]"));
+}
+
+/**
+ * Untick the boxes of a form whose rows are off the list, before the form is sent (as a page or in place).
+ * @param {HTMLFormElement} form
+ */
+export function untickHidden(form) {
+  for (const el of Array.from(form.elements)) {
+    if (el instanceof HTMLInputElement && el.type === "checkbox" && el.checked && rowHidden(el)) {
+      el.checked = false;
+    }
+  }
 }
 
 /** @param {HTMLFormElement} form */
@@ -123,9 +144,10 @@ function initBar(form) {
   let last = null;
 
   const update = () => {
-    const ticked = all.filter((b) => b.checked);
+    const ticked = all.filter((b) => b.checked && !rowHidden(b));
+    const off = all.filter((b) => b.checked && rowHidden(b)).length;
     const bytes = sized ? ticked.reduce((s, b) => s + (Number(b.getAttribute("data-bytes")) || 0), 0) : null;
-    line.textContent = ticked.length ? `${countWords(ticked.length, bytes, maxCap)}:` : "";
+    line.textContent = ticked.length || off ? `${countWords(ticked.length, bytes, maxCap, off)}:` : "";
     over.replaceChildren();
     for (const b of buttons(form)) {
       const cap = buttonCap(b);
@@ -192,6 +214,14 @@ function initBar(form) {
   window.addEventListener("pageshow", update);
   // an in-place press (dialog-inplace.mjs) unticks the rows it acted on: the count follows
   form.addEventListener(TICKS_CHANGED, update);
+  // the quick filter hid or showed rows: the count says which ticks a press would leave out
+  document.addEventListener(TICKS_CHANGED, update);
+  // this runs before the form's fields are read (the form's own listener, ahead of the page's): a row the owner
+  // can't see is never sent
+  form.addEventListener("submit", () => {
+    untickHidden(form);
+    update();
+  });
   update();
 }
 

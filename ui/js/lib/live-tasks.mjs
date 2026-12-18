@@ -35,14 +35,16 @@ export function fmtSecs(sec) {
 }
 
 /**
- * A row's time words: the running one counts up from when it started (this browser's clock), the rest as sent.
+ * A row's time words: the running one counts up from the server's "age" (its seconds so far when the pulse was made),
+ * by the time since that pulse came in. Only this browser's own clock is read against itself, never against the
+ * server's (a phone a few minutes off would show a wrong time). The rest as sent.
  * @param {QueueRow} r
- * @param {number} nowS seconds since 1970
+ * @param {number} sinceS seconds since the pulse that sent r came in
  * @returns {string}
  */
-export function rowTime(r, nowS) {
-  if (r.state === "running" && r.since && typeof r.started === "number") {
-    return `since ${r.since}, ${fmtSecs(nowS - r.started)} so far`;
+export function rowTime(r, sinceS) {
+  if (r.state === "running" && r.since && typeof r.age === "number") {
+    return `since ${r.since}, ${fmtSecs(r.age + Math.max(0, sinceS))} so far`;
   }
   return r.time;
 }
@@ -69,7 +71,7 @@ function el(tag, cls, text) {
  * @returns {HTMLElement}
  */
 function queueTable(rows) {
-  const now = Date.now() / 1000;
+  const now = Date.now() / 1000 - gotAt;
   const hasP = rows.some((r) => r.pos);
   const hasSrc = rows.some((r) => r.src);
   const hasT = rows.some((r) => rowTime(r, now));
@@ -124,6 +126,8 @@ function queueTable(rows) {
 let shown = "";
 /** @type {QueueRow|null} */
 let running = null;
+/** when the last pulse came in (this browser's clock, seconds) */
+let gotAt = 0;
 
 /** @param {Pulse} p */
 function drawQueue(p) {
@@ -134,7 +138,11 @@ function drawQueue(p) {
     return;
   }
   running = p.queue.find((r) => r.state === "running") ?? null;
-  const key = JSON.stringify([p.queue.map((r) => ({ ...r, time: r.state === "running" ? "" : r.time })), p.batch]);
+  gotAt = Date.now() / 1000;
+  const key = JSON.stringify([
+    p.queue.map((r) => ({ ...r, time: r.state === "running" ? "" : r.time, age: null })),
+    p.batch,
+  ]);
   if (key === shown) {
     tick();
     return;
@@ -157,7 +165,7 @@ function drawQueue(p) {
 function tick() {
   const cell = document.querySelector("#run-queue td[data-live-time]");
   if (cell && running) {
-    setText(cell, rowTime(running, Date.now() / 1000));
+    setText(cell, rowTime(running, Date.now() / 1000 - gotAt));
   }
 }
 

@@ -137,6 +137,23 @@ searches one season or one episode in place.
 - A viewer login can use the theme switch and Full width. Each changes only that viewer's own browser.
 - The theme switch no longer carries a refused address back into the page (a log page opened with a bad job name).
 - Add a notification target sends only the fields of the type you picked.
+- Hide selected and Stage selected sent in place send every ticked row, not only the last one. The rows leave the
+  list only when the server says it hid all of them.
+- The button you pressed is always sent with its own choice (Hide for good, Stage as Efficient), on every browser. A
+  browser that can't say which button was pressed posts the form as a page.
+- A ticked row the filter hides is never sent. The bar's count says how many it left out.
+- Organize: after a legacy label's Up or Down, its Up and Down wait for a reload, so a second press can't stage the same
+  place twice.
+- Long lists (Space hogs, Upgrades) no longer go blank on every other scroll.
+- The Logs page's find box no longer says "Showing 0 of 0 rows".
+- An expired login says "Your login has ended. Reload the page to log in again." on an in-place button, the header's
+  switches, the live log and beside the heading, in place of silence or "HTTP 401".
+- The confirm dialog gives the focus back to the button when it closes. Escape closes an open dialog, not a row menu
+  behind it. The To fix keys open a row's More menu the same way a press does.
+- Toasts stay while the pointer is over them or the focus is in them, and the first one is read out.
+- Jump to: an entry held down a moment still opens.
+- Interactive Search's button works again after 3 minutes if its page never came.
+- Tasks: a running job's time counts from the server's own count, so a browser clock that is off can't skew it.
 
 **Polish**
 - The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.

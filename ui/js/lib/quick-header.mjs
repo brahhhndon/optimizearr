@@ -5,9 +5,12 @@
 // in place (/ui/width is in JS_POSTS: a cookie for this browser, nothing in the config) and widens or narrows the
 // page at once. The theme has its own switch beside it (quick-theme.mjs, its own cookie route).
 
-import { postForm } from "./net.mjs";
+import { showToast } from "./dialog-toast.mjs";
+import { postForm, statusWords } from "./net.mjs";
 
 export const WIDTH_PATH = "/ui/width";
+const REFUSED_WORDS = "The width didn't change. Reload the page and press it again.";
+const UNREACHED_WORDS = "The page couldn't be reached. Check the connection, then reload the page.";
 
 /**
  * The width to ask for when the switch is pressed, from whether the page is wide now.
@@ -41,9 +44,11 @@ function init() {
       const r = await postForm(WIDTH_PATH, { width: want });
       if (r.ok) {
         document.body.classList.toggle("wide", want === "full");
+      } else {
+        showToast(statusWords(r.status, REFUSED_WORDS), { tone: "bad" });
       }
     } catch {
-      // no answer: the page stays as it was
+      showToast(UNREACHED_WORDS, { tone: "bad" }); // the page stays as it was
     } finally {
       btn.disabled = false;
       show();

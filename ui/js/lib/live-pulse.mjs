@@ -9,7 +9,7 @@
 // page once its result is in, and a page that asked to reload (live-every) when pulse can't be read.
 
 import { setText } from "./dom.mjs";
-import { getJSON } from "./net.mjs";
+import { getJSON, LOGIN_WORDS, loginEnded } from "./net.mjs";
 
 export const PULSE = "/ui/api/pulse";
 export const EVERY_MS = 5000; // a poll while the tab is shown
@@ -23,7 +23,7 @@ export const FAILS_BEFORE_FALLBACK = 3;
  * @typedef {{h: string, d: string, t: string, ron?: boolean}} FootRow
  * @typedef {{t: string, h: string, c: string, title: string, bar: boolean, k?: string, a?: string}} RunPill
  * @typedef {{pos: string, job: string, label: string, chip: boolean, state: string, src: string, time: string,
- *   log: boolean, since: string|null, started: number|null}} QueueRow
+ *   log: boolean, since: string|null, started: number|null, age?: number|null}} QueueRow
  * @typedef {{v: number, gen: string, state: string, running: RunPill|null,
  *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null},
  *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, act?: {done: boolean, started: number}|null}} Pulse
@@ -106,6 +106,27 @@ function showUpdated(spot) {
   spot.append(a);
 }
 
+/**
+ * Say once, beside the heading (or at the top of the page's main part), that the login has ended: pulse stops, and
+ * the sidebar would otherwise stop updating without a word.
+ * @param {HTMLElement | null} spot
+ */
+function showLoginEnded(spot) {
+  let at = spot;
+  if (!at) {
+    at = document.createElement("p");
+    at.setAttribute("role", "status");
+    document.querySelector("main")?.prepend(at);
+  }
+  at.className = "live-upd live-login";
+  at.replaceChildren();
+  at.append(`${LOGIN_WORDS} `);
+  const a = document.createElement("a");
+  a.href = location.pathname + location.search;
+  setText(a, "Reload");
+  at.append(a);
+}
+
 function start() {
   if (!document.querySelector('nav[aria-label="Main"]')) {
     return; // a bare page (the login, a confirm) has no sidebar to keep current
@@ -118,13 +139,14 @@ function start() {
   let gen = "";
   let fails = 0;
   let fellBack = false;
+  let loggedOut = false;
   /** @type {ReturnType<typeof setTimeout>|undefined} */
   let timer;
   const spot = wait ? null : updatedSpot();
 
   const schedule = () => {
     clearTimeout(timer);
-    if (!document.hidden) {
+    if (!document.hidden && !loggedOut) {
       timer = setTimeout(poll, nextDelay(base, fails));
     }
   };
@@ -147,7 +169,17 @@ function start() {
           fn(p);
         }
       }
-    } catch {
+    } catch (e) {
+      if (loginEnded(e)) {
+        // a 401: asking again won't help until the owner logs in. Said once; the page's own refresh still runs
+        loggedOut = true;
+        showLoginEnded(spot);
+        if (every > 0 && !fellBack) {
+          fellBack = true;
+          setTimeout(() => location.reload(), every * 1000);
+        }
+        return;
+      }
       fails += 1;
       // pulse can't be read: a page that asked to reload does, as its refresh would have (once)
       if (fails >= FAILS_BEFORE_FALLBACK && every > 0 && !fellBack) {
@@ -161,7 +193,7 @@ function start() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       clearTimeout(timer);
-    } else {
+    } else if (!loggedOut) {
       poll();
     }
   });

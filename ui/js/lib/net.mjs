@@ -32,6 +32,40 @@ export const JS_POSTS = Object.freeze([
 /** The request header that marks a request as sent by page script: service.py SCRIPT_HEADER. */
 export const SCRIPT_HEADER = "X-Optimizearr-Fetch";
 
+/** What the page says when the server answers 401: the login cookie has ended (or was never sent). */
+export const LOGIN_WORDS = "Your login has ended. Reload the page to log in again.";
+
+/** A read or a press the server answered with an error status. */
+export class HttpError extends Error {
+  /**
+   * @param {string} message
+   * @param {number} status
+   */
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * The words for a press or a read the server refused by its status: 401 says to log in again, else the fallback.
+ * @param {number} status
+ * @param {string} fallback
+ * @returns {string}
+ */
+export function statusWords(status, fallback) {
+  return status === 401 ? LOGIN_WORDS : fallback;
+}
+
+/**
+ * Whether an error from getJSON is the server's 401 (the login has ended).
+ * @param {unknown} e
+ * @returns {boolean}
+ */
+export function loginEnded(e) {
+  return e instanceof HttpError && e.status === 401;
+}
+
 const URL_BASE_RX = /^(?:\/[A-Za-z0-9._~-]{1,64}){0,4}$/;
 const READ_RX = /^\/(?:api|ui\/api)\/[A-Za-z0-9._~/-]{1,200}$/;
 
@@ -62,15 +96,16 @@ export async function getJSON(path, params) {
     headers: { Accept: "application/json" },
   });
   if (!r.ok) {
-    throw new Error(`${path}: HTTP ${r.status}`);
+    throw new HttpError(`${path}: HTTP ${r.status}`, r.status);
   }
   return r.json();
 }
 
 /**
  * POST a form to a route in JS_POSTS, same origin only. The server checks the route, the login and the form again.
+ * A field that repeats (a bulk bar's ticked rows, all named id) is sent as pairs: every one of them goes.
  * @param {string} path one of JS_POSTS
- * @param {Record<string, string>} fields
+ * @param {Record<string, string> | [string, string][]} fields
  * @returns {Promise<Response>}
  */
 export function postForm(path, fields) {

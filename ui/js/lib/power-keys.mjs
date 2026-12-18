@@ -162,6 +162,8 @@ function offer(el, what) {
   const menu = el.closest(".rmenu")?.querySelector("input.rmr");
   if (menu instanceof HTMLInputElement && !menu.checked) {
     menu.checked = true; // the row's More menu (a toggle, never a form field)
+    // as a press of the toggle would: quick-menus.mjs sets its aria-expanded and closes the other row menus
+    menu.dispatchEvent(new Event("change", { bubbles: true }));
   }
   el.focus();
   setText(say, `${what}: press Enter to press it, Escape to leave it.`);

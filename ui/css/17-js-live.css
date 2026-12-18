@@ -9,3 +9,4 @@ html.js a.norefresh{display:none}
 .live-upd a{color:var(--link)}
 /** the Logs page's live tail and the Working… page's count: one muted line */
 .live-note{font-size:var(--fs-meta);color:var(--mut);margin:6px 0 0}
+.live-upd.live-login{white-space:normal}
