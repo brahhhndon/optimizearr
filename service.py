@@ -18147,6 +18147,64 @@ def fix_split_html(split):
             f"<span class=sr>{_e(words)}</span></span>")
 
 
+def nav_badge(u, badges):
+    """a sidebar link's own count from nav_state's badges: (n, color), or None (To fix has its own, nav_badge_spec)"""
+    b = (badges or {}).get(u)
+    if u != "/fix" and b and _int(b[0]) > 0 and b[1] in _BADGE_RANK:
+        return _int(b[0]), b[1]
+    return None
+
+
+def nav_badge_spec(u, fix_count, badges):
+    """the badge one sidebar link shows, as data: nav_html draws it (nav_badge_html) and the page script redraws it
+    from pulse (pulse_view), so both say the same. None, {"n", "c" (color), "w" (words)}, {"split": [broken now, more],
+    "w"} for To fix (Status' split, 1.0.5), or {"ring": [done, of]} for Setup's progress"""
+    badges = badges or {}
+    spec = None
+    if u == "/fix" and fix_count:
+        spec = {"n": int(fix_count), "c": "bad", "w": plural(int(fix_count), "problem") + " to fix"}
+    if u == "/fix" and isinstance(badges.get("fix_split"), tuple):
+        # Status' own split replaces the one number (1.0.5)
+        words = split_words(badges["fix_split"])
+        spec = {"split": [_int(x) for x in badges["fix_split"]], "w": words} if words else None
+    b = nav_badge(u, badges)
+    if b:
+        spec = {"n": b[0], "c": b[1], "w": badge_words(u, badges.get(u), b)}
+    # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
+    sp = badges.get("setup") if u == "/setup" else None
+    if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
+        spec = {"ring": [_int(sp[0]), _int(sp[1])]}
+    return spec
+
+
+def nav_group_spec(g, urls, badges):
+    """a sidebar section's badge: its pages' counts added up, in the worst color, with each page's words. None: none"""
+    bs = [(u, b) for u, b in ((u, nav_badge(u, badges)) for u in urls) if b]
+    if not bs:
+        return None
+    worst = max((b[1] for _, b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
+    k = sum(b[0] for _, b in bs)
+    # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
+    return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + "; ".join(
+        badge_words(u, (badges or {}).get(u), b) for u, b in bs)}
+
+
+def nav_badge_html(spec):
+    """a nav_badge_spec / nav_group_spec as the sidebar's markup ("" for None)"""
+    if not spec:
+        return ""
+    if "split" in spec:
+        return fix_split_html(tuple(spec["split"]))
+    if "ring" in spec:
+        d, t = (_int(x) for x in spec["ring"])
+        pc = round(d / t * 100) if t else 0
+        return (f" <span class='n mut' title='{d} of {t} setup steps done'>"
+                f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{d}/{t}</span>")
+    # the number to see, and the sentence (its hover text) for a screen reader
+    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'><span aria-hidden=true>{spec['n']}</span>"
+            f"<span class=sr>{_e(spec['w'])}</span></span>")
+
+
 def nav_html(current=None, fix_count=None, badges=None):
     """the sidebar: current's link gets aria-current=page (a hub tab lights its hub's link); fix_count (an int) is
     shown on To fix; badges: {path: (n, color)} for Queue (info), Changes (warn) and Apps (bad or warn). Sections fold
@@ -18162,31 +18220,12 @@ def nav_html(current=None, fix_count=None, badges=None):
     here = nav_link_of(current)
 
     def badge(u):
-        b = badges.get(u)
-        if u != "/fix" and b and _int(b[0]) > 0 and b[1] in _BADGE_RANK:
-            return _int(b[0]), b[1]
-        return None
-
-    def bspan(n, color, what):
-        # the number to see, and the sentence (its hover text) for a screen reader
-        return (f" <span class='n {color}' title='{_e(what)}'><span aria-hidden=true>{n}</span><span class=sr>"
-                f"{_e(what)}</span></span>")
+        return nav_badge(u, badges)
 
     def a(u, t):
         cur = " aria-current=page" if u == here else ""
-        n = bspan(int(fix_count), "bad", plural(int(fix_count), "problem") + " to fix") \
-            if u == "/fix" and fix_count else ""
-        if u == "/fix" and isinstance(badges.get("fix_split"), tuple):
-            n = fix_split_html(badges["fix_split"])        # Status' own split replaces the one number (1.0.5)
         b = badge(u)
-        if b:
-            n = bspan(b[0], b[1], badge_words(u, badges.get(u), b))
-        # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
-        sp = badges.get("setup") if u == "/setup" else None
-        if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
-            pc = round(_int(sp[0]) / _int(sp[1]) * 100)
-            n = (f" <span class='n mut' title='{_int(sp[0])} of {_int(sp[1])} setup steps done'>"
-                 f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{_int(sp[0])}/{_int(sp[1])}</span>")
+        n = nav_badge_html(nav_badge_spec(u, fix_count, badges))
         dim = ""
         if u in off and u != here:
             word = "off" if " is off" in str(off[u]) else "not set up"
@@ -18204,15 +18243,7 @@ def nav_html(current=None, fix_count=None, badges=None):
     def group(i, g, links):
         icon = NAV_GROUP_ICON.get(g, "")
         # each page's own number (Apps' doesn't hold the flagged indexers: Indexers has its own, M28)
-        urls = [u for u, _ in links]
-        bs = [b for b in (badge(u) for u in urls) if b]
-        n = ""
-        if bs:
-            worst = max((b[1] for b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
-            k = sum(b[0] for b in bs)
-            # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
-            n = bspan(k, worst, f"{k} in {g} to look at: " + "; ".join(
-                badge_words(u, badges.get(u), b) for u, b in ((u, badge(u)) for u in urls) if b))
+        n = nav_badge_html(nav_group_spec(g, [u for u, _ in links], badges))
         op = " open" if current is None or g == sec else ""
         cur = " cur" if g == sec else ""
         return (f"<details class='grp g{i}{cur}'{op}><summary class='gp gi-{icon}'>{_e(g)}{n}</summary>"
@@ -18244,6 +18275,15 @@ def menu_fix_count(fix_count=None, badges=None):
     """1.0.8 (B24): the To fix count beside the Menu button, where the sidebar is folded (below 1024 px): a link to
     To fix with the number, so a phone keeps the at-a-glance count the sidebar gives. Status' own split (broken now,
     more problems) when it has one, else the one number; nothing at 0"""
+    sp = menu_fix_spec(fix_count, badges)
+    if not sp:
+        return ""
+    return (f"<a class='mfix {sp['c']}' href='/fix' title='{_e(sp['w'])}'><span aria-hidden=true>{sp['n']:,}</span>"
+            f"<span class=sr>{_e(sp['w'])}</span></a>")
+
+
+def menu_fix_spec(fix_count=None, badges=None):
+    """menu_fix_count's number, color and words as data (pulse_view sends it to the page script). None at 0"""
     split = (badges or {}).get("fix_split")
     if isinstance(split, tuple) and len(split) == 2:
         b, m = (_int(x) for x in split)
@@ -18251,34 +18291,39 @@ def menu_fix_count(fix_count=None, badges=None):
     else:
         n = _int(fix_count) if fix_count is not None else 0
         color, words = "bad", plural(n, "problem") + " to fix"
-    if n <= 0:
-        return ""
-    return (f"<a class='mfix {color}' href='/fix' title='{_e(words)}'><span aria-hidden=true>{n:,}</span>"
-            f"<span class=sr>{_e(words)}</span></a>")
+    return {"n": n, "c": color, "w": words} if n > 0 else None
 
 
 def nav_foot(foot):
     """1.0.8 (F24): the sidebar's foot, the three things worth seeing from every page, each a link with a dot and a
     word (never the color alone): the upgrade search's state, Report only (amber while it is on: nothing is sent)
     and the free space with Trends' forecast. foot: nav_state's {"sweep": word, "report_only": bool, "disk": {...}}"""
+    rows = [f"<a href='{r['h']}'{' class=ron' if r.get('ron') else ''}><i class='dot {r['d']}' aria-hidden=true></i>"
+            f"{_e(r['t'])}</a>" for r in nav_foot_rows(foot)]
+    return f"<div class=nfoot aria-label='At a glance' role=group>{''.join(rows)}</div>" if rows else ""
+
+
+def nav_foot_rows(foot):
+    """nav_foot's rows as data, [{"h": its fixed link, "d": the dot's color, "t": its words, "ron": Report only on}]:
+    nav_foot draws them, and the page script redraws them from pulse (pulse_view)"""
     if not isinstance(foot, dict):
-        return ""
+        return []
     rows = []
     sw = foot.get("sweep")
     if isinstance(sw, str) and sw:
         dot = "ok" if sw == "running" else "bad" if sw == "error" else "warn" if sw == "stopping" else ""
-        rows.append(f"<a href='/search#sweep'><i class='dot {dot}' aria-hidden=true></i>Upgrade search: {_e(sw)}</a>")
+        rows.append({"h": "/search#sweep", "d": dot, "t": f"Upgrade search: {sw}"})
     if "report_only" in foot:
         on = bool(foot["report_only"])
-        rows.append(f"<a href='/settings?tab=general#report-only'{' class=ron' if on else ''}><i class='dot "
-                    f"{'warn' if on else ''}' aria-hidden=true></i>Report only: {'on' if on else 'off'}</a>")
+        rows.append({"h": "/settings?tab=general#report-only", "d": "warn" if on else "",
+                     "t": f"Report only: {'on' if on else 'off'}", "ron": on})
     dl = foot.get("disk")
     if isinstance(dl, dict) and isinstance(dl.get("free"), (int, float)):
         days = dl.get("days")
         soon = days is not None and days < DISK_SOON_DAYS
-        rows.append(f"<a href='/trends'><i class='dot {'warn' if soon else ''}' aria-hidden=true></i>Disk: "
-                    f"{_e(size_text(dl['free']))} free" + (f", {_e(weeks_text(days))} left" if soon else "") + "</a>")
-    return f"<div class=nfoot aria-label='At a glance' role=group>{''.join(rows)}</div>" if rows else ""
+        rows.append({"h": "/trends", "d": "warn" if soon else "",
+                     "t": f"Disk: {size_text(dl['free'])} free" + (f", {weeks_text(days)} left" if soon else "")})
+    return rows
 
 
 MEDIA_SERVERS = ("plex",) + tuple(arrtool.MS_KINDS)
@@ -18332,16 +18377,25 @@ def hub_tabs(title, current=None):
 
 def running_html(running):
     """the header's pill naming the job (or the upgrade search) running now, and a thin moving bar under the header"""
-    if not running:
+    sp = running_spec(running)
+    if not sp:
         return ""
+    return (("<span class=runbar aria-hidden=true></span>" if sp["bar"] else "") +
+            f"<a class='pill {sp['c']} runpill' href='{_e(sp['h'])}' title='{_e(sp['title'])}'>{_e(sp['t'])}</a>")
+
+
+def running_spec(running):
+    """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar}), or None:
+    the page script redraws the pill from pulse (pulse_view)"""
+    if not running:
+        return None
     r = str(running)[:40]
     if r == "upgrade search":
-        return ("<a class='pill p-mut runpill' href='/search#sweep' title='The upgrade search is running: it searches a few "
-                "titles at a time, all day'>Searching for upgrades</a>")
+        return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False,
+                "title": "The upgrade search is running: it searches a few titles at a time, all day"}
     job = next((n for n in JOB_ORDER if job_label(n)[0] == r or n == r), None)
-    href = f"/system/tasks#job-{job}" if job else "/system/tasks"
-    return (f"<span class=runbar aria-hidden=true></span><a class='pill p-run runpill' href='{_e(href)}' "
-            f"title='Running now: {_e(r)}'>Running: {_e(r)}</a>")
+    return {"t": f"Running: {r}", "h": f"/system/tasks#job-{job}" if job else "/system/tasks", "c": "p-run",
+            "bar": True, "title": f"Running now: {r}"}
 
 
 _REFRESH_RX = re.compile(r"<meta http-equiv=refresh content=\d+>")
