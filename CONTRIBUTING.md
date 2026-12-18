@@ -65,7 +65,9 @@ hash instead):
 - any `http:`, `https:` or `//` address: script talks only to its own page;
 - `postMessage`, `WebSocket`, `sendBeacon`, `XMLHttpRequest`, and `fetch` anywhere but `lib/net.mjs`.
 
-**Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...`. `postForm` posts
+**Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...` and
+`/ui/api/pulse` (the live updates' poll); `openStream` opens the one stream, `/ui/api/log-stream` (a log's new lines,
+with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` posts
 only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in service.py (a test compares them), and sends the
 `X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
 carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
