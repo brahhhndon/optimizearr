@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  andList,
+  chartRange,
   cutsAfter,
   holdsAll,
   matchPages,
@@ -9,6 +11,7 @@ import {
   parseVals,
   placeBetween,
   polyPoints,
+  sameLines,
   valueText,
   visibleRange,
   WHATIF_BUSY,
@@ -163,4 +166,27 @@ test("a What if the server turned away as busy says so in plain words", () => {
     "Can't show this here (/api/what-if: HTTP 400). What if says why.",
   );
   assert.equal(whatIfFailWords("x"), "Can't show this here (the read failed). What if says why.");
+});
+
+test("the Trends chart's y axis: counts from 0, free space its own span, never one number twice", () => {
+  assert.deepEqual(chartRange([3, 12, 7], "misscored"), { lo: 0, hi: 12 });
+  assert.deepEqual(chartRange([0, 0], "cutoff"), { lo: 0, hi: 1 });
+  assert.deepEqual(chartRange([5e12, 8e12], "free"), { lo: 5e12, hi: 8e12 });
+  const flat = chartRange([5e12, 5e12], "free");
+  assert.ok(flat.hi > flat.lo);
+  assert.deepEqual(chartRange([], "misscored"), { lo: 0, hi: 1 });
+});
+
+test("lines drawn on top of each other are named, in groups", () => {
+  const lines = [
+    { lib: "radarr", vals: [3, 2] },
+    { lib: "anime", vals: [0, 0] },
+    { lib: "4k", vals: [0, 0] },
+    { lib: "sonarr", vals: [3, 1] },
+  ];
+  assert.deepEqual(sameLines(lines), [["anime", "4k"]]);
+  assert.deepEqual(sameLines(lines.slice(0, 1)), []);
+  assert.equal(andList(["a"]), "a");
+  assert.equal(andList(["a", "b"]), "a and b");
+  assert.equal(andList(["a", "b", "c"]), "a, b and c");
 });

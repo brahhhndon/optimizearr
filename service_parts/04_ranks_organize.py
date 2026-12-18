@@ -458,7 +458,7 @@ def _org_place_select(places, name, aria, current=None):
 
 def _org_actions(r, v):
     """a row's buttons: Up, Down and Place for the owner's rows (their own ranks: the custom-tier gate; legacy labels:
-    the Rank it like staging), a link for this version's ranks"""
+    the Rank it like staging); none for this version's ranks (their name is the link to their groups)"""
     lib, places = v["library"], v["places"]
     if r["kind"] == "own" and not r.get("gone"):
         sc = r["after"] if r.get("after") is not None else r["score"]
@@ -495,8 +495,8 @@ def _org_actions(r, v):
                    f"<button class=small aria-label='Stage the place of {_e(r.get('tag') or r['key'])}'>Place</button>"
                    "</form>")
         return "<div class=btnrow>" + "".join(out) + "</div>"
-    if r["kind"] in ("rank", "x264"):
-        return (f"<a class=small href='{_e(page_url('/tiers', lib=lib, q=r['cf']))}'>Its groups on Ranks →</a>")
+    # a rank of this version's (an x265 or x264 rank): its name is the link to its groups on Ranks (B13, 1.1.0 review),
+    # so the row has no button of its own
     return ""
 
 
@@ -583,6 +583,7 @@ def render_organizer(v, note="", err=""):
               "Nothing changes in Radarr or Sonarr until you plan and Apply there.")],
         more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
               "Up and Down go to the next place: just above or just below a rank, or the cutoff.",
+              "A rank's name opens its groups on Ranks.",
               "File counts come from the last library audit"
               + (f" ({v['files_at']})" if v.get("files_at") else "") + "; cutoffs from the last Apps check"
               + (f" ({v['fleet_at']})" if v.get("fleet_at") else "") + ". Nothing here calls Radarr or Sonarr."]))
@@ -620,7 +621,11 @@ def render_organizer(v, note="", err=""):
         movable = (r["kind"] == "own" and not r.get("gone")) or (r["kind"] == "legacy" and not r.get("fixed"))
         cls += (f" data-score={_int(sc)} data-files={_int(fl)} data-name='{_e(r['name'])}'"
                 + (" data-move=1" if movable else ""))
-        out.append(f"<tr{cls}><td><b>{_e(r['name'])}</b>{extra}</td><td>{_e(kind)}</td>"
+        name = f"<b>{_e(r['name'])}</b>"
+        if r["kind"] in ("rank", "x264") and r.get("cf"):
+            name = (f"<a class=rkn href='{_e(page_url('/tiers', lib=lib, q=r['cf']))}' title='Its groups on Ranks'>"
+                    f"{name}</a>")
+        out.append(f"<tr{cls}><td>{name}{extra}</td><td>{_e(kind)}</td>"
                    f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:

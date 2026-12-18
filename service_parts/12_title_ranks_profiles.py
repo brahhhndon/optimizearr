@@ -1106,7 +1106,8 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
     notes = d.get("notes") or {}
     out.append(tiers_lead(d, lib, vs))
-    out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p><p class=mut>{OWN_ARR_NOTE}</p>")
+    # B12 (1.1.0 review): the studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
+    out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>")
     out.append(f"<p class=mut>Your legacy labels, your own ranks and the cutoff, placed by score, with file counts "
                f"before and after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a></p>")
     # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone

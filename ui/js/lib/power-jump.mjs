@@ -209,8 +209,30 @@ function jump(form, box) {
   });
 }
 
+// B11 (1.1.0 review): with script the box also jumps to pages, so it says so; a phone gets the short words that fit.
+// Without script the server's words stay ("Find a title or release name"): that is all the box does then
+const JUMP_WORDS = "Jump to a page or title";
+const JUMP_WORDS_SHORT = "Find or jump to";
+
+/**
+ * the box's words with script on, and its "/" key hint (shown on a wide screen while the box is empty, by CSS)
+ * @param {HTMLInputElement} box
+ */
+function say(box) {
+  const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
+  box.placeholder = narrow ? JUMP_WORDS_SHORT : JUMP_WORDS;
+  box.setAttribute("aria-label", "Jump to a page or a title, or find a release name");
+  const hint = document.createElement("kbd");
+  hint.className = "jumpk";
+  hint.setAttribute("aria-hidden", "true");
+  hint.title = "Press / to go to this box";
+  setText(hint, "/");
+  box.after(hint);
+}
+
 const form = document.querySelector("header.top form.find");
 const box = form?.querySelector("input[name=q]");
 if (form instanceof HTMLFormElement && box instanceof HTMLInputElement) {
+  say(box);
   jump(form, box);
 }

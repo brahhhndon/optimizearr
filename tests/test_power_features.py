@@ -213,7 +213,11 @@ class Marks(unittest.TestCase):
         self.assertIn("<form method=get action='/what-if' class=whatif>", h)
         self.assertNotIn("method=post", h.lower())
         self.assertIn("<input type=hidden name=lib value='radarr'>", h)
-        self.assertIn("<div class=wipo aria-live=polite></div>", h)
+        # B12 (1.1.0 review): one name and button word with the What if tab, and an example answer before any ask
+        self.assertIn("<h2>What if</h2>", h)
+        self.assertIn("<button>Show</button>", h)
+        self.assertNotIn("Preview", h)
+        self.assertIn("<div class=wipo aria-live=polite>" + S.WHATIF_EXAMPLE + "</div>", h)
         # one Managed library: no library field (What if's own rule)
         self.assertNotIn("name=lib", S.whatif_preview_html(["prof"], None, "radarr", ["radarr"]))
         self.assertIn("PREVIEW-HERE", S.render_tiers(

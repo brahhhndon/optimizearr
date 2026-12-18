@@ -144,7 +144,7 @@ class Summary(unittest.TestCase):
                                    ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
                           f"value='{c}'><button class='{cls}' aria-label='{label}{rec}: PMTP - Example in "
-                          f"binhex-radarr'>{label}</button>", warn)
+                          f"binhex-radarr'>{'✓ ' if rec else ''}{label}</button>", warn)     # D26: a ✓ on the recommended
         self.assertNotIn("value='later'", warn)                           # the default needs no button
         self.assertIn("name='all' value='recommended'", warn)
         self.assertNotIn("Keep all of these", warn)
@@ -275,7 +275,7 @@ class BeforeAndAfterApply(unittest.TestCase):
 
     def test_rule_of_thumb_and_the_delete_table_lead(self):
         h = page()
-        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is</button>"))
+        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">✓ Keep it scored as it is</button>"))
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0 in those profiles", h)
         self.assertNotIn("<code>keep_formats</code>", h)        # no config keys in the page's words (round 26)
         d = S.render_format_deletes([{"instance": "r", "name": "Old", "why": "x", "scored": ["HD"]}])

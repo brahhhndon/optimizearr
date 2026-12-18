@@ -56,6 +56,14 @@ to an arr or a client, and nothing turns itself on.
 - **What if** preview on Ranks, answered in place.
 - **Long lists** (Storage's space hogs, Upgrades) draw only the rows on screen, with a filter and a **Show every row**
   button.
+- Jump to says so in the header box ("Jump to a page or title"), with a `/` hint on a wide screen. Help points to
+  `?` for the keys.
+- Trends' chart has a key: each library's button shows its line's color and dash. The chart has its top and bottom
+  values, its first and last day and a caption saying what it plots, and it uses the card's full width.
+- What if has one name and one **Show** button on both tabs, its longer notes under **More about this**, and an
+  example of an answer.
+- Ranks → Organize: a rank's name links to its groups, so the rows lose their repeated link. With script a row's
+  place list and Place fold into one **Place ▾**. Each cutoff line runs unbroken across its row.
 
 **Faster pages**
 - The To fix list, the problem count and the sidebar are worked out once per change, not on every request, and an
@@ -119,9 +127,17 @@ to an arr or a client, and nothing turns itself on.
   only, and works with script off too. Settings' theme clears the cookie, so the browser follows Settings → General
   again.
 - The theme switch shows on phones too.
+- The theme switch has its own icon for each state. Settings' theme is a screen with a gear, no longer the sliders
+  of Changes. A wide screen shows a short word beside it (Dark, Light, Auto, Settings).
+- Settings → General says when this browser uses its own theme from the header switch, and which one.
 - A read-only viewer can use the theme switch and Full width. Each changes only that viewer's own browser.
 - The theme switch no longer carries a refused address back into the page (a log page opened with a bad job name).
 - Add a notification target sends only the fields of the type you picked.
+
+**Polish**
+- The recommended choice on Changes has a ✓ in its words, not only a green outline.
+- A bulk bar's buttons stay readable before a row is ticked, and a filter's selected segment is clearly marked.
+- Light theme: card edges stand out from the page.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

@@ -34,6 +34,8 @@ function preview(sec) {
   /** @type {HTMLSelectElement} */
   const tier = t;
   sec.hidden = false;
+  // the server's example answer (B12): shown again whenever nothing is asked
+  const example = Array.from(out.childNodes);
   let asked = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -44,6 +46,10 @@ function preview(sec) {
    */
   function say(lines, link) {
     out.replaceChildren();
+    if (!lines.length && !link) {
+      out.append(...example);
+      return;
+    }
     for (const l of lines) {
       const p = document.createElement("p");
       setText(p, l);
@@ -128,7 +134,7 @@ function preview(sec) {
   for (const sel of form.querySelectorAll("select:not([name=tier])")) {
     sel.addEventListener("change", soon);
   }
-  // Preview answers here; the form's own GET (What if) is still a link away under the answer
+  // Show answers here; the form's own GET (What if) is still a link away under the answer
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     clearTimeout(timer);

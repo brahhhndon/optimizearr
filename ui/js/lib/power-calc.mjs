@@ -208,6 +208,53 @@ export function polyPoints(vals, lo, hi, w, h, n) {
 }
 
 /**
+ * The Trends chart's value range (its y axis): a count starts at 0, so a line's height reads as its size; free space
+ * spans its own values. A flat range is widened, so the axis's two labels never say the same number.
+ * @param {number[]} vals every shown series' values
+ * @param {string} series misscored, cutoff or free
+ * @returns {{ lo: number, hi: number }}
+ */
+export function chartRange(vals, series) {
+  const ok = vals.filter(Number.isFinite);
+  if (!ok.length) {
+    return { lo: 0, hi: 1 };
+  }
+  let lo = Math.min(...ok);
+  let hi = Math.max(...ok);
+  if (series !== "free") {
+    lo = Math.min(0, lo);
+  }
+  if (hi <= lo) {
+    hi = lo + (series === "free" ? Math.max(1e9, Math.abs(lo) * 0.01) : 1);
+  }
+  return { lo, hi };
+}
+
+/**
+ * Lines drawn on top of each other: the libraries whose shown values are all the same, in groups of two or more.
+ * @param {{ lib: string, vals: number[] }[]} lines
+ * @returns {string[][]}
+ */
+export function sameLines(lines) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
+  for (const l of lines) {
+    const k = l.vals.join(",");
+    by.set(k, [...(by.get(k) || []), l.lib]);
+  }
+  return [...by.values()].filter((g) => g.length > 1);
+}
+
+/**
+ * Libraries named in a sentence: "a", "a and b", "a, b and c".
+ * @param {string[]} names
+ * @returns {string}
+ */
+export function andList(names) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
  * A number as the page writes it: 1,234; a size in bytes as TB or GB.
  * @param {number} v
  * @param {string} series

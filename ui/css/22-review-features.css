@@ -1,0 +1,40 @@
+/** Optimizearr's stylesheet, part 22: the 1.1.0 screenshot review's fixes to the new features (B8-B13, D26, D28).
+    Rules for what only script makes sit under html.js; the rest works with script off too. */
+/** B8: the theme switch's short word beside its icon on a wide screen (a phone keeps the 40 px icon alone) */
+header.top .hl form.thm>button.thm>span.thw{display:none}
+@media (min-width:1100px){header.top .hl form.thm>button.thm{width:auto;gap:6px;padding:0 10px 0 9px}header.top .hl form.thm>button.thm>span.thw{display:inline;font-size:13px;font-weight:500;line-height:1}}
+/** B11: Jump to's "/" key hint at the right end of the header box: a wide screen, while the box is empty and not
+    focused (power-jump.mjs adds it after the box) */
+html.js header.top form.find kbd.jumpk{display:none}
+@media (min-width:1100px){html.js header.top form.find kbd.jumpk{display:block;position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:0 6px;font-family:inherit;font-size:12px;font-weight:500;line-height:18px;color:var(--sidemut);border:1px solid var(--sideline2);border-radius:4px;pointer-events:none}html.js header.top form.find input:is(:focus,:not(:placeholder-shown))+kbd.jumpk{display:none}html.js header.top form.find input{padding-right:30px}}
+/** B9: Trends' larger chart: the full card width (no inset), the top and bottom values left of it, the first and last
+    day under it, a faint grid, a dash per line (so lines on top of each other, or seen without color, stay apart),
+    and each library's toggle showing its line's sample (power-trends.mjs) */
+html.js .tchart .tcplot{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:200px auto;column-gap:8px;margin:4px 0 0}
+html.js .tchart .tcy{grid-column:1;grid-row:1;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}
+html.js .tchart .tcsvg{grid-column:2;grid-row:1;width:100%;height:200px;max-height:none}
+html.js .tchart .tcx{grid-column:2;grid-row:2;display:flex;justify-content:space-between;margin-top:4px;font-size:12px}
+html.js .tchart .tcgrid{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+html.js .tchart .tcl.c1{stroke-dasharray:9 4}
+html.js .tchart .tcl.c2{stroke-dasharray:2 4}
+html.js .tchart .tcl.c3{stroke-dasharray:12 4 2 4}
+html.js .tchart .tcl.c4{stroke-dasharray:5 5}
+html.js .tchart .tcl.c5{stroke-dasharray:1 3 1 7}
+html.js .tchart button.tcleg{display:inline-flex;align-items:center;gap:6px}
+html.js .tchart svg.tcsw{flex:none;width:24px;height:8px;overflow:visible}
+html.js .tchart .tccap{margin:10px 0 0}
+/** B13: Organize. With script a row's place list and Place fold into one "Place ▾" (power-rank.mjs). Each cutoff
+    line is drawn once across the whole row (a border on a collapsed table breaks where the row above has column
+    edges) */
+html.js section.organize form.lgpick.folded{display:none}
+section.organize tr.cutrow>td{border-top-color:transparent;border-bottom-color:transparent;border-top-style:solid;border-bottom-style:solid;background-image:linear-gradient(90deg,var(--accent) 7px,transparent 7px),linear-gradient(90deg,var(--accent) 7px,transparent 7px);background-size:12px 2px,12px 2px;background-repeat:repeat-x;background-position:0 0,0 100%}
+section.organize tr.cutrow.ghost>td{border-top-color:transparent;border-bottom-color:transparent;border-top-style:solid;border-bottom-style:solid;background-image:linear-gradient(90deg,var(--line2) 5px,transparent 5px),linear-gradient(90deg,var(--line2) 5px,transparent 5px);background-size:9px 1px,9px 1px}
+/** D26: the recommended choice on Changes says so in its words too (a ✓, fmtkeep_buttons), not by its green alone */
+/** D28: a bulk bar's buttons before a row is ticked read as off (dashed, the muted text at about 5:1), not faded to
+    about 2.5:1; and the selected segment of a segmented filter is marked by more than a faint ring: a stronger ring
+    and an accent bar under its words */
+section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole):not(.zz),section:not(:has(input.bsel:checked)) form#bulk-ls button:not(.zz){opacity:1;background:transparent;border-style:dashed;border-color:var(--line2);color:var(--mut);box-shadow:none}
+div.qf>a[aria-current=page]{box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent),0 1px 2px var(--sh1)}
+/** B11: Help's Keys line */
+#start kbd{padding:0 5px;border:1px solid var(--line2);border-radius:4px;background:var(--surf2);font-family:inherit;font-size:13px}
+/*@light review22*/

@@ -4249,7 +4249,7 @@ def _render_config_tab(tab, v, auth):
             f"<option value={t}{' selected' if t == cur else ''}>{lbl}</option>"
             for t, lbl in (("dark", "Dark"), ("light", "Light"), ("auto", "Auto (follow the browser)"))) +
             "</select>" + help_line("Dark is the default. Auto turns light when the browser or system asks for it.") +
-            "</label>")
+            theme_cookie_note(getattr(PAGE_PREFS, "theme", None)) + "</label>")
         # C20 (1.0.8): Page width is a field of this card (one Save), not a card and a Set button of its own; it is
         # kept in this browser only (a cookie), never in the config
         out.append(width_field(getattr(PAGE_PREFS, "wide", False)))
