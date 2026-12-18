@@ -167,7 +167,9 @@ python3 docs/screenshots/make.py                          # browse it on http://
 python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
 ```
 
-It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. Never put real titles from your own
+It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. A shot in `SHOTS` with steps (scroll
+to a section, type, press a key, drag, rest the pointer) is taken with the page script on, over the layout
+check's DevTools driver (`drive()` in `make.py`); the rest use Chrome's own `--screenshot`. Never put real titles from your own
 library, host names or IP addresses in a screenshot.
 
 For reviews, two flags make the demo look like a real-sized install (not for the README):

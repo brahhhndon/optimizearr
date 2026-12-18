@@ -27,6 +27,77 @@ def tearDownModule():
     DEMO.close()
 
 
+class LadderMap(unittest.TestCase):
+    """1.1.0 review A5: the demo's plan carries arrtool's ladder map, so /wizard?map=1 shows each library's formats,
+    not the "made before this page could read it" line"""
+    def test_every_library_has_a_map(self):
+        with open(DEMO.svc.plan_result["file"]) as fh:
+            plan = json.load(fh)
+        for n, v in plan["instances"].items():
+            m = v["ops"].get("ladder_map")
+            self.assertIsInstance(m, dict, n)
+            self.assertTrue(m["formats"], n)
+        by = {f["name"]: f for f in plan["instances"]["radarr"]["ops"]["ladder_map"]["formats"]}
+        self.assertEqual((by["x265 Sev"]["fate"], by["x265 Sev"]["to"]), ("renamed", "x265 SEV"))
+        self.assertEqual(by["x264 Tier 2"]["fate"], "replaced")
+        self.assertEqual(by["HD Bluray Tier 01"]["fate"], "kept_scored")
+        self.assertEqual(M.T.count_ops(plan["instances"]["radarr"]["ops"]), 3)     # a record, never a change
+        son = {f["name"]: f for f in plan["instances"]["sonarr"]["ops"]["ladder_map"]["formats"]}
+        compact = son["x265 Tier 8 compact (Edge2020, Vyndros)"]["scores"]
+        self.assertIn(["1080p", 600, 800], compact)
+
+    def test_the_map_page_reads_it(self):
+        words = text(get(DEMO.port, "/wizard?map=1")[1])
+        self.assertNotIn("made before this page could read it", words)
+        self.assertIn("Becomes the ladder's x265 SEV", words)
+
+
+class DrivenShots(unittest.TestCase):
+    """1.1.0 review A6 and B14: section shots are scrolled in the window itself (no frame, so no frame scrollbar
+    strip), and the shots of the page script are driven over DevTools with fixed steps"""
+    KINDS = {"at": 1, "type": 2, "key": 3, "drag": 2, "hover": 2, "wait": 1}
+
+    def test_no_shot_uses_a_frame(self):
+        for name, path, *_ in M.SHOTS:
+            self.assertFalse(path.startswith("/__at"), name)          # (the phone shot frames a 390 px page)
+        self.assertNotIn("<iframe", get(DEMO.port, "/__at?u=/tiers&id=x")[1])     # the frame wrapper is gone
+
+    def test_steps_are_known(self):
+        driven = [s for s in M.SHOTS if len(s) > 5]
+        self.assertTrue({"jump-to.png", "organize-drag.png", "trends-chart.png", "tiers-suggested.png",
+                         "apps-recommendations.png", "leaving-soon-rules.png"} <= {s[0] for s in driven})
+        for name, _p, _h, _t, _w, *steps in driven:
+            for st in steps:
+                self.assertEqual(len(st) - 1, self.KINDS.get(st[0]), (name, st))
+
+    def test_drive_sends_only_input_and_reads(self):
+        class Fake:
+            def __init__(self):
+                self.calls = []
+
+            def evaluate(self, expr):
+                self.calls.append(("eval", expr))
+                return [10, 20, 30, 40] if "getBoundingClientRect(); return" in expr else (True if "return" in expr
+                                                                                          else 50)
+
+            def call(self, method, params=None, session=False):
+                self.calls.append((method, params))
+                return {}
+        f = Fake()
+        with mock.patch.object(M.time, "sleep"):
+            M.drive(f, [("at", "#x"), ("type", "input", "ab"), ("key", "input", "ArrowDown", 2),
+                        ("drag", ".grip", 2), ("hover", "svg", 0.5)])
+        methods = {c[0] for c in f.calls}
+        self.assertLessEqual(methods, {"eval", "Input.insertText", "Input.dispatchKeyEvent",
+                                       "Input.dispatchMouseEvent"})
+        for c in f.calls:
+            if c[0] == "eval":
+                self.assertNotRegex(c[1], r"fetch|XMLHttpRequest|submit|\.click\(")
+        self.assertNotIn("mouseReleased", [p.get("type") for m, p in f.calls if m == "Input.dispatchMouseEvent"])
+        with self.assertRaises(ValueError):
+            M.drive(f, [("click", "button")])
+
+
 class StagedPlan(unittest.TestCase):
     def plan(self):
         pr = DEMO.svc.plan_result

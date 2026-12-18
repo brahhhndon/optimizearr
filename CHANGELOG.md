@@ -161,6 +161,10 @@ to an arr or a client, and nothing turns itself on.
 - The release layout check loads every page with script on and with script off, and fails on console errors, CSP
   errors or a script that doesn't load.
 - The CI test job may run 45 minutes (from 1.0.10's last fix).
+- README: three new screenshots of what the page script adds (Jump to, an Organize row mid-drag, the Trends
+  chart under the pointer). They are taken with script on over the layout check's Chrome driver.
+- Three README shots no longer have a white strip on the right, and Suggested ranks shows the whole logo.
+- The demo's plan carries the formats-and-ladder map, so the map page shows each library's formats.
 
 ## Version 1.0.10 (2026-12-17)
 

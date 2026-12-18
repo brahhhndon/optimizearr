@@ -255,9 +255,11 @@ Made-up sample data; the posters are original artwork made for the demo.
 </table>
 
 <details>
-<summary><b>16 more screenshots</b></summary>
+<summary><b>19 more screenshots</b></summary>
 
 <table>
+  <tr><td width="50%"><img src="docs/screenshots/jump-to.png" alt="Jump to"><br><sub><b>Jump to</b>: pages and titles as you type</sub></td><td width="50%"><img src="docs/screenshots/organize-drag.png" alt="Organize, a row mid-drag"><br><sub><b>Organize</b>: drag a rank, its new score shown live</sub></td></tr>
+  <tr><td colspan="2"><img src="docs/screenshots/trends-chart.png" alt="Trends chart" width="540"><br><sub><b>Trends chart</b>: each library's value on the day under the pointer</sub></td></tr>
   <tr><td width="50%"><img src="docs/screenshots/upgrades.png" alt="Upgrades"><br><sub><b>Upgrades</b>, the whole page</sub></td><td width="50%"><img src="docs/screenshots/title-movie.png" alt="Movie title page"><br><sub><b>Title page</b> with Explain and history</sub></td></tr>
   <tr><td><img src="docs/screenshots/storage-copies.png" alt="Copies side by side"><br><sub><b>Copies</b> of one title side by side</sub></td><td><img src="docs/screenshots/fix-storage.png" alt="Storage ideas"><br><sub><b>Storage ideas</b>: why a file isn't hardlinked</sub></td></tr>
   <tr><td><img src="docs/screenshots/profiles.png" alt="Profiles"><br><sub><b>Profiles</b>: arr, config and staged</sub></td><td><img src="docs/screenshots/templates-formats.png" alt="Templates"><br><sub><b>Templates</b>: TRaSH's formats, staged per library</sub></td></tr>
