@@ -1317,6 +1317,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   writers back on is a red confirm with a tick box.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
   a field of the General card (its one **Save general…** sets it; nothing goes into the config).
+- **Theme switch** (the header, beside Help): the sun/moon button goes dark → light → follow the browser. It is a
+  cookie for this browser only and works with script off; nothing goes into the config. Settings → General's theme
+  stays the one for every browser without the cookie. On a phone the button is hidden (as Full width is).
 - A tab with more than one Save says **Saves this card only** beside each: every card is its own form, so a Save
   sends that card's fields alone and leaves every other card's settings as saved (edits typed into another card and
   not saved are not kept). After a save the card says **Saved at 14:05**.

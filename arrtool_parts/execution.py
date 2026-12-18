@@ -223,6 +223,33 @@ def own_format_room(model, name, foreign=None):
     return {"room": room, "used": used, "left": room - used, "formats": rows}
 
 
+OWN_ROOM_LIST_MAX = 10      # formats named one a line in doctor's and verify's warning; the rest are counted
+
+
+def own_room_warnings(name, r):
+    """1.1.0 (decision 4b), read-only: doctor's and verify's warning lines, one fact a line, when a Managed library's
+    own formats (own_format_room) go past its room and at least one of them is only in the arr (the config's own
+    formats alone past the room already fail plan and verify). [] otherwise. Never a failure: nothing holds formats
+    only in the arr, so this says what can happen and what to do"""
+    if not isinstance(r, dict) or not isinstance(r.get("left"), int) or r["left"] >= 0:
+        return []
+    fs = [f for f in r.get("formats") or () if isinstance(f, dict) and f.get("name")]
+    if not any(f.get("from") == "arr" for f in fs):
+        return []
+    out = [f"{name}: your own formats can add more points than this library leaves room for",
+           f"{name}: room for your own formats: {r.get('room')} points together",
+           f"{name}: your own formats add up to {r.get('used')} points ({-r['left']} over)"]
+    for f in fs[:OWN_ROOM_LIST_MAX]:
+        where = "only in the arr" if f.get("from") == "arr" else "in the config"
+        out.append(f"{name}: '{f['name']}' adds {f.get('score')} ({where})")
+    if len(fs) > OWN_ROOM_LIST_MAX:
+        out.append(f"{name}: {len(fs) - OWN_ROOM_LIST_MAX} more format(s) add points too")
+    out += [f"{name}: a release could rank above one from a better rank",
+            f"{name}: to fix it, lower those formats' scores in the arr's profile, or stop scoring them "
+            "(Stop scoring it on Changes)"]
+    return out
+
+
 def tiered_score_invariants(model, name, R):
     """the ladder's promises on the scores a tiered library carries, its score_overrides included (packs have their
     own, pack_invariants): a block stays a block under the best tier plus every bonus, a tie-breaker stays under the

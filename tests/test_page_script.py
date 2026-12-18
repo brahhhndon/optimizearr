@@ -200,7 +200,8 @@ class JsPosts(unittest.TestCase):
     def test_this_release_lists_only_decision_4(self):
         # PR 4: page width. PR 7 (fewer page loads), from decision 4: Hide / Show again, Run now, Stop upgrade search,
         # Ranks → Organize's Up and Down, Changes staging. Search now is /act (an arr's search): it stays a form
-        self.assertEqual(S.JS_POSTS, frozenset({S.WIDTH_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep",
+        # decision 7 (1.1.0): the header's theme switch, a cookie like width
+        self.assertEqual(S.JS_POSTS, frozenset({S.WIDTH_POST, S.THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep",
                                                 S.CTIER_POST, S.LEGACY_POST, "/changes/move", S.FMTKEEP_POST,
                                                 "/changes/overlay"}))
         # none of them deletes, applies, discards, plans or saves the config; staging never reaches an arr
