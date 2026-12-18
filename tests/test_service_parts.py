@@ -162,9 +162,9 @@ class OneModule(unittest.TestCase):
         self.assertEqual(unused_imports("import os, re, urllib.parse\n", "import os, re, urllib.parse\nos.sep\n"
                                         "urllib.request.urlopen\n"), ["re", "urllib.parse"])
 
-    def test_ruff_skips_only_these_two_rules_on_these_files(self):
+    def test_ruff_skips_only_these_rules_on_these_files(self):
         conf = _testenv.read(os.path.join(ROOT, "ruff.toml"))
-        self.assertIn('"service.py" = ["F401", "F821"]', conf)
+        self.assertIn('"service.py" = ["F401", "F811", "F821"]', conf)
         self.assertIn('"service_parts/*" = ["F821"]', conf)
 
 
