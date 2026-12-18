@@ -330,15 +330,16 @@ class Coverage(unittest.TestCase):
         c = {"uhd": "radarr-4k", "hd": "radarr", "only_4k": 2, "only_4k_titles": ["A (2001)", "B (2002)"],
              "only_4k_ids": [5, None], "only_hd": 12345, "only_hd_titles": ["C (2003)"], "only_hd_ids": [7]}
         h = S.render_matrix({"instances": {"radarr": {"app": "radarr", "matrix": {}}}, "coverage": [c]}, LIBS)
-        self.assertIn("<a class=tl href='/title?lib=radarr-4k&amp;id=5'>A (2001)</a>, B (2002)", h)
-        self.assertIn("<a class=tl href='/title?lib=radarr&amp;id=7'>C (2003)</a> <span class=mut>and 12,344 more"
-                      "</span>", h)
+        self.assertIn("<a class=tl href='/title?lib=radarr-4k&amp;id=5'>A (2001)</a></span><span class=ln>B (2002)"
+                      "</span>", h)                         # one title a line (1.0.10)
+        self.assertIn("<a class=tl href='/title?lib=radarr&amp;id=7'>C (2003)</a></span><span class=ln><span class=mut>"
+                      "and 12,344 more</span></span>", h)
         self.assertIn("<td><b>12,345</b><div", h)
 
     def test_old_report_plain(self):
         c = {"uhd": "radarr-4k", "hd": "radarr", "only_4k": 1, "only_4k_titles": ["A"], "only_hd": 0,
              "only_hd_titles": []}
-        self.assertEqual(S.coverage_titles_html(c, "4k", "radarr-4k", 12, LIBS), "A")
+        self.assertEqual(S.coverage_titles_html(c, "4k", "radarr-4k", 12, LIBS), "<span class=ln>A</span>")
 
     def test_demo(self):
         st, page = get(DEMO.port, "/apps")

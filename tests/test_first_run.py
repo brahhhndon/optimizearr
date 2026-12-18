@@ -304,7 +304,7 @@ class SetupPage(C.ServiceBase):
         self.assertTrue(row[1], row)
         self.assertEqual(row[2], S.arrtool.STATIC_GUARDS_WORDS)
         page = S.render_search(None, st=st)                           # Upgrade search: its safety checks
-        self.assertIn("Static connection: the cache, mover and parity checks", page)
+        self.assertIn("Static connection: Unraid&#x27;s cache, mover and parity checks", page)
 
     def test_setup_hints_say_where_on_the_page(self):
         # the hints point to the page (Run now, Changes), not to a docker exec line
