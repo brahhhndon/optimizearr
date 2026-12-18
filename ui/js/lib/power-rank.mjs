@@ -45,7 +45,8 @@ function organize(table) {
   for (const tr of cutRows) {
     const span = document.createElement("span");
     span.className = "cutpv";
-    tr.querySelector("td")?.append(span);
+    // inside the cell's phone-card wrapper (div.v) when the server added one, so it sits with the text
+    (tr.querySelector("td > .v") || tr.querySelector("td"))?.append(span);
     cutNotes.set(tr, span);
   }
 
@@ -197,7 +198,7 @@ function organize(table) {
       `Move ${row.getAttribute("data-name") || "this rank"}: Space to pick it up, the arrow keys to move it`,
     );
     setText(grip, "⠿");
-    row.querySelector("td")?.prepend(grip);
+    (row.querySelector("td > .v") || row.querySelector("td"))?.prepend(grip);
     grip.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) {
         return;
