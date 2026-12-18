@@ -3,6 +3,56 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.0.10 (2026-12-17)
+
+Easier-to-read pages on servers with many libraries, two fixes for names the page had defined twice, and one new
+switch that stops the upgrade search from looping on titles a search can't fix. No new write. Nothing turns itself on.
+
+**Upgrade search: skip titles a search can't fix**
+- **`sweep.skip_file_only`** (off by default; a tick on Settings → Schedule, in the upgrade search row). When it is on,
+  the x264 and cf_score lanes skip a title that the last audit found scored down by a format only a stored file
+  carries (such as an MP4 format of your own). A new copy would carry the same penalty, so the search would loop.
+- It reads only the audit's `file-only-penalty.json` (no extra calls to the arr). The sweep says how old that list
+  is, says plainly when it is more than 7 days old, names every title it skips and why, and says when a library's
+  list hit its 200-row cap. With no list it skips nothing and searches as before. Turned off, nothing is skipped
+  from the next run.
+- On Sonarr a whole season is skipped when any episode in it is flagged. Title pages say why a title is held and
+  link to the setting. Removing or lowering the format that causes the penalty ends the loop for good.
+
+**Easier to read**
+- **Config check failed** on Status and To fix shows one library a line (its name and "N changes not applied"), the
+  instruction on its own line and the buttons under the list, however many libraries are out of step.
+- The other per-item lists that ran together as one sentence are lists now: queue cleaning's safety stop, disk
+  running out, the checks after Apply, jobs that failed for the same cause, the Apply confirm's "You staged",
+  "Playing right now" and "Left out" notes, and the backups compare.
+- Counts now say what they count: the Tasks badge and the Status Tasks tile open the failing jobs (or the one job),
+  the Apps badge links to its list, and the Changes badge names what is staged.
+- A failed Apply's To fix row shows a real list instead of "- a; - b". The Upgrades "grew" line is split in two.
+  Interactive Search on a title page has room in its toolbar. Recommendations offer turning a part off only when it
+  is on.
+
+**Fixes**
+- A title with another year in brackets inside its name ("Blade Runner (1982) Final Cut", released 2007) was shown
+  without its own year: a second regex with the same name replaced the year check.
+- Some webhook events showed as raw lowercase names on Webhooks and the Activity log: two word lists shared one name.
+  Each now names every event.
+- Jobs finish up to half a second sooner: the service now notices arrtool exiting at once instead of checking twice
+  a second.
+
+**Exports**
+- The Recyclarr, Configarr and Profilarr exports carry a note: importing them applies the 1.0.9 file-only size
+  formats in one step, with no two-round rollout, so existing files can score differently and start upgrades. It says
+  how to check first. `NOTICE.md` and `scores.md` say the same for the JSON files, which can't hold comments.
+
+**For contributors**
+- The layout check has a new `wall` finding: one text block over about 220 characters or three lines inside a row or
+  card. Help text you open on purpose is allowlisted with its reason.
+- A realistic demo (`make.py --unraid --big --out-of-step`, "realistic" in the layout check): eight libraries out of
+  step and a long exact error, so per-library lists are as long as on a real server.
+- Demo scores are worked out with arrtool's own scoring, so the 1.0.9 bonuses show in the demo and screenshots.
+- Two new tests: a module-level name may be assigned only once (with a short allowlist), and page text may not join
+  a list with "; " outside an allowlist.
+
 ## Version 1.0.9 (2026-12-17)
 
 Ranks you can see and arrange, other tools that cause warnings named for you, actions on many rows at once, and a
