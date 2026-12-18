@@ -11,7 +11,11 @@ import {
   polyPoints,
   valueText,
   visibleRange,
+  WHATIF_BUSY,
+  WHATIF_GAP_MS,
+  whatIfFailWords,
   whatIfLine,
+  whatIfWait,
   words,
 } from "../../../ui/js/lib/power-calc.mjs";
 
@@ -140,4 +144,23 @@ test("a What if line in plain words, a missing count as 0", () => {
     whatIfLine("radarr", { files_up: 3, files_down: 1, files_checked: 1200, grabs_up: 2 }),
     "radarr: 3 files would score up and 1 down (of 1,200). Recent grabs: 2 up, 0 down.",
   );
+});
+
+test("What if waits its turn: one every WHATIF_GAP_MS, the first at once", () => {
+  assert.equal(whatIfWait(1000, Number.NEGATIVE_INFINITY), 0);
+  assert.equal(whatIfWait(1000, 0), WHATIF_GAP_MS - 1000);
+  assert.equal(whatIfWait(10000, 0), 0);
+  assert.equal(whatIfWait(500, 0, 400), 0);
+  // the server allows about 30 a minute: the preview stays under it
+  assert.ok(60000 / WHATIF_GAP_MS < 30);
+});
+
+test("a What if the server turned away as busy says so in plain words", () => {
+  assert.equal(whatIfFailWords(new Error("/api/what-if: HTTP 429")), "Busy, try again in a moment.");
+  assert.equal(WHATIF_BUSY, "Busy, try again in a moment.");
+  assert.equal(
+    whatIfFailWords(new Error("/api/what-if: HTTP 400")),
+    "Can't show this here (/api/what-if: HTTP 400). What if says why.",
+  );
+  assert.equal(whatIfFailWords("x"), "Can't show this here (the read failed). What if says why.");
 });

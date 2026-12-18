@@ -322,7 +322,8 @@ class Decision4(Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("error=", h["Location"])                                 # no tick: refused
         self.assertIsNot((self.live().get("quarantine") or {}).get("enabled"), True)
-        self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1")))
         self.assertIs(self.live()["quarantine"]["enabled"], True)
         self.assertIsNot(self.live()["quarantine"].get("cleanup_enabled"), True)  # its own switch, untouched
         off = {"section": "quarantine_on", "enabled": "off"}

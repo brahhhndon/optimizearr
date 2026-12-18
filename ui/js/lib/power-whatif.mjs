@@ -6,7 +6,7 @@
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
-import { whatIfLine } from "./power-calc.mjs";
+import { whatIfFailWords, whatIfLine, whatIfWait } from "./power-calc.mjs";
 
 /** @import { WhatIfCounts } from "./power-calc.mjs" */
 /** @typedef {{ instances?: Record<string, { counts?: WhatIfCounts }>, notes?: string[] }} WhatIf */
@@ -59,6 +59,12 @@ function preview(sec) {
     }
   }
 
+  // one What if at a time, and one every WHATIF_GAP_MS at most (the server's limit, decision 10): a change made
+  // meanwhile is asked once the last answer is in
+  let busy = false;
+  let again = false;
+  let last = Number.NEGATIVE_INFINITY;
+
   async function ask() {
     const params = /** @type {Record<string, string>} */ ({});
     for (const [k, v] of new FormData(form)) {
@@ -67,14 +73,29 @@ function preview(sec) {
       }
     }
     if (!params.group || !params.tier || !group.checkValidity()) {
+      asked += 1;
       say([]);
       return;
     }
+    if (busy) {
+      again = true;
+      return;
+    }
+    const wait = whatIfWait(Date.now(), last);
+    if (wait > 0) {
+      asked += 1;
+      say(["Working it out…"]);
+      clearTimeout(timer);
+      timer = setTimeout(ask, wait);
+      return;
+    }
     const n = ++asked;
+    busy = true;
+    last = Date.now();
     say(["Working it out…"]);
     try {
       const r = /** @type {WhatIf} */ (await getJSON("/api/what-if", params));
-      if (n !== asked) {
+      if (n !== asked || again) {
         return;
       }
       const inst = r && typeof r.instances === "object" && r.instances ? r.instances : {};
@@ -85,11 +106,15 @@ function preview(sec) {
         `${urlBase()}/what-if?${new URLSearchParams(params)}`,
       );
     } catch (e) {
-      if (n === asked) {
-        say(
-          [`Can't show this here (${e instanceof Error ? e.message : "the read failed"}). What if says why.`],
-          `${urlBase()}/what-if?${new URLSearchParams(params)}`,
-        );
+      if (n === asked && !again) {
+        say([whatIfFailWords(e)], `${urlBase()}/what-if?${new URLSearchParams(params)}`);
+      }
+    } finally {
+      busy = false;
+      if (again) {
+        again = false;
+        clearTimeout(timer);
+        timer = setTimeout(ask, whatIfWait(Date.now(), last));
       }
     }
   }

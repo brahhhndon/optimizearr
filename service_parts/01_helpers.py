@@ -780,6 +780,97 @@ def confirmed_form(body):
     return any(k in CONFIRM_FIELDS and v == "1" for k, v in pairs)
 
 
+# 1.1.0 (the owner's decision 2): the big confirms (Apply, a Settings save with its danger tick, Remove a saved key,
+# the viewer token and password, a webhook's rotate and remove) go through only with the single-use token their
+# confirm page carries, so confirmed=1 alone (a logged-in script) can't write in one step. Kept in memory only: never
+# written to a file, a log, the journal or a flash. Bound to the login it was made for, the route and the exact
+# fields the page confirms; good once, for CONFIRM_TOKEN_TTL seconds
+CONFIRM_TOKEN_FIELD = "ctok"
+CONFIRM_TOKEN_TTL = 600
+CONFIRM_TOKEN_KEEP = 512             # the most kept at once (the oldest goes first); a page asks for one per confirm
+CONFIRM_TOKEN_RX = re.compile(r"[A-Za-z0-9_-]{32}\Z")
+VIEWER_TYPED = ("new", "again")     # Viewer password's boxes, typed on its confirm page (never in the token's fields)
+CONFIRM_PAGE_FIRST = ("open its confirm page first: send this form without confirmed=1 and with Accept: text/html, "
+                      "then send that page's form back; nothing was changed")
+CONFIRM_TOKEN_REFUSAL = ("refused: this needs its confirm page first (its form is good once, for 10 minutes). "
+                         "Nothing was changed.\n")
+
+
+def confirm_fields_digest(fields, typed=()):
+    """what a confirm token is bound to: the form's fields and values, less confirmed, the danger tick, the token
+    itself, the boxes typed on the confirm page (typed) and empty ones (a blank field and none read the same)"""
+    items = sorted((str(k), str(v)) for k, v in (fields or {}).items()
+                   if k not in CONFIRM_FIELDS and k != CONFIRM_TOKEN_FIELD and k not in typed and str(v) != "")
+    return hashlib.sha256(json.dumps(items).encode("utf-8", "replace")).hexdigest()
+
+
+class ConfirmTokens:
+    """the confirm pages' single-use tokens, in memory (a restart forgets them: the page's button makes a new one)"""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.tokens = {}                 # token -> (session, route, fields digest, expires)
+
+    def issue(self, session, route, fields, typed=()):
+        tok = secrets.token_urlsafe(24)
+        now = self.clock()
+        with self.lock:
+            for k in [k for k, v in self.tokens.items() if v[3] <= now]:
+                del self.tokens[k]
+            while len(self.tokens) >= CONFIRM_TOKEN_KEEP:
+                del self.tokens[next(iter(self.tokens))]
+            self.tokens[tok] = (session, route, confirm_fields_digest(fields, typed), now + CONFIRM_TOKEN_TTL)
+        return tok
+
+    def take(self, tok, session, route, fields, typed=()):
+        """True only for a token issued to this session for this route and these fields, not yet used or expired.
+        A token shown here is used up whatever the answer: a wrong one never gets a second try"""
+        if not isinstance(tok, str) or not CONFIRM_TOKEN_RX.match(tok):
+            return False
+        with self.lock:
+            rec = self.tokens.pop(tok, None)
+        if not rec:
+            return False
+        s, r, d, exp = rec
+        return (self.clock() < exp and r == route and hmac.compare_digest(s, session)
+                and hmac.compare_digest(d, confirm_fields_digest(fields, typed)))
+
+
+# GET /api/what-if (the owner's decision 10): one running per login session, and WHATIF_PER_MINUTE a minute; past it
+# a 429 with a small JSON body. The Ranks page's live preview sends one at a time, at most every 2.5 s, so it never
+# meets the limit (ui/js/lib/power-whatif.mjs)
+WHATIF_PER_MINUTE = 30
+WHATIF_BUSY = "busy: one What if at a time, and about 30 a minute; try again in a moment"
+
+
+class SessionLimit:
+    """at most one running and `per_minute` started in any 60 seconds, for each session (in memory)"""
+
+    def __init__(self, per_minute, clock=time.monotonic):
+        self.per_minute, self.clock = per_minute, clock
+        self.lock = threading.Lock()
+        self.running, self.started = set(), {}
+
+    def enter(self, session):
+        """True: go on (call leave(session) when done); False: too many"""
+        now = self.clock()
+        with self.lock:
+            for k in [k for k, v in self.started.items() if not v or v[-1] <= now - 60]:
+                if k not in self.running:
+                    del self.started[k]
+            got = [t for t in self.started.get(session, ()) if t > now - 60]
+            if session in self.running or len(got) >= self.per_minute:
+                return False
+            self.running.add(session)
+            self.started[session] = got + [now]
+            return True
+
+    def leave(self, session):
+        with self.lock:
+            self.running.discard(session)
+
+
 URL_BASE_RX = re.compile(r"(?:/[A-Za-z0-9._~-]{1,64}){0,4}\Z")
 # an attribute (or a CSS attribute selector, which picks the nav icons by href) that names one of the page's paths
 _REBASE_ATTR = re.compile(r"""((?:\s|\[)(?:href|action|src|formaction)=)(['"]?)/(?![/\\])""")

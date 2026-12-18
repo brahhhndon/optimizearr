@@ -400,7 +400,9 @@ class Served(OX.Base):
 
     def test_the_secret_page_has_none(self):
         ck = self.set_password()
-        code, body, h = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-create", "confirmed": "1"})
+        tok = _testenv.ctok(self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-create"})[1])
+        code, body, h = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-create", "confirmed": "1",
+                                                                        "ctok": tok})
         self.assertEqual(code, 200)
         tok_page = body.decode()
         self.assertIn("it is not shown again", tok_page)

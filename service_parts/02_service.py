@@ -40,6 +40,9 @@ class Service:
         self.setup_lock = threading.Lock()
         self.key_test_lock = threading.Lock()
         self.key_runner = self._run_key_test
+        # the big confirms' single-use tokens and What if's limit: in memory only (decisions 2 and 10, 1.1.0)
+        self.confirm_tokens = ConfirmTokens()
+        self.whatif_limit = SessionLimit(WHATIF_PER_MINUTE)
         global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         VERIFY_STALE_FN = self.verify_stale

@@ -160,7 +160,8 @@ class Served(VR.Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertTrue(h["Location"].startswith("/leaving-soon?error="), h["Location"])     # no tick: refused
         self.assertIsNot((self.live().get("leaving_soon") or {}).get("enabled"), True)
-        _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1"))
+        _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1")))
         self.assertTrue(h["Location"].startswith("/leaving-soon?msg="), h["Location"])       # back to its page
         self.assertIs(self.live()["leaving_soon"]["enabled"], True)
         self.assertEqual(self.live()["leaving_soon"]["libraries"]["radarr"]["section"], "Movies")

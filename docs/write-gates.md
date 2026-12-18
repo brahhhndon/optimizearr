@@ -68,7 +68,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   never a path from the request. It must:
   - need the login (a session, as the arr apps: no second password prompt; Log out everywhere…, after its amber
     confirm page, ends every session, on every browser) and show a confirm page on every Apply that says what it
-    will do;
+    will do; the Apply goes through only with that page's own single-use token (1.1.0, Page security → "Big
+    confirms need their confirm page"), so `confirmed=1` alone never applies;
   - refuse when no password or token is set, since the page is then open to anyone on the LAN;
   - never pass `--confirm-deletes`: a plan with a `FORMAT DELETES` block shows the CLI command instead;
   - refuse while the sweep is running or its lock is held;
@@ -227,7 +228,9 @@ everywhere.
 ## The page's own config (Settings)
 
 - A config save (Schedule, Notifications, General, Integrations, Rules, **Turn on and run now…**, **Turn delete on…**,
-  **Turn quarantine on…**) shows a confirm page first, is refused while a staged change sets one of the same keys
+  **Turn quarantine on…**) shows a confirm page first (a save with a danger tick box goes through only with that
+  page's own single-use token, 1.1.0: Page security → "Big confirms need their confirm page"), is refused while a
+  staged change sets one of the same keys
   (`Service._staged_clash`; any other save goes ahead and the staged files are made again from the new config, the
   last plan marked out of date), must pass `service_config` and the arrtool model check before anything is written,
   keeps the old file in `state/config-backups/`, and never touches an arr. A library's Type on Settings → Libraries:
@@ -625,7 +628,8 @@ everywhere.
   service and again in arrtool:
   one allowlisted version read through the client's read-only class. Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
-  amber confirm (`confirmed=1`; the key can be saved again); only a name already saved there. Keys also lists the saved keys no setting names
+  amber confirm (`confirmed=1` and, 1.1.0, that page's own single-use token; the key can be saved again); only a
+  name already saved there. Keys also lists the saved keys no setting names
   (`unused_key_rows`: a library or app taken out by hand, or one saved on the wizard's step 5 whose Save never ran),
   names and dates only, each with this same Remove…, so no saved key is out of the page's reach. Undo: save the key
   again on Keys.
@@ -739,7 +743,8 @@ everywhere.
   - Bodies are capped (64 KiB), parsed as JSON, never logged, stored or put into a command: only the event name
     from a fixed list and validated integer ids are kept.
   - Secrets are made, rotated and removed by the owner on Settings, shown once, and only their hash is saved in
-    `secrets.json`. An agent never makes, reads or shares a webhook URL.
+    `secrets.json`. Rotate… and Remove… go through only with their confirm page's own single-use token (1.1.0,
+    Page security). An agent never makes, reads or shares a webhook URL.
   - LAN only: never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse
     proxy. The service refuses
     calls with proxy or browser headers.
@@ -2094,8 +2099,8 @@ starting app said it, and the arr may have applied the write.
   script"). Two fixed CSPs in service.py: `CSP_SCRIPT` (`script-src 'self'`, `connect-src 'self'`, `object-src
   'none'`, Trusted Types `'none'`; no `unsafe-inline`, `unsafe-eval`, nonce or host) only on a page whose head has
   the page script's tag, and `CSP` (no script source) on everything else. A confirm page, the login, the setup code,
-  a secret shown once and any page with a `confirmed`, `understood`, setup-code or password field load no script
-  (`page_script`, `NO_SCRIPT_RX`).
+  a secret shown once, any page with a `confirmed`, `understood`, setup-code or password field, and (1.1.0, decision
+  6) the page with the support bundle's form (About) load no script (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in service.py, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
     may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
     page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
@@ -2140,29 +2145,48 @@ starting app said it, and the arr may have applied the write.
     `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain HTTP and
     script off: the full confirm page, as before.
   - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS` (Search
-    now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login
-    or secret page a script.
-- **One-shot confirms from non-browser clients.** These POSTs answer a client that doesn't ask for HTML ("add
-  confirmed=1 to …") instead of showing the confirm page, so a logged-in script (session cookie and the page's own
-  `Origin`; never a bearer token) can send `confirmed=1` in one step. Each keeps its own checks either way: the model
-  check, the stamp, the tick box for its danger cases, the journal. Unchanged in 1.1.0; listed so a change to any of
-  them is a reviewed one:
-  - `POST /settings/config`, Settings saves (`_settings_post`): `confirmed=1`; `understood=1` too when the save
-    turns a writer on, stops waiting for a check (mover, parity), or adds a read-only library to a protect-mode
-    exception.
+    now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
+- **Big confirms need their confirm page (1.1.0, the owner's decision 2).** Apply (`POST /changes/apply`), a
+  Settings save with a danger tick box (`POST /settings/config` with `understood=1`: it turns a writer or quarantine
+  on, turns Report only off, stops waiting for a check, switches to Static, or adds a read-only library to a
+  protect-mode exception), Remove a saved key (`POST /settings/remove`), the viewer token and password (`POST
+  /settings/viewer`) and a webhook's Rotate… and Remove… (`POST /settings/webhook`, `action=rotate` or `remove`) go
+  through only with the single-use token their confirm page carries (`ctok`, `ConfirmTokens`, `Handler._ctok`):
+  - made when the confirm page is drawn, bound to the login it was drawn for (a digest of the session cookie, header
+    token or ForwardAuth user; the address on a page with no login), the route, and the exact fields the page
+    confirms (`confirm_fields_digest`: every field but `confirmed`, the danger tick, the token and the Viewer
+    password's two boxes typed on the page; an empty field and none read the same);
+  - good once (a token shown is used up whatever the answer), for `CONFIRM_TOKEN_TTL` (10 minutes); at most
+    `CONFIRM_TOKEN_KEEP` kept, the oldest dropped first;
+  - in memory only: never in a file, a log, the journal, a flash or a redirect (each handler takes it out of the form
+    first); a restart forgets them, and the page's button makes a new one;
+  - without a good one, a browser (`Accept: text/html`) gets the confirm page again, with a new token, and nothing is
+    changed; any other client gets a 403 (`CONFIRM_TOKEN_REFUSAL`). A client that sends no `confirmed` is told to open
+    the confirm page first (`CONFIRM_PAGE_FIRST`, 400), never "add confirmed=1".
+  Every other check is unchanged and runs as before, the danger tick box first. A person pressing the buttons sees no
+  difference. Never accept `confirmed=1` alone on these again, never write a token anywhere, and never widen what a
+  token is good for.
+- **One-step confirms (kept).** These POSTs still answer a client that doesn't ask for HTML ("add confirmed=1 to …")
+  instead of showing the confirm page, so a logged-in script (session cookie and the page's own `Origin`; never a
+  bearer token) can send `confirmed=1` in one step: the owner kept them in 1.1.0 (decision 2). Each keeps its own
+  checks either way: the model check, the stamp, the tick box for its danger cases, the journal. Listed so a change
+  to any of them is a reviewed one:
+  - `POST /settings/config`, Settings saves (`_settings_post`) without a danger tick box: `confirmed=1`.
   - `POST /settings/config`, `section=stop_checking` and `stop_checking_undo` (`_stop_checking_post`, Apps → Stop
     checking…): `confirmed=1`; it takes an archived library out of the config, with a backup to put it back.
-  - `POST /settings/remove` (a key saved on Settings): `confirmed=1`; the key leaves `secrets.json`.
   - `POST /wizard`, `go=save` (the setup wizard's last step): `confirmed=1`; the wizard's config save.
-  - `POST /settings/viewer`, `/settings/rollback`, `/settings/rollback-moves`, `/settings/notify-mute` (`_ops_post`'s
-    confirm): `confirmed=1`; the viewer token and password, Roll back… a config backup or rank moves, Mute… an alert.
+  - `POST /settings/rollback`, `/settings/rollback-moves`, `/settings/notify-mute` (`_ops_post`'s confirm):
+    `confirmed=1`; Roll back… a config backup or rank moves, Mute… an alert.
   - `POST /settings/rollback` when the backup turns a writer back on: `confirmed=1` and `understood=1`.
-  - `POST /changes/apply` (Apply): `confirmed=1`; a plan that deletes formats is refused here either way (the CLI only).
   - `POST /changes/custom-tier` (Organize → your own ranks: add, change, remove): `confirmed=1`; it only stages.
   - `POST /changes/discard` (Discard staged changes…): `confirmed=1`; a client without HTML gets 400 until it sends it.
-  - `POST /settings/webhook`, `action=remove` or `rotate`: `confirmed=1`.
   A browser sends Fetch Metadata on all of them over HTTPS and localhost, so the gate above covers a browser there;
   a non-browser client sends none and is judged only by the login, the Origin check and the endpoint's own checks.
+- **What if's limit (1.1.0, decision 10).** `GET /api/what-if` (the Ranks page's live preview) runs at most one at a
+  time and `WHATIF_PER_MINUTE` (30) in any minute for each login session (`SessionLimit`, in memory, keyed as the
+  confirm tokens are); past it a 429 with a small JSON body (`{"ok": false, "busy": true, "error": …}`) and
+  `Retry-After`. The preview sends one at a time, at most one every 2.5 s, and says "Busy, try again in a moment."
+  if it meets the limit anyway (two tabs). The What if page itself (`/what-if`, no script) has no limit.
 - **Connection limits** (service.py; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers
@@ -2173,7 +2197,8 @@ starting app said it, and the arr may have applied the write.
   types it: setting the password is the owner's.
 - **Read-only viewer** : a viewer token (a header, for Homepage, Uptime Kuma,
   Prometheus) and an optional viewer password (a `/login` for people), made, rotated and removed on Settings → Login
-  (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time).
+  (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time, and from
+  1.1.0 only with that page's own single-use token).
   `secrets.json` keeps the token's SHA-256 and the password's PBKDF2 hash (as the page password); the token is shown
   once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. A
   viewer reads every page and API except Settings; every POST it sends gets 403 (its own Log out only clears its

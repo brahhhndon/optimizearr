@@ -2372,7 +2372,9 @@ def script_html():
 # a page that carries one of these loads no script, whatever page it is: a confirm's confirmed=1 or danger tick box
 # (understood), the setup code's box, any password or key box. Where the owner decides, types a secret or reads one,
 # no code runs that could tick, submit, reword or read it (1.1.0 plan; 02-security 2.6)
-NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype=['"]?password\b""")
+# 1.1.0 (the owner's decision 6): and the support bundle's form (About), which sends back a .zip of the config
+NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype=['"]?password\b"""
+                          r"""|\baction=['"]?/settings/bundle['"\s>]""")
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
 LIVE_STATE_RX = re.compile(r"^[0-9a-f]{16}\Z")      # Service.pulse_state, as Handler._send puts it in a page

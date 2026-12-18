@@ -349,6 +349,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 q["lib"] = v
                 return
 
+    def _confirm_session(self):
+        """who a confirm token or What if's limit is for: a digest of the credentials this request came with (the
+        session cookie, a header token, the ForwardAuth user), and the peer on a page with no login. Never the
+        credential itself"""
+        parts = [self._forward_user() or "", self._given_token() or ""]
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == SESSION_COOKIE:
+                parts.append(v)
+        if not self.service.auth_on():
+            parts.append(self._peer())
+        return hashlib.sha256("\0".join(parts).encode("utf-8", "replace")).hexdigest()
+
+    def _ctok(self, route, fields, typed=()):
+        """a big confirm page's fields, with a new single-use token for this login, this route and these fields"""
+        f = {k: v for k, v in fields.items() if k != CONFIRM_TOKEN_FIELD}
+        f[CONFIRM_TOKEN_FIELD] = self.service.confirm_tokens.issue(self._confirm_session(), route, f, typed)
+        return f
+
+    def _ctok_take(self, route, f, tok, typed=()):
+        """the token a big confirm's POST carried is good for it (and is used up either way)"""
+        return self.service.confirm_tokens.take(tok, self._confirm_session(), route, f, typed)
+
     def _bearer_ok(self):
         """the token in a header (a script, not a browser): a cross-site page can't set one, so such a POST needs no
         Origin"""
@@ -1359,6 +1382,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page("What if", WHATIF_INTRO + whatif_form(
                     self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib(), libs=libs_)),
                     "text/html; charset=utf-8")
+            who = None
+            if path == "/api/what-if":
+                # decision 10 (1.1.0): one running per login session and about 30 a minute; past it a 429
+                who = self._confirm_session()
+                if not self.service.whatif_limit.enter(who):
+                    return self._send(429, json.dumps({"ok": False, "busy": True, "error": WHATIF_BUSY}),
+                                      "application/json", extra={"Retry-After": "2"})
             try:
                 r = self.service.what_if(group, tier, lib_ or None)
             except ValueError as e:
@@ -1371,6 +1401,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, arrtool.redact(e))
             except arrtool.Abort as e:
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
+            finally:
+                if who:
+                    self.service.whatif_limit.leave(who)
             if path == "/api/what-if":
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, self.service.whatif_tiers(), group, tier,
@@ -3327,6 +3360,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             # General carries a tick box per live quality profile of every library: more than 4 KB on a big setup
             f = self._form(CONFIG_FORM_MAX if path == CONFIG_POST else 4096, blanks=path == CONFIG_POST)
+            # a big confirm's single-use token (decision 2): taken out first, so no save, refusal or log line holds it
+            tok = f.pop(CONFIRM_TOKEN_FIELD, "")
             # R3: a secret pasted on a save's confirm page is taken out of the form first, so nothing below (a hidden
             # field of a confirm page, the typed-fields copy, a redirect, a log line) ever holds it
             pasted = {k[len(PASTE_PREFIX):]: v for k, v in f.items() if k.startswith(PASTE_PREFIX)} \
@@ -3490,9 +3525,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if writers and f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn on jobs that change things; nothing "
                                      "was changed")
+                # a save with a danger tick box (decision 2, 1.1.0): only its confirm page's own form saves it
+                danger = bool((f.get("section") == "quarantine_on" and f.get("enabled") == "on") or
+                              (f.get("section") == "report_only" and f.get("enabled") == "off") or
+                              sw_on or static_off or ro_adding or guards_off or writers)
+                if danger and f.get("confirmed") == "1" and not self._ctok_take(CONFIG_POST, f, tok):
+                    if not html_:
+                        return self._send(403, CONFIRM_TOKEN_REFUSAL)
+                    f = {k: v for k, v in f.items() if k not in CONFIRM_FIELDS}
                 if f.get("confirmed") != "1":
                     if not html_:
-                        raise ValueError("add confirmed=1 to save: nothing was changed")
+                        raise ValueError(CONFIRM_PAGE_FIRST if danger else "add confirmed=1 to save: nothing was "
+                                         "changed")
                     # the model check before the confirm page: a refusal comes back in the card, typed values kept
                     svc.precheck_config(mutate)
                     self._readable = True
@@ -3509,31 +3553,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         on = f.get("enabled") == "on"
                         return self._send(200, render_confirm(
                             "Confirm", quarantine_confirm_text(f.get("enabled"), arrtool.quarantine_conf(svc.cfg or {})),
-                            CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
+                            CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             "Turn quarantine on" if on else "Turn quarantine off", back, danger=on,
                             check=QUARANTINE_UNDERSTOOD if on else None), "text/html; charset=utf-8")
                     if f.get("section") == "report_only":
                         off = f.get("enabled") == "off"
                         return self._send(200, render_confirm(
                             "Confirm", report_only_confirm_text(f.get("enabled")), CONFIG_POST,
-                            {k: v for k, v in f.items() if k != "understood"},
+                            self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             "Turn writers back on" if off else "Turn report only on", back, danger=off,
                             check=REPORT_ONLY_UNDERSTOOD if off else None), "text/html; charset=utf-8")
                     if ro_adding:
                         return self._send(200, render_confirm(
                             "Confirm", ro_exceptions_confirm_text(ro_adding, what), CONFIG_POST,
-                            {k: v for k, v in f.items() if k != "understood"}, "Let them through and save",
+                            self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}), "Let them through and save",
                             back, danger=True, check=RO_EXCEPTIONS_UNDERSTOOD), "text/html; charset=utf-8")
                     if guards_off:
                         return self._send(200, render_confirm(
                             "Confirm", host_guards_confirm_text(guards_off, what), CONFIG_POST,
-                            {k: v for k, v in f.items() if k != "understood"}, "Stop waiting for them" if
+                            self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}), "Stop waiting for them" if
                             len(guards_off) > 1 else "Stop waiting for it", f"/settings?tab={tab}#safety-checks", danger=True,
                             check=HOST_GUARDS_UNDERSTOOD), "text/html; charset=utf-8")
                     if static_off:
                         return self._send(200, render_confirm(
                             "Confirm", conn_static_confirm_text(static_off, what), CONFIG_POST,
-                            {k: v for k, v in f.items() if k != "understood"}, "Switch to Static",
+                            self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}), "Switch to Static",
                             f"/settings?tab={tab}#connection", danger=True, check=HOST_GUARDS_UNDERSTOOD),
                             "text/html; charset=utf-8")
                     if f.get("section") == "writer_switch":
@@ -3553,7 +3597,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                       svc.state_dir, sw[len("keep_fixed."):])
                                                                   if sw.startswith("keep_fixed.") and sw_on
                                                                   else None),
-                            CONFIG_POST, {k: v for k, v in f.items() if k != "understood"},
+                            CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             spec[2].rstrip("…") if sw_on else writer_switch_off_label(sw, srv), sback, danger=sw_on,
                             check=spec[3] if sw_on else None), "text/html; charset=utf-8")
                     if writers:
@@ -3570,7 +3614,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                             sweep_repairs_on(svc.cfg),
                                                             config_change_lines(svc.config_path, mutate, cap=200)),
                             CONFIG_POST,
-                            {k: v for k, v in f.items() if k != "understood"}, "Turn them on and save", back,
+                            self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}), "Turn them on and save", back,
                             danger=True, check=SCHEDULE_UNDERSTOOD), "text/html; charset=utf-8")
                     ch = config_change_lines(svc.config_path, mutate)
                     words = config_change_words(svc.config_path, mutate)
@@ -3795,9 +3839,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 env = f.get("env", "")
                 if env not in (svc._store().get("keys") or {}):
                     raise ValueError("no key by that name is saved here")
+                if f.get("confirmed") == "1" and not self._ctok_take("/settings/remove", f, tok):
+                    # decision 2 (1.1.0): only the confirm page's own form removes it; a browser gets the page again
+                    if not html_:
+                        return self._send(403, CONFIRM_TOKEN_REFUSAL)
+                    f = {k: v for k, v in f.items() if k not in CONFIRM_FIELDS}
                 if f.get("confirmed") != "1":
                     if not html_:
-                        raise ValueError("add confirmed=1 to remove it: nothing was changed")
+                        raise ValueError(CONFIRM_PAGE_FIRST)
                     self._readable = True
                     # the row's own name ("Plex token"), the variable after it
                     lbl = key_service_name(svc.key_row(env) or {}) if svc.key_row(env) else ""
@@ -3809,7 +3858,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             "<p>What reads it, and stops working until a key is saved again:</p><ul>"
                             + "".join(f"<li>{_e(u)}</li>" for u in uses) + "</ul>" if uses else
                             "<p>No setting names it now: nothing reads it.</p>" if not lbl else ""),
-                        "/settings/remove", {"env": env}, f"Remove the {lbl or 'key'}",
+                        "/settings/remove", self._ctok("/settings/remove", {"env": env}), f"Remove the {lbl or 'key'}",
                         "/settings?tab=keys#key-" + urllib.parse.quote(env, safe=""), tone="warn",
                         does=("Optimizearr forgets this key. " + (
                             "Everything listed below stops working until you save it here again or set the variable "
@@ -3963,6 +4012,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   inputs=inputs, undo=undo), "text/html; charset=utf-8")
         try:
             f = self._form()
+            tok = f.pop(CONFIRM_TOKEN_FIELD, "")
             if not svc.auth_on():
                 raise ValueError("set a password first: this is only offered on a page that has a login")
             sure = f.get("confirmed") == "1"
@@ -3970,8 +4020,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 act = f.get("action", "")
                 if act not in VIEWER_ACTIONS:
                     raise ValueError("action must be " + ", ".join(VIEWER_ACTIONS))
+                if sure and not self._ctok_take(path, f, tok, VIEWER_TYPED):
+                    # decision 2 (1.1.0): only the confirm page's own form; a browser gets the page again
+                    if not html_:
+                        return self._send(403, CONFIRM_TOKEN_REFUSAL)
+                    sure = False
                 if not sure:
-                    return confirm(*viewer_confirm(act, svc.viewer_state()))
+                    if not html_:
+                        raise ValueError(CONFIRM_PAGE_FIRST)
+                    body_, fields_, label_, danger_, inputs_ = viewer_confirm(act, svc.viewer_state())
+                    return confirm(body_, self._ctok(path, fields_, VIEWER_TYPED), label_, danger_, inputs_)
                 if act in ("token-create", "token-rotate"):
                     tok = svc.create_viewer_token()
                     if html_:
@@ -4091,6 +4149,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         replan = False
         try:
             f = self._form()
+            tok = f.pop(CONFIRM_TOKEN_FIELD, "")
             if not svc.auth_on():
                 raise ValueError("Apply needs a login: set a page password on Settings first")
             if (svc.plan_details() or {}).get("deletes") and f.get("ack") != "on":
@@ -4102,18 +4161,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a refusal whose way forward is a new plan carries the Run plan again button in its box
                 replan = bool(re.search(r"\brun plan again\b", p_, re.I))
                 raise ValueError(said_with(p_.rstrip(". ") + ". Nothing was applied.", d_))
+            if f.get("confirmed") == "1" and not self._ctok_take(APPLY_POST, f, tok):
+                # decision 2 (1.1.0): only the confirm page's own form applies; a browser gets the page again
+                if not html_:
+                    return self._send(403, CONFIRM_TOKEN_REFUSAL)
+                f = {k: v for k, v in f.items() if k not in CONFIRM_FIELDS}
             if f.get("confirmed") != "1":
                 pl = svc.plan_details() or {}
                 cs_ = svc.changes_status()
                 if not html_:
-                    raise ValueError("add confirmed=1 to apply: nothing was applied")
+                    raise ValueError(CONFIRM_PAGE_FIRST.replace("nothing was changed", "nothing was applied"))
                 self._readable = True
                 failed = apply_failed_html(cs_.get("apply"), cs_.get("plan"))
                 # a failed last Apply: the amber header, not Apply's green one, over the red line
                 return self._send(200, render_confirm(
                     "Confirm", apply_confirm_text(f, pl, svc.cfg, plan_other_config(cs_), cs_.get("edits"),
                                                   failed, (cs_.get("plan") or {}).get("at")),
-                    APPLY_POST, f, apply_confirm_label(pl),
+                    APPLY_POST, self._ctok(APPLY_POST, f), apply_confirm_label(pl),
                     "/changes#apply", tone="warn" if failed else None), "text/html; charset=utf-8")
             fu = self._forward_user()
             who = f"{'token' if svc.token else 'password'} login, confirmed, {self.client_address[0]}"
@@ -4514,12 +4578,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         html_ = "text/html" in (self.headers.get("Accept") or "")
         try:
             f = self._form()
+            tok = f.pop(CONFIRM_TOKEN_FIELD, "")
             source, action = f.get("source", ""), f.get("action", "")
-            if action in ("remove", "rotate") and f.get("confirmed") != "1":
+            sure = f.get("confirmed") == "1"
+            if action in ("remove", "rotate") and sure and not self._ctok_take(WEBHOOK_POST, f, tok):
+                # decision 2 (1.1.0): only the confirm page's own form; a browser gets the page again
+                if not html_:
+                    return self._send(403, CONFIRM_TOKEN_REFUSAL)
+                sure = False
+            if action in ("remove", "rotate") and not sure:
                 if source not in WEBHOOK_SOURCES:
                     raise ValueError("unknown webhook source")
                 if not html_:
-                    raise ValueError("add confirmed=1 to do it: nothing was changed")
+                    raise ValueError(CONFIRM_PAGE_FIRST)
                 name = WEBHOOK_LABELS.get(source, source)
                 if action == "remove":
                     body = f"<h2>Remove the {_e(name)} webhook?</h2><p><b>This can't be undone.</b></p>"
@@ -4536,7 +4607,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "undo": "none for the old URL; rotate again to replace this one."}
                 self._readable = True
                 return self._send(200, render_confirm(
-                    "Confirm", body, WEBHOOK_POST, {"source": source, "action": action},
+                    "Confirm", body, WEBHOOK_POST, self._ctok(WEBHOOK_POST, {"source": source, "action": action}),
                     f"Remove the {name} webhook" if action == "remove" else f"Make a new {name} URL",
                     "/settings?tab=integrations#webhooks", danger=action == "remove",
                     # Rotate: a new URL at once, so amber (H1); Remove leaves none behind, so red

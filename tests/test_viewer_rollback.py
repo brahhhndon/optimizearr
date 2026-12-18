@@ -30,11 +30,18 @@ class Base(TS.D.HttpBase):
         with open(self.svc.secrets_path) as fh:
             return fh.read()
 
+    def sure(self, ck, form):
+        """the confirm page's own form for a viewer action (1.1.0: with the page's single-use token)"""
+        tok = _testenv.ctok(self.req("POST", S.VIEWER_POST, self.html(ck),
+                                     {k: v for k, v in form.items() if k not in ("confirmed", "new", "again")})[1])
+        return self.req("POST", S.VIEWER_POST, self.html(ck), dict(form, confirmed="1", ctok=tok))
+
     def make_token(self, ck, act="token-create"):
         code, body, _ = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": act})
         self.assertEqual(code, 200)
         self.assertIn("name=confirmed value=1", body.decode())          # the confirm page first
-        code, body, _ = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": act, "confirmed": "1"})
+        code, body, _ = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": act, "confirmed": "1",
+                                                                        "ctok": _testenv.ctok(body)})
         self.assertEqual(code, 200)
         page = body.decode()
         self.assertIn("it is not shown again", page)
@@ -45,7 +52,8 @@ class Base(TS.D.HttpBase):
         self.assertEqual(code, 200)
         self.assertIn("type=password name=new", body.decode())        # typed on the confirm page itself
         code, _, h = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "password-set", "confirmed": "1",
-                                                                       "new": pw, "again": pw})
+                                                                       "new": pw, "again": pw,
+                                                                       "ctok": _testenv.ctok(body)})
         self.assertEqual(code, 303)
         self.assertIn("msg=", h["Location"])
         code, _, h = self.req("POST", "/login", self.html(), {"token": pw})
@@ -89,8 +97,7 @@ class Viewer(Base):
         # remove: confirm first
         self.assertEqual(self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-remove"})[0], 200)
         self.assertEqual(self.req("GET", "/api/status", {"Authorization": f"Bearer {new}"})[0], 200)
-        self.assertEqual(self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-remove",
-                                                                         "confirmed": "1"})[0], 303)
+        self.assertEqual(self.sure(ck, {"action": "token-remove"})[0], 303)
         self.assertEqual(self.req("GET", "/api/status", {"Authorization": f"Bearer {new}"})[0], 401)
 
     def test_viewer_pages_have_no_write_forms(self):
@@ -139,13 +146,11 @@ class Viewer(Base):
         self.assertIn("Max-Age=0", h["Set-Cookie"])
         self.assertEqual(self.req("GET", "/settings", dict(own, Accept="text/html"))[0], 200)
         # the owner's password can't be the viewer's; a new viewer password ends viewer sessions
-        code, _, h = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "password-set", "confirmed": "1",
-                                                                       "new": TS.PW, "again": TS.PW})
+        code, _, h = self.sure(ck, {"action": "password-set", "new": TS.PW, "again": TS.PW})
         self.assertIn("error=", h["Location"])
         self.viewer_login(ck, "another viewer pass")
         self.assertNotIn("Read-only viewer", self.req("GET", "/", dict(vck, Accept="text/html"))[1].decode())
-        self.assertEqual(self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "password-remove",
-                                                                         "confirmed": "1"})[0], 303)
+        self.assertEqual(self.sure(ck, {"action": "password-remove"})[0], 303)
         code, body, _ = self.req("POST", "/login", self.html(), {"token": "another viewer pass"})
         self.assertEqual(code, 401)
 
@@ -171,8 +176,13 @@ class Viewer(Base):
         own = {"Authorization": f"Bearer {TS.D.TOKEN}"}
         # a bearer POST without Origin (a script) is refused here: these are the owner's browser's buttons
         self.assertEqual(self.req("POST", S.VIEWER_POST, own, {"action": "token-create", "confirmed": "1"})[0], 403)
+        # confirmed=1 alone: refused (1.1.0); the confirm page's own form makes it
+        self.assertEqual(self.req("POST", S.VIEWER_POST, dict(self.origin, **own),
+                                  {"action": "token-create", "confirmed": "1"})[0], 403)
+        ctok = _testenv.ctok(self.req("POST", S.VIEWER_POST, dict(self.origin, Accept="text/html", **own),
+                                      {"action": "token-create"})[1])
         code, body, _ = self.req("POST", S.VIEWER_POST, dict(self.origin, **own),
-                                 {"action": "token-create", "confirmed": "1"})
+                                 {"action": "token-create", "confirmed": "1", "ctok": ctok})
         tok = json.loads(body)["token"]
         self.assertEqual(code, 200)
         v = {"Authorization": f"Bearer {tok}"}

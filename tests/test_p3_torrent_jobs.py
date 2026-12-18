@@ -123,7 +123,8 @@ class Page(VR.Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("error=", h["Location"])                                 # no tick: refused
         self.assertIsNot(((self.live().get("qbit_writes") or {}).get("mover_pause") or {}).get("enabled"), True)
-        self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1")))
         self.assertIs(self.live()["qbit_writes"]["mover_pause"]["enabled"], True)
         # the settings save is a plain confirm and keeps the switch as it is
         save = {"section": "mover_pause", "mp_cache_map": "/data = /host/cache/data", "mp_lead_minutes": "25"}

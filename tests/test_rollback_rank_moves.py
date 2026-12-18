@@ -120,7 +120,10 @@ class WriterSwitches(VR.Base):
             return json.load(fh)
 
     def post(self, **f):
-        return self.req("POST", S.CONFIG_POST, self.html(self.ck), dict({"section": "writer_switch"}, **f))
+        form = dict({"section": "writer_switch"}, **f)
+        if f.get("understood") == "1":       # the danger confirm page's own form (its single-use token, 1.1.0)
+            form = _testenv.with_ctok(self.req, S.CONFIG_POST, self.html(self.ck), form)
+        return self.req("POST", S.CONFIG_POST, self.html(self.ck), form)
 
     def test_qbit_buttons_on_is_a_danger_confirm_the_service_checks(self):
         page = self.req("GET", "/settings?tab=integrations", self.html(self.ck))[1].decode()

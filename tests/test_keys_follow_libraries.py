@@ -109,7 +109,8 @@ class Keys(SCF.Base):
         self.assertIn("name='env' value='LEFT_BEHIND_API_KEY'", sec)
         self.assertNotIn("RADARR_API_KEY<", sec)                                 # a key the config names isn't here
         self.assertNotIn(SECRET, body)
-        self.req("POST", "/settings/remove", self.html(self.ck), {"env": "LEFT_BEHIND_API_KEY", "confirmed": "1"})
+        self.req("POST", "/settings/remove", self.html(self.ck), _testenv.with_ctok(
+            self.req, "/settings/remove", self.html(self.ck), {"env": "LEFT_BEHIND_API_KEY", "confirmed": "1"}))
         self.assertNotIn("LEFT_BEHIND_API_KEY", self.svc._store()["keys"])
         body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
         self.assertNotIn("LEFT_BEHIND_API_KEY", body)
