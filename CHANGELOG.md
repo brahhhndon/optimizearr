@@ -356,6 +356,14 @@ searches one season or one episode in place.
   chart under the pointer). They are taken with script on over the layout check's Chrome driver.
 - Three README shots no longer have a white strip on the right, and Suggested ranks shows the whole logo.
 - The demo's plan carries the formats-and-ladder map, so the map page shows each library's formats.
+- CI runs the tests a third time with the state database on, as an owner's container has it.
+- The pull request check starts the built image with no network or keys: every module imports and a page renders.
+- The image no longer carries `tools/` (contributor scripts nothing reads at run time).
+- Tests: every real confirm, login, password, setup code and secret page is checked to load no script at all.
+- Tests: the private-words scan reads the page script, the stylesheet, `ruff.toml`, icons and HTML too.
+- Tests: `ruff.toml` is pinned key by key, and the JS tests may not skip.
+- The layout check's help-prose exceptions end at the paragraph they name.
+- The Unraid template says "only reads" where it isn't naming a library's Read only mode.
 
 ## Version 1.0.10 (2026-12-17)
 
