@@ -2083,16 +2083,17 @@ TILE_SUB_MAX = 56         # characters under a Status tile's value (two lines at
 
 def fit_names(lead, names, cap=None):
     """lead + as many whole names as fit `cap` characters, then "+N more" for the rest: a Status tile's line is never
-    cut inside a name (review 2, item 5)"""
+    cut inside a name (review 2, item 5). The first name is always said whole, even past cap (the tile then takes a
+    third line: status_tiles passes whole=True, so tile() doesn't cut it)"""
     cap = TILE_SUB_MAX if cap is None else cap
     names = [str(n) for n in names]
+    if not names:
+        return lead.rstrip(": ·")
     for k in range(len(names), 0, -1):
         t = lead + ", ".join(names[:k]) + (f" +{len(names) - k} more" if k < len(names) else "")
-        if len(t) <= cap:
+        if len(t) <= cap or k == 1:
             return t
-    # not even one name fits beside the lead: the lead alone (the names are on hover)
-    return lead.rstrip(": ·") if lead else (names[0] + (f" +{len(names) - 1} more" if len(names) > 1 else "")
-                                             if names else "")
+    return lead.rstrip(": ·")
 
 
 def status_tiles(st):
@@ -2102,10 +2103,11 @@ def status_tiles(st):
     tiles = []
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
-    def tile(href, label, value, sub="", cls="", hint=""):
-        # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi")
+    def tile(href, label, value, sub="", cls="", hint="", whole=False):
+        # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi").
+        # whole: a line fit_names made, already whole names (review 2, item 5)
         sub = str(sub or "")
-        if len(sub) > TILE_SUB_MAX:
+        if len(sub) > TILE_SUB_MAX and not whole:
             hint = hint or sub
             sub = sub[:TILE_SUB_MAX].rsplit(" ", 1)[0].rstrip(":,;·") + "…"
         tt = f" title='{_e(hint)}'" if hint else ""
@@ -2238,7 +2240,7 @@ def status_tiles(st):
          # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
          "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
          (whole + " · " + sched if found and not (failing or setup) else whole) if named and line != whole
-         else sched if on and line != sched else "")
+         else sched if on and line != sched else "", whole=True)
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:
