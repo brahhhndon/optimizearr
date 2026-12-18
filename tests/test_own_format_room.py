@@ -153,5 +153,82 @@ class ServiceRooms(RV.Base):
         self.assertEqual((self.radarr.profiles, self.sonarr.profiles), before)
 
 
+class Warnings(unittest.TestCase):
+    """1.1.0 decision 4b: doctor's and verify's lines for own formats past the room"""
+    def room(self, **kw):
+        return dict({"room": 20, "used": 2830, "left": -2810,
+                     "formats": [{"name": "PMTP - Example", "score": 2800, "from": "arr"},
+                                 {"name": "Mine A", "score": 30, "from": "config"}]}, **kw)
+
+    def test_one_fact_a_line_naming_library_room_total_and_formats(self):
+        w = T.own_room_warnings("radarr", self.room())
+        self.assertTrue(all(x.startswith("radarr: ") for x in w), w)
+        self.assertIn("radarr: room for your own formats: 20 points together", w)
+        self.assertIn("radarr: your own formats add up to 2830 points (2810 over)", w)
+        self.assertIn("radarr: 'PMTP - Example' adds 2800 (only in the arr)", w)
+        self.assertIn("radarr: 'Mine A' adds 30 (in the config)", w)
+        self.assertTrue(any("lower those formats' scores" in x and "stop scoring them" in x for x in w), w)
+        self.assertFalse([x for x in w if "; " in x], w)
+
+    def test_quiet_when_it_fits_or_only_config_formats_are_over(self):
+        self.assertEqual(T.own_room_warnings("radarr", self.room(used=10, left=10)), [])
+        self.assertEqual(T.own_room_warnings("radarr", self.room(left=0)), [])
+        cfg_only = self.room(formats=[{"name": "Mine A", "score": 30, "from": "config"}], used=30, left=-10)
+        self.assertEqual(T.own_room_warnings("radarr", cfg_only), [])     # plan and verify already fail on these
+        for bad in (None, {}, {"left": "x"}, []):
+            self.assertEqual(T.own_room_warnings("radarr", bad), [])
+
+    def test_a_long_list_is_counted(self):
+        fs = [{"name": f"F{i:02}", "score": 5, "from": "arr"} for i in range(T.OWN_ROOM_LIST_MAX + 3)]
+        w = T.own_room_warnings("sonarr", self.room(formats=fs))
+        self.assertEqual(sum(1 for x in w if x.startswith("sonarr: 'F")), T.OWN_ROOM_LIST_MAX)
+        self.assertIn("sonarr: 3 more format(s) add points too", w)
+
+
+class DoctorAndVerify(RV.Base):
+    def add_foreign(self, score=2800):
+        self.radarr.cfs.append({"id": 9999, "name": "PMTP - Example", "specifications": []})
+        for p in self.radarr.profiles:
+            if any(fi["score"] for fi in p["formatItems"]):
+                p["formatItems"].append({"format": 9999, "name": "PMTP - Example", "score": score})
+
+    def applied(self):
+        path, _, _ = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 0, out)
+
+    def test_verify_warns_and_still_passes(self):
+        self.applied()
+        rc0, out0 = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc0, 0, out0)
+        self.assertNotIn("room for your own formats", out0)
+        self.add_foreign()
+        before = copy.deepcopy(self.radarr.profiles)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, rc0, out)
+        self.assertIn("VERIFY PASSED", out)
+        self.assertIn("  warn  radarr: your own formats can add more points than this library leaves room for", out)
+        self.assertIn("  warn  radarr: 'PMTP - Example' adds 2800 (only in the arr)", out)
+        self.assertRegex(out, r"  warn  radarr: room for your own formats: \d+ points together")
+        self.assertNotIn("  warn  sonarr: your own formats", out)
+        self.assertEqual(self.radarr.profiles, before)                    # read-only
+
+    def test_doctor_warns_and_does_not_fail_for_it(self):
+        self.applied()
+        rc0, out0 = self.run_cmd(T.cmd_doctor)
+        self.add_foreign()
+        rc, out = self.run_cmd(T.cmd_doctor)
+        self.assertEqual(rc, rc0, out)
+        self.assertIn("  room    WARNING: radarr: 'PMTP - Example' adds 2800 (only in the arr)", out)
+        self.assertNotIn("PMTP", out.split("DOCTOR")[-1])                # not a reason for doctor to fail
+        self.assertNotIn("room    WARNING", out0)
+
+    def test_a_small_score_inside_the_room_says_nothing(self):
+        self.applied()
+        self.add_foreign(score=1)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertNotIn("room for your own formats", out)
+
+
 if __name__ == "__main__":
     unittest.main()

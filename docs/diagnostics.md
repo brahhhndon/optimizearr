@@ -52,6 +52,14 @@ Each `DOCTOR FAILED` line, and what fixes it:
 `WARNING` lines (Analyse video files off, renamed files scoring lower) don't fail `doctor`, but read them before the
 naming fix.
 
+A `room    WARNING:` block (doctor) or the same `warn` lines (verify) appear when a Managed library's own formats can add
+more points than the ladder leaves room for (about 20 on Radarr, 40 on Sonarr), and some of them are formats only in
+the arr (a TRaSH or Recyclarr set still scored in a profile this tool scores). It names the library, the room, the
+total and each format, one a line. Neither `doctor` nor `verify` fails for it, and their exit codes don't change.
+Past the room, a release could rank above one from a better rank. To fix it, lower those formats' scores in the
+arr's profile, or choose **Stop scoring it** on Changes (`zero_formats`). **Profiles** shows the same room per
+library. Your config's own `custom_formats` past the room already fail `plan` and `verify`.
+
 ## Safe mode: the config was refused at start
 
 If `instances.json` isn't valid JSON, or fails the config check (a `service` value of the wrong type, a job time
@@ -95,7 +103,7 @@ The service looks at the file every minute: as soon as it loads, the service res
   4. Re-plans.
 
   It only prints `APPLY OK` if the re-plan is empty.
-- **`verify`** runs live `/parse` checks of known titles against the expected formats, plus the invariants and an empty plan. `VERIFY PASSED` unlocks the upgrade search (`sweep`) for exactly this tool, data and config. Change anything and you must verify again. It also fails when a scored profile has Upgrades Allowed off (someone turned it off in the arr): run plan and Apply.
+- **`verify`** runs live `/parse` checks of known titles against the expected formats, plus the invariants and an empty plan. `VERIFY PASSED` unlocks the upgrade search (`sweep`) for exactly this tool, data and config. Change anything and you must verify again. It also fails when a scored profile has Upgrades Allowed off (someone turned it off in the arr): run plan and Apply. Its `warn` lines (a profile that groups two resolutions, own formats past the room) never fail it.
 - **`drift`** (good for cron) exits 1 if anything drifted, for example when someone edited a format in the UI. Set `notify.ntfy_url` to get a push.
 
 ## "Why did it grab that?"

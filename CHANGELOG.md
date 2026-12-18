@@ -62,6 +62,10 @@ to an arr or a client, and nothing turns itself on.
   which profiles get Upgrades Allowed. Read only; each row links to the control that changes it.
 - **Room for your own formats** on Profiles: how many points your own formats may add in each Managed library (20 on
   Radarr, 40 on Sonarr), which formats use it, and a plain warning when they go past it. Read only.
+- `doctor` and `verify` warn too when a Managed library's own formats go past that room and some of them are only in
+  the arr: the library, the room, the total and each format, one a line, and what to do. Neither fails for it.
+- Setup's checklist links **Your formats and the ladder** once a library is Managed. The line isn't a step: the
+  count of steps done stays the same.
 - **HTTPS**: a new guide ([docs/https.md](docs/https.md)) for SWAG, Nginx Proxy Manager, Caddy and Traefik, and a
   quiet line on Settings → General when the page is opened over plain HTTP from another machine.
 
@@ -97,6 +101,8 @@ to an arr or a client, and nothing turns itself on.
 - A closed result message stays closed after a reload.
 - Copy buttons beside the commands to paste and the full paths.
 - A Full width switch in the header (the Settings → General choice, a cookie for this browser).
+- A theme switch in the header (dark, light, follow the browser). It is a cookie for this browser only, and works
+  with script off too. Settings → General's theme stays the choice for every browser without it.
 - Add a notification target sends only the fields of the type you picked.
 
 **Under the hood**
