@@ -2073,7 +2073,11 @@ starting app said it, and the arr may have applied the write.
   a secret shown once and any page with a `confirmed`, `understood`, setup-code or password field load no script
   (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in service.py, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
-    may call. In 1.1.0 it holds `/ui/width` (the page-width cookie) alone. A test checks it never meets Apply,
+    may call. In 1.1.0 it holds the owner's decision 4 list, less Search now (that is `/act`, a search sent to an
+    arr, so it stays a form): `/ui/width` (the page-width cookie), `/fix/ignore` (Hide and Show again), `/jobs/run`
+    (Run now), `/api/stop-sweep`, `/changes/custom-tier` and `/changes/legacy` (Ranks → Organize's Up and Down), and
+    the staging buttons `/changes/move`, `/changes/format-choice` and `/changes/overlay` (a staged change, nothing
+    sent until plan → Apply). A test checks it never meets Apply,
     `/act`, a delete, quarantine, queue removal, a Settings or config save, an import, a writer switch, a danger
     confirm, `/login` or `/logout`.
   - `_script_gate` in `_post`, right after the route check: a request `script_sent` says script sent (the
@@ -2082,6 +2086,24 @@ starting app said it, and the arr may have applied the write.
     `fetch_metadata_gate` mode: no form a person submits is ever anything but a navigation.
   - `_press_gate` refuses a script-sent request whose form carries `confirmed=1` or `understood=1` (403, every mode,
     plain HTTP included, `JS_POSTS` routes included): script never confirms.
+  - `_script_shape_gate`, after the login: a script's request to a `JS_POSTS` route must also fit that route's
+    in-place shape (`script_form_refusal`): one To fix row's Hide or Show again (not Setup's "No thanks" or a review
+    card's Hide), Run now of a `RUN_NOW` job (not Run all or Check again), Up and Down only (not add, change, remove
+    or the preset), one staged move or one format's choice (not Keep all). Anything else gets a 403 and nothing is
+    done. The same function marks the forms the page script takes over (`data-inplace`, `inplace_forms`), so every
+    other form on those routes stays a page load. A script's request gets JSON (`{"ok", "message" or "error"}`, and
+    for Hide the same Undo the page offers), never a redirect; every gate, cap, re-check and journal is unchanged.
+  - **The confirm dialog** (`service.confirm_dialog`, off by default; a page setting, not a writer switch). With it
+    on, a page opened over a secure origin (the browser sent Fetch Metadata; the script also checks
+    `window.isSecureContext`) carries `<meta name=confirm-dialog content=on>`, `CSP_SCRIPT` plus `frame-src 'self'`,
+    and `data-dialog` on each `/act` form that opens a confirm (`CONFIRM_ACTS`). The person's own press posts that
+    form into a same-origin `<iframe>` in a `<dialog>`; script only names the frame as the form's target for that
+    press. The confirm page the server answers is built and checked as always and loads no script. Only that answer
+    (a confirm page, `Sec-Fetch-Dest: iframe`, `Sec-Fetch-Site: same-origin`) is framed: `frame-ancestors 'self'` and
+    `X-Frame-Options: SAMEORIGIN`, with `target=_top` on its forms and links, so its button is a top-level
+    navigation a person presses and `_press_gate` judges it as any other. Every other reply keeps
+    `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain HTTP and
+    script off: the full confirm page, as before.
   - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS`; never
     relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **One-shot confirms from non-browser clients.** These POSTs answer a client that doesn't ask for HTML ("add

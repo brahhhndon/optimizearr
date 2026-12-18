@@ -42,8 +42,9 @@ class Modules(unittest.TestCase):
             self.assertIsNone(S.JS_PATH_RX.match(f"/ui/js/0123456789ab/{bad}"), bad)
 
     def test_no_module_posts_but_through_net_and_only_page_width(self):
-        # PR 5 adds no route to JS_POSTS: the header's width switch uses the one PR 4 allowed
-        self.assertEqual(S.JS_POSTS, frozenset({S.WIDTH_POST}))
+        # PR 5 adds no route to JS_POSTS: the header's width switch uses the one PR 4 allowed (PR 7's routes are
+        # checked in tests/test_page_script.py and tests/test_fewer_page_loads.py)
+        self.assertIn(S.WIDTH_POST, S.JS_POSTS)
         for n in QUICK:
             src = js(n)
             self.assertNotIn("fetch(", src, n)

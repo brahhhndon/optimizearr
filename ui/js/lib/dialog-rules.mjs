@@ -1,0 +1,99 @@
+// @ts-check
+// The small rules behind PR 7's in-place buttons and live checks (1.1.0 "Fewer page loads"), kept free of the DOM so
+// node:test can check them (dev/js/test/dialog-rules.test.mjs). Every one is advice for the page: the server checks
+// the same things again and is the only judge.
+
+/**
+ * A form's action as a route the server knows ("/fix/ignore"), without the page's url base; "" for anything else
+ * (another origin, a query, a path outside the base).
+ * @param {string} action the form's action attribute as written
+ * @param {string} base the page's url base ("" or "/optimizearr")
+ * @returns {string}
+ */
+export function routeOf(action, base) {
+  const a = String(action ?? "");
+  if (a[0] !== "/" || a[1] === "/" || a.includes("?") || a.includes("#") || a.includes("\\")) {
+    return "";
+  }
+  if (!base) {
+    return a;
+  }
+  return a.startsWith(`${base}/`) ? a.slice(base.length) : "";
+}
+
+/** A same-origin path the server sent in its JSON for a link ("/changes"): letters, digits and / _ - ? = & only. */
+const LINK_RX = /^\/[A-Za-z0-9/_-]{0,80}(?:\?[A-Za-z0-9_=&-]{0,120})?$/;
+
+/**
+ * The server's link path when it is one of the page's own plain paths, else "".
+ * @param {unknown} href
+ * @returns {string}
+ */
+export function safeLink(href) {
+  return typeof href === "string" && LINK_RX.test(href) && href[1] !== "/" ? href : "";
+}
+
+/**
+ * One quality size field as typed: a number, "none" (no limit: preferred and max only), blank (leave it), or bad.
+ * @param {string} raw
+ * @param {boolean} noneOk
+ * @returns {{kind: "blank"} | {kind: "none"} | {kind: "num", value: number} | {kind: "bad"}}
+ */
+export function sizeValue(raw, noneOk) {
+  const s = String(raw ?? "").trim();
+  if (!s) {
+    return { kind: "blank" };
+  }
+  if (s.toLowerCase() === "none") {
+    return noneOk ? { kind: "none" } : { kind: "bad" };
+  }
+  if (!/^\d{1,6}(?:\.\d{1,3})?$/.test(s)) {
+    return { kind: "bad" };
+  }
+  return { kind: "num", value: Number(s) };
+}
+
+/**
+ * What is wrong with a quality size's min, preferred and max as typed ("" when nothing): each a number (MB a
+ * minute), none for no limit (preferred, max), or blank to leave it; and min ≤ preferred ≤ max where two are numbers.
+ * @param {string} min
+ * @param {string} preferred
+ * @param {string} max
+ * @returns {{field: "min" | "preferred" | "max", text: string} | null}
+ */
+export function sizeProblem(min, preferred, max) {
+  const lo = sizeValue(min, false);
+  const mid = sizeValue(preferred, true);
+  const hi = sizeValue(max, true);
+  if (lo.kind === "bad") {
+    return { field: "min", text: "Min: a number of MB a minute, or leave it blank." };
+  }
+  if (mid.kind === "bad") {
+    return { field: "preferred", text: "Preferred: a number of MB a minute, none, or leave it blank." };
+  }
+  if (hi.kind === "bad") {
+    return { field: "max", text: "Max: a number of MB a minute, none, or leave it blank." };
+  }
+  if (lo.kind === "num" && mid.kind === "num" && mid.value < lo.value) {
+    return { field: "preferred", text: `Preferred (${mid.value}) is below Min (${lo.value}).` };
+  }
+  if (mid.kind === "num" && hi.kind === "num" && hi.value < mid.value) {
+    return { field: "max", text: `Max (${hi.value}) is below Preferred (${mid.value}).` };
+  }
+  if (lo.kind === "num" && hi.kind === "num" && hi.value < lo.value) {
+    return { field: "max", text: `Max (${hi.value}) is below Min (${lo.value}).` };
+  }
+  return null;
+}
+
+/**
+ * A slow button's wait as the page says it: "Working… 12 s (usually 1–2 min)".
+ * @param {number} seconds since the press
+ * @param {string} usual the server's words for the usual wait ("1–2 min"), or ""
+ * @returns {string}
+ */
+export function slowWords(seconds, usual) {
+  const s = Math.max(0, Math.floor(seconds));
+  const t = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+  return usual ? `Working… ${t} (usually ${usual})` : `Working… ${t}`;
+}

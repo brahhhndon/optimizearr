@@ -64,8 +64,16 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
 - A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
   the same-origin check decide.
-- Page script may POST only to a short fixed list, `JS_POSTS` in service.py. In 1.1.0 that is only the page-width
-  cookie. None of them writes to an app, a download client, a file or the config.
+- Page script may POST only to a short fixed list, `JS_POSTS` in service.py: the page-width cookie, Hide and Show
+  again of one To fix row, Run now of a job that only reads, Stop upgrade search, Up and Down on Ranks → Organize,
+  and the Changes staging buttons. None of them writes to an app, a download client, a file or the config. A staged
+  change still waits for plan and Apply.
+- Each of those routes takes from script only its one in-place shape (one row, one read-only job, one place). Any
+  other form on them stays a form you press.
+- `service.confirm_dialog` (off by default) opens an `/act` button's confirm in a box on the page, over HTTPS or
+  localhost only. The confirm is the same server page, loaded in a frame, with no script. Its button opens in the
+  whole tab, so the "a person pressed this" check still applies. Only that confirm, asked for by that frame, may be
+  framed, and only by the page itself.
 - Script marks its requests with an `X-Optimizearr-Fetch` header. A request with that header, or one the browser
   says isn't a navigation (`Sec-Fetch-Mode` other than `navigate`), gets a 403 on any other route.
 - Script never confirms: such a request that carries `confirmed=1` or `understood=1` gets a 403 on every route,

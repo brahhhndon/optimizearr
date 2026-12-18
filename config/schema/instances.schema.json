@@ -409,6 +409,9 @@
     "bind": {
      "type": "string"
     },
+    "confirm_dialog": {
+     "type": "boolean"
+    },
     "exec_prefix": {},
     "fetch_metadata_gate": {
      "enum": [
