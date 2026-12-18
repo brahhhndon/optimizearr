@@ -140,7 +140,19 @@ plan. Plan lists each change as `QUALITY SIZE ...`.
 - **The size floor** (`features.size_floor`, 10 MB/min for the 1080p WEB/HDTV/Bluray qualities) leaves a quality
   whose `min` you declare alone: your value wins, and plan says so in a `note:` when it is under the floor.
 
-The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)) is a score, not a quality size, so it is not set here. The arr's last tie-break takes the larger release when two score the same, which happens past the bands (a 30 GiB listed Bluray ties a 3-6 GiB one at +0): set a `preferred` size for Bluray-1080p (MB per minute) if you want the arr to lean smaller there. Optimizearr never sets it for you.
+The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)) is a score, not a quality size, so it is not set here. When two releases score the same, the arr's last tie-break takes the one nearer the quality's `preferred` size (the larger one when none is set).
+
+**Suggested (1.1.0): Bluray-1080p `preferred` 95.** The size condition of a custom format is absolute GiB, but a quality size is MB per minute, which the arr multiplies by each title's runtime (a season pack per episode). So `preferred` is the one size setting that knows runtime:
+
+```json
+"quality_sizes": {"Bluray-1080p": {"preferred": 95}}
+```
+
+- 95 MB per minute is about 11 GiB for 2 hours, 4.2 GiB for 45 minutes and 2 GiB for 22 minutes: the middle of the x264 sweet spot.
+- It changes no score and no upgrade (upgrades go by quality and format score). It only decides between two releases that score the same, after protocol, indexer priority, seeders and age.
+- Only `preferred`: a `min` high enough to reject a starved x264 would reject small x265 Bluray encodes first (they share the Bluray-1080p quality), and a `max` would reject big encodes outright.
+- Small x265 encodes are not affected in practice: two tied x265 encodes are both under 95, so the nearer one is the bigger one, as the arr picks today.
+- The Profiles page shows it beside the quality sizes of a Managed library, with a link that fills in the quality size form below (you press Stage, then Apply on Changes). The setup wizard proposes it the same way. Neither is offered where your config already sets a Bluray-1080p `preferred`, and Optimizearr never sets it for you.
 
 The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
 GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only
