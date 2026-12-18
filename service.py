@@ -18082,9 +18082,9 @@ NAV_HUB = {u: hub for hub, _, tabs in HUB_TABS for u, _ in tabs if u not in {x f
 NAV_PAGES = frozenset({u.split("?", 1)[0] for u, _ in NAV} | {u.split("?", 1)[0] for u in NAV_HUB})
 # Settings' sidebar link goes to its landing tab (/settings?tab=…): its icon matches the prefix, like the header gear.
 # A link a badge points into a part of its page (/changes#staged, /system/tasks?show=failed, 1.0.10) keeps its icon
-CSS = CSS.replace("ICONCSS", "".join(f"nav .links a[href{'^' if u == '/settings' else ''}='{u}'],"
-                                     f"nav .links a[href^='{u}#'],nav .links a[href^='{u}?']"
-                                     f"{{--ic:url(/ui/{nav_icon(u)}.svg)}}" for u, _ in NAV) +
+CSS = CSS.replace("ICONCSS", "".join(f"nav .links a[href{pre}='{v}']{{--ic:url(/ui/{nav_icon(u)}.svg)}}"
+                                     for u, _ in NAV for pre, v in ((("^", u),) if u == "/settings" else
+                                                                    (("", u), ("^", u + "#"), ("^", u + "?")))) +
                   "".join(f"nav summary.gp.gi-{i}{{--ic:url(/ui/{i}.svg)}}" for i in sorted(set(NAV_GROUP_ICON.values()))))
 
 
