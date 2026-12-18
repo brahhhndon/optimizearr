@@ -328,8 +328,11 @@ class ArrtoolSigterm(unittest.TestCase):
     def test_the_handler_is_installed_for_the_process_only(self):
         with open(T.__file__, encoding="utf-8") as fh:
             src = fh.read()
+        # the script's entry (run_script, 1.1.0: arrtool_main.py calls it too) installs it; importing arrtool doesn't
         i = src.index('if __name__ == "__main__":')
-        self.assertIn("signal.signal(signal.SIGTERM, _on_sigterm)", src[i:i + 300])
+        self.assertIn("run_script()", src[i:i + 100])
+        j = src.index("def run_script():")
+        self.assertIn("signal.signal(signal.SIGTERM, _on_sigterm)", src[j:j + 600])
 
 
 class SweepBatch(RV.Base):

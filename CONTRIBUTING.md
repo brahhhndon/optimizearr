@@ -120,7 +120,7 @@ and a weekly report for this week only. `tests/test_big_demo.py` checks each of 
 
 ## Layout check
 
-The page's stylesheet is `ui/css/*.css`, joined in name order (`service.load_css`); the light theme's rules are in
+The page's stylesheet is `ui/css/*.css`, joined in name order (`load_css()` in service.py); the light theme's rules are in
 `ui/css/light/`. A `/** ... */` note in those files is for the reader and is not served.
 
 Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed into a 44 px column with every test

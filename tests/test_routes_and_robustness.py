@@ -116,7 +116,7 @@ class Links(unittest.TestCase):
         # the hub's tab row marks Setup wizard (the sidebar still lights Setup, its hub)
         self.assertIn("<a href='/wizard' aria-current=page>Setup wizard</a>", S.hub_tabs("Setup wizard", "/wizard"))
         src = _testenv.read(S.__file__, encoding="utf-8")
-        self.assertEqual(src.count('current="/wizard")'), 2)          # the wizard's step pages and its done page
+        self.assertEqual(src.count('current="/wizard")'), 3)          # step pages, done page, the ladder map (1.1.0)
 
     def test_config_backups_is_named_under_general(self):
         src = _testenv.read(S.__file__, encoding="utf-8")
