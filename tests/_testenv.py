@@ -7,6 +7,8 @@ in a clean state:
   so later page renders never call a dead Service's methods;
 - arrtool's Report only flag (`REPORT_ONLY`, set when a Model loads a config with report_only on) is put back;
 - environment variables a test set or removed are put back;
+- the state database (statedb.py) is off (`OPTIMIZEARR_STATE_DB=0`) unless a test turns it on, so other tests see
+  the files only;
 - HOME and the temp folder point into one folder of the run's own (removed when it ends), and API keys and tokens
   exported in the shell (`*_API_KEY`, `*_TOKEN`, ...) are dropped, so no test (or arrtool subprocess it starts) can
   write into the real home, leave temp folders behind or reach a real arr;
@@ -33,6 +35,9 @@ _SECRET_ENV = ("_API_KEY", "_APIKEY", "_TOKEN", "_PASSWORD", "_PASS")
 def _isolate_env():
     """once per process: a private HOME and temp folder (one folder, removed at exit, so a test's mkdtemp that is
     never cleaned up leaves nothing behind) and no exported keys"""
+    # the state database (statedb.py) stays off unless a test turns it on (tests/test_statedb.py does), so every
+    # other test sees the files only, as before 1.1.0. OPTIMIZEARR_STATE_DB=1 runs the suite with it on.
+    os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")
     if os.environ.get("_OPTIMIZEARR_TEST_HOME") and os.environ.get("HOME") == os.environ["_OPTIMIZEARR_TEST_HOME"]:
         return
     import atexit

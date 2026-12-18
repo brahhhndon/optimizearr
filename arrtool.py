@@ -76,6 +76,8 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
+import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
+
 VERSION = "1.0.10"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
@@ -2797,13 +2799,18 @@ class Journal:
         if isinstance(extra.get("error"), str):
             extra["error"] = redact(extra["error"])
         new = not os.path.exists(self.path)
+        line = json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
+                                "body": body, "old": old}, **extra), default=str) + "\n"
         with open(self.path, "a") as f:
-            f.write(json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
-                                     "body": body, "old": old}, **extra), default=str) + "\n")
+            f.write(line)
             f.flush()
             os.fsync(f.fileno())
+            off = f.tell() - len(line.encode("utf-8"))
         if new:                                 # a new file's name is in its folder only once the folder is synced
             fsync_dir(os.path.dirname(self.path))
+        # 1.1.0 dual write: the same row in the state database, committed before this returns (so an "attempt" row
+        # is in both before the write is sent). Quiet on any database error: the file holds the row
+        statedb.record_line(self.path, off, line)
 
 
 JOURNAL_BODY_MAX = 300         # a request body up to this size (as JSON) is journaled whole; a bigger one as a summary
@@ -11256,12 +11263,16 @@ def write_snapshot(model, fname, data):
     with gzip.open(tmp, "wb") as fh:
         fh.write(blob)
     os.replace(tmp, path)
+    statedb.put_snapshot(os.path.dirname(path), fname)       # 1.1.0 dual write (quiet on a database error)
 
 
 def read_snapshot(state_dir, fname):
     path = os.path.join(state_dir, fname)
     if not os.path.exists(path):
         return None
+    got = statedb.read_snapshot(state_dir, fname)       # the database's copy when it is the file's current one
+    if got is not None:
+        return got
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -20987,7 +20998,10 @@ def journal_rows(jdir, key, days=60, interrupted=False):
         return out
     for f in names[:days]:
         try:
-            with open(os.path.join(jdir, f), errors="replace") as fh:
+            # 1.1.0: the state database's rows of the file when it has them (caught up from the file first)
+            got = statedb.read_lines(os.path.dirname(os.path.normpath(jdir)), f"journals/{f}") \
+                if os.path.basename(os.path.normpath(jdir)) == "journals" else None
+            with contextlib.nullcontext(got) if got is not None else open(os.path.join(jdir, f), errors="replace") as fh:
                 for line in fh:
                     try:
                         r = json.loads(line)
@@ -34059,11 +34073,16 @@ def history_rollup(model, n, app, cli, files, mis, items):
             "data_sha": model.tool_info().get("data_sha")}
     d = state_path(model, "history")
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, f"{now():%Y-%m}.jsonl"), "a") as fh:
-        fh.write(json.dumps(line) + "\n")
+    hpath, text = os.path.join(d, f"{now():%Y-%m}.jsonl"), json.dumps(line) + "\n"
+    with open(hpath, "a") as fh:
+        fh.write(text)
+        fh.flush()
+        off = fh.tell() - len(text.encode("utf-8"))
+    statedb.record_line(hpath, off, text)              # 1.1.0 dual write (quiet on a database error)
     months = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
     for f in months[:-HISTORY_KEEP_MONTHS]:
         os.remove(os.path.join(d, f))
+        statedb.forget_file(os.path.dirname(d), f"history/{f}", datetime.datetime.min)   # not a journal: no Undo reads it
     return line
 
 
@@ -38456,13 +38475,17 @@ def write_storage_files(model, rows):
     with gzip.open(tmp, "wb") as fh:               # one write, as write_snapshot
         fh.write(blob)
     os.replace(tmp, path)
+    statedb.put_snapshot(os.path.dirname(path), STORAGE_FILES)        # 1.1.0 dual write (quiet on a database error)
 
 
 def read_storage_files(state_dir):
     """-> {"at", "files": [rows]} or None"""
+    d = statedb.read_snapshot(state_dir, STORAGE_FILES) if os.path.exists(os.path.join(state_dir, STORAGE_FILES)) \
+        else None
     try:
-        with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
-            d = json.load(fh)
+        if d is None:
+            with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
+                d = json.load(fh)
     except (OSError, ValueError, EOFError):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):

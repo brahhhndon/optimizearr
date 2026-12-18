@@ -29,6 +29,7 @@ import concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arrtool  # noqa: E402
+import statedb  # noqa: E402  the state database (1.1.0); every call falls back to the files
 
 ARRTOOL = os.path.join(HERE, "arrtool.py")
 IMAGE_TIERS = os.path.join(HERE, "data", "tiers.json")
@@ -1857,6 +1858,18 @@ def retention_plan(state_dir, ret, now):
     except OSError:
         pass
     return sorted(out)
+
+
+def forget_journal_rows(state_dir, path, now):
+    """after retention removed a journal (or a backup folder with its journal): its rows in the state database go
+    too, but only once no Undo can read them (statedb.forget_file keeps any under UNDO_KEEP_DAYS days)"""
+    rel = os.path.relpath(path, state_dir).replace(os.sep, "/")
+    if rel.startswith("journals/") and rel.endswith(".jsonl"):
+        return statedb.forget_file(state_dir, rel, _journal_time(os.path.basename(rel)[:-6]), now)
+    st = _stamp(os.path.basename(path))
+    if st and st[2] is None and "/" not in rel:
+        return statedb.forget_file(state_dir, f"{rel}/journal.jsonl", st[1], now)
+    return False
 
 
 def tree_size(path):
@@ -3978,6 +3991,9 @@ class Service:
 
     def housekeep(self):
         """after the nightly audit, remove state files past service.retention; logged, never the newest backup"""
+        # 1.1.0: a dated copy of the state database by Connection.backup() (never a file copy of a live WAL file),
+        # so a file-level backup of /config holds a consistent one; the newest statedb.BACKUP_KEEP are kept
+        statedb.backup(self.state_dir, now=self.clock())
         ret = self.svc.get("retention")
         if not ret:
             return []
@@ -3992,6 +4008,7 @@ class Service:
                 continue
             gone.append(os.path.relpath(p, self.state_dir))
             freed += size
+            forget_journal_rows(self.state_dir, p, now)
         if gone:
             self.log("service").write(f"{now:%m-%d %H:%M} retention removed {len(gone)} old state file(s), "
                                       f"{freed / 1e6:.1f} MB: {', '.join(gone[:10])}{' …' if len(gone) > 10 else ''}\n")
@@ -9263,6 +9280,13 @@ class Service:
         with self.find_lock:
             if self.find_cache[0] == key:
                 return self.find_cache[1]
+        # 1.1.0: the state database's title index when it was built from this same snapshot (no 200 MB read)
+        dbkey = f"{key[0]}:{key[1]}"
+        got = statedb.titles(self.state_dir, dbkey)
+        if got is not None:
+            with self.find_lock:
+                self.find_cache = (key, got)
+            return got
         snap = self._files_snapshot()
         idx = collections.OrderedDict()
         for lib, d in sorted(((snap or {}).get("instances") or {}).items()):
@@ -9286,6 +9310,7 @@ class Service:
         out = list(idx.values())
         with self.find_lock:
             self.find_cache = (key, out)
+        statedb.put_titles(self.state_dir, dbkey, [dict(t, flat=find_flat(t)) for t in out])
         return out
 
     def _overlay_snapshot(self):
@@ -9302,7 +9327,16 @@ class Service:
         if not words:
             return [], 0
         # every word starts a word of the title (or is its year); accents and punctuation ignored (find_match)
-        hits = [t for t in self.find_index() if find_match(words, f"{t['title']} {t['year'] or ''}") is not None]
+        index = self.find_index()
+        # 1.1.0: the state database narrows the titles first (FTS5 trigram, or a substring scan): every find_match
+        # hit holds each word in its find_flat text, so the check below still decides
+        try:
+            st = os.stat(os.path.join(self.state_dir, "snapshot-files.json.gz"))
+            cand = statedb.search_titles(self.state_dir, f"{st.st_mtime_ns}:{st.st_size}", words) if index else None
+        except OSError:
+            cand = None
+        hits = [t for t in (index if cand is None else cand)
+                if find_match(words, f"{t['title']} {t['year'] or ''}") is not None]
         low = " ".join(words)
         hits.sort(key=lambda t: (" ".join(find_words(t["title"])) != low,
                                  not " ".join(find_words(t["title"])).startswith(low), t["title"].lower(), t["lib"]))
@@ -15735,6 +15769,7 @@ class Service:
             "to_fix": self._safe_fix_counts(),
             "misscored": self._safe_mismatch_counts(),
             "state_mb": round(self.state_size / 1e6, 1) if self.state_size is not None else None,
+            "state_db": {k: v for k, v in statedb.status(self.state_dir).items() if k in ("ok", "wal", "fts")},
             "apply_failed": self.apply_failed(),
             "restored_after_apply": self.restored_after_apply(),
             "plan_waiting": self.plan_waiting(),
@@ -18540,6 +18575,12 @@ def render_disk(rows, libs=None):
 def _fold(t):
     """lower case without accents: "Amélie" -> "amelie" (Find compares these)"""
     return "".join(c for c in unicodedata.normalize("NFKD", str(t or "")) if not unicodedata.combining(c)).lower()
+
+
+def find_flat(t):
+    """a Find index title's text for the state database's search: title and year folded, punctuation and spaces
+    gone, casefolded. Every word find_match accepts is a substring of it (whole word, part, run across words)"""
+    return re.sub(r"[^\w]|_", "", _fold(f"{t.get('title') or ''} {t.get('year') or ''}")).casefold()
 
 
 _FIND_TOKEN_RX = re.compile(r"[^\W_]+(?:['’.\-&][^\W_]+)*")
@@ -32758,6 +32799,17 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
     return page("Logs", body)
 
 
+def state_db_words(sd):
+    """the About page's State database line: SQLite and its mode, or that the files are read"""
+    if not isinstance(sd, dict):
+        return "not checked"
+    if not sd.get("ok"):
+        return "not in use: the files are read, as before"
+    if not sd.get("wal"):
+        return f"SQLite. {statedb.LOCAL_STORAGE_WORDS}"
+    return "SQLite (WAL)" + ("" if sd.get("fts") else ", title search without FTS5")
+
+
 def render_about(st, info):
     v = st.get("versions") or {}
     # the SHAs (for a bug report) go in the fold under the table, not after every value
@@ -32769,6 +32821,7 @@ def render_about(st, info):
             ("Config", f"{info.get('config')}{on_host(info.get('config'))}"),
             ("State folder", f"{info.get('state')}{on_host(info.get('state'))}"
                              + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else "")),
+            ("State database", state_db_words(st.get("state_db"))),
             ("Connection to the arrs", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
                                                             str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),
@@ -43588,7 +43641,8 @@ def load_history(state_dir, days=90, now=None):
         return out
     for f in names:
         try:
-            with open(os.path.join(d, f), errors="replace") as fh:
+            got = statedb.read_lines(state_dir, f"history/{f}")     # 1.1.0: the database's rows, else the file
+            with contextlib.nullcontext(got) if got is not None else open(os.path.join(d, f), errors="replace") as fh:
                 for line in fh:
                     try:
                         r = json.loads(line)
@@ -44032,7 +44086,10 @@ def journal_rows(state_dir, limit=200):
     for f in [x for x in names if x.endswith(".jsonl")][:40]:
         path = os.path.join(d, f)
         try:
-            lines = tail_lines(path, limit)
+            # 1.1.0: the state database's newest rows of the file (caught up from it first), else the file's tail
+            lines = statedb.read_lines(state_dir, f"journals/{f}", limit)
+            if lines is None:
+                lines = tail_lines(path, limit)
         except OSError:
             continue
         kinds = collections.Counter()
@@ -69198,6 +69255,9 @@ def main(argv=None):
         raise
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
+    # 1.1.0: copy the journals, Trends history and snapshots into the state database once (the files are kept);
+    # in the background, so the page is up meanwhile (readers catch a file up on their own)
+    threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()
     global ANNOUNCE_SETUP_CODE
     ANNOUNCE_SETUP_CODE = True
     if not svc.auth_on():
