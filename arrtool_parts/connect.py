@@ -1,0 +1,349 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+def url_host(h):
+    """a host for a URL: an IPv6 address goes in brackets (http://[fd00::10]:7878), anything else as it is"""
+    h = str(h).strip()
+    return f"[{h}]" if ":" in h and not h.startswith("[") else h
+
+
+def api_base(url):
+    """the configured url with /api/v3 added once: one written with the API path already on it (copied from the arr's
+    own API docs) would otherwise ask for /api/v3/api/v3"""
+    return re.sub(r"/api/v3\Z", "", str(url).strip().rstrip("/"), flags=re.I) + "/api/v3"
+
+
+def discover(model):
+    """{name: (base_url, key, app_hint)} from config (static) or SSH discovery of appdata config.xml files. With
+    model.discover_only (connect's only=) a static config needs just those libraries' keys: a one-library command
+    doesn't stop on another library's key"""
+    only = getattr(model, "discover_only", None)
+    only = only if isinstance(only, (list, tuple, set)) else None
+    con = model.c.get("connection", {})
+    if con.get("method") == "static":
+        out, unset = {}, []
+        for n, cfg in model.c["instances"].items():
+            if only and n not in only:
+                continue
+            url, env = cfg.get("url"), cfg.get("api_key_env")
+            if not url or not env:
+                die(f"static connection: instance {n} needs url and api_key_env")
+            key = os.environ.get(env)
+            if not key:
+                unset.append((n, env))
+                continue
+            out[n] = (api_base(url), key)
+        if unset:                         # name them all: fixing one only to be told about the next wastes a run
+            die(missing_keys_words(model, unset))
+        return out
+    if con.get("method") == "local":
+        return _url_overrides(model, local_discovery(con))
+    if con.get("method") != "ssh-discovery":
+        die("config.connection.method must be ssh-discovery, local or static")
+    missing = [k for k in ("ssh", "appdata") if not con.get(k)]
+    if missing:
+        die(f"config.connection: ssh-discovery needs {' and '.join(missing)} (e.g. \"ssh\": \"root@192.168.1.10\", "
+            "\"appdata\": \"/mnt/user/appdata\")")
+    cmd = (f'for f in $(find {shlex.quote(str(con["appdata"]))} -maxdepth 4 -name config.xml 2>/dev/null); do '
+           'k=$(sed -n "s:.*<ApiKey>\\(.*\\)</ApiKey>.*:\\1:p" "$f"); '
+           'p=$(sed -n "s:.*<Port>\\(.*\\)</Port>.*:\\1:p" "$f"); '
+           'u=$(sed -n "s:.*<UrlBase>\\(.*\\)</UrlBase>.*:\\1:p" "$f"); '
+           '[ -n "$k" ] && echo "$f|$p|$k|$u"; done')
+    try:
+        out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", con["ssh"], cmd],
+                             capture_output=True, text=True, check=True, timeout=60).stdout
+    except Exception as e:
+        die(f"SSH discovery failed ({con['ssh']}): {e}")
+    res = {}
+    for line in out.splitlines():
+        parts = line.split("|")
+        if len(parts) < 3:
+            continue
+        f, p, k = parts[:3]
+        ub = (parts[3] if len(parts) > 3 else "").strip().strip("/")
+        n = f.replace(con["appdata"].rstrip("/") + "/", "").replace("/config.xml", "").replace("/", "_")
+        res[n] = (f"http://{url_host(con['host'])}:{p}" + (f"/{ub}" if ub else "") + "/api/v3", k)
+    return _url_overrides(model, res)
+
+
+def _url_overrides(model, res):
+    """local / ssh-discovery build the URL from config.xml's <Port>, which is the port inside the container. When
+    Docker maps it to another host port (a second Sonarr on 8995 -> 8989), that URL reaches a different arr. An
+    instance's "discovery_url" in the config replaces the discovered address; the key still comes from its config.xml.
+    (Not "url": that is the static connection's, and an example config's placeholder url must not start counting.)"""
+    out = dict(res)
+    for n, cfg in (model.c.get("instances") or {}).items():
+        url = (cfg or {}).get("discovery_url")
+        if url and n in out:
+            if not re.match(r"^https?://[^/\s]+", str(url)):
+                die(f"config: instances.{n}.discovery_url must look like http://host:port")
+            out[n] = (api_base(url),) + tuple(out[n][1:])
+    return out
+
+
+def _xml_tag(text, tag):
+    m = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.S)
+    return m.group(1).strip() if m else ""
+
+
+def local_discovery(con):
+    """ssh-discovery's search, done on a mounted appdata folder (the container on the server itself): config.xml files
+    up to depth 4, same instance names (path relative to appdata, '/' -> '_'), same URLs. Keys stay in memory only."""
+    root = (con.get("appdata") or "").rstrip("/")
+    if not root or not os.path.isdir(root):
+        die(f"local connection: appdata folder {root or '(not set)'} is missing; mount the host's appdata there")
+    if not con.get("host"):
+        die("local connection: connection.host (the server's address) is not set")
+    res = {}
+    for d, dirs, files in os.walk(root):
+        rel = os.path.relpath(d, root)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        if depth >= 3:                       # `find -maxdepth 4`: config.xml at most 3 folders below appdata
+            dirs[:] = []
+        dirs.sort()
+        if "config.xml" not in files:
+            continue
+        try:
+            with open(os.path.join(d, "config.xml"), encoding="utf-8", errors="replace") as fh:
+                text = fh.read(200000)
+        except OSError:
+            continue
+        k, p, ub = _xml_tag(text, "ApiKey"), _xml_tag(text, "Port"), _xml_tag(text, "UrlBase").strip("/")
+        if not k or rel == ".":
+            continue
+        n = rel.replace(os.sep, "_")
+        res[n] = (f"http://{url_host(con['host'])}:{p}" + (f"/{ub}" if ub else "") + "/api/v3", k)
+    return res
+
+
+def relabel_names(model, n, undo=False):
+    """release groups a rename-only library may set: the configured new names, and for undo-labels the old ones too
+    (without the old ones, undo of relabel-groups on such a library was refused)"""
+    mp = model.relabel_map(n)
+    return set(mp.values()) | (set(mp) if undo else set())
+
+
+def lib_filter(model, a):
+    """--exclude NAME and --app radarr|sonarr: connect() leaves those libraries out. They narrow a run like --only
+    but never widen one (a rename's default libraries stay the default)"""
+    ex = set(getattr(a, "exclude", None) or ())
+    both = ex & set(getattr(a, "only", None) or ())
+    if both:
+        die(f"--only and --exclude both name {', '.join(sorted(both))}")
+    model.cli_exclude = ex
+    model.cli_app = getattr(a, "app", None)
+
+
+def lib_skipped(model, n, app=None):
+    """True when --exclude names the library or --app asks for the other app (app: the live one, else the config's)"""
+    if n in (getattr(model, "cli_exclude", None) or ()):
+        return True
+    want = getattr(model, "cli_app", None)
+    app = app or (model.inst(n) or {}).get("app")
+    return bool(want and app and app != want)
+
+
+def connect(model, only=None, journal=None, need_all_listed=False, undo=False, queue_clean=False):
+    """{name: (client, app)} for reachable Radarr/Sonarr. Unlisted instances are protected. model.probe_waits (if
+    set): the retry waits of the first call; doctor sets [] so a wrong url fails at once, not after half a minute."""
+    probe_waits = getattr(model, "probe_waits", None)
+    if probe_waits is None and interactive():
+        probe_waits = []                  # a page lookup: a stopped library is skipped at once, not after 30 s
+    found, errors = {}, {}
+    model.discover_only = only
+    try:
+        disc = discover(model)
+    finally:
+        model.discover_only = None
+    model.connect_urls = {}
+    for n, (base, key) in sorted(disc.items()):
+        if "prowlarr" in n.lower() or other_arr_app(n):
+            continue
+        if only and n not in only:        # never wait on a library this run doesn't use (a page Search: one)
+            continue
+        if lib_skipped(model, n):         # --exclude, or --app and the config says the other app
+            continue
+        model.connect_urls[n] = re.sub(r"/api/v\d+\Z", "", base)
+        try:
+            st = Client(base, key, "?", n, True, retry_waits=PROBE_WAITS if probe_waits is None else probe_waits,
+                        timeout=INTERACTIVE_PROBE_TIMEOUT if interactive() else 20).get("/system/status") or {}
+        except Exception as e:
+            errors[n] = str(e)
+            continue
+        if not isinstance(st, dict):
+            errors[n] = "its /system/status reply is not a JSON object (a proxy or login page?)"
+            continue
+        app = (st.get("appName") or "").lower()
+        if app not in ("radarr", "sonarr"):
+            # the wrong app on that port (qBittorrent, a Prowlarr, a proxy): said, never skipped without a word
+            errors[n] = (f"answers as {str(st.get('appName'))[:40]}, not Radarr/Sonarr: check its address"
+                         if st.get("appName") else "answered, but not as Radarr/Sonarr (a proxy or login page?): "
+                                                   "check its address")
+            continue
+        if (only and n not in only) or lib_skipped(model, n, app):
+            continue
+        cfg = model.inst(n)
+        if cfg and cfg["app"] != app:
+            die(f"instance {n!r} has \"app\": \"{cfg['app']}\", but {model.connect_urls[n]} is a "
+                f"{app.capitalize()}: set \"app\": \"{app}\" for it in the config (or fix its url)")
+        cli = Client(base, key, app, n, model.protected(n), journal,
+                     allow_rename=model.protected(n) and model.rename_ok(n),
+                     relabel_to=relabel_names(model, n, undo) if model.protected(n) and model.rename_ok(n) else (),
+                     allow_queue_delete=queue_clean and model.protected(n) and
+                     n in ((model.c.get("queue_clean") or {}).get("protected_libraries") or []))
+        # no try here: an error setting the version gate must stop the run, never leave write_block unset
+        cli.allow_quality_repair = bool(model.protected(n) and model.rename_ok(n) and
+                                        n in quality_repair_libraries(model))
+        cli.write_block, cli.blocked_paths = version_gate(model, app, st.get("version"), st)
+        cli.version = st.get("version")
+        cli.status_ident = status_ident(st)
+        cli.rename_ok = bool(model.rename_ok(n))
+        found[n] = (cli, app, st.get("version"))
+        if not isinstance(getattr(model, "live_versions", None), dict):
+            model.live_versions = {}
+        model.live_versions[n] = st.get("version")               # Builder.season_pack_types reads it
+    if con_method(model) in ("local", "ssh-discovery"):
+        # a library whose appdata folder is gone (deleted, or an archived copy seeded before those were skipped):
+        # no address or key fixes it, so the cause says the fix (remove it from the config; nothing is removed here)
+        for n, c in model.c["instances"].items():
+            if (only and n not in only) or lib_skipped(model, n) or n in found:
+                continue
+            if n not in disc or (_archived_folder(n) and n in errors):
+                errors[n] = APPDATA_GONE_WORDS
+    if only:
+        missing = set(only) - set(found)
+        if missing:
+            # the real cause (a refused key, the wrong app on that port), not only "not reachable"
+            die("not found / not reachable: " + "; ".join(
+                n + (f" ({connect_error_words(errors[n])})" if n in errors else "") for n in sorted(missing)) +
+                (f" (--app {model.cli_app} leaves out the other app)" if getattr(model, "cli_app", None) else ""))
+    # a configured library that is down or whose key was rotated must not vanish without a word while drift, doctor
+    # and verify report OK for the rest. model.unreachable lets them fail instead.
+    model.unreachable = [n for n, c in model.c["instances"].items()
+                         if c["mode"] != "protect" and n not in found and (not only or n in only)
+                         and not lib_skipped(model, n)]
+    # a Read-only library that didn't answer: every library on a fresh install is Read only, so these are said too
+    # (doctor, fleet, drift, plan, verify), never dropped as if the config listed nothing
+    model.unreachable_ro = [n for n, c in model.c["instances"].items()
+                            if c["mode"] == "protect" and n not in found and (not only or n in only)
+                            and not lib_skipped(model, n)]
+    model.connect_errors = {n: e for n, e in errors.items() if not only or n in only}
+    if model.unreachable and (need_all_listed or errors):
+        print("  note: configured but not reachable: " +
+              ", ".join(n + (f" ({errors[n]})" if n in errors else "") for n in model.unreachable))
+    return found
+
+
+def other_arr_app(name):
+    """"lidarr" / "readarr" / "whisparr" when discovery named the instance after one of them, else None"""
+    low = str(name).lower()
+    return next((a for a in OTHER_ARR_API if a in low), None)
+
+
+OTHER_NAMING_KEYS = re.compile(r"^(rename\w*|replaceIllegalCharacters|colonReplacementFormat|\w*(Format|Folder))\Z")
+OTHER_MM_KEYS = ("recycleBin", "recycleBinCleanupDays", "copyUsingHardlinks", "deleteEmptyFolders", "importExtraFiles",
+                 "skipFreeSpaceCheckWhenImporting", "minimumFreeSpaceWhenImporting", "setPermissionsLinux",
+                 "autoUnmonitorPreviouslyDownloadedBooks", "autoUnmonitorPreviouslyDownloadedMovies",
+                 "autoUnmonitorPreviouslyDownloadedTracks", "fileDate", "rescanAfterRefresh")
+
+
+def other_arr_read(n, app, base, key, make_client=None):
+    """one Lidarr / Readarr / Whisparr, GETs only (a protected client: it cannot write): version, health, naming and
+    media-management settings, and the findings they give. -> fleet's instance record"""
+    mk = make_client or (lambda b, k, a, name: Client(b, k, a, name, True, retry_waits=PROBE_WAITS, timeout=30))
+    cli = mk(re.sub(r"/api/v\d+$", OTHER_ARR_API[app], base), key, app, n)
+    r = {"app": app, "version": None, "protected": True, "read_only": True, "health": [], "findings": [],
+         "settings": {}, "ui": re.sub(r"/api/v\d+$", "", str(base or "")).rstrip("/")}   # the page's Open links
+    try:
+        st = cli.get("/system/status") or {}
+    except Exception as e:
+        r["findings"].append(finding("warn", "unreachable", f"not read: {redact(str(e))[:100]}"))
+        return r
+    got = str(st.get("appName") or "").lower()
+    r["version"] = st.get("version")
+    if got and got != app:
+        r["findings"].append(finding("warn", "app", f"named like {app} but reports {got}: not read further"))
+        return r
+    r["writes"] = version_gate(None, app, r["version"], st)[0] if app in READ_ONLY_APPS else None
+    if is_holyarrs(st):
+        r["findings"].append(finding("warn", "holyarrs", HOLYARRS_MSG))
+    try:
+        r["health"] = [{k: h.get(k) for k in ("source", "type", "message")} for h in cli.get("/health") or []
+                       if isinstance(h, dict)]
+    except Exception as e:
+        r["findings"].append(finding("warn", "health", f"cannot read /health: {redact(str(e))[:100]}"))
+    try:
+        nm = cli.get("/config/naming") or {}
+        r["settings"]["naming"] = {k: (v if isinstance(v, bool) else str(v)[:200]) for k, v in sorted(nm.items())
+                                   if OTHER_NAMING_KEYS.match(k) and isinstance(v, (str, bool))}
+        if nm and not any(v is True for k, v in nm.items() if k.startswith("rename")):
+            r["findings"].append(finding("info", "naming", "renaming is off: files keep the download's name",
+                                         "Turn on Rename: Settings → Media Management"))
+    except Exception as e:
+        r["findings"].append(finding("info", "naming", f"naming not read: {redact(str(e))[:100]}"))
+    try:
+        mm = cli.get("/config/mediamanagement") or {}
+        r["settings"]["mediamanagement"] = {k: mm[k] for k in OTHER_MM_KEYS if k in mm and
+                                            isinstance(mm[k], (str, bool, int, float))}
+        rb = str(mm.get("recycleBin") or "").strip()
+        if not rb:
+            r["findings"].append(finding("warn", "recycle-bin", "no recycle bin: deletes are permanent",
+                                         "Set a folder of its own: Settings → Media Management → Recycling Bin"))
+        elif re.search(r"/(usenet|torrents|downloads?)(/|$)", rb, re.I):
+            r["findings"].append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a download folder",
+                                         "Give it a folder of its own: Settings → Media Management → Recycling Bin"))
+        if mm.get("copyUsingHardlinks") is False:
+            r["findings"].append(finding("warn", "hardlinks", "imports copy instead of hardlinking: torrents use the "
+                                         "space twice", "Turn on Use Hardlinks instead of Copy: Settings → Media Management"))
+    except Exception as e:
+        r["findings"].append(finding("info", "settings", f"media management not read: {redact(str(e))[:100]}"))
+    return r
+
+
+def other_arrs(model, disc, only=None, skip=(), make_client=None):
+    """{name: record} for every Lidarr, Readarr and Whisparr discovery found (local or ssh-discovery only: a static
+    config lists Radarr/Sonarr). Read-only."""
+    out = {}
+    for n, (base, key) in sorted((disc or {}).items()):
+        app = other_arr_app(n)
+        if not app or n in skip or (only and n not in only) or _archived_folder(n):
+            continue                         # an archived copy (_archived_folder) is never read as a live app
+        out[n] = other_arr_read(n, app, base, key, make_client)
+    return out
+
+
+def connect_lidarr(model, only=None, missed=None):
+    """{name: (client, "lidarr", version)} for queue-clean. Lidarr is never in the config, so it is protected:
+    report only, unless queue_clean.protected_libraries lists it (then one queued download may be removed).
+    missed: a list that gets each Lidarr found but not reachable ("?" when discovery itself failed)."""
+    out = {}
+    if (model.c.get("connection") or {}).get("method") not in ("local", "ssh-discovery"):
+        return out                       # a static config lists Radarr/Sonarr only: there is no Lidarr to find
+    allowed = (model.c.get("queue_clean") or {}).get("protected_libraries") or []
+    try:
+        disc = discover(model)
+    except (Abort, Exception) as e:
+        print(f"  Lidarr not looked for: {str(e)[:100]}")
+        if missed is not None:
+            missed.append("?")
+        return out
+    for n, (base, key) in sorted(disc.items()):
+        if "lidarr" not in n.lower() or (only and n not in only):
+            continue
+        cli = Client(re.sub(r"/api/v3$", "/api/v1", base), key, "lidarr", n, True,
+                     allow_queue_delete=n in allowed)
+        try:
+            st = cli.get("/system/status") or {}
+            ver = st.get("version") if isinstance(st, dict) else None
+        except Exception as e:
+            print(f"  {n}: not reachable ({str(e)[:80]}); its queue is not checked")
+            if missed is not None:
+                missed.append(n)
+            continue
+        try:
+            cli.write_block, cli.blocked_paths = version_gate(model, "lidarr", ver, st)
+        except AttributeError:
+            pass
+        out[n] = (cli, "lidarr", ver)
+    return out
+
+

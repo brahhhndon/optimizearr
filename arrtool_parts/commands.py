@@ -1,0 +1,1371 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= commands: doctor / plan / apply / verify / drift
+
+
+def page_security_note(model):
+    """the container records a reverse proxy in front of its page; warn while no token protects it"""
+    try:
+        with open(os.path.join(model.state_dir, "service.json")) as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if st.get("proxy_seen") and not st.get("token_set"):
+        msg = (f"the status page was reached through a reverse proxy ({str(st['proxy_seen'])[:16]}) and has no "
+               "token: set OPTIMIZEARR_TOKEN on the container, or keep the page off the proxy")
+        print(f"  page    WARNING: {msg}")
+        return msg
+    return None
+
+
+def doctor_plex(model):
+    """with a plex block: Plex answers with the token, and every section plex.sections names exists"""
+    conf = model.c.get("plex")
+    if not conf:
+        return []
+    try:
+        pc = PlexClient(conf)
+        secs, missing = plex_resolve_sections(pc, conf)
+        names = [str(d.get("title")) for d in pc.get("/library/sections").get("Directory") or []
+                 if d.get("type") in ("movie", "show")]
+    except (Abort, RuntimeError) as e:
+        print(f"  plex    NOT reachable: {redact(e)}")
+        return [f"plex: {redact(e)}"]
+    print(f"  plex    reachable; libraries: {', '.join(names) or 'none'}")
+    if secs:
+        print(f"  plex    plex-addedat may touch: {', '.join(str(s['title']) for s in secs)}")
+    if missing:
+        return [f"plex.sections: Plex has no section {', '.join(repr(m) for m in missing)} (it has: "
+                f"{', '.join(names)})"]
+    return []
+
+
+def doctor_media_servers(model):
+    """each jellyfin / emby block, read-only: it answers with the key (version), the libraries <kind>.sections names
+    exist, and the user items are read as is found"""
+    bad = []
+    for kind in ms_configured(model):
+        conf, lbl = model.c[kind], MS_LABEL[kind]
+        tag = f"  {kind:7}"
+        try:
+            mc = MediaServerClient(kind, conf)
+            info = mc.get("/System/Info") or {}
+            names = [str(x["title"]) for x in ms_libraries(mc)]
+            secs, missing = ms_resolve_sections(mc, conf) if plex_sections_conf(conf) else ([], [])
+        except (Abort, RuntimeError) as e:
+            print(f"{tag} NOT reachable: {redact(e)}")
+            bad.append(f"{kind}: {redact(e)}")
+            continue
+        ver = info.get("Version") if isinstance(info, dict) else None
+        print(f"{tag} reachable ({lbl} {ver or '?'}); movie/TV libraries: {', '.join(names) or 'none'}")
+        if secs:
+            print(f"{tag} {kind}.sections resolved: {', '.join(str(s['title']) for s in secs)}")
+        elif not missing:
+            print(f"{tag} {kind}.sections lists no library: media-addedat and Leaving Soon change nothing there")
+        if missing:
+            bad.append(f"{kind}.sections: {lbl} has no library {', '.join(repr(m) for m in missing)} (it has: "
+                       f"{', '.join(names) or 'none'})")
+        try:
+            mc.user_id()
+            print(f"{tag} user found" + (f" ({kind}.user)" if conf.get("user") else " (an administrator)"))
+        except RuntimeError as e:
+            print(f"{tag} user NOT found: {redact(e)}")
+            bad.append(f"{kind}: {redact(e)}")
+    return bad
+
+
+def docker_socket_note(model):
+    """the mover guard's mount (the host's /var/run) also holds Unraid's control sockets: docker.sock, emhttpd.socket
+    (Unraid's management daemon, writable by every user) and others. Read-only doesn't stop a connect() on a socket:
+    a root shell inside this container (docker exec) could drive Docker on the host, and any socket this tool's own
+    user may write to, it could drive too. -> a note to print, or ''."""
+    pid = (model.c.get("connection") or {}).get("mover_pid")
+    if not pid:
+        return ""
+    run = os.path.dirname(str(pid))
+    S = __import__("stat")
+    socks, open_ = [], []
+    try:
+        names = sorted(os.listdir(run))
+    except OSError:
+        return ""
+    for name in names:
+        path = os.path.join(run, name)
+        try:
+            if not S.S_ISSOCK(os.stat(path).st_mode):
+                continue
+        except OSError:
+            continue
+        socks.append(name)
+        if os.access(path, os.W_OK):
+            open_.append(name)
+    if not socks:
+        return ""
+    out = (f"{run} (the mover guard's mount) shows {len(socks)} host socket(s): {', '.join(socks[:8])}"
+           + (", ..." if len(socks) > 8 else "") + ". Read-only doesn't stop a socket connect")
+    if "docker.sock" in socks:
+        out += ": a root shell in this container could control Docker on the host"
+    out += ("; this tool's own user can open " + ", ".join(open_) + " (emhttpd.socket is Unraid's management daemon)"
+            if "emhttpd.socket" in open_ else
+            "; this tool's own user can open " + ", ".join(open_) if open_ else "; this tool's own user can't open any")
+    return out + ". Remove the mount and skip the mover guard if you'd rather not: see docs/install.md, \"The /var/run mount\"."
+
+
+def connect_error_words(err):
+    """why a library didn't answer, in words: a refused key (HTTP 401/403), the wrong app on that port (a 404 or an
+    HTML page), or the transport error itself. The key is never in err (Client errors carry no key)."""
+    t = str(err or "")
+    if re.search(r"answers as |answered, but not as", t):
+        return redact(t)[:160]
+    if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
+        # conn_words' instruction (Test says the same), with the code the arr really sent
+        code = re.search(r"\b(40[13])\b", t)
+        return (f"the arr refused the key (HTTP {code.group(1) if code else 401}): copy it again from the arr "
+                f"({CONN_KEY_WHERE['radarr']}) and save it on Settings → Keys")
+    if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
+        m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
+        return ("something else answers on that port" + (f" (its page title: {m.group(1).strip()})" if m else "") +
+                ": check its address")
+    return ("connection refused" if re.search(r"refused", t, re.I) else
+            "timed out" if re.search(r"timed? ?out", t, re.I) else
+            "name not found" if re.search(r"name or service not known|nodename nor servname|getaddrinfo|"
+                                          r"Name does not resolve|Temporary failure in name resolution", t, re.I) else
+            redact(t)[:160])
+
+
+# conn_words: one vocabulary for a connection test that failed, the same for every app. Each sentence is "what
+# happened. What to do. (the exact error)"; the exact error is redacted and never holds a key or a login.
+CONN_LOGIN_KINDS = ("qbit", "transmission", "deluge", "rtorrent", "nzbget")
+# where each app shows its key, for "Copy it again from Radarr (…)"
+CONN_KEY_WHERE = {"radarr": "Settings → General → API Key", "sonarr": "Settings → General → API Key",
+                  "prowlarr": "Settings → General → API Key", "lidarr": "Settings → General → API Key",
+                  "tautulli": "Settings → Web Interface → API Key", "seerr": "Settings → General → API Key",
+                  "bazarr": "Settings → General → Security → API Key",
+                  "sab": "Config → General → Security → API Key", "jellyfin": "Dashboard → API Keys",
+                  "emby": "Settings → Advanced → API Keys",
+                  "plex": "its X-Plex-Token: Plex's support article \"Finding an authentication token\""}
+_CONN_UNSET_RX = re.compile(r"\b([A-Z][A-Z0-9_]{1,63})\b(?: \([^)]{0,80}\))? is not set")
+_CONN_WEBPAGE_RX = re.compile(r"got a web page|a login page or a reverse proxy|<html|<!doctype|<title|not its JSON API|"
+                              r"proxy or login page", re.I)
+_CONN_REDIRECT_RX = re.compile(r"redirected (?:to|from)", re.I)
+_CONN_LOGIN_RX = re.compile(r"\blogin (?:was )?(?:refused|failed)|wrong (?:user|password)|session cookie", re.I)
+_CONN_KEY_RX = re.compile(r"\bHTTP (?:Error )?40[13]\b|unauthori[sz]ed|forbidden|refused (?:the|this) key|"
+                          r"api ?key (?:incorrect|required|invalid)|(?:wrong|invalid) api ?key", re.I)
+_CONN_SESSION_RX = re.compile(r"refused the session id", re.I)
+_CONN_URLLOGIN_RX = re.compile(r"the url holds a login", re.I)
+_CONN_TIMEOUT_RX = re.compile(r"timed? ?out|\btimeout\b", re.I)
+_CONN_DNS_RX = re.compile(r"name or service not known|nodename nor servname|getaddrinfo|Name does not resolve|"
+                          r"Temporary failure in name resolution|no address associated with hostname|"
+                          r"\[Errno -[23]\]|\[Errno 8\]", re.I)
+_CONN_TLS_RX = re.compile(r"certificate[_ ]verify[_ ]failed|certificate has expired|self[- ]signed certificate|"
+                          r"\[SSL[:\]]|wrong version number|tlsv1 alert|hostname mismatch", re.I)
+_CONN_DOWN_RX = re.compile(r"connection refused|refused to connect|\[Errno 11[13]\]|no route to host|"
+                           r"network is unreachable|connection reset|connection aborted|remote end closed|"
+                           r"not reachable", re.I)
+_CONN_CODE_RX = re.compile(r"\b(?:HTTP(?: Error)?|status) ([1-5]\d\d)\b", re.I)
+_CONN_NOTJSON_RX = re.compile(r"expecting value|not (?:a )?JSON|not an XML-RPC answer|not a MediaContainer|"
+                              r"did not answer with a JSON object|unterminated string|extra data", re.I)
+
+
+class ConnWords(RuntimeError):
+    """a connection test's failure already said in conn_words' shape: test-key prints it as it is"""
+
+
+def _conn_detail(err):
+    """the exact error for the brackets: redacted, urllib's wrapper off, one line, short"""
+    t = redact(str(err or "")).strip()
+    t = re.sub(r"<urlopen error (.*)>", r"\1", t, flags=re.S)
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\. A login page or a reverse proxy is answering: .*\Z", "", t)    # arrtool's own hint, said above
+    if len(t) > 160:
+        t = t[:160] + "…"
+    return t + ")" * max(0, t.count("(") - t.count(")"))       # a cut never leaves a bracket open
+
+
+def _conn_url(url):
+    """an address for a sentence: redacted, never a login (user:password@ is dropped), short"""
+    u = re.sub(r"(?i)^(https?://)[^/@\s]*@", r"\1", str(url or "").strip())
+    return redact(u)[:120]
+
+
+def conn_words(app_label, err, url=None, kind=None):
+    """a failed connection test in words, the same sentence for every app: "plain sentence. What to do. (exact
+    error)". app_label: the app's name ("Radarr", "qBittorrent"); kind: its block or app ("radarr", "qbit"), for
+    where its key is shown and whether it logs in with a user and password; url: the address tested (shown without
+    a login). A failure no class knows says so and keeps the exact error: never a made-up cause."""
+    app = str(app_label or "the app")
+    t = str(err or "")
+    d = _conn_detail(t)
+    tail = f" ({d})" if d else ""
+    u = _conn_url(url)
+    at = f" at {u}" if u else ""
+    login = kind in CONN_LOGIN_KINDS
+    own = f"{app}'s own address (http://host:port, plus its URL Base if it has one)"
+    unset = _CONN_UNSET_RX.search(t)
+    if unset:
+        if login:
+            return f"No login for {app} is saved yet. Save its user name and password on Settings → Keys.{tail}"
+        return f"No key for {app} is saved yet. Paste it on Settings → Keys.{tail}"
+    if _CONN_URLLOGIN_RX.search(t):
+        return (f"The address for {app} holds a user name and password, and Optimizearr never sends a login that "
+                f"way. Save the address without them, and the login on its card's user and password variables.{tail}")
+    if _CONN_REDIRECT_RX.search(t) and not re.search(r"got a web page", t, re.I):
+        return (f"{u or 'The address'} sent the request on to another address, so it isn't {app}'s own. "
+                f"Use {own}.{tail}")
+    title = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
+    if title and re.search(r"\bHTTP (?:Error )?404\b", t):
+        # another app's page on that port: its title says which (it answered, so "not reachable" would hide it)
+        return (f"Something else answers{at}: its page is titled \"{title.group(1).strip()}\", not {app}. Check the "
+                f"port.{tail}")
+    if _CONN_WEBPAGE_RX.search(t):
+        return (f"A web page answered{at}, not {app}'s API: a login page or a reverse proxy is in front. "
+                f"Use {own}.{tail}")
+    if _CONN_SESSION_RX.search(t):
+        return (f"{app} kept asking for a new session id: a proxy in front may be dropping its "
+                f"X-Transmission-Session-Id header. Use {own}.{tail}")
+    if _CONN_LOGIN_RX.search(t) or (login and _CONN_KEY_RX.search(t)):
+        ban = (" If they are right, qBittorrent may have banned this address after failed logins: restart it or "
+               "wait an hour." if kind == "qbit" and re.search(r"\b403\b", t) else "")
+        return f"{app} refused the user name or password. Check both, then save them on Settings → Keys.{ban}{tail}"
+    if _CONN_KEY_RX.search(t):
+        where = CONN_KEY_WHERE.get(str(kind or "").lower())
+        return (f"{app} refused the key. Copy it again from {app}" + (f" ({where})" if where else "") +
+                f" and save it on Settings → Keys.{tail}")
+    gw = _CONN_CODE_RX.search(t)
+    if _CONN_TIMEOUT_RX.search(t) and not (gw and gw.group(1) in ("502", "503", "504")):
+        # (a proxy's "HTTP 504 Gateway Timeout" is said below with the other gateway codes)
+        return f"{app} didn't answer in time{at}. It may be busy, or the address may be wrong.{tail}"
+    if _CONN_DNS_RX.search(t):
+        here = "this container" if os.path.exists("/.dockerenv") else "this machine"
+        return (f"The host name{' in ' + u if u else ''} wasn't found from {here}. Use the server's LAN address (an "
+                f"IP such as 192.168.1.10, with {app}'s port), or put both on the same Docker network.{tail}")
+    if _CONN_TLS_RX.search(t):
+        return (f"{app}'s https certificate wasn't accepted{at}. Use the plain http:// LAN address, or fix the "
+                f"certificate.{tail}")
+    if _CONN_DOWN_RX.search(t):
+        return f"Nothing answered{at}. Is {app} running, and is the port right?{tail}"
+    code = _CONN_CODE_RX.search(t)
+    c = int(code.group(1)) if code else 0
+    if c == 404:
+        return f"Something answered{at}, but not {app}'s API. Check the port and the URL Base.{tail}"
+    if c in (502, 503, 504):
+        return (f"{app} is starting up, or a proxy in front of it can't reach it. Wait a minute and test "
+                f"again.{tail}")
+    if c >= 500:
+        return f"{app} answered with an error of its own. Look at {app}'s log, then test again.{tail}"
+    if 400 <= c < 500:
+        return f"{app} refused the test's request. Its own words are in the brackets.{tail}"
+    if _CONN_NOTJSON_RX.search(t):
+        return (f"{app} answered{at}, but not with what its API sends: a proxy may be in front, or the answer was "
+                f"cut short. Use {own} and test again.{tail}")
+    return (f"{app} didn't pass the test, for a reason Optimizearr doesn't recognize. The exact error is in the "
+            f"brackets.{tail}")
+
+
+def version_words(app, ver, status=None, allowed=()):
+    """what Test, Apps and the Libraries row say about an app's version up front -> (sentence or None, the config
+    key or None). An untested major, HolyArrs and the read-only apps are said before any write is refused (the
+    version gate itself, version_gate, is unchanged and still decides)."""
+    app = str(app or "").lower()
+    name = app.capitalize() if app else "It"
+    if is_holyarrs(status):
+        return (f"This is HolyArrs, not {name}. Optimizearr can read it but never changes anything in it, and no "
+                "setting changes that.", None)
+    if app in READ_ONLY_APPS or app == "lidarr":
+        return (f"{name} is shown on Apps only: Optimizearr reads its health and version and never changes it.", None)
+    if app not in TESTED_MAJOR:
+        return None, None
+    try:
+        major = int(str(ver or "").split(".")[0])
+    except ValueError:
+        return (f"{name} didn't report a version, so Optimizearr only reads it. Check that the address is {name} "
+                "itself.", None)
+    if major <= TESTED_MAJOR[app] or f"{app} {major}" in set(allowed or ()):
+        return None, None
+    what = "this library" if app in ("radarr", "sonarr") else name
+    if not ALLOW_VERSION_RX.match(f"{app} {major}"):
+        # the config can't list it (Prowlarr): an Optimizearr update tested with it is the only way
+        return (f"Optimizearr was tested with {name} {TESTED_MAJOR[app]}, so it reads {what} but changes nothing in "
+                f"it until an Optimizearr update is tested with {name} {major}.", None)
+    return (f"Optimizearr was tested with {name} {TESTED_MAJOR[app]}, so it reads {what} but changes nothing in it "
+            f"until you allow it: add \"{app} {major}\" to the list of allowed versions.",
+            "decisions.allow_untested_arr_versions")
+
+
+def unreachable_hint(model, n):
+    """doctor's line for a library that didn't answer: where it looked, why, and from where to check it"""
+    url = (getattr(model, "connect_urls", {}) or {}).get(n)
+    err = str((getattr(model, "connect_errors", {}) or {}).get(n) or "")
+    why = connect_error_words(err) if err else ""
+    where = " (in Docker, from inside the container: a container name only resolves on a shared Docker network)" \
+        if os.path.exists("/.dockerenv") else ""
+    if err == APPDATA_GONE_WORDS:
+        return f"{n}: configured but {APPDATA_GONE_WORDS}"
+    if why.startswith(("the arr refused", "answers as", "answered, but", "something else answers")):
+        return f"{n}: configured but not read" + (f" at {url}" if url else "") + f": {why}"
+    return (f"{n}: configured but not reachable" + (f" at {url}" if url else "") + (f" ({why})" if why else "") +
+            f". Check the url and that the app is running, from this machine{where}")
+
+
+def doctor_state_dir(model):
+    """the state folder must be writable: every command writes logs, plans or journals there"""
+    d = model.state_dir
+    try:
+        os.makedirs(d, exist_ok=True)
+        probe = os.path.join(d, f".doctor-{os.getpid()}")
+        with open(probe, "w") as fh:
+            fh.write("ok")
+        os.remove(probe)
+        print(f"  state   {d} writable")
+        return []
+    except OSError as e:
+        print(f"  state   {d} NOT WRITABLE ({e.strerror or e})")
+        return [f"state_dir {d} is not writable ({e.strerror or e}): {permission_hint()}"]
+
+
+def permission_hint():
+    uid = os.getuid() if hasattr(os, "getuid") else "?"
+    gid = os.getgid() if hasattr(os, "getgid") else "?"
+    return (f"this tool runs as uid {uid}, gid {gid}; give that user the folder (in Docker, set PUID/PGID to the "
+            f"folder's owner, or chown -R {uid}:{gid} the config folder on the host)")
+
+
+def cmd_doctor(model, args):
+    banner(model, "doctor")
+    bad = []
+    print(f"  python  {sys.version.split()[0]}")
+    if sys.version_info < (3, 9):
+        bad.append("Python 3.9+ required")
+    for n, cfg in model.c["instances"].items():
+        print(f"  config  {n:30} {cfg['app']:7} {cfg['mode']}")
+    for blk in sorted(LIST_OK_SECTIONS):          # Bazarr, SABnzbd, NZBGet: each server, by its name (config only)
+        confs = block_confs(model, blk)
+        for conf in confs:
+            print(f"  app     {server_label(blk, conf, len(confs) > 1):30} {redact(str(conf.get('url') or 'no url'))[:80]}")
+    page_security_note(model)
+    bad += doctor_plex(model)
+    bad += doctor_media_servers(model)
+    method = model.c.get("connection", {}).get("method")
+    mounts = {"cache": "connection.cache_pool (e.g. -v /mnt/cache:/host/cache:ro)",
+              "mover": "connection.mover_pid (e.g. -v /var/run:/host/run:ro)",
+              "parity": "connection.mdstat (/proc/mdstat)"}
+    mounts["disk"] = "sweep.disk_guards (a path this tool can see)"
+    sock = docker_socket_note(model)
+    if sock:
+        print(f"  note    {sock}")
+    static_said = False
+    for g in host_guards(model, dict({"max_cache_pct": 75}, **(model.c.get("sweep") or {}))):
+        if g["state"] == "n/a":
+            print(f"  guard   {g['guard']:8} not applicable ({g['detail']})")
+            if g["detail"].startswith("static connection"):
+                static_said = True
+        elif g["detail"].startswith("cannot"):
+            print(f"  guard   {g['guard']:8} MISSING: {g['detail']}")
+            if g["guard"] == "cache" and method == "ssh-discovery":
+                pools = ssh_run(model, "df -P | awk '$6 ~ \"^/mnt/[^/]+$\" && $6 !~ "
+                                       "\"^/mnt/(user0?|disk[0-9]+|disks|remotes|addons|rootshare)$\" "
+                                       "{print $6, $5}'") or ""
+                pools = [ln.rsplit(None, 1) for ln in pools.splitlines() if len(ln.split()) >= 2]
+                if pools:
+                    pick = next((p for p, _ in pools if "download" in p), None)
+                    print("          pools on the server: " + ", ".join(f"{p} ({u} used)" for p, u in pools))
+                    print("          set sweep.cache_pool to the one your downloads land on"
+                          + (f", likely {pick}" if pick else ""))
+            if method == "local" or g["guard"] == "disk":
+                bad.append(f"{g['guard']} guard cannot be evaluated; the sweep would wait forever. "
+                           f"Check {mounts.get(g['guard'], g['guard'])}" +
+                           (f", or, if this server has no {g['guard'] if g['guard'] != 'parity' else 'Unraid parity'}"
+                            f", add \"{g['guard']}\" to sweep.skip_guards" if g["guard"] in HOST_GUARDS else ""))
+        else:
+            print(f"  guard   {g['guard']:8} working ({g['detail']}{', sweep would wait' if g['state'] == 'wait' else ''})")
+    if static_said:
+        print("  note    the cache, mover and parity checks need the local or ssh-discovery connection; "
+              "a free-space floor works with any connection (sweep.disk_guards in the config)")
+    bg = cloudflare_check(model, dict(model.c.get("sweep") or {}))
+    if bg is None:
+        print("  cloudflare  not configured (cloudflare.proxy or url): the sweep does not check Cloudflare backoffs")
+    elif bg["summary"]:
+        s = bg["summary"]
+        hr = "n/a" if s["hit_rate"] is None else f"{s['hit_rate'] * 100:.1f}%"
+        print(f"  cloudflare  cache {s['version'] or '?'}: hit rate {hr}, {len(s['backoff'])} site(s) backing off, "
+              f"{s['counters']['solve_failures']} failed solve(s){', sweep would wait' if bg['state'] == 'wait' else ''}")
+    elif bg["state"] == "n/a":
+        print(f"  cloudflare  guard off ({bg['detail']})")
+    else:
+        print(f"  cloudflare  {'MISSING' if bg['state'] == 'wait' else 'warning'}: {bg['detail']}")
+        if bg["state"] == "wait":
+            bad.append("cloudflare guard cannot be evaluated; the sweep would wait forever. Check cloudflare.url (or set "
+                       "cloudflare.fail_closed false)")
+    bad += doctor_state_dir(model)
+    try:
+        model.probe_waits = []           # doctor checks the urls: a refused one says so at once
+        clients = connect(model, need_all_listed=True)
+    except Abort as e:
+        bad.append(str(e))
+        clients = {}
+    for n, (cli, app, ver) in clients.items():
+        tag = ("PROTECTED (read-only; renames allowed)" if model.rename_ok(n) else "PROTECTED (read-only)") \
+            if model.protected(n) else model.inst(n)["mode"]
+        print(f"  live    {n:30} {app:7} v{ver:12} {tag}")
+        if app == "sonarr" and str(ver).startswith("5") and model.dec.get("season_pack_release_types") == [3]:
+            bad.append(f"{n} is Sonarr v5: set decisions.season_pack_release_types to [3, 4]")
+        if app == "sonarr" and re.match(r"[0-4]\.", str(ver)) and 4 in (model.dec.get("season_pack_release_types")
+                                                                         or []):
+            print(f"          note: {n} is Sonarr {ver}, which has no release type 4 (multi-season pack): its "
+                  "formats are built with the other season_pack_release_types")
+        wb, bp = version_gate(model, app, ver, getattr(cli, "status_ident", None))
+        if wb == HOLYARRS_MSG and model.protected(n):
+            print(f"          note: {wb}")
+        elif wb and not model.protected(n):
+            print(f"          WARNING: {wb}")
+            bad.append(f"{n}: {wb}")
+        for why in bp.values():
+            print(f"          note: {why}")
+        mi = mediainfo_off(cli)
+        if mi:
+            print(f"          WARNING: {mi}")
+        if scores_renamed_name(app, ver) and not model.protected(n):
+            try:
+                rows, checked = rename_score_rows(cli, app)
+            except Exception as e:
+                print(f"  naming  {n:30} not checked ({str(e)[:100]})")
+            else:
+                if rows:
+                    lost = collections.Counter(x for r in rows for x in r["lost"])
+                    print(f"  naming  {n:30} WARNING: {len(rows)} of {checked} recent file(s) score lower under their "
+                          f"renamed name, which {app.capitalize()} {str(ver).split('.')[0]} scores imports by. Lost: "
+                          + ", ".join(f"{k} ({c})" for k, c in lost.most_common(6)))
+                    print(f"          e.g. {rows[0]['scene']} {rows[0]['scene_score']} -> {rows[0]['renamed']} "
+                          f"{rows[0]['renamed_score']}. Add the token these formats match to the naming format "
+                          "(rename-plan shows the effect), or accept it for bonus formats.")
+                else:
+                    print(f"  naming  {n:30} ok: {checked} recent file(s) score the same under their renamed name")
+        if app in ("radarr", "sonarr"):
+            # 1.0.8: a profile group of several resolutions (720p and 1080p as one): a warning, never a write
+            sp = (model.inst(n) or {}).get("score_profiles")
+            for w in profile_resolution_warnings(app, _safe_get(cli, "/qualityprofile", []) or [],
+                                                 [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None):
+                print(f"  profile {n:30} WARNING: {w}")
+    bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
+    for n in ro_down:
+        print(f"  WARNING {unreachable_hint(model, n)}")
+    if ro_down and not clients and not getattr(model, "unreachable", None):
+        # every library is Read only on a fresh install: none answering is not "DOCTOR OK"
+        bad.append("no library answered: " + ", ".join(ro_down) + ". Nothing can be read until one does (the lines "
+                   "above say why)")
+    doctor_unpackerr(model)
+    doctor_cross_seed(model, clients)
+    unlisted = [n for n in clients if model.inst(n) is None]
+    if unlisted:
+        print(f"  note: not in config, treated as protected: {', '.join(unlisted)}")
+    if method in ("local", "ssh-discovery"):
+        # Lidarr, Readarr, Whisparr: shown, never written, never a reason for doctor to fail
+        try:
+            others = other_arrs(model, discover(model))
+        except (Abort, Exception) as e:
+            others = {}
+            print(f"  note: Lidarr/Readarr/Whisparr not looked for: {redact(str(e))[:100]}")
+        for n, r in others.items():
+            errs = sum(1 for h in r["health"] if h.get("type") == "error")
+            print(f"  live    {n:30} {r['app']:7} v{str(r.get('version') or '?'):12} READ-ONLY (health: {errs} "
+                  f"error(s); {len(r['findings'])} finding(s), see fleet)")
+    # invariants of the desired state on top of each live instance
+    for n, (cli, app, ver) in clients.items():
+        if model.protected(n):
+            continue
+        try:
+            live = read_live(cli, app)
+            ops, R = plan_instance(model, n, app, live)
+            cfs2, prof2, qd2 = simulate(model, n, app, live, ops, R)
+            f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
+            f = held_invariant_filter(model, n, R, live, ops, f)
+            if f:
+                bad += f
+            print(f"  plan    {n:30} {count_ops(ops)} change(s) pending{rollout_words(ops)}; desired-state invariants "
+                  f"{'FAIL' if f else 'ok'}")
+            live_f = invariants(model, n, R, live["cfs"], live["profiles"])
+            if live_f:
+                print(f"  drift   {n:30} live state breaks {len(live_f)} invariant(s) (run plan/apply): {live_f[0]}")
+        except Abort as e:
+            bad.append(f"{n}: {e}")
+    if bad:
+        print("\nDOCTOR FAILED:")
+        for b in bad:
+            print("  - " + b)
+        return 1
+    print("\nDOCTOR OK")
+    return 0
+
+
+def cmd_plan(model, args):
+    banner(model, "plan")
+    clients = connect(model, args.only, need_all_listed=not args.only)
+    plan = {"made": now().isoformat(), "tool": model.tool_info(), "desired_hash": desired_hash(model),
+            "parts": desired_parts(model), "instances": {}}
+    fails, total = [], 0
+    all_profiles = {}
+    unlisted = sorted(n for n in clients if model.inst(n) is None)
+    if unlisted:     # found by discovery but not in the config: protected, and with no desired state to plan
+        print("  note: not in config, treated as protected and not planned: " + ", ".join(unlisted))
+    x264_loss = x264_text_losses(model) if model.decision("require_x264_text") else {}
+    for n, (cli, app, ver) in clients.items():
+        if n in unlisted:
+            continue
+        live = read_live(cli, app)
+        all_profiles[n] = live["profiles"]
+        ops, R = plan_instance(model, n, app, live, rollout_check=rollout_gate(model, n, cli, app, live))
+        if x264_loss.get(n):
+            ops["notes"].append(f"Require x264 in the name is on: {x264_loss[n]} x264 file(s) in the last audit have "
+                                "no x264, h264 or AVC in their name and lose their x264 rank (Naming fix renames "
+                                "them)")
+        if not model.protected(n):
+            ops["unmonitor"], ls_notes = leaving_soon_unmonitor(model, n, app, live)
+            for x in ls_notes:
+                print(f"  note: {x}")
+        print(describe(ops))
+        if model.protected(n):
+            continue
+        mem = simulate_state(model, n, app, live, ops, R)
+        cfs2, prof2, qd2 = mem.cfs, mem.profiles, mem.qdefs
+        f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
+        f += resource_invariants(n, R, read_live(mem, app, with_items=False))
+        fails += held_invariant_filter(model, n, R, live, ops, f)
+        total += count_ops(ops)
+        plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+    if fails:
+        print("\nINVARIANTS FAIL on the planned state (nothing written; fix data/config first):")
+        for f in fails:
+            print("  - " + f)
+        return 1
+    down = [] if args.only else list(getattr(model, "unreachable", None) or [])
+    if not down and not args.only and not plan["instances"] and not clients and \
+            getattr(model, "unreachable_ro", None):
+        down = list(model.unreachable_ro)       # nothing at all was read: not "0 changes planned"
+    for n in [] if args.only else (getattr(model, "unreachable_ro", None) or []):
+        if n not in down:
+            print(f"  note: {n} (Read only) not read: " + connect_error_words(
+                (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable"))
+    if down and not plan["instances"]:
+        # nothing was compared: "0 change(s) planned" would read as "nothing to change", so no plan file is written
+        errs = getattr(model, "connect_errors", None) or {}
+        die("plan: no library could be read (" + ", ".join(n + (f": {connect_error_words(errs[n])}" if errs.get(n) else "")
+                                                        for n in down) +
+            "): nothing was compared, so this is not a plan. Fix the address or key on Apps, then run plan again.")
+    # a configured library that couldn't be read can't say whether it scores a format by that name: every delete then
+    # needs --confirm-deletes, as one still scored would
+    unread = [] if args.only else sorted(set(getattr(model, "unreachable", None) or []) | {
+        n for n in (getattr(model, "connect_errors", None) or {}) if n in model.c["instances"]})
+    plan["scored_deletes"] = scored_deletes(plan, all_profiles, unread)
+    print(describe_deletes(plan, len(all_profiles)))
+    path = state_path(model, f"plan-{now():%Y%m%d-%H%M%S}.json")
+    write_json_atomic(path, plan, indent=1, default=str)
+    flag = " --confirm-deletes" if plan["scored_deletes"] else ""
+    print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n"
+          f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}")
+    return 0
+
+
+def scored_deletes(plan, all_profiles, unread=()):
+    """planned format deletes whose format still carries a non-zero score in some profile: in its own instance (by
+    id) or in any other instance read for this plan, protected ones included (by name). An "unused" delete
+    of a hand-made format you score elsewhere, or a retired one still scored, needs an explicit --confirm-deletes."""
+    out = []
+    for n, inst in plan["instances"].items():
+        for c in inst["ops"]["cf_delete"]:
+            where = []
+            for m, profs in all_profiles.items():
+                for p in profs or []:
+                    for fi in p.get("formatItems") or []:
+                        same = fi.get("format") == c["id"] if m == n else fi.get("name") == c["name"]
+                        if same and fi.get("score"):
+                            where.append(f"{m} '{p['name']}' {fi['score']:+d}")
+            if unread:
+                where.append(f"unknown: not reachable, not checked: {', '.join(unread)}")
+            if where:
+                out.append({"instance": n, "id": c["id"], "name": c["name"], "why": c["why"], "scored": where})
+    return out
+
+
+def describe_deletes(plan, n_read):
+    rows = [(n, c) for n, inst in plan["instances"].items() for c in inst["ops"]["cf_delete"]]
+    if not rows:
+        return "\nFORMAT DELETES: none"
+    scored = {(d["instance"], d["id"]): d["scored"] for d in plan.get("scored_deletes") or []}
+    L = [f"\n{'=' * 22} FORMAT DELETES: read every line before applying {'=' * 22}"]
+    for n, c in rows:
+        w = scored.get((n, c["id"]))
+        L.append(f"  {'!!' if w else '  '} {n:30} '{c['name']}'  ({c['why']})" +
+                 (f"\n        still scored: {'; '.join(w[:4])}{' ...' if len(w) > 4 else ''}" if w else ""))
+    L.append(f"  {len(rows)} format(s) will be deleted (score use checked across {n_read} instance(s) read for "
+             f"this plan).")
+    if scored:
+        L.append(f"  {len(scored)} of them (!!) still carry a non-zero score somewhere. If that is intended, apply "
+                 f"with --confirm-deletes. If not, don't apply: give the format a non-zero score in a profile on that "
+                 f"instance (then it counts as used) and re-plan.")
+    return "\n".join(L)
+
+
+def backup(model, clients, label="backup"):
+    d = state_path(model, f"{label}-{now():%Y%m%d-%H%M%S}")
+    os.makedirs(d, exist_ok=True)
+    for n, (cli, app, ver) in clients.items():
+        snap = {"instance": n, "app": app, "version": ver}
+        for ep in ("customformat", "qualityprofile", "qualitydefinition", "config/naming", "config/mediamanagement",
+                   "delayprofile", "tag") + (("releaseprofile",) if app == "sonarr" else ()):
+            snap[ep] = cli.get("/" + ep)
+        items = cli.get("/movie" if app == "radarr" else "/series")
+        snap["profile_map"] = {str(i["id"]): i["qualityProfileId"] for i in items}
+        write_json_atomic(os.path.join(d, f"{n}.json"), snap, indent=1)
+    print(f"backup written to {d}")
+    return d
+
+
+def cmd_backup(model, args):
+    banner(model, "backup")
+    backup(model, connect(model, args.only))
+    return 0
+
+
+def plan_stale_part(plan, model):
+    """which part of what a plan was made from differs now -> "tool (1.0.2 -> 1.0.3)", "rank data (v12 -> v13)",
+    "config", "overlay", or "" when nothing does"""
+    was, ti = plan.get("tool") or {}, model.tool_info()
+    if was.get("sha") != ti["sha"]:
+        v = was.get("version")
+        return "tool" + (f" ({v} -> {ti['version']})" if v and v != ti["version"] else "")
+    if plan.get("desired_hash") == desired_hash(model):
+        return ""
+    parts, now_ = plan.get("parts") if isinstance(plan.get("parts"), dict) else {}, desired_parts(model)
+    if (was.get("data_sha") and was.get("data_sha") != ti["data_sha"]) or \
+            (parts.get("data") and parts["data"] != now_["data"]):
+        v = was.get("data_version")
+        return "rank data" + (f" (v{v} -> v{ti['data_version']})" if v is not None and v != ti["data_version"]
+                              else "")
+    if parts.get("config"):
+        return "config" if parts["config"] != now_["config"] else "overlay" if parts.get("overlay") != \
+            now_["overlay"] else "config"
+    if not was.get("config_sha") or was.get("config_sha") != ti["config_sha"]:
+        return "config"
+    return "config or overlay"
+
+
+def cmd_apply(model, args):
+    banner(model, "apply")
+    if getattr(args, "only", None):
+        die("apply writes exactly what the plan holds and does not take --only (it was ignored before): make the "
+            "plan with plan --only NAME ..., then apply that plan")
+    plan = load_json(args.planfile, "plan file")
+    stale = plan_stale_part(plan, model)
+    if stale:
+        die(f"this plan was made with a different {stale}. Run plan again.")
+    names = list(plan["instances"])
+    # before anything is read or written: a protected instance in the plan is refused here, not only by the client
+    # after the instances listed before it were already applied
+    prot = [n for n in names if model.protected(n)]
+    if prot:
+        die(f"this plan writes to protected instance(s) {', '.join(prot)}; nothing was applied")
+    clients = connect(model, names)
+    live_profiles, live_before = {}, {}
+    for n in names:
+        cli, app, ver = clients[n]
+        live = read_live(cli, app)
+        live_profiles[n] = live["profiles"]
+        live_before[n] = live
+        if fingerprint(live) != plan["instances"][n]["fingerprint"]:
+            die(f"{n} changed since the plan was made. Run plan again.")
+        # the ops are re-derived and must equal the file's: a plan edited by hand can't add or change a write.
+        # Title moves are outside the fingerprint; a planned move whose title was moved by hand since is skipped at
+        # execute, every other one must be one plan makes now.
+        # round 2 of the file marker's rollout: the same read-only check plan made, again now (a plan made before
+        # the marker broke can't write round 2)
+        now_ops = json.loads(json.dumps(plan_instance(model, n, app, live, rollout_check=rollout_gate(
+            model, n, cli, app, live))[0], default=str))
+        ops_f = plan["instances"][n]["ops"]
+        pname = {p["id"]: p["name"] for p in live["profiles"]}
+        now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
+        now_mv = {(m["id"], m["from"], m["to"]) for m in now_ops.get("moves") or []}
+        # Leaving Soon unmonitors are outside the fingerprint too: only those plan would offer now are written
+        now_rows = {u["id"]: u for u in leaving_soon_unmonitor(model, n, app, live)[0]}
+        now_un = set(now_rows)
+        planned_un = ops_f.get("unmonitor") or []
+        ops_f["unmonitor"] = [x for x in (ls_unmonitor_now(u, now_rows) for u in planned_un
+                                          if isinstance(u, dict) and u.get("id") in now_un) if x]
+        if len(ops_f["unmonitor"]) < len(planned_un):
+            print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
+                  "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
+        if stable_hash(dict(now_ops, moves=None, unmonitor=None)) != stable_hash(dict(ops_f, moves=None, unmonitor=None)) or any(
+                (m["id"], m["from"], m["to"]) not in now_mv and now_in.get(m["id"]) == m["from"]
+                for m in ops_f.get("moves") or []):
+            die(f"the plan's changes for {n} are not what plan makes now (edited by hand?). Run plan again.")
+    # re-derive from live too, so a plan file edited by hand can't drop the list
+    risky = {(d["instance"], d["id"]): d for d in (plan.get("scored_deletes") or []) + scored_deletes(plan, live_profiles)}
+    if risky and not getattr(args, "confirm_deletes", False):
+        die("this plan deletes format(s) that still carry a non-zero score: " +
+            "; ".join(f"{d['instance']} '{d['name']}' ({', '.join(d['scored'][:2])})" for d in risky.values()) +
+            ". Read the FORMAT DELETES block of the plan; if intended, re-run apply with --confirm-deletes.")
+    # version_gate is checked for every instance before the first write (so it never stops the apply part-way)
+    gated = [f"{n}: {w}" for n in names
+             for w in [write_refusal(clients[n][0], planned_write_paths(plan["instances"][n]["ops"]))] if w]
+    if gated:
+        die("BLOCKED before any write: " + "; ".join(gated) + ". Nothing was applied.")
+    held = sweep_lock_holder(model)
+    if held:                           # write-gates.md: apply refuses while the upgrade search holds its lock
+        die(f"the upgrade search is running (pid {held}): stop it after its batch, or let it finish, then apply. "
+            "Nothing was applied.")
+    lock_sweep(model)                  # drops verified.json: no sweep can start until the next passing verify
+    bdir = backup(model, {n: clients[n] for n in names}, "pre-apply")
+    journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))   # ids, names, fields: never a full record
+    logf = open(os.path.join(bdir, "apply.log"), "w")
+
+    def log(s):
+        print(s, flush=True)
+        logf.write(s + "\n")
+        logf.flush()
+    fails = []
+    # between the file marker's two rounds the plan shows only the held view, so verify can't see a hand edit:
+    # apply records what a held library looks like now (rollout_held, by library), and verify fails while live
+    # differs from it (rollout_held_changes)
+    prev = read_json_quiet(state_path(model, "applied.json"))
+    prev = prev.get("rollout_held") if isinstance(prev, dict) else None
+    rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
+    for n in names:
+        cli, app, ver = clients[n]
+        cli.journal = journal
+        ops = plan["instances"][n]["ops"]
+        R = Builder(model, n).build()
+        log(f"--- applying {n} ({count_ops(ops)} changes)")
+        try:
+            execute(model, cli, ops, R, log)
+            if ops.get("unmonitor"):
+                ls_mark_unmonitored(model, n, ops["unmonitor"])
+        except Exception as e:
+            log(f"STOPPED on {n}: {e}\nrestore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+            logf.close()
+            return 1
+        live = read_live(cli, app)
+        f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
+        f += resource_invariants(n, R, live)
+        f = held_invariant_filter(model, n, R, live_before[n], ops, f)
+        ops2, _ = plan_instance(model, n, app, live)
+        if only_size_ops(ops2):
+            # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
+            def replan():
+                return plan_instance(model, n, app, read_live(cli, app))[0]
+            ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
+            if waited:
+                log(f"  {n}: re-read the quality sizes after {waited} s: "
+                    + ("they match the plan now" if _ok else "still the old sizes"))
+        if count_ops(ops2):
+            f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
+        if (ops2.get("rollout") or {}).get("held"):
+            rollout_held[n] = fingerprint(live)
+        fails += f
+    logf.close()
+    if fails:
+        print("\nPOST-APPLY CHECKS FAILED:")
+        for f in fails:
+            print("  - " + f)
+        print(f"restore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+        return 1
+    write_json_atomic(state_path(model, "applied.json"),
+                      dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
+                           **({"rollout_held": rollout_held} if rollout_held else {})))
+    print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
+    return 0
+
+
+def verify_cases(model, name, app, base):
+    """(title, must, mustnot, extra ctx) for the live parser"""
+    b = Builder(model, name)
+    R = b.build()
+    T = R["tier_cf"]
+    allx = set(T.values())
+
+    def only(*k):
+        keep = {T[x] for x in k if x in T}
+        return keep, allx - keep
+    c = []
+    if app == "radarr":
+        c += [(f"{base}.1080p.BluRay.x265-Prof", *only("prof"))]
+        c += [(f"{base}.1080p.WEBRip.x265-SEV", *only("sev"))]
+        c += [(f"{base}.1080p.BluRay.x265-SARTRE", *only("sartre"))]
+        c += [(f"{base} (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]", *only("qxr"))]
+        c += [(f"{base} (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [QxR]", *only("tigole"))]
+        c += [(f"{base} (1080p BDRip x265 10bit EAC3 5 1 Species180) [TAoE]", *only("taoe"))]
+        c += [(f"{base}.1080p.BluRay.x264-DON", {"x264 Tier 1", "x264 Bluray source"}, allx)]
+        c += [(f"{base}.1080p.BluRay.x264-KNiVES", {"x264 Tier 2", "x264 Bluray source"}, allx)]
+        c += [(f"{base}.1080p.BluRay.x265-edge2020", *only("compact"))]
+        c += [(f"{base}.1080p.BluRay.x265-PRIME", set(), allx)]
+        # file names produced by the new naming format (codec + group in the name)
+        c += [(f"{base} [Bluray-1080p][x265]-r00t.mkv", *only("qxr"))]
+        c += [(f"{base} [Bluray-1080p][h265]-Silence.mkv", *only("qxr"))]
+        c += [(f"{base} [Bluray-1080p][x264]-DON.mkv", {"x264 Tier 1"}, allx)]
+    else:
+        ep = f"{base}.S01E01.1080p.WEB"
+        c += [(f"{ep}.x265-Prof", *only("prof"))]
+        c += [(f"{ep}Rip.x265-QxR", *only("qxr"))]
+        c += [(f"{base} (2026) - S01E05 - Lights Out (1080p AMZN WEB-DL x265 Silence).mkv", *only("qxr"))]
+        c += [(f"{base} - S01E01 - The Ghost.mkv", set(), allx)]
+        c += [(f"{base} - S01E01 - Pilot [WEBDL-1080p][h265]-Ghost.mkv", *only("qxr"))]
+        c += [(f"{base} - S01E01 - Pilot [Bluray-1080p][x265]-Prof.mkv", *only("prof"))]
+        c += [(f"{ep}.H264-WhiteHat", {"x264 Tier 2"}, allx | {"LQ"})]
+        c += [(f"{ep}.h265-MeGusta", *only("megusta"))] if "megusta" in T else []
+        if Builder(model, name).cfg.get("features", {}).get("season_pack_bonus"):
+            c += [(f"{base}.S01.1080p.WEB.H264-NTb", {"Season pack (prefer)"}, set())]
+            c += [(f"{ep}.H264-NTb", set(), {"Season pack (prefer)"})]
+    if model.feat(name, "language_blocks"):
+        c += [(f"{base}.1080p.BluRay.x264.Lektor.PL-GRP" if app == "radarr" else f"{base}.S01E01.1080p.WEB.H264.Lektor.PL-GRP",
+               {"Polish voice-over (block)"}, set())]
+        c += [(f"{base}.GER.AI.1080p.WEB-DL.x264-GRP" if app == "radarr" else f"{base}.S01E01.GER.AI.1080p.WEB.H264-GRP",
+               {"AI dub (block)"}, set())]
+    if model.feat(name, "codec_rules"):
+        c += [(f"{base}.1080p.WEB-DL.DDP5.1.AV1-GRP" if app == "radarr" else f"{base}.S01E01.1080p.WEB-DL.AV1-GRP",
+               {"Codec: AV1 (last resort)"}, set())]
+    c += [(f"{base}.1080p.BluRay.HDR.x265-QxR" if app == "radarr" else f"{base}.S01E01.1080p.WEB.HDR.x265-QxR",
+           {"HDR/DV (block)"}, allx)]
+    if b.cfg.get("streaming", True) and b.cfg["mode"] == "tiered":       # services ranked
+        w = base if app == "radarr" else f"{base}.S01E01"
+        top, good, hulu = "Streaming service (top)", "Streaming service (good)", "Streaming service: Hulu (penalty)"
+        c += [(f"{w}.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX", {top}, {good, hulu, "Streaming service"}),
+              (f"{w}.1080p.NF.WEB-DL.DDP5.1.H.264-NTb", {good}, {top, hulu, "Streaming service"}),
+              (f"{w}.1080p.HULU.WEBRip.DDP5.1.x264-FLUX", {hulu}, {top, good, "Streaming service"}),
+              (f"{w}.1080p.HULU.WEB-DL.DDP5.1.H.264-RandomGrp", set(), {hulu})]
+    return c
+
+
+def regression_cases(model, name, app, base):
+    """The hand-written parser regression suite: (title, must-match, must-not-match). Ladder-mode (cartoons)
+    libraries have none."""
+    cfg = model.inst(name)
+    if cfg["mode"] != "tiered":
+        return []
+    b = Builder(model, name)
+    T = {k: v["cf"] for k, v in model.d["x265_tiers"].items()}
+    allx = {T[t] for t in b.ladder() if t in T}
+
+    def only(*keep):
+        return set(keep), allx - set(keep)
+    c = []
+    if app == "radarr":
+        c += [(f"{base}.1080p.BluRay.x265-Prof", *only(T["prof"]))]
+        c += [(f"{base} 1080p BluRay x265 10bit [Prof]", *only(T["prof"]))]
+        c += [(f"{base}.1080p.WEBRip.x265-SEV", *only(T["sev"]))]
+        c += [(f"{base} 2019 4k to 1080p DSNP WEBrip x265 DDP5.1 D0ct0rLew[SEV]", *only(T["sev"]))]
+        c += [(f"{base} 2019 1080p AMZN WebRip x265 DDP 5.1 Kira", *only(T["sev"]))]
+        c += [(f"{base} Kira 2019 1080p BluRay x265-RandomGroup", set(), allx)]
+        c += [(f"{base}.1080p.BluRay.x265-SARTRE", *only(T["sartre"]))]
+        c += [(f"{base}.1080p.AMZN.WEBRip.x265-SARTRE", *only(T["midweb"]))]
+        c += [(f"{base}.1080p.BluRay.x265-NAN0", *only(T["taoe"]))]
+        c += [(f"{base}.1080p.WEBRip.x265-SQS", *only(T["taoe"]))]
+        c += [(f"{base}.1080p.BluRay.x265-Vialle", *only(T["taoe"]))]
+        c += [(f"{base}.1080p.BluRay.x265-DarQ", *only(T["tigole"]))]
+        c += [(f"{base}.1080p.WEBRip.x265-LSt", *only(T["tigole"]))]
+        c += [(f"{base}.1080p.BluRay.x265-HONE", {T["tigole"]}, (allx - {T["tigole"]}) | {"x264 Tier 1", "x264 Tier 3"})]
+        c += [(f"{base}.1080p.BluRay.x265-dkore", *only(T["mid"]))]
+        c += [(f"{base}.1080p.BluRay.x265-GRiMM", *only(T["mid"]))]
+        c += [(f"{base}.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX", {"x264 Tier 1"}, allx)]
+        c += [(f"{base}.1080p.BluRay.x265-Chivaman", *only(T["compact"]))]
+        c += [(f"{base}.1080p.BluRay.x265-Vyndros", *only(T["compact"]))]
+        c += [(f"{base} 1080p BluRay x265 HEVC 10bit AAC 7 1 Tigole-QxR", *only(T["tigole"]))]
+        c += [(f"{base}.1080p.BluRay.x265-QxR", *only(T["qxr"]))]
+        c += [(f"REUP {base} PROPER 1080p Bluray x265 HEVC 10bit AAC 6 1 Tigole-UTR", *only(T["fallback"]))]
+        c += [(f"{base} (1080p Bluray x265 HEVC 10bit AAC 2 0 Tigole) [UTR]", *only(T["fallback"]))]
+        c += [("Arcade.1993.1080p.BluRay.x265-QxR", *only(T["qxr"]))]
+        c += [(f"{base} (1080p Bluray AI x265 HEVC 10bit AAC 7 1 Joy) [UTR]", {"AI upscale", T["fallback"]},
+               allx - {T["fallback"]})]
+        c += [(f"{base}.1080p.BluRay.x265-UTR", *only(T["fallback"]))]
+        c += [(f"{base} [2002, USA, comedy, WEB-DL 1080p] MVO (MGM) + DVO (Gemini) + Original (Eng) + Sub (Rus, Eng)",
+               {"Foreign dub (RU/UA)"}, allx)]
+        c += [(f"Парикмахерская / {base} [2002, США, комедия, WEB-DL 1080p]", {"Foreign dub (RU/UA)"}, allx)]
+        c += [(f"{base}.2019.1080p.BluRay.x265-QxR.Rus.Eng", {"Foreign dub (RU/UA)", T["qxr"]}, allx - {T["qxr"]})]
+        c += [("The.Russia.House.1990.1080p.BluRay.x264-DON", {"x264 Tier 1"}, {"Foreign dub (RU/UA)"})]
+        c += [(f"{base}.From.Russia.with.Love.1963.Russian.1080p.BluRay.x265-QxR", {T["qxr"]}, {"Foreign dub (RU/UA)"})]
+        c += [(f"{base} (1981) RM4K (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [QxR]", {"Preferred edition", T["tigole"]},
+               allx - {T["tigole"]})]
+        c += [(f"{base}.2001.Extended.Edition.1080p.BluRay.x265-SARTRE", {"Preferred edition", T["sartre"]},
+               allx - {T["sartre"]})]
+        c += [(f"{base}.2001.Directors.Cut.1080p.BluRay.x265-Prof", {"Preferred edition"}, set())]
+        c += [(f"{base}.2018.NON-IMAX.1080p.BluRay.x265-QxR", set(), {"Preferred edition"})]
+        c += [(f"{base}.2018.Extended.Clip.1080p.WEB.x265-QxR", set(), {"Preferred edition"})]
+        c += [(f"{base} RM 2019 1080p BluRay x265-QxR", set(), {"Preferred edition"})]
+        c += [(f"{base}.2010.Hybrid.1080p.BluRay.x264-DON", {"Preferred edition"}, set())]
+        c += [(f"{base}.1080p.WEBRip.x265-MeGusta", set(), allx | {"LQ"})]
+        c += [(f"{base}.1080p.WEB-DL.DDP5.1.H.264-ETHEL", {"x264 Tier 2"}, allx | {"x264 Bluray source"})]
+        c += [(f"{base} 2002 1080p HMAX WEB-DL DDP 5 1 H 265-PiRaTeS", *only(T["midweb"]))]
+        c += [(f"{base} 2009 Hybrid 1080p WEBRip x264-ZoroSenpai", {"LQ groups (last resort)"}, {"x264 Tier 1", "LQ"})]
+        c += [(f"{base}.2002.1080p.BluRay.x264-PiRaTeS", {"LQ titles (last resort)"}, {"LQ (Release Title)", "LQ"} | allx)]
+        c += [(f"{base}.2018.1080p.BluRay.x264-OFT", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"} | allx)]
+        c += [(f"{base}.2018.1080p.BluRay.x264-Rifftrax", {"LQ"}, {"LQ groups (last resort)"})]
+        c += [(f"{base}.2018.1080p.HDTS.x264-EVO", {"LQ (Release Title)", "LQ groups (last resort)"}, set())]
+        c += [(f"{base}.2019.1080p.WEB-DL.DDP5.1.H.264-SiGMA", {"x264 Tier 3"}, allx)]
+        c += [(f"{base}.2019.1080p.BluRay.x264-HiSD", {"x264 Tier 2", "x264 Bluray source"}, allx)]
+        c += [(f"{base}.2019.1080p.BluRay.x264-KIRA", {"LQ groups (last resort)"}, {"x264 Tier 1", "LQ"})]
+        c += [(f"{base}.2014.1080p.3D.BluRay.Half-SBS.x264.DTS-HD.MA.5.1-RARBG", {"3D (block)"}, set())]
+        c += [("Step.Up.3D.2010.1080p.BluRay.x264-DON", {"x264 Tier 1"}, {"3D (block)"})]
+        c += [(f"{base}.2024.1080p.WEB-DL.x264-NTb.exe", {"Suspicious release (block)"}, set())]
+        c += [(f"{base}.2024.1080p.WEB-DL.DDP5.1.H.264-NTb", {"x264 Tier 1"}, {"Suspicious release (block)"})]
+        c += [(f"{base} 2019 with Audio Description 1080p AMZN WEB-DL DDP5 1 H 264-Kitsune", {"Audio description", "x264 Tier 1"}, set())]
+        c += [(f"{base} 2019 1080p AMZN WEB-DL DDP5 1 H 264-Kitsune", {"x264 Tier 1"},
+               {"Audio description", "Dual audio (extra language)"})]
+        c += [(f"{base}.2026.1080p.ATVP.WEB-DL.DDP5.1.ENG.Atmos.ITA.H265-TBK", {"Dual audio (extra language)"}, set())]
+        c += [(f"{base} 1974 Theatrical 1080p BluRay x265 HEVC 10bit AAC 5 1 John Carpenter Dan O Bannon", set(),
+               {"Dual audio (extra language)"})]
+        c += [(f"{base}.1080p.BluRay.x265-YAWNTiC", *only(T["tigole"]))]
+        c += [(f"{base}.1080p.BluRay.x265-jmux", *only(T["mid"]))]
+        c += [(f"{base}.1080p.WEBRip.x265-NeoNoir", *only(T["compact2"]))]
+        c += [("Avengers.Infinity.War.2018.1080p.BluRay.x265-RARBG", set(), allx)]
+        c += [("Bone.Tomahawk.2015.1080p.BluRay.x265-RandomGroup", set(), allx)]
+        c += [(f"{base}.1080p.BluRay.x264-REBORN", {"x264 Tier 1", "x264 Bluray source"}, allx | {"LQ"})]
+        c += [(f"{base}.1080p.WEB.H264-CRYPTIC", {"x264 Tier 2"}, allx | {"LQ"})]
+        c += [(f"{base}.1080p.WEBRip.x264-KyoGo", {"x264 Tier 3"}, allx | {"LQ"})]
+        c += [(f"{base}.1080p.WEB-DL.H.265-BiOMA", set(), allx | {"x264 Tier 3"})]
+        c += [(f"{base}.1080p.WEB-DL.x265-Telly", {"LQ"}, allx)]
+        c += [(f"{base}.1080p.WEB-DL.H.264-CYPHER", {"LQ"}, allx)]
+        # restored: the rest of the old suite
+        c += [(f"{base}.1080p.AMZN.WEB-DL.DDP5.1.H.265-FLUX", {T["trusted265"]}, (allx - {T["trusted265"]}) | {"x264 Tier 1"})]
+        c += [(f"{base} 2019 4k to 1080p DSNP WEBrip x265 DDP5.1 D0ct0rLew[SEV]", {"Preferred edition", T["sev"]},
+               allx - {T["sev"]})]
+        c += [(f"{base}.2001.Director's Cut.REMASTERED.IMAX.1080p.BluRay.x265-QxR", {"Preferred edition"}, set())]
+        c += [(f"{base}.2018.1080p.BluRay.x265-QxR", set(), {"Preferred edition"})]
+        c += [(f"{base} (2002) RM (1080p BluRay x265 HEVC 10bit AAC 7 1 Tigole)", {"Preferred edition"}, set())]
+        c += [(f"{base} (2001) RM REPACK (1080p BluRay x265 HEVC 10bit AAC 5 1 Tigole)", {"Preferred edition"}, set())]
+        c += [(f"{base}.2009.1080p.MAX.WEB-DL.DDP.5.1.H.265-PiRaTeS", {T["midweb"]},
+               {"LQ", "LQ (Release Title)", "LQ titles (last resort)", "x264 Tier 3"})]
+        c += [(f"{base}.2018.1080p.BluRay.x264-YIFY", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"})]
+        c += [(f"{base}.2018.1080p.BluRay.x265-RARBG", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"} | allx)]
+        c += [(f"{base}.2018.1080p.WEB-DL.H264-EVO", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"})]
+        c += [(f"{base}.2012.1080p.BluRay3D.AVC.DTS-HD.MA.5.1", {"3D (block)"}, set())]
+        c += [(f"{base}.2012.1080p.BluRay.x265.10bit.KOR.ENG-Prof", {"Dual audio (extra language)", T["prof"]},
+               allx - {T["prof"]})]
+        c += [(f"{base}.1080p.BluRay.x265-BONE", *only(T["compact2"]))]
+        c += [(f"{base}.1080p.WEB-DL.DDP5.1.H.265-DOLORES", *only(T["trusted265"]))]
+        c += [(f"{base}.1080p.WEB-DL.H.264-HHWEB", {"LQ (Release Title)", "x264 Tier 3"}, allx)]
+        if cfg.get("remux") == "replace":
+            c += [(f"{base}.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-FraMeSToR", {"Remux (block new)"}, allx)]
+    else:
+        ep, pack = f"{base}.S01E01.1080p.WEB", f"{base}.S01.1080p.WEB"
+        c += [(f"{ep}Rip.x265-D0ct0rLew", *only(T["sev"]))]
+        c += [(f"{base} S01E04 Pilot 1080p AMZN WebRip x265 DDP 5.1 Kira [SEV]", *only(T["sev"]))]
+        c += [(f"{base}.S03E21.Yoshikage.Kira.Wants.to.Live.Quietly.1080p.BluRay.x265-RandomGroup", set(), allx)]
+        c += [(f"{pack} (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [QxR]", *only(T["tigole"]))]
+        c += [(f"{ep}.x265-RandomGroup", set(), allx)]
+        c += [(f"{ep}.x265-edge2020", *only(T["compact"]))]
+        c += [(f"{ep}.x265-dkore", *only(T["mid"]))]
+        c += [(f"{ep}Rip.x265-TAoE", *only(T["taoe"]))]
+        c += [("Russian.Doll.S01E01.1080p.NF.WEB-DL.DDP5.1.H.264-NTb", set(), {"Foreign dub (RU/UA)"})]
+        c += [(f"{base} S01 [2023, WEB-DL 1080p] MVO (LostFilm) + Original (Eng)", {"Foreign dub (RU/UA)"}, allx)]
+        c += [(f"{base}.S01E01.AD.1080p.WEB.H264-NTb", {"Audio description"}, set())]
+        c += [(f"{base} S04E06 Bad Ad Man 1080p AMZN WEB-DL DDP5 1 H 264-Kitsune", set(), {"Audio description"})]
+        c += [(f"{base}.S02E03.1080p.PMTP.WEB-DL.ENG.Atmos.ITA.DDP5.1.H264-TBK", {"Dual audio (extra language)"}, set())]
+        c += [(f"{base}.S01E01.1080p.WEB.H264-ITA", set(), {"Dual audio (extra language)"})]
+        c += [(f"{ep}.x265-ELiTE", *only(T["compact2"]))]
+        c += [(f"{base}.S07E06.Into.Infinity.1080p.NF.WEB-DL.DDP5.1.H.265-RandomGroup", set(), allx)]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-KOGi", {"x264 Tier 1"}, allx | {"LQ"})]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-AppleTor", {"LQ"}, allx)]
+        c += [(f"{base} - S02E01 - Episode 1 (1080p BluRay x265 Ghost).mkv", *only(T["qxr"]))]
+        c += [(f"{base} - S01E01 - Pilot (1080p BluRay x265 Prof).mp4", *only(T["prof"]))]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-SPiRiT", {"LQ"}, allx | {"x264 Tier 2"})]
+        # restored: the rest of the old suite
+        c += [(f"{base} Season 01 S01 2023 1080p AMZN UHD WebRip x265 DDP 5.1 Atmos Kira-SEV", *only(T["sev"]))]
+        c += [(f"{pack}.BluRay.x265-edge2020", *only(T["compact"]))]
+        c += [(f"{base}.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-FLUX", {T["trusted265"]},
+               (allx - {T["trusted265"]}) | {"x264 Tier 1"})]
+        c += [(f"{base}.S18.PLSUB.1080p.WEB-DL.DDP5.1.H.264-Ralf", {"Foreign dub (RU/UA)"}, allx)]
+        c += [(f"{base}.S18E01.1080p.WEB-DL.DDP5.1.H.264-Ralf", set(), {"Foreign dub (RU/UA)"})]
+        c += [(f"{base} S04E05 Dinosaurs with Audio Description 1080p AMZN WEB-DL DDP5 1 H 264-Kitsune",
+               {"Audio description"}, set())]
+        c += [(f"{base} S04E06 Episode 6 1080p AMZN WEB-DL DDP5 1 H 264-Kitsune", set(),
+               {"Audio description", "Dual audio (extra language)"})]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-HHWEB", {"x264 Tier 3"}, allx | {"LQ", "LQ (Release Title)"})]
+        if "fallback" in b.ladder() and cfg.get("fallback_season_pack") and not cfg.get("tier_names", {}).get("fallback"):
+            c += [(f"{ep}.x265-UTR", set(), allx)]
+            c += [(f"{pack}.x265-UTR", *only(T["fallback"]))]
+        if cfg.get("tier_names", {}).get("fallback") == ["MeGusta"]:
+            c += [(f"{ep}.h265-MeGusta", {T["fallback"]}, (allx - {T["fallback"]}) | {"LQ"})]
+        elif "megusta" in b.ladder():
+            c += [(f"{ep}.h265-MeGusta", {T["megusta"]}, (allx - {T["megusta"]}) | {"LQ"})]
+    return c
+
+
+def language_cases(app, lib):
+    """release titles for one English-original and one foreign-original title from the library"""
+    safe = re.compile(r"^[A-Za-z][A-Za-z ]{2,40}\Z")
+    bad_words = {"ghost", "silence", "prof", "kira", "panda", "lion", "megusta", "hdr", "remux"}
+
+    def pick(foreign):
+        for it in lib:
+            ol = (it.get("originalLanguage") or {}).get("name")
+            if ol and (ol != "English") == foreign and safe.match(it.get("title") or "") \
+                    and not ({w.lower() for w in it["title"].split()} & bad_words):
+                return it, ol
+        return None, None
+    NOL, FD = "Not original language", "Foreign dub (RU/UA)"
+    c = []
+    for foreign in (False, True):
+        it, ol = pick(foreign)
+        if not it:
+            continue
+        t = it["title"].replace(" ", ".") + (f".{it['year']}" if app == "radarr" and it.get("year") else ".S01E01")
+        if not foreign:
+            c += [(f"{t}.1080p.NF.WEB-DL.DDP5.1.Atmos.H.264.DUAL-BiOMA", {"Dual audio (English title)"}, set()),
+                  (f"{t}.GERMAN.DL.1080p.WEB.H264-CLASSiCAL", {NOL}, set()),
+                  (f"{t}.FRENCH.1080p.WEB.H264-FRG", {NOL}, set()),
+                  (f"{t}.MULTi.1080p.WEB.H265-FW", {FD}, set()),
+                  (f"{t}.1080p.WEB.H264-ETHEL", set(), {NOL, FD})]
+        else:
+            c += [(f"{t}.1080p.NF.WEB-DL.DUAL.DDP5.1.H.264-FLUX", set(), {NOL, FD, "Dual audio (English title)"}),
+                  (f"{t}.1080p.WEB.H264-NTb", set(), {NOL, FD}),
+                  (f"{t}.{ol.upper()}.1080p.WEB.H264-NTb", set(), {NOL, FD}),
+                  (f"{t}.ENGLISH.DUBBED.1080p.WEB.H264-NTb", set(), {NOL, FD}),
+                  (f"{t}.{'SPANISH' if ol != 'Spanish' else 'FRENCH'}.1080p.WEB.H264-NTb", {NOL}, set())]
+    return c
+
+
+def large264_file_checks(model, name, cli, app, lib):
+    """the size guard on files you own: one big legacy x264 file must carry it, one small one must not"""
+    lim = model.d["large264"][app]["min"] * 1024 ** 3
+    big = small = None
+
+    def fits(f):
+        """the format's other conditions (LEGACY264, 1080p, x264, not Remux) hold, so only its size decides: a
+        2160p or x265 file never carries it, and a small one of those proved nothing about the size guard"""
+        q = (f.get("quality") or {}).get("quality") or {}
+        return (f.get("releaseGroup") or "").upper() == "LEGACY264" and q.get("resolution") in (None, 1080) and \
+            file_codec(f) in ("x264", "?") and "remux" not in json.dumps(f.get("quality", {})).lower() and \
+            not re.search(r"[xh][ ._-]?265|\bHEVC(\b|\d)", f.get("relativePath") or "", re.I)
+    if app == "radarr":
+        for m in lib:
+            mf = m.get("movieFile") or {}
+            if not fits(mf):
+                continue
+            sz = mf.get("size") or 0
+            if big is None and sz > lim * 1.1:
+                big = mf
+            elif small is None and 0 < sz < lim * 0.8:
+                small = mf
+            if big and small:
+                break
+        get = lambda f: cli.get(f"/moviefile/{f['id']}") or {}
+    else:
+        for sr in [x for x in lib if x.get("id")][:80]:
+            for f in cli.get(f"/episodefile?seriesId={sr['id']}") or []:
+                if not fits(f):
+                    continue
+                sz = f.get("size") or 0
+                if big is None and sz > lim * 1.1:
+                    big = f
+                elif small is None and 0 < sz < lim * 0.8:
+                    small = f
+            if big and small:
+                break
+        get = lambda f: cli.get(f"/episodefile/{f['id']}") or {}
+    out = []
+    for f, want, label in ((big, True, "big"), (small, False, "small")):
+        if f is None:
+            continue
+        fr = get(f)
+        has = "Large x264 (legacy import)" in {cf["name"] for cf in (fr.get("customFormats") or [])}
+        out.append((f"{label} legacy x264 file {(f.get('size') or 0) / 1024 ** 3:.1f} GiB "
+                    f"'{(f.get('relativePath') or '')[-60:]}' -> Large x264 {'yes' if has else 'no'}", has == want))
+    return out, (None if big else f"no file labeled LEGACY264 over {model.d['large264'][app]['min']} GiB to test the "
+                 "size guard on (label-imports labels files with no release group; run it, then verify again)")
+
+
+def moved_group_cases(model, name, app, base, cases):
+    """verify's parser cases with the owner's rank moves in mind: the hand-written cases name groups at their shipped
+    rank, so a case naming a group the owner moved (for every library, or for this one) is left out, and each moved
+    group gets one case of its own instead: an x265 release by it scores the rank it was moved to and no other x265
+    rank (moved out of every x265 rank: none of them). A move to an x264 rank gets none (its x265 releases can score
+    the HEVC-by-trusted-groups rank). -> (cases, [groups whose cases were replaced])"""
+    used = [(g, m["to"]) for g, m in ((getattr(model, "rank_moves", None) or {}).get("moves") or {}).items()
+            if g not in {x for x, _, _ in getattr(model, "moves_skipped", None) or []}]
+    lib_skip = {x for x, _, _ in (getattr(model, "library_skipped", None) or {}).get(name) or []}
+    lib = model.library_moves(name) if hasattr(model, "library_moves") else {}
+    used = [(g, t) for g, t in used if g.lower() not in {x.lower() for x in lib}] + \
+        [(g, m["to"]) for g, m in lib.items() if g not in lib_skip]
+    if not used:
+        return cases, []
+    d = library_model(model, name).d
+    pats = [d["group_aliases"].get(g, re.escape(g)) for g, _ in used]
+    hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
+    out = [c for c in cases if not hit.search(c[0])]
+    R = Builder(model, name).build()
+    T = R["tier_cf"]
+    allx = set(T.values())
+    for g, t in used:
+        if t not in T and t not in ("none", "lq"):
+            continue
+        src = {"web": "WEBRip", "bluray": "BluRay"}.get((d["x265_tiers"].get(t) or {}).get("source"), "BluRay")
+        title = f"{base}.1080p.{src}.x265-{g}" if app == "radarr" else f"{base}.S01E01.1080p.{src}.x265-{g}"
+        keep = {T[t]} if t in T else set()
+        out.append((title, keep, allx - keep))
+    return out, [g for g, _ in used]
+
+
+def cmd_verify(model, args):
+    banner(model, "verify")
+    clients = connect(model, args.only, need_all_listed=not args.only)
+    fails, inconclusive, checks, untested, warns = [], [], 0, [], []
+    rollout_pending = []
+    for n, (cli, app, ver) in clients.items():
+        if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
+            continue
+        addon = model.inst(n)["mode"] == "addon"
+        # fail closed: a move the owner made for this library alone that can't be laid on leaves its formats at the
+        # ranks every library uses, which is not what the owner asked for
+        for g, t, why in (getattr(model, "library_skipped", None) or {}).get(n) or []:
+            fails.append(f"{n}: your rank move of {g} to {t} for this library can't be used: {why}. Take it out on "
+                         "Ranks (or move the group elsewhere for this library), then plan and Apply")
+        live = read_live(cli, app)
+        R = Builder(model, n).build()
+        f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
+        ops, _ = plan_instance(model, n, app, live)
+        if count_ops(ops):
+            f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
+        fails += f
+        # X9, the file marker (1.0.9): between the rollout's rounds (P1) a, b and d; after round 2 (P2) all of them
+        stage = (ops.get("rollout") or {}).get("stage")
+        pending_cfs = set()
+        if stage in ("P1", "P2"):
+            print(f"\n===== {n} (file marker{', rollout round 2 of 2 pending' if stage == 'P1' else ''})")
+            x9 = file_marker_checks(model, n, cli, app, live, R, parts="abd" if stage == "P1" else "abcdef")
+            for label, ok in x9["checks"]:
+                checks += 1
+                print(f"  [{'ok' if ok else 'FAIL':4}] {label}")
+                if not ok:
+                    fails.append(f"{n}: file marker (X9) - {label}")
+            untested += [f"{n}: {x}" for x in x9["notes"]]
+            if stage == "P1":
+                why = rollout_held_changes(model, n, live)
+                if why:
+                    fails.append(why)
+                rollout_pending.append(n)
+                warns.append(f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
+                # the formats round 2 adds aren't there yet: the parser cases don't ask for them
+                pending_cfs = set(marker_formats(R)) - {c.get("name") for c in live["cfs"] if isinstance(c, dict)}
+        sp = model.inst(n).get("score_profiles")
+        warns += [f"{n}: {w}" for w in profile_resolution_warnings(
+            app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
+        lib = live["items"]
+        it = next((x for x in lib if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", x.get("title") or "")
+                   and not ({w.lower() for w in x["title"].split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"})),
+                  None)
+        if not it:
+            what = "movie" if app == "radarr" else "series"
+            inconclusive.append(
+                f"{n}: no plain library title to test with ({len(lib)} {what} in the library). verify asks the arr's "
+                f"own parser about release names built from one {what} you have, so it can't run on "
+                + ("an empty library" if not lib else "titles that aren't plain letters and spaces")
+                + f": add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run "
+                "verify again")
+            continue
+        base = it["title"].replace(" ", ".") + (f".{it['year']}" if app == "radarr" and it.get("year") else "")
+        print(f"\n===== {n} (test title: {it['title']})")
+        cases, seen = [], set()
+        # the owner's own checks (instances.<name>.verify_cases), e.g. for formats made by hand for one show
+        extra = [(c["title"], set(c.get("must") or []), set(c.get("not") or [])) for c in model.inst(n).get("verify_cases") or []
+                 if not str(c.get("title", "")).startswith("_")]
+        if addon:
+            ep = "" if app == "radarr" else ".S01E01"
+            res = "2160p" if is_4k(n, model) else "1080p"
+            mine = set(R["cfs"]) - set(R.get("pack_cfs") or ())
+            base_cases = [(f"{base}{ep}.{res}.NF.WEB-DL.ITA.ENG.DDP5.1.DV.HDR.H.265-GRP", {"Dual audio (extra language)"}, set()),
+                          (f"{base}{ep}.{res}.AMZN.WEB-DL.ENG.ITA.DDP5.1.H.265-GRP", {"Dual audio (extra language)"}, set()),
+                          (f"{base}{ep}.{res}.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-GRP", set(), mine)]
+        else:
+            base_cases, moved = moved_group_cases(model, n, app, base, verify_cases(model, n, app, base) +
+                                                  regression_cases(model, n, app, base))
+            if moved:
+                print(f"  your rank moves: the cases for {', '.join(moved[:8])}{' …' if len(moved) > 8 else ''} check "
+                      "the rank you moved them to")
+        if R.get("pack"):
+            base_cases += [(r[0].format(base=base), set(r[1]), set(r[2]))
+                           for r in model.d["packs"][R["pack"]].get("verify", {}).get(app, [])]
+            # a pack drops some guards (anime: no dual-audio blocks): skip the cases that need a format it lacks
+            base_cases = [(t, must, mustnot & set(R["cfs"])) for t, must, mustnot in base_cases + language_cases(app, lib)
+                          if must <= set(R["cfs"])]
+        off = set(ADDON_LANGUAGE) - set(R["cfs"])          # features.language_guards: false
+        for case in (base_cases + ([] if R.get("pack") else language_cases(app, lib)) + extra):
+            if pending_cfs and case[1] & pending_cfs:
+                case = (case[0], case[1] - pending_cfs, case[2])
+            if off and case[1] & off:
+                continue
+            if off:
+                case = (case[0], case[1], case[2] - off)
+            if case[0] not in seen:
+                seen.add(case[0])
+                cases.append(case)
+        if not addon and model.inst(n).get("large264", True):
+            res, note = large264_file_checks(model, n, cli, app, lib)
+            for label, ok in res:
+                checks += 1
+                print(f"  [{'ok' if ok else 'FAIL':4}] {label}")
+                if not ok:
+                    fails.append(f"{n}: size guard - {label}")
+            # a library with no big LEGACY264 file has nothing the size guard could touch yet: the guard's own
+            # release-title cases still run below, so this is said, not a failure (else verify could never pass)
+            if note and model.inst(n).get("primary"):
+                untested.append(f"{n}: {note}")
+        for title, must, mustnot in cases:
+            checks += 1
+            res = cli.get("/parse?title=" + urllib.parse.quote(title)) or {}
+            got = {cf["name"] for cf in (res.get("customFormats") or [])}
+            miss, extra = must - got, got & mustnot
+            tiers = sorted(got & set(R["tier_cf"].values()))
+            bad = miss or extra or len(tiers) > 1
+            print(f"  [{'FAIL' if bad else 'ok':4}] {title}")
+            if bad:
+                print(f"         formats: {sorted(got)}  missing: {sorted(miss)}  unexpected: {sorted(extra)}")
+                fails.append(f"{n}: {title}")
+    fails += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
+    for n in ro_down:
+        untested.append(f"{n} (Read only) was not read: " + connect_error_words(
+            (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable"))
+    has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
+                      for ic in (model.c.get("instances") or {}).values())
+    if not checks and not fails and not inconclusive and not (not args.only and sweep_protected(model) and
+                                                              not has_managed):
+        # 0 checks is a failure: it says why, never a bare VERIFY FAILED
+        fails.append("no library answered, so nothing was checked" if ro_down and not clients else
+                     "no library is Managed yet, so there is nothing to check: make one Managed on Settings → "
+                     "Libraries (plan and Apply), then check again" if not has_managed else
+                     "no Managed library was read, so nothing was checked")
+    print(f"\n{checks} parser checks, {len(fails)} failures, {len(inconclusive)} inconclusive")
+    for f in fails:
+        print("  FAIL  " + f)
+    for f in inconclusive:
+        print("  ??    " + f)
+    for f in untested:
+        print("  note  " + f)
+    for f in warns:
+        # 1.0.8: the profile's own order, not a format, ranks resolution: a warning that never fails verify
+        print("  warn  " + f)
+    # a config whose every library is protected, with sweep.protected_libraries set (the upgrade search only, no
+    # formats of this tool anywhere): there is nothing to check, and that is a pass for exactly that config
+    search_only = (not checks and not fails and not inconclusive and not args.only and sweep_protected(model) and
+                   not any(isinstance(ic, dict) and ic.get("mode") != "protect"
+                           for ic in (model.c.get("instances") or {}).values()))
+    if search_only:
+        print("  note  no managed library: this tool writes no format or profile anywhere; the sweep may search "
+              "only the libraries in sweep.protected_libraries")
+    if fails or inconclusive or (not checks and not search_only):
+        # an earlier pass must not keep the sweep unlocked once a verify fails
+        lock_sweep(model)
+        # the first reason rides on the summary line, so a page that shows only that line says why
+        why = (fails or inconclusive or ["nothing was checked"])[0]
+        print(f"VERIFY FAILED - the sweep is locked. Why: {why}" + (f" (and {len(fails) + len(inconclusive) - 1} more)"
+                                                                   if len(fails) + len(inconclusive) > 1 else ""))
+        return 1
+    checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon"))
+    # rollout_pending: libraries between the file marker's two rounds. Apply drops this file, so a pass from round 1
+    # never stands for round 2 (desired_hash is computed offline, without the live stage)
+    write_json_atomic(state_path(model, "verified.json"),
+                      dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked},
+                           **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
+    if rollout_pending:
+        print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
+              f"{', '.join(sorted(rollout_pending))})")
+        return 0
+    print("VERIFY PASSED - sweep unlocked for this exact tool/data/config.")
+    return 0
+
+
+def drift_keys(ops):
+    """the things that differ, by name: what came back after a fix is what another tool keeps writing"""
+    out = {f"format '{u['old_name']}'" for u in ops["cf_update"]}
+    out |= {f"format '{c['name']}' (missing)" for c in ops["cf_create"]}
+    for p in ops["profile_update"]:
+        for ch in p.get("changes") or []:
+            ch = str(ch)
+            out.add(f"profile '{p['name']}': {(ch.rsplit(': ', 1)[0] if ' -> ' in ch else ch)[:60]}")
+    if ops["qdef_update"]:
+        out.add("quality sizes")
+    out |= {f"profile '{p['name']}': quality sizes" for p in ops.get("size_update") or []}
+    out |= {f"quality size {q['quality']}" for q in ops.get("qsize_update") or []}
+    out |= {f"profile '{p['name']}': quality size {r['quality']}" for p in ops.get("qsize_profile_update") or []
+            for r in p["sizes"]}
+    if ops["mm_update"]:
+        out |= {f"media management {k}" for k in ops["mm_update"]}
+    for d in ops.get("delay_profiles") or []:
+        out |= {f"delay profile {d['label']}: {str(c).split(':', 1)[0]}" for c in d["changes"]}
+    for r in ops.get("release_profiles") or []:
+        out |= {f"release profile '{r['name']}': {str(c).split(':', 1)[0]}" for c in r["changes"]}
+    return out
+
+
+def writer_suspects(hist, n, keys, now_ts=None):
+    """hist {instance: {key: {"episodes", "open", "last"}}}: an episode starts when a key drifts after it was right.
+    -> keys that drifted back two or more times"""
+    now_ts = now_ts or time.time()
+    h = hist.setdefault(n, {})
+    for k in keys:
+        e = h.setdefault(k, {"episodes": 0, "open": False, "last": None})
+        if not e["open"]:
+            e["episodes"] += 1
+            e["open"] = True
+        e["last"] = now_ts
+    for k, e in h.items():
+        if k not in keys:
+            e["open"] = False
+    return sorted(k for k in keys if h[k]["episodes"] >= 2)
+
+
+def cmd_drift(model, args):
+    banner(model, "drift")
+    clients = connect(model, args.only)
+    problems = []
+    hp = state_path(model, "drift-history.json")
+    try:
+        with open(hp) as fh:
+            hist = json.load(fh)
+        hist = hist if isinstance(hist, dict) else {}
+    except (OSError, ValueError):
+        hist = {}
+    for n, (cli, app, ver) in clients.items():
+        if model.protected(n):
+            continue
+        live = read_live(cli, app)
+        ops, R = plan_instance(model, n, app, live)
+        f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
+        if count_ops(ops):
+            problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
+        ro = ops.get("rollout") or {}
+        if ro.get("held"):
+            # between the file marker's rounds: never "no drift" until round 2 is applied
+            problems.append(f"{n}: rollout round {'1 of 2' if ro.get('stage') == 'P0' else '2'} pending (changes "
+                            "pending: plan and Apply again)")
+        # the same thing drifting back after every fix is another tool writing (Recyclarr's
+        # reset_unmatched_scores, Configarr, Profilarr, Notifiarr sync)
+        back = writer_suspects(hist, n, drift_keys(ops))
+        if back:
+            problems.append(f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
+                            f"{' …' if len(back) > 4 else ''} came back after being fixed "
+                            f"({max(hist[n][k]['episodes'] for k in back)} times). Stop its schedule for this library.")
+        problems += f
+    write_json_atomic(hp, hist)
+    problems += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
+    errs = getattr(model, "connect_errors", None) or {}
+    for n in ro_down:
+        print(f"  note: {n} (Read only) not read: {connect_error_words(errs.get(n) or 'not reachable')}")
+    if ro_down and not clients and not problems:
+        # nothing was compared: "no drift" would read as "all fine"
+        problems.append("no library could be read: " + "; ".join(
+            f"{n}: {connect_error_words(errs.get(n) or 'not reachable')}" for n in ro_down))
+    # service.py alerts on drift itself (once a day at most); without this, every 6-hourly run would alert too
+    url = None if os.environ.get("ARRTOOL_NO_NOTIFY") else (model.c.get("notify") or {}).get("ntfy_url")
+    if problems:
+        print("DRIFT:\n  " + "\n  ".join(problems))
+        if url:
+            try:
+                urllib.request.urlopen(urllib.request.Request(url, data=("arrtool drift: " + "; ".join(problems[:5])).encode(),
+                                                              method="POST"), timeout=20)
+            except Exception as e:
+                print(f"  (notify failed: {redact(e)})")
+        return 1
+    print("no drift: live matches desired state and all invariants hold")
+    return 0
+
+
