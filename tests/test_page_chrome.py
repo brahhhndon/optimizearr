@@ -372,7 +372,8 @@ class Tables(unittest.TestCase):
         ev = [{"at": f"2026-12-0{i}T10:00:00", "kind": k, "what": f"w{i}", "result": "ok", "bad": False}
               for i, k in ((3, "write"), (2, "backup"), (1, "write"))]
         html = S.render_history(ev)
-        self.assertLess(html.index("w3"), html.index("w1"))                     # newest first by default
+        main = html[html.index("<main"):]                  # the head's script integrity value is base64: any letters
+        self.assertLess(main.index("w3"), main.index("w1"))                     # newest first by default
         self.assertIn("<th aria-sort=descending><a class='srt desc' href='/activity?sort=when&amp;dir=asc'", html)
         html = S.render_history(ev, sort="when", d="asc")
         self.assertLess(html.index("w1"), html.index("w3"))

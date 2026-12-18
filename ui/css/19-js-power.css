@@ -1,0 +1,51 @@
+/** Optimizearr's stylesheet, part 19: 1.1.0 PR 8, the power features the page script adds (ui/js/lib/power-*.mjs).
+    Everything here is under html.js or on elements only script makes, so a page without script looks as before. */
+/** Ranks → Organize: the grip, the drop line and the cutoff preview (power-rank.mjs) */
+html.js .organize .grip{display:inline-block;min-width:24px;min-height:24px;margin:0 6px 0 0;padding:0 4px;font-size:16px;line-height:22px;cursor:grab;touch-action:none;vertical-align:middle;background:var(--btn);border:1px solid var(--btnb);border-radius:4px;color:var(--mut)}
+html.js .organize .grip:hover,html.js .organize .grip[aria-pressed=true]{color:var(--hi);border-color:var(--accent)}
+html.js .organize tr.dragging{opacity:.55}
+html.js .organize tr.dropat>td{box-shadow:inset 0 3px 0 var(--accent)}
+html.js .organize tr.dropend>td{box-shadow:inset 0 -3px 0 var(--accent)}
+html.js .organize tr.picked>td{background:var(--wash)}
+html.js .rkstatus{margin:6px 0;color:var(--mut)}
+html.js .cutpv{display:block;color:var(--amber)}
+html.js .cutpv:empty{display:none}
+/** the header's jump-to list (power-jump.mjs) */
+html.js .jumpl{position:absolute;top:100%;left:0;z-index:20;width:min(420px,90vw);max-height:60vh;overflow:auto;padding:4px 0;background:var(--panel);border:1px solid var(--line2);border-radius:6px;box-shadow:0 8px 24px var(--sh2)}
+html.js .jumpl[hidden]{display:none}
+html.js .jumph{padding:6px 10px 2px;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+html.js .jumpl a[role=option]{display:block;padding:5px 10px;color:var(--text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.js .jumpl a[role=option]:hover,html.js .jumpl a[role=option][aria-selected=true]{background:var(--surf2);color:var(--hi)}
+/** keys: the focused To fix row and the help (power-keys.mjs) */
+html.js tr.kfocus>td{box-shadow:inset 3px 0 0 var(--focus)}
+html.js tr.kfocus:focus{outline:none}
+html.js dialog.keyhelp{max-width:min(420px,92vw);padding:16px 20px;background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:8px}
+html.js dialog.keyhelp::backdrop{background:var(--sh3)}
+html.js dialog.keyhelp dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px}
+html.js dialog.keyhelp dt{text-align:right}
+html.js dialog.keyhelp dd{margin:0}
+html.js dialog.keyhelp kbd{padding:1px 6px;border:1px solid var(--line2);border-radius:4px;background:var(--surf2);font:inherit;font-size:13px}
+/** Trends: values under the pointer, and the larger chart (power-trends.mjs) */
+html.js .sptip{position:absolute;z-index:20;padding:3px 8px;font-size:12.5px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);border-radius:4px;pointer-events:none;white-space:nowrap}
+html.js .sptip[hidden]{display:none}
+html.js svg.spark{cursor:crosshair}
+html.js svg.spark:focus{outline:2px solid var(--focus);outline-offset:2px}
+html.js svg.spark .spdot{fill:var(--hi)}
+html.js .tchart .tcbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+html.js .tchart button[aria-pressed=false]{opacity:.6}
+html.js .tchart button[aria-pressed=true]{border-color:var(--accent);color:var(--hi)}
+html.js .tcsvg{display:block;width:100%;height:auto;max-height:240px;overflow:visible}
+html.js .tcl{stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+html.js .tccross{stroke:var(--mut);stroke-width:1;vector-effect:non-scaling-stroke}
+html.js .tcl.c0,html.js .tcleg.c0{stroke:var(--accent);border-left:4px solid var(--accent)}
+html.js .tcl.c1,html.js .tcleg.c1{stroke:var(--sky);border-left:4px solid var(--sky)}
+html.js .tcl.c2,html.js .tcleg.c2{stroke:var(--amber);border-left:4px solid var(--amber)}
+html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--violet);border-left:4px solid var(--violet)}
+html.js .tcl.c4,html.js .tcleg.c4{stroke:var(--bad);border-left:4px solid var(--bad)}
+html.js .tcl.c5,html.js .tcleg.c5{stroke:var(--x264);border-left:4px solid var(--x264)}
+html.js .tcread{min-height:1.4em}
+/** long lists: the filter bar and the window's spacers (power-virt.mjs) */
+html.js .vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}
+html.js .vbar input{width:min(260px,70vw)}
+html.js .virton .moret,html.js .virton .morel{display:none}
+html.js tr.vpad,html.js tr.vpad>td{padding:0;border:0;background:none}

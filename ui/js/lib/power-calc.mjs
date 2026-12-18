@@ -1,0 +1,240 @@
+// @ts-check
+// The arithmetic behind PR 8's power features, with no page in it (dev/js/test/power-calc.test.mjs runs it in Node):
+// where a dragged rank lands, how the cutoff lines' counts move, which rows of a long list are on screen, which
+// sidebar pages match what is typed, and where a pointer sits on a chart.
+
+/** @typedef {{ token: string, score: number }} Place a place a rank can go (the Place list's option) */
+/** @typedef {{ score: number, cut?: boolean }} Edge the row just above or below a drop: a rank, or a cutoff line */
+/** @typedef {{ at: number, below: number }} Cut a cutoff line: its score and the files under it */
+
+/**
+ * The place a rank dropped between two rows takes: a score above the row below and under the row above. A cutoff
+ * line sits under every row that scores at least its score, so a rank dropped just above a line may take the line's
+ * own score ("at the cutoff"). Under a row: the highest place that fits (just below it); at the top: the lowest.
+ * @param {Place[]} places
+ * @param {Edge | null} above null at the top of the ladder
+ * @param {Edge | null} below null at the bottom
+ * @returns {Place | null} null when no place fits between the two
+ */
+export function placeBetween(places, above, below) {
+  const fits = places.filter(
+    (p) =>
+      Number.isFinite(p.score) &&
+      (below === null || p.score > below.score || (below.cut === true && p.score === below.score)) &&
+      (above === null || p.score < above.score),
+  );
+  if (!fits.length) {
+    return null;
+  }
+  return fits.reduce((best, p) => ((above !== null ? p.score > best.score : p.score < best.score) ? p : best));
+}
+
+/**
+ * The files under each cutoff line once a rank's files move from one score to another.
+ * @param {Cut[]} cuts
+ * @param {number} from the rank's score now
+ * @param {number} to its score after the move
+ * @param {number} files its files
+ * @returns {Cut[]} the same lines, their counts moved
+ */
+export function cutsAfter(cuts, from, to, files) {
+  return cuts.map((c) => {
+    const d = (to < c.at ? 1 : 0) - (from < c.at ? 1 : 0);
+    return { at: c.at, below: Math.max(0, c.below + d * files) };
+  });
+}
+
+/**
+ * The rows of a long list to draw: those within the view, and `extra` pixels above and below it.
+ * @param {number[]} heights each row's height (measured, or a guess)
+ * @param {number} viewTop the view's top, measured from the list's top (negative while the list is below the view)
+ * @param {number} viewHeight
+ * @param {number} extra
+ * @returns {{ start: number, end: number, padTop: number, padBottom: number }} rows start..end-1, and the space the
+ * rows not drawn take above and below them
+ */
+export function visibleRange(heights, viewTop, viewHeight, extra) {
+  const lo = viewTop - extra;
+  const hi = viewTop + viewHeight + extra;
+  let y = 0;
+  let start = heights.length;
+  let padTop = 0;
+  for (let i = 0; i < heights.length; i += 1) {
+    if (y + heights[i] > lo) {
+      start = i;
+      padTop = y;
+      break;
+    }
+    y += heights[i];
+  }
+  if (start === heights.length) {
+    padTop = y;
+  }
+  let end = start;
+  y = padTop;
+  while (end < heights.length && y < hi) {
+    y += heights[end];
+    end += 1;
+  }
+  let rest = 0;
+  for (let i = end; i < heights.length; i += 1) {
+    rest += heights[i];
+  }
+  return { start, end, padTop, padBottom: rest };
+}
+
+/**
+ * The words of a filter or a search, lowercased, accents dropped.
+ * @param {string} q
+ * @returns {string[]}
+ */
+export function words(q) {
+  return String(q || "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/**
+ * Does a row's text hold every word of the filter?
+ * @param {string} text
+ * @param {string[]} want words()
+ * @returns {boolean}
+ */
+export function holdsAll(text, want) {
+  if (!want.length) {
+    return true;
+  }
+  const have = words(text).join(" ");
+  return want.every((w) => have.includes(w));
+}
+
+/** @typedef {{ label: string, href: string }} PageLink */
+
+/**
+ * The sidebar's pages that match what is typed: a page whose name starts with it first, then one with a word that
+ * starts with it, then one that holds it; at most `max`.
+ * @param {PageLink[]} pages
+ * @param {string} q
+ * @param {number} max
+ * @returns {PageLink[]}
+ */
+export function matchPages(pages, q, max) {
+  const w = words(q);
+  if (!w.length) {
+    return [];
+  }
+  const joined = w.join(" ");
+  /** @type {[number, number, PageLink][]} */
+  const hits = [];
+  pages.forEach((p, i) => {
+    const name = words(p.label).join(" ");
+    let rank = -1;
+    if (name.startsWith(joined)) {
+      rank = 0;
+    } else if (w.every((x) => name.split(" ").some((n) => n.startsWith(x)))) {
+      rank = 1;
+    } else if (w.every((x) => name.includes(x))) {
+      rank = 2;
+    }
+    if (rank >= 0) {
+      hits.push([rank, i, p]);
+    }
+  });
+  hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const seen = new Set();
+  /** @type {PageLink[]} */
+  const out = [];
+  for (const [, , p] of hits) {
+    if (!seen.has(p.href) && out.length < max) {
+      seen.add(p.href);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * The point of a series nearest a pointer across a chart.
+ * @param {number} n the series' points
+ * @param {number} width the chart's width
+ * @param {number} x the pointer, from the chart's left
+ * @returns {number} the point's index (-1 with no points)
+ */
+export function nearestIndex(n, width, x) {
+  if (n < 1) {
+    return -1;
+  }
+  if (n === 1 || width <= 0) {
+    return 0;
+  }
+  return Math.min(n - 1, Math.max(0, Math.round((x / width) * (n - 1))));
+}
+
+/**
+ * A spark's numbers from its data-vals ("1,2.5,3"): numbers only, anything else dropped.
+ * @param {string | null} text
+ * @returns {number[]}
+ */
+export function parseVals(text) {
+  return String(text || "")
+    .split(",")
+    .filter((x) => x.trim() !== "")
+    .map(Number)
+    .filter(Number.isFinite);
+}
+
+/**
+ * Points for an SVG polyline: the series scaled into a box, one x step a point of the longest series.
+ * @param {number[]} vals
+ * @param {number} lo the smallest value of every shown series
+ * @param {number} hi the largest
+ * @param {number} w
+ * @param {number} h
+ * @param {number} n the longest series' points
+ * @returns {string}
+ */
+export function polyPoints(vals, lo, hi, w, h, n) {
+  const off = n - vals.length;
+  return vals
+    .map((v, i) => {
+      const x = n > 1 ? ((i + off) / (n - 1)) * w : w / 2;
+      const y = hi > lo ? h - ((v - lo) / (hi - lo)) * h : h / 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+/**
+ * A number as the page writes it: 1,234; a size in bytes as TB or GB.
+ * @param {number} v
+ * @param {string} series
+ * @returns {string}
+ */
+export function valueText(v, series) {
+  if (series === "free") {
+    return v >= 1e12 ? `${(v / 1e12).toFixed(2)} TB` : `${(v / 1e9).toFixed(1)} GB`;
+  }
+  return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toFixed(1);
+}
+
+/**
+ * @typedef {{ files_up?: number, files_down?: number, files_checked?: number, grabs_up?: number,
+ *   grabs_down?: number, grabs_checked?: number }} WhatIfCounts
+ */
+
+/**
+ * one library's What if counts, in plain words
+ * @param {string} lib
+ * @param {WhatIfCounts} c
+ * @returns {string}
+ */
+export function whatIfLine(lib, c) {
+  const n = (/** @type {number | undefined} */ v) => (Number.isFinite(v) ? Number(v) : 0).toLocaleString("en-US");
+  return (
+    `${lib}: ${n(c.files_up)} files would score up and ${n(c.files_down)} down (of ${n(c.files_checked)}). ` +
+    `Recent grabs: ${n(c.grabs_up)} up, ${n(c.grabs_down)} down.`
+  );
+}

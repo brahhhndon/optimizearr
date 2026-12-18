@@ -1,0 +1,138 @@
+// @ts-check
+// Ranks: a What if preview on the ladder page. The server puts What if's form in the page, hidden; script shows it
+// and answers it in place from GET /api/what-if (read only: the last audit's files and the last release-group
+// report's grabs, scored with the group moved; nothing is staged or sent). A group chip fills in its group. The
+// full What if page is a link away, and with script off the chips open it as before.
+
+import { setText } from "./dom.mjs";
+import { getJSON, urlBase } from "./net.mjs";
+import { whatIfLine } from "./power-calc.mjs";
+
+/** @import { WhatIfCounts } from "./power-calc.mjs" */
+/** @typedef {{ instances?: Record<string, { counts?: WhatIfCounts }>, notes?: string[] }} WhatIf */
+
+const WAIT_MS = 400;
+
+/** @param {HTMLElement} sec */
+function preview(sec) {
+  const f = sec.querySelector("form");
+  const o = sec.querySelector(".wipo");
+  const g = f?.querySelector("input[name=group]");
+  const t = f?.querySelector("select[name=tier]");
+  if (!(f instanceof HTMLFormElement) || !(o instanceof HTMLElement) || !(g instanceof HTMLInputElement)) {
+    return;
+  }
+  if (!(t instanceof HTMLSelectElement)) {
+    return;
+  }
+  /** @type {HTMLFormElement} */
+  const form = f;
+  /** @type {HTMLElement} */
+  const out = o;
+  /** @type {HTMLInputElement} */
+  const group = g;
+  /** @type {HTMLSelectElement} */
+  const tier = t;
+  sec.hidden = false;
+  let asked = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+
+  /**
+   * @param {string[]} lines
+   * @param {string} [link]
+   */
+  function say(lines, link) {
+    out.replaceChildren();
+    for (const l of lines) {
+      const p = document.createElement("p");
+      setText(p, l);
+      out.append(p);
+    }
+    if (link) {
+      const p = document.createElement("p");
+      const a = document.createElement("a");
+      a.href = link;
+      setText(a, "The files and grabs on What if →");
+      p.append(a);
+      out.append(p);
+    }
+  }
+
+  async function ask() {
+    const params = /** @type {Record<string, string>} */ ({});
+    for (const [k, v] of new FormData(form)) {
+      if (typeof v === "string" && v) {
+        params[k] = v;
+      }
+    }
+    if (!params.group || !params.tier || !group.checkValidity()) {
+      say([]);
+      return;
+    }
+    const n = ++asked;
+    say(["Working it out…"]);
+    try {
+      const r = /** @type {WhatIf} */ (await getJSON("/api/what-if", params));
+      if (n !== asked) {
+        return;
+      }
+      const inst = r && typeof r.instances === "object" && r.instances ? r.instances : {};
+      const lines = Object.entries(inst).map(([lib, v]) => whatIfLine(lib, v?.counts || {}));
+      const notes = Array.isArray(r?.notes) ? r.notes.map(String) : [];
+      say(
+        lines.length ? [...lines, ...notes] : ["No file or grab of this group would score differently.", ...notes],
+        `${urlBase()}/what-if?${new URLSearchParams(params)}`,
+      );
+    } catch (e) {
+      if (n === asked) {
+        say(
+          [`Can't show this here (${e instanceof Error ? e.message : "the read failed"}). What if says why.`],
+          `${urlBase()}/what-if?${new URLSearchParams(params)}`,
+        );
+      }
+    }
+  }
+
+  const soon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(ask, WAIT_MS);
+  };
+  group.addEventListener("input", soon);
+  tier.addEventListener("change", soon);
+  for (const sel of form.querySelectorAll("select:not([name=tier])")) {
+    sel.addEventListener("change", soon);
+  }
+  // Preview answers here; the form's own GET (What if) is still a link away under the answer
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    clearTimeout(timer);
+    ask();
+  });
+  // a group chip on the ladder fills in its group (a click with Ctrl, Cmd or Shift opens What if, as before)
+  for (const chip of document.querySelectorAll("main a.chip[href]")) {
+    const href = chip.getAttribute("href") || "";
+    const m = /[?&]group=([^&#]+)/.exec(href);
+    if (!m || !href.split("?")[0].endsWith("/what-if")) {
+      continue;
+    }
+    chip.addEventListener("click", (ev) => {
+      const e = /** @type {MouseEvent} */ (ev);
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      group.value = decodeURIComponent(m[1].replace(/\+/g, " "));
+      sec.scrollIntoView({ block: "nearest" });
+      tier.focus();
+      if (tier.value) {
+        ask();
+      }
+    });
+  }
+}
+
+const sec = document.querySelector("section[data-oa=whatif]");
+if (sec instanceof HTMLElement) {
+  preview(sec);
+}

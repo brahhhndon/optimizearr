@@ -16991,7 +16991,9 @@ def _org_files_cell(r):
 
 
 def _org_place_select(places, name, aria, current=None):
-    opts = "".join(f"<option value='{_e(t)}'>{_e(w)} · {_e(fmt_n(v))}</option>" for t, w, v in places)
+    # data-score: the place's score, for the page script's drag to rank (power-rank.mjs); the words say it too
+    opts = "".join(f"<option value='{_e(t)}' data-score={_int(v)}>{_e(w)} · {_e(fmt_n(v))}</option>"
+                   for t, w, v in places)
     first = ("<option value='' selected>keep its place</option>" if current is not None else
              "<option value='' selected disabled>pick a place…</option>")
     return f"<select name={name} aria-label='{_e(aria)}'{'' if current is not None else ' required'}>{first}{opts}</select>"
@@ -17025,9 +17027,11 @@ def _org_actions(r, v):
                 out.append(post_form(LEGACY_POST, {"key": r["key"], "instance": lib, "place": st[0], "back": "organize"},
                                      "Up" if up else "Down", "small",
                                      aria=f"Move {r.get('tag') or r['key']} {'up' if up else 'down'} one place"))
-        out.append(f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name=key "
-                   f"value='{_e(r['key'])}'><input type=hidden name=instance value='{_e(lib)}'>"
-                   "<input type=hidden name=back value=organize>"
+        # the hidden fields in post_form's quoted shape, so PR 7's in-place gate (script_form_refusal: Place on
+        # Organize) reads them and a Place a drag picked (power-rank.mjs) is sent in place when the owner presses it
+        out.append(f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name='key' "
+                   f"value='{_e(r['key'])}'><input type=hidden name='instance' value='{_e(lib)}'>"
+                   "<input type=hidden name='back' value='organize'>"
                    f"{_org_place_select(places, 'place', 'place ' + str(r.get('tag') or r['key']))}"
                    f"<button class=small aria-label='Stage the place of {_e(r.get('tag') or r['key'])}'>Place</button>"
                    "</form>")
@@ -17067,7 +17071,10 @@ def _org_cut_row(c, total_cols=5):
             w += f"; with the staged changes applied, {fmt_n(a)}"
         lines.append(w + ".")
     sub = "".join(f"<br><span class=mut>{_e(x)}</span>" for x in lines)
-    return f"<tr class=cutrow><td colspan={total_cols}><span class=cutl>{head}</span>{sub}</td></tr>"
+    # data-cut / data-below: the line's score and the files under it, for the drag preview (power-rank.mjs)
+    below = c.get("below_after") if c.get("below_after") is not None else c.get("below")
+    return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)}><td colspan={total_cols}>"
+            f"<span class=cutl>{head}</span>{sub}</td></tr>")
 
 
 def _org_ghost_row(c, total_cols=5):
@@ -17134,7 +17141,7 @@ def render_organizer(v, note="", err=""):
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},
                                "Run the library audit", "small") + "</div>")
     rows, cuts = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or [])
-    out.append("<section class='ladder organize'><table><tr><th>rank</th><th>kind</th><th class=num>score</th>"
+    out.append("<section class='ladder organize'><table data-oa=organize><tr><th>rank</th><th>kind</th><th class=num>score</th>"
                "<th class=num>files</th><th class=act><span class=sr>Actions</span></th></tr>")
     for r in rows:
         sc = r["after"] if r.get("after") is not None else r["score"]
@@ -17148,6 +17155,12 @@ def render_organizer(v, note="", err=""):
             extra = f"<br><span class=mut>{_e(plural(r['groups'], 'group'))}</span>"
         kind = ORGANIZE_KIND_WORDS.get(r["kind"], r["kind"])
         cls = " class=own" if r["kind"] in ("own", "legacy") else ""
+        # the page script's drag to rank reads these (power-rank.mjs): a row it may move (one with a Place form), its
+        # score and its files. Dropping a row only picks its Place; the owner presses Place, as without script
+        fl = r.get("files_after") if r.get("files_after") is not None else r.get("files")
+        movable = (r["kind"] == "own" and not r.get("gone")) or (r["kind"] == "legacy" and not r.get("fixed"))
+        cls += (f" data-score={_int(sc)} data-files={_int(fl)} data-name='{_e(r['name'])}'"
+                + (" data-move=1" if movable else ""))
         out.append(f"<tr{cls}><td><b>{_e(r['name'])}</b>{extra}</td><td>{_e(kind)}</td>"
                    f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
@@ -19894,6 +19907,9 @@ JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
             "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",
             # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
             "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
+            # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
+            "lib/power-calc.mjs", "lib/power-rank.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
+            "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",
             "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
 JS_ENTRY = "app.mjs"
 # a name is lower-case words joined by "-" (lib/quick-table.mjs), in at most one folder: no dot, no "..", no "//"
@@ -26843,6 +26859,25 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
                 "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule "
                 "for files you own; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
                 if by_lib else "") + "</section>")
+
+
+def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
+    """Ranks' What if preview (1.1.0 PR 8): the What if form, kept hidden in the page; the page script shows it and
+    answers it in place from GET /api/what-if (power-whatif.mjs), read only. Without script the group chips open the
+    What if page, as before. "" when no rank can be picked"""
+    if not tiers:
+        return ""
+    keep = (f"<input type=hidden name=lib value='{_e(lib)}'>" if lib and libs and len(libs) > 1 and lib in libs
+            else "")
+    return ("<section class=wipv data-oa=whatif hidden><h2>Preview a move</h2>"
+            "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
+            "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
+            "pattern='[A-Za-z0-9._+-]+' size=14> <span class=wto>to</span> "
+            f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
+            f"</select> {keep}<button>Preview</button></form>"
+            "<p class=mut>Read only: the files of the last library audit and the grabs of the last release-group "
+            "report, scored with the group moved. A group chip below fills in the group.</p>"
+            "<div class=wipo aria-live=polite></div></section>")
 
 
 CODEC_RX = {"x265": re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I), "x264": re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)}
@@ -37628,7 +37663,7 @@ def _storage_hogs(d, q):
                    + "".join(f"<li>{_e(n)}</li>" for n in ns) + "</ul></details>")
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
-    out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
+    out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs data-oa=virt><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
                sort_th("hours", "hours", sort, dd, href, "num") + sort_th("GB/h", "gbh", sort, dd, href, "num") +
                sort_th("score", "score", sort, dd, href, "num")
@@ -38875,7 +38910,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 # item 10: why each kind of card matters, once; A21: the key to the marks before the cards
                 + loop_why_html(kinds_shown)
                 + UPGRADE_CHAIN_KEY
-                + "<div class=fcards>"
+                # data-oa=virt: with script, a long list draws only the rows on screen, with a filter box
+                # (power-virt.mjs); without, the rows past the first ones fold behind Show N more
+                + "<div class=fcards data-oa=virt>"
                 + fold_rows(("upgrades", "needs"), "", frows, what="titles") + "</div>"
                 + "".join(f"<p class=mut>{_e(n_)}: {more_:,} more {'title is' if more_ == 1 else 'titles are'} "
                           f"counted above but not listed here (the list shows the first {ROW_CAP:,} a library); "
@@ -42895,9 +42932,10 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
     return "".join(out)
 
 
-def render_tiers(d, q="", err="", app=None, ranks=""):
+def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     """/tiers: the Tier Ladder, offline. Every tier the library uses, highest score first, its groups as chips (each
-    opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html"""
+    opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html.
+    preview: whatif_preview_html (shown by the page script only)"""
     q = (q or "").strip()[:60]
     lib = d.get("library") if d else None
     opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in (d or {}).get("libraries")
@@ -42932,6 +42970,7 @@ def render_tiers(d, q="", err="", app=None, ranks=""):
         guide += ("<ul class=mut>" + "".join(f"<li><b>{_e(v)}</b>: {_e(notes[v])}</li>" for v in vs if notes.get(v))
                   + "</ul>")
     out.append(f"<details class='hfold ladguide'><summary>How to read the ladder</summary>{guide}</details>")
+    out.append(preview)
     low = q.lower()
     samples = tier_samples(app) if app else {}
     # the ladder rail: each rank's Standard score as a rung, against the top score, in its ladder color
@@ -44250,9 +44289,14 @@ def x265_share(line):
     return round(100.0 * (num.get("x265") or 0) / tot, 1) if tot else None
 
 
-def spark_svg(vals, label, w=140, h=26, fmt=None):
-    """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read)"""
-    v = [x for x in vals if isinstance(x, (int, float))]
+def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
+    """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
+    days: each value's day (YYYY-MM-DD), key: the series' name (misscored, cutoff, free): with them the SVG carries
+    its numbers as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
+    dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
+    pairs = [(x, dd[i] if dd else "") for i, x in enumerate(vals)
+             if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    v = [x for x, _ in pairs]
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
@@ -44264,7 +44308,13 @@ def spark_svg(vals, label, w=140, h=26, fmt=None):
     # 1.0.6 (data viz 2): the area fades down (a gradient of currentColor, no color here), round line ends, no dashed
     # baseline under a flat line (it would sit on it), and the end dot ringed in the card's color
     gid = f"spk{next(_GAUGE_IDS)}"
-    return (f"<svg class=spark width={w} height={h} viewBox='0 0 {w} {h}' role=img><title>{_e(label)}: "
+    data = ""
+    if key and re.match(r"^[a-z0-9]{1,20}\Z", str(key)):
+        days_ok = dd and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
+        data = (f" data-series={key} data-label='{_e(label)}' data-vals='"
+                + ",".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) + "'"
+                + (f" data-days='{','.join(d_ for _, d_ in pairs)}'" if days_ok else ""))
+    return (f"<svg class=spark width={w} height={h} viewBox='0 0 {w} {h}' role=img{data}><title>{_e(label)}: "
             f"{_e((fmt or num_text)(v[0]))} → {_e((fmt or num_text)(v[-1]))}</title>"
             f"<defs><linearGradient id={gid} x1=0 y1=0 x2=0 y2=1><stop offset=0 class=sg0 /><stop offset=1 class=sg1 />"
             f"</linearGradient></defs><polygon class=area points='{area}' fill='url(#{gid})'/>"
@@ -44316,6 +44366,8 @@ def trends(state_dir, days=90, now=None):
                    "files": last.get("files"), "x265_now": x265_share(last), "misscored_now": last.get("misscored"),
                    "cutoff_now": last.get("cutoff_unmet"), "missing_now": last.get("missing"),
                    "free_now": last.get("free_bytes"), "at": last.get("at"), "first": rows[0].get("at"),
+                   # each point's day, for the page script's hover values (spark_svg days=)
+                   "days": [str(r.get("at") or "")[:10] for r in rows],
                    "days_left": forecast_days(pts),
                    "bytes": last.get("bytes")}
     # several libraries on one share report the same free space: forecast it once
@@ -44829,7 +44881,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
 
     def free_html(v):
         gb = f"{v['free_now'] / 1e12:.1f} TB" if v["free_now"] is not None else "-"
-        return f"{gb}<br>{spark_svg(v['free'], 'Free space', fmt=size_text)}{left_html(v)}"
+        return f"{gb}<br>{spark_svg(v['free'], 'Free space', fmt=size_text, days=v.get('days'), key='free')}{left_html(v)}"
     # every library on one share: its free space once, above the table, not once a row
     one_share = len(libs) > 1 and any(set(ns) >= set(libs) for ns in shared)
     # B12: every library with the very same free space and history is one share too, said once above the table
@@ -44868,18 +44920,18 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         out.append("<p><span class=ok>No mis-scored files</span> in any library checked, now or in this history"
                    + (f" <span class=mut>({_e(', '.join(na_))} not in the last audit)</span>" if na_ else "")
                    + ".</p>")
-    out.append("<table><tr><th>library</th><th>x265 share</th>" + ("" if no_mis else "<th>mis-scored</th>")
+    out.append("<table data-oa=trends><tr><th>library</th><th>x265 share</th>" + ("" if no_mis else "<th>mis-scored</th>")
                + "<th>cutoff unmet</th>" + ("" if one_share else "<th>free space</th>") + "</tr>")
     for n, v in libs.items():
         # V14: on a phone every chart cell reads label over value (a short one beside its label, a long one under
         # it, read as two layouts), so each bar and sparkline gets the card's width
-        out.append(f"<tr id='lib-{_e(n)}'><td>{_e(n)}<div class=mut>{_e(count_words(v.get('files'), 'file'))}</div></td>"
+        out.append(f"<tr id='lib-{_e(n)}' data-lib='{_e(n)}'><td>{_e(n)}<div class=mut>{_e(count_words(v.get('files'), 'file'))}</div></td>"
                    f"<td data-stk>{_e(v['x265_now'])}%{codec_bar(v.get('codec'))}</td>"
                    # 1.0.6 L8: a library the last audit didn't cover has no mis-scored count, not a flat 0
                    + ("" if no_mis else "<td data-stk><span class=mut>– not in the last audit</span></td>"
                       if n in set(not_audited or ())
-                      else f"<td data-stk>{_e(v['misscored_now'])}<br>{spark_svg(v['misscored'], 'mis-scored')}</td>")
-                   + f"<td data-stk>{_e(v['cutoff_now'])}<br>{spark_svg(v['cutoff_unmet'], 'cutoff unmet')}"
+                      else f"<td data-stk>{_e(v['misscored_now'])}<br>{spark_svg(v['misscored'], 'mis-scored', days=v.get('days'), key='misscored')}</td>")
+                   + f"<td data-stk>{_e(v['cutoff_now'])}<br>{spark_svg(v['cutoff_unmet'], 'cutoff unmet', days=v.get('days'), key='cutoff')}"
                    f"{burn_text(v.get('burn'))}</td>"
                    + ("" if one_share else f"<td data-stk>{free_html(v)}</td>") + "</tr>")
     out.append("</table>")
@@ -61933,6 +61985,44 @@ def release_like(text):
     return bool(RELEASE_WORD_RX.search(t) or RELEASE_GROUP_END_RX.search(t))
 
 
+def find_release_href(svc, text):
+    """Explain for a release name pasted in Find: in the libraries of its own app only (a movie in Radarr's) when the
+    config has both kinds and the name is clearly one (release_app None: every library)"""
+    app = release_app(text)
+    apps = {c.get("app") for c in ((svc.cfg or {}).get("instances") or {}).values() if isinstance(c, dict)}
+    return explain_href(text, app=app if app and app in apps and len(apps & {"radarr", "sonarr"}) > 1 else None)
+
+
+# 1.1.0 PR 8: the jump-to box's read. GET only, the login of every page; a few titles, never a path or file name
+FIND_API = "/ui/api/find"
+FIND_API_MAX = 8
+FIND_API_MIN = 2
+
+
+def find_api(svc, q):
+    """the jump-to box's answer for what is typed: {"q", "release": the Explain link when it is a release name (as
+    /find sends it there), "titles": [{"title", "year", "lib", "href"}] (the first FIND_API_MAX), "total"}"""
+    text = str(q or "").strip()[:FIND_Q_MAX]
+    out = {"q": text[:100], "release": None, "titles": [], "total": 0}
+    if release_like(text):
+        out["release"] = find_release_href(svc, text)
+        return out
+    text = text[:100]
+    if len(text) < FIND_API_MIN:
+        return out
+    hits, total = svc.find_titles(text, FIND_API_MAX)
+    libs = svc.libs() or {}
+    for t in hits[:FIND_API_MAX]:
+        lib, item = str(t.get("lib") or ""), t.get("item")
+        ok = lib in libs and (libs.get(lib) or {}).get("app") in ("radarr", "sonarr") and \
+            not isinstance(item, bool) and re.match(r"^[1-9]\d{0,8}\Z", str(item if item is not None else ""))
+        out["titles"].append({"title": str(t.get("title") or "")[:300], "year": t.get("year")
+                              if isinstance(t.get("year"), int) and not isinstance(t.get("year"), bool) else None,
+                              "lib": lib, "href": title_href(lib, item) if ok else page_url("/find", q=text)})
+    out["total"] = total
+    return out
+
+
 def render_find_others(rows, libs=None):
     """Find: titles the audit's file list doesn't hold, from the other pages"""
     trs = [f"<tr><td>{title_link(t['title'], t['lib'], t.get('item'), libs)}</td><td>{_e(t['lib'] or '-')}</td>"
@@ -65506,16 +65596,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
                                                   lib=q.get("lib", ""), decisions=decisions_recent(svc.state_dir)),
                               "text/html; charset=utf-8")
+        if path == FIND_API:
+            # 1.1.0 PR 8: the header's jump-to box (ui/js/lib/power-jump.mjs). Read only, the same title search and
+            # release-name rule as /find; titles only (no paths, no file names)
+            return self._send(200, json.dumps(find_api(self.service, q.get("q", ""))), "application/json",
+                              cache="no-store")
         if path == "/find":
             svc, text = self.service, q.get("q", "").strip()[:FIND_Q_MAX]
             if release_like(text):
                 # a pasted release name: Explain says how it scores (a title search would find nothing), in the
                 # libraries of its own app only (a movie in Radarr's), when the config has both kinds and the name
                 # is clearly one (release_app None: every library)
-                app = release_app(text)
-                apps = {c.get("app") for c in (svc.cfg.get("instances") or {}).values() if isinstance(c, dict)}
-                return self._send(303, "", extra={"Location": explain_href(
-                    text, app=app if app and app in apps and len(apps & {"radarr", "sonarr"}) > 1 else None)})
+                return self._send(303, "", extra={"Location": find_release_href(svc, text)})
             text = text[:100]
             counts = []
             if text:
@@ -65754,7 +65846,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                          (d or {}).get("library") if q.get("lib") else None) + \
                 ranks_in_use_html(svc.tiers_source(), svc.tiers_diff(), svc.upstream_commands() if copy else None,
                                   svc.rank_moves_view(), svc.conversion_view())
-            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks), "text/html; charset=utf-8")
+            pv = whatif_preview_html(svc.whatif_tiers(), svc.whatif_by_lib(), (d or {}).get("library"),
+                                     svc.whatif_libs()) if d and d.get("rows") else ""
+            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv), "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
             svc = self.service
             lib = q.get("lib") or None
