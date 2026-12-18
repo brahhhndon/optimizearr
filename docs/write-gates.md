@@ -21,6 +21,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   service process.
 - Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
   and before/after values, never a full record (records carry keys, cookies and passwords), a key or a cookie.
+- From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
+  the file first, as before, then the database, both before the write is sent. The files stay the record during
+  1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
+  is gone and the journal is over 60 days old. If the database can't be opened, the files alone are used.
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 
 ## Formats and profiles: plan → apply → verify

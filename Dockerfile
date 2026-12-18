@@ -10,7 +10,7 @@ FROM python:3.12.16-alpine3.25
 RUN apk add --no-cache tzdata su-exec ffmpeg
 
 WORKDIR /app
-COPY arrtool.py service.py cfcache.py docker-entrypoint.sh ./
+COPY arrtool.py service.py cfcache.py statedb.py docker-entrypoint.sh ./
 COPY LICENSE NOTICE ./
 COPY LICENSES/ ./LICENSES/
 COPY data/ ./data/
@@ -20,7 +20,7 @@ COPY config/examples/media-servers.json ./config/examples/
 COPY unraid/icon.svg unraid/icon.png unraid/logo.svg ./unraid/
 COPY fonts/ ./fonts/
 LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png"
-RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/service.py /app/cfcache.py
+RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/service.py /app/cfcache.py /app/statedb.py
 
 # Unraid's nobody:users by default; TZ UTC until you set yours (job times are local to it)
 ENV PUID=99 PGID=100 TZ=UTC HOME=/config PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

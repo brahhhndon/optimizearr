@@ -3,6 +3,20 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.0)
+
+**State database**
+- A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends
+  history, the big audit snapshots and Find's title index (FTS5 when the SQLite build has it).
+- On the first start the existing files are copied in once. The files are kept, and every writer still writes them
+  first, so going back to 1.0.10 loses nothing.
+- Pages read the database and fall back to the files. If the database can't be opened, everything works as in
+  1.0.10.
+- On a network share where SQLite's WAL mode can't be set, it uses the slower DELETE mode, and System → About says
+  that local storage is recommended for `/config/state`.
+- Each night a copy is made with SQLite's backup function in `state/db-backups/` (the newest 3 are kept), so a file
+  backup of `/config` always holds a consistent copy.
+
 ## Version 1.0.10 (2026-12-17)
 
 Easier-to-read pages on servers with many libraries, two fixes for names the page had defined twice, and one new

@@ -10,7 +10,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
-MODULES = ("arrtool.py", "service.py", "cfcache.py")
+MODULES = ("arrtool.py", "service.py", "cfcache.py", "statedb.py")
 
 # a name bound more than once on purpose. Each later binding must read the name it replaces (it extends the value,
 # it doesn't start over), unless it is in REBUILT; a name not listed here may be bound once only
