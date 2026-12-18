@@ -324,7 +324,7 @@ class CleanTree(unittest.TestCase):
     NAMES = ("Dockerfile", "NOTICE", "LICENSE", ".gitignore", ".dockerignore", ".helmignore")
     # never read: git's own, the owner's private notes, caches (Python's, ruff's), local-only corpora and third-party
     # packages (dev/js's node_modules: not in the tree, and slow)
-    SKIP_DIRS = (".git", "private", "__pycache__", ".ruff_cache", ".claude", "local", "node_modules")
+    SKIP_DIRS = (".git", "private", "__pycache__", ".ruff_cache", ".claude", "local", "node_modules", ".state")
 
     @staticmethod
     def words_file():

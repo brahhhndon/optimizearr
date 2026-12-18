@@ -328,7 +328,7 @@ class ArrtoolSigterm(unittest.TestCase):
         with open(T.__file__, encoding="utf-8") as fh:
             src = fh.read()
         # the script's entry (run_script, 1.1.0: arrtool_main.py calls it too) installs it; importing arrtool doesn't
-        i = src.index('if __name__ == "__main__":')
+        i = src.rindex('\nif __name__ == "__main__":')         # the module's own entry (the loader has one inside)
         self.assertIn("run_script()", src[i:i + 100])
         j = src.index("def run_script():")
         self.assertIn("signal.signal(signal.SIGTERM, _on_sigterm)", src[j:j + 600])
