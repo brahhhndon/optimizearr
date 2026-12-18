@@ -1,0 +1,143 @@
+// node:test for ui/js/lib/power-calc.mjs: the arithmetic of PR 8's power features (no page needed).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  cutsAfter,
+  holdsAll,
+  matchPages,
+  nearestIndex,
+  parseVals,
+  placeBetween,
+  polyPoints,
+  valueText,
+  visibleRange,
+  whatIfLine,
+  words,
+} from "../../../ui/js/lib/power-calc.mjs";
+
+const PLACES = [
+  { token: "never", score: 1000 },
+  { token: "above:a", score: 1600 },
+  { token: "below:a", score: 1400 },
+  { token: "above:b", score: 900 },
+  { token: "below:b", score: 700 },
+];
+
+test("a drop under a row takes the highest place below it", () => {
+  assert.equal(placeBetween(PLACES, { score: 1500 }, { score: 800 })?.token, "below:a");
+  assert.equal(placeBetween(PLACES, { score: 950 }, { score: 800 })?.token, "above:b");
+});
+
+test("at the top the lowest place above the first row; at the bottom the highest below the last", () => {
+  assert.equal(placeBetween(PLACES, null, { score: 1500 })?.token, "above:a");
+  assert.equal(placeBetween(PLACES, { score: 800 }, null)?.token, "below:b");
+});
+
+test("just above a cutoff line a rank may take the line's own score; just under it never", () => {
+  assert.equal(placeBetween(PLACES, { score: 1050 }, { score: 1000, cut: true })?.token, "never");
+  assert.equal(placeBetween(PLACES, { score: 1050 }, { score: 1000 }), null);
+  assert.equal(placeBetween(PLACES, { score: 1000, cut: true }, { score: 950 }), null);
+  assert.equal(placeBetween(PLACES, { score: 1000, cut: true }, { score: 600 })?.token, "above:b");
+});
+
+test("no place between two rows with nothing between them", () => {
+  assert.equal(placeBetween(PLACES, { score: 1401 }, { score: 1399 })?.token, "below:a");
+  assert.equal(placeBetween(PLACES, { score: 1300 }, { score: 1200 }), null);
+  assert.equal(placeBetween([], null, null), null);
+  assert.equal(placeBetween([{ token: "x", score: Number.NaN }], null, null), null);
+});
+
+test("the cutoff counts move with the rank's files", () => {
+  const cuts = [
+    { at: 1000, below: 120 },
+    { at: 500, below: 30 },
+  ];
+  assert.deepEqual(cutsAfter(cuts, 1200, 900, 15), [
+    { at: 1000, below: 135 },
+    { at: 500, below: 30 },
+  ]);
+  assert.deepEqual(cutsAfter(cuts, 900, 1200, 15), [
+    { at: 1000, below: 105 },
+    { at: 500, below: 30 },
+  ]);
+  assert.deepEqual(cutsAfter(cuts, 1200, 400, 15), [
+    { at: 1000, below: 135 },
+    { at: 500, below: 45 },
+  ]);
+  assert.deepEqual(cutsAfter(cuts, 1000, 1000, 15), cuts);
+  assert.deepEqual(cutsAfter([{ at: 10, below: 3 }], 5, 20, 9), [{ at: 10, below: 0 }]);
+});
+
+test("the window holds the rows on screen and keeps the rest's space", () => {
+  const hs = Array(100).fill(10);
+  assert.deepEqual(visibleRange(hs, 0, 50, 0), { start: 0, end: 5, padTop: 0, padBottom: 950 });
+  assert.deepEqual(visibleRange(hs, 205, 50, 0), { start: 20, end: 26, padTop: 200, padBottom: 740 });
+  assert.deepEqual(visibleRange(hs, 205, 50, 20), { start: 18, end: 28, padTop: 180, padBottom: 720 });
+  // the list still below the view: its first rows
+  assert.deepEqual(visibleRange(hs, -300, 350, 0), { start: 0, end: 5, padTop: 0, padBottom: 950 });
+  // past its end: nothing drawn, all its space above
+  assert.deepEqual(visibleRange(hs, 5000, 50, 0), { start: 100, end: 100, padTop: 1000, padBottom: 0 });
+  assert.deepEqual(visibleRange([], 0, 50, 0), { start: 0, end: 0, padTop: 0, padBottom: 0 });
+  const r = visibleRange([10, 300, 10, 10], 50, 20, 0);
+  assert.deepEqual(r, { start: 1, end: 2, padTop: 10, padBottom: 20 });
+});
+
+test("the filter needs every word, accents and case aside", () => {
+  assert.deepEqual(words("Amélie  (2001)!"), ["amelie", "2001"]);
+  assert.ok(holdsAll("Amélie 2001 · radarr · x265", words("amelie RADARR")));
+  assert.ok(!holdsAll("Amélie 2001 · radarr", words("amelie sonarr")));
+  assert.ok(holdsAll("anything", []));
+});
+
+test("pages: a name that starts with it first, then a word, then anywhere; each page once", () => {
+  const pages = [
+    { label: "Status", href: "/" },
+    { label: "To fix", href: "/fix" },
+    { label: "Ranks → Organize", href: "/tiers/organize" },
+    { label: "Find a title", href: "/find" },
+    { label: "Settings → Notifications", href: "/settings?tab=notify" },
+    { label: "Fix again", href: "/fix" },
+  ];
+  assert.deepEqual(
+    matchPages(pages, "fi", 5).map((p) => p.href),
+    ["/find", "/fix", "/settings?tab=notify"],
+  );
+  assert.deepEqual(
+    matchPages(pages, "org", 5).map((p) => p.href),
+    ["/tiers/organize"],
+  );
+  assert.deepEqual(
+    matchPages(pages, "notif", 5).map((p) => p.href),
+    ["/settings?tab=notify"],
+  );
+  assert.deepEqual(matchPages(pages, "  ", 5), []);
+  assert.equal(matchPages(pages, "t", 2).length, 2);
+});
+
+test("the point under the pointer", () => {
+  assert.equal(nearestIndex(0, 100, 50), -1);
+  assert.equal(nearestIndex(1, 100, 99), 0);
+  assert.equal(nearestIndex(5, 100, 0), 0);
+  assert.equal(nearestIndex(5, 100, 100), 4);
+  assert.equal(nearestIndex(5, 100, 60), 2);
+  assert.equal(nearestIndex(5, 100, -20), 0);
+  assert.equal(nearestIndex(5, 100, 400), 4);
+});
+
+test("chart numbers: only numbers, scaled into the box, the shorter series ending at the right", () => {
+  assert.deepEqual(parseVals("1,2.5,x,,3"), [1, 2.5, 3]);
+  assert.deepEqual(parseVals(null), []);
+  assert.equal(polyPoints([0, 10], 0, 10, 100, 50, 2), "0.0,50.0 100.0,0.0");
+  assert.equal(polyPoints([5], 0, 10, 100, 50, 3), "100.0,25.0");
+  assert.equal(polyPoints([3, 3], 3, 3, 100, 50, 2), "0.0,25.0 100.0,25.0");
+  assert.equal(valueText(1234, "misscored"), "1,234");
+  assert.equal(valueText(2.5e12, "free"), "2.50 TB");
+  assert.equal(valueText(5e9, "free"), "5.0 GB");
+});
+
+test("a What if line in plain words, a missing count as 0", () => {
+  assert.equal(
+    whatIfLine("radarr", { files_up: 3, files_down: 1, files_checked: 1200, grabs_up: 2 }),
+    "radarr: 3 files would score up and 1 down (of 1,200). Recent grabs: 2 up, 0 down.",
+  );
+});
