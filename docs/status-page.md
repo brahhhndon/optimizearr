@@ -993,9 +993,9 @@ no key enters the page). It starts with the way back to the page it was opened f
   [profiles.md](profiles.md).
   - **Room for your own formats** (each Managed library, read only): how many points your own formats may add
     together before a release could rank above one from a better rank (about 20 on Radarr and 40 on Sonarr with
-    1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each one with a positive
-    score: your config's `custom_formats`, and formats only in the arr that still score in a scored profile (from the
-    last plan; set to 0 with Stop scoring it on Changes, they stop counting). Past the room it says by how much. The
+    1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each
+    one with a positive score: your config's `custom_formats`, and formats only in the arr that still score in a
+    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting). Past the room it says by how much. The
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, a Profiles tab): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
