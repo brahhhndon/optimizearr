@@ -3318,6 +3318,7 @@ def render_setup(st):
     done = sum(1 for x in counted if x[1])
     open_rows, done_rows, opt_rows = [], [], []
     cur_n = None
+    cur_title = ""
     n = 0
     for key, ok, hint in cl:
         title, why = SETUP_STEPS.get(key, (key, ""))
@@ -3356,6 +3357,7 @@ def render_setup(st):
             continue
         if cur:
             cur_n = n
+            cur_title = setup_title(key, title)
             act = setup_action(key, st)
             more = f"<div class=mut>{_e(why)}</div>" + (setup_hint_html(hint) if hint else "")
         elif key in SETUP_ANY_TIME:
@@ -3376,8 +3378,10 @@ def render_setup(st):
                       "<a href='/'>Status</a> shows how it is going.") if all_done else
             f"<div class=setg>{arc_gauge(done / len(counted) * 100 if counted else None, 'steps done', f'{done}/{len(counted)}', 110, 'sm')}"
             # 1.0.6 L5: the steps not needed here are a sentence of their own, never read as part of the sum
-            f"<p class=mut>{done} of {len(counted)} {'needed ' if n_na else ''}steps done, "
-            f"{len(counted) - done} to go."
+            # one way of counting (round 2): "9 of 10 steps done", the next step by its own number, not-needed steps
+            # in a sentence of their own, and no "to go" (it is the sum the reader already has)
+            f"<p class=mut>{done} of {len(counted)} {'needed ' if n_na else ''}steps done."
+            + (f" Next: step {cur_n}, {cur_title}." if cur_n else "")
             + (f" {plural(n_na, 'more step')} {'isn' if n_na == 1 else 'aren'}'t "
                "needed here." if n_na else "")
             + " Work down the list; start with the step marked next."
