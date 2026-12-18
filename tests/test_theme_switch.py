@@ -226,7 +226,9 @@ class Route(VR.Base):
         self.assertEqual(html_theme(page), "light")
         self.assertIn(S.THEME_COLOR["light"], page)
         self.assertIn("name=theme value=auto", switch(page))
-        self.assertIn("name=back value='/queue?lib=radarr'", switch(page))
+        # the form carries the path only: nothing from the request's query is written into the page
+        self.assertIn("name=back value='/queue'", switch(page))
+        self.assertNotIn("lib=radarr", switch(page))
         bad = {"Cookie": self.ck["Cookie"] + "; oa_theme=neon"}
         self.assertEqual(html_theme(self.req("GET", "/queue", self.html(bad))[1].decode()), "dark")
 
@@ -239,7 +241,18 @@ class BackRoute(VR.Base):
         self.assertIn("name=back value='/system/logs'", switch(page))
         self.assertNotIn("passwd", page.split("<footer>")[0].split("</nav>")[1])
         page = self.req("GET", "/system/logs?job=audit", self.html(ck))[1].decode()
-        self.assertIn("name=back value='/system/logs?job=audit'", switch(page))
+        self.assertIn("name=back value='/system/logs'", switch(page))
+        # the query comes back from the same-origin Referer, with a result's msg dropped
+        me = f"http://127.0.0.1:{self.port}"
+        same = dict(self.html(ck), Referer=f"{me}/system/logs?job=audit&msg=0123456789ab")
+        code, _, h = self.req("POST", S.THEME_POST, same, {"theme": "light", "back": "/system/logs"})
+        self.assertEqual((code, h["Location"]), (303, "/system/logs?job=audit"))
+        # another host's Referer, another path's, or a bad value: the path alone
+        for ref in ("http://elsewhere.example.net/system/logs?job=audit", f"{me}/queue?lib=radarr",
+                    f"{me}/system/logs?job=../../etc/passwd"):
+            code, _, h = self.req("POST", S.THEME_POST, dict(self.html(ck), Referer=ref),
+                                  {"theme": "light", "back": "/system/logs"})
+            self.assertEqual((code, h["Location"]), (303, "/system/logs"), ref)
         # a page that isn't there: back to Status, never its own address
         code, body, _ = self.req("GET", "/no-such-page?x=1", self.html(ck))
         self.assertEqual(code, 404)

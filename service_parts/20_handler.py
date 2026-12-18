@@ -124,12 +124,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = nav_fill(body, cur, n, ns.get("badges"), ns.get("running"))
             body = table_roles(refresh_control(body, pu.path, pu.query))
             # the theme switch comes back to this page (a POST's answer: the page it stands for, else Status); a
-            # refusal or an error page comes back to Status, never to the address it refused
+            # refusal or an error page comes back to Status, never to the address it refused. The form carries the
+            # path only: no value from the request's query is ever written into the page (the switch's POST takes
+            # the query back from the same-origin Referer, _theme_post)
             if self.command == "POST":
-                cp, _, cq = str(cur or "").partition("?")
-                back = theme_back(cp, cq, code == 200) if cp and cp != pu.path else "/"
+                cp = str(cur or "").partition("?")[0]
+                back = theme_back(cp, "", code == 200) if cp and cp != pu.path else "/"
             else:
-                back = theme_back(pu.path, pu.query, code == 200)
+                back = theme_back(pu.path, "", code == 200)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
                                    bool(getattr(self.service, "report_only_on", lambda: False)()), back)
             if getattr(self, "_viewer", False):
@@ -2171,7 +2173,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True, "message": f"Theme: {THEME_NOW_WORDS[want]}",
                                                "theme": shows, "now": want, "next": nxt}), "application/json",
                               extra={"Set-Cookie": ck})
-        return self._send(303, "theme set", extra={"Location": login_next(f.get("back")) or "/", "Set-Cookie": ck})
+        return self._send(303, "theme set", extra={"Location": self._theme_return(f.get("back")), "Set-Cookie": ck})
+
+    def _theme_return(self, back):
+        """where the theme switch's form comes back to: its back (a path, the page's own), with the query the browser
+        was on when the Referer is this same host and the same path (Referrer-Policy: same-origin sends it), through
+        theme_back (a result's msg/error/note dropped, a bad value dropping the query). Else back alone, else Status"""
+        path = login_next(back) or "/"
+        try:
+            ref = urllib.parse.urlparse(self.headers.get("Referer") or "")
+        except ValueError:
+            return path
+        host = (self.headers.get("Host") or "").lower()
+        if ref.netloc and ref.netloc.lower() == host and ref.query and \
+                urllib.parse.urlparse(path).path == ref.path:
+            return theme_back(ref.path, ref.query)
+        return path
 
     def _act_post(self, search_now=False):
         """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs).

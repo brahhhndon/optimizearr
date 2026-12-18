@@ -7,6 +7,7 @@ reasons and rules in one set of words; H12 its Last run ending; H13 the Turn del
 H15 the Lidarr intro; H6 the Plex date fix card.
 Offline: made-up names only."""
 import os
+import re
 import sys
 import unittest
 
@@ -95,7 +96,8 @@ def prof_lib(**kw):
 class Profiles(unittest.TestCase):
     def test_h3_forms_are_a_grid(self):
         h = S.profile_forms(prof_lib(lang_any=True))
-        self.assertEqual(h.count("<form class='frow pstage' "), 3)
+        # the Quality size form also carries an id (1.1.0: the suggested preferred size links to it)
+        self.assertEqual(len(re.findall(r"<form (?:id='qs-[^']*' )?class='frow pstage' ", h)), 3)
         self.assertNotIn("class=frow method", h)
         self.assertIn("<label class='fl row'>Quality<select name=quality", h)
         self.assertIn("<label class='fl row'>Language<span class=mut>", h)
