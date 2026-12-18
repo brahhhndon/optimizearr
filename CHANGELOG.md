@@ -146,8 +146,9 @@ to an arr or a client, and nothing turns itself on.
 - **relabel-hq and relabel-lo reach further** (approved write-gate change): `relabel-hq` labels x264 files at or above
   3.5 GB/h at any size, not only under the Large x264 size, so plain Tier 7 no longer replaces a big high-bitrate
   listed file (a 15.8 GiB CtrlHD goes from about 1965 to 2450; Tier 6 still does). `relabel-lo` also labels an x264
-  file that scores Large x264 by size but is under 2 GB/h for its runtime (LEGACY264LO, 1050), so it can be replaced.
-  Both still need their feature switch, show a dry run, journal every write and undo with `undo-labels`. `audit`
+  file that scores Large x264 by size but is under 2 GB/h for its runtime (LEGACY264LO, 1050), so it can be replaced:
+  at most 50 such files a run in a library (`lo_label_cap` in the library's config, 1 to 500), and the dry run and
+  the run say how many more wait. Both still need their feature switch, show a dry run, journal every write and undo with `undo-labels`. `audit`
   counts both first: "N files score Large but are under 2 GB/h; N listed files are over the HQ rate above the
   Large size".
 

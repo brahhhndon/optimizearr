@@ -1985,8 +1985,11 @@ starting app said it, and the arr may have applied the write.
   - The range of both was widened in 1.1.0, with the owner's approval (backlog 22B): before, `relabel-hq` took only
     files under the Large x264 size and `relabel-lo` only `LEGACY264` files. Nothing else changed: each still needs
     `features.hq_label` / `features.lo_label`, skips protected libraries and non-Standard profiles, prints a dry run
-    without `--apply`, journals every write and is undone by `undo-labels`. Cap: none, as before (a command the
-    owner runs; `audit` counts both sets first).
+    without `--apply`, journals every write and is undone by `undo-labels`. `audit` counts both sets first.
+  - Cap (the owner's call, 1.1.0): `relabel-lo` labels at most **50** of the Large-sized starved files a run in each
+    library (`lo_label_cap` in the library's config, 1 to 500; the default is `lo_label_cap` in data/tiers.json).
+    It is enforced in arrtool: the files past the cap are counted, never labeled, and the dry run and the run say
+    "N more wait past the cap". `LEGACY264` files and `relabel-hq` have no cap, as before.
   - `relabel-replace` (`replace-label-…jsonl`): a legacy-labeled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).

@@ -219,6 +219,55 @@ class HighBitrateX264(RV.Base):
         rc, out = self.run_cmd(T.cmd_undo_labels, journal=js[-1], apply=True)
         self.assertEqual(next(f for f in self.radarr.files if f["id"] == 130)["releaseGroup"], "RANDOLONG")
 
+    def starved(self, k, start=40):
+        for i in range(k):
+            self.add_movie(start + i, f"Starved {i:03d}", 240, 7.0e9, f"RANDO{i:03d}", "4:00:00")
+
+    def lo_labeled(self):
+        return [f for f in self.radarr.files if f["id"] >= 140 and f["releaseGroup"] == "LEGACY264LO"]
+
+    def test_lo_twin_labels_at_most_50_a_run(self):
+        """owner's call: the widened relabel-lo labels at most lo_label_cap (50) Large-sized starved files a run in a
+        library, enforced in arrtool; the dry run and the run say how many more wait"""
+        self.assertEqual(self.model.lo_label_cap(RADARR), 50)
+        self.starved(53)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=False)
+        self.assertIn("radarr: 50 x264 files scoring Large x264 by size but under 2.0 GB/h in 50 titles (dry run) "
+                      "(at most 50 a run)", out)
+        self.assertIn("radarr: 3 more wait past the cap of 50: run relabel-lo again for them", out)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.lo_labeled()), 50)
+        self.assertIn("radarr: 3 more wait past the cap of 50", out)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)          # the next run takes the rest
+        self.assertEqual(len(self.lo_labeled()), 53)
+        self.assertNotIn("more wait past the cap", out)
+
+    def test_lo_twin_a_smaller_configured_cap(self):
+        self.model.c["instances"][RADARR]["lo_label_cap"] = 2
+        self.starved(5)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.lo_labeled()), 2)
+        self.assertIn("radarr: 3 more wait past the cap of 2", out)
+
+    def test_lo_label_cap_bad_values_refused(self):
+        for bad in (0, -1, 501, 2.5, "50", True):
+            cfg = json.loads(json.dumps(REAL))
+            cfg["instances"][RADARR]["lo_label_cap"] = bad
+            path = os.path.join(self.model.state_dir, "bad.json")
+            with open(path, "w") as fh:
+                json.dump(cfg, fh)
+            with self.assertRaises(T.Abort, msg=repr(bad)) as cm:
+                T.Model(config_path=path, need_overlay=False)
+            self.assertIn("lo_label_cap must be a whole number from 1 to 500", str(cm.exception))
+        cfg = json.loads(json.dumps(REAL))
+        cfg["instances"][RADARR]["lo_label_cap"] = 500
+        path = os.path.join(self.model.state_dir, "ok.json")
+        with open(path, "w") as fh:
+            json.dump(cfg, fh)
+        self.assertEqual(T.Model(config_path=path, need_overlay=False).lo_label_cap(RADARR), 500)
+
     def test_relabel_size_counts_for_audit(self):
         """the read-only audit line: unknown-group files sized like Large under lo_gbh, listed files over the HQ rate
         at or above the Large size"""
