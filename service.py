@@ -43650,7 +43650,8 @@ def own_room_html(r):
                      "<a href='/changes#formats'>Changes</a>.")
     if not r.get("plan"):
         lines.append("<span class=mut>Formats only in the arr are counted once a plan has read them.</span>")
-    out = "<div><p>" + "<br>".join(lines) + "</p>"
+    # one fact a list item: as a <p> with <br>s it read as one block of text (the layout check's wall)
+    out = "<div><ul class='alist oroom'>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"
     if fs:
         rows = "".join(f"<tr><td>{_e(f['name'])}</td><td class=num>{_e(fmt_n(_int(f.get('score'))))}</td>"
                        f"<td class=mut>{_e(OWN_ROOM_FROM.get(f.get('from'), ''))}</td></tr>" for f in fs[:100])
