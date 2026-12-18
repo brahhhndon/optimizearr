@@ -46,7 +46,8 @@ searches one season or one episode in place.
 - Settings → Schedule shows when a job would run as you type its time; Profiles' size fields say when min,
   preferred and max are out of order; number fields show their limits under the field.
 - An in-page confirm dialog is built but **off** (`service.confirm_dialog`): it is for HTTPS or localhost only and
-  waits for a check in Chrome, Firefox and Safari.
+  waits for a check in Chrome, Firefox and Safari. It needs `service.fetch_metadata_gate: "enforce"` too: the config
+  check refuses it without, and Settings → General says so while it is on.
 
 **Power features (with the script)**
 - **Drag to rank** on Ranks → Organize, by mouse, finger or keyboard, with the new score and the files below each
@@ -102,10 +103,15 @@ searches one season or one episode in place.
 - The About page, which has the support bundle's form, loads no script.
 - What if's live preview on Ranks is limited to one at a time and about 30 a minute for each login. Past it the
   preview says "Busy, try again in a moment."
+- Run now in place is only for the read-only checks. Detect deletions (it asks the arrs to refresh), backup, posters
+  and profile templates keep their Run now as a page load.
+- A slow button's result goes only to the owner's login, never to a visitor with no login.
+- Behind a trusted reverse proxy, the live log's 2-per-address limit counts each browser, not the proxy.
+- A page answered "unchanged" always repeats the security header it was first sent with.
 
 **State database**
 - A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends
-  history, the big audit snapshots and Find's title index (FTS5 when the SQLite build has it).
+  history and Find's title index (FTS5 when the SQLite build has it). The big audit snapshots stay in their files.
 - On the first start the existing files are copied in once. The files are kept, and every writer still writes them
   first, so going back to 1.0.10 loses nothing.
 - Pages read the database and fall back to the files. If the database can't be opened, everything works as in
@@ -114,6 +120,9 @@ searches one season or one episode in place.
   that local storage is recommended for `/config/state`.
 - Each night a copy is made with SQLite's backup function in `state/db-backups/` (the newest 3 are kept), so a file
   backup of `/config` always holds a consistent copy.
+- A busy database at start is no longer taken for a network share: that read uses the files, and WAL mode stays.
+- The rows of a journal whose file is gone are dropped once they are past 60 days (a backup folder's journal, for
+  example).
 
 **Quicker pages with script on (everything still works with it off)**
 - Typing in a list's filter box hides the rows that don't match at once. Enter still asks the server.

@@ -926,6 +926,9 @@ class Service:
         # 1.1.0: a dated copy of the state database by Connection.backup() (never a file copy of a live WAL file),
         # so a file-level backup of /config holds a consistent one; the newest statedb.BACKUP_KEEP are kept
         statedb.backup(self.state_dir, now=self.clock())
+        # the rows of journals that are gone and past the Undo's 60 days (a backup folder removed by count, or a
+        # journals_days under 60: forget_journal_rows was asked once, while they were younger)
+        statedb.forget_gone(self.state_dir, self.clock())
         ret = self.svc.get("retention")
         if not ret:
             return []

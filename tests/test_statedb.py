@@ -1,5 +1,5 @@
 """The state database (statedb.py, 1.1.0): one SQLite file under the state folder for the journals, the Trends
-history, Find's title index and the big audit snapshots. The files stay the record (dual write); readers prefer the
+history and Find's title index (the big audit snapshots stay in their files only). The files stay the record (dual write); readers prefer the
 database and fall back to the files; any database failure behaves as 1.0.10. Offline.
 Run: python3 -m unittest tests.test_statedb -v"""
 import datetime, gzip, json, os, sqlite3, subprocess, sys, tempfile, threading, types, unittest
@@ -63,12 +63,16 @@ class Migration(Base):
 
     def test_first_start_copies_everything_once_and_keeps_the_files(self):
         got = D.migrate(self.sd)
-        self.assertEqual(got, {"files": 4, "snapshots": 1})
+        self.assertEqual(got, {"files": 4, "snapshots_dropped": 0})
         for rel in ("journals/actions-20261201.jsonl", "journals/sweep-20261201-030000.jsonl",
                     "history/2026-12.jsonl", "apply-20261201-020000/journal.jsonl"):
             self.assertTrue(os.path.exists(os.path.join(self.sd, rel)), rel)          # kept
             self.assertEqual(self.db_rows(rel), self.file_rows(rel), rel)
-        self.assertEqual(D.migrate(self.sd), {"files": 0, "snapshots": 0, "already": True})   # recorded in meta
+        self.assertEqual(D.migrate(self.sd), {"files": 0, "snapshots_dropped": 0, "already": True})  # recorded in meta
+        # the snapshot stays a file: nothing copied in
+        c = sqlite3.connect(os.path.join(self.sd, D.DB_NAME))
+        self.assertEqual(c.execute("SELECT count(*) FROM snapshots").fetchone()[0], 0)
+        c.close()
 
     def test_running_it_again_copies_no_row_twice(self):
         D.migrate(self.sd)
@@ -257,6 +261,46 @@ class WalFallback(Base):
                 T.Journal(os.path.join(self.jd, f"actions-2026120{k}.jsonl")).write("r", "PUT", "/z", {}, phase="ok")
                 self.assertEqual(len(D.read_lines(self.sd, f"journals/actions-2026120{k}.jsonl")), 1)
 
+    def test_a_lock_is_not_a_network_share(self):
+        # "database is locked" past the busy timeout: that connect fails (the files are read this time), never
+        # DELETE mode and never "local storage is recommended"
+        with mock.patch.object(D, "_set_wal", mock.Mock(side_effect=sqlite3.OperationalError("database is locked"))):
+            self.assertIsNone(D.get(self.sd))
+            st = D.status(self.sd)
+        self.assertFalse(st["ok"])
+        self.assertNotIn("Local storage", st["why"])
+        self.assertIn("database is locked", st["why"])
+        T.Journal(os.path.join(self.jd, "actions-20261209.jsonl")).write("r", "PUT", "/z", {}, phase="ok")
+        self.assertIsNone(D.read_lines(self.sd, "journals/actions-20261209.jsonl"))     # the caller reads the file
+        D.reset()
+        st = D.status(self.sd)                                    # the lock gone: WAL, as always
+        self.assertTrue(st["ok"] and st["wal"], st)
+
+    def test_a_later_threads_connect_never_takes_the_file_out_of_wal(self):
+        s = D.get(self.sd)
+        self.assertTrue(s.wal)
+        got = {}
+
+        def other():
+            # another thread's connect meets a failure that isn't a lock: the file is in WAL already, so it is left so
+            with mock.patch.object(D, "_set_wal", mock.Mock(side_effect=sqlite3.OperationalError("disk I/O error"))):
+                c = s.conn()
+                got["mode"] = c.execute("PRAGMA journal_mode").fetchone()[0].lower()
+                s.close()
+        t = threading.Thread(target=other)
+        t.start()
+        t.join()
+        self.assertEqual(got["mode"], "wal")
+        self.assertTrue(s.wal)
+        self.assertTrue(D.status(self.sd)["wal"])
+        self.assertEqual(s.conn().execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+
+    def test_only_a_lock_or_busy_answer_counts_as_a_lock(self):
+        for m in ("database is locked", "database table is locked", "database is busy"):
+            self.assertTrue(D._locked(sqlite3.OperationalError(m)), m)
+        for m in ("locking protocol", "disk I/O error", "unable to open database file"):
+            self.assertFalse(D._locked(sqlite3.OperationalError(m)), m)
+
     def test_wal_by_default(self):
         st = D.status(self.sd)
         self.assertTrue(st["ok"] and st["wal"], st)
@@ -315,6 +359,40 @@ class Retention(Base):
         self.assertEqual(self.db_rows(old), [])
         self.assertEqual(len(self.db_rows(rel)), 1)
 
+    def test_rows_of_a_file_gone_before_60_days_go_once_they_are_60_days_old(self):
+        # a backup folder is removed by count (about 20 days): forget_file was asked then and kept its rows; the
+        # nightly housekeep drops them once they are past UNDO_KEEP_DAYS, as no reader can reach a gone file
+        rel = "apply-20261001-020000/journal.jsonl"
+        self.write_file(rel, [row(1, at="2026-10-01T02:00:01")])
+        keep = "journals/actions-20261201.jsonl"                 # still there: never dropped, however old
+        self.write_file(keep, [row(2, at="2026-01-01T00:00:00")])
+        young = "apply-20261201-020000/journal.jsonl"            # gone, but under 60 days
+        self.write_file(young, [row(3, at="2026-12-01T02:00:01")])
+        for r in (rel, keep, young):
+            D.read_lines(self.sd, r)
+        for d in ("apply-20261001-020000", "apply-20261201-020000"):
+            os.remove(os.path.join(self.sd, d, "journal.jsonl"))
+            os.rmdir(os.path.join(self.sd, d))
+        self.assertFalse(D.forget_file(self.sd, rel, datetime.datetime(2026, 10, 1, 2), datetime.datetime(2026, 10, 21)))
+        self.assertEqual(D.forget_gone(self.sd, datetime.datetime(2026, 11, 15)), [])        # 45 days: kept
+        self.assertEqual(len(self.db_rows(rel)), 1)
+        self.assertEqual(D.forget_gone(self.sd, datetime.datetime(2026, 12, 17)), [rel])
+        self.assertEqual(self.db_rows(rel), [])
+        self.assertEqual(len(self.db_rows(keep)), 1)
+        self.assertEqual(len(self.db_rows(young)), 1)
+        c = sqlite3.connect(os.path.join(self.sd, D.DB_NAME))
+        self.assertIsNone(c.execute("SELECT 1 FROM files WHERE file=?", (rel,)).fetchone())
+        c.close()
+        self.assertEqual(D.forget_gone(self.sd, datetime.datetime(2026, 12, 17)), [])
+        # housekeep runs it every night, retention set or not
+        self.write_file("apply-20260901-020000/journal.jsonl", [row(4, at="2026-09-01T02:00:01")])
+        D.read_lines(self.sd, "apply-20260901-020000/journal.jsonl")
+        os.remove(os.path.join(self.sd, "apply-20260901-020000", "journal.jsonl"))
+        svc = types.SimpleNamespace(state_dir=self.sd, svc={}, clock=lambda: datetime.datetime(2026, 12, 17, 4),
+                                    log=lambda n: types.SimpleNamespace(write=lambda t: None), state_size=None)
+        S.Service.housekeep(svc)
+        self.assertEqual(self.db_rows("apply-20260901-020000/journal.jsonl"), [])
+
     def test_housekeep_removes_old_journals_from_both_and_takes_a_backup(self):
         now = datetime.datetime(2026, 12, 17, 4)
         rel = "journals/actions-20260801.jsonl"
@@ -333,15 +411,42 @@ class Retention(Base):
 
 
 class Snapshots(Base):
-    def test_snapshots_are_written_to_both_and_read_from_the_database(self):
+    def db_snapshots(self):
+        c = sqlite3.connect(os.path.join(self.sd, D.DB_NAME))
+        try:
+            return c.execute("SELECT count(*) FROM snapshots").fetchone()[0]
+        finally:
+            c.close()
+
+    def test_snapshots_stay_in_their_files(self):
+        self.assertIsNotNone(D.get(self.sd))
         model = types.SimpleNamespace(state_dir=self.sd)
         T.write_snapshot(model, "snapshot-files.json.gz", {"radarr": {"files": [{"title": "Heat"}]}})
-        with mock.patch.object(T.gzip, "open", side_effect=AssertionError("read the file")):
-            got = T.read_snapshot(self.sd, "snapshot-files.json.gz")
-        self.assertEqual(got["instances"]["radarr"]["files"], [{"title": "Heat"}])
         T.write_storage_files(model, [{"lib": "radarr", "size": 5}])
-        with mock.patch.object(T.gzip, "open", side_effect=AssertionError("read the file")):
-            self.assertEqual(T.read_storage_files(self.sd)["files"], [{"lib": "radarr", "size": 5}])
+        self.assertEqual(T.read_snapshot(self.sd, "snapshot-files.json.gz")["instances"]["radarr"]["files"],
+                         [{"title": "Heat"}])
+        self.assertEqual(T.read_storage_files(self.sd)["files"], [{"lib": "radarr", "size": 5}])
+        self.assertEqual(self.db_snapshots(), 0)
+        self.assertFalse(D.put_snapshot(self.sd, "snapshot-files.json.gz"))
+        self.assertIsNone(D.read_snapshot(self.sd, "snapshot-files.json.gz"))
+
+    def test_a_database_an_earlier_build_filled_is_emptied_and_still_read(self):
+        model = types.SimpleNamespace(state_dir=self.sd)
+        T.write_snapshot(model, "snapshot-files.json.gz", {"radarr": {"files": [{"title": "Heat"}]}})
+        D.get(self.sd)
+        c = sqlite3.connect(os.path.join(self.sd, D.DB_NAME))
+        c.execute("INSERT INTO snapshots(name, file_key, at, data) VALUES(?,?,?,?)",
+                  ("snapshot-files.json.gz", "1:2", "2026-12-01T00:00:00", sqlite3.Binary(b"x" * 100000)))
+        c.commit()
+        c.close()
+        # read from the file while the old rows are there (they are never served)
+        self.assertEqual(T.read_snapshot(self.sd, "snapshot-files.json.gz")["instances"]["radarr"]["files"],
+                         [{"title": "Heat"}])
+        self.assertEqual(D.migrate(self.sd)["snapshots_dropped"], 1)
+        self.assertEqual(self.db_snapshots(), 0)
+        self.assertEqual(D.migrate(self.sd)["snapshots_dropped"], 0)
+        self.assertEqual(T.read_snapshot(self.sd, "snapshot-files.json.gz")["instances"]["radarr"]["files"],
+                         [{"title": "Heat"}])
 
     def test_a_newer_file_wins(self):
         model = types.SimpleNamespace(state_dir=self.sd)
