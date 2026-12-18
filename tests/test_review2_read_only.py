@@ -90,3 +90,19 @@ class Source(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnraidTemplate(unittest.TestCase):
+    """the Unraid template an owner reads before the page: the same rule. "Read only" only for a library's mode"""
+
+    def test_read_only_names_only_a_library_mode(self):
+        with open(os.path.join(os.path.dirname(HERE), "unraid", "optimizearr.xml"), encoding="utf-8") as fh:
+            t = fh.read()
+        self.assertIn("every library starts Read only", t)               # the one use: the library mode
+        for m in re.finditer(r"Read only", t):
+            before = t[max(0, m.start() - 40):m.start()]
+            self.assertIn("librar", before, t[max(0, m.start() - 40):m.end() + 40])
+            self.assertIsNone(BORROWED.search(t[m.start():m.end() + 40]))
+        self.assertIsNone(re.search(r"\b[Rr]eads only\b|\bread only\b|\bRead-only\b|\bRead-Only\b|\bREAD ONLY\b", t))
+        self.assertIn("For the requests check (only reads).", t)
+        self.assertIn("For the subtitle check (only reads).", t)
