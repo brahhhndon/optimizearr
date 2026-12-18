@@ -2023,7 +2023,7 @@ def naming_confirm_text(kind, st, meta):
 
 
 # E36: "All changes" is every entry; "Changes by jobs" only what the jobs wrote (two names that can't be read as one)
-HISTORY_KINDS = (("", "All changes"), ("overnight", "Overnight"), ("apply", "Applies"), ("command", "Buttons pressed"),
+HISTORY_KINDS = (("", "All changes"), ("overnight", "Last night"), ("apply", "Applies"), ("command", "Buttons pressed"),
                  ("write", "Changes by jobs"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
                  ("undo", "Undo"))
 # kinds whose entries never name a library: no Library filter there (it would only ever find nothing)
@@ -2784,11 +2784,13 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     pages = max(1, -(-len(units) // HISTORY_PAGE))
     pg = min(max(1, pg), pages)
     shown = units[(pg - 1) * HISTORY_PAGE:pg * HISTORY_PAGE]
-    counts = collections.Counter(e["kind"] for e in events)
 
     def n_of(k):
-        return len(events) if not k else len(night) if k == "overnight" else \
-            len(undoable) + len(restorable) if k == "undo" else counts[k]
+        # the lines the table lists (a run's writes are one line), so a tab's number is the rows under it
+        if k == "undo":
+            return len(undoable) + len(restorable)
+        return len(history_units(events if not k else night if k == "overnight" else
+                                 [e for e in events if e["kind"] == k]))
     # E36: a kind with nothing in it isn't a tab of its own (All changes and the open one always are): the empty
     # ones are one quiet line of links under the tabs
     empty = [(k, lbl) for k, lbl in HISTORY_KINDS if k and k != kind and not n_of(k)]
@@ -3209,8 +3211,7 @@ def render_prowlarr_sync(fleet):
         """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell)"""
         return "<br>".join(_e(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
     out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each arr's indexers against what Prowlarr syncs to it, "
-           "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app.</span> "
-                                                   "<span class=ln>It asks first.</span> "
+           "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app, after you confirm.</span> "
                                                    "<span class=ln>The next Apps check shows the result.</span>" if drift else
                                                    "<span class=ln>Nothing differs.</span>") + (f" {opn}" if opn else "") + "</p>"]
     if drift:
@@ -3290,7 +3291,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     # the grabs line is the Indexers card's own intro, not a paragraph between two cards
     # the arrs' own grab history, as the scorecard counted it (Prowlarr's grab counts, in the health table, differ:
     # Prowlarr also counts grabs the arrs never recorded, and its own window)
-    grabs_p = (f"<p class=mut>From the scorecard, counted {_when(rep.get('at'))}: "
+    grabs_p = (f"<p class=mut>From the last Indexers report, counted {_when(rep.get('at'))}: "
                f"{plural(rep.get('grabs'), 'grab')} the arrs recorded in the last "
                f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported; failed "
                "and removed ones count against it, and ones still downloading don't count yet. Prowlarr's own grab "
@@ -3375,7 +3376,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append("<div class=acts id=suggested>" + act_form({"do": "indexer-suggested", "target": stamp,
                                                   "label": f"Set the suggested priorities ({n_set})…"},
                                                  "/indexers", "small pri")
-                   + f" <a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep this fixed</a>"
+                   + f" <a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep it fixed</a>"
                    + (f" <span class=mut>sets all {plural(n_set, 'suggestion')}, also the ones the filter hides"
                       "</span>" if hid else "") + "</div>")
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
@@ -3419,7 +3420,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                 Html(f"<b>failing</b>: {_e(round(100 * fsh) if isinstance(fsh, (int, float)) else '?')}% or more "
                      "of its queries failed."),
                 Html("<b>backed off by Prowlarr</b>: Prowlarr has switched it off for a while.")]
-            lead_ = (f"From the scorecard, counted {_when(rep.get('at'))}: Prowlarr's own counts for the last "
+            lead_ = (f"From the last Indexers report, counted {_when(rep.get('at'))}: Prowlarr's own counts for the last "
                      f"{_e(whole_days(ih.get('days')))} days, as they were then. Nothing is changed in Prowlarr."
                      + (" Flags and backoffs are in the table above, from the newer Apps check." if has_h else ""))
             # C23 (1.0.8): the Cloudflare column only when an indexer goes through the cache

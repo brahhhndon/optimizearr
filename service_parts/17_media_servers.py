@@ -2048,7 +2048,7 @@ def _switch_on(cfg, block, key):
 
 
 def keep_fixed_href(sw):
-    """a single fix's "Keep this fixed" link: its switch on Settings → Rules → Keep it fixed"""
+    """a single fix's "Keep it fixed" link: its switch on Settings → Rules → Keep it fixed"""
     return f"{KEEP_FIXED_WHERE}#sw-keep_fixed-{sw}"
 
 
@@ -2059,7 +2059,7 @@ KEEP_FIXED_LINK_FOR = {"indexer-blocklist": "reject_blocklisted", "delay-profile
 def with_keep_fixed(btn, sw):
     """a To fix section's bulk button and, when it is there, the link to the switch that keeps it fixed"""
     # a link, as on Apps (V14): it opens a setting, it is not a fix to press beside Set all
-    return (btn + f"<a class=kfl href='{_e(keep_fixed_href(sw))}'>Keep this fixed</a> ") if btn else ""
+    return (btn + f"<a class=kfl href='{_e(keep_fixed_href(sw))}'>Keep it fixed</a> ") if btn else ""
 
 
 KEEP_FIXED_JOB_DOES = "makes the fix of each Keep it fixed switch that is on, by itself, from its next run"

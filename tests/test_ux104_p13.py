@@ -123,7 +123,7 @@ class Zone(unittest.TestCase):
     def test_about_names_the_zone(self):
         with tz("UTC"):
             h = S.render_about({"now": "2026-12-14T02:10:00", "versions": {}}, {})
-            self.assertIn("2026-12-14 02:10 UTC (no zone set, or TZ is not a zone name)", h)
+            self.assertIn("Dec 14 02:10 UTC (no zone set, or TZ is not a zone name)", h)
             self.assertIn("are in UTC", h)
         with tz("America/New_York"):
             h = S.render_about({"now": "2026-12-14T02:10:00", "versions": {}}, {})

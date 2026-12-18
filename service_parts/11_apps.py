@@ -404,7 +404,7 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
                 break
         kf = KEEP_FIXED_LINK_FOR.get(key) if kind == "arr" else None
         if kf and f["acts"] and "link" not in f:
-            f["link"] = keep_fixed_href(kf), "Keep this fixed"
+            f["link"] = keep_fixed_href(kf), "Keep it fixed"
         if kind == "arr" and key == "cutoff-score" and not read_only:
             lib = (libs or {}).get(n) or {}
             if lib.get("mode") in ("tiered", "ladder"):
@@ -2224,8 +2224,8 @@ def lanes_count_note(rep, lanes_, st):
     day = (st or {}).get("sweep_day") if isinstance(st, dict) else None
     if isinstance(day, dict) and day.get("searches") is not None and _int(day.get("searches")) != total:
         n = _int(day.get("searches"))
-        out.append(f"Status says {_e(plural(n, 'search', 'searches'))} in 24 h: that counts every search in the "
-                   "24 h before now.")
+        out.append(f"Status says {_e(plural(n, 'search', 'searches'))}: it counts searches in the 24 h before now, "
+                   "so the two can differ.")
     return "<p class='mut lanesum'>" + "<br>".join(out) + "</p>"
 
 

@@ -253,6 +253,19 @@ to an arr or a client, and nothing turns itself on.
   the list.
 - Phone: Sort rows scroll on one row with "Default" in the keys' size. Short head rows and Trends' toggles wrap
   instead of cutting a word. Queue's Needs you folds why a Usenet download has no Import….
+- Words, round 3: Profiles' top block is two plain sentences. Setup's summary is three lines with no step number
+  ("9 of 10 steps done", "Next: Private trackers?", "1 step isn't needed on this server"), and the alerts step says
+  optional once.
+- One name each: **Keep it fixed** (the link on To fix and Apps matches the Settings switch), "Checked 3 min ago" on
+  Wanted, "x265 rank" and "x264 rank" in Organize's Kind column.
+- Units and plain words: Score columns on Storage, Upgrades and Organize say points, Ranks says "Scores are points" and
+  what its bold scores mean, and Trends' chart axis says files. Trends says "Below your quality" (Radarr and Sonarr
+  call it Cutoff unmet), the Status button and Activity tab say "Last night", the settings snapshot job and About's
+  database line say what they are, and Queue explains a strike.
+- Shorter text: the Schedule intro and the Folders card are short lines, the upgrade search says "off until you set a
+  daily limit", the note under its table says why Status counts differently, and Changes' formats-of-yours sentence
+  reads plainly.
+- Activity's tab counts are the lines in the table under them (a run's writes count once), not the raw entries.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

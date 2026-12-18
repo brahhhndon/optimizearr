@@ -98,7 +98,7 @@ key, a cookie or a password. Plan and apply journal to `journal.jsonl` beside th
 `journals/actions-*.jsonl`.
 
 **Activity log** (System, `/activity`) shows every write, webhook call, backup and config save as one list in words,
-with title links, a type filter and an **Overnight** filter (20:00–08:00, with job runs and imports) for "what did it
+with title links, a type filter and an **Last night** filter (20:00–08:00, with job runs and imports) for "what did it
 do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
 
 Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the

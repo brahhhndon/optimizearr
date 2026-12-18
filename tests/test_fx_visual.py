@@ -111,7 +111,7 @@ class FiledAsFine(unittest.TestCase):
 
 
 class KeepThisFixedLink(unittest.TestCase):
-    """V14: Keep this fixed is a link beside the bulk button, not a second button"""
+    """V14: Keep it fixed is a link beside the bulk button, not a second button"""
     def test_link(self):
         h = S.with_keep_fixed("<button>Set all</button>", "fake_4k_labels")
         self.assertIn("<a class=kfl href=", h)

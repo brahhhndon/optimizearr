@@ -127,7 +127,7 @@ class Words(unittest.TestCase):
     def test_one_name_per_thing(self):
         terms = [t for t, _ in S.GLOSSARY]
         for t in ("Skip in upgrade search", "Release-group rank", S.LOOPS_NAME, "Keep this copy and Hold out (Leaving Soon)",
-                  "x265 share", "Overnight", "Interactive Search", "Delay profile", "Remove Failed",
+                  "x265 share", "Last night", "Interactive Search", "Delay profile", "Remove Failed",
                   "Staged changes"):
             self.assertIn(t, terms)
         self.assertFalse([t for t in terms if "snooze" in t.lower() or "(tier)" in t.lower()])
@@ -158,7 +158,7 @@ class OvernightCount(C.ServiceBase):
         svc.jobs["verify"]["runs"] = [{"at": S.iso(start + datetime.timedelta(hours=1)), "kind": "ok", "rc": 0}]
         srv = Server(svc)
         try:
-            counts = [re.search(r"Overnight</span>.*?<span class=c>(\d+)</span>|>Overnight<span class=sr> </span>"
+            counts = [re.search(r"Last night</span>.*?<span class=c>(\d+)</span>|>Last night<span class=sr> </span>"
                                 r"<span class=c>(\d+)</span>", srv.req("GET", p)[1]) for p in
                       ("/activity", "/activity?kind=overnight")]
         finally:

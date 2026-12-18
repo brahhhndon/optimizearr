@@ -463,7 +463,7 @@ LANE_WHY = {"x264": "x264 file: an x265 tier would replace it",
                    "better HDR release higher",
             "badfile": "the import check found the file broken (cut short, no sound, smaller video than its label, "
                        "far too small)"}
-LANE_OFF_WORDS = "off until you give it searches a day (sweep.lanes.{lane} is 0)"
+LANE_OFF_WORDS = "off until you set a daily limit (sweep.lanes.{lane} is 0)"
 
 
 def sweep_lanes(sw):

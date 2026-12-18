@@ -221,7 +221,7 @@ class OffAndProtected(FixBase):
         plan = T.sweep_plan(self.model, {"radarr": (self.arr, "radarr", "6")}, dict(SW, lanes={"cf_score": 0}), {}, {},
                             include_off=True)
         self.assertEqual([r["title"] for r in plan["language"]], ["Tagged Dub"])
-        self.assertTrue(all(r["skip"].startswith("off until you give it searches a day") for L in T.FIX_LANES
+        self.assertTrue(all(r["skip"].startswith("off until you set a daily limit") for L in T.FIX_LANES
                             for r in plan.get(L, [])))
         self.assertFalse([r for r in T.interleave(plan) if r["lane"] in T.FIX_LANES])
 
@@ -362,7 +362,7 @@ class ConfigReportPage(FixBase):
                                                          for L in T.LANE_ORDER}, "fix_lanes": rep}
         html = S.render_search(S.clean_report("search", full), libs={"radarr": {"app": "radarr"}})
         self.assertIn("Wrong audio language", html)
-        self.assertIn("off until you give it searches a day", html)
+        self.assertIn("off until you set a daily limit", html)
         self.assertIn("its name doesn&#x27;t say the language", html.replace("&#39;", "&#x27;"))
         self.assertIn("/title?lib=radarr&amp;id=2", html.replace("&amp;", "&").replace("&", "&amp;"))
         self.assertIn("Fix", html)

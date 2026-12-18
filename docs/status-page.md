@@ -153,7 +153,7 @@ What runs on its own once the setup wizard has saved (every job here only reads)
 | Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
 | Sunday 06:00–&#8288;07:30 | 4K HDR, indexer scorecard, media server, subtitles, storage, watch history | **To fix**, **Indexers**, **Storage** |
 
-**Overnight** shows what ran between 20:00 and 08:00; **Run now** runs any job that only reads. Trends draws a disk-full
+**Last night** shows what ran between 20:00 and 08:00; **Run now** runs any job that only reads. Trends draws a disk-full
 forecast after about two days and a burn-down after about nine; the **Weekly report** comes Sunday at 09:00.
 
 **Off at first:** integrity scan, torrent audit, hygiene audit, backups, the arr backup check, posters (all
@@ -261,7 +261,7 @@ A few things work the same on every page:
 - **The list:** one ordered list under the verdict: Broken now, then Problems (wrong now), then To decide
   (Suggestions and Storage ideas, when you have time), then a **Plan and apply** step (under *After that*, or
   *Next step* when nothing else is listed) when changes are staged or a plan is waiting to be read and applied.
-  **Overnight** in the toolbar shows what ran and changed between 20:00 and 08:00.
+  **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). Under the verdict,
   **Review N problems →** opens To fix's Problems tab, with *See the N to decide →* beside it. Each To decide line under
   Suggestions and Storage ideas, and its *N more*, links to its rows on To fix. On a phone a To fix row's **Hide**
@@ -1201,14 +1201,14 @@ button at all.
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
   and config save in one list, in words with title links, with a type filter (**All changes**, **Changes by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
-  **Overnight** filter
+  **Last night** filter
   (20:00–08:00, with job runs and imports, so it can count more than All changes). Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
   writes failed, linking to its backup and Restore… on Undo an apply; the backup itself reads "Backup taken before the
   Apply". A config save reads "Settings saved (Schedule, 2 changes)" ("Settings changed by an Apply (Upgrade search, 1
   change)" for a copy an Apply kept) with a link to Config backups. A write's HTTP call is in its row's closed
-  **Details** fold, under a plain line ("Changed the Leaving Soon collection in Plex"). On **Overnight** the upgrade
+  **Details** fold, under a plain line ("Changed the Leaving Soon collection in Plex"). On **Last night** the upgrade
   search's rows read **searched** (gray) and **grabbed** (blue). The Library filter finds Applies and backups by the
   libraries they hold; it isn't offered on Config saves and Undo, whose entries name none. Each filter has its own
   empty message (Webhooks says how to set them up). A write is one row, its attempt and outcome together ("attempt
@@ -1527,7 +1527,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   labels, no audio in your language) fix the files there now too, oldest found first, at most 25 or 50 a run until
   done; their dry run and red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run").
   Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and To fix's 4K HDR and Audio
-  language bulk buttons have a **Keep this fixed** link to their switch.
+  language bulk buttons have a **Keep it fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
   server's IP and the appdata folder, which show only under Local; one help line per option, linking Libraries and

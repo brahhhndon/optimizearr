@@ -40,7 +40,7 @@ class Counts(unittest.TestCase):
         st = {"checklist": [["page password", True, ""], ["config edited", False, "x"],
                             ["sweep enabled", False, "y"]], "setup_na": {"sweep enabled": "not here"}, "jobs": {}}
         h = S.render_setup(st)
-        self.assertIn("1 of 2 needed steps done. Next: step 2, ", h)
+        self.assertIn("1 of 2 steps done.</span> <span class=ln>Next: ", h)
         self.assertNotIn(" to go.", h)
 
     def test_profiles_room_has_points(self):

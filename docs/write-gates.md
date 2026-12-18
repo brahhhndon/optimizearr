@@ -1108,7 +1108,7 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 | `keep_fixed.fake_4k_labels` | Files labeled 2160p whose video is smaller than 4K (3000×1700) get their real size: the ones there now, oldest found first, then new imports | `fix-resolution-label --file … --apply --understood --max=25` (each file read again before its write; its library rule) | 25 | Activity log → Undo this run… (`res-label-*` journal) |
 | `keep_fixed.audio_language` | Files with no track in a wanted language get the low score (the ones there now, oldest found first, then new ones), only when the title's original language (as the arr reports it) is a wanted one; a title first made in another language never | `relabel-replace --file LIB:FILE:LABEL:no-language … --apply --understood --max=50` | 50 | Activity log → Undo this run… (`replace-label-*` journal) |
 
-The page links each single fix to its switch: **Keep this fixed** beside Apps' Turn it on… and Prefer torrent…,
+The page links each single fix to its switch: **Keep it fixed** beside Apps' Turn it on… and Prefer torrent…,
 Indexers' Set the suggested priorities…, and To fix's 4K HDR and Audio language bulk buttons.
 
 ## Danger confirms

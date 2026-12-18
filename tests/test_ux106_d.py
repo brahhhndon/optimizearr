@@ -131,7 +131,7 @@ class M21Wanted(unittest.TestCase):
         h = page(DEMO, "/wanted")
         self.assertRegex(h, r"fresh=1'[^>]*>.{0,400}Check again</")
         self.assertNotIn("(Check again)", text(h))
-        self.assertIn("Read ", text(h))
+        self.assertIn("Checked ", text(h))
 
     def test_library_tabs_count(self):
         h = page(DEMO, "/wanted?tab=calendar")

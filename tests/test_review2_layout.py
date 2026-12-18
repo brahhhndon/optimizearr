@@ -46,7 +46,7 @@ class Markup(unittest.TestCase):
 
     def test_keep_this_fixed_on_indexers_has_the_link_class(self):
         src = _testenv.source_text("service_parts/18_settings_libraries.py")
-        self.assertIn("<a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep this fixed</a>", src)
+        self.assertIn("<a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep it fixed</a>", src)
 
 
 class Css(unittest.TestCase):

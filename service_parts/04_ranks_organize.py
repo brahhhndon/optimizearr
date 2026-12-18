@@ -235,7 +235,7 @@ def legacy_labels_html(v, flash=None):
               + "".join(opt(*o) for o in v["options"] if o[0].startswith("below:")) + "</optgroup>")
     lib_opts = "".join(f"<option value='{_e(n)}'{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs) \
         + ("<option value='*'>all Managed libraries</option>" if len(libs) > 1 else "")
-    out.append(f"<table><tr><th>label</th><th>score</th><th>where it sits on {_e(lib)}</th>"
+    out.append(f"<table><tr><th>label</th><th>score (points)</th><th>where it sits on {_e(lib)}</th>"
                "<th class=act>rank it like</th></tr>")
     for r in v["labels"]:
         cells = []
@@ -295,7 +295,7 @@ CTIER_DO = ("add", "edit", "remove", "up", "down", "place")
 CTIER_CONFIRM_DO = ("add", "edit", "remove")
 CTIER_DO_WORDS = {"add": "Add", "edit": "Change", "remove": "Remove", "up": "Move up", "down": "Move down",
                   "place": "Place"}
-ORGANIZE_KIND_WORDS = {"rank": "this version's rank", "x264": "x264 rank", "large": "a size rule",
+ORGANIZE_KIND_WORDS = {"rank": "x265 rank", "x264": "x264 rank", "large": "a size rule",
                        "legacy": "legacy label", "own": "your rank", "none": "no rank"}
 CTIER_CODEC_WORDS = {"any": "any codec", "x265": "x265 releases only", "x264": "x264 releases only (not x265)"}
 
@@ -603,7 +603,7 @@ def render_organizer(v, note="", err=""):
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},
                                "Run the library audit", "small") + "</div>")
     rows, cuts = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or [])
-    out.append("<section class='ladder organize'><table data-oa=organize><tr><th>rank</th><th>kind</th><th class=num>score</th>"
+    out.append("<section class='ladder organize'><table data-oa=organize><tr><th>rank</th><th>kind</th><th class=num>score (points)</th>"
                "<th class=num>files</th><th class=act><span class=sr>Actions</span></th></tr>")
     for r in rows:
         sc = r["after"] if r.get("after") is not None else r["score"]

@@ -238,7 +238,7 @@ class ScheduleFolds(unittest.TestCase):
         """the two arr backups name what they keep; the General section is Config backups; ids stay"""
         self.assertEqual(S.job_label("backup")[0], "Format and profile backup")
         self.assertIn("for Undo an apply", S.job_label("backup")[1])
-        self.assertEqual(S.job_label("arr-settings")[0], "Arr connections snapshot")
+        self.assertEqual(S.job_label("arr-settings")[0], "Radarr and Sonarr settings snapshot")
         self.assertIn("backup", S.JOB_ORDER)
         self.assertIn("arr-settings", S.JOB_ORDER)
         self.assertIn("<h2>Config backups</h2>", S.render_config_backups([]))
@@ -406,8 +406,8 @@ class SetupPage(unittest.TestCase):
         st = {"checklist": self.CL, "setup_na": {"guards working": "fixed addresses", "private trackers": "no client"},
               "jobs": {}}
         html = S.render_setup(st)
-        self.assertIn("3 of 6 needed steps done. Next: step ", html)
-        self.assertIn(" 2 more steps aren't needed here.", html)                # not needed isn't counted
+        self.assertIn("3 of 6 steps done.</span> <span class=ln>Next: ", html)
+        self.assertIn("2 steps aren't needed on this server.", html)                # not needed isn't counted
         self.assertIn("<span class='pill p-mut'>not needed</span>", html)
         self.assertIn("<span class=mut>after step 4</span>", html)
         self.assertEqual(html.count("class=cur"), 1)

@@ -94,8 +94,8 @@ JOB_BLURB = {
     "hygiene-audit": ("Tags, import lists and new seasons", "Finds tags nothing uses, per import list how much of "
                                                             "what it added gets watched, and continuing series whose "
                                                             "next season won't be grabbed (only reads)."),
-    "arr-settings": ("Arr connections snapshot", "Keeps a copy of each arr's download clients, indexers, lists, "
-                                              "connections, folders and host settings (never a password or key) and "
+    "arr-settings": ("Radarr and Sonarr settings snapshot", "Keeps a copy of Radarr's and Sonarr's download clients, indexers, "
+                                              "lists, connections, folders and host settings (never a password or key) and "
                                               "lists what changed since the last run (only reads)."),
     "mover-pause": ("Pause torrents for the mover", "Writes to the torrent clients whose "
                                                     "buttons are on: stops the seeding torrents on the cache "
@@ -1759,13 +1759,13 @@ def _wanted_unlisted_note(n):
 
 
 def wanted_fresh_html(at, fresh_href, link=True):
-    """Wanted's one freshness sentence, the same in one library and in all of them: "Read 4 min ago (Check again)."
+    """Wanted's one freshness sentence, the same in one library and in all of them: "Checked 4 min ago (Check again)."
     at: the read's time (all libraries: the oldest read). link False: Check again is in the page's toolbar
     (wanted_check_again), so the sentence is only the time (1.0.6 M21)"""
     when = when_text(at) if at and local_dt(at) else f"in the last {WANTED_TTL // 60} minutes"
     if not link:
-        return f"<p class=mut>Read {when}.</p>"
-    return f"<p class=mut>Read {when} (<a href='{_e(fresh_href)}'>Check again</a>).</p>"
+        return f"<p class=mut>Checked {when}.</p>"
+    return f"<p class=mut>Checked {when} (<a href='{_e(fresh_href)}'>Check again</a>).</p>"
 
 
 def wanted_check_again(fresh_href):

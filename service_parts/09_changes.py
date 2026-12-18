@@ -1591,9 +1591,9 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
     if not out:
         return ""
     return ("<h3 id=own-formats>Formats of yours this tool takes over</h3><p class=mut>These are formats already in "
-            "the library that match one of this tool's rank formats. The plan renames each to the tool's name and "
-            "sets its conditions and scores to the tool's, so you end up with one format, not two. One it deletes is "
-            "replaced by one of the tool's formats.</p><p class=mut>The choices are <b>" + OWN_TAKE_OVER + "</b> and <b>" + OWN_KEEP +
+            "the library that match one of this tool's rank formats. The plan renames each one to the tool's name and "
+            "gives it the tool's conditions and scores, so you end up with one format, not two. If the plan deletes one "
+            "of yours, the tool's format takes its place.</p><p class=mut>The choices are <b>" + OWN_TAKE_OVER + "</b> and <b>" + OWN_KEEP +
             "</b>.</p><p class=mut><b>" + OWN_TAKE_OVER + "</b> is recommended, and it is what happens if you press "
             "nothing.</p><p class=mut><b>" + OWN_KEEP + "</b> leaves yours as it is and adds the tool's own format "
             "beside it, so both score.</p>"

@@ -299,7 +299,7 @@ def render_weekly(d, ago=0):
         dcut = cut - sum(cut7) if len(cut7) == len(lv) else None
         under = (f"{share - old:+.1f} pts in 4 weeks".replace("-", "\u2212") if share is not None and old is not None else
                  "no 4-week point yet")
-        tiles = [("Cutoff unmet", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
+        tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
                   else "titles to upgrade")]
         if not d.get("past"):
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
@@ -323,7 +323,7 @@ def render_weekly(d, ago=0):
         disk1 = (f"<p class=mut>Disk full in <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
                  if one_share else "")
         out.append(f"<section><h2>Libraries</h2>{disk1}<table><tr><th>library</th><th>x265 share</th><th>vs 4 weeks ago</th>"
-                   "<th>cutoff unmet</th><th>vs last week</th>" + ("" if one_share else "<th>Disk full in</th>")
+                   "<th>below your quality</th><th>vs last week</th>" + ("" if one_share else "<th>Disk full in</th>")
                    + "</tr>")
         too_new = "<span class=mut>not enough history yet</span>"
         for n, v in lv.items():
@@ -577,7 +577,8 @@ def codec_bar(codec):
 
 
 # what "cutoff unmet" means, said once under Trends' table (round 2)
-CUTOFF_UNMET_LINE = ("<p class=mut>Cutoff unmet: files still below the quality you want, so they can still be upgraded.</p>")
+CUTOFF_UNMET_LINE = ("<p class=mut>Below your quality: files still under the quality you want, so they can still be upgraded. "
+                     "Radarr and Sonarr call this Cutoff unmet.</p>")
 
 
 def burn_text(b):
@@ -673,7 +674,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
            f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"
-           f"<div><span>Cutoff unmet</span><b>{tot('cutoff_now'):,}</b><small>left to upgrade</small></div>"
+           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>left to upgrade</small></div>"
            "</div></div>") if share is not None else ""
     # the tiles and the table are the history's last point: its date once, in this card's heading (never on each
     # sparkline); the audit card above has the audit's own age
@@ -687,7 +688,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                    + (f" <span class=mut>({_e(', '.join(na_))} not in the last audit)</span>" if na_ else "")
                    + ".</p>")
     out.append("<table data-oa=trends><tr><th>library</th><th>x265 share</th>" + ("" if no_mis else "<th>mis-scored</th>")
-               + "<th>cutoff unmet</th>" + ("" if one_share else "<th>free space</th>") + "</tr>")
+               + "<th>below your quality</th>" + ("" if one_share else "<th>free space</th>") + "</tr>")
     for n, v in libs.items():
         # V14: on a phone every chart cell reads label over value (a short one beside its label, a long one under
         # it, read as two layouts), so each bar and sparkline gets the card's width
@@ -697,7 +698,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                    + ("" if no_mis else "<td data-stk><span class=mut>– not in the last audit</span></td>"
                       if n in set(not_audited or ())
                       else f"<td data-stk>{_e(v['misscored_now'])}<br>{spark_svg(v['misscored'], 'mis-scored', days=v.get('days'), key='misscored')}</td>")
-                   + f"<td data-stk>{_e(v['cutoff_now'])}<br>{spark_svg(v['cutoff_unmet'], 'cutoff unmet', days=v.get('days'), key='cutoff')}"
+                   + f"<td data-stk>{_e(v['cutoff_now'])}<br>{spark_svg(v['cutoff_unmet'], 'below your quality', days=v.get('days'), key='cutoff')}"
                    f"{burn_text(v.get('burn'))}</td>"
                    + ("" if one_share else f"<td data-stk>{free_html(v)}</td>") + "</tr>")
     out.append("</table>")

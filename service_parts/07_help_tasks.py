@@ -55,7 +55,7 @@ def render_help():
                 "nothing. A gray button is off: the line at the top of its page says why. "
                 "<a href='#buttons'>More under Buttons</a>.</p>"
                 # B11 (1.1.0 review): the keys, which only the page script adds
-                "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need the page's script).<br>"
+                "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need JavaScript).<br>"
                 "<kbd>/</kbd> goes to the box at the top, which jumps to a page or a title.</p></section>" + where +
                 "<section id=words><h2>Words, A–Z</h2>" + help_index() + glossary_html() + "</section>"
                 "<p class=mut>Stuck, or found a bug? <a href='/system/about#help'>About and support → Get help</a>.</p>")
@@ -3133,7 +3133,7 @@ SETUP_STEPS = {
     "guards working": ("Safety checks working", "The upgrade search waits on these: the download queue everywhere, "
                        "and the cache, mover and parity on Unraid."),
     "private trackers": ("Private trackers?", PRIVATE_TRACKERS_ASK),
-    "phone alerts": ("Get alerts on your phone (optional)", "A push when something breaks, a library goes missing "
+    "phone alerts": ("Get alerts on your phone", "A push when something breaks, a library goes missing "
                      "or the safety stop trips: ntfy, Discord, Apprise or a webhook. Without it, problems wait on "
                      "Status."),
     "sweep enabled": ("Turn on the upgrade search", "A slow, steady search for better copies, paced for your "
@@ -3406,12 +3406,11 @@ def render_setup(st):
             # 1.0.6 L5: the steps not needed here are a sentence of their own, never read as part of the sum
             # one way of counting (round 2): "9 of 10 steps done", the next step by its own number, not-needed steps
             # in a sentence of their own, and no "to go" (it is the sum the reader already has)
-            f"<p class=mut>{done} of {len(counted)} {'needed ' if n_na else ''}steps done."
-            + (f" Next: step {cur_n}, {cur_title}." if cur_n else "")
-            + (f" {plural(n_na, 'more step')} {'isn' if n_na == 1 else 'aren'}'t "
-               "needed here." if n_na else "")
-            + " Work down the list; start with the step marked next."
-            + (f" More steps appear once a library is Managed ({_e(' and '.join(later))})." if later else "")
+            f"<p class=mut><span class=ln>{done} of {len(counted)} steps done.</span>"
+            + (f" <span class=ln>Next: {cur_title}</span>" if cur_n else "")
+            + (f" <span class=ln>{plural(n_na, 'step')} {'isn' if n_na == 1 else 'aren'}'t "
+               "needed on this server.</span>" if n_na else "")
+            + (f" <span class=ln>More steps appear once a library is Managed ({_e(' and '.join(later))}).</span>" if later else "")
             + "</p></div>")
     # the upgrade search on before the naming and x264 steps: it may grab files the tiers can't tell apart yet
     sw_ = setup_sweep_warning(cl, na=na)
