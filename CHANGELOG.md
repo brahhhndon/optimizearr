@@ -20,7 +20,7 @@ on: a season pack grab on Sonarr. Nothing turns itself on.
 - **On Sonarr, pack first.** A season where only some of the episodes needing an upgrade are flagged is not skipped
   whole: the sweep runs one interactive search for the season and grabs the best season pack Sonarr approves (and,
   with `sweep_min_tier` set, one at that tier). With no such pack it searches only the unflagged episodes, by
-  episode; it never sends a season search for such a season, since Sonarr would grab the flagged episode again. The
+  episode (also with `sweep_min_tier` set, so they don't wait for a pack; Sonarr may grab one below that tier); it never sends a season search for such a season, since Sonarr would grab the flagged episode again. The
   grab is a new write with its own gate (`POST /release`, exactly the release it picked), journaled before it is sent
   (the release's guid as a hash, since a guid can carry a passkey), counted in the sweep's caps and guards; undo:
   none, like any grab (the arr's History and Blocklist). A season is skipped whole when every episode is flagged or a
@@ -36,6 +36,7 @@ on: a season pack grab on Sonarr. Nothing turns itself on.
 - Counts now say what they count: the Tasks badge and the Status Tasks tile open the failing jobs (or the one job),
   the Apps badge links to its list, and the Changes badge names what is staged.
 - A failed Apply's To fix row shows a real list instead of "- a; - b". The Upgrades "grew" line is split in two.
+  A long What to do on To fix (over 480 characters) shows its first sentence, then its steps behind Read more.
   Interactive Search on a title page has room in its toolbar. Recommendations offer turning a part off only when it
   is on.
 

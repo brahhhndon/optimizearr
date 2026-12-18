@@ -196,7 +196,7 @@ class Search(Base):
         self.assertEqual(getattr(self.sonarr, "release_calls", 0), 1)
         self.assertEqual(self.sonarr.commands, [{"name": "EpisodeSearch", "episodeIds": [103]}])
 
-    def test_sweep_min_tier_is_respected(self):
+    def test_sweep_min_tier_picks_the_pack_then_falls_back(self):
         self.model.dec["sweep_min_tier"] = "tigole"
         self.sonarr.releases = [rel("Example.Keep.Show.S01.1080p.WEB.x264-NTb", 9000), rel(PACK, 2700)]
         note, grabbed, _ = self.search(self.row())
@@ -205,11 +205,13 @@ class Search(Base):
         self.sonarr.releases = [rel("Example.Keep.Show.S01.1080p.WEB.x264-NTb", 9000)]
         note, grabbed, pending = self.search(self.row())
         self.assertIsNone(grabbed)
-        self.assertFalse(pending)
-        self.assertEqual(self.sonarr.release_grabs, [])
-        self.assertEqual(self.sonarr.commands, [])                      # no episode search below the rank
-        self.assertIn("no season pack at the minimum rank", note)
-        self.assertEqual(T.pack_first_searches(self.model, self.row()), 1)
+        self.assertTrue(pending)
+        self.assertEqual(self.sonarr.release_grabs, [])                 # no pack below the rank is grabbed
+        # the owner's call (1.0.10): the unflagged episodes are still searched, not held for a pack
+        self.assertEqual(self.sonarr.commands, [{"name": "EpisodeSearch",
+                                                 "episodeIds": self.row()["pack_first"]["episodes"]}])
+        self.assertIn("no season pack at the minimum rank; searched", note)
+        self.assertEqual(T.pack_first_searches(self.model, self.row()), 2)
 
     def test_recheck_holds_before_anything_is_sent(self):
         r = self.row()

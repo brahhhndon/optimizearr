@@ -12524,8 +12524,8 @@ def sweep_pack_grab(cli, r, x):
 def search_pack_first(model, cli, r, near, recheck):
     """a pack-first season (r["pack_first"]): the arr's interactive search for the season (read only), the best
     approved full-season pack (at decisions.sweep_min_tier or better, when set) grabbed; else one EpisodeSearch with
-    only the unflagged episodes (none with sweep_min_tier: an episode search would grab below it). Never a
-    SeasonSearch. -> (note, grabbed title or None, pending). Raises PackFirstHeld when the re-check says no before
+    only the unflagged episodes, also with sweep_min_tier set (the owner's call, 1.0.10: the episodes aren't held for
+    a pack; Sonarr may then grab an episode below the minimum tier). Never a SeasonSearch. -> (note, grabbed title or None, pending). Raises PackFirstHeld when the re-check says no before
     anything was sent."""
     pf = r["pack_first"]
     lm = library_model(model, r.get("instance"))
@@ -12549,23 +12549,19 @@ def search_pack_first(model, cli, r, near, recheck):
             return f"pack-first: a season pack was found but not grabbed ({why})", None, False
         sweep_pack_grab(cli, r, pick)
         return f"grabbed season pack {pick.get('title')}", pick.get("title"), False
-    if rank_min is not None:
-        return ("pack-first: no season pack at the minimum rank (an episode search would grab below "
-                "decisions.sweep_min_tier, so the unflagged episodes wait)"), None, False
     why = recheck()
     if why:
         return f"pack-first: no season pack; the episode search wasn't sent ({why})", None, False
     cli.post("/command", {"name": "EpisodeSearch", "episodeIds": list(pf["episodes"])})
     r["pack_first_episodes_sent"] = True
-    return f"pack-first: no season pack; searched {len(pf['episodes'])} unflagged episode(s)", None, True
+    at = " at the minimum rank" if rank_min is not None else ""
+    return f"pack-first: no season pack{at}; searched {len(pf['episodes'])} unflagged episode(s)", None, True
 
 
 def pack_first_searches(model, r):
     """the searches a target can cost against the sweep's caps: a pack-first season 2 (the interactive search, then
-    the episode search when no pack is found), 1 with sweep_min_tier (no episode search) or for any other target"""
-    if not r.get("pack_first"):
-        return 1
-    return 1 if library_model(model, r.get("instance")).dec.get("sweep_min_tier") else 2
+    the episode search when no pack is found, sweep_min_tier or not), 1 for any other target"""
+    return 2 if r.get("pack_first") else 1
 
 
 def explain_title(model, n, cli, app, title):

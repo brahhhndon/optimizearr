@@ -27070,10 +27070,19 @@ def fix_advice_block(text, start, end):
     """a What to do block (start + the advice + end) and its Read more. When Read more folds it, the links the advice
     names (Settings places, the Naming fix) move out of the folded words into a Go to line under it: a link cut off
     by the fold would be hidden yet still take a Tab press"""
-    # 1.0.10 (36): advice this long is several facts: a sentence a line (steps), not one clamped paragraph
+    # 1.0.10 (36): advice this long is several facts: its first sentence, then the rest as steps behind Read more
+    # (the owner's call: rows stay short). A closed <details> hides its links from Tab, so they stay in the steps
     long_ = len(str(text or "")) > ADVICE_STEPS_LONG and len(_ADVICE_SPLIT_RX.split(str(text).strip())) >= \
         ADVICE_STEPS_MIN
-    rm = "" if long_ else read_more(text)
+    if long_:
+        first, _, steps = str(advice_steps_html(text)).partition("<ul class=fxsteps>")
+        n = steps.count("<li>")
+        tag = "div class=fxp" if start.startswith("<p>") else None
+        head = f"<{tag}>{start[3:]}" if tag else start
+        tail = "</div>" if tag else end
+        return (f"{head}{first}<details class=fxmore><summary>Read more <span class=mut>({n} steps)</span></summary>"
+                f"<ul class=fxsteps>{steps}</details>{tail}")
+    rm = read_more(text)
     if not rm:
         # a <p> can't hold a list: its steps go in a div of the same look
         steps = str(advice_steps_html(text))
@@ -71312,6 +71321,11 @@ CSS += (
     "div.zone>p{margin:2px 0}div.zone{margin:10px 0}div.zone ol{margin:4px 0;padding-left:22px}"
     # To fix: a What to do's first sentence, then its steps one a line
     "ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}"
+    # a long What to do's steps behind Read more (1.0.10): the same look as the clamp's Read more
+    "details.fxmore{margin:2px 0 4px}details.fxmore>summary{display:inline-block;list-style:none;font-size:13px;"
+    "color:var(--text);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer;margin:2px 0}"
+    "details.fxmore>summary::-webkit-details-marker{display:none}details.fxmore>summary:hover{color:var(--hi)}"
+    "details.fxmore[open]>summary{display:none}"
     # To fix: a folded What to do's links, on their own line under Read more
     "div.rmgo{margin:0 0 6px;font-size:13px}label.rml+div.rmgo{margin-top:-2px}"
     # Status' after-update bar: its heading, then one fact a line

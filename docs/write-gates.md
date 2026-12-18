@@ -2020,7 +2020,7 @@ starting app said it, and the arr may have applied the write.
     exactly that method, path and two keys, the one body bound right before the send (a guid of 1 to 2,000 characters,
     an integer indexer id), a Sonarr library that isn't protected, never a page command; while it is bound nothing
     else may be sent. With no such pack, one `EpisodeSearch` with only the unflagged episodes' ids (a second search
-    against the caps; none with `sweep_min_tier`, which an episode search would bypass), and never a `SeasonSearch`
+    against the caps; also with `sweep_min_tier`, though Sonarr may then grab below it), and never a `SeasonSearch`
     (Sonarr would search each episode inside it and take the flagged one again). Every file flagged: skipped as before;
     flagged rows it can't map to the season's files or episodes: the whole season skipped, and the words say why. The
     caps (batch, `max_searches_per_hour`, `max_searches_per_day`) need room for both searches before it starts, and

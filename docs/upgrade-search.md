@@ -69,8 +69,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   **pack first**: the sweep runs the arr's interactive search for that season and grabs the best season pack the arr
   approves (with `decisions.sweep_min_tier`, only one at that rank or better). With no such pack it searches only the
   unflagged episodes, in one episode search; it never sends a season search for that season, because Sonarr would
-  search each episode inside it and take the flagged one again. With `sweep_min_tier` set there is no episode
-  search (it would grab below that rank): the unflagged episodes wait for a pack.
+  search each episode inside it and take the flagged one again. With `sweep_min_tier` set the episode search still
+  runs when no pack reaches that rank, so the unflagged episodes don't wait; Sonarr may grab one of them below it.
   - A pack-first season can cost two searches (the interactive search, then the episode search), so it waits until
     `max_searches_per_hour` and `max_searches_per_day` have room for both. Every guard runs first, and right before
     each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
