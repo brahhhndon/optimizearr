@@ -189,7 +189,7 @@ class ProblemsAndDecide(unittest.TestCase):
 class Toolbar(unittest.TestCase):
     def test_status_toolbar(self):
         tb = S.toolbar_links("Status")
-        self.assertIn(">Check for edits<span class=tbl> made in Radarr/Sonarr</span></span>", tb)   # phone: the short label
+        self.assertIn(">Check for edits<span class=tbl> in the arrs</span></span>", tb)   # phone: the short label
         self.assertNotIn("href='/fix'", tb)
         self.assertIn("<i></i>", tb)                       # jobs, then a divider, then links
         self.assertLess(tb.index("<i></i>"), tb.index("Overnight"))
@@ -225,7 +225,7 @@ class SetupPage(unittest.TestCase):
     def test_connect_every_library_leads_with_fixing_addresses(self):
         cl = [["every library reachable", False, ""], ["sweep enabled", False, ""]]
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {"fleet": {"enabled": True}}})
-        act = h.split("Connect to every library", 1)[1].split("</tr>", 1)[0]
+        act = h.split("<span class=sr>1. </span>", 1)[1].split("</tr>", 1)[0]   # the step's row (the headline names it too)
         self.assertIn(">Fix addresses →</a>", act)                           # Round 26 J6: the place is in the link
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", act)
         self.assertIn("href='/settings?tab=libraries'", act)
