@@ -12190,7 +12190,8 @@ class Service:
         """a slow button (SLOW_ACTS, the Queue's bulk removal): run act() (or fn()) on its own thread. -> (token,
         done within ACT_WAIT_FIRST seconds)"""
         tok = secrets.token_hex(8)
-        job = {"f": dict(f), "back": back, "start": time.monotonic(), "done": False, "res": None, "err": ""}
+        job = {"f": dict(f), "back": back, "start": time.monotonic(), "wall": int(time.time()), "done": False,
+               "res": None, "err": ""}
         with self.lock:
             jobs = self.__dict__.setdefault("act_jobs", collections.OrderedDict())
             now = time.monotonic()
@@ -15762,6 +15763,56 @@ class Service:
             foot["disk"] = c[1]
         return foot
 
+    def pulse_state(self):
+        """a short digest of what the pages show that only a job, the queue, the upgrade search or a config save
+        changes (each job's last run and result, the running job and the queue, the config and overlay files): the
+        page script says "Updated" when it moves. Not the minute, nor a log line, nor the page's own POSTs"""
+        with self.lock:
+            jobs = [(n, (self.jobs.get(n) or {}).get("last"), (self.jobs.get(n) or {}).get("rc")) for n in JOB_ORDER]
+            run = (self.running, list(self.queue), (getattr(self, "sweep", None) or {}).get("enabled"),
+                   (getattr(self, "sweep", None) or {}).get("state"))
+        files = []
+        for p_ in (self.config_path, getattr(self, "overlay_path", None)):
+            try:
+                st = os.stat(p_) if p_ else None
+                files.append((st.st_mtime_ns, st.st_size) if st else None)
+            except OSError:
+                files.append(None)
+        return hashlib.sha1(repr((jobs, run, files)).encode("utf-8", "replace")).hexdigest()[:16]
+
+    def pulse_view(self, tok=None, act=True):
+        """GET /ui/api/pulse (the page script polls it, with its ETag): the sidebar's badges, the menu's To fix count,
+        the sidebar foot and the header's running pill, each as the page draws them (nav_badge_spec, menu_fix_spec,
+        nav_foot_rows, running_spec); Tasks' Running and queued rows (run_queue_rows) and the last Run all's lines;
+        "state" (pulse_state) and "gen" (a digest of the rest). tok: a slow button's Working… page asks whether its
+        result is in (act=False for a viewer: that page is the owner's). No key, path, title or setting: only what
+        the sidebar and Tasks already show"""
+        ns = self.nav_state() or {}
+        badges = ns.get("badges") or {}
+        try:
+            fix_count = self.fix_problem_count()
+        except Exception:                    # noqa: BLE001  the sidebar never fails over its badge
+            fix_count = None
+        links = {}
+        for u, _ in NAV_MAIN + tuple(x for _, xs in NAV_MORE for x in xs):
+            sp = nav_badge_spec(u, fix_count, badges)
+            if sp:
+                links[u] = sp
+        try:
+            rq, rb = self.run_queue_view(), self.run_batch_view()
+        except Exception:                    # noqa: BLE001
+            rq, rb = [], None
+        out = {"v": 1, "state": self.pulse_state(), "running": running_spec(ns.get("running")),
+               "nav": {"links": links, "groups": [nav_group_spec(g, [u for u, _ in xs], badges) for g, xs in NAV_MORE],
+                       "mfix": menu_fix_spec(fix_count, badges)},
+               "foot": nav_foot_rows(badges.get("foot")), "queue": run_queue_rows(rq, rb),
+               "batch": run_batch_words(rb)}
+        if tok and act and ACT_WAIT_RX.match(str(tok)):
+            j = self.act_peek(tok)
+            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall"))} if j else None
+        out["gen"] = hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
+        return out
+
     def disk_space(self, guards=None):
         """the Disk Space panel's rows, from what is already gathered: the guards' readings (the cache pool and
         sweep.disk_guards; given, or the cached ones) and each library's root-folder free space from the history the
@@ -18153,6 +18204,64 @@ def fix_split_html(split):
             f"<span class=sr>{_e(words)}</span></span>")
 
 
+def nav_badge(u, badges):
+    """a sidebar link's own count from nav_state's badges: (n, color), or None (To fix has its own, nav_badge_spec)"""
+    b = (badges or {}).get(u)
+    if u != "/fix" and b and _int(b[0]) > 0 and b[1] in _BADGE_RANK:
+        return _int(b[0]), b[1]
+    return None
+
+
+def nav_badge_spec(u, fix_count, badges):
+    """the badge one sidebar link shows, as data: nav_html draws it (nav_badge_html) and the page script redraws it
+    from pulse (pulse_view), so both say the same. None, {"n", "c" (color), "w" (words)}, {"split": [broken now, more],
+    "w"} for To fix (Status' split, 1.0.5), or {"ring": [done, of]} for Setup's progress"""
+    badges = badges or {}
+    spec = None
+    if u == "/fix" and fix_count:
+        spec = {"n": int(fix_count), "c": "bad", "w": plural(int(fix_count), "problem") + " to fix"}
+    if u == "/fix" and isinstance(badges.get("fix_split"), tuple):
+        # Status' own split replaces the one number (1.0.5)
+        words = split_words(badges["fix_split"])
+        spec = {"split": [_int(x) for x in badges["fix_split"]], "w": words} if words else None
+    b = nav_badge(u, badges)
+    if b:
+        spec = {"n": b[0], "c": b[1], "w": badge_words(u, badges.get(u), b)}
+    # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
+    sp = badges.get("setup") if u == "/setup" else None
+    if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
+        spec = {"ring": [_int(sp[0]), _int(sp[1])]}
+    return spec
+
+
+def nav_group_spec(g, urls, badges):
+    """a sidebar section's badge: its pages' counts added up, in the worst color, with each page's words. None: none"""
+    bs = [(u, b) for u, b in ((u, nav_badge(u, badges)) for u in urls) if b]
+    if not bs:
+        return None
+    worst = max((b[1] for _, b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
+    k = sum(b[0] for _, b in bs)
+    # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
+    return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + "; ".join(
+        badge_words(u, (badges or {}).get(u), b) for u, b in bs)}
+
+
+def nav_badge_html(spec):
+    """a nav_badge_spec / nav_group_spec as the sidebar's markup ("" for None)"""
+    if not spec:
+        return ""
+    if "split" in spec:
+        return fix_split_html(tuple(spec["split"]))
+    if "ring" in spec:
+        d, t = (_int(x) for x in spec["ring"])
+        pc = round(d / t * 100) if t else 0
+        return (f" <span class='n mut' title='{d} of {t} setup steps done'>"
+                f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{d}/{t}</span>")
+    # the number to see, and the sentence (its hover text) for a screen reader
+    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'><span aria-hidden=true>{spec['n']}</span>"
+            f"<span class=sr>{_e(spec['w'])}</span></span>")
+
+
 def nav_html(current=None, fix_count=None, badges=None):
     """the sidebar: current's link gets aria-current=page (a hub tab lights its hub's link); fix_count (an int) is
     shown on To fix; badges: {path: (n, color)} for Queue (info), Changes (warn) and Apps (bad or warn). Sections fold
@@ -18168,31 +18277,12 @@ def nav_html(current=None, fix_count=None, badges=None):
     here = nav_link_of(current)
 
     def badge(u):
-        b = badges.get(u)
-        if u != "/fix" and b and _int(b[0]) > 0 and b[1] in _BADGE_RANK:
-            return _int(b[0]), b[1]
-        return None
-
-    def bspan(n, color, what):
-        # the number to see, and the sentence (its hover text) for a screen reader
-        return (f" <span class='n {color}' title='{_e(what)}'><span aria-hidden=true>{n}</span><span class=sr>"
-                f"{_e(what)}</span></span>")
+        return nav_badge(u, badges)
 
     def a(u, t):
         cur = " aria-current=page" if u == here else ""
-        n = bspan(int(fix_count), "bad", plural(int(fix_count), "problem") + " to fix") \
-            if u == "/fix" and fix_count else ""
-        if u == "/fix" and isinstance(badges.get("fix_split"), tuple):
-            n = fix_split_html(badges["fix_split"])        # Status' own split replaces the one number (1.0.5)
         b = badge(u)
-        if b:
-            n = bspan(b[0], b[1], badge_words(u, badges.get(u), b))
-        # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
-        sp = badges.get("setup") if u == "/setup" else None
-        if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
-            pc = round(_int(sp[0]) / _int(sp[1]) * 100)
-            n = (f" <span class='n mut' title='{_int(sp[0])} of {_int(sp[1])} setup steps done'>"
-                 f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{_int(sp[0])}/{_int(sp[1])}</span>")
+        n = nav_badge_html(nav_badge_spec(u, fix_count, badges))
         dim = ""
         if u in off and u != here:
             word = "off" if " is off" in str(off[u]) else "not set up"
@@ -18210,15 +18300,7 @@ def nav_html(current=None, fix_count=None, badges=None):
     def group(i, g, links):
         icon = NAV_GROUP_ICON.get(g, "")
         # each page's own number (Apps' doesn't hold the flagged indexers: Indexers has its own, M28)
-        urls = [u for u, _ in links]
-        bs = [b for b in (badge(u) for u in urls) if b]
-        n = ""
-        if bs:
-            worst = max((b[1] for b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
-            k = sum(b[0] for b in bs)
-            # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
-            n = bspan(k, worst, f"{k} in {g} to look at: " + "; ".join(
-                badge_words(u, badges.get(u), b) for u, b in ((u, badge(u)) for u in urls) if b))
+        n = nav_badge_html(nav_group_spec(g, [u for u, _ in links], badges))
         op = " open" if current is None or g == sec else ""
         cur = " cur" if g == sec else ""
         return (f"<details class='grp g{i}{cur}'{op}><summary class='gp gi-{icon}'>{_e(g)}{n}</summary>"
@@ -18250,6 +18332,15 @@ def menu_fix_count(fix_count=None, badges=None):
     """1.0.8 (B24): the To fix count beside the Menu button, where the sidebar is folded (below 1024 px): a link to
     To fix with the number, so a phone keeps the at-a-glance count the sidebar gives. Status' own split (broken now,
     more problems) when it has one, else the one number; nothing at 0"""
+    sp = menu_fix_spec(fix_count, badges)
+    if not sp:
+        return ""
+    return (f"<a class='mfix {sp['c']}' href='/fix' title='{_e(sp['w'])}'><span aria-hidden=true>{sp['n']:,}</span>"
+            f"<span class=sr>{_e(sp['w'])}</span></a>")
+
+
+def menu_fix_spec(fix_count=None, badges=None):
+    """menu_fix_count's number, color and words as data (pulse_view sends it to the page script). None at 0"""
     split = (badges or {}).get("fix_split")
     if isinstance(split, tuple) and len(split) == 2:
         b, m = (_int(x) for x in split)
@@ -18257,34 +18348,39 @@ def menu_fix_count(fix_count=None, badges=None):
     else:
         n = _int(fix_count) if fix_count is not None else 0
         color, words = "bad", plural(n, "problem") + " to fix"
-    if n <= 0:
-        return ""
-    return (f"<a class='mfix {color}' href='/fix' title='{_e(words)}'><span aria-hidden=true>{n:,}</span>"
-            f"<span class=sr>{_e(words)}</span></a>")
+    return {"n": n, "c": color, "w": words} if n > 0 else None
 
 
 def nav_foot(foot):
     """1.0.8 (F24): the sidebar's foot, the three things worth seeing from every page, each a link with a dot and a
     word (never the color alone): the upgrade search's state, Report only (amber while it is on: nothing is sent)
     and the free space with Trends' forecast. foot: nav_state's {"sweep": word, "report_only": bool, "disk": {...}}"""
+    rows = [f"<a href='{r['h']}'{' class=ron' if r.get('ron') else ''}><i class='dot {r['d']}' aria-hidden=true></i>"
+            f"{_e(r['t'])}</a>" for r in nav_foot_rows(foot)]
+    return f"<div class=nfoot aria-label='At a glance' role=group>{''.join(rows)}</div>" if rows else ""
+
+
+def nav_foot_rows(foot):
+    """nav_foot's rows as data, [{"h": its fixed link, "d": the dot's color, "t": its words, "ron": Report only on}]:
+    nav_foot draws them, and the page script redraws them from pulse (pulse_view)"""
     if not isinstance(foot, dict):
-        return ""
+        return []
     rows = []
     sw = foot.get("sweep")
     if isinstance(sw, str) and sw:
         dot = "ok" if sw == "running" else "bad" if sw == "error" else "warn" if sw == "stopping" else ""
-        rows.append(f"<a href='/search#sweep'><i class='dot {dot}' aria-hidden=true></i>Upgrade search: {_e(sw)}</a>")
+        rows.append({"h": "/search#sweep", "d": dot, "t": f"Upgrade search: {sw}"})
     if "report_only" in foot:
         on = bool(foot["report_only"])
-        rows.append(f"<a href='/settings?tab=general#report-only'{' class=ron' if on else ''}><i class='dot "
-                    f"{'warn' if on else ''}' aria-hidden=true></i>Report only: {'on' if on else 'off'}</a>")
+        rows.append({"h": "/settings?tab=general#report-only", "d": "warn" if on else "",
+                     "t": f"Report only: {'on' if on else 'off'}", "ron": on})
     dl = foot.get("disk")
     if isinstance(dl, dict) and isinstance(dl.get("free"), (int, float)):
         days = dl.get("days")
         soon = days is not None and days < DISK_SOON_DAYS
-        rows.append(f"<a href='/trends'><i class='dot {'warn' if soon else ''}' aria-hidden=true></i>Disk: "
-                    f"{_e(size_text(dl['free']))} free" + (f", {_e(weeks_text(days))} left" if soon else "") + "</a>")
-    return f"<div class=nfoot aria-label='At a glance' role=group>{''.join(rows)}</div>" if rows else ""
+        rows.append({"h": "/trends", "d": "warn" if soon else "",
+                     "t": f"Disk: {size_text(dl['free'])} free" + (f", {weeks_text(days)} left" if soon else "")})
+    return rows
 
 
 MEDIA_SERVERS = ("plex",) + tuple(arrtool.MS_KINDS)
@@ -18338,19 +18434,32 @@ def hub_tabs(title, current=None):
 
 def running_html(running):
     """the header's pill naming the job (or the upgrade search) running now, and a thin moving bar under the header"""
-    if not running:
+    sp = running_spec(running)
+    if not sp:
         return ""
+    return (("<span class=runbar aria-hidden=true></span>" if sp["bar"] else "") +
+            f"<a class='pill {sp['c']} runpill' href='{_e(sp['h'])}' title='{_e(sp['title'])}'>{_e(sp['t'])}</a>")
+
+
+def running_spec(running):
+    """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar}), or None:
+    the page script redraws the pill from pulse (pulse_view)"""
+    if not running:
+        return None
     r = str(running)[:40]
     if r == "upgrade search":
-        return ("<a class='pill p-mut runpill' href='/search#sweep' title='The upgrade search is running: it searches a few "
-                "titles at a time, all day'>Searching for upgrades</a>")
+        return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False,
+                "title": "The upgrade search is running: it searches a few titles at a time, all day"}
     job = next((n for n in JOB_ORDER if job_label(n)[0] == r or n == r), None)
-    href = f"/system/tasks#job-{job}" if job else "/system/tasks"
-    return (f"<span class=runbar aria-hidden=true></span><a class='pill p-run runpill' href='{_e(href)}' "
-            f"title='Running now: {_e(r)}'>Running: {_e(r)}</a>")
+    return {"t": f"Running: {r}", "h": f"/system/tasks#job-{job}" if job else "/system/tasks", "c": "p-run",
+            "bar": True, "title": f"Running now: {r}"}
 
 
 _REFRESH_RX = re.compile(r"<meta http-equiv=refresh content=\d+>")
+# with the page script: the refresh inside <noscript> and the script's own note of it (page()), both taken out by
+# ?norefresh=1
+_LIVE_REFRESH_RX = re.compile(r"<noscript><meta http-equiv=refresh content=\d+></noscript><meta name=live-every "
+                              r"content=\d+>")
 _REFRESH_PATH_RX = re.compile(r"^/[A-Za-z0-9/_.-]{0,100}\Z")
 
 
@@ -18381,6 +18490,8 @@ def refresh_control(body, path, query):
         return body
     qs = [(k, v) for k, v in urllib.parse.parse_qsl(str(query or ""), keep_blank_values=True)[:20]]
     if any(k == "norefresh" and v == "1" for k, v in qs):
+        if _LIVE_REFRESH_RX.search(body):
+            return _LIVE_REFRESH_RX.sub("", body, count=1)
         return _REFRESH_RX.sub("", body, count=1)
     href = path + "?" + urllib.parse.urlencode([(k, v) for k, v in qs if k != "norefresh"] + [("norefresh", "1")])
     return body.replace("</h1>", f"</h1><a class=norefresh href='{_e(href)}'>Stop auto-refresh</a>", 1)
@@ -19566,14 +19677,21 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     except Exception:
         theme = "dark"
     theme = theme if theme in UI_THEMES else "dark"
+    ps = page_script(title, body, bare, script)
+    # 1.1.0 (PR 6): a page that loads the script reloads only with script off (<noscript>); with script on, the script
+    # watches pulse and says "Updated" instead, and live-every tells it the page wanted reloading (its fallback when
+    # pulse can't be read). A page without the script keeps its plain refresh, exactly as before
+    meta = f"<meta http-equiv=refresh content={every}>" if every else ""
+    if meta and ps:
+        meta = f"<noscript>{meta}</noscript><meta name=live-every content={every}>"
     # a confirm (render_confirm) has a plain head: no hub tab strip, whichever page it was opened from
     return (f"<!doctype html><html lang=en data-theme={theme}><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
-            f"initial-scale=1'>{f'<meta http-equiv=refresh content={every}>' if every else ''}"
+            f"initial-scale=1'>{meta}"
             f"<link rel=icon type='image/svg+xml' href='/favicon.svg'>"
             f"<link rel=icon type='image/png' sizes=256x256 href='/icon.png'>"
             f"<link rel=apple-touch-icon href='/apple-touch-icon.png'>"
             f"{THEME_COLOR.get(theme, THEME_COLOR['dark'])}<title>{_e(doc_title or title)} · "
-            f"Optimizearr</title><link rel=stylesheet href='{css_href()}'>{page_script(title, body, bare, script)}</head>"
+            f"Optimizearr</title><link rel=stylesheet href='{css_href()}'>{ps}</head>"
             f"{BARE_BODY.format(safe_mode_html() + body) if bare else ''}" + ("" if bare else
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
@@ -19774,6 +19892,8 @@ JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
             # 1.1.0 PR 7 (fewer page loads): in-place buttons, the confirm dialog, slow buttons, live checks
             "lib/dialog-rules.mjs", "lib/dialog-toast.mjs", "lib/dialog-inplace.mjs", "lib/dialog-confirm.mjs",
             "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",
+            # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
+            "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
             "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
 JS_ENTRY = "app.mjs"
 # a name is lower-case words joined by "-" (lib/quick-table.mjs), in at most one folder: no dot, no "..", no "//"
@@ -19818,6 +19938,7 @@ def script_html():
 NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype=['"]?password\b""")
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
+LIVE_STATE_RX = re.compile(r"^[0-9a-f]{16}\Z")      # Service.pulse_state, as Handler._send puts it in a page
 # the ETags of pages sent with CSP_SCRIPT (a page's CSP follows from its bytes, which its ETag names), so the early
 # 304 (Handler._send_not_modified, which builds no page) repeats the right CSP. Cleared when it reaches ETAG_CSP_KEEP
 _ETAG_CSP = {}
@@ -33161,6 +33282,9 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
     if job:
         level = "error" if level == "error" else ""
         q = q if isinstance(q, str) and LOG_Q_RX.match(q) else ""
+        # where the log ends before it is read: the page script's live tail starts there (a line written meanwhile
+        # may show twice, never not at all)
+        at = log_stream_at(os.path.join(d, f"{job}.log"))
         lines, earlier = log_lines_shown(os.path.join(d, f"{job}.log"), job)
         while lines and not str(lines[0]).strip():
             lines = lines[1:]                    # A6: the log box never starts with a blank line
@@ -33215,7 +33339,10 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                 + log_legend(job)
                 # a short log is read at a glance: no find box or filter (a link with ?q= or ?level= still shows them)
                 + (pills + showing + form if len(lines) >= LOG_FIND_MIN or level or q else "")
-                + (f"<section><pre class=full>{html_}</pre></section>" if kept or not (level or q) else
+                # the page script adds the lines written from here on (only with no filter: a filtered view stays as read)
+                + (f"<section><pre class=full>{html_}</pre>"
+                   + ("" if level or q else f"<span hidden id=live-log data-job='{_e(job)}' data-at='{_e(at)}'></span>")
+                   + "</section>" if kept or not (level or q) else
                    f"<section class=empty><h2>No line matches</h2><p>Nothing {within}"
                    + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
@@ -64174,17 +64301,25 @@ BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": 
 
 def run_batch_head(rb):
     """the last Run all in one line, and when it started: "2 checks still to run, about 8 minutes left." """
-    if not isinstance(rb, dict) or not rb.get("jobs"):
+    w = run_batch_words(rb)
+    if not w:
         return ""
+    return f"<p class=rbhead><b>Last Run all:</b> {_e(w[0])}</p><p class=mut>{_e(w[1])}</p>"
+
+
+def run_batch_words(rb):
+    """run_batch_head's two lines as text: ("2 checks still to run, about 8 minutes left.", "Started by … at 14:03.
+    Read-only checks only, one after another."), or None when there is no batch"""
+    if not isinstance(rb, dict) or not rb.get("jobs"):
+        return None
     kinds = " and ".join(BATCH_KIND_WORDS.get(k, "Run all") for k in rb.get("kinds") or [])
     pend = _int(rb.get("pending"))
     at = local_dt(rb.get("at"))
     # (1.0.9 review, H5) no estimate yet: no "left" after it, as _batch_time says it
     head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))}"
             + ("" if rb.get("unknown") else " left") if pend else "All finished")
-    return (f"<p class=rbhead><b>Last Run all:</b> {_e(head)}.</p><p class=mut>Started by {_e(kinds)}"
-            + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only"
-            + (", one after another" if len(rb.get("jobs") or []) > 1 else "") + ".</p>")
+    return (f"{head}.", f"Started by {kinds}" + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only"
+            + (", one after another" if len(rb.get("jobs") or []) > 1 else "") + ".")
 
 
 def _batch_time(r):
@@ -64204,37 +64339,56 @@ def run_batch_html(rb, back="/system/tasks"):
     return run_queue_html([], rb, back, section=False)
 
 
-def run_queue_html(live, rb, back="/system/tasks", section=True):
-    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
-    and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
-    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+def run_queue_rows(live, rb):
+    """Tasks' Running and queued rows as data, in order (run_queue_html draws them; the page script redraws them from
+    pulse, pulse_view): [{"pos" its place ("" running or done), "job", "label", "chip" (from Run all, shown while
+    something runs or waits), "state" (a BATCH_PILLS key), "src" what started it, "time" words, "log" (a failed check's
+    log link), "since" HH:MM and "started" (epoch seconds) for the running one, so a page can count up from it}]"""
     rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
     batch = {str(r.get("job")): r for r in (rb or {}).get("jobs") or []}
-    # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
-    chip = " <span class='pill p-mut rbchip'>from Run all</span>" if live else ""
-    rows = []
-    shown = set()
-    for r in live if isinstance(live, list) else []:
+    live = live if isinstance(live, list) else []
+    rows, shown = [], set()
+    for r in live:
         n, stt = str(r.get("job")), str(r.get("state"))
         shown.add(n)
         at = local_dt(r.get("started"))
         el = r.get("elapsed")
         b = batch.get(n)
-        if stt == "running" and at and el is not None:
+        run = stt == "running"
+        if run and at and el is not None:
             t = f"since {at:%H:%M}, {fmt_secs(el)} so far"
         else:
             t = _batch_time(b) if b else ""
-        pill = BATCH_PILLS["running" if stt == "running" else "waiting"]
-        rows.append((f"{'' if stt == 'running' else _e(r.get('pos'))}",
-                     f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip if b else ''}", pill,
-                     _e(r.get("src")), _e(t)))
+        try:
+            started = int(at.timestamp()) if run and at else None
+        except (OverflowError, OSError, ValueError):
+            started = None
+        rows.append({"pos": "" if run else str(r.get("pos") if r.get("pos") is not None else ""), "job": n,
+                     "label": job_label(n)[0], "chip": bool(b), "state": "running" if run else "waiting",
+                     "src": str(r.get("src") or ""), "time": t, "log": False,
+                     "since": f"{at:%H:%M}" if run and at else None, "started": started})
     for n, b in batch.items():                   # the Run all's checks that are not running or waiting any more
         if n in shown:
             continue
         stt = str(b.get("state"))
-        extra = f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else ""
-        rows.append(("", f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip}",
-                     BATCH_PILLS.get(stt, _e(stt)) + extra, "", _e(_batch_time(b))))
+        rows.append({"pos": "", "job": n, "label": job_label(n)[0], "chip": bool(live), "state": stt, "src": "",
+                     "time": _batch_time(b), "log": stt == "failed", "since": None, "started": None})
+    return rows
+
+
+def run_queue_html(live, rb, back="/system/tasks", section=True):
+    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
+    and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
+    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+    rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
+    # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
+    chip = " <span class='pill p-mut rbchip'>from Run all</span>"
+    rows = []
+    for r in run_queue_rows(live, rb):
+        n, stt = r["job"], r["state"]
+        extra = f" <a href='/system/logs?job={_e(n)}'>log</a>" if r["log"] else ""
+        rows.append((_e(r["pos"]), f"<a href='#job-{_e(n)}'>{_e(r['label'])}</a>{chip if r['chip'] else ''}",
+                     BATCH_PILLS.get(stt, _e(stt)) + extra, _e(r["src"]), _e(r["time"])))
     has_t = any(r[4] for r in rows)
     has_src = any(r[3] for r in rows)
     has_p = any(r[0] for r in rows)
@@ -64452,6 +64606,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # script-free CSP for everything else (a confirm, the login, JSON, a file)
         tag = script_html() if isinstance(body, str) and ctype.startswith("text/html") else ""
         csp = CSP_SCRIPT if tag and tag in body else CSP
+        if csp is CSP_SCRIPT and getattr(self, "_readable", False):
+            # what pulse's "state" was when this page was made: the page script says "Updated" once it moves
+            try:
+                ps = str(self.service.pulse_state())
+            except Exception:                # noqa: BLE001  a page never fails over this (a test's stand-in service)
+                ps = ""
+            if LIVE_STATE_RX.match(ps):
+                body = body.replace(URL_BASE_META, URL_BASE_META + f"<meta name=live-state content='{ps}'>", 1)
         xfo = None
         if csp is CSP_SCRIPT and not getattr(self, "_viewer", False):
             # 1.1.0 PR 7: the forms the page script may send in place (data-inplace), and with the confirm dialog on
@@ -64977,6 +65139,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  a preview never fails over the clock
                 now = datetime.datetime.now()
             return self._send(200, json.dumps(schedule_preview(qp.get("job"), qp, now)), "application/json")
+        if path == PULSE_PATH:
+            # the page script's poll (live updates): read only; the browser asks again with the ETag, and an unchanged
+            # pulse is a 304 (_send)
+            tq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            tok = (tq.get("t") or [""])[0]
+            return self._send(200, json.dumps(self.service.pulse_view(tok if ACT_WAIT_RX.match(tok) else None,
+                                                                       act=not self._viewer),
+                                              sort_keys=True, separators=(",", ":")), "application/json")
+        if path == LOG_STREAM_PATH:
+            return self._log_stream(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
         self._lib_cookie = None
         if path in LIB_MEMORY:
@@ -66523,6 +66695,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(
             str(res.get("message") or "Done.")))})
 
+    def _log_stream(self, q):
+        """GET /ui/api/log-stream?job=&at=: a log's new lines as they are written (Server-Sent Events), for the Logs
+        page's live tail. Read only; the lines redacted as the log page's are (log_stream_read). SSE_MAX streams at
+        once, SSE_PER_ADDRESS from one address (else 503), each open SSE_LIFETIME seconds with a heartbeat; the browser
+        opens it again from the last event's id"""
+        job = (q.get("job") or [""])[0]
+        if self.command != "GET":
+            return self._send(405, "use GET\n", extra={"Allow": "GET"})
+        if not LOG_JOB_RX.match(job) or job not in log_names():
+            return self._send(404, "not found")
+        path = os.path.join(self.service.state_dir, "logs", f"{job}.log")
+        given = str(self.headers.get("Last-Event-ID") or (q.get("at") or [""])[0])
+        at = given if SSE_AT_RX.match(given) else log_stream_at(path)
+        addr = str(self.client_address[0] if self.client_address else "")
+        if not sse_enter(addr):
+            return self._send(503, "too many live logs are open; reload the page to see new lines\n",
+                              extra={"Retry-After": "30"})
+        try:
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")         # nginx and Unraid's proxies: no buffering
+            self.send_header("Connection", "close")
+            for k, v in self.SECURITY_HEADERS:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(f"retry: {SSE_RETRY_MS}\n\n".encode())
+            self.wfile.flush()
+            start = last = time.monotonic()
+            while time.monotonic() - start < SSE_LIFETIME and not getattr(self.service, "signaled", False):
+                lines, at, skipped = log_stream_read(path, at)
+                now = time.monotonic()
+                if lines or skipped:
+                    data = json.dumps({"lines": lines, "skipped": skipped}, separators=(",", ":"))
+                    self.wfile.write(f"id: {at}\nevent: lines\ndata: {data}\n\n".encode())
+                    self.wfile.flush()
+                    last = now
+                elif now - last >= SSE_HEARTBEAT:
+                    self.wfile.write(b": still here\n\n")
+                    self.wfile.flush()
+                    last = now
+                time.sleep(SSE_POLL)
+        except (OSError, ValueError):            # the browser went away (a closed tab, a reload)
+            pass
+        finally:
+            sse_leave(addr)
+        return None
+
     def _act_wait_page(self, q):
         """GET /act/wait?t=: a slow button's result once it is in; until then a page that checks again every 3
         seconds"""
@@ -66536,7 +66757,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._act_result(job, tok, q)
         what, wait = ACT_WAIT_WORDS.get(job["f"].get("do"), ("Working on it", "a moment"))
         title = job["f"].get("title")
-        body = (f"<section class='dlg dlg-info' id=msg role=status><h2 class=dlg-h>Working…</h2><div class=dlg-b><p>{_e(what)}"
+        # the page script watches the result's state through pulse (?t=) and opens the result when it is in
+        mark = f"<span hidden id=act-wait data-t='{_e(tok)}' data-age='{int(job.get('age') or 0)}'></span>"
+        body = (f"<section class='dlg dlg-info' id=msg role=status>{mark}<h2 class=dlg-h>Working…</h2><div class=dlg-b><p>{_e(what)}"
                 f"{' for <b>' + _e(title) + '</b>' if title else ''}"
                 f"{' in <b>' + _e(job['f'].get('instance')) + '</b>' if job['f'].get('instance') else ''}. "
                 f"This usually takes {_e(wait)}. This page checks again every 3 seconds and shows the result when it "
@@ -68761,6 +68984,98 @@ def start_cfcache(cfg, state_dir, host="0.0.0.0"):
     lg.info("cf-cache %s on :%d -> %s (ttl %d min, validate=%s, max solves %d)", cfcache.VERSION, conf.port,
             conf.solver_url, conf.cache_ttl_minutes, conf.validate_cached, conf.max_concurrent_solves)
     return srv
+
+
+# ---- live updates (1.1.0, PR 6): the page script's two reads. Both are GETs behind the same login as the pages,
+# and neither writes anything.
+PULSE_PATH = "/ui/api/pulse"          # Service.pulse_view as JSON, with an ETag (a poll that finds nothing new: 304)
+LOG_STREAM_PATH = "/ui/api/log-stream"    # a log's new lines as Server-Sent Events (Handler._log_stream)
+# The log stream holds its connection open, so it has caps of its own, well inside the page server's (MAX_CONNECTIONS,
+# PER_ADDRESS): at most SSE_MAX streams at once, SSE_PER_ADDRESS from one address (the TCP peer, as PER_ADDRESS
+# counts), each SSE_LIFETIME seconds long; the browser then opens it again where it left off (Last-Event-ID). Past a
+# cap the answer is 503, and the page says to reload for new lines.
+SSE_MAX = 8
+SSE_PER_ADDRESS = 2
+SSE_LIFETIME = 60           # seconds a stream stays open
+SSE_HEARTBEAT = 15          # seconds of no new line before a comment line keeps the connection (and proxies) awake
+SSE_POLL = 1.0              # seconds between looks at the log file
+SSE_RETRY_MS = 3000         # the browser's wait before it opens the stream again
+SSE_BACKLOG = 64 * 1024     # bytes read at most per look: a stream that fell further behind skips ahead (and says so)
+SSE_LINES_MAX = 400         # lines sent at most per look (the log page shows LOG_LINES)
+# where a stream is in a log: "<inode>.<byte offset>" (the event id, and the page's data-at). A new inode is a rotated
+# log: read from its start
+SSE_AT_RX = re.compile(r"^(\d{1,20})\.(\d{1,15})\Z")
+LOG_JOB_RX = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\Z")
+_SSE_LOCK = threading.Lock()
+_SSE_OPEN = {}              # address -> log streams open from it
+
+
+def sse_enter(addr):
+    """take a log stream's place for addr -> True, or False when SSE_MAX are open or SSE_PER_ADDRESS from addr"""
+    with _SSE_LOCK:
+        if sum(_SSE_OPEN.values()) >= SSE_MAX or _SSE_OPEN.get(addr, 0) >= SSE_PER_ADDRESS:
+            return False
+        _SSE_OPEN[addr] = _SSE_OPEN.get(addr, 0) + 1
+        return True
+
+
+def sse_leave(addr):
+    with _SSE_LOCK:
+        left = _SSE_OPEN.get(addr, 0) - 1
+        if left > 0:
+            _SSE_OPEN[addr] = left
+        else:
+            _SSE_OPEN.pop(addr, None)
+
+
+def log_stream_at(path):
+    """where a log ends now, as a stream position ("<inode>.<size>"); "0.0" when it isn't there yet"""
+    try:
+        st = os.stat(path)
+        return f"{st.st_ino}.{st.st_size}"
+    except OSError:
+        return "0.0"
+
+
+def log_stream_read(path, at):
+    """the whole lines written to a log since position at ("<inode>.<offset>", log_stream_at) -> (lines, the new
+    position, skipped). Each line redacted as tail() does for the log page, and flagged as the page marks it: 1 an
+    error (red), 2 a run's ===== line. A rotated log (another inode, or shorter) is read from its start; a line still
+    being written waits for its end; more than SSE_BACKLOG bytes behind skips ahead (skipped=True)"""
+    m = SSE_AT_RX.match(str(at or ""))
+    ino, off = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return [], "0.0", False
+    if st.st_ino != ino or off > st.st_size:
+        ino, off = st.st_ino, 0
+    if st.st_size == off:
+        return [], f"{ino}.{off}", False
+    start = max(off, st.st_size - SSE_BACKLOG)
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            data = fh.read(st.st_size - start)
+    except OSError:
+        return [], f"{ino}.{off}", False
+    skipped = start > off
+    if skipped:
+        cut = data.find(b"\n")                  # the read began inside a line: from the next one
+        if cut < 0:
+            return [], f"{ino}.{start}", True
+        data, start = data[cut + 1:], start + cut + 1
+    end = data.rfind(b"\n")
+    if end < 0:
+        return [], f"{ino}.{start}", skipped
+    raw = data[:end].decode("utf-8", errors="replace").split("\n")
+    if len(raw) > SSE_LINES_MAX:
+        raw, skipped = raw[-SSE_LINES_MAX:], True
+    lines = []
+    for x in raw:
+        x = SECRET_RX.sub("[redacted]", x.rstrip("\r"))
+        lines.append([x, (2 if LOG_RUN_RX.match(x) else 1 if log_line_is_error(x) else 0)])
+    return lines, f"{ino}.{start + end + 1}", skipped
 
 
 MAX_CONNECTIONS = 64        # requests handled at once; past it a connection gets a quick 503 and is closed

@@ -20,3 +20,7 @@ import "./lib/dialog-inplace.mjs";
 import "./lib/dialog-confirm.mjs";
 import "./lib/dialog-slow.mjs";
 import "./lib/dialog-checks.mjs";
+import "./lib/live-pulse.mjs";
+import "./lib/live-nav.mjs";
+import "./lib/live-tasks.mjs";
+import "./lib/live-log.mjs";
