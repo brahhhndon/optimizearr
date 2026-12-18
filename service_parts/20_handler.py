@@ -123,12 +123,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cur = (getattr(self, "_nav_current", None) if pc in (None, "/settings") else None) or pc or cur
             body = nav_fill(body, cur, n, ns.get("badges"), ns.get("running"))
             body = table_roles(refresh_control(body, pu.path, pu.query))
-            # the theme switch comes back to this page (a POST's answer: the page it stands for, else Status)
+            # the theme switch comes back to this page (a POST's answer: the page it stands for, else Status); a
+            # refusal or an error page comes back to Status, never to the address it refused
             if self.command == "POST":
                 cp, _, cq = str(cur or "").partition("?")
-                back = theme_back(cp, cq) if cp and cp != pu.path else "/"
+                back = theme_back(cp, cq, code == 200) if cp and cp != pu.path else "/"
             else:
-                back = theme_back(pu.path, pu.query)
+                back = theme_back(pu.path, pu.query, code == 200)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
                                    bool(getattr(self.service, "report_only_on", lambda: False)()), back)
             if getattr(self, "_viewer", False):
@@ -1846,6 +1847,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/settings/password" and not self.service.auth_on():
             return self._settings_post(path)            # the first password: there is no login yet to check
         role = self._role()
+        if role == "viewer" and path in VIEWER_OWN_POSTS:
+            # the viewer's own page width and theme: a cookie for that browser only, never the config or an app.
+            # Every check an owner's press gets still runs (safe mode, the script's shape, never a confirm)
+            if getattr(self.service, "safe_mode", None):
+                return self._refused_page(503, SAFE_MODE_REFUSAL, back="/")
+            if self._press_gate(path) or self._script_shape_gate(path):
+                return None
+            return self._width_post() if path == WIDTH_POST else self._theme_post()
         if role == "viewer":
             if path == "/logout":
                 # a viewer's Log out clears its own cookie only: it never ends anyone else's session
@@ -2123,7 +2132,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(msg))})
 
     def _width_post(self):
-        """Settings → General → Page width: a cookie for this browser only (Full width); nothing else is saved"""
+        """Settings → General → Page width and the header's Full width: a cookie for this browser only; nothing else
+        is saved. A read-only viewer may use it too: it writes only that browser's own cookie"""
         try:
             f = self._form(1024)
         except ValueError as e:
@@ -2131,23 +2141,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         want = f.get("width")
         if want not in ("normal", "full"):
             return self._send(400, "width: normal or full\n")
+        ck = width_cookie(want, self._https())
+        if self._script():
+            # the header's Full width (page script): JSON, not Settings (which a read-only viewer can't open)
+            return self._send(200, json.dumps({"ok": True, "message": "Full width" if want == "full" else
+                                               "Normal width", "width": want}), "application/json",
+                              extra={"Set-Cookie": ck})
         return self._send(303, "page width set", extra={"Location": "/settings?tab=general#page-width",
-                                                        "Set-Cookie": width_cookie(want, self._https())})
+                                                        "Set-Cookie": ck})
 
     def _theme_post(self):
-        """decision 7: the header's theme switch, a cookie for this browser only (nothing goes into the config). A form
-        comes back to its page (back, a same-origin path login_next takes, else Status); page script gets JSON"""
+        """decision 7: the header's theme switch, a cookie for this browser only (nothing goes into the config);
+        "settings" clears it. A form comes back to its page (back, a same-origin path login_next takes, else Status);
+        page script gets JSON. A read-only viewer may use it too: it writes only that browser's own cookie"""
         try:
             f = self._form(2048)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
         want = f.get("theme")
-        if want not in UI_THEMES:
-            return self._send(400, "theme: dark, light or auto\n")
+        if want not in THEME_CHOICES:
+            return self._send(400, "theme: dark, light, auto or settings\n")
         ck = theme_cookie(want, self._https())
         if self._script():
+            # theme: what the page shows now (Settings' own for "settings"); now: the switch's state
+            shows = self.service.ui_theme() if want == THEME_SETTINGS else want
             return self._send(200, json.dumps({"ok": True, "message": f"Theme: {THEME_NOW_WORDS[want]}",
-                                               "theme": want}), "application/json", extra={"Set-Cookie": ck})
+                                               "theme": shows, "now": want}), "application/json",
+                              extra={"Set-Cookie": ck})
         return self._send(303, "theme set", extra={"Location": login_next(f.get("back")) or "/", "Set-Cookie": ck})
 
     def _act_post(self, search_now=False):

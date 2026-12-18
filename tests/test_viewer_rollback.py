@@ -108,7 +108,9 @@ class Viewer(Base):
             body = self.req("GET", p, {"Accept": "text/html", "Authorization": f"Bearer {tok}"})[1].decode()
             self.assertIn("Read-only viewer", body, p)
             posts = [x for x in body.split("<form")[1:] if "method=post" in x.split(">")[0]]
-            self.assertEqual([x for x in posts if "action='/logout'" not in x.split(">")[0]], [], p)
+            # Log out, and the header's theme switch (the viewer's own cookie: the owner's answer of 2026-12-18)
+            self.assertEqual([x for x in posts if "action='/logout'" not in x.split(">")[0]
+                              and f"action='{S.THEME_POST}'" not in x.split(">")[0]], [], p)
             self.assertIn("action='/find'", body)                           # GET forms stay
         owner = self.req("GET", "/system/tasks", self.html(ck))[1].decode()
         self.assertIn("action='/jobs/run'", owner)
@@ -119,8 +121,9 @@ class Viewer(Base):
                 "<form class=inline method=post action='/act'><input type=hidden name=do value=x><button>Go</button>"
                 "</form><input type=checkbox form=lsdel name=sel value=1><form id=lsdel class='bulk inline' "
                 "method=post action='/leaving-soon/delete'><button>Delete</button></form></div>")
-        out = S.viewer_html(html)
+        out = S.viewer_html(html + S.theme_switch_html("dark", "/"))
         self.assertIn("action='/find'", out)
+        self.assertIn(S.theme_switch_html("dark", "/"), out)                # its own cookie only
         for gone in ("action='/act'", "form=lsdel", "/leaving-soon/delete"):
             self.assertNotIn(gone, out)
         self.assertIn("Read-only viewer", out)

@@ -253,10 +253,10 @@ class Gate(OX.Base):
     def test_script_may_post_to_js_posts(self):
         js = dict(self.FETCH, **{S.SCRIPT_HEADER: "1"})
         code, _, h = self.post(S.WIDTH_POST, {"width": "full"}, **js)
-        self.assertEqual(code, 303)
+        self.assertEqual(code, 200)                                          # script gets JSON, not Settings
         self.assertIn("oa_wide=1", h["Set-Cookie"])
         # plain HTTP: no Fetch Metadata, only the header
-        self.assertEqual(self.post(S.WIDTH_POST, {"width": "full"}, **{S.SCRIPT_HEADER: "1"})[0], 303)
+        self.assertEqual(self.post(S.WIDTH_POST, {"width": "full"}, **{S.SCRIPT_HEADER: "1"})[0], 200)
         # a person's form, as before
         self.assertEqual(self.post(S.WIDTH_POST, {"width": "full"}, **self.PRESS)[0], 303)
         self.assertEqual(self.post(S.WIDTH_POST, {"width": "full"})[0], 303)

@@ -2162,7 +2162,7 @@ def script_form_refusal(path, f):
     if path in (WIDTH_POST, "/api/stop-sweep", "/changes/overlay", SETUP_HIDE_POST, "/changes/score"):
         return ""
     if path == THEME_POST:
-        return "" if f.get("theme") in UI_THEMES else "theme must be dark, light or auto"
+        return "" if f.get("theme") in THEME_CHOICES else "theme must be dark, light, auto or settings"
     if path == SEARCH_NOW_POST:
         return search_now_refusal(f)
     if path == "/fix/ignore":
