@@ -4137,7 +4137,9 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("queue.png", "/queue", 1175, "dark", 1100),
          ("upgrades.png", "/upgrades", 1150, "dark", 1100),
          ("title-series.png", "/title?lib=sonarr&id=103", 1000, "dark", 1200),
-         ("storage.png", "/storage?show=holdouts", 1180, "dark", 1440),
+         # one library, by GB per hour (the README's caption): its rows have their Stage: Efficient buttons, so the
+         # table's button column isn't an empty strip beside the first screen's rows
+         ("storage.png", "/storage?show=holdouts&lib=sonarr&sort=gbh&dir=desc", 1180, "dark", 1440),
          ("leaving-soon.png", "/leaving-soon", 925, "dark", 1100),
          # the rules fold shown open (demo_open: the page itself has no way to open it without a click), scrolled
          # to the rules (a shot with steps is taken over DevTools, below)
@@ -4238,8 +4240,14 @@ def drive(chrome, steps):
     for st in steps:
         kind, args = st[0], st[1:]
         if kind == "at":
+            # then down from under the sticky header and page head, so nothing the shot is of sits beneath them
             ok = chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(args[0])}); "
-                                 "if (e) e.scrollIntoView({block: 'start'}); return !!e; })()")
+                                 "if (!e) return false; e.scrollIntoView({block: 'start'}); "
+                                 "const top = Math.max(0, ...Array.from(document.querySelectorAll('header.top, "
+                                 "main>.toolbar'), x => getComputedStyle(x).position === 'sticky' ? "
+                                 "x.getBoundingClientRect().bottom : 0)); "
+                                 "const gap = e.getBoundingClientRect().top - top - 12; "
+                                 "if (gap < 0) window.scrollBy(0, gap); return true; })()")
             if not ok:
                 raise RuntimeError(f"no element {args[0]!r} on the page")
         elif kind == "type":
@@ -4278,7 +4286,7 @@ def drive(chrome, steps):
 
 
 def shoot_driven(port, out, path, h, w, steps, tries=3):
-    """one shot with the page script on, over DevTools (tools/layout_check.py's Chrome: a private profile, every
+    """one shot with the page script on (steps: none, or drive()'s), over DevTools (tools/layout_check.py's Chrome: a private profile, every
     host but 127.0.0.1 resolving to nothing, the main frame's scrollbars hidden). Captured until two captures in a
     row agree (at most tries) -> the PNG sizes"""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -4291,17 +4299,30 @@ def shoot_driven(port, out, path, h, w, steps, tries=3):
                                                                  "value": "reduce"}]}, session=True)
         # a headless window never has the focus: without this a focused box loses it (and its list) at once
         chrome.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=True)
-        status, err = chrome.load(f"http://127.0.0.1:{port}{path}")
-        if err or status != 200:
-            raise RuntimeError(f"{path}: {err or status}")
-        st = chrome.settle(20)
-        if st.get("script") and not st.get("js"):
-            raise RuntimeError(f"{path}: the page script did not start")
+        # loaded again once when the page script didn't start (a busy machine: seen once in a run of 30 shots)
+        for again in (True, False):
+            status, err = chrome.load(f"http://127.0.0.1:{port}{path}")
+            if err or status != 200:
+                raise RuntimeError(f"{path}: {err or status}")
+            st = chrome.settle(20)
+            if not st.get("script") or st.get("js"):
+                break
+            if not again:
+                raise RuntimeError(f"{path}: the page script did not start")
+        # the page keeps a scroll bar's room (html{scrollbar-gutter:stable}), which a window without scroll bars
+        # (--hide-scrollbars) still leaves as an empty 15 px strip on the right: given back for the picture (demo only)
+        chrome.evaluate("document.documentElement.style.scrollbarGutter = 'auto'")
         chrome.evaluate(READY_JS)
         drive(chrome, steps)
         sizes, data = [], b""
+        # the window's own part of the page, as a clip: a plain capture (with the emulated scale and reduced motion)
+        # sends the page a made-up pointer move at half the coordinates, which ended a hover or moved a drag
+        # before the picture was taken
+        sx, sy = chrome.evaluate("[window.scrollX, window.scrollY]") or (0, 0)
+        clip = {"x": sx, "y": sy, "width": w, "height": h, "scale": 1}
         for _ in range(tries):
-            data = base64.b64decode(chrome.call("Page.captureScreenshot", {"format": "png"}, session=True)["data"])
+            data = base64.b64decode(chrome.call("Page.captureScreenshot", {"format": "png", "clip": clip},
+                                                session=True)["data"])
             sizes.append(len(data))
             if len(sizes) >= 2 and steady(sizes):
                 break
@@ -4323,7 +4344,10 @@ def shoot(svc, port, outdir, only=None, tries=3, shots=None):
             continue
         svc.svc["ui_theme"] = theme
         out = os.path.abspath(os.path.join(outdir, name))
-        if steps:
+        # every shot but the phone's frame is taken over DevTools, with the page script on and started: Chrome's
+        # own --screenshot could catch a page before its script ran (the header box's old words) and left a scroll
+        # bar's gutter on a long page (the header 15 px short, the sidebar's names wrapped)
+        if steps or not path.startswith("/__phone"):
             sizes = shoot_driven(port, out, path, h, w, steps, tries)
             if not steady(sizes):
                 unsteady.append(f"{name} ({', '.join(str(x) for x in sizes)} bytes)")

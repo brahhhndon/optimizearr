@@ -206,6 +206,14 @@ to an arr or a client, and nothing turns itself on.
 - Folds have one spacing and one left edge. The Plex date fix card is one left-aligned column. "Keep this fixed" is the
   size of the row's other actions. Activity shows a run's result in the Result column. Jump to's list is as wide as
   its box. Settings → General's update check has its help right under the switch.
+- Trends' chart: its key names only lines it draws, and a library with no data for that chart is said under the key
+  ("No data yet"), never drawn as 0. A library's toggle shows on (filled) and off (dashed) apart, the middle grid
+  line has its value, and the fourth line is violet instead of a second green.
+- The sticky page head is solid: text scrolled under it no longer shows through.
+- Organize: the row you drag is lifted, not dimmed.
+- Space hogs' table fits its card when its rows have Stage: Efficient buttons.
+- README screenshots are taken with the page script started, without the empty strip on the right, with the
+  sidebar's names on one line. The Organize drag and Trends chart shots show the drag and the pointer's values.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
