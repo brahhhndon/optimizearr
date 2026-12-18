@@ -98,14 +98,15 @@ def _restore():
 class BigDemo:
     """one built and served demo; see the module docstring"""
 
-    def __init__(self, state="applied", unraid=True, big=True, broken=False, jellyfin=False):
+    def __init__(self, state="applied", unraid=True, big=True, broken=False, jellyfin=False, out_of_step=False):
         self.spawned, self.dialed, self.port, self.tmp = SPAWNED, DIALED, None, None
         # the patches go on before the build: building the demo starts nothing and dials nothing either
         _capture()
         LIVE.append(self)
         try:
             self.tmp = tempfile.mkdtemp(prefix="optimizearr-bigdemo-")
-            self.svc = M.build(self.tmp, broken=broken, unraid=unraid, big=big, state=state, jellyfin=jellyfin)
+            self.svc = M.build(self.tmp, broken=broken, unraid=unraid, big=big, state=state, jellyfin=jellyfin,
+                               out_of_step=out_of_step)
             self.srv = M.serve(self.svc, 0)
             _testenv.serve(self.srv)
             self.port = self.srv.server_address[1]
@@ -137,10 +138,10 @@ class BigDemo:
             shutil.rmtree(self.tmp, ignore_errors=True)
 
 
-def big_demo(state="applied", unraid=True, big=True, broken=False, jellyfin=False):
+def big_demo(state="applied", unraid=True, big=True, broken=False, jellyfin=False, out_of_step=False):
     """the big demo, built and served (a BigDemo: .svc, .port, .close(); also a context manager). jellyfin=True adds
-    a connected Jellyfin (make.py --jellyfin)"""
-    return BigDemo(state=state, unraid=unraid, big=big, broken=broken, jellyfin=jellyfin)
+    a connected Jellyfin (make.py --jellyfin); out_of_step=True every library out of step (make.py --out-of-step)"""
+    return BigDemo(state=state, unraid=unraid, big=big, broken=broken, jellyfin=jellyfin, out_of_step=out_of_step)
 
 
 def get(port, path, data=None):
