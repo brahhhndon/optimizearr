@@ -2172,8 +2172,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _act_post(self, search_now=False):
         """a safe command from a page button: logged in, same origin, a page password set (they reach the arrs).
-        search_now: SEARCH_NOW_POST, the page script's Search now of one title (1.1.0, the owner's decision 8): this
-        same code, its form checked to be exactly Search now first, its answer JSON instead of a page"""
+        search_now: SEARCH_NOW_POST, the page script's Search now of one title, season or episode (1.1.0, the owner's
+        decision 8): this same code, its form checked to be exactly Search now first, its answer JSON instead of a
+        page"""
         svc = self.service
         try:
             f = self._form(ACT_FORM_MAX)
@@ -2300,7 +2301,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         svc = self.service
         tok, done = svc.act_start(f, back)
         if not done:
-            return self._js_reply(True, f"Search now of {str(f.get('title') or 'this title')[:120]} was sent. The arr "
+            what = str(f.get('title') or 'this title')[:120]
+            what = (f"{what}, one episode" if f.get("do") == "episode-search" else
+                    f"{what}, season {f['season']}" if f.get("season") else what)
+            return self._js_reply(True, f"Search now of {what} was sent. The arr "
                                         "is still answering: the link shows the result once it is in.",
                                   link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"})
         job = svc.act_take(tok) or {}

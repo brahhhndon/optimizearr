@@ -221,6 +221,14 @@ class JsPosts(unittest.TestCase):
         self.assertEqual({p for p in S.JS_POSTS if S.RECHECK_POSTS[p][0] != ()}, {S.SEARCH_NOW_POST})
         self.assertNotEqual(S.SEARCH_NOW_POST, S.ACT_POST)
         self.assertNotIn(S.ACT_POST, S.JS_POSTS)
+        # and it is only a search: one title, one season (Search season N) or one episode (the owner's answers of
+        # 2026-12-18), never a command that asks first, deletes, grabs or lists releases
+        self.assertEqual(S.SEARCH_NOW_EXTRA, {"search": "season", "episode-search": "episode"})
+        for do in S.SEARCH_NOW_EXTRA:
+            self.assertNotIn(do, S.CONFIRM_ACTS)
+            self.assertNotIn(do, S.arrtool.DANGER_ACTIONS)
+        for do in ("releases", "episode-releases", "grab", "delete-file", "queue-remove", "rename", "refresh"):
+            self.assertTrue(S.search_now_refusal({"do": do, "instance": "radarr", "item": "1"}), do)
 
     def test_script_sent(self):
         self.assertEqual(S.script_sent({}), "")

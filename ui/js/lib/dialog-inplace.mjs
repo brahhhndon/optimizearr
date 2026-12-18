@@ -24,7 +24,7 @@ import { TICKS_CHANGED } from "./quick-bulk.mjs";
 /** Ranks → Organize's Up, Down and Place: the staged order shows after a reload. */
 const RANK_ROUTES = ["/changes/custom-tier", "/changes/legacy"];
 
-/** /act's Search now of one title goes to its own route (service.py SEARCH_NOW_POST), never to /act. */
+/** /act's Search now of one title, season or episode goes to its own route (service.py SEARCH_NOW_POST), never to /act. */
 const SEARCH_NOW = "/act/search-now";
 
 /** The bulk bars: their ticked rows ride along as tick boxes (form=), not hidden fields. */

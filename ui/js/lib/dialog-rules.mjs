@@ -23,9 +23,9 @@ export function routeOf(action, base) {
 
 /**
  * The route an in-place press goes to: the pressed button's own formaction when it has one, else the form's action,
- * as routeOf reads it. /act (only a form the server marked: Search now of one title) goes to searchNow, its own
- * route, and only from the form's action, never a button's. "" when the route is not in posts: the form posts as a
- * page.
+ * as routeOf reads it. /act (only a form the server marked: Search now of one title, season or episode) goes to
+ * searchNow, its own route, and only from the form's action, never a button's. "" when the route is not in posts:
+ * the form posts as a page.
  * @param {string} action the form's action attribute
  * @param {string | null | undefined} own the pressed button's formaction attribute, if it has one
  * @param {string} base the page's url base

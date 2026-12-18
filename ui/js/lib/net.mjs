@@ -8,7 +8,7 @@
 
 /**
  * POST routes page script may call: service.py JS_POSTS. Never a write to an app, a client, a file or the config,
- * with one exception the owner approved on 2026-12-18: "/act/search-now", Search now of one title (an arr's search).
+ * with one exception the owner approved on 2026-12-18: "/act/search-now", Search now of one title, season or episode (an arr's search).
  */
 export const JS_POSTS = Object.freeze([
   "/ui/width",

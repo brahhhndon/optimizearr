@@ -143,7 +143,8 @@ The page (service.py) writes only through the gates in docs/write-gates.md. When
   No inline script, no `on…=` attribute. Script writes text, never HTML from a string (the scan in
   tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or `understood`; a write to
   an app, a client, a file or the config never joins it. The one exception, approved by the owner on 2026-12-18: Search
-  now's own route (`SEARCH_NOW_POST`, one title in one library, /act's own code); /act itself never joins.
+  now's own route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act
+  itself never joins.
   CONTRIBUTING.md, "Page script", has the rules.
 
 ## Working on the code

@@ -17,6 +17,9 @@ import test_viewer_rollback as OX  # noqa: E402
 FETCH = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
 JS = dict(FETCH, **{S.SCRIPT_HEADER: "1", "Accept": "application/json"})
 SEARCH = {"do": "search", "instance": "radarr", "item": "12", "title": "Heat", "back": "/fix"}
+# the owner's answer of 2026-12-18: Search season N (one season of one series) and an episode's Search now too
+SEASON = {"do": "search", "instance": "sonarr", "item": "7", "title": "Andor", "season": "2", "back": "/fix"}
+EPISODE = {"do": "episode-search", "instance": "sonarr", "item": "7", "title": "Andor", "episode": "301", "back": "/fix"}
 
 
 def search_form(**kw):
@@ -26,12 +29,21 @@ def search_form(**kw):
 
 # ---------------------------------------------------------------- Search now: the shape
 class SearchShape(unittest.TestCase):
-    def test_only_search_now_of_one_title(self):
+    def test_only_search_now_of_one_title_season_or_episode(self):
         ok = S.search_now_refusal
         self.assertEqual(ok(SEARCH), "")
         self.assertEqual(ok({"do": "search", "instance": "radarr", "item": "12"}), "")
+        self.assertEqual(ok(SEASON), "")
+        self.assertEqual(ok(dict(SEASON, season="0")), "")                  # Specials
+        self.assertEqual(ok(EPISODE), "")
+        for bad in (dict(SEASON, season=""), dict(SEASON, season="*"), dict(SEASON, season="1,2"),
+                    dict(SEASON, season="-1"), dict(SEASON, season="12345"), dict(SEASON, episode="301"),
+                    dict(EPISODE, season="2"), dict(EPISODE, episode="0"), dict(EPISODE, episode="1,2"),
+                    dict(EPISODE, episode=""), {k: v for k, v in EPISODE.items() if k != "episode"},
+                    dict(EPISODE, do="episode-releases"), dict(EPISODE, item="0"), dict(EPISODE, confirmed="1")):
+            self.assertTrue(ok(bad), bad)
         for bad in (dict(SEARCH, do="releases"), dict(SEARCH, do="episode-search"), dict(SEARCH, do="grab"),
-                    dict(SEARCH, do="delete-file"), dict(SEARCH, season="1"), dict(SEARCH, episode="5"),
+                    dict(SEARCH, do="delete-file"), dict(SEARCH, episode="5"),
                     dict(SEARCH, guid="x"), dict(SEARCH, confirmed="1"), dict(SEARCH, understood="1"),
                     dict(SEARCH, item="0"), dict(SEARCH, item="1,2"), dict(SEARCH, item=""),
                     dict(SEARCH, instance=""), dict(SEARCH, instance="../x"), {}):
@@ -46,9 +58,10 @@ class SearchShape(unittest.TestCase):
         season = search_form(season="2", label="Search season 2")
         ia = search_form(do="releases", label="Interactive Search")
         ep = search_form(do="episode-search", episode="9")
-        out = S.inplace_forms(now + season + ia + ep)
+        ep_ia = search_form(do="episode-releases", episode="9")
+        out = S.inplace_forms(now + season + ia + ep + ep_ia)
         forms = re.findall(r"<form\b[^>]*>", out)
-        self.assertEqual([("data-inplace" in f) for f in forms], [True, False, False, False])
+        self.assertEqual([("data-inplace" in f) for f in forms], [True, True, False, True, False])
         self.assertIn("action='/act' data-inplace>", out)             # the form still posts to /act without script
         self.assertNotIn(S.SEARCH_NOW_POST, out)
         # the title page's toolbar button too
@@ -100,6 +113,40 @@ class SearchRoute(TS.Page):
         self.assertEqual(code, 200)
         self.assertEqual(self.ran[1], argv)
 
+    def test_a_season_and_an_episode_run_acts_own_command(self):
+        ck = self.set_password()
+        self.svc.cfg["instances"]["sonarr"] = {"app": "sonarr", "url": "http://s:8989"}
+        code, a = self.js(SEASON, ck)
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertIn("--do=search", self.ran[-1])
+        self.assertIn("--season=2", self.ran[-1])
+        self.assertIn("--item=7", self.ran[-1])
+        code, a = self.js(EPISODE, ck)
+        self.assertEqual(code, 200, a)
+        self.assertIn("--do=episode-search", self.ran[-1])
+        self.assertIn("--episode=301", self.ran[-1])
+        self.assertEqual(len(self.ran), 2)
+        # the same presses through /act run exactly the same commands: one path, arrtool journals each
+        season_argv, ep_argv = self.ran
+        self.svc.act_at.clear()
+        self.assertEqual(self.req("POST", S.ACT_POST, dict(self.origin, **ck), SEASON)[0], 200)
+        self.svc.act_at.clear()
+        self.assertEqual(self.req("POST", S.ACT_POST, dict(self.origin, **ck), EPISODE)[0], 200)
+        self.assertEqual(self.ran[2:], [season_argv, ep_argv])
+        # an episode on a Radarr library: /act's own check refuses it (Service.act_args), nothing is sent
+        code, a = self.js(dict(EPISODE, instance="radarr"), ck)
+        self.assertFalse(a["ok"])
+        self.assertIn("episode", a["error"])
+        self.assertEqual(len(self.ran), 4)
+
+    def test_a_slow_season_search_names_the_season(self):
+        ck = self.set_password()
+        self.svc.cfg["instances"]["sonarr"] = {"app": "sonarr", "url": "http://s:8989"}
+        self.svc.act_start = lambda f, back, fn=None: ("0123456789abcdef", False)
+        self.assertIn("Andor, season 2 was sent", self.js(SEASON, ck)[1]["message"])
+        self.assertIn("Andor, one episode was sent", self.js(EPISODE, ck)[1]["message"])
+
     def test_its_limits_are_acts(self):
         ck = self.set_password()
         self.assertEqual(self.js(SEARCH, ck)[0], 200)
@@ -111,7 +158,8 @@ class SearchRoute(TS.Page):
     def test_refused_shapes_send_nothing(self):
         ck = self.set_password()
         for form in (dict(SEARCH, do="releases"), dict(SEARCH, do="delete-file", file="1", after="search"),
-                     dict(SEARCH, season="1"), dict(SEARCH, guid="g", indexer="1"), dict(SEARCH, extra="1"),
+                     dict(SEARCH, season="x"), dict(SEARCH, guid="g", indexer="1"), dict(SEARCH, extra="1"),
+                     dict(EPISODE, do="episode-releases"), dict(EPISODE, season="1"), dict(EPISODE, episode="0"),
                      dict(SEARCH, instance="nope!"), dict(SEARCH, item="x")):
             code, a = self.js(form, ck)
             self.assertEqual(code, 403, form)
