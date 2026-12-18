@@ -60,7 +60,7 @@ class FixConfirms(unittest.TestCase):
     def test_priority_words(self):
         self.assertEqual(S.FIX_CONFIRM_LABEL["indexer-priority"], "Lower its priority")
         self.assertEqual(S.FIX_HEADINGS["indexer-priority"][0].format(name="X"),
-                         "Try X last in Prowlarr (priority 50, the lowest)?")
+                         "Lower X's priority in Prowlarr to 50, the lowest?")
 
     def _rep(self):
         return {"at": "2026-12-14T20:00:00", "indexer_health": {"rows": [{"id": 4, "name": "Orbit NZB"}]},

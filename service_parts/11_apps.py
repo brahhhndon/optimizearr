@@ -437,7 +437,7 @@ def _fix_words(v):
 FIX_CHANGED_LINK = "<a href='/apps#changed'>Changed from this page</a>"
 FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {lib} the library, {after} the new value
     "indexer-disable": ("Turn off the indexer {name} in Prowlarr?", "Disable it"),
-    "indexer-priority": ("Try {name} last in Prowlarr (priority 50, the lowest)?", "Lower its priority"),
+    "indexer-priority": ("Lower {name}'s priority in Prowlarr to 50, the lowest?", "Lower its priority"),
     "indexer-reject-blocklisted": ("Have {lib} refuse torrents you already blocklisted?", "Turn it on"),
     "delay-protocol": ("Have {lib} prefer {after} when both are found?", "Prefer {after}"),
     "mm-propers": ("Stop {lib} upgrading to Propers and Repacks on its own?", "Set Do not Prefer"),
