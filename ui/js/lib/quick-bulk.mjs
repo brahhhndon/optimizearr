@@ -93,6 +93,9 @@ function buttonName(b) {
   return (b.dataset.qkWords ?? b.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** The event a bar gets when script changed its tick boxes (dialog-inplace.mjs after an in-place press). */
+export const TICKS_CHANGED = "oa-ticks";
+
 /** @param {HTMLInputElement} box */
 function rowHidden(box) {
   return Boolean(box.closest("tr.qk-off"));
@@ -187,6 +190,8 @@ function initBar(form) {
     });
   }
   window.addEventListener("pageshow", update);
+  // an in-place press (dialog-inplace.mjs) unticks the rows it acted on: the count follows
+  form.addEventListener(TICKS_CHANGED, update);
   update();
 }
 
