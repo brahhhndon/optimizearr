@@ -1,0 +1,340 @@
+"""1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Search now's own route (decision 8, the one JS_POSTS
+route that reaches an app: /act's own code, its answer JSON), Place for your own ranks (decision 9), and the bulk
+Hide, review-card Hide, Setup's banner Hide and "No thanks", Run all / Check again, Keep all formats, Score override,
+Decision and Keep/Efficient in bulk. Each keeps its own server check, cap and journal, and works as before without
+the script's header. Offline. Run: python3 -m unittest tests.test_in_place_2 -v"""
+import json, os, re, subprocess, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_settings as TS  # noqa: E402
+import test_viewer_rollback as OX  # noqa: E402
+
+FETCH = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
+JS = dict(FETCH, **{S.SCRIPT_HEADER: "1", "Accept": "application/json"})
+SEARCH = {"do": "search", "instance": "radarr", "item": "12", "title": "Heat", "back": "/fix"}
+
+
+def search_form(**kw):
+    return S.act_form(dict({"do": "search", "instance": "radarr", "item": "12", "title": "Heat",
+                            "label": "Search now"}, **kw), "/fix")
+
+
+# ---------------------------------------------------------------- Search now: the shape
+class SearchShape(unittest.TestCase):
+    def test_only_search_now_of_one_title(self):
+        ok = S.search_now_refusal
+        self.assertEqual(ok(SEARCH), "")
+        self.assertEqual(ok({"do": "search", "instance": "radarr", "item": "12"}), "")
+        for bad in (dict(SEARCH, do="releases"), dict(SEARCH, do="episode-search"), dict(SEARCH, do="grab"),
+                    dict(SEARCH, do="delete-file"), dict(SEARCH, season="1"), dict(SEARCH, episode="5"),
+                    dict(SEARCH, guid="x"), dict(SEARCH, confirmed="1"), dict(SEARCH, understood="1"),
+                    dict(SEARCH, item="0"), dict(SEARCH, item="1,2"), dict(SEARCH, item=""),
+                    dict(SEARCH, instance=""), dict(SEARCH, instance="../x"), {}):
+            self.assertTrue(ok(bad), bad)
+        self.assertEqual(S.script_form_refusal(S.SEARCH_NOW_POST, SEARCH), "")
+        self.assertTrue(S.script_form_refusal(S.SEARCH_NOW_POST, dict(SEARCH, do="refresh")))
+
+    def test_only_search_now_forms_are_marked(self):
+        S.PAGE_AUTH_FN = lambda: True
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        now = search_form()
+        season = search_form(season="2", label="Search season 2")
+        ia = search_form(do="releases", label="Interactive Search")
+        ep = search_form(do="episode-search", episode="9")
+        out = S.inplace_forms(now + season + ia + ep)
+        forms = re.findall(r"<form\b[^>]*>", out)
+        self.assertEqual([("data-inplace" in f) for f in forms], [True, False, False, False])
+        self.assertIn("action='/act' data-inplace>", out)             # the form still posts to /act without script
+        self.assertNotIn(S.SEARCH_NOW_POST, out)
+        # the title page's toolbar button too
+        tb = S.tb_act({"do": "search", "instance": "radarr", "item": "12", "title": "Heat", "label": "Search now"},
+                      "/title/radarr/12", "search")
+        self.assertIn("data-inplace", S.inplace_forms(tb))
+
+
+# ---------------------------------------------------------------- Search now: the route
+class SearchRoute(TS.Page):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        self.svc.cfg["instances"]["radarr"]["app"] = "radarr"
+        self.ran = []
+
+        def run(args, timeout, **kw):
+            self.ran.append(args)
+            return subprocess.CompletedProcess(args, 0, json.dumps({"ok": True, "message": "radarr: search sent for "
+                                                                     "Heat"}) + "\n", "")
+        self.svc.act_runner = run
+
+    def js(self, form, ck, h=JS):
+        code, body, hd = self.req("POST", S.SEARCH_NOW_POST, dict(self.origin, **ck, **h), form)
+        self.assertEqual(hd.get("Content-Type"), "application/json", body)
+        return code, json.loads(body)
+
+    def log(self):
+        p = os.path.join(self.svc.state_dir, "logs", "service.log")
+        return _testenv.read(p) if os.path.exists(p) else ""
+
+    def test_search_now_in_place_runs_acts_own_command(self):
+        ck = self.set_password()
+        code, a = self.js(SEARCH, ck)
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertIn("search sent", a["message"])
+        self.assertEqual(len(self.ran), 1)
+        argv = self.ran[0]
+        self.assertIn("act", argv)
+        self.assertIn("--do=search", argv)
+        self.assertIn("--instance=radarr", argv)
+        self.assertIn("--item=12", argv)
+        self.assertIn("page command act --do=search --instance=radarr --item=12", self.log())
+        # the same press through /act (an API client) runs exactly the same command: one path, arrtool journals it
+        self.svc.act_at.clear()
+        code, _, _ = self.req("POST", S.ACT_POST, dict(self.origin, **ck), SEARCH)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.ran[1], argv)
+
+    def test_its_limits_are_acts(self):
+        ck = self.set_password()
+        self.assertEqual(self.js(SEARCH, ck)[0], 200)
+        code, a = self.js(SEARCH, ck)                     # the same title again inside ACT_EVERY
+        self.assertFalse(a["ok"])
+        self.assertEqual(len(self.ran), 1)
+        self.assertTrue(a["error"])
+
+    def test_refused_shapes_send_nothing(self):
+        ck = self.set_password()
+        for form in (dict(SEARCH, do="releases"), dict(SEARCH, do="delete-file", file="1", after="search"),
+                     dict(SEARCH, season="1"), dict(SEARCH, guid="g", indexer="1"), dict(SEARCH, extra="1"),
+                     dict(SEARCH, instance="nope!"), dict(SEARCH, item="x")):
+            code, a = self.js(form, ck)
+            self.assertEqual(code, 403, form)
+            self.assertFalse(a["ok"])
+            self.assertIn("Nothing was done", a["error"])
+        # two titles in one press
+        two = [("do", "search"), ("instance", "radarr"), ("item", "12"), ("item", "13")]
+        code, body, _ = self.req("POST", S.SEARCH_NOW_POST, dict(self.origin, **ck, **JS), two)
+        self.assertEqual(code, 403)
+        self.assertIn("more than once", json.loads(body)["error"])
+        # a confirm or a danger tick box: never from script
+        for extra in ({"confirmed": "1"}, {"understood": "1"}):
+            code, _, _ = self.req("POST", S.SEARCH_NOW_POST, dict(self.origin, **ck, **JS), dict(SEARCH, **extra))
+            self.assertEqual(code, 403, extra)
+        self.assertEqual(self.ran, [])
+
+    def test_library_checks_are_acts(self):
+        ck = self.set_password()
+        # a library not in the config: Service.act_args refuses it, as on /act
+        code, a = self.js(dict(SEARCH, instance="sonarr4k"), ck)
+        self.assertFalse(a["ok"])
+        self.assertIn("library", a["error"])
+        # a protect-mode library: as /act does (Search now is a one-click command on any library; arrtool's
+        # safe_actions gate decides), the same command
+        self.svc.cfg["instances"]["radarr"]["mode"] = "protect"
+        code, a = self.js(SEARCH, ck)
+        self.assertEqual(code, 200, a)
+        self.assertEqual(len(self.ran), 1)
+
+    def test_no_password_report_only_and_viewer(self):
+        code, a = self.js(SEARCH, {})                     # no page password: these buttons reach the arrs
+        self.assertFalse(a["ok"])
+        self.assertIn("page password", a["error"])
+        ck = self.set_password()
+        self.svc.report_only_on = lambda: True
+        code, a = self.js(SEARCH, ck)
+        self.assertEqual(code, 409)
+        self.assertFalse(a["ok"])
+        self.assertEqual(self.ran, [])
+
+    def test_only_the_page_script_uses_this_route(self):
+        ck = self.set_password()
+        # a person's form, curl or an API client: /act, as ever
+        for h in ({"Accept": "text/html"}, {}):
+            code, _, _ = self.req("POST", S.SEARCH_NOW_POST, dict(self.origin, **ck, **h), SEARCH)
+            self.assertEqual(code, 404, h)
+        # another origin: refused before the login, bearer token or not
+        code, _, _ = self.req("POST", S.SEARCH_NOW_POST, dict(ck, **JS, Origin="http://evil"), SEARCH)
+        self.assertEqual(code, 403)
+        self.assertEqual(self.ran, [])
+        # /act stays out of JS_POSTS: a script's /act is refused as before
+        code, _, _ = self.req("POST", S.ACT_POST, dict(self.origin, **ck, **JS), SEARCH)
+        self.assertEqual(code, 403)
+        self.assertEqual(self.ran, [])
+
+    def test_a_slow_search_says_where_its_result_shows(self):
+        ck = self.set_password()
+        self.svc.act_start = lambda f, back, fn=None: ("0123456789abcdef", False)
+        code, a = self.js(SEARCH, ck)
+        self.assertEqual(code, 200)
+        self.assertTrue(a["ok"])
+        self.assertEqual(a["link"]["href"], S.ACT_WAIT_PATH + "?t=0123456789abcdef")
+
+
+# ---------------------------------------------------------------- the other routes in place
+class Routes(OX.Base):
+    def setUp(self):
+        super().setUp()
+        self.go()
+
+    def js(self, path, form):
+        code, body, hd = self.req("POST", path, dict(self.origin, **JS), form)
+        self.assertEqual(hd.get("Content-Type"), "application/json", (path, body))
+        return code, json.loads(body)
+
+    def test_bulk_hide_in_place(self):
+        form = [("days", "30"), ("back", "/fix"), ("id", "groups:SEV"), ("id", "groups:TAoE")]
+        code, a = self.js(S.BULK_HIDE_POST, form)
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertEqual(a["hidden"], 2)
+        self.assertIn("Hid 2 rows", a["message"])
+        self.assertIn("groups:SEV", self.svc.ignored)
+        self.assertIn("groups:TAoE", self.svc.ignored)
+        # its own checks: a stale days value or nothing ticked, said as JSON, nothing hidden
+        code, a = self.js(S.BULK_HIDE_POST, [("days", "30"), ("back", "/fix")])
+        self.assertFalse(a["ok"])
+        code, a = self.js(S.BULK_HIDE_POST, [("days", "7"), ("id", "groups:X")])
+        self.assertEqual(code, 403)
+        self.assertNotIn("groups:X", self.svc.ignored)
+        # its cap is the handler's: a press over BULK_HIDE_MAX is refused whole
+        many = [("days", "30")] + [("id", f"groups:G{i}") for i in range(S.BULK_HIDE_MAX + 1)]
+        code, a = self.js(S.BULK_HIDE_POST, many)
+        self.assertFalse(a["ok"])
+        self.assertNotIn("groups:G0", self.svc.ignored)
+        # without the header: the redirect, as before
+        code, _, hd = self.req("POST", S.BULK_HIDE_POST, dict(self.origin, Accept="text/html"),
+                               [("days", "30"), ("back", "/fix"), ("id", "groups:Y")])
+        self.assertEqual(code, 303)
+        self.assertIn("msg=", hd["Location"])
+
+    def test_review_card_hide_in_place(self):
+        code, a = self.js("/fix/ignore", {"id": "group:SEV", "days": "30", "review": "group", "i": "3"})
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertEqual(a["link"], {"href": "/fix/review?area=group&i=3", "label": "Next card"})
+        self.assertIn("group:SEV", self.svc.ignored)
+        # without the header: back to the card, as before
+        code, _, hd = self.req("POST", "/fix/ignore", dict(self.origin, Accept="text/html"),
+                               {"id": "group:TAoE", "days": "30", "review": "group", "i": "3"})
+        self.assertEqual(code, 303)
+        self.assertIn("/fix/review?area=group&i=3", hd["Location"])
+
+    def test_setup_no_thanks_in_place(self):
+        code, a = self.js("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"})
+        self.assertEqual(code, 200, a)
+        self.assertEqual(a["message"], S.PHONE_ALERTS_NOTED)
+        self.assertEqual(a["link"]["href"], "/setup")
+        self.assertIn(S.PHONE_ALERTS_ID, self.svc.ignored)
+        # "No private trackers" stays a page load
+        code, a = self.js("/fix/ignore", {"id": S.PRIVATE_TRACKERS_ID, "days": "forever"})
+        self.assertEqual(code, 403)
+        self.assertNotIn(S.PRIVATE_TRACKERS_ID, self.svc.ignored)
+
+    def test_setup_banner_hide_in_place(self):
+        self.svc._setup_progress = (2, 7)
+        code, a = self.js(S.SETUP_HIDE_POST, {})
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertTrue(os.path.exists(os.path.join(self.svc.state_dir, S.SETUP_HIDE_FILE)))
+        # its own refusal, as JSON
+        self.svc._setup_progress = None
+        code, a = self.js(S.SETUP_HIDE_POST, {})
+        self.assertFalse(a["ok"])
+
+    def test_run_all_and_check_again_in_place(self):
+        code, a = self.js("/jobs/run", {"job": "run-all-checks", "back": "/system/tasks"})
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertTrue(set(self.svc.queue) <= set(S.RUN_NOW), self.svc.queue)
+        for n in self.svc.queue:
+            self.assertTrue(S.recheck_ok_job(n), n)
+        code, a = self.js("/jobs/run", {"job": S.RECHECK_APPS, "back": "/"})
+        self.assertIn(code, (200, 400, 429), a)
+        self.assertTrue(set(self.svc.queue) <= set(S.RUN_NOW), self.svc.queue)
+
+    def test_score_and_decision_stage_only(self):
+        cfg_before = _testenv.read(self.svc.config_path)
+        choices = self.svc.change_choices()
+        if choices["decisions"]:
+            key = choices["decisions"][0]
+            code, a = self.js("/changes/decision", {"key": key, "enabled": "on"})
+            self.assertEqual(code, 200, a)
+            self.assertTrue(a["ok"])
+            self.assertIn("Staged", a["message"])
+        lib = next(iter(choices["libraries"]), None)
+        if lib and choices["libraries"][lib]:
+            got = []
+            for k in sorted(choices["libraries"][lib]):      # the first score this ladder takes 7 for
+                code, a = self.js("/changes/score", {"instance": lib, "key": k, "value": "7"})
+                got.append((code, a))
+                if a["ok"]:
+                    break
+            self.assertTrue(got[-1][1]["ok"], got[-1])
+            self.assertTrue(all(c == 400 and not a_["ok"] for c, a_ in got[:-1]))     # refusals said as JSON
+        # a bad value is the handler's refusal, as JSON
+        code, a = self.js("/changes/score", {"instance": "nope", "key": "x", "value": "7"})
+        self.assertFalse(a["ok"])
+        # staging writes the pending files only: the config is the same file
+        self.assertEqual(_testenv.read(self.svc.config_path), cfg_before)
+
+    def test_bulk_stage_refuses_as_its_handler(self):
+        code, a = self.js(S.BULK_POST, [("variant", "Keep"), ("back", "/upgrades")])
+        self.assertFalse(a["ok"])                         # nothing ticked: stage_bulk says so
+        self.assertIn("tick", a["error"])
+        code, a = self.js(S.BULK_POST, [("variant", "Nope"), ("sel", "radarr|1")])
+        self.assertEqual(code, 403)
+
+    def test_never_a_confirm_on_the_new_routes(self):
+        for path, form in ((S.BULK_HIDE_POST, [("days", "30"), ("id", "groups:Z"), ("confirmed", "1")]),
+                           (S.SETUP_HIDE_POST, {"understood": "1"}),
+                           ("/changes/decision", {"key": "x", "enabled": "on", "confirmed": "1"}),
+                           (S.BULK_POST, [("variant", "Keep"), ("sel", "radarr|1"), ("understood", "1")])):
+            code, _, _ = self.req("POST", path, dict(self.origin, **JS), form)
+            self.assertEqual(code, 403, path)
+        self.assertNotIn("groups:Z", self.svc.ignored)
+
+    def test_bulk_forms_may_be_long(self):
+        # a bulk bar's ticked rows: up to the handler's own limit, not SCRIPT_FORM_MAX
+        self.assertEqual(S.SCRIPT_FORM_MAX_FOR[S.BULK_HIDE_POST], S.BULK_HIDE_FORM_MAX)
+        self.assertEqual(S.SCRIPT_FORM_MAX_FOR[S.BULK_POST], S.BULK_FORM_MAX)
+        ids = [("id", f"groups:{'G' * 60}{i}") for i in range(150)]
+        self.assertGreater(len("&".join(f"{k}={v}" for k, v in ids)), S.SCRIPT_FORM_MAX)
+        code, a = self.js(S.BULK_HIDE_POST, [("days", "30")] + ids)
+        self.assertEqual(code, 200, a)
+        self.assertEqual(a["hidden"], 150)
+
+
+class Marking(unittest.TestCase):
+    def test_own_rank_place_is_marked(self):
+        place = ("<form class='inline lgpick' method=post action='/changes/custom-tier'><input type=hidden name='do' "
+                 "value='place'><input type=hidden name='instance' value='radarr'><input type=hidden name='key' "
+                 "value='Mine'><select name=place></select><button class=small>Place</button></form>")
+        self.assertIn("data-inplace", S.inplace_forms(place))
+        # Organize's own row, as the page builds it: Up, Down and Place all in place
+        html_ = S._org_actions({"kind": "own", "key": "Mine", "score": 100},
+                               {"library": "radarr", "places": [("t1", "Tier 1", 200), ("t2", "Tier 2", 50)]})
+        out = S.inplace_forms(html_)
+        self.assertIn("value='place'>", out)
+        self.assertEqual(len(re.findall(r"<form\b[^>]*data-inplace>", out)), 3, out)
+
+    def test_bulk_bars_are_marked(self):
+        bar = S.hide_form("/fix", "/fix", False, area="group")
+        self.assertIn("data-inplace", S.inplace_forms(bar))
+        stage = S.bulk_form("bk", {"radarr": ["Keep"]}, ["radarr"], "/upgrades", section=True)
+        self.assertIn("data-inplace", S.inplace_forms(stage))
+
+    def test_keep_all_and_setup_hide_are_marked(self):
+        keep = S.post_form(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}, "Keep all")
+        rec = S.post_form(S.FMTKEEP_POST, {"all": "recommended"}, "Use the recommendations")
+        out = S.inplace_forms(keep + rec + S.setup_hide_form())
+        self.assertEqual([("data-inplace" in f) for f in re.findall(r"<form\b[^>]*>", out)], [True, False, True])
+
+
+if __name__ == "__main__":
+    unittest.main()

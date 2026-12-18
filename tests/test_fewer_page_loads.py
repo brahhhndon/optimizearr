@@ -29,10 +29,12 @@ def csp_parts(csp):
 # ---------------------------------------------------------------- the shapes script may send
 class Shapes(unittest.TestCase):
     def test_every_route_is_one_the_page_takes(self):
-        for p in S.JS_POSTS:
+        for p in S.JS_POSTS - {S.SEARCH_NOW_POST}:
             self.assertEqual(S.script_form_refusal(p, {"days": "30", "id": "x", "job": "audit", "do": "up",
                                                        "back": "organize", "group": "g", "tier": "lq",
                                                        "name": "n", "theme": "light"}), "", p)
+        self.assertEqual(S.script_form_refusal(S.SEARCH_NOW_POST, {"do": "search", "instance": "radarr",
+                                                                   "item": "1"}), "")
         self.assertTrue(S.script_form_refusal("/changes/discard", {}))
         self.assertTrue(S.script_form_refusal(S.ACT_POST, {"do": "search"}))
 
@@ -41,21 +43,29 @@ class Shapes(unittest.TestCase):
         for d in S.FIX_IGNORE_DAYS:
             self.assertEqual(ok("/fix/ignore", {"id": "a:b", "days": d}), "", d)
         self.assertTrue(ok("/fix/ignore", {"id": "a:b", "days": "3"}))
-        self.assertTrue(ok("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"}))
+        # part 2 (2026-12-18): Setup's "No thanks" and a review card's Hide go in place too; "No private trackers"
+        # (an answer the wizard reads) stays a page load
+        self.assertEqual(ok("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"}), "")
+        self.assertTrue(ok("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "30"}))
         self.assertTrue(ok("/fix/ignore", {"id": S.PRIVATE_TRACKERS_ID, "days": "forever"}))
-        self.assertTrue(ok("/fix/ignore", {"id": "a:b", "days": "30", "review": "groups", "i": "1"}))
+        self.assertEqual(ok("/fix/ignore", {"id": "a:b", "days": "30", "review": "group", "i": "1"}), "")
+        self.assertTrue(ok("/fix/ignore", {"id": "a:b", "days": "30", "review": "nope", "i": "1"}))
+        self.assertTrue(ok("/fix/ignore", {"id": "a:b", "days": "30", "review": "group", "i": "x"}))
 
     def test_run_now_only_read_only_jobs(self):
         for j in S.RUN_NOW:
             self.assertEqual(S.script_form_refusal("/jobs/run", {"job": j}), "", j)
-        for j in ("sweep", "queue-clean", "repair-imports", "run-all-checks", S.RECHECK_APPS, "", "apply"):
+        # part 2: Run all, Check all again and Check again (each queues read-only checks only)
+        for j in ("run-all-checks", "run-all-fix", "run-all-old", "run-all-update", "run-all-fold-0", S.RECHECK_APPS):
+            self.assertEqual(S.script_form_refusal("/jobs/run", {"job": j}), "", j)
+        for j in ("sweep", "queue-clean", "repair-imports", "run-all-sweep", "", "apply"):
             self.assertTrue(S.script_form_refusal("/jobs/run", {"job": j}), j)
 
     def test_ranks_and_staging(self):
         ok = S.script_form_refusal
-        for d in ("up", "down"):
+        for d in ("up", "down", "place"):       # part 2 (decision 9): Place too
             self.assertEqual(ok(S.CTIER_POST, {"do": d, "instance": "radarr", "key": "x"}), "")
-        for d in ("add", "edit", "remove", "place", ""):
+        for d in ("add", "edit", "remove", ""):
             self.assertTrue(ok(S.CTIER_POST, {"do": d}), d)
         self.assertEqual(ok(S.LEGACY_POST, {"key": "k", "instance": "radarr", "place": "t1", "back": "organize"}), "")
         self.assertTrue(ok(S.LEGACY_POST, {"instance": "radarr", "preset": "low", "back": "organize"}))
@@ -63,21 +73,38 @@ class Shapes(unittest.TestCase):
         self.assertEqual(ok("/changes/move", {"group": "SEV", "tier": "t1"}), "")
         self.assertTrue(ok("/changes/move", {"group": "SEV"}))
         self.assertEqual(ok(S.FMTKEEP_POST, {"instance": "radarr", "name": "x", "choice": "keep"}), "")
-        self.assertTrue(ok(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}))
+        self.assertEqual(ok(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}), "")   # Keep all
+        self.assertTrue(ok(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "zero"}))
         self.assertTrue(ok(S.FMTKEEP_POST, {"all": "recommended"}))
+        # the typed Score override and Decision forms; Setup's focused card goes on to Run plan, so it stays a page
+        self.assertEqual(ok("/changes/score", {"instance": "radarr", "key": "x", "value": "5"}), "")
+        self.assertEqual(ok("/changes/decision", {"key": "require_x264_text", "enabled": "on"}), "")
+        self.assertTrue(ok("/changes/decision", {"key": "require_x264_text", "enabled": "on", "then": "plan"}))
+        # the bulk bars: their ticked rows are checked by their handlers
+        self.assertEqual(ok(S.BULK_HIDE_POST, {"back": "/fix"}), "")
+        self.assertEqual(ok(S.BULK_HIDE_POST, {"days": "forever"}), "")
+        self.assertTrue(ok(S.BULK_HIDE_POST, {"days": "7"}))
+        self.assertEqual(ok(S.BULK_POST, {"variant": "Keep"}), "")
+        self.assertTrue(ok(S.BULK_POST, {"variant": "Other"}))
+        self.assertEqual(ok(S.SETUP_HIDE_POST, {}), "")
 
     def test_never_a_write_a_confirm_a_switch_or_a_config_save(self):
         never = (set(S.REPORT_ONLY_POSTS) | set(S.SETTINGS_POSTS) | set(S.OPS_POSTS) | set(S.IMPORT_POSTS) |
                  set(S.BULK_SETUP_POSTS) | set(S.SAFE_MODE_POSTS) |
                  {S.APPLY_POST, S.ACT_POST, S.WIZARD_POST, S.WEBHOOK_POST, S.BUNDLE_POST, S.CONFIG_POST, S.REC_POST,
-                  S.FIX_BULK_ACT_POST, "/changes/plan", "/changes/discard", "/changes/remove", S.BULK_POST,
-                  S.CONVERT_POST, S.TEMPLATE_POST, "/changes/profile", "/changes/decision", "/changes/score",
-                  S.BULK_HIDE_POST, S.SETUP_HIDE_POST, "/login", "/logout"})
+                  S.FIX_BULK_ACT_POST, "/changes/plan", "/changes/discard", "/changes/remove",
+                  S.CONVERT_POST, S.TEMPLATE_POST, "/changes/profile", "/login", "/logout"})
         self.assertEqual(S.JS_POSTS & never, set())
-        # every one is a route the page takes, and each writes only this tool's state or a staged change
-        for p in S.JS_POSTS - {S.WIDTH_POST, S.THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep"}:
+        # every one is a route the page takes, and each writes only this tool's state or a staged change, but the one
+        # exception the owner approved on 2026-12-18: Search now's own route (an arr's search, /act's own code)
+        own_state = {S.WIDTH_POST, S.THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", S.BULK_HIDE_POST,
+                     S.SETUP_HIDE_POST}
+        for p in S.JS_POSTS - own_state - S.JS_APP_WRITES:
             self.assertIn(p, S.CHANGE_POSTS, p)
             self.assertEqual(S.RECHECK_POSTS[p][1], S._STAGES_ONLY, p)
+        for p in own_state:
+            self.assertEqual(S.RECHECK_POSTS[p][0], (), p)
+        self.assertEqual(S.JS_APP_WRITES, frozenset({S.SEARCH_NOW_POST}))
 
 
 class Marking(unittest.TestCase):
@@ -92,7 +119,8 @@ class Marking(unittest.TestCase):
         apply_ = S.post_form(S.APPLY_POST, {"plan": "x"}, "Apply…")
         out = S.inplace_forms(hide + setup + run + run_all + up + add + typed + apply_)
         forms = re.findall(r"<form\b[^>]*>", out)
-        self.assertEqual([("data-inplace" in f) for f in forms], [True, False, True, False, True, False, False, False])
+        # part 2: Setup's "No thanks" and Run all go in place too
+        self.assertEqual([("data-inplace" in f) for f in forms], [True, True, True, True, True, False, False, False])
         self.assertNotIn("data-dialog", out)
 
     def test_dialog_marks_only_act_confirms(self):
@@ -157,19 +185,20 @@ class Routes(OX.Base):
             self.assertIn("msg=", hd["Location"])
 
     def test_a_shape_script_may_not_send_is_refused_and_nothing_changes(self):
-        for path, form in (("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"}),
-                           ("/fix/ignore", {"id": "groups:SEV", "days": "30", "review": "groups", "i": "0"}),
-                           ("/jobs/run", {"job": "run-all-checks"}), ("/jobs/run", {"job": "queue-clean"}),
+        for path, form in (("/fix/ignore", {"id": S.PRIVATE_TRACKERS_ID, "days": "forever"}),
+                           ("/fix/ignore", {"id": "groups:SEV", "days": "30", "review": "groups", "i": "x"}),
+                           ("/jobs/run", {"job": "run-all-nope"}), ("/jobs/run", {"job": "queue-clean"}),
                            (S.CTIER_POST, {"do": "add", "instance": "radarr", "key": "x"}),
                            (S.LEGACY_POST, {"instance": "radarr", "preset": "low", "back": "organize"}),
-                           (S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}),
+                           (S.FMTKEEP_POST, {"all": "recommended"}),
+                           ("/changes/decision", {"key": "require_x264_text", "enabled": "on", "then": "plan"}),
                            ("/changes/move", {"group": "SEV"})):
             code, a = self.js(path, form)
             self.assertEqual(code, 403, (path, form))
             self.assertFalse(a["ok"])
             self.assertIn("Nothing was done", a["error"])
-        self.assertEqual(self.svc.ignored.get(S.PHONE_ALERTS_ID), None)
-        self.assertNotIn("run-all-checks", self.svc.queue)
+        self.assertEqual(self.svc.ignored.get(S.PRIVATE_TRACKERS_ID), None)
+        self.assertNotIn("queue-clean", self.svc.queue)
         self.assertEqual(self.svc.changes_status()["describe"], [])
 
     def test_script_never_confirms_on_these_routes(self):

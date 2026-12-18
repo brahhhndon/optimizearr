@@ -199,16 +199,28 @@ class JsPosts(unittest.TestCase):
 
     def test_this_release_lists_only_decision_4(self):
         # PR 4: page width. PR 7 (fewer page loads), from decision 4: Hide / Show again, Run now, Stop upgrade search,
-        # Ranks → Organize's Up and Down, Changes staging. Search now is /act (an arr's search): it stays a form
-        # decision 7 (1.1.0): the header's theme switch, a cookie like width
-        self.assertEqual(S.JS_POSTS, frozenset({S.WIDTH_POST, S.THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep",
+        # Ranks → Organize's Up and Down, Changes staging. Part 2 (the owner's answers of 2026-12-18): Search now's own
+        # route, bulk Hide, Setup's banner Hide, Score override, Decision and Keep/Efficient in bulk. Decision 7: the
+        # header's theme switch, a cookie like width
+        self.assertEqual(S.JS_POSTS, frozenset({S.WIDTH_POST, S.THEME_POST, "/fix/ignore", "/jobs/run",
+                                                "/api/stop-sweep",
                                                 S.CTIER_POST, S.LEGACY_POST, "/changes/move", S.FMTKEEP_POST,
-                                                "/changes/overlay"}))
+                                                "/changes/overlay", S.SEARCH_NOW_POST, S.BULK_HIDE_POST,
+                                                S.SETUP_HIDE_POST, "/changes/score", "/changes/decision",
+                                                S.BULK_POST}))
         # none of them deletes, applies, discards, plans or saves the config; staging never reaches an arr
-        for p in ("/changes/discard", "/changes/plan", S.APPLY_POST, S.BULK_POST, S.CONVERT_POST, S.TEMPLATE_POST,
-                  "/changes/profile", "/changes/score", "/changes/decision", "/changes/remove", S.BULK_HIDE_POST,
-                  S.SETUP_HIDE_POST):
+        for p in ("/changes/discard", "/changes/plan", S.APPLY_POST, S.CONVERT_POST, S.TEMPLATE_POST,
+                  "/changes/profile", "/changes/remove", S.ACT_POST):
             self.assertNotIn(p, S.JS_POSTS, p)
+
+    def test_search_now_is_the_one_app_write(self):
+        # the owner approved one exception on 2026-12-18 (decision 8): Search now's own route. Every other JS_POSTS
+        # route writes only this tool's state or a staged change: its re-check entry is () (a page write that
+        # reaches an app is "act", "section" or "page-write", or names the checks it re-runs)
+        self.assertEqual(S.JS_APP_WRITES, frozenset({S.SEARCH_NOW_POST}))
+        self.assertEqual({p for p in S.JS_POSTS if S.RECHECK_POSTS[p][0] != ()}, {S.SEARCH_NOW_POST})
+        self.assertNotEqual(S.SEARCH_NOW_POST, S.ACT_POST)
+        self.assertNotIn(S.ACT_POST, S.JS_POSTS)
 
     def test_script_sent(self):
         self.assertEqual(S.script_sent({}), "")
@@ -258,8 +270,10 @@ class Gate(OX.Base):
     def test_script_is_refused_everywhere_else(self):
         js = dict(self.FETCH, **{S.SCRIPT_HEADER: "1"})
         for path, form in (("/logout", {"confirmed": "1"}), ("/logout", {}), (S.APPLY_POST, {}),
-                           (S.ACT_POST, {"do": "search"}), (S.BULK_HIDE_POST, {"id": "x", "days": "30"}),
-                           (S.SETUP_HIDE_POST, {}), ("/changes/discard", {}), ("/changes/plan", {}),
+                           (S.ACT_POST, {"do": "search"}), (S.ACT_POST, {"do": "search", "instance": "radarr",
+                                                                        "item": "1"}),
+                           (S.FIX_BULK_ACT_POST, {"id": "x", "kind": "search"}),
+                           ("/changes/remove", {"index": "0"}), ("/changes/discard", {}), ("/changes/plan", {}),
                            ("/settings/test", {}), ("/login", {"token": "x"})):
             for h in (js, {S.SCRIPT_HEADER: "1"}, self.FETCH, dict(self.FETCH, **{"Sec-Fetch-Mode": "cors"})):
                 code, body, _ = self.post(path, form, **h)

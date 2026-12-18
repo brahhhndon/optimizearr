@@ -3078,6 +3078,7 @@ SETUP_STEP_PAGE = {"page password": "/settings?tab=login", "config edited": "/se
 PRIVATE_TRACKERS_ID = "setup:private-trackers"      # "No private trackers" on Setup: kept with the hidden To fix rows
 PRIVATE_TRACKERS_HREF = "/settings?tab=rules&amp;open=queue_clean#int-queue_clean"
 PHONE_ALERTS_ID = "setup:phone-alerts"              # 1.0.7: "No thanks" on Setup's optional alerts step
+PHONE_ALERTS_NOTED = "Noted: no phone alerts. Add one any time on Settings → Notifications."
 
 
 def setup_sweep_warning(cl, turning_on=False, na=None):
