@@ -62,7 +62,7 @@ class MediaDefault(unittest.TestCase):
 
     def test_p2_5_empty_card_one_column(self):
         h = page("/media?server=plex")
-        self.assertIn("class='empty msempty'", h)
+        self.assertIn("<section class=msempty>", h)
         self.assertIn("section.empty.msempty>:is(p,ul,details){text-align:left", S.CSS)
 
 

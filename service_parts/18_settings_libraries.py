@@ -2862,8 +2862,9 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         any_btn = any(undo_button(f["journal"], path=f["path"]).startswith("<form") for f in files)
         th = "<table class=jtab><tr><th>Run</th><th>Changes</th><th>Undo</th></tr>"
         runs = [f"<section><h2>{_e(HISTORY_RUNS_TITLE)}</h2>{th}" if kind == "undo" else
-                f"<details class=jruns id=runs{' open' if any_btn else ''}><summary>{_e(HISTORY_RUNS_ALL)} "
-                f"<span class=mut>({len(files)})</span></summary><section>{th}"]
+                # review3 C19: the fold is its card's heading (section.fold), as on every other page, not above it
+                f"<section class='fold jruns' id=runs><details{' open' if any_btn else ''}><summary><h2>"
+                f"{_e(HISTORY_RUNS_ALL)} <span class=mut>({len(files)})</span></h2></summary>{th}"]
         for i, f in enumerate(files):
             if i == HISTORY_RUNS_SHOWN and kind != "undo":
                 runs.append(f"</table><details class=hmore><summary>Older runs ({len(files) - i})</summary>{th}")
@@ -2881,7 +2882,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             runs.append(f"<tr id={run_row_id(f['journal'])}><td>{journal_html(f['journal'])}{warn}</td>"
                         f"<td>{f.get('writes', f['rows'])}</td><td>{cell}</td></tr>")
         runs.append("</table>" + ("</details>" if len(files) > HISTORY_RUNS_SHOWN and kind != "undo" else "")
-                    + "</section>" + ("" if kind == "undo" else "</details>"))
+                    + ("</section>" if kind == "undo" else "</details></section>"))
         if kind == "undo":
             out.append("".join(runs))
         else:

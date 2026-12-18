@@ -254,7 +254,7 @@ class Activity(unittest.TestCase):
             shown = "<th>Run</th><th>Changes</th><th>Undo</th>" in h
             self.assertEqual(shown, k in ("", "write") or (k == "undo" and "queue-2026" in h), k)
         h = S.render_history(EV, "", files=files, cmd=lambda a: "x")
-        self.assertIn(f"<summary>{S.HISTORY_RUNS_ALL} <span class=mut>(1)</span></summary>", h)
+        self.assertIn(f"<summary><h2>{S.HISTORY_RUNS_ALL} <span class=mut>(1)</span></h2></summary>", h)
         self.assertNotIn("Journals and their undo", h)
 
     def test_undo_tab_without_fold(self):

@@ -257,7 +257,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("Tick them", lead)
         self.assertNotIn("settings?tab=schedule", lead)                  # the card owns the Schedule step
         self.assertIn("how to turn it on is under Plex date fix, below", lead)
-        card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
+        card = h.split("<section class=msempty>", 1)[1].split("</section>", 1)[0]
         self.assertIn("Pick them on <a class=nw href='" + S._e(S.PLEX_SECTIONS_HREF)
                       + "'>Settings → Integrations → Plex</a>", card)
         self.assertNotIn("the card", card)                               # "the card" read as this card

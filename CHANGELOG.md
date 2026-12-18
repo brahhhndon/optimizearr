@@ -230,6 +230,16 @@ to an arr or a client, and nothing turns itself on.
 - Tasks: a job is three lines: its name, one line of what it does, then More, its log and Schedule.
 - Settings → Rules → Torrent jobs reads in short lines, with the mover script case under More about this.
 - What if says "Read only: nothing is changed." on the What if tab and in Ranks' card alike.
+- Media servers: the Plex (and Jellyfin / Emby) date fix card is an ordinary left-aligned card, without the empty
+  circle that looked like a stuck spinner. Its off button is solid, not dashed.
+- To fix: a "What to do" box folded by Read more shows whole lines only.
+- Title pages: the title keeps its space when the head buttons wrap. Interactive Search looks like its neighbors.
+- Organize: the rows you can move are as tall as the others, with their buttons on the name's line. A long name wraps
+  beside the drag grip.
+- Small alignment fixes: Schedule's "recommended" pill, a Suggestions row with a rank list, the score range on
+  Templates, the Queue's head row at middle widths, a phone's Setup next step and the "i" beside a phone page title.
+- Fold spacing: Profiles' last three folds, Activity's runs fold (now its card's heading), the fold after a list on
+  Settings → Rules and the help under a switch on Settings → General.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

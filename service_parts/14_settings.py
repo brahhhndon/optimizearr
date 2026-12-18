@@ -1500,9 +1500,9 @@ def render_media(d, note="", err=""):
     if not sn and not lr and not (u and u.get("command")):
         # nothing yet in any of the three: one empty-state card, one line each, as on Plex's page
         del out[mark:]
-        ic = _e(empty_icon("/media"))
+        # review3 A1: an ordinary card (left-aligned, a heading bar), not the centered empty state with its circle
         sj = jobs.get("media-snapshot") or {}
-        out.append(f"<section class='empty msempty'><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
+        out.append("<section class=msempty>"
                    f"<h2>{_e(sv)} date fix</h2><p>Puts an upgraded title's added date back in {_e(sv)}, so it "
                    f"doesn't show as new. Nothing has been written to {_e(sv)} yet, so there is nothing to undo. To use it:</p>"
                    "<ul class=help>"
@@ -1671,11 +1671,10 @@ def render_plex(d, cmd=None, note="", err=""):
     if not sn and not d.get("last_run") and not u:
         # nothing yet in any of the three: one empty-state card, one line each, not three gray boxes
         del out[mark:]
-        ic = _e(empty_icon("/media"))
-        out.append(f"<section class='empty msempty'><span class=eic style='--ic:url(/ui/{ic}.svg)' "
-                   "aria-hidden=true></span><h2>Plex date fix</h2><p>Puts an upgraded title's added date back "
+        # review3 A1: an ordinary card (left-aligned, a heading bar), not the centered empty state with its circle
+        out.append("<section class=msempty><h2>Plex date fix</h2><p>Puts an upgraded title's added date back "
                    "in Plex, so it doesn't show as new. Nothing has been written to Plex yet, so there is nothing to "
-                   "undo:</p><ul class=help>"
+                   "undo.</p><ul class=help>"
                    + (ms_pick_libraries_li("Plex", PLEX_SECTIONS_HREF) if d.get("sections_set") is False else
                       f"<li>{_e(plex_snapshot_words(jobs.get('plex-snapshot') or {}, now))}</li>")
                    + "<li>No run recorded yet: each Plex date fix run, dry or applied, is listed here.</li></ul>"
