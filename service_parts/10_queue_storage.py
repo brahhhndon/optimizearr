@@ -527,7 +527,9 @@ def _storage_hogs(d, q):
                                               for i, r in enumerate(page_rows))
     out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs data-oa=virt><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
-               sort_th("hours", "hours", sort, dd, href, "num") + sort_th("GB/h", "gbh", sort, dd, href, "num") +
+               # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
+               sort_th("run time (h)", "hours", sort, dd, href, "num") +
+               sort_th("GB per hour", "gbh", sort, dd, href, "num") +
                sort_th("score", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")

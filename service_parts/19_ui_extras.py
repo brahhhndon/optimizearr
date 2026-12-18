@@ -1126,7 +1126,9 @@ def _num_or_none(v):
 def render_load_report(rep, job=None):
     """Indexers → RSS load per library (the load-report job's last report): how often each library asks its indexers
     for new releases, how much it grabbed in 30 days, and the idle ones, where RSS can be turned off in the arr"""
-    head = "<section id=rss-load><h2>RSS load per library</h2>"
+    # E36: RSS in one plain line, said before anything uses the word
+    head = ("<section id=rss-load><h2>RSS load per library</h2><p class=help>RSS is the list of new releases each "
+            "indexer publishes. Radarr and Sonarr read it every few minutes and grab a match without a search.</p>")
     if not isinstance(rep, dict):
         if not job:
             return ""

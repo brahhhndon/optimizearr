@@ -212,7 +212,8 @@ class IndexersPage(unittest.TestCase):
         h = S.render_fleet_indexers(self.fleet())
         self.assertNotIn("<th>disabled till</th>", h)
         self.assertNotIn("<th>flags</th>", h)
-        self.assertIn("The same for every indexer, so not a column: none backed off by Prowlarr; no failed queries; "
+        self.assertIn("The same for every indexer, so not a column: none backed off by Prowlarr (switched off for a while after "
+                      "failures); no failed queries; "
                       "no answer times; no flags.", h)
         self.assertIn("<th>enabled</th>", h)                           # one is off: the column stays
         self.assertIn("<b>Turned off in Prowlarr (1)</b>", h)

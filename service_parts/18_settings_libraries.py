@@ -1517,7 +1517,7 @@ def backup_now_html(job):
 def restore_button(name, inst, protected=()):
     """Restore…: one backup, one library. Its confirm page shows the dry run first."""
     if inst in protected:
-        return "<span class=mut>read only</span>"
+        return "<span class=mut>Read only</span>"              # a status word: capital R (E36)
     return (f"<form class=inline method=post action='{RESTORE_POST}'><input type=hidden name=backup value='{_e(name)}'>"
             f"<input type=hidden name=instance value='{_e(inst)}'><button class=sm "
             f"aria-label='Restore {_e(inst)} from {_e(name)}'>Restore…</button></form>")
@@ -4854,7 +4854,7 @@ def whole_days(d):
 
 # C23 (1.0.8): what a left-out column said, once, above its table (any other column: "<heading>: <value> for each")
 IX_SAME_WORDS = {"enable": lambda v: "all enabled" if v == "yes" else "all turned off",
-                 "till": lambda v: "none backed off by Prowlarr" if v == "-" else f"disabled till {v}",
+                 "till": lambda v: "none backed off by Prowlarr (switched off for a while after failures)" if v == "-" else f"disabled till {v}",
                  "flags": lambda v: "no flags" if v == "-" else f"flags: {v}",
                  "fails": lambda v: "no failed queries" if v.startswith("0") else f"failed queries: {v} each",
                  "avg": lambda v: "no answer times" if v == "-" else f"average answer time: {v} each",

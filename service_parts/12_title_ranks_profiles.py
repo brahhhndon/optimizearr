@@ -609,7 +609,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     pills = [f"<span class='pill p-mut'>{_e(lib)}</span>"]
     if res.get("protected"):
         pills.append("<a class='pill p-mut' href='/help#read-only-and-managed' title='Read only: the tool never "
-                     "changes its settings; the page still sends safe commands'>read only</a>")
+                     "changes its settings; the page still sends safe commands'>Read only</a>")
     if res.get("profile"):
         pills.append(f"<span class='pill p-run'>{_e(arrtool.base_of(res['profile']))}</span>" +
                      (f" <span class='pill {'p-ok' if variant == 'Efficient' else 'p-find'}'>{_e(VARIANT_PILL_WORDS.get(variant, variant))}</span>"
@@ -1942,7 +1942,7 @@ def render_profiles(d, note="", err=""):
                        + "</span></h2></summary>")
         if lb.get("protected"):
             # where the mode is changed, one link away
-            out.append("<p><span class='pill p-mut'>read only</span> <span class=mut>Its profiles are "
+            out.append("<p><span class='pill p-mut'>Read only</span> <span class=mut>Its profiles are "
                        "never written, so nothing can be staged here. Change that on <a class=nw href='/settings?tab=libraries"
                        f"#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → Libraries</a>.</span></p>")
         elif lb.get("mode") == "addon":

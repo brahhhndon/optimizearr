@@ -106,8 +106,8 @@ class AmberMeansNeedsYou(unittest.TestCase):
 class NeutralStatesAreGray(unittest.TestCase):
     def test_2_2_read_only_and_plain_waits_are_not_amber_on_the_big_demo(self):
         prof = get(DEMO.port, "/profiles")[1]
-        self.assertNotRegex(prof, r"pill p-find'[^>]*>read only")
-        self.assertRegex(prof, r"pill p-mut'[^>]*>read only")
+        self.assertNotRegex(prof, r"pill p-find'[^>]*>[Rr]ead only")
+        self.assertRegex(prof, r"pill p-mut'[^>]*>Read only")             # a status word (E36)
         q = get(DEMO.port, "/queue")[1]
         self.assertNotRegex(q, r"pill p-find'[^>]*>waiting to unpack")
         self.assertRegex(q, r"pill p-find'[^>]*>strike 2 of 3")      # a strike is a warning: it stays amber
