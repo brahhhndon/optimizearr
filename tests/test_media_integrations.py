@@ -391,7 +391,7 @@ class PlayingWarnings(unittest.TestCase):
                       {"title": "Other <b>", "year": 2001, "instance": "radarr", "size": 1e9, "path": "/m/O"}],
              "recycle": {"radarr": "/recycle"}, "total": 2e9}
         html = S.render_ls_delete_confirm("delete", p, ["radarr|1"], False)
-        self.assertIn("Playing right now</b>: Heat on Jellyfin", html)
+        self.assertIn("Playing right now</b>:<ul class=alist><li>Heat on Jellyfin</li>", html)
         self.assertNotIn("Other &lt;b&gt; on", html)
         S.NOW_PLAYING_FN = lambda wait=False: None
         self.assertNotIn("Playing right now", S.render_ls_delete_confirm("delete", p, ["radarr|1"], False))

@@ -1864,9 +1864,13 @@ BROKEN_DOWN = {"radarr-4k": "<urlopen error [Errno 111] Connection refused>",
                "sonarr-4k": "HTTP 401 Unauthorized",
                "sonarr-anime": "GET /api/v3/system/status: HTTP 500 Internal Server Error"}
 BROKEN_ARR_STOP = "STOP: not found / not reachable: radarr-4k (connection refused)"   # the down library's own line
-BROKEN_VERIFY_SUMMARY = ("VERIFY FAILED - the sweep is locked. Why: radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, "
-                         "expected 4860 (and 1 more)")
-BROKEN_VERIFY_LINES = ["  FAIL radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, expected 4860",
+BROKEN_VERIFY_SUMMARY = ("VERIFY FAILED - the sweep is locked. Why: radarr: live differs from desired (1 change(s)); "
+                         "run plan + apply first (and 3 more)")
+# two libraries out of step with the plan (Apply not pressed yet) and two test releases that scored wrong: Broken now
+# lists them one library a line (1.0.10)
+BROKEN_VERIFY_LINES = ["  FAIL radarr: live differs from desired (1 change(s)); run plan + apply first",
+                       "  FAIL sonarr: live differs from desired (3 change(s)); run plan + apply first",
+                       "  FAIL radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, expected 4860",
                        "  FAIL sonarr: Severance.S01E01.1080p.WEB.x265-SEV scored 0, expected 4860",
                        BROKEN_VERIFY_SUMMARY]
 # 1.0.5: Plex refuses its token, so Media servers shows a failed Plex check and Leaving Soon a failed sync, each with

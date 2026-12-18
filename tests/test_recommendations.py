@@ -122,12 +122,16 @@ class Pick(unittest.TestCase):
                        "seen now: 5 grabs in sonarr-a (last 7 days)"), cu["warns"])
         # the part the warning is seen for overlaps, as its "Or keep it" link says
         self.assertEqual(cu["parts"], ["queue cleaning"])
-        # the other way round names the part the warning was seen for (queue cleaning), not only what is on
+        # the other way round offers turning off only what is on (1.0.10, 32): queue cleaning, the part the warning
+        # was seen for, is off already, so the card says so instead of offering to turn it off
         r2 = S.app_recs({"service": {"jobs": {"sweep": {"enabled": True}}}}, LIBS,
                         queue_rep(loop("sonarr-a", (MARKED, 5))), snaps, seen)
         self.assertEqual([x[0] for x in r2["shown"][0]["instead"]],
-                         ["Or keep it, and turn Optimizearr's queue cleaning off",
-                          "Or keep it, and turn Optimizearr's upgrade search off"])
+                         ["Or keep it, and turn Optimizearr's upgrade search off"])
+        self.assertEqual(r2["shown"][0]["off"], ["queue"])
+        h2 = S.rec_card_html(r2["shown"][0])
+        self.assertNotIn("turn Optimizearr&#x27;s queue cleaning off", h2)
+        self.assertIn("Optimizearr&#x27;s queue cleaning is already off here.", h2)
         # Overlaps here names the same two parts, one a line
         self.assertEqual(r2["shown"][0]["parts"], ["queue cleaning", "upgrade search"])
         h = S.rec_card_html(r2["shown"][0])
