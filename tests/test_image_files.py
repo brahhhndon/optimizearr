@@ -179,6 +179,19 @@ class ImageFiles(unittest.TestCase):
                 missing.append(f"{f}:{line} {path}/…")
         self.assertEqual(missing, [], "read at run time but not copied into the image")
 
+    def test_the_image_ships_no_dev_tools(self):
+        # tools/ holds contributor scripts (generate.py, vendor_js.py fetches npm tarballs, layout_check.py drives
+        # Chrome): run from a clone, never read at run time, so the image leaves them out
+        self.assertFalse([s for s in copied() if s.split("/")[0] in ("tools", "dev", "tests", "docs")])
+        rules = ignore_rules()
+        for p in ("tools/generate.py", "tools/vendor_js.py", "tools/layout_check.py", "tools/import_corpus.py",
+                  "tools/make_demo_posters.py"):
+            self.assertTrue(ignored(p, rules), p)
+        self.assertEqual([f"{f}:{line}" for f, line, lits, _ in runtime_joins() if lits and lits[0] == "tools"], [])
+        for f in RUNTIME + ("arrtool_main.py", "statedb.py"):
+            src = _testenv.source_text(os.path.join(ROOT, f))
+            self.assertNotRegex(src, r"(?m)^\s*(?:import tools\b|from tools\b)", f)
+
     def test_nothing_reads_tests_or_docs_at_run_time(self):
         bad = [f"{f}:{line} {'/'.join(lits)}" for f, line, lits, _ in runtime_joins()
                if lits and lits[0] in ("tests", "docs", "private", "deploy")]

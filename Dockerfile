@@ -16,7 +16,6 @@ COPY service_parts/ ./service_parts/
 COPY LICENSE NOTICE ./
 COPY LICENSES/ ./LICENSES/
 COPY data/ ./data/
-COPY tools/ ./tools/
 COPY config/instances.example.json config/overlay.example.json ./config/
 COPY config/examples/media-servers.json ./config/examples/
 COPY unraid/icon.svg unraid/icon.png unraid/logo.svg ./unraid/
