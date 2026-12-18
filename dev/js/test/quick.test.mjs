@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { capOf, countWords, rangeOf, sizeWords } from "../../../ui/js/lib/quick-bulk.mjs";
 import { COPYABLE, copyText } from "../../../ui/js/lib/quick-copy.mjs";
-import { AUTO_GO, fieldFor, getUrl, guardsUnsaved } from "../../../ui/js/lib/quick-forms.mjs";
+import { AUTO_GO, fieldFor, getUrl, guardsUnsaved, selectChanged } from "../../../ui/js/lib/quick-forms.mjs";
 import { nextWidth, WIDTH_PATH } from "../../../ui/js/lib/quick-header.mjs";
 import { FLASH_FLAGS, withoutFlash } from "../../../ui/js/lib/quick-menus.mjs";
 import {
@@ -141,4 +141,21 @@ test("copy: commands and paths, as one line", () => {
   assert.equal(copyText("  python3 /app/arrtool.py\n  plan "), "python3 /app/arrtool.py plan");
   assert.equal(copyText("/mnt/user/​media­/x.mkv"), "/mnt/user/media/x.mkv");
   assert.ok(COPYABLE.includes("code.cmd"));
+});
+
+test("a select showing its first option with none marked selected is not a change", () => {
+  /** @param {boolean[]} sel @param {boolean[]} def @param {object} [more] */
+  const s = (sel, def, more = {}) => ({
+    multiple: false,
+    ...more,
+    options: sel.map((v, i) => ({ selected: v, defaultSelected: def[i] })),
+  });
+  assert.equal(selectChanged(s([true, false, false], [false, false, false])), false);
+  assert.equal(selectChanged(s([false, true, false], [false, false, false])), true);
+  assert.equal(selectChanged(s([false, true], [false, true])), false);
+  assert.equal(selectChanged(s([true, false], [false, true])), true);
+  assert.equal(selectChanged(s([false, false], [false, false], { size: 4 })), false);
+  assert.equal(selectChanged(s([true, false], [false, false], { size: 4 })), true);
+  assert.equal(selectChanged(s([true, true], [true, false], { multiple: true })), true);
+  assert.equal(selectChanged(s([true, false], [true, false], { multiple: true })), false);
 });

@@ -56,6 +56,26 @@ function fieldText(el) {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
 }
 
+/**
+ * Whether a select's choice differs from the one the page was sent with. A single select with no option marked
+ * selected shows its first option, whose defaultSelected is still false: that is the page's own choice, not a change
+ * (comparing each option's selected with defaultSelected flagged every such select, and the page asked before
+ * leaving when nothing was touched).
+ * A list box (size over 1) with none marked shows none selected.
+ * @param {{multiple: boolean, size?: number, options: ArrayLike<{selected: boolean, defaultSelected: boolean}>}} sel
+ */
+export function selectChanged(sel) {
+  const opts = Array.from(sel.options);
+  if (sel.multiple) {
+    return opts.some((o) => o.selected !== o.defaultSelected);
+  }
+  let want = opts.findIndex((o) => o.defaultSelected);
+  if (want < 0) {
+    want = opts.length && !((sel.size || 0) > 1) ? 0 : -1;
+  }
+  return opts.findIndex((o) => o.selected) !== want;
+}
+
 /** @param {HTMLFormElement} form */
 function changed(form) {
   for (const el of Array.from(form.elements)) {
@@ -78,10 +98,8 @@ function changed(form) {
         return true;
       }
     } else if (el instanceof HTMLSelectElement) {
-      for (const o of Array.from(el.options)) {
-        if (o.selected !== o.defaultSelected) {
-          return true;
-        }
+      if (selectChanged(el)) {
+        return true;
       }
     }
   }
