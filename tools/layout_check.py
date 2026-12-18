@@ -122,12 +122,81 @@ SKIP_PATH = re.compile(r"^/(?:logout|login|api/|metrics\b|healthz\b|ui/|img/|__)
                        r"ico|woff2|txt|gz|xml)$")
 SKIP_QUERY = re.compile(r"(?:^|&)(?:download|format|fmt)=")
 
+# an element's place among its siblings, as the selector path writes it when there are several of its kind
+_N = r"(?::nth-of-type\(\d+\))?"
+
 # Intentional cases: (rule, page regex, selector regex, reason). Each must say why the layout is right as it is.
+# A wall is allowed only for fixed help prose (the same words on every server, read on purpose), never for text built
+# from a list of libraries, titles, items or errors: that is broken into lines in service.py instead (1.0.10, 36)
 ALLOWLIST = [
     ("wall", r"^/system/tasks", r"details\.jmore > div",
      "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
     ("wall", r".", r"details\.hcmd > p",
      "the paragraph under a Command line fold that says what the command does: help prose, opened on purpose"),
+    # --- help folds: prose behind a fold the reader opens to read it
+    ("wall", r".", r"details\.fq(?:\.\w+)*" + _N + r" > span\.fhelp" + _N + r"\Z",
+     "a setting's help behind its ? fold: fixed prose the reader opens on purpose"),
+    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|mmcause|lsrules|what|setup)" + _N + r" > (?:p|dl > dd|ul(?:\.\w+)* > li|"
+     r"form\.frow > span\.hint)",
+     "a help fold (how it works, More, why, what it changes, setup): fixed prose the reader opens on purpose"),
+    ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut",
+     "the estimate fold's fixed notes on how the estimate is made (a promise it is not, the 5-file minimum)"),
+    ("wall", r"^/changes", r"section#apply > details > p",
+     "the Command line fold's fixed words on where to run the apply command"),
+    # --- field help under a setting, shown with it
+    ("wall", r".", r"\.fhelp" + _N + r"\Z",
+     "a setting's field help under the field: fixed prose read while setting it"),
+    ("wall", r"^/settings", r"(?:p|ul|ol)\.help" + _N + r"(?: > li" + _N + r"(?: > div\.recnote)?)?\Z",
+     "Settings' help lines (what a card does, how to recover a lost password, what a found app is): fixed prose"),
+    ("wall", r"^/settings", r"div#sw-[\w-]+ > p\Z",
+     "a Keep it fixed switch's fixed explanation of what turning it on does"),
+    ("wall", r"^/settings", r"section#what-sent > (?:p\.mut|ul > li" + _N + r")\Z",
+     "the notifications card's fixed list of what is always sent and what each level means"),
+    ("wall", r"^/settings", r"details#int-queue_clean > form > p\.mut\.qcnotitle\Z",
+     "queue cleaning's fixed note on downloads the arr can't link to a title"),
+    ("wall", r"^/settings", r"span\.mut\.kwhere\Z",
+     "where to find a key in its app: fixed steps, one short sentence in a narrow cell"),
+    ("wall", r"^/system/about", r"details#lost-password > ol\.help > li",
+     "the lost-password fold's fixed steps"),
+    ("wall", r"^/tiers", r"section#legacy > (?:ul\.help > li|div\.lgpre > p\.mut)",
+     "Ranks' fixed explanation of legacy labels and the low-ranks preset"),
+    # --- a job's description where jobs are set
+    ("wall", r"^/(?:settings|media|plex)", r"tr(?:#job-[\w-]+)?" + _N + r" > td" + _N + r" > div\.v > div\.mut" + _N +
+     r"\Z",
+     "a job's description next to its switch: fixed prose saying what it reads or changes, said once in full here"),
+    # --- What to do and What it means: fixed advice for a kind of problem
+    ("wall", r".", r"div\.howto > div" + _N + r" > p",
+     "a section's What it means / What to do: fixed explanation of that kind of problem"),
+    ("wall", r"^/(?:fix|title)", r"> div\.(?:fxone|mut\.fxadv)" + _N + r"\Z",
+     "a row's What to do: fixed advice for its kind of problem (advice over 480 characters is shown as steps)"),
+    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v\Z",
+     "a What to do band over the rows it covers: fixed advice for that kind of problem"),
+    ("wall", r"^/apps", r"^tr#r-f-[\w-]+ > td:nth-of-type\(3\) > div\.v\Z",
+     "a finding's What it means column: the fixed meaning of that check, the same for every library"),
+    ("wall", r"^/queue", r"div\.recnote\Z",
+     "a recommendation's fixed words under a grab loop's reason"),
+    ("wall", r"^/system/tasks", r"div\.mut\.oldres" + _N + r"\Z",
+     "the fixed note that a run's result is from before the last Apply"),
+    # --- a page's or section's fixed introduction
+    ("wall", r"^/help", r"(?:dl\.gloss > dd|section#start > p" + _N + r")\Z",
+     "Help's glossary definitions and how-to paragraphs: the page is read for them"),
+    ("wall", r"^/queue", r"section#q-[\w-]+ > details > p\.mut" + _N + r"\Z",
+     "a Queue section's fixed introduction (what it lists, when it was read, what it never does)"),
+    ("wall", r"^/what-if", r"section > p\.mut" + _N + r"\Z",
+     "What if's fixed introduction to libraries, Tier 7 and reading the estimate"),
+    ("wall", r"^/apps", r"(?:section#bulk > p\.mut|section#recommendations > details > p\.help)" + _N + r"\Z",
+     "an Apps section's fixed introduction"),
+    ("wall", r"^/indexers", r"(?:section#groups > details|section#results) > p\.mut" + _N + r"\Z",
+     "an Indexers section's fixed note on where its counts come from"),
+    ("wall", r"^/changes", r"(?:section#summary > p\.mut|div#add" + _N + r"(?: > details\.hfold)? > form\.frow > "
+     r"span\.hint)" + _N + r"\Z",
+     "Changes' fixed notes: what the rank formats found in a library are, how a score override works"),
+    ("wall", r"^/profiles", r"section#lib-[\w-]+ > details > p\.mut" + _N + r"\Z",
+     "the fixed note that the config sets none of these settings for this library"),
+    ("wall", r"^/search", r"section#(?:lanes > p|safety > details > p)\.mut" + _N + r"\Z",
+     "the upgrade search's fixed notes on where daily limits are set and what a static connection skips"),
+    ("wall", r"^/explain", r"section#sandbox > p\.mut" + _N + r"\Z",
+     "the sandbox's fixed introduction"),
 ]
 
 
@@ -815,8 +884,10 @@ def check(m, overlap=True):
 
 def allowed(f, allowlist=None):
     """the allowlist entry's reason when f is intentional, else None"""
+    # the selector is matched as it is and without its :nth-of-type() places, so an entry names the structure only
+    bare = re.sub(r":nth-of-type\(\d+\)", "", f["sel"])
     for rule, page, sel, reason in (ALLOWLIST if allowlist is None else allowlist):
-        if rule == f["rule"] and re.search(page, f["page"]) and re.search(sel, f["sel"]):
+        if rule == f["rule"] and re.search(page, f["page"]) and (re.search(sel, f["sel"]) or re.search(sel, bare)):
             return reason
     return None
 

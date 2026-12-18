@@ -13011,9 +13011,10 @@ def searches_today(state, when=None):
 
 # the static connection's caveat, one sentence for the command line and the page (sweep_guards: only the cache, mover
 # and parity guards need the local or ssh-discovery connection)
-STATIC_GUARDS_WORDS = ("Static connection: the cache, mover and parity checks (Unraid's) don't run; the download "
-                       "queue, quiet hours, your search caps, indexer failures, SABnzbd's queue, arr health, running "
-                       "commands and the root folders' free space still pause the upgrade search.")
+# (1.0.10: under 220 characters, so it is one short block wherever the page shows it)
+STATIC_GUARDS_WORDS = ("Static connection: Unraid's cache, mover and parity checks don't run; the download queue, "
+                       "quiet hours, search caps, indexer failures, SABnzbd's queue, arr health, running commands and "
+                       "free space still pause searches.")
 
 
 def sweep_guards(model, clients, sw, state=None):

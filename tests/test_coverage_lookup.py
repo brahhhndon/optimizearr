@@ -109,7 +109,7 @@ class Page(unittest.TestCase):
         self.assertIn("<li>Free Solo (2018)</li>", h)
         self.assertNotIn("none; IMDb: none", h)
         # Found by: one way a line
-        self.assertIn("<span class=mut>Found by:</span><br><span class=mut>TMDb 36657: none</span><br>", h)
+        self.assertIn("<span class='mut ln'>Found by:</span><span class='mut ln'>TMDb 36657: none</span>", h)
 
     def test_a_title_found_one_way_shows_each_way(self):
         c = {"only_4k_titles": ["A (2000)", "B (2001)"], "app": "radarr",
@@ -117,7 +117,8 @@ class Page(unittest.TestCase):
                                 "TMDb 2: none; IMDb: tt9; folder: none; title and year: none"]}
         h = S.coverage_lookup_html(c, "4k", "radarr", 12)
         self.assertIn("<li>A (2000)</li>", h)
-        self.assertIn("<li>B (2001)<br><span class=mut>TMDb 2: none</span><br><span class=mut>IMDb: tt9</span>", h)
+        self.assertIn("<li><span class=ln>B (2001)</span><span class='mut ln'>TMDb 2: none</span>"
+                      "<span class='mut ln'>IMDb: tt9</span>", h)
 
     def test_no_titles_no_fold(self):
         c = dict(T.coverage("radarr", [], HD), uhd="binhex-radarr4k", hd="binhex-radarr", app="radarr")
