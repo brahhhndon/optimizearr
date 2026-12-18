@@ -21,10 +21,7 @@ header.top a.pill.runpill.rp-job::before{width:12px;height:13px;border-radius:0;
 .howto p{max-width:110ch}
 table.fixt :is(div.fxone,div.fxadv){margin-top:6px;padding:6px 10px;background:var(--surf2);border:0;border-left:3px solid var(--line2);font-size:13px}
 form.bulk span.bsall{display:block;flex:1 1 100%;width:100%;margin:6px 0 0;text-align:left}
-/** 13: on a phone the heading row's "checked … Check again" goes on the line under the title (indented to it), so the
-    title keeps its width */
-@media (max-width:760px){section.fold>details>summary:has(>.fxsum){flex-wrap:wrap}
-section.fold>details>summary>.fxsum{flex:1 0 100%;margin:4px 0 0;padding-left:24px}}
+/** 13: on a phone the heading row's check goes under the title: 25-review2-layout.css (item 12) */
 /** 18: the formats map: a score and its label share a line (a format scored the same in every profile is one line,
     "-10,000 in all 3 profiles"), and the formats the plan leaves alone fold under one count after the ones it changes */
 table.wmap td:nth-child(2){white-space:nowrap}
