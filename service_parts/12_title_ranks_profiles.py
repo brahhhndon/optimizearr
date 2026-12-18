@@ -1401,7 +1401,7 @@ def lang_form_words(lb):
     if not rows:
         return ("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide); this library "
                 "has no scored profile with a language, so every profile is left as it is.")
-    now = "; ".join(f"{p.get('name')}: " + ("Any already" if str(p.get("language")) == "Any" else
+    now = ". ".join(f"{p.get('name')}: " + ("Any already" if str(p.get("language")) == "Any" else
                                              f"{p.get('language')} now, Apply sets Any") for p in rows)
     return (f"{now}. Set by Optimizearr in the scored profiles (the language formats decide); other profiles are "
             "left as they are.")
@@ -2045,7 +2045,7 @@ def render_profiles(d, note="", err=""):
                 out.append(f"<p class=mut>Your config sets none of these settings for this library. Apply still sets "
                            f"the format scores in {_e(', '.join(sp))} (the scored "
                            f"{'profile' if len(sp) == 1 else 'profiles'})"
-                           + (", with " + _e(" and ".join(extra)) if extra else "") + "; it leaves the cutoff, "
+                           + (", with " + _e(" and ".join(extra)) if extra else "") + ". It leaves the cutoff, "
                            "allowed qualities, delay and release profiles as they are.</p>")
             else:
                 out.append("<p class=mut>Your config manages none of these for this library: the tool leaves its "

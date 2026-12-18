@@ -22,7 +22,7 @@ HTTPS and on `localhost`.
 
 Three things, whichever proxy you use:
 
-1. **Your host name in `service.allowed_hosts`.** Settings → General → Advanced: other host names, one a line (for
+1. **Your host name in `service.allowed_hosts`.** Settings → General → Advanced: other names for this page, one a line (for
    example `optimizearr.example.com`). Any other name gets "Unknown host name" (421).
 2. **The browser's host name passed on unchanged.** Buttons check that the browser's `Origin` matches the `Host` the
    page sees. Every example below keeps the `Host` header, which is each proxy's default.
@@ -126,7 +126,7 @@ If something is off:
 
 | What you see | Why | Fix |
 |---|---|---|
-| **Unknown host name** (421) | The name isn't in `service.allowed_hosts` | Add it on Settings → General → Advanced: other host names |
+| **Unknown host name** (421) | The name isn't in `service.allowed_hosts` | Add it on Settings → General → Advanced: other names for this page |
 | A button answers **403** | The proxy changed the `Host` header, so it no longer matches the browser's `Origin` | Keep the proxy's default `Host` (nginx: `proxy_set_header Host $host;`; on a port other than 443, `$http_host`) |
 | The plain HTTP line stays on Settings | The page doesn't trust the proxy's `X-Forwarded-Proto` | List the proxy in `service.trusted_proxy` (above) |
 | Logins from everyone wait after a few wrong passwords | Every request seems to come from the proxy's one address | The same: list the proxy in `service.trusted_proxy` |

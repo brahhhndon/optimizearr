@@ -1724,8 +1724,8 @@ PAGE_INTRO = {
                "them now."),
     "Profiles": ("Each library's quality, delay and release profiles as Radarr/Sonarr have them now, next to what "
                  "this tool's config asks for.",
-                 "Read them; to have the tool manage one, stage it below. It goes live only through Changes: plan, "
-                 "read, Apply. Read only libraries can't be staged here."),
+                 "Read them. To have the tool manage one, stage it below. It goes live only through Changes (plan, "
+                 "read, Apply). Read only libraries can't be staged here."),
     "Rank ladder": ("Every rank this tool sorts releases by, highest score first, with the groups in it and the score "
                     "in each variant profile. Read only.",
                     "Find a group; its chip opens What if, to see what moving it would change."),

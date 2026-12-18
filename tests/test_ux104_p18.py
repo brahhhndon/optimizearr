@@ -249,7 +249,7 @@ class ProfilesPage(unittest.TestCase):
         self.assertEqual(S.profile_lang_words(lb, lb["live"]["quality"][0]), "Original; Apply sets Any")
         self.assertEqual(S.profile_lang_words(lb, lb["live"]["quality"][2]), "English")          # not scored
         form = S.profile_forms(lb)
-        self.assertIn("HD: Original now, Apply sets Any; HD · Keep: Any already. Set by Optimizearr in the scored "
+        self.assertIn("HD: Original now, Apply sets Any. HD · Keep: Any already. Set by Optimizearr in the scored "
                       "profiles", form)
         self.assertEqual(S.profile_tool_changes(lb), [("HD", "Upgrades", "no", "yes"), ("HD", "Language",
                                                                                          "Original", "Any")])

@@ -4266,10 +4266,10 @@ def _render_config_tab(tab, v, auth):
         out.append(width_field(getattr(PAGE_PREFS, "wide", False)))
         out.append("<input type=hidden name=update_check_shown value=1><label class=tick><input type=checkbox class=sw "
                    "name=update_check" + (" checked" if v.get("update_check") else "") + "> Look for a new release "
-                   "once a day</label>" + help_line("One request a day to api.github.com for the latest release; "
-                                                    "nothing about your server is sent. About shows the answer.")
+                   "once a day</label>" + help_line("One request a day to api.github.com for the latest release. "
+                                                    "Nothing about your server is sent. About shows the answer.")
                    .replace("<span class=fhelp>", "<p class='mut relhelp'>").replace("</span>", "</p>"))
-        out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other host names"
+        out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other names for this page"
                    + (f" ({len(v.get('allowed_hosts') or [])} set)" if hosts else "") + "</summary>"
                    "<label>Other host names<br><textarea name=allowed_hosts rows=3 cols=40>" + _e(hosts)
                    + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "
@@ -5317,7 +5317,7 @@ def render_folders_form(v):
             for k, r in list(saved.items())[:50] if not str(k).startswith("_")) + "</ul>"
     return ("<section id=folders><h2>Folders</h2><p class=mut>Where the arrs' folders are inside this container, so "
             "the Storage check, the File integrity scan and quarantine can read the files." +
-            ("" if pm else " Not set yet: those three say so until it is.") + "</p>"
+            ("" if pm else " Until you set them, those three say they have nothing to read.") + "</p>"
             "<p class=help>Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data). Right: the "
             f"same folder as this container sees it, through the template's Media share path ({MEDIA_MOUNT}). "
             f"Example: <code>/data = {MEDIA_MOUNT}</code></p>" + tip +
@@ -5459,7 +5459,7 @@ def render_connection_form(v):
                                           for m, lbl in opts) + "</select></label>"
             "<label class=connlocal>Your Unraid server's IP <input name=conn_host size=20 maxlength=253 "
             f"value='{_e(host)}'>" + help_line(
-                "Local only. The address the arrs' published ports answer on, e.g. 192.168.1.10; discovery uses it "
+                "Local only. The address the arrs' published ports answer on, e.g. 192.168.1.10. Discovery uses it "
                 "with each port.") +
             "</label><label class=connlocal>Appdata folder <input name=conn_appdata size=30 maxlength=250 "
             f"value='{_e(appdata)}'>" + help_line(
