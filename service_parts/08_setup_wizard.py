@@ -2863,6 +2863,9 @@ def wiz_map_fate(f):
         t = f"The ladder's format of this name. The plan changes it: {why}."
     if fate == "deleted" and not why:
         t = "Deleted."
+    if fate == "ladder" and not wiz_map_no_change(f):
+        # review 3 (B6): already the ladder's format, but a profile's score for it changes ("600 → 800" beside it)
+        t = "Already the ladder's. Its score changes to the ladder's."
     return word, t.format(to=str((f or {}).get("to") or "the ladder's format"), why=why)
 
 
@@ -2984,11 +2987,13 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                     name = str(f["name"])
                     fate = f.get("fate")
                     if fate in ("renamed", "deleted"):
-                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Let the tool take it over, or Keep mine separate, on Changes</a>"
-                              if fmt_anchor(pd, n, name) != "formats" else "")
+                        # review 3 (B6): the cell names where to choose; the choices are said once, under the tables
+                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}' title='Let the tool take it over, or "
+                              f"Keep mine separate'>Choose on Changes →</a>" if fmt_anchor(pd, n, name) != "formats"
+                              else "")
                     elif fate == "kept_scored":
-                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Keep it scored as it is, or Stop scoring it, "
-                              "on Changes</a>")
+                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}' title='Keep it scored as it is, or "
+                              "Stop scoring it'>Choose on Changes →</a>")
                     elif fate == "held_delete":
                         ch = "<a href='/changes#add'>Delete unused formats: a decision on Changes</a>"
                     else:
@@ -3002,7 +3007,9 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                                 f"<td>{ch}</td></tr>")
             if rows:
                 # the formats the plan changes (or that have a note) first, then the ones it leaves alone, folded
-                sec.append("<table class=wmap><tr><th>Format</th><th>Score now → after</th><th>What the plan does"
+                # review 3 (B6): every library's table has the same column widths, so the cards line up
+                sec.append("<table class=wmap><colgroup class=wmcols><col class=wm-f><col class=wm-s><col class=wm-d>"
+                           "<col class=wm-c></colgroup><tr><th>Format</th><th>Score now → after</th><th>What the plan does"
                            "</th><th>Change it</th></tr>" + "".join(rows) + "</table>")
             if same_rows:
                 sec.append(f"<details class=wsame{'' if rows else ' open'}><summary>"
@@ -3043,8 +3050,9 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                    "<p><a class=btn href='/changes#plan'>Read the plan on Changes →</a></p></section>")
     out.append("<p><a href='/wizard?done=1'>← Back to the wizard's summary</a></p>")
     # the heading is the words of the links that lead here (Setup, the wizard's summary)
+    # review 3 (B6): Setup's Steps link here, so the Steps tab is the one marked (not "Setup wizard")
     return page("Setup wizard", "".join(out), refresh=10 if busy else False,
-                h1=SETUP_MAP_WORDS, current="/wizard", doc_title=SETUP_MAP_WORDS)
+                h1=SETUP_MAP_WORDS, current="/setup", doc_title=SETUP_MAP_WORDS)
 
 
 LOG_EXTRA = ("sweep", "service", "plan", "apply", "page-write", "cfcache")

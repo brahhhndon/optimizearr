@@ -827,13 +827,15 @@ VARIANT_DOES = {"Keep": "Keep this copy: the file you have stops being replaced.
                 "Efficient": "Efficient: this title prefers smaller files."}
 
 
-def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, only=None, current=(), staged=()):
+def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, only=None, current=(), staged=(),
+                    short=False):
     """"Stage: Keep this copy" / "Stage: Efficient (prefer smaller)" for a title, where that library takes them (ov: overlay_choices).
     The page resolves the TVDB/TMDB id itself when the form comes back; these fields only name the title.
     only: the one variant a row is about (a watch row's Keep or Efficient), never the other's button. On a title
     page (back): current, the variants already in effect for it (its profile, or its library's overlay list), get no
     button; staged, the ones waiting on Changes, a "waiting on Changes →" pill instead; and one line says what each
-    does"""
+    does. short: a list's rows, where one line above says what Efficient does: the button names it only
+    ("Stage: Efficient"), so 25 rows don't each repeat "(prefer smaller)" (review 3, B8)"""
     if not ov or instance not in ov:
         return ""
     if only:
@@ -862,7 +864,8 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         return ("<div class=ovb>" + " ".join(bits) + "</div>" +
                 f"<p class=mut>{_e(' '.join(x for x in does if x))}</p>")
         # what waits on Changes is said once, in the flash the press comes back with
-    return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v), f"Stage: {VARIANT_BUTTON.get(v, v)}",
+    words = VARIANT_WORDS if short else VARIANT_BUTTON
+    return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v), f"Stage: {words.get(v, v)}",
                                                    "small") for v in ov[instance]) + "</div>"
 
 
@@ -4409,11 +4412,11 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if n_ < 2:
                 return ""                       # a band over one row: nothing to select all of
             if select_all == f"{a}:{gk}":
-                return (f" <a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
+                return (f"<a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
                         f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")
             sep_ = "&" if "?" in sel_base else "?"
             more_ = " on this page" if band_all[i["fix"]] > n_ else ""
-            return (f" <a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"
+            return (f"<a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"
                     f"Select all {n_} in this group{more_}</a>")
 
         def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid):
@@ -4528,8 +4531,11 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
             if not shared and not per_row and not alone and i["fix"] != last:
                 # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
-                out.append(f"<tr class=grp><td colspan=3><b>What to do:</b> {advice_steps_html(i['fix'])}"
-                           f"{fix_area_cmd(a, i['fix'])}{band_select(i)}</td></tr>")
+                # review 3 (B1): a band is a sub-heading row over its rows (not a second boxed What to do), its
+                # "Select all N in this group" at its right, the same place in every group
+                out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx><b>What to do:</b> "
+                           f"{advice_steps_html(i['fix'])}{fix_area_cmd(a, i['fix'])}</div>{band_select(i)}</div>"
+                           "</td></tr>")
                 last = i["fix"]
             # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
             advice = f"<div class='mut fxadv'><b>What to do:</b> {advice_lines_html(i['fix'])}</div>" if per_row else ""

@@ -125,6 +125,7 @@ class PhoneRules(unittest.TestCase):
         st, h = get(DEMO.port, "/wanted")
         self.assertEqual(st, 200)
         self.assertLess(h.index("<form class=wsel"), h.index("class='mut wzero'"))
+        self.assertLess(h.index(" id=missing"), h.index("class='mut wzero'"))   # review 3: under the list
         self.assertIn("form.wsel+p.wzero", css())
         # E36: the empty libraries said plainly, and the date column says which dates it holds
         self.assertIn("<p class='mut wzero'>No missing titles in ", h)

@@ -240,6 +240,19 @@ to an arr or a client, and nothing turns itself on.
   Templates, the Queue's head row at middle widths, a phone's Setup next step and the "i" beside a phone page title.
 - Fold spacing: Profiles' last three folds, Activity's runs fold (now its card's heading), the fold after a list on
   Settings → Rules and the help under a switch on Settings → General.
+- To fix: a group's What to do in the middle of a list is a sub-heading row, with Select all for that group at its
+  right. A row's own What to do is as wide as the row, and row buttons sit on the title's line.
+- Narrow columns: Queue's Why column is wider (a Fake row's Remove and blocklist… is under More). Upgrade search's
+  kinds and daily limits, Profiles' "on Apply" and the title page's Files table no longer wrap a word a line.
+- The formats map marks the Steps tab, says "Choose on Changes →" in each row, and lines up every library's table.
+  A ladder format whose score changes no longer says "No change".
+- Storage: the headline says one fact a line, the row button is "Stage: Efficient" (what it does is said once above
+  the table), and its tabs look like every other page's. On a phone the Quality value lines up, and a library's name
+  never breaks at its hyphen.
+- Wanted: the headline comes first, the list switch and Sort share one row, and "No missing titles in …" is under
+  the list.
+- Phone: Sort rows scroll on one row with "Default" in the keys' size. Short head rows and Trends' toggles wrap
+  instead of cutting a word. Queue's Needs you folds why a Usenet download has no Import….
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
