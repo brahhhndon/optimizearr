@@ -181,6 +181,21 @@ to an arr or a client, and nothing turns itself on.
   column "release or air date"; Activity log's All changes and Job writes, with empty kinds in one line; LQ said in
   full on new groups; Storage's run time and GB per hour headings; what RSS and "backed off" mean on Indexers;
   "Read only" capitalized as a status word.
+- Organize: the line where upgrades stop after the next Apply is a dashed line with an "after Apply" pill, not text
+  on stripes. Your own and legacy rows are as tall as the others, their buttons on the name's line.
+- A time like "2 h ago" never breaks between the number and its unit.
+- The page head's buttons fit inside the head band, lined up with the links beside them.
+- Phone: a strip that scrolls sideways fades clearly at its edge, also when the browser asks for less motion. Report
+  only's "?" stays on its line, the Storage pager is one row, To fix puts "checked …" under a section's title,
+  Profiles' library chips give their change pill room, and Trends' chart toggles are one scrolling row each.
+- Sortable column headings have one look everywhere (gray, the sorted one with its arrow), and Profiles' column heads
+  no longer look like links. A phone's Sort row marks "Default" when no column is sorted.
+- Upgrade search's kind names, rank names, episode titles and Profiles' Set by Optimizearr column get more room.
+- Queue: a row's buttons sit at the top with its state, and the Fake row's buttons stay on one line. Changes' format
+  rows put their buttons at the top too.
+- Folds have one spacing and one left edge. The Plex date fix card is one left-aligned column. "Keep this fixed" is the
+  size of the row's other actions. Activity shows a run's result in the Result column. Jump to's list is as wide as
+  its box. Settings → General's update check has its help right under the switch.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

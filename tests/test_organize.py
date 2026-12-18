@@ -309,7 +309,8 @@ class Staging(CH.Base):
         self.assertEqual([(c["at"], bool(c.get("ghost"))) for c in lines], [(10000, False), (5600, True), (2200, False)])
         g = S._org_cut_html(lines[1])
         self.assertIn("class='cutrow ghost'", g)
-        self.assertIn("After the next Apply, upgrades stop at 5,600", g)
+        self.assertIn("<b>Upgrades stop at 5,600</b></span> <span class='pill p-warn'>after Apply</span>", g)
+        self.assertNotIn("data-cut", g)                                  # the drag preview reads live lines only
         self.assertIn("Radarr/Sonarr has 10,000 today.", g)
         # not read yet: no ghost (the config's own number is the line)
         self.assertEqual(len(S._org_cut_lines([dict(cuts[0], read=False)])), 1)

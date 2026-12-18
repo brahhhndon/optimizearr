@@ -2130,12 +2130,12 @@ def history_unit_html(u, now, libs, runs=()):
            f" <span class='mut hchg'>· {_e(e['doing'])}</span>" if e.get("title") and e.get("doing") else "")
         + " · " + (OK_PILL if e["result"] == "ok" else f"<span class={'bad' if e.get('bad') else 'mut'}>"
                    f"{history_result_html(e)}</span>") + "</li>" for e in es)
-    return (f"<tr class=hrun><td>{when_text(es[0]['at'], now)}</td><td>write</td><td colspan=2>"
+    # review 2 (19): the run's result sits in the Result column, as a single entry's does, never inside What
+    return (f"<tr class=hrun><td>{when_text(es[0]['at'], now)}</td><td>write</td><td>"
             f"<details class=hrun{' open' if bad else ''}><summary><b>{_e(journal_words(j))}</b> · "
-            f"{plural(len(es), 'change')}{_e(where)}"
-            + f" · {history_run_result(es)}</summary><ul class='alist hrows'>{inner}</ul></details>"
+            f"{plural(len(es), 'change')}{_e(where)}</summary><ul class='alist hrows'>{inner}</ul></details>"
             + (f"<div class=mut><a href='#{run_row_id(j)}'>Its undo ↑</a></div>" if j in runs else "")
-            + "</td></tr>")
+            + f"</td><td class=hres>{history_run_result(es)}</td></tr>")
 
 
 def _stamp_iso(name):
@@ -3371,7 +3371,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append("<div class=acts id=suggested>" + act_form({"do": "indexer-suggested", "target": stamp,
                                                   "label": f"Set the suggested priorities ({n_set})…"},
                                                  "/indexers", "small pri")
-                   + f" <a href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep this fixed</a>"
+                   + f" <a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep this fixed</a>"
                    + (f" <span class=mut>sets all {plural(n_set, 'suggestion')}, also the ones the filter hides"
                       "</span>" if hid else "") + "</div>")
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
