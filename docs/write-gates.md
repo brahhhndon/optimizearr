@@ -2011,6 +2011,26 @@ starting app said it, and the arr may have applied the write.
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and
     `sweep --preview` / `search-report` list what each would search first. A file a search can't fix is only listed,
     for the owner's own **Replace file…**. The bad-file lane's 90-day rest is `sweep-meta.json` only.
+  - **Pack first** (1.0.10, only with `sweep.skip_file_only` on; Sonarr, the `x264` and `cf_score` lanes): a season
+    whose files the last audit flagged (`file-only-penalty.json`, matched by file id) are some but not all of the
+    files that make it a target. The sweep reads the season's releases (`GET /release?seriesId=&seasonNumber=`, the
+    arr's interactive search, one search against the caps) and grabs the best approved full-season pack (`fullSeason`
+    true, its own season; by score, then the arr's order; at `decisions.sweep_min_tier` or better when that is set):
+    `POST /release {guid, indexerId}` through `sweep_pack_grab`. Gate in the client: `Client._pack_grab_write`,
+    exactly that method, path and two keys, the one body bound right before the send (a guid of 1 to 2,000 characters,
+    an integer indexer id), a Sonarr library that isn't protected, never a page command; while it is bound nothing
+    else may be sent. With no such pack, one `EpisodeSearch` with only the unflagged episodes' ids (a second search
+    against the caps; none with `sweep_min_tier`, which an episode search would bypass), and never a `SeasonSearch`
+    (Sonarr would search each episode inside it and take the flagged one again). Every file flagged: skipped as before;
+    flagged rows it can't map to the season's files or episodes: the whole season skipped, and the words say why. The
+    caps (batch, `max_searches_per_hour`, `max_searches_per_day`) need room for both searches before it starts, and
+    every sweep guard runs first. Right before each send it reads again that `sweep.skip_file_only` is still on in the
+    config file, the audit's list still flags the same files and the season's files are the ones planned; if not,
+    nothing is sent (held before the interactive search, nothing counted). Journal: the sweep's journal, a
+    `pack-first` attempt row before the grab, then ok / error / unknown, with the series id and name, season, release
+    title, indexer id and score, and a short hash of the guid (never the guid). `sweep --preview` and `why-not` say
+    which seasons go pack first and which episodes would be searched, and never call `/release`. Undo: none, like any
+    grab; the arr's own History and Blocklist. It never deletes or blocklists anything.
   - **On a protected library** (only one the owner lists in `sweep.protected_libraries`; the config check refuses a
     managed one): the missing and cutoff lanes only, never x264, cf_score or a fix lane. `Client._sweep_search_write` lets that
     library's client send exactly `MoviesSearch {movieIds: [one]}`, `EpisodeSearch {episodeIds: [one or two]}` or
