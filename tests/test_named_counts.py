@@ -95,13 +95,15 @@ class Badges(C.ServiceBase):
         svc.apply_result = {}
         svc.plan_tool_moved = lambda: False
         svc.after_update = lambda: None
-        self.assertEqual(svc.changes_badge(), (3, "warn", "3 changes planned, not applied yet"))
+        self.assertEqual(svc.changes_badge(), (3, "warn", "3 changes planned, not applied yet: the plan's summary on "
+                                                         "Changes lists them", "/changes#summary"))
 
     def test_changes_badge_one_step_says_so(self):
         svc = self.service(jobs={})
         svc.plan_result = {}
         svc.after_update = lambda: {"plan": True}
-        n, _c, words = svc.changes_badge()
+        n, _c, words, href = svc.changes_badge()
+        self.assertEqual(href, "/changes#plan")
         self.assertEqual(n, 1)
         self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan and Apply")
 

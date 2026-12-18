@@ -649,7 +649,7 @@ class ApplyConfirm(unittest.TestCase):
         pd = {"libraries": [self.lib(f"lib-{i}") for i in range(7)], "foreign": SIX}
         h = S.apply_confirm_text({"plan": ""}, pd, {}, staged=[e])
         self.assertIn("<h2>Apply Require x264 in the name (35 changes in 7 libraries)?</h2>", h)
-        self.assertIn("<b>You staged:</b> Turn on: Require x264 in the name", h)
+        self.assertIn("<b>You staged:</b></p><ul class=alist><li>Turn on: Require x264 in the name</li>", h)
         self.assertLess(h.index("You staged"), h.index("Plan is current"))
         # 1.0.9 item 17: the counts, then the names on a line of their own as chips
         self.assertIn("<b>In each of the 7 libraries</b> (lib-0, lib-1, lib-2, lib-3, lib-4, lib-5, lib-6): 5 formats "

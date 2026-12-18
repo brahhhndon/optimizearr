@@ -212,8 +212,10 @@ class StatusTidyTest(unittest.TestCase):
         body, _ = S.problem_html("verify failed", "Config check failed: a-radarr: 10 test releases didn't score as "
                                  "expected; a-sonarr: 5 test releases didn't score as expected. The upgrade search "
                                  "waits until it passes.")
-        self.assertIn("<span class=vlist><span>a-radarr: 10 test releases", body)
-        self.assertIn("<span>a-sonarr: 5 test releases", body)
+        # 1.0.10: one library a line, the library as a chip
+        self.assertIn("<span class=vlist><span class=vrow><span class=chip>a-radarr</span> <span>10 test releases "
+                      "scored wrong</span>", body)
+        self.assertIn("<span class=chip>a-sonarr</span> <span>5 test releases scored wrong</span>", body)
         self.assertIn("<span class=vlast>The upgrade search waits until it passes.</span>", body)
 
     def test_verify_failed_one_library_stays_one_line(self):

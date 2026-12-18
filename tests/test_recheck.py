@@ -408,7 +408,9 @@ class Pages(Base):
         b = self.svc.nav_state()["badges"]["/changes"]
         self.assertEqual(b[:2], (1, "warn"))
         nav = S.nav_html("/", badges={"/changes": b})
-        self.assertIn("class='n warn' title='1 change staged, not applied yet'", nav)
+        # 1.0.10 (16): it names the change it counts, and opens the staged list
+        self.assertIn("class='n warn' title='1 change staged, not applied yet: Turn on: Require x264 in the name'", nav)
+        self.assertIn("<a href='/changes#staged'>Changes to apply", nav)
 
     def test_status_notice_is_escaped_and_placed(self):
         st = self.svc.status()

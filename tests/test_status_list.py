@@ -82,7 +82,7 @@ class OneList(unittest.TestCase):
         broken = S.status_lists(s)[0]
         self.assertEqual(len(broken), 2)                       # one row per library, the two problems under them
         self.assertIn("cleantree-anime isn&#x27;t answering", broken[0])
-        self.assertIn("Config check failed because of it too", broken[0])
+        self.assertIn("Failed because of it too: <span class=chip>Config check</span>", broken[0])
         self.assertIn(f"value='{S.RECHECK_APPS}'", broken[0])
         self.assertIn("cleantree refused its key", broken[1])                            # not "not reachable"
         self.assertIn("Check the key on Settings → Keys", broken[1])
@@ -97,7 +97,7 @@ class OneList(unittest.TestCase):
                jobs={"queue-clean": {"enabled": True, "rc": 2, "summary": f"ABORT: qBittorrent: {DOWN}"}})
         broken = "".join(S.status_lists(s)[0])
         self.assertIn("qBittorrent isn&#x27;t answering", broken)
-        self.assertIn("Queue cleaning failed because of it too", broken)
+        self.assertIn("Failed because of it too: <span class=chip>Queue cleaning</span>", broken)
         self.assertNotIn("<b>Queue cleaning failed</b>", broken)                         # said once
         self.assertIn("<b>Apply failed</b>: <span class=errp>1 of 5 changes failed", broken)
         self.assertIn("href='/changes#plan'>Run plan again →</a>", broken)
@@ -190,7 +190,8 @@ class Service(C.ServiceBase):
         svc = self.service(jobs={"audit": {"every_hours": 24}})
         svc.jobs["audit"] = {"rc": 2, "summary": "x"}
         # 1.0.9 (16): its words name the job it counts
-        self.assertEqual(svc.nav_state()["badges"].get("/system/tasks"), (1, "bad", "1 job failing: Library audit"))
+        self.assertEqual(svc.nav_state()["badges"].get("/system/tasks"), (1, "bad", "1 job failing: Library audit",
+                                                                         "/system/tasks#job-audit"))
 
     def test_would_be_removed_downloads_reach_to_fix(self):
         svc = self.service(jobs={})

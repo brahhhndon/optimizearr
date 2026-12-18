@@ -8171,22 +8171,27 @@ class Service:
         """the sidebar's Changes to apply badge: (n, "warn", words) while changes are staged, the plan is out of date
         (the tool or rank data changed, or the settings), a plan holds changes not applied yet, or an update waits for
         its Apply; else None"""
-        staged = len(self.pending_edits())
+        edits = self.pending_edits()
+        staged = len(edits)
+        # 1.0.10 (16): the words name what is counted, and the link opens where it is listed
         if staged:
-            return staged, "warn", plural(staged, "change") + " staged, not applied yet"
+            return staged, "warn", named_count_words(
+                staged, "change staged, not applied yet", "changes staged, not applied yet",
+                [describe_edit(e).split(" (")[0] for e in edits if isinstance(e, dict)], cap=5), "/changes#staged"
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
             # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
             if pr.get("config_moved") or self.plan_tool_moved():
-                return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply"
+                return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply", "/changes#plan"
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
             ap = self.apply_result or {}
             applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
             if m and not applied:
-                return _int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet"
+                return (_int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet: "
+                        "the plan's summary on Changes lists them", "/changes#summary")
         au = self.after_update()
         if au and au.get("plan"):
-            return 1, "warn", f"1 step to do: updated to {arrtool.VERSION}, so run plan and Apply"
+            return 1, "warn", f"1 step to do: updated to {arrtool.VERSION}, so run plan and Apply", "/changes#plan"
         return None
 
     def run_plan(self):
@@ -13353,7 +13358,7 @@ class Service:
 
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
-                gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None):
+                gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None, lines=None):
             items.append({"id": f"{area}:{lib or '-'}:{ident}", "area": area, "library": lib, "what": what,
                           "detail": detail, "fix": fix, "cmd": cmd, "link": link, "overlay": overlay})
             if filed:
@@ -13363,7 +13368,7 @@ class Service:
             for k_, v_ in (("files", files), ("kind", kind), ("path", path), ("arr_path", arr_path), ("ext", ext),
                            ("acts", acts), ("snooze", snooze), ("means", means), ("stage", stage), ("rule", rule),
                            ("gate", gate), ("go", go), ("arr_says", arr_says), ("why", why),
-                           ("setup_variant", setup_variant)):
+                           ("setup_variant", setup_variant), ("lines", lines)):
                 if v_:
                     items[-1][k_] = v_
             return items[-1]
@@ -13430,10 +13435,17 @@ class Service:
             # the Apps check's "FLEET: 0 danger, 1 warning, …" line is said in words already: no raw line after it
             detail_ = "" if k == "fleet problems" and _FLEET_SUM_RX.match(str(ew.detail or "").strip()) else ew.detail
             # "each row clears itself when its check passes" is said once, in the section's intro (D6)
+            # a list (one library a line) is shown as lines on the row; the detail keeps it whole for search
+            lead_, lines_ = problem_lines(k, ew, p.get("msg"))
+            if k == "verify failed" and ew.kind == "said" and verify_lines(ew.said):
+                lead_, lines_ = "", [(None, x) for x in verify_lines(ew.said)]
+            if k == "apply from the page failed" and lines_:
+                detail_ = ""                # the raw "- a; - b" line says the same as the lines
             add("problem", None, k, sentence(words),
                 ew.said + (f" The exact error: {detail_}" if detail_ else ""),
                 what_do + (f", then press {RUN_AGAIN_WORDS.get(job, 'Run again')}" if job else "") + ".",
-                link=href or "/", go=label or None, stage=stage)
+                link=href or "/", go=label or None, stage=stage,
+                lines=[lead_] * bool(lead_) + [f"{n}: {w}" if n else w for n, w in lines_] if lines_ else None)
             if job:
                 items[-1]["run"] = job
         q = self.report("queue") or {}
@@ -15414,7 +15426,7 @@ class Service:
             # 1.0.9 (16): the words name the apps it counts, as Apps' summary does
             badges["/apps"] = (n_look, "bad" if bad else "warn", named_count_words(
                 n_look, "thing to look at on Apps", "things to look at on Apps",
-                look_names(probs, (self.report("fleet") or {}).get("unreachable"))))
+                look_names(probs, (self.report("fleet") or {}).get("unreachable"))), "/apps#look")
         if ix:
             badges["/indexers"] = (ix, "warn", named_count_words(ix, "indexer to look at", "indexers to look at",
                                                                  indexers_to_look_names(self.report("fleet"))))
@@ -15425,7 +15437,9 @@ class Service:
         if failing:
             # 1.0.9 (16): the words name the jobs it counts (Tasks lists them first, in the same order)
             badges["/system/tasks"] = (len(failing), "bad", named_count_words(
-                len(failing), "job failing", "jobs failing", [job_label(n)[0] for n in failing]))
+                len(failing), "job failing", "jobs failing", [job_label(n)[0] for n in failing]),
+                # 1.0.10 (16): the link opens the jobs it counts (one job: its own row)
+                f"/system/tasks#job-{failing[0]}" if len(failing) == 1 else "/system/tasks?show=failed")
         # To fix's badge: Status' split, broken now (red) and the more problems beside it (1.0.5)
         split = self.problem_split_now()
         if split is not None and any(split):
@@ -18591,6 +18605,11 @@ CSS += (
     # Wanted: Search now and Interactive Search (1–2 min) side by side on a wide screen
     "@media (min-width:1000px){table:has(td.act.fx button .wt) td.act.fx,table:has(td.act.fx button .wt) th.act"
     "{width:310px}}"
+    # 1.0.10 (32): a toolbar button with a wait under its word (Interactive Search's 1–2 min) gets room on each side
+    # and grows to hold its second line, never pressed against the next button or its own edge
+    ".toolbar .tb form.tba>button:has(.wt){height:auto;min-height:60px;padding:9px 12px 7px;margin:0 4px}"
+    ".toolbar .tb form.tba>button:has(.wt) .wt{margin-top:2px}"
+    "@media (max-width:760px){.toolbar .tb form.tba>button:has(.wt){min-height:44px;padding:5px 8px 5px;margin:0 2px}}"
     # small spacing: the bulk bar's text off its edge, one chevron gap, a command block off the next heading
     "form.bulk.stick{padding-left:12px;padding-right:12px}details.icard>summary::before{margin-right:0}"
     "details.cmd{margin-bottom:10px}"
@@ -19252,8 +19271,13 @@ ol.todo .dsub .dl{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 ol.todo .dsub .dn{flex:none;font-variant-numeric:tabular-nums;color:var(--text)}
 ol.todo .dhd{display:flex;align-items:baseline;gap:10px}ol.todo .dhd>a{flex:1 1 auto;min-width:0}
 ol.todo .dhd>b.tn{flex:none;margin-left:0}
-ol.todo .vlist{display:block;margin:2px 0}ol.todo .vlist>span{display:list-item;list-style:disc inside}
-ol.todo .vlast{display:block}
+ol.todo .vhead{display:block;margin:6px 0 2px}ol.todo .vlist{display:flex;flex-direction:column;gap:4px;margin:2px 0 6px}
+ol.todo .vrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+ol.todo .vrow>span.chip{min-height:0;padding:1px 8px;color:var(--hi);overflow-wrap:anywhere}
+ol.todo .vlast{display:block}ol.todo>li.tdl>.tdw{flex-basis:100%}
+ol.todo .vnames{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+ol.todo .vnames>span.chip{min-height:0;padding:1px 8px}
+ul.fxlines{margin:4px 0 0;padding-left:20px;color:var(--mut)}ul.fxlines>li{margin:2px 0 0}ul.fxlines>li.lh{list-style:none;margin-left:-20px}
 ol.todo .tda{align-items:center}ol.todo .tda form.inline{display:flex}ol.todo .tda button,ol.todo .tda .btn{margin:0}
 /* dimmed text dims by color (the muted ink passes AA), never by opacity */
 section.st-later{opacity:1}section.st-later :is(h2,p,li,.stn,.mut){color:var(--mut)}
@@ -19822,7 +19846,12 @@ def nav_html(current=None, fix_count=None, badges=None):
             dim = f" class=off title='{_e(off[u])}'"
             # a small gray word a phone shows too (the full reason is the link's hover text)
             n += f" <span class=offw>{word}</span>"
-        return f"<a href='{SETTINGS_LANDING_HREF if u == '/settings' else u}'{cur}{dim}>{_e(t)}{n}</a>"
+        # a badge's own link (1.0.10, 16): the page filtered to what it counts, while it shows (never off or current)
+        raw = badges.get(u)
+        go = raw[3] if b and not dim and u != here and isinstance(raw, tuple) and len(raw) > 3 and \
+            isinstance(raw[3], str) and raw[3].startswith(u) else u
+        go = _e(go) if go != u else SETTINGS_LANDING_HREF if u == "/settings" else u
+        return f"<a href='{go}'{cur}{dim}>{_e(t)}{n}</a>"
     sec = nav_section(current)
 
     def group(i, g, links):
@@ -23516,6 +23545,10 @@ NOT_APPLIED_FIX = ("Review the plan on <a href='/changes#summary'>Changes</a> an
                    "passes once Radarr and Sonarr match it.")
 
 
+# verify_reason's short form for three or more libraries out of step: "the plan isn't applied yet in a (1), b (3)"
+NOT_APPLIED_MANY = "the plan isn't applied yet in "
+
+
 def not_applied_words(m):
     """a library whose arr doesn't match the plan yet, in words"""
     return f"{m.group(1)} doesn't match the plan yet ({plural(int(m.group(2)), 'change')} not applied)"
@@ -23527,7 +23560,7 @@ def verify_reason(lines, summ):
     t = str(summ or "").strip().rstrip(".")
     if t and not t.startswith("VERIFY FAILED"):
         return t
-    libs, other = collections.Counter(), []
+    libs, other, nap_libs = collections.Counter(), [], {}
     for x in lines or []:
         m = re.match(r"^\s*FAIL\s+(\S.*)$", str(x))
         if not m:
@@ -23535,13 +23568,17 @@ def verify_reason(lines, summ):
         body, lib = m.group(1).strip(), _VERIFY_FAIL_RX.match(str(x))
         nap = _NOT_APPLIED_RX.match(body)
         if nap:                                      # the plan was never applied: not a format edited in the arr
-            w_ = not_applied_words(nap)
-            if w_ not in other:
-                other.append(w_)
+            nap_libs.setdefault(nap.group(1), int(nap.group(2)))
         elif lib and not body.endswith(": configured but not reachable"):
             libs[lib.group(1)] += 1                  # a test release (or the size guard's) that scored wrong
         elif body not in other:
             other.append(body.replace(": configured but not reachable", ": not reachable"))   # said as it is
+    if len(nap_libs) > 2:
+        # short, so many libraries fit the alert's 400 characters; the page puts one library per line
+        other = [NOT_APPLIED_MANY + ", ".join(f"{n} ({c})" for n, c in sorted(nap_libs.items()))] + other
+    else:
+        other = [not_applied_words(_NOT_APPLIED_RX.match(f"{n}: live differs from desired ({c} change(s))"))
+                 for n, c in sorted(nap_libs.items())] + other
     if len(libs) > 2:
         # short, so many libraries fit the alert's 400 characters; the page puts one library per line
         said = other[:4] + ["test releases didn't score as expected in " + ", ".join(
@@ -23638,7 +23675,8 @@ def problem_words(key, msg):
         # the alert adds after it: short, so one line as on every other Broken now row, not a fold (M11)
         ew = ew._replace(detail=re.sub(r"\. Free space on the disk that holds /config.*\Z", ".", str(ew.detail or ""),
                                        flags=re.S))
-    if k == "verify failed" and "doesn't match the plan yet" in text and ew.kind == "said":
+    if k == "verify failed" and ("doesn't match the plan yet" in text or NOT_APPLIED_MANY in text) \
+            and ew.kind == "said":
         ew = ew._replace(fix=NOT_APPLIED_FIX)
     elif k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
         ew = ew._replace(fix="Usually a format or score was edited in the arr: <a href='/system/tasks#job-drift'>"
@@ -23654,6 +23692,108 @@ def alert_place(key, ew, href, label):
     return href, label
 
 
+_NAP_ONE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) doesn't match the plan yet \((\d+ changes?) not applied\)"
+                         r"( \(and more\))?\Z")
+_SCORE_ONE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+ test releases?) didn't score as expected\Z")
+_LIB_COUNTS_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) \((\d+)\)")
+VERIFY_WAITS = "The upgrade search waits until it passes."
+
+
+def lib_lines_html(rows):
+    """[(library, what)] as one line each, the library as a chip (the summary card's names), never one sentence"""
+    return "".join(f"<span class=vrow><span class=chip>{_e(n)}</span> <span>{_e(w)}</span></span>" for n, w in rows)
+
+
+def verify_groups(said):
+    """verify_reason's words (with or without "The upgrade search waits …") -> (out of step [(library, "N changes
+    not applied")], scored wrong [(library, "N test releases")], anything else [sentence])"""
+    said = str(said or "").strip()
+    if said.endswith(" " + VERIFY_WAITS):
+        said = said[:-len(VERIFY_WAITS) - 1]
+    nap, score, other = [], [], []
+    for r in [x.strip() for x in said.rstrip(".").split("; ") if x.strip()]:
+        one, sc = _NAP_ONE_RX.match(r), _SCORE_ONE_RX.match(r)
+        if one:
+            nap.append((one.group(1), one.group(2) + " not applied" + (" (and more)" if one.group(3) else "")))
+        elif r.startswith(NOT_APPLIED_MANY):
+            nap += [(n, plural(int(c), "change") + " not applied")
+                    for n, c in _LIB_COUNTS_RX.findall(r[len(NOT_APPLIED_MANY):])]
+        elif sc:
+            score.append((sc.group(1), sc.group(2)))
+        elif r.startswith("test releases didn't score as expected in "):
+            score += [(n, plural(int(c), "test release")) for n, c in _LIB_COUNTS_RX.findall(r)]
+        else:
+            other.append(r)
+    return nap, score, other
+
+
+def verify_lines(said):
+    """a failed config check for a To fix row: one line a library ([] when it names no library: its one sentence
+    then)"""
+    nap, score, other = verify_groups(said)
+    if not nap and len(score) < 2:
+        return []
+    return ([f"{n} doesn't match the plan yet: {w}." for n, w in nap]
+            + [f"{n}: {w} scored wrong." for n, w in score] + [sc_line(r) for r in other] + [VERIFY_WAITS])
+
+
+def verify_list_html(ew):
+    """a failed config check that names libraries (verify_reason), one library a line under what is wrong with them:
+    the libraries out of step with the plan, then those whose test releases scored wrong, then anything else, each
+    on its own line; "The upgrade search waits" and the fix after them, each on its own line. "" when it names no
+    library (one plain sentence then)"""
+    nap, score, other = verify_groups(ew.said)
+    if not nap and len(score) < 2:
+        return ""
+    out = ""
+    if nap:
+        out += (f"<span class=vhead>{'These libraries don' if len(nap) > 1 else 'This library doesn'}'t match the "
+                f"plan yet:</span><span class=vlist>{lib_lines_html(nap)}</span>")
+    if score:
+        out += ("<span class=vhead>Test releases that didn't score as expected:</span>"
+                f"<span class=vlist>{lib_lines_html([(n, c + ' scored wrong') for n, c in score])}</span>")
+    out += "".join(f"<span class=vlast>{_e(sc_line(r))}</span>" for r in other)
+    return (out + f"<span class=vlast>{VERIFY_WAITS}</span>"
+            + (f"<span class=fixline>{ew.fix}</span>" if ew.fix else "") + error_detail_html(ew.detail))
+
+
+_QSTOP_SAID_RX = re.compile(r"(\d+) of ([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})'s downloads at once \(the limit is (\d+)\)\Z")
+_DISK_LEFT_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ days? left)\Z")
+
+
+def problem_lines(key, ew, msg):
+    """an open problem whose words are a list (one library or one thing each) as (lead, [lines]), each line
+    (name, words) with name None for a line with no library; ("", []) for a problem said in one sentence. Status →
+    Broken now and To fix → Broken now show the lines one a line, never joined into one sentence"""
+    k = str(key or "")
+    if k == "apply from the page failed":
+        found = apply_check_items(re.sub(r"^(?:apply failed|APPLY FAILED):\s*", "", str(msg or "").strip(), flags=re.I))
+        if found:
+            return (f"Applied, but a check after it found {plural(len(found), 'thing')}:",
+                    [(None, x if x[-1:] in ".!?:" else x + ".") for x in found])
+    if k == "queue clean safety stop":
+        m = re.match(r"It wanted to remove (.+?)\. Nothing was removed there\.", queue_stop_page_words(msg))
+        parts = [_QSTOP_SAID_RX.match(x.strip()) for x in m.group(1).split("; ")] if m else []
+        if len(parts) > 1 and all(parts):
+            return ("It wanted to remove more downloads at once than the limit allows. Nothing was removed there:",
+                    [(x.group(2), f"{plural(int(x.group(1)), 'download')} (the limit is {x.group(3)})")
+                     for x in parts])
+    if k == "disk running out":
+        head, sep, rest = str(msg or "").partition(" at the last 30 days' rate")
+        parts = [_DISK_LEFT_RX.match(x.strip()) for x in head.split("; ")]
+        if sep and len(parts) > 1 and all(parts):
+            return ("Running out at the last 30 days' rate:",
+                    [(m.group(1), m.group(2)) for m in parts])
+    return "", []
+
+
+def problem_lines_html(lead, lines):
+    """problem_lines as html: the lead, then each line on its own (a library as a chip)"""
+    return (f"<span class=vhead>{_e(lead)}</span>" if lead else "") + "<span class=vlist>" + "".join(
+        f"<span class=vrow><span class=chip>{_e(n)}</span> <span>{_e(w)}</span></span>" if n else
+        f"<span class=vrow><span>{_e(w)}</span></span>" for n, w in lines) + "</span>"
+
+
 def problem_html(key, msg, back="/"):
     """an open problem's message and buttons, the same on Status → Broken now and To fix → Broken now
     (problem_words): the error in plain words with its "check its address / key" line, a hint when it is a bug, the
@@ -23663,18 +23803,13 @@ def problem_html(key, msg, back="/"):
     job = problem_job(k)
     ew = problem_words(k, msg)
     body = error_html(ew)
-    if k == "verify failed":
-        # one line per library, not one long run-on sentence
-        reasons = ew.said[:-len(" The upgrade search waits until it passes.")].rstrip(".").split("; ")
-        many = re.fullmatch(r"test releases didn't score as expected in (.+)", reasons[-1]) if reasons else None
-        if many:
-            parts = re.findall(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) \((\d+)\)", many.group(1))
-            reasons = reasons[:-1] + [f"{n}: {plural(int(c), 'test release')} didn't score as expected"
-                                      for n, c in parts]
-        if ew.kind == "said" and len(reasons) > 1 and all(r.endswith("didn't score as expected") for r in reasons):
-            body = ("<span class=vlist>" + "".join(f"<span>{_e(r)}</span>" for r in reasons) + "</span>"
-                    "<span class=vlast>The upgrade search waits until it passes.</span>"
-                    + (f"<span class=fixline>{ew.fix}</span>" if ew.fix else ""))
+    if k == "verify failed" and ew.kind == "said":
+        body = verify_list_html(ew) or body
+    lead, lines = problem_lines(k, ew, msg)
+    if lines:
+        fix = ew.fix if ew.kind == "said" and ew.fix else _e(ALERT_DO.get(k, ""))
+        body = (problem_lines_html(lead, lines) + (f"<span class=fixline>{fix}</span>" if fix else "")
+                + error_detail_html(ew.detail if k != "apply from the page failed" else ""))
     _, href, label = alert_fix(k)
     href, label = alert_place(k, ew, href, label)
     j = JOB_INFO_FN(job) if job else None
@@ -27592,6 +27727,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             sa_row = sa or (not member and isinstance(select_all, str) and
                             select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
             new = " <span class='pill p-find'>new</span>" if i.get("new") else ""
+            # a list in the row's words (an open problem naming several libraries): one line each, never one sentence
+            lines = [str(x) for x in i.get("lines") or [] if str(x).strip()] if isinstance(i.get("lines"), list) else []
+            lines = ("<ul class=fxlines>" + "".join(f"<li class=lh>{_e(x)}</li>" if x.endswith(":") else f"<li>{_e(x)}</li>"
+                                               for x in lines[:30]) + "</ul>") if lines else ""
             if i.get("resolved"):
                 new += (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(i['resolved']))}, "
                         "after the report that found this; the next run of its check drops it'>resolved since the "
@@ -27674,8 +27813,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                         ("grow" if group is not None else "")) if x)
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
-                    f"{' · ' if i['library'] and i['detail'] else ''}{_e(plural_fix(i['detail'])[:400])}"
-                    f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{means}{path}{advice}"
+                    f"{' · ' if i['library'] and i['detail'] and not lines else ''}"
+                    f"{'' if lines else _e(plural_fix(i['detail'])[:400])}"
+                    f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{lines}{means}{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
                     f"<td class='act fx'><div class=acts>{acts}{see}{ign}</div></td></tr>")
 
@@ -29374,15 +29514,19 @@ def _why_down(err, app=None, lib=None):
     return "isn't answering", t
 
 
+def name_chips(names):
+    """names inside a row's line as chips (the summary card's names), never "a, b and c" run on in a sentence"""
+    return "".join(f"<span class=chip>{_e(n)}</span>" for n in names)
+
+
 def _also_failing(tied):
     """the checks that failed because an app is down, said under its row (their own rows are left out)"""
     names = sorted({"Config check" if p["key"] == "verify failed" else job_label(p["key"][len("job failed: "):])[0]
                     for p in tied if p["key"] == "verify failed" or p["key"].startswith("job failed: ")})
     if not names:
         return ""
-    said = " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
-    # 1.0.9 item 17: what else failed, then what Check again does: a line each
-    return (f"<span class='fixline mut'>{_e(said)} failed because of it too.</span>"
+    # 1.0.9 item 17: what else failed, then what Check again does: a line each (1.0.10: the names as chips)
+    return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
             "<span class='fixline mut'>Check again runs them again.</span>")
 
 
@@ -29477,7 +29621,7 @@ def _same_cause_html(cause, names):
         card = error_html(ew, strong=True, after_head=f" · {len(names)} jobs failed")
     labels = [job_label(n)[0] for n in names]
     # 1.0.9 item 17: which jobs, what to do first, where each one's Run again is: a line each
-    return (card + f"<span class='fixline mut'>Failed: {_e(', '.join(labels))}.</span>" +
+    return (card + f"<span class='fixline mut vnames'>Failed: {name_chips(labels)}</span>" +
             ("<span class='fixline mut'>Fix the cause first: each one fails the same way until then.</span>"
              if ew.kind == "setup" else "")
             + "<span class='fixline mut'>Each one's Run again is on <a href='/system/tasks'>Tasks</a>.</span>")
@@ -29548,6 +29692,8 @@ def status_lists(st):
     broken = []
 
     def row(cls, text, btns=""):
+        # a row with a list (one library a line): its buttons go under the list, never squeezed beside it
+        cls += " tdl" if "class=vlist" in text or "class=sc-chips" in text else ""
         return f"<li class='{cls}'><span class=tdw>{text}</span><span class=tda>{btns}</span></li>"
     # one app down is one row: the Apps check, the config check and Check for edits that failed because of it go
     # under it, with one Check again for all three
@@ -30146,7 +30292,7 @@ def status_tiles(st):
              "keys missing: save them on Keys" if miss else "see its log", "bad")
     else:
         tile("/apps", "Apps", "not checked yet", "the Apps check runs at start", "warn")
-    # the same list, in the same order, as the "N jobs failing" counter: both open the same first job; a
+    # the same list, in the same order, as the "N jobs failing" counter: both open the same view; a
     # failure a key saved since probably fixed (key_fixed) isn't counted
     failing = sorted(n for n, j in jobs.items() if (j.get("enabled") or n == "verify")
                      and job_pill(n, j)[0] == "failed" and not j.get("key_fixed"))
@@ -30161,7 +30307,10 @@ def status_tiles(st):
     # scheduled by name too (cut at a word, whole on hover), never a bare "6 reports scheduled"
     named = [job_label(n)[0] for n in (failing or setup)]
     sched = plural(n_on, word) + " scheduled" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
-    tile(f"/system/tasks#job-{_e(failing[0])}" if failing else f"/system/tasks#job-{_e(setup[0])}" if setup
+    # 1.0.10 (16): a count of failing jobs opens Tasks showing just those (show=failed also holds those needing setup)
+    # (one job: its own row)
+    one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
+    tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
          else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else "all OK" if ran else "not run yet",
@@ -31017,9 +31166,12 @@ def render(st, libs=None):
     # a check that isn't set up (or can't be read) doesn't go on by itself: the banner below says so instead
     unset_wait = sw.get("state") == "waiting" and sweep_wait_unset(sw.get("reason"))
     if ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)) and not sweep_report_only_now(sw):
-        named = "; ".join(_e(str(g.get("detail") or g.get("guard"))) for g in waits) or _e(sw.get("waiting_on"))
+        said = [str(g.get("detail") or g.get("guard")) for g in waits] or [str(sw.get("waiting_on") or "")]
         since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""
-        out.append(f"<section class=warn><p>The upgrade search is waiting{since}: {named}. It goes on by itself when "
+        # 1.0.10 (17): one check a line when it waits on several, never joined into one sentence
+        named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
+            f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")
+        out.append(f"<section class=warn><p>The upgrade search is waiting{since}{named} It goes on by itself when "
                    "that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
     if gaps:
         out.append(guard_gaps_card(gaps, report_only=sweep_report_only_now(sw)))
@@ -35110,8 +35262,11 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
             f"Apply {plural(total, 'change')} to {plural(len(names), 'library', 'libraries')}?" if names else
             "Apply the plan?")
     made = _when(plan_at or f.get('plan', ''))
-    lead = ("<p><b>You staged:</b> " + "; ".join(_e(describe_edit(e)) for e in staged[:10])
-            + (f"; and {len(staged) - 10} more" if len(staged) > 10 else "") + "</p>") if staged else ""
+    # 1.0.10 (17): one staged change a line, never joined into one sentence
+    lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(f"<li>{_e(describe_edit(e))}</li>"
+                                                                for e in staged[:10])
+            + (f"<li class=mut>and {len(staged) - 10} more</li>" if len(staged) > 10 else "") + "</ul>") \
+        if staged else ""
     fresh = (f"<p class=warn><b>The config changed after this plan</b> (made {made}): titles moved "
              "between profiles (Keep this copy, Efficient) since then are not in it. Cancel and press Run plan again unless you "
              "know why.</p>" if other_config else
@@ -37198,7 +37353,8 @@ def bulk_rename_confirm_text(done, refused, naming_todo=()):
                            for x in fs)
                    + "</table></details>")
     if refused:
-        out.append("<p class=mut>Left out: " + "; ".join(_e(r) for r in refused[:BULK_RENAME_MAX]) + "</p>")
+        out.append("<p class=mut>Left out:</p><ul class=alist>" + "".join(f"<li>{_e(r)}</li>"
+                                                                       for r in refused[:BULK_RENAME_MAX]) + "</ul>")
     return confirm_text("".join(out), does=RENAME_DOES, keeps=RENAME_KEEPS, undo=RENAME_UNDO)
 
 
@@ -39801,8 +39957,9 @@ def upgrade_space_html(r, n):
         out.append("Space saved by replacements: " + " · ".join(saved_w))
     if grew_w:
         href = page_url("/upgrades", show="grew", lib=n) + "#titles"
-        out.append("Replacements <b class=warn>grew</b> the library by " + " · ".join(grew_w)
-                   + f" · <a href='{_e(href)}'>Files that grew</a>")
+        # 1.0.10 (32): the windows, then the link to the files on its own line (never run on with "·")
+        out.append("Replacements <b class=warn>grew</b> the library by " + " · ".join(grew_w) + ".")
+        out.append(f"<a href='{_e(href)}'>See the files that grew →</a>")
     if not out:
         return ""
     # 1.0.9 item 17: saved, grew and each window's split on a line of their own, never run on with ". "
@@ -41704,7 +41861,8 @@ def apps_undo_all_confirm(press, acts, left):
             f"{plural(len({a['instance'] for a in acts}), 'library', 'libraries')}?</h2>"
             f"<p class=dlg-lead>Pressed {when_text(press.get('end'))}. Each library gets back the value it had "
             "before that press.</p><table><tr><th>library</th><th>puts back</th></tr>" + trs + "</table>"
-            + ("<p class=mut>Left as they are: " + "; ".join(_e(x) for x in left[:8]) + "</p>" if left else ""))
+            + ("<p class=mut>Left as they are:</p><ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in left[:8])
+               + "</ul>" if left else ""))
     return confirm_text(body, does="Each library's Undo, one at a time: the same as its Undo on Apps → Changed from "
                                    "this page.",
                         keeps="Any setting changed again since that press, and every other setting.",
@@ -47002,9 +47160,10 @@ def ls_playing_warning(rows):
                 hits.append((str(r.get("title") or "?"), sorted({str(s.get("server") or "Plex") for s in h})))
     if not hits:
         return ""
-    return ("<div class='banner bad' role=alert><b>Playing right now</b>: " +
-            "; ".join(f"{_e(t)} on {_e(' and '.join(w))}" for t, w in hits[:10]) +
-            ". Deleting the files stops their playback.</div>")
+    # 1.0.10 (17): one title a line
+    return ("<div class='banner bad' role=alert><b>Playing right now</b>:<ul class=alist>" +
+            "".join(f"<li>{_e(t)} on {_e(' and '.join(w))}</li>" for t, w in hits[:10]) +
+            "</ul>Deleting the files stops their playback.</div>")
 
 
 def ls_no_recycle_tick(names):
@@ -53055,6 +53214,11 @@ REC_ROLES = {
                            "reason recorded.",
                  "instead": ("Or keep it, and leave Optimizearr's torrent writes off", "/settings?tab=schedule")},
 }
+# a card's part of Optimizearr that is off already: said instead of an "Or keep it, and turn … off" link
+REC_OFF_WORDS = {"queue": "Optimizearr's queue cleaning is already off here.",
+                 "search": "Optimizearr's upgrade search is already off here.",
+                 "formats": "No library is Managed here, so Optimizearr writes no formats, scores or naming.",
+                 "torrents": "Optimizearr's torrent writes are already off here."}
 # the curated list: key (Look for apps' DETECT_HELPERS key where it has one), name, a pattern for folder, connection
 # and address names, roles, what it is, how to turn the overlapping part off in that app, the switching guide's
 # section. evidence_only: shown only while a warning it can cause is seen (Notifiarr is mostly notifications)
@@ -53262,7 +53426,9 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
                 "note": t.get("note") or "", "found": found_by, "warns": warns, "seen": seen_any,
                 "parts": [REC_ROLES[r]["part"] for r in both],
                 "change": list(dict.fromkeys(REC_ROLES[r]["change"] for r in roles)),
-                "instead": [REC_ROLES[r]["instead"] for r in both or roles]}
+                # 1.0.10 (32): never "turn … off" for a part that is off already: those are said as off instead
+                "instead": [REC_ROLES[r]["instead"] for r in both or roles if on.get(r)],
+                "off": [r for r in both or roles if not on.get(r)]}
     covered = set()
     for k, t in REC_TOOLS.items():
         if k not in found:
@@ -53309,8 +53475,14 @@ def rec_card_html(c):
     who = "How:" if k in REC_UNKNOWN else f"How, in {c['name']}:"
     guide = (" " + ext_link(REC_GUIDE + "#" + c["guide"], "Switching guide")) if c["guide"] else ""
     body.append(f"<p><b>{_e(who)}</b> {_e(c['how'])}{guide}</p>")
-    body.append("<p>" + "<br>".join(f"<a href='{_e(h)}'>{_e(w)} →</a>" for w, h in
-                                   list(dict.fromkeys(tuple(x) for x in c["instead"]))) + "</p>")
+    inst = list(dict.fromkeys(tuple(x) for x in c["instead"]))
+    if inst:
+        body.append("<p>" + "<br>".join(f"<a href='{_e(h)}'>{_e(w)} →</a>" for w, h in inst) + "</p>")
+    off = [str(x) for x in c.get("off") or []]
+    if off:
+        # a part that is off already has nothing to turn off on this side: said so, one a line
+        body.append("<p class=mut>" + "<br>".join(_e(REC_OFF_WORDS.get(x, "")) for x in off
+                                                  if REC_OFF_WORDS.get(x)) + "</p>")
     if c["note"]:
         body.append(f"<p class=warn>{_e(c['note'])}</p>")
     body.append("<div class=pline>" + post_form(REC_POST, {"key": k, "hide": "1"}, "This is mine, stop telling me",
@@ -58902,7 +59074,8 @@ def render_backups(bs, cmp=None, err="", a="", b="", instance="", job=None, run=
                 f"{', '.join(sorted(ib - ia))} (not in {cmp['a']})" if ib - ia else ""]
         miss = [m for m in miss if m]
         if miss:
-            lacks = f"<p class=mut>Left out of the library list, as only one of the two backups holds them: {_e('; '.join(miss))}.</p>"
+            lacks = ("<p class=mut>Left out of the library list, as only one of the two backups holds them:</p>"
+                     "<ul class=alist>" + "".join(f"<li>{_e(m)}</li>" for m in miss) + "</ul>")
     if cmp:
         a_sel, b_sel = cmp["a"], cmp["b"]
     else:
@@ -61691,7 +61864,7 @@ def apps_summary_html(probs, rep):
             f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>{sc_chips(look_names(libs_))}" if libs_ else "")
     tab = fleet_summary_table(rest, rep)
     body = line + (f"<p class=sclab>Other apps:</p>{tab}" if tab and line else tab)
-    return f"<div class=sc-block>{body}</div>" if body else ""
+    return f"<div class=sc-block id=look>{body}</div>" if body else ""
 
 
 def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect=None, extra=(), cfg=None,
@@ -61721,7 +61894,9 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     _ix = apps_look(rep, libs)[2]
     # A12: the dot and its count stay together on one line. M28: only the failing count ("couldn't be read") is red;
     # the count of things to look at is plain, and flagged indexers are their own amber link to Indexers
-    summ = (f" <span class=nw>· {plural(look_count(probs, rep.get('unreachable')), 'thing')} to look at</span>"
+    # 1.0.10 (16): the count links to the list it counts, just under it
+    summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
+            "at ↓</a></span>"
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
     summ += (f" <span class=nw>· <a class=warn href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a></span>"
              if _ix else "")
