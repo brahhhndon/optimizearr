@@ -60,7 +60,7 @@ class SearchKinds(unittest.TestCase):
 
     def test_a_different_status_count_is_explained(self):
         line = S.lanes_count_note(self.REP, self.REP["lanes"], {"sweep_day": {"searches": 22}})
-        self.assertIn("Status says 22 searches in 24 h: that counts every search in the 24 h before now.", line)
+        self.assertIn("Status says 22 searches: it counts searches in the 24 h before now, so the two can differ.", line)
         self.assertNotIn("; ", line)
         same = S.lanes_count_note(self.REP, self.REP["lanes"], {"sweep_day": {"searches": 17}})
         self.assertNotIn("Status says", same)

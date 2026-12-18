@@ -71,7 +71,7 @@ def render_strike_recent(rep, hold):
                   f"<td>{strike_pill(r.get('category'))}</td>"
                   f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}</tr>"
                   for ts, r, _ in ents[:STRIKES_RECENT])
-    return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><table class=strikes><tr>"
+    return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><p class=mut>A strike is one check that still finds a download stuck.</p><table class=strikes><tr>"
             "<th>download</th><th>reason</th><th class=num>strikes</th><th>last strike</th></tr>"
             f"{trs}</table><p><a href='/queue/strikes'>View all {plural(len(ents), 'download')} with strikes →"
             "</a></p></section>")
@@ -530,7 +530,7 @@ def _storage_hogs(d, q):
                # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
                sort_th("run time (h)", "hours", sort, dd, href, "num") +
                sort_th("GB per hour", "gbh", sort, dd, href, "num") +
-               sort_th("score", "score", sort, dd, href, "num")
+               sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")
     # value bars: size and GB/h against this page's biggest
@@ -1288,7 +1288,7 @@ SWEEP_LANE_WHAT = {
     "badfile": "files the import check found broken, where the arr would take another copy; one that comes back "
                "the same, or after 2 empty searches, rests 90 days and is listed for Replace file…"}
 SWEEP_FIX_LANES = ("language", "hdr", "badfile")
-SWEEP_LANE_OFF = "off until you give it searches a day"
+SWEEP_LANE_OFF = "off until you set a daily limit"
 
 
 def sweep_lane_words(lane):

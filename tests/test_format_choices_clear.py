@@ -807,7 +807,7 @@ class FoldersHelp(unittest.TestCase):
         self.assertNotIn("placeholder=", h)                  # a gray example in the box looks filled in
         # E35: a short label; the sentence it was is its help line
         self.assertIn("<label>Folder paths <textarea", h)
-        self.assertIn("One line per folder: the arrs&#x27; path = this machine&#x27;s path.", h)
+        self.assertIn("One line per folder: Radarr/Sonarr&#x27;s path = this container&#x27;s path.", h)
 
     def test_safety_checks_one_fact_a_line(self):
         h = S.render_host_guards_form({"method": "static"})

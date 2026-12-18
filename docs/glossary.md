@@ -12,7 +12,7 @@ Every write this tool makes is logged with what was there before, so it can be u
 
 ## Apps
 
-Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. In logs and the config file: fleet.
+Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. In logs and the config file, the Apps check is called fleet.
 
 ## Arr (the arrs)
 
@@ -120,7 +120,7 @@ This tool's ranking of release groups and encoders, best first. For each rank it
 
 ## Lanes
 
-The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, the arr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds are off (0) until you give them searches a day; all of them only search.
+The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, the arr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds are off (0) until you set a daily limit for them; all of them only search.
 
 ## Language guards
 
@@ -129,6 +129,10 @@ Formats that keep a library from grabbing a release in the wrong language (dubbe
 ## Large x264
 
 A size rule for x264 files you own from a group the ranks don't list: a 1080p file over 6 GiB (movies), or over 2.5 GiB and up to 12 GiB per episode, scores 2450, above x265 Tier 7, so a smaller mid-tier x265 doesn't replace it. A new release from such a group no longer scores it: a big Bluray release gets one fixed lift (1200), under every listed group, and a WEB-DL release gets none. See docs/tiers.md, How size and unknown groups score.
+
+## Last night
+
+What ran and changed between 20:00 and 08:00: the button on Status and the Last night filter on the Activity log show it.
 
 ## Leaving Soon
 
@@ -181,10 +185,6 @@ Ranks → Organize: one library's whole ladder by score (this version's ranks, y
 ## Overlay
 
 This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes write to it; the arrs never see it directly.
-
-## Overnight
-
-What ran and changed between 20:00 and 08:00: the button on Status and the Overnight filter on the Activity log show it.
 
 ## Plan and Apply
 
@@ -280,7 +280,7 @@ A popular community set of custom formats and scores. TRaSH compare (Ranks) comp
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you give them searches a day. It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 

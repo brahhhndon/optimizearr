@@ -9,9 +9,8 @@ SETTINGS_TAB_LEAD = {
     # 5.14: what saves at once and what waits for Apply is said once, under the table (LIBRARIES_SAVE_WORDS)
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
-    "schedule": "When each job runs. Jobs that only read are safe to leave on. Jobs under Writers change things in your "
-                "apps, and so does a box marked changes things (Queue cleaning, and the torrent jobs under "
-                "Downloads); turning one on asks first.",
+    "schedule": "When each job runs. Jobs that only read are safe to leave on. Jobs marked changes things ask first "
+                "when you turn them on.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "
@@ -372,10 +371,9 @@ def profiles_lead(libs, plan=None, read_at=None):
     # round 2: one fact a line, not one chained sentence
     return (f"<p class=pans><span class=ln><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
-            f"<span class=ln>Everything else matches.</span> "
-            f"<span class=ln>They are in {plural(profs_n, 'profile')}.</span> "
-            "<span class=ln>Changes counts each profile once (as “profiles changed”, with its format scores), "
-            f"not each setting.</span> <span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
+            f"<span class=ln>Everything else already matches. Changes counts {plural(profs_n, 'profile')} here, "
+            "not each setting: a profile counts once, however many of its settings change.</span> "
+            f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
             + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 
@@ -802,8 +800,8 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
     if not missing and not cutoff:
         return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
     return (f"<p class=pans><span class=ln><b>{missing:,} missing</b> and <b>{cutoff:,} below the quality you set</b> "
-            f"(the arr's Cutoff unmet) {_e(where)}.</span> "
-            "<span class=ln>The arrs and the upgrade search work through these on their own.</span> "
+            f"(Cutoff unmet in Radarr and Sonarr) {_e(where)}.</span> "
+            "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")
 
 

@@ -192,7 +192,7 @@ class Toolbar(unittest.TestCase):
         self.assertIn(">Check for edits<span class=tbl> in the arrs</span></span>", tb)   # phone: the short label
         self.assertNotIn("href='/fix'", tb)
         self.assertIn("<i></i>", tb)                       # jobs, then a divider, then links
-        self.assertLess(tb.index("<i></i>"), tb.index("Overnight"))
+        self.assertLess(tb.index("<i></i>"), tb.index("Last night"))
         self.assertLess(tb.index("Check config"), tb.index("<i></i>"))
 
 

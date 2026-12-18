@@ -527,12 +527,12 @@ class Page(unittest.TestCase):
         rows = S.fleet_rows("arr", "rad", [{"key": "indexer-blocklist", "ref": {"indexers": [3]}},
                                           {"key": "delay-profile", "ref": {"delay": 1, "to": "torrent"}},
                                           {"key": "propers"}], "", "radarr", libs)
-        self.assertEqual(rows[0]["link"], (S.keep_fixed_href("reject_blocklisted"), "Keep this fixed"))
-        self.assertEqual(rows[1]["link"], (S.keep_fixed_href("prefer_torrent"), "Keep this fixed"))
+        self.assertEqual(rows[0]["link"], (S.keep_fixed_href("reject_blocklisted"), "Keep it fixed"))
+        self.assertEqual(rows[1]["link"], (S.keep_fixed_href("prefer_torrent"), "Keep it fixed"))
         self.assertNotIn("link", rows[2])
         self.assertTrue(S.keep_fixed_href("x").startswith("/settings?tab=rules"))
         self.assertEqual(S.with_keep_fixed("", "fake_4k_labels"), "")
-        self.assertIn("Keep this fixed", S.with_keep_fixed("<button>b</button>", "fake_4k_labels"))
+        self.assertIn("Keep it fixed", S.with_keep_fixed("<button>b</button>", "fake_4k_labels"))
         # a Read only library has no button, so no link either
         self.assertNotIn("link", S.fleet_rows("arr", "rad", [{"key": "indexer-blocklist", "ref": {"indexers": [3]}}],
                                               "", "radarr", libs, read_only=True)[0])

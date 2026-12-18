@@ -260,7 +260,7 @@ class WalFallback(Base):
     def test_wal_by_default(self):
         st = D.status(self.sd)
         self.assertTrue(st["ok"] and st["wal"], st)
-        self.assertEqual(S.state_db_words(st), "SQLite (WAL)")
+        self.assertEqual(S.state_db_words(st), "SQLite database (write-ahead log)")
         self.assertEqual(S.state_db_words({"ok": False}), "not in use: the files are read, as before")
 
 

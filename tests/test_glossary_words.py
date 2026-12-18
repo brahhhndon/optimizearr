@@ -33,7 +33,7 @@ class Glossary(unittest.TestCase):
                 self.assertNotIn(bad, t)
         # the internal word moved to the end of its definition, where logs and the config file still find it
         g = dict(S.GLOSSARY)
-        self.assertTrue(g["Apps"].endswith("In logs and the config file: fleet."))
+        self.assertTrue(g["Apps"].endswith("In logs and the config file, the Apps check is called fleet."))
         self.assertTrue(g["Upgrade search"].endswith("In logs and the config file: sweep."))
 
     def test_every_page_with_an_intro_has_its_words(self):

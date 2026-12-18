@@ -1531,7 +1531,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                                  else "-")
             + "</td></tr>")
     out.append("<table><tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
-               "<th>rank</th>" + sort_th("Score change", "score", sort, dd, href, "num") +
+               "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>" + "".join(trs) + "</table>")
     if len(rows) > ROW_CAP:
         # A20: "Showing N of M", as every list that stops short says it, and where the rest are
@@ -1637,7 +1637,7 @@ PAGE_INTRO = {
                "lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",
               "Only rows marked 'Needs you' need a hand: press Import… (it shows what it would import and asks "
-              "first), or import them in the arr. Remove… takes a stuck download out, after a confirm page."),
+              "first), or import them in Radarr/Sonarr. Remove… takes a stuck download out, after a confirm page."),
     "Upgrades": ("Every file Radarr/Sonarr replaced or added in the last 30 days, how much better it scored, and "
                  "titles that were replaced with worse or went back and forth. Use it to check last night's "
                  "upgrades. It only reads, apart from the buttons. Scores are the ones Radarr/Sonarr recorded when each "
@@ -1660,7 +1660,7 @@ PAGE_INTRO = {
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
                  "When the Apps check flags an indexer (failing, slow, nothing grabbed or backed off), its health "
-                 "row gets Retest…, Try it last… (priority 50) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
+                 "row gets Retest…, Try it last… (sets its priority to 50, so Prowlarr uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "
@@ -1791,7 +1791,7 @@ PAGE_GLOSS = {
     "Tasks": (("Findings", "findings"), ("held", "held"), ("report only", "report-only"),
               ("config check", "config-check"), ("upgrade search states", "upgrade-search-states")),
     "Logs": (("Findings", "findings"), ("held", "held"), ("report only", "report-only")),
-    "Activity log": (("activity log and backups", "activity-log-and-backups"), ("overnight", "overnight"),
+    "Activity log": (("activity log and backups", "activity-log-and-backups"), ("last night", "last-night"),
                      ("buttons", "buttons")),
     "Undo an apply": (("activity log and backups", "activity-log-and-backups"), ("plan and Apply", "plan-and-apply")),
     "Naming fix": (("mis-scored file", "mis-scored-file"), ("custom format", "custom-format-and-score"),
@@ -1840,7 +1840,7 @@ HEADER_LINKS = ("<div class=hl>" + THEME_SLOT + "<a href='/help' title='Help' ar
                 "</a></div>")
 PAGE_TOOLS = {
     # (To fix is in the sidebar: no second link here, 5.20)
-    "Status": (("/activity?kind=overnight", "Overnight", "activity"),),
+    "Status": (("/activity?kind=overnight", "Last night", "activity"),),
     "To fix": (("/queue", "Queue", "queue"), ("/activity", "Activity log", "activity")),
     "Queue": (("/fix", "To fix", "fix"), ("/settings?tab=rules&open=queue_clean#int-queue_clean", "Rules",
                                            "settings"), ("/system/logs?job=queue-clean", "Logs", "logs")),
@@ -1951,7 +1951,7 @@ def toolbar_actions(title, back=None):
 
 
 # a toolbar link whose word needs a plain phrase (on hover)
-TOOLBAR_LINK_HINTS = {"Overnight": "What ran and changed between 8 pm and 8 am"}
+TOOLBAR_LINK_HINTS = {"Last night": "What ran and changed between 8 pm and 8 am"}
 
 
 def toolbar_links(title, extra="", back=None, acts_title=None, drop=()):

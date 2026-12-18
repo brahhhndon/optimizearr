@@ -7956,7 +7956,7 @@ class Service:
             else:
                 ok, why = arrtool.quality_repair_writable(shim, n)
                 if not ok:
-                    why = (f"this library takes only renames (it may rename files, nothing else). To allow Fix the label… here, tick Quality label fix "
+                    why = (f"this library may rename files and nothing else. To allow Fix the label… here, tick Quality label fix "
                            f"for it on {RO_EXCEPTIONS_PLACE}" if shim.rename_ok(n) else
                            "this library is Read only, so this page doesn't change its files. To allow Fix the "
                            f"label… here, let it take renames, then tick Quality label fix for it on "
@@ -8064,7 +8064,7 @@ class Service:
                 if not ok:
                     # in words, by what the library is (round 26, D14): a read-only one can't take it at all (the
                     # config check refuses it in the list), a rename-only one once the config file lists it
-                    why = ("this library takes only renames (it may rename files, nothing else). To let it take this fix too, tick Quality label fix "
+                    why = ("this library may rename files and nothing else. To let it take this fix too, tick Quality label fix "
                            f"for it on {RO_EXCEPTIONS_PLACE}"
                            if shim.rename_ok(n) else
                            "this library is Read only, so this page doesn't change its files")

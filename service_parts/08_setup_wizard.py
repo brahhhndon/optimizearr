@@ -3431,7 +3431,15 @@ def state_db_words(sd):
         return "not in use: the files are read, as before"
     if not sd.get("wal"):
         return f"SQLite. {statedb.LOCAL_STORAGE_WORDS}"
-    return "SQLite (WAL)" + ("" if sd.get("fts") else ", title search without FTS5")
+    return "SQLite database (write-ahead log)" + ("" if sd.get("fts") else ", title search without FTS5")
+
+
+def about_time(x):
+    """the page's usual date form ("Dec 18 14:31"); text that isn't a time stays as it is"""
+    d = local_dt(x)
+    if not d:
+        return when_plain(x)
+    return f"{MONTHS[d.month - 1]} {d.day} {d:%H:%M}"
 
 
 def render_about(st, info):
@@ -3456,7 +3464,7 @@ def render_about(st, info):
                                                  if st.get("verify_stale") else ""))
              if st.get("verify_passed") else "never"),
             ("Python", info.get("python")),
-            ("Server time", f"{when_plain(st.get('now'))} {zone_name()}".strip()
+            ("Server time", f"{about_time(st.get('now'))} {zone_name()}".strip()
              + (" (no zone set, or TZ is not a zone name)" if zone_is_utc() else "")))
     get_help = ("<section id=help><h2>Get help</h2><p>Found a bug or have a question? " + ext_link(ISSUES_URL, "Open an issue on GitHub") +
                 ". The <a href='#support'>Support "

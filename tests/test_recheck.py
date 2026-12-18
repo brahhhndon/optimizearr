@@ -374,7 +374,7 @@ class RunAll(Base):
         self.assertIn("new: it has not run yet", row)
         self.assertIn("out of date: from before the last Apply", row)
         self.assertIn("<h2>Run checks now</h2>", row)
-        self.assertIn("<b>Arr connections snapshot</b>", row)
+        self.assertIn("<b>Radarr and Sonarr settings snapshot</b>", row)
 
     def test_update_bar_quiet_beside_other_warnings(self):
         src = inspect.getsource(S.render)

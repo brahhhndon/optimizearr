@@ -106,7 +106,7 @@ class Sources(unittest.TestCase):
     def test_each_table_names_its_source_and_time_in_the_big_demo(self):
         t = text(get(DEMO.port, "/indexers")[1])
         self.assertRegex(t, r"From the Apps check, \d+ h ago: Prowlarr's own counts for the last 30 days")
-        self.assertIn("From the scorecard, counted 19 h ago:", t)
+        self.assertIn("From the last Indexers report, counted 19 h ago:", t)
         self.assertRegex(t, r"\d+ grabs the arrs recorded in the last 30 days")
         self.assertNotIn("30.0 days", t)
         self.assertIn("grabs Prowlarr counted", t)

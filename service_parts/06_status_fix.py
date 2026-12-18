@@ -4677,13 +4677,13 @@ GLOSSARY = (
     ("Upgrade search", "A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks "
      "for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile "
      "allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio "
-     "language, 4K HDR, broken files) are off until you give them searches a day. It pauses while a safety check says "
+     "language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says "
      "no. In logs and the config file: sweep."),
     ("Lanes", "The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds "
      "look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, "
      "the arr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report "
      "found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds "
-     "are off (0) until you give them searches a day; all of them only search."),
+     "are off (0) until you set a daily limit for them; all of them only search."),
     ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
      "cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, "
      "those three don't run; the queue, free space, health, indexer and cap checks do). Each shows OK, says wait "
@@ -4748,13 +4748,13 @@ GLOSSARY = (
      "you turn Delete on and then delete each title yourself, behind a confirm page."),
     ("Grace period", "The days a title stays on Leaving Soon before anything is offered."),
     ("Apps", "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. In "
-     "logs and the config file: fleet."),
+     "logs and the config file, the Apps check is called fleet."),
     ("Activity log and backups", "Every write this tool makes is logged with what was there before, so it can be "
      "undone. Before each Apply, a snapshot of each arr's settings is saved; Undo an apply (on Changes) puts it "
      "back. Config backups (Settings → General) are copies of this tool's own config file."),
     ("x265 share", "How many of a library's files are x265 (HEVC), the smaller format, as a share of all its files. "
      "It rises as the upgrade search replaces x264 files."),
-    ("Overnight", "What ran and changed between 20:00 and 08:00: the button on Status and the Overnight filter on the "
+    ("Last night", "What ran and changed between 20:00 and 08:00: the button on Status and the Last night filter on the "
      "Activity log show it."),
     ("Interactive Search", "The arr's own list of every release its indexers have for one title, with its score "
      "and why it would or wouldn't grab each. Opening it searches the indexers once; nothing is grabbed until you "

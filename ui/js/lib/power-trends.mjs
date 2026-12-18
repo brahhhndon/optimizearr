@@ -22,13 +22,13 @@ import {
 let SVG = "";
 const SERIES_WORDS = /** @type {Record<string, string>} */ ({
   misscored: "Mis-scored",
-  cutoff: "Cutoff unmet",
+  cutoff: "Below your quality",
   free: "Free space",
 });
 // the chart's heading and caption: what a line counts (B9, 1.1.0 review)
 const SERIES_TITLE = /** @type {Record<string, string>} */ ({
   misscored: "Mis-scored files",
-  cutoff: "Files below the cutoff",
+  cutoff: "Files below your quality",
   free: "Free space",
 });
 const COLORS = 6;
@@ -242,7 +242,8 @@ function bigChart(table, lines, pageLibs) {
     const from = dayText(days[0]);
     const to = dayText(days[days.length - 1]);
     setText(h, `Chart: ${SERIES_TITLE[kind].toLowerCase()} per library`);
-    setText(yHi, shown.length ? valueText(hi, kind) : "");
+    // a count of files says so once, on the top label; free space already ends in its unit
+    setText(yHi, shown.length ? `${valueText(hi, kind)}${kind === "free" ? "" : " files"}` : "");
     setText(yMid, shown.length ? valueText(midValue(lo, hi), kind) : "");
     setText(yLo, shown.length ? valueText(lo, kind) : "");
     setText(xFrom, shown.length ? from : "");

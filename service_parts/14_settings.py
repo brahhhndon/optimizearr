@@ -5321,19 +5321,18 @@ def render_folders_form(v):
                                                      "settings → Media share (read-only)) or fix the right-hand "
                                                      "side.</span>") + "</li>"
             for k, r in list(saved.items())[:50] if not str(k).startswith("_")) + "</ul>"
-    return ("<section id=folders><h2>Folders</h2><p class=mut>Where the arrs' folders are inside this container, so "
-            "the Storage check, the File integrity scan and quarantine can read the files." +
+    return ("<section id=folders><h2>Folders</h2><p class=mut>Where Radarr's and Sonarr's folders are inside this container. "
+            "Storage, the File integrity scan and quarantine need this to read your files." +
             ("" if pm else " Until you set them, those three say they have nothing to read.") + "</p>"
-            "<p class=help>Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data). Right: the "
-            f"same folder as this container sees it, through the template's Media share path ({MEDIA_MOUNT}). "
-            f"Example: <code>/data = {MEDIA_MOUNT}</code></p>" + tip +
+            "<p class=help><span class=ln>Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data).</span> "
+            f"<span class=ln>Right: the same folder here, under the Media share path ({MEDIA_MOUNT}).</span> "
+            f"<span class=ln>Example: <code>/data = {MEDIA_MOUNT}</code></span></p>" + tip +
             "<form method=post action='/settings/config'><input type=hidden name=section value=storage_folders>"
             # E35: a short label, the sentence it was in the help line under it
             "<label>Folder paths <textarea name=storage_path_map rows=3 cols=50 "
             f">{_e(text)}</textarea>" + help_line(
-                "One line per folder: the arrs' path = this machine's path. Radarr and Sonarr's name on the left, "
-                "this container's on the right. Mount those folders read-only in the container. Blank takes the "
-                "setting out.") +
+                "One line per folder: Radarr/Sonarr's path = this container's path. "
+                "Mount those folders read-only in the container. Blank takes the setting out.") +
             "</label>" + checks + _pw_field() + "<div class=saverow><button>Save folders…</button></div></form></section>")
 
 

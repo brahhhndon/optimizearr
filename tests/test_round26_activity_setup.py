@@ -137,7 +137,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn(">Fix addresses →</a>", h)
         self.assertNotIn("Fix addresses (Settings", h)
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", h)
-        self.assertIn("Work down the list; start with the step marked next.", h)
+        self.assertNotIn("Work down the list", h)
         self.assertIn(">Pause the upgrade search →</a>", h)
         self.assertNotIn("Pause it (Schedule)", h)
         self.assertIn("Settings → Schedule pauses it", h)
