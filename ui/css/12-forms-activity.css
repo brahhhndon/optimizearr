@@ -1,0 +1,49 @@
+/** Optimizearr's stylesheet, part 12: 1.0.8 forms, the Activity log, sort headings, Templates.
+    service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
+    A note like this one (slash, two stars) and the line break after it are dropped when served.
+    Each file's last line break is dropped too: the parts join with nothing between them. */
+/** ---- 1.0.8 (E2): Settings, Help and Leaving Soon forms. Rules for these pages' own classes only */
+/** C11: one Settings nav at a time. Where the sidebar shows (1024 px and up) it lists the tabs, so the page's own
+    tab row is left out; below that the tab row is the nav, and it wraps onto a second line instead of scrolling
+    off the edge (the shared rail rule scrolls other tab rows) */
+
+@media (min-width:1024px){div.hub[aria-label='Settings pages']{display:none}}
+@media (max-width:1023px){div.hub[aria-label='Settings pages']{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;padding-right:0}div.hub[aria-label='Settings pages']>a{flex:0 0 auto;order:0}}
+/** C5: the save row's "Saved at 14:05" and "Saves this card only" */
+form .saverow .cardsaved{font-weight:600;font-size:13px}form .saverow .cardonly{font-size:12.5px}
+/** C4: Libraries' Save… stays in view on a phone too (the card is long), at the foot of the card's form
+    (the card is no scroll box of its own, or the row would stick to the card and never to the window) */
+:is(section#libraries-card,section#schedule-card){overflow:visible}
+@media (max-width:760px){:is(section#libraries-card,section#schedule-card) form .saverow{position:sticky;bottom:0;z-index:3}}
+/** C24, F17: the type select as wide as its words; Other profiles' label over its field, its hint under it */
+section#libraries-card table.libs select[name^=mode_]{width:auto;max-width:100%}table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13.5px}
+/** C19: Report only's state in its heading */
+section.rocard>h2 .pill{margin-left:8px;vertical-align:middle;font-size:12px}
+/** C30: a backup's file name small under what replaced it */
+table.cfgbk .bkname{margin-top:2px}table.cfgbk .bkname code{font-size:12px}
+/** C9, C15: the libraries' keys in one fold; Remove… in a row's More; Test beside the key's state */
+table.keyst details.klocs>summary{cursor:pointer;color:var(--mut)}table.keyst tr.klocal>td{grid-column:1/-1}table.keyst ul.klist{margin:6px 0 0;padding-left:18px}table.keyst ul.klist li{margin:2px 0}table.keyst .krm{margin:6px 0 0}table.keyst .ktest{display:inline-block;margin-left:6px}
+/** C18: the Schedule groups read as section titles, not links */
+details.sched>summary>b{color:var(--hi)}
+/** C25: Torrent jobs' mover pause fields with their labels over them; its switches one list */
+#int-torrent_jobs form.stackform>label{display:grid;grid-template-columns:minmax(0,560px);text-align:left;row-gap:4px}#int-torrent_jobs form.stackform>label>*{grid-column:1}
+table.swlist td{vertical-align:middle}table.swlist td.act{white-space:nowrap}
+/** C27: Help's words under a heading per letter, lines kept readable, a way back to the letters */
+section#words h3.glet{margin:18px 0 0;padding-top:6px;border-top:1px solid var(--line)}section#words dl.gloss dd{max-width:min(100%,96ch)}section#words p.gtop{margin:8px 0 0;font-size:12.5px}div.chips.gaz .chipoff{opacity:.4;cursor:default}
+/** C1/C2 (1.0.8): the Activity log's own rows: what changed under a row's words, a run's folded list, the runs at the top */
+section.hist .hchg{font-size:13px;margin-top:2px}section.hist ul.hrows{margin:6px 0 2px;padding-left:18px}section.hist ul.hrows>li{margin:3px 0;overflow-wrap:anywhere}section.hist details.hrun>summary{cursor:pointer}details.jruns{margin:0 0 12px}details.jruns>summary{font-weight:600}
+/** C31 (1.0.8): Indexers' and Apps' sort headings look like links: link color, underlined, a quiet ↕ on the ones not
+    sorted by (the sorted one keeps its ▲/▼); a turned-off indexers' divider row (C23) */
+:is(div.ixsort,div.applibs) th a.srt{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}:is(div.ixsort,div.applibs) th a.srt:not(.asc):not(.desc)::after{content:' \2195';font-size:11px;color:var(--mut)}:is(div.ixsort,div.applibs) th a.srt:hover{text-decoration-thickness:2px}/** F18: the severity pill fits its column ("warning" is wider than the old word) */
+div.ftab col.c-sev{width:100px}tr.ixoff td{color:var(--mut);font-size:13px;padding-top:12px}div.appsf{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 8px}
+/** H14: the Templates views sit 12 px above what they show, each the same height on a phone and a wide screen
+    Round 26 check, Library pages on a phone (and the rename confirm's note at every width) */
+.dlg-b p.rnote{max-width:none}@media (max-width:760px){/** A5: Wanted's four list tabs as a 2 x 2 grid: the current tab is never cut off at the edge */
+div.qf.sub[aria-label='Wanted lists']:has(>a:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;overflow:visible;margin-right:0;background:var(--surf2)}div.qf.sub[aria-label='Wanted lists']:has(>a:nth-child(4))>a{justify-content:center;min-width:0}/** A13: Space hogs' filter: the text box across, the four selects two to a row, Filter (and clear) last */
+form.filters.hogf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}form.filters.hogf>input[type=search]{grid-column:1/-1}form.filters.hogf>label{display:flex;flex-direction:column;gap:2px;min-width:0}form.filters.hogf>label>select{width:100%;min-width:0}form.filters.hogf>button:last-child{grid-column:1/-1}form.filters.hogf>:is(button,a){width:100%;justify-content:center}/** upgrades-tiles-phone: the per-library stat tiles two to a row, a lone last tile across */
+div.strip.ustats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}div.strip.ustats>.ust{min-width:0}div.strip.ustats>:last-child:nth-child(odd){grid-column:1/-1}/** title-hero-phone: the poster and the gauge on one row, the rest of the card across the full width */
+section.hero>.pst{grid-row:1;grid-column:1}section.hero.hasg>.gauge{grid-row:1;grid-column:2;align-self:center;justify-self:start}section.hero.hasg>:not(.pst):not(.gauge){grid-column:1/-1}section.hero:not(.hasg)>:not(.pst):not(.pills){grid-column:1/-1}/** turn-on-off-phone: the grayed button's reason on its own line under it */
+div.pline.offbtn{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:6px}div.pline.offbtn>span.mut{display:block;max-width:100%}section.empty div.pline.offbtn{align-items:center}/** mismatches-head: the cause select on a row of its own (never cut to "x265 file m") */
+form.filters[action='/mismatches']{flex-wrap:wrap}form.filters[action='/mismatches']>select[name=kind]{flex:1 1 100%;order:3}/** bulk-bar-placement: Rename selected… and Select all (n) on one line, "tick titles to rename" under them */
+form.bulk.stick>span.nw{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}form.bulk.stick>span.nw a{white-space:nowrap}form.bulk.stick>span.nw>span.nohint{order:3;flex-basis:100%;margin-left:0}}
+div.qf.ttabs{margin:0 0 12px}div.qfs{margin:6px 0 10px}div.qfs>div.qf{margin-bottom:6px}

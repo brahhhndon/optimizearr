@@ -1,0 +1,371 @@
+/** Optimizearr's stylesheet, part 6: Ink & Arc, parts 1 and 2.
+    service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
+    A note like this one (slash, two stars) and the line break after it are dropped when served.
+    Each file's last line break is dropped too: the parts join with nothing between them. */
+/** ---- Ink & Arc, part 1 (the identity's base): type, surfaces, buttons, three badge kinds, the calm sidebar, focus,
+    motion, empty states, the all-clear card, the segmented filter row, the themed meter and the confirm card. Every
+    color is a token from :root (a test fails on a color literal anywhere else); later rules win by coming last. */
+
+body{font:var(--fs-body)/1.5 var(--font);background:radial-gradient(1100px 380px at 72% -180px,var(--glow),transparent 70%)
+fixed,var(--bg)}
+td.num,.tiles,a.tile,meter,.dbar,.bar{font-variant-numeric:tabular-nums}
+pre,code,code.cmd,td .path{font-family:var(--mono)}
+h1{font-size:var(--fs-h1);font-weight:650;letter-spacing:-.01em}
+h2{letter-spacing:-.005em}
+section{border:1px solid var(--line);border-radius:var(--r);box-shadow:inset 0 1px 0 var(--wash);padding:14px 18px}
+section:not(.dlg):not(.empty)>h2:first-child{margin:-14px -18px 12px;padding:12px 18px 10px;font-size:var(--fs-card);
+font-weight:600;color:var(--hi)}
+section.fold>details>summary{margin:-14px -18px 12px;padding:12px 18px 10px;border-radius:var(--r) var(--r) 0 0}
+/* phones: the rules above come after the phone ones, so they say the phone padding again */
+@media (max-width:760px){section{padding:12px}section:not(.dlg):not(.empty)>h2:first-child,section.fold>details>summary{
+margin:-12px -12px 10px;padding:10px 12px 8px}}
+section.empty h2,section.empty>h2:first-child{font-size:var(--fs-card);font-weight:600}
+section.fold>details>summary h2{font-size:var(--fs-card);font-weight:600;letter-spacing:-.005em;color:var(--hi)}
+a.tile:is(.ok,.warn,.bad){border-left-color:var(--line)}
+/* state without a bar: a tint and a tinted edge; the 4 px left bar is kept for what blocks (section.bad) */
+section.ok,section.warn{border-left-width:1px}
+section.ok{border-color:color-mix(in srgb,var(--ok) 35%,var(--line));background:color-mix(in srgb,var(--ok) 5%,var(--surf))}
+section.warn{border-color:color-mix(in srgb,var(--warn) 40%,var(--line));
+background:color-mix(in srgb,var(--warn) 5%,var(--surf))}
+section.bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line));border-left-color:var(--bad)}
+/* a plain note after a button (Undo this run… with nothing to put back): blue, neither a success nor an error */
+section.note{border-color:color-mix(in srgb,var(--info) 40%,var(--line));background:color-mix(in srgb,var(--info) 5%,var(--surf))}
+.intro{border-left-width:1px;border-radius:var(--r)}
+.dlg,.howto,details.hide[open]>div,pre,code.cmd{border-radius:var(--rs)}
+/* tables: quiet headers, numbers in columns */
+th{font-size:var(--fs-meta);font-weight:600;color:var(--mut);letter-spacing:.02em}
+th a.srt.asc::after,th a.srt.desc::after{font-size:11px}
+tbody tr:hover td,tr:hover>td{background:var(--rowh)}
+td{border-top-color:var(--line)}
+/* buttons: primary (emerald, ink text, one per view), secondary (surface), danger and amber as before */
+button,a.btn,details.hide>summary{border-radius:8px;font-weight:600}
+button{padding:6px 14px}
+button:active,a.btn:active{box-shadow:none}
+.pri,button.pri,a.btn.pri{color:var(--onfill);font-weight:600}
+button.danger,button.amber,a.btn.amber{color:var(--onfill);font-weight:600}
+button.danger:hover,button.amber:hover,a.btn.amber:hover{filter:brightness(1.08)}
+/* fields and the one focus ring */
+input,select,textarea{border-radius:8px;box-shadow:none}
+input:focus,select:focus,textarea:focus{border-color:var(--focus);box-shadow:none}
+:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--focus);
+outline-offset:2px}
+nav :focus-visible,header.top :focus-visible{outline-color:var(--sidefocus)}
+/* three badge kinds. 1, a status pill: tinted, round, a dot */
+.pill:not(.zz){--c:var(--mut);display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border:1px solid transparent;
+border-radius:999px;font-size:12px;font-weight:600;line-height:1.35;letter-spacing:.01em;color:var(--c);
+background:color-mix(in srgb,var(--c) 15%,transparent);vertical-align:1px}
+.pill.p-ok{--c:var(--ok)}.pill.p-find,.pill.p-warn{--c:var(--warn)}.pill.p-bad{--c:var(--bad)}.pill.p-run{--c:var(--sky)}
+.pill.p-mut{--c:var(--mut)}
+.pill:is(.p-ok,.p-find,.p-warn,.p-bad,.p-run)::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;
+background:currentColor}
+.pill.p-off:not(.zz){background:transparent;border-color:var(--line2)}
+a.pill:hover{filter:none;background:color-mix(in srgb,var(--c) 24%,transparent)}
+/* 2, a fact tag: outline, mono (codec, quality, protocol, kind) */
+.pill:is(.p-usenet,.p-torrent,.q-bluray,.q-web,.q-hdtv,.q-remux,.c265,.c264):not(.zz),.kind{padding:1px 7px;
+background:transparent;border:1px solid color-mix(in srgb,var(--c) 50%,var(--line2));border-radius:var(--rs);
+font:600 11.5px/1.4 var(--mono);color:var(--c);letter-spacing:0}
+.kind{--c:var(--text);display:inline-block;margin-right:6px}
+.pill.p-usenet,.pill.q-web{--c:var(--sky)}.pill.p-torrent,.pill.q-remux{--c:var(--violet)}
+.pill.q-bluray,.pill.c265{--c:var(--accent)}.pill.q-hdtv,.pill.c264{--c:var(--x264)}
+/* 3, a count: neutral; colored only where it waits on you */
+div.tabs .c,div.qf .c{min-width:20px;padding:1px 7px;border-radius:999px;background:var(--surf2);color:var(--mut);
+font-size:12px;font-weight:600;line-height:16px}
+div.tabs a[aria-current=page] .c{color:var(--hi)}
+nav .n:not(.zz){--c:var(--sbad);min-width:22px;padding:2px 7px;border-radius:999px;align-self:center;font-size:12px;
+line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--c);
+background:color-mix(in srgb,var(--c) 20%,transparent)}
+nav .n.bad{--c:var(--sbad)}nav .n.warn{--c:var(--swarn)}nav .n.info{--c:var(--ssky)}nav .n.mut{--c:var(--sidemut)}
+/* To fix's split badge (1.0.5): broken now and the more problems, two pills side by side at the row's end */
+nav .nsp{margin-left:auto;display:inline-flex;gap:4px;flex:none;align-self:center}nav .nspi{display:contents}
+nav .nsp .n{margin-left:0}
+/* the codec bar and the disk bar: one rounded track */
+.bar,.dbar{height:10px;border-radius:5px;background:var(--line);gap:2px}
+.bar{display:flex}.bar span,.dbar span{border-radius:5px;width:calc(var(--w,0)*1%)}
+.c-x265{background:var(--accent)}.c-x264{background:var(--x264)}.c-other{background:var(--other)}
+.dbar .d-ok{background:var(--accent)}.dbar .d-warn{background:var(--amber)}
+/* the themed meter */
+meter{appearance:none;-webkit-appearance:none;width:180px;height:8px;border:0;border-radius:999px;background:var(--line2);
+overflow:hidden}
+meter::-webkit-meter-bar{background:var(--line2);border:0;border-radius:999px;height:8px}
+meter::-webkit-meter-optimum-value,meter::-webkit-meter-suboptimum-value,meter::-webkit-meter-even-less-good-value{
+background:linear-gradient(90deg,var(--sky),var(--accent));border-radius:999px}
+meter::-moz-meter-bar{background:linear-gradient(90deg,var(--sky),var(--accent));border-radius:999px}
+/* tabs: which list; the segmented control: which filter or sort */
+div.tabs a{font-weight:600;color:var(--text);border-bottom-width:2px}
+div.tabs a[aria-current=page]{color:var(--hi);border-bottom-color:var(--accent)}
+div.qf{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px;padding:3px;background:var(--surf2);
+border:1px solid var(--line);border-radius:12px;max-width:100%}
+div.qf>a{padding:4px 12px;border:0;border-radius:9px;background:transparent;color:var(--text);font-weight:600}
+div.qf>a:hover{background:var(--wash);color:var(--hi)}
+div.qf>a[aria-current=page]{background:var(--surf);color:var(--hi);box-shadow:0 0 0 1px var(--line2),0 1px 2px var(--sh1)}
+div.qf>span.mut{padding:0 6px 0 8px}
+div.qf+div.qf{margin-left:8px}
+/* Status tiles: no colored bars; the value carries the state, a dot in the label */
+a.tile{border:1px solid var(--line);border-radius:var(--r);box-shadow:none;background:var(--surf)}
+a.tile>span:first-child{display:flex;align-items:center;gap:6px;font-size:var(--fs-label);font-weight:600;
+letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+a.tile:is(.ok,.warn,.bad)>span:first-child::before{content:'';width:7px;height:7px;border-radius:50%;flex:none;
+background:var(--c)}
+a.tile.ok{--c:var(--ok)}a.tile.warn{--c:var(--warn)}a.tile.bad{--c:var(--bad)}
+a.tile b{font-size:24px;font-weight:650;line-height:1.2;margin:4px 0 2px;overflow-wrap:anywhere}
+a.tile.ok b{color:var(--ok)}a.tile.warn b{color:var(--warn)}a.tile.bad b{color:var(--bad)}
+a.tile>span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+a.tile:hover{background:var(--surf);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+/* the ink band: header and sidebar */
+header.top form.find{flex:0 1 360px}
+header.top form.find::before{left:11px}
+header.top form.find input{height:34px;padding:4px 12px 4px 34px;background:var(--sideline);border:1px solid var(--sideline2);
+border-radius:8px}
+header.top form.find input:focus{border-color:var(--sidefocus)}
+header.top .hl a:hover{color:var(--sideacc);background:var(--sideline)}
+header.top .pill.p-run{--c:var(--ssky)}header.top .pill.p-ok{--c:var(--sok)}header.top .pill.p-mut{--c:var(--sidemut)}
+header.top .runbar{background:color-mix(in srgb,var(--ssky) 20%,transparent)}
+header.top .runbar::before{background:var(--ssky)}
+.toolbar{border-bottom:1px solid var(--line);box-shadow:none}
+.toolbar .tb a,.toolbar .tb form.tba>button{font-size:12px}
+.toolbar .tb a:hover,.toolbar .tb form.tba>button:hover{color:var(--hi);background:var(--wash)}
+nav{border-right:1px solid var(--sideline);box-shadow:none}
+nav a.brand{font-weight:650}
+nav .links a,nav summary.gp{color:var(--sidetext)}
+nav .links a:hover,nav summary.gp:hover{color:var(--sidehi);background:var(--sideline)}
+nav .links a[aria-current=page],nav .links .grp .sub a[aria-current=page]{color:var(--sidehi);
+border-left-color:var(--sideacc);background:linear-gradient(90deg,color-mix(in srgb,var(--sideacc) 16%,transparent),
+transparent 85%)}
+nav .links .grp .sub a[aria-current=page]{box-shadow:inset 3px 0 0 var(--sideacc)}
+nav .links a[aria-current=page]::before{background:var(--sideacc)}
+nav .grp[open]{background:transparent}
+nav .grp[open]>summary.gp{color:var(--sidehi)}
+/* empty states. Not yet: a dashed ring with the page's icon. All clear (S3): a tick that draws itself once */
+section.empty{display:grid;justify-items:center;gap:4px;padding:36px 16px;background:transparent;
+border:1px dashed var(--line2)}
+section.empty .eic{width:56px;height:56px;border-radius:50%;border:2px dashed color-mix(in srgb,var(--sky) 55%,var(--line2));
+display:grid;place-items:center;margin-bottom:4px}
+section.empty .eic::after{content:'';width:24px;height:24px;background:var(--sky);-webkit-mask:var(--ic) center/contain no-repeat;
+mask:var(--ic) center/contain no-repeat}
+.allclear{display:flex;align-items:center;gap:14px;padding:14px 18px;
+border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));
+background:radial-gradient(420px 120px at 0 50%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%),
+color-mix(in srgb,var(--accent) 5%,var(--surf))}
+.allclear>svg.ac{flex:none;width:34px;height:34px;fill:none;stroke:var(--accent);stroke-width:2;
+stroke-linecap:round;stroke-linejoin:round}
+.allclear>svg.ac circle{opacity:.35}
+.allclear>svg.ac path{stroke-dasharray:100}
+.allclear>div{min-width:0}.allclear b.ach{display:block;color:var(--hi);font-size:var(--fs-card)}
+.allclear>div>p{margin:2px 0 0;color:var(--text)}div.allclear{border-radius:var(--r);margin:6px 0 10px}
+/* the summary card (1.0.9): a headline, then each fact on its own line, an amber note apart, names as chips, optional
+   notes quiet and apart from real findings, and a quiet footer. Used by Applied and checked and the Apps summary */
+.sc .sc-facts{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}.sc .sc-facts li{margin:0}
+.sc .sc-block{margin:14px 0 0}.sc .sc-block>p{margin:0 0 6px}.sc .sc-block>p.mut{margin:6px 0 0}
+.sc .sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 0;padding:0}.sc .sc-chips li{margin:0}
+.sc .sc-chips .chip{font-size:13px;padding:3px 10px}
+.sc .sc-warn{margin:12px 0 0;padding:8px 12px;border-left:3px solid var(--warn);border-radius:0 var(--rs) var(--rs) 0;
+background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--text)}
+.sc .sc-quiet{margin:14px 0 0;padding:8px 0 0;border-top:1px dashed var(--line);color:var(--mut);font-size:13.5px}
+.sc .sc-quiet>p{margin:0 0 4px}.sc .sc-quiet details.hmore{margin:4px 0 0}
+.sc .sc-foot{margin:14px 0 0;padding:8px 0 0;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+.sc .sc-actions{margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.sc .sc-actions>a.btn{margin:0}
+.sc .sc-warn>p{margin:0}.sc .sc-warn>p+p{margin-top:4px}.sc .sc-actions>form{margin:0}
+.sc .sc-names{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 0}
+.sc .sc-names>.sc-chips{margin:0}.sc .sc-facts ul.sc-sub{margin:4px 0 0;padding-left:20px}
+.sc .sc-facts ul.sc-sub li{margin:2px 0 0}
+section.needs.hero.allclear p.verdict{margin:0}
+/* the confirm card: a tinted header with an icon for its kind, Cancel quiet on the left, the action on the right */
+.dlg{--c:var(--sky);border:1px solid var(--line2);border-radius:12px;box-shadow:0 12px 40px var(--sh3)}
+.dlg-bad{--c:var(--bad);--ic:url(/ui/warning.svg)}.dlg-bad.dlg-del{--ic:url(/ui/discard.svg)}.dlg-pri{--c:var(--accent);--ic:url(/ui/verify.svg)}
+.dlg-warn{--c:var(--amber);--ic:url(/ui/warning.svg)}.dlg-info{--ic:url(/ui/about.svg)}
+.dlg>h2.dlg-h{display:flex;align-items:center;gap:12px;margin:0;padding:14px 18px;font-size:var(--fs-card);font-weight:600;
+color:var(--hi);background:color-mix(in srgb,var(--c) 12%,var(--surf));
+border-bottom:1px solid color-mix(in srgb,var(--c) 35%,var(--line))}
+.dlg>h2.dlg-h::before{content:'';flex:none;width:22px;height:22px;background:var(--c);
+-webkit-mask:var(--ic,url(/ui/about.svg)) center/contain no-repeat;mask:var(--ic,url(/ui/about.svg)) center/contain no-repeat}
+.dlg-f{background:var(--surf)}
+.dlg-f>a.btn:first-child{background:transparent;border-color:transparent;color:var(--link)}
+.dlg-f>a.btn:first-child:hover{background:var(--wash);text-decoration:underline}
+/* motion: color fades, a 1 px lift on hover, a press, folds that ease open (a transition: only when opened, never
+   replayed on page load), a pulsing running dot. All of it off
+   for prefers-reduced-motion */
+@media (prefers-reduced-motion:no-preference){
+a,button,a.btn,.pill,input,select,summary,a.tile,div.tabs a,div.qf>a,nav .links a{transition:color .12s,
+background-color .12s,border-color .12s,box-shadow .15s,transform .12s}
+a.tile:hover{transform:translateY(-1px)}
+button:not([disabled]):active,a.btn:active{transform:translateY(1px)}
+details::details-content{opacity:.82}
+details[open]::details-content{opacity:1;transition:opacity .12s ease-out}
+.allclear>svg.ac path{animation:ia-draw .6s .15s ease-out both}
+header.top .pill.p-run::before{animation:ia-pulse 2s ease-in-out infinite}
+@keyframes ia-draw{from{stroke-dashoffset:100}}
+@keyframes ia-pulse{50%{opacity:.35;transform:scale(.7)}}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (max-width:760px){.toolbar .tb a,.toolbar .tb form.tba>button{font-size:12px}
+header.top form.find{flex:1 1 150px}}
+@media (max-width:400px){.toolbar .tb{flex-wrap:wrap;overflow-x:visible;row-gap:2px}
+.toolbar .tb a,.toolbar .tb form.tba>button{font-size:11px;min-width:58px;padding:0 3px;line-height:1.15;text-align:center}
+.toolbar .tb a::before,.toolbar .tb form.tba>button::before{margin-bottom:2px}}
+/* inline sizes as classes, not style= attributes (a style attribute holds only a --token, a var() or a /ui/ url) */
+pre.full{max-height:none}.w5{width:5em}.w140{width:140px}.nw{white-space:nowrap}div.ox{overflow-x:auto}
+/*@light ink*/
+/** Ink & Arc, part 2: the gauge, the mini ring, tier chips, release names, value and size bars, the Status hero,
+    the stepper, sparklines with a baseline, the ladder rail, Weekly tiles and Apps dots. Tokens only (no color here) */
+.lt-t1{--tc:var(--t1)}.lt-t2{--tc:var(--t2)}.lt-t3{--tc:var(--t3)}.lt-t4{--tc:var(--t4)}.lt-t5{--tc:var(--t5)}.lt-t6{--tc:var(--t6)}.lt-x1{--tc:var(--x1)}.lt-x2{--tc:var(--x2)}.lt-x3{--tc:var(--x3)}.lt-tbad{--tc:var(--tbad)}.lt-tunk{--tc:var(--tunk)}
+.gauge{display:block;flex:none;overflow:visible}
+.gauge .g0{stop-color:var(--amber)}.gauge .g1{stop-color:var(--sky)}.gauge .g2{stop-color:var(--accent)}
+.gauge path{fill:none;stroke-width:10;stroke-linecap:round}.gauge .gt{stroke:var(--line2)}
+.gauge .gn{fill:var(--hi);font-size:22px;font-weight:700;text-anchor:middle;font-variant-numeric:tabular-nums}
+.gauge .gl{fill:var(--mut);font-size:8.5px;text-anchor:middle}
+.gauge.sm .gn{font-size:24px}.gauge.sm .gl{font-size:10px}
+.ring{display:inline-block;flex:none;width:16px;height:16px;border-radius:50%;vertical-align:-3px;
+background:conic-gradient(var(--accent) calc(var(--p,0)*1%),var(--line2) 0);
+-webkit-mask:radial-gradient(circle 5px,transparent 98%,var(--bg) 0);mask:radial-gradient(circle 5px,transparent 98%,var(--bg) 0)}
+nav .n .ring{width:13px;height:13px;margin-right:5px;vertical-align:-2px;
+-webkit-mask:radial-gradient(circle 4px,transparent 98%,var(--bg) 0);mask:radial-gradient(circle 4px,transparent 98%,var(--bg) 0)}
+header.top .ring,nav .ring{background:conic-gradient(var(--sideacc) calc(var(--p,0)*1%),var(--sideline2) 0)}
+.pill .ring{width:13px;height:13px;margin-right:1px;-webkit-mask:radial-gradient(circle 4px,transparent 98%,var(--bg) 0);
+mask:radial-gradient(circle 4px,transparent 98%,var(--bg) 0);background:conic-gradient(currentColor calc(var(--p,0)*1%),
+color-mix(in srgb,currentColor 25%,transparent) 0)}
+.tier{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-meta);font-weight:600;
+color:var(--text);white-space:nowrap}
+.tier::before{content:'';flex:none;width:9px;height:9px;border-radius:2px;background:var(--tc,var(--tunk))}
+.tmove{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px}.tarr{color:var(--mut)}
+code.rel{font:12.5px/1.45 var(--mono);color:var(--text);background:transparent;padding:0;overflow-wrap:anywhere}
+code.rel .grp{color:var(--tc,var(--mut));font-weight:600}
+/* an unknown group's name is text: the muted text color (--tunk is for the 9 px marks, too faint for words) */
+code.rel .grp.lt-tunk{color:var(--mut)}
+.sbar{position:relative;display:inline-block;width:84px;height:8px;margin-left:8px;border-radius:4px;
+background:var(--line);vertical-align:middle}
+.sbar::after{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mut)}
+.sbar>span{position:absolute;top:0;bottom:0;width:calc(var(--w,0)*.5%);border-radius:4px}
+.sbar.dn>span{right:50%;background:var(--accent)}.sbar.up>span{left:50%;background:var(--amber)}
+.vbar{display:block;height:4px;margin-top:4px;border-radius:2px;background:var(--line)}
+.vbar>span{display:block;height:100%;width:calc(var(--w,0)*1%);border-radius:2px;background:var(--sky)}
+td.num .vbar{margin-left:auto;max-width:120px}
+/* the Status hero: the gauge on the left, what needs you on the right, big counters, then the chips */
+section.needs.hero{display:flex;align-items:center;flex-wrap:wrap;gap:14px 28px;padding:18px 24px;border-left-width:1px;
+background:linear-gradient(135deg,var(--surf2),var(--surf));overflow:visible}
+section.needs.hero.bad,section.needs.hero.warn{border-color:var(--line);
+background:linear-gradient(135deg,var(--surf2),var(--surf))}
+section.needs.hero>.gauge{order:-1}
+section.needs.hero .hmain{flex:1 1 300px;min-width:0}
+section.needs.hero p.verdict{font-size:26px;font-weight:650;letter-spacing:-.01em}
+section.needs.hero.bad p.verdict>b,section.needs.hero.warn p.verdict>b{font-weight:650;color:var(--hi)}
+/* 1.0.6 (M8): the count sits inside span.nw, so >b>em never matched and it showed in italic, leaning into its word */
+section.needs.hero p.verdict>b em{font-style:normal}
+section.needs.hero.allclear{background:radial-gradient(420px 160px at 0 50%,color-mix(in srgb,var(--accent) 14%,transparent),
+transparent 70%),color-mix(in srgb,var(--accent) 5%,var(--surf))}
+.counters{display:flex;flex-wrap:wrap;gap:6px 30px;margin:10px 0 2px}
+.counters a{display:flex;flex-direction:column;color:var(--mut);font-size:var(--fs-meta);line-height:1.3}
+.counters a b{font-size:var(--fs-tile);font-weight:650;line-height:1.15;color:var(--hi);font-variant-numeric:tabular-nums}
+.counters a:hover{text-decoration:none;color:var(--text)}.counters a:hover b{color:var(--link)}
+/* Status' one list: Broken now (red edge), To decide (amber edge), the Plan and apply step (sky edge) */
+ol.todo{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;text-align:left}
+ol.todo>li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;border-radius:8px;
+border:1px solid var(--line);border-left:3px solid var(--line2);background:color-mix(in srgb,var(--surf) 75%,transparent)}
+ol.todo>li.bad{border-left-color:var(--bad)}
+/* a Broken now row: the red edge and the bold red headline mark it; the explanation reads as text, its links as links */
+ol.todo>li.bad{color:var(--text)}
+ol.todo>li.bad .tdw>b:first-child,ol.todo>li.bad .tdw>.errp:first-child>b:first-child{color:var(--bad)}
+ol.todo>li.bad .tdw a{color:var(--link);text-decoration:none}ol.todo>li.bad .tdw a:hover{text-decoration:underline}
+ol.todo>li.dec{border-left-color:var(--warn);padding:5px 12px}
+ol.todo>li.dec .tdw{flex:1 1 100%}
+ol.todo>li.step{border-left-color:var(--sky)}
+ol.todo>li.th{background:none;border:0;padding:8px 0 0;font-size:var(--fs-meta);font-weight:650;color:var(--mut);
+text-transform:uppercase;letter-spacing:.05em}ol.todo>li.th:first-child{padding-top:0}
+ol.todo>li.th.bad{color:var(--bad)}ol.todo>li.th b{color:var(--hi);margin-left:4px}
+/* Problems has its own color (violet): red is Broken now, amber To decide */
+ol.todo>li.prob{border-left-color:var(--violet)}ol.todo>li.th.prob{color:var(--violet)}
+/* the setup step that comes next, the hero's first line */
+section.needs.hero p.nextstep{margin:0 0 8px;font-size:15px;line-height:1.4;color:var(--hi)}
+section.needs.hero p.nextstep a{font-weight:600}section.needs.hero p.nextstep .mut{font-size:var(--fs-meta)}
+section.needs.hero div.nsrow{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;margin:0 0 8px}
+section.needs.hero div.nsrow>p.nextstep{margin:0;flex:1 1 320px}section.needs.hero div.nsrow>form{flex:none}
+@media (max-width:760px){section.needs.hero div.nsrow{justify-content:center}}
+.ponly{display:none}
+@media (max-width:760px){.ponly{display:inline}div.mrow.inl{display:none}}
+ol.todo>li.th .mut{text-transform:none;letter-spacing:0;font-weight:400}
+ol.todo>li.foot{background:none;border:0;padding:2px 0 0;font-size:var(--fs-meta)}
+ol.todo .tdw{flex:1 1 320px;min-width:0;overflow-wrap:anywhere}ol.todo .tda{display:flex;flex-wrap:wrap;gap:6px}
+ol.todo .tda:empty{display:none}
+section.needs.hero.haslist{align-items:flex-start}section.needs.hero.haslist>.gauge{align-self:flex-start}
+@media (min-width:761px){ol.todo{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+ol.todo>li:not(.dec){grid-column:1/-1}}
+ol.todo b.tn{font-variant-numeric:tabular-nums;color:var(--hi);margin-left:6px}
+ol.todo .fixline{font-size:var(--fs-meta)}
+section.needs.hero p.chips{display:flex;flex-wrap:wrap}section.needs.hero a.chip{max-width:100%;white-space:normal}
+section.needs.hero a.chip.bad{border-color:color-mix(in srgb,var(--bad) 55%,var(--line2))}
+/* the stepper: a numbered circle per step, a line between steps, done in emerald, now in periwinkle, out of
+   date in amber */
+section.step h2 .stn{font-weight:650}
+section.st-done .stn{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
+section.st-now{border-left:1px solid color-mix(in srgb,var(--link) 55%,var(--line))}
+section.st-stale .stn{border-color:var(--amber);color:var(--amber)}
+section.st-stale{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
+div.stepline{width:2px;height:18px;margin:-18px 0 0 31px;background:var(--line2)}
+div.stepline.done{background:var(--accent)}
+td .stn{display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;min-width:24px;height:24px;border-radius:12px;
+box-sizing:border-box;padding:0 5px;border:2px solid var(--line2);color:var(--mut);font-size:12.5px;font-weight:650;
+font-variant-numeric:tabular-nums;line-height:1}
+tr.st-done td .stn{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
+tr.cur td .stn{border-color:var(--link);color:var(--hi)}
+td.stc{position:relative}table.setupt td:first-child{width:1%;white-space:nowrap}main .content p.zone,p.zone{max-width:none}ul.stways{margin:2px 0 0;color:var(--mut);font-size:13.5px}ul.stways>li{margin:2px 0}
+ol.wsteps{gap:0}
+ol.wsteps li{position:relative;border-top:0;padding:30px 4px 4px;text-align:center;font-size:var(--fs-meta)}
+ol.wsteps li::before{content:'';position:absolute;top:12px;left:0;right:0;height:2px;background:var(--line2)}
+ol.wsteps li:first-child::before{left:50%}ol.wsteps li:last-child::before{right:50%}
+ol.wsteps li.done::before{background:var(--accent)}
+ol.wsteps .n{position:absolute;top:0;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;
+justify-content:center;width:26px;height:26px;min-width:0;margin:0;border-radius:50%;border:2px solid var(--line2);
+background:var(--surf);color:var(--mut);font-weight:650;font-size:12.5px;z-index:1}
+ol.wsteps li.done .n{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
+ol.wsteps li.warnst::before{background:var(--warn)}
+ol.wsteps li.warnst .n{background:var(--warn);border-color:var(--warn);color:var(--onfill)}
+ol.wsteps li.cur .n{background:var(--surf);border-color:var(--link);color:var(--hi)}
+ol.wsteps li a{display:block}
+/* sparklines: a baseline and an end dot; the ladder rail */
+svg.spark{color:var(--sky);overflow:visible}svg.spark .base{stroke:var(--line2);stroke-width:1;stroke-dasharray:2 3}
+svg.spark .end{fill:currentColor}svg.spark .area{stroke:none}
+span.t.tier{white-space:normal;max-width:100%}td.sc.dim{color:var(--mut)}td.sc.dim b{color:var(--hi)}
+button.pri.rowpri{background:color-mix(in srgb,var(--accent) 12%,var(--surf));color:var(--accent);
+border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}
+button.pri.rowpri:hover{background:color-mix(in srgb,var(--accent) 22%,var(--surf))}
+.rung{display:block;height:6px;border-radius:3px;background:var(--line);margin-top:4px;max-width:220px}
+.rung>span{display:block;height:100%;width:calc(var(--w,0)*1%);border-radius:3px;background:var(--tc,var(--sky))}
+/* Weekly tiles and Apps dots */
+.wtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 18px}
+.wtiles>div{padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf)}
+.wtiles>div>span{display:block;font-size:var(--fs-label);font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+color:var(--mut)}
+.wtiles>div>b{display:block;font-size:var(--fs-tile);font-weight:650;color:var(--hi);line-height:1.2;
+font-variant-numeric:tabular-nums}
+.wtiles>div>small{color:var(--mut);font-size:var(--fs-meta)}
+.wtop{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin:0 0 14px}.wtop .wtiles{flex:1 1 400px;margin:0}
+.adot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;background:var(--mut)}
+.adot.ok{background:var(--ok)}.adot.warn{background:var(--warn)}.adot.bad{background:var(--bad)}
+/* a title page: the gauge at the right of the hero, beside the poster */
+div.setg{display:flex;align-items:center;gap:16px;margin:0 0 12px}div.setg p{margin:0}
+section.hero.hasg{grid-template-columns:120px minmax(0,1fr) auto}
+section.hero>.gauge{grid-column:3;grid-row:1/span 8;align-self:center}
+/* the danger confirm: the tick box on its own line, then Cancel (quiet, left) and the action (right) on one row */
+.dlg-f{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.dlg-f:has(label.tick)>form:last-child{display:contents}
+.dlg-f:has(label.tick) label.tick{order:-1;flex:1 0 100%;text-align:left}
+.dlg-f:has(label.tick)>form:last-child>button{margin-left:auto}
+/* phones: the action first at full width, any tick box above it, Cancel last under it (never a ragged wrap) */
+@media (max-width:760px){.dlg-f{flex-direction:column;align-items:stretch}
+.dlg-f>form{width:100%;margin-left:0;flex-direction:column;align-items:stretch}
+.dlg-f button,.dlg-f a.btn{width:100%;margin-left:0!important;justify-content:center;text-align:center}
+.dlg-f>a.btn:first-child{order:3}.dlg-f>a.dlg-alt{order:2}.dlg-f label.tick{order:-1;flex:none!important;text-align:left!important}}
+/* a rename's old name keeps its "Now" label on a phone card, as "After" has its own */
+@media (max-width:760px){table.cards td.rnow{display:grid;font-weight:400}table.cards td.rnow::before{display:block}}
+@media (prefers-reduced-motion:no-preference){
+.gauge .gv{animation:ia-gauge .9s .1s ease-out both}
+@keyframes ia-gauge{from{stroke-dasharray:0 100}}}
+@media (max-width:760px){
+section.needs.hero{flex-direction:column;align-items:stretch;text-align:center;padding:16px}
+section.needs.hero>.gauge,section.needs.hero.haslist>.gauge{align-self:center}section.needs.hero .hmain{flex:none}
+.counters,section.needs.hero p.chips{justify-content:center}
+.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+a.tile{min-width:0}a.tile b{font-size:20px}
+ol.wsteps li{font-size:0}ol.wsteps li.cur{font-size:var(--fs-meta)}
+section.hero.hasg{grid-template-columns:80px minmax(0,1fr)}
+section.hero>.gauge{grid-column:2;grid-row:auto;width:100px;height:100px}}
+

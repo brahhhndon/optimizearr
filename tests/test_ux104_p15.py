@@ -208,8 +208,7 @@ class Look(unittest.TestCase):
         self.assertIn("25 <b class=sugp>→ 10</b>", page)
         self.assertNotIn("<b class=warn>→", page)
         self.assertIn(">Priority (lower is tried first)<", page)
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertIn("b.sugp{color:var(--info)", fh.read())
+        self.assertIn("b.sugp{color:var(--info)", S.CSS)
 
     def test_group_ok_is_colored_and_named_like_the_indexer_table(self):
         rep = {"days": 30, "grabs": 10, "indexers": [{"indexer": "X", "success": 90}],

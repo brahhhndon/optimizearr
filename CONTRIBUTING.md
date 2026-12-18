@@ -120,6 +120,9 @@ and a weekly report for this week only. `tests/test_big_demo.py` checks each of 
 
 ## Layout check
 
+The page's stylesheet is `ui/css/*.css`, joined in name order (`service.load_css`); the light theme's rules are in
+`ui/css/light/`. A `/** ... */` note in those files is for the reader and is not served.
+
 Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed into a 44 px column with every test
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed

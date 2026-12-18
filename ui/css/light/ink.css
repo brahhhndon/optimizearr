@@ -1,0 +1,10 @@
+/** Light theme rules: the light theme of Ink & Arc, part 1.
+    service.load_css puts them where the light marker named ink stands, twice: inside
+    @media (prefers-color-scheme:light) for data-theme=auto, and for data-theme=light.
+    One rule per selector list; no @media or nesting here (service._theme_scope scopes each rule).
+    Notes like this one, with the line break after them, are dropped. */
+/** the light theme's own rules for the layer above: paper cards get a faint shadow instead of the inner highlight
+    on white a state color on its own 15% tint is just under 4.5:1: a lighter tint, a darker text
+    a fact tag and an off pill stay outlines (no tint), keeping the darker text above; one selector per
+    class (0-4-0 each, after the rule above), as _theme_scope splits the list at its commas */
+section:not(.empty),a.tile,.wtiles>div{box-shadow:0 1px 2px var(--sh1)}.content .pill:not(.zz){background:color-mix(in srgb,var(--c) 10%,transparent);color:color-mix(in srgb,var(--c) 85%,var(--hi))}.content .pill.p-usenet:not(.zz),.content .pill.p-torrent:not(.zz),.content .pill.q-bluray:not(.zz),.content .pill.q-web:not(.zz),.content .pill.q-hdtv:not(.zz),.content .pill.q-remux:not(.zz),.content .pill.c265:not(.zz),.content .pill.c264:not(.zz),.content .pill.p-off:not(.zz){background:transparent}

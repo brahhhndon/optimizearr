@@ -149,7 +149,7 @@ class FailedApply(unittest.TestCase):
 
 class ChangesPage(unittest.TestCase):
     def test_f1_f2_add_a_change_buttons_and_phone_fields(self):
-        src = SRC
+        src = S.CSS
         self.assertIn("div.addc form.frow{grid-template-columns:170px minmax(0,1fr) minmax(140px,max-content)}", src)
         self.assertIn("div.addc form.frow .ctl>:is(select,input:not([type=checkbox]):not([type=radio])){width:100%;"
                       "min-width:0;max-width:100%}", src)
@@ -255,8 +255,8 @@ class Round26Check(unittest.TestCase):
         self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
         self.assertNotIn("class=pri", h)
         self.assertIn("div.offbtn button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--mut)}",
-                      SRC)
-        self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", SRC)
+                      S.CSS)
+        self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", S.CSS)
 
     def test_qc2_why_has_room_and_the_size_is_said_once(self):
         css = S.css_bytes()[0].decode()
@@ -350,7 +350,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span>", f)
         self.assertIn("<span class=wto>to</span>", f)
         self.assertNotIn("Each list holds", f)
-        self.assertIn("form.whatif>span.wto{display:none}", SRC)
+        self.assertIn("form.whatif>span.wto{display:none}", S.CSS)
 
 
 if __name__ == "__main__":

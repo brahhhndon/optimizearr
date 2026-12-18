@@ -19,6 +19,7 @@ COPY config/instances.example.json config/overlay.example.json ./config/
 COPY config/examples/media-servers.json ./config/examples/
 COPY unraid/icon.svg unraid/icon.png unraid/logo.svg ./unraid/
 COPY fonts/ ./fonts/
+COPY ui/ ./ui/
 LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png"
 RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/service.py /app/cfcache.py
 
