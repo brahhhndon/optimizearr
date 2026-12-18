@@ -752,7 +752,7 @@ GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
 
 SERVICE_KEYS = frozenset({"port", "jobs", "allowed_hosts", "exec_prefix", "retention", "bind", "token_for",
                           "trusted_proxy", "ui_theme", "url_base", "update_check", "secure_cookies",
-                          "fetch_metadata_gate"})      # the "service" block (config/schema reads this too)
+                          "fetch_metadata_gate", "confirm_dialog"})   # the "service" block (config/schema reads it too)
 # service.fetch_metadata_gate: what a confirmed POST that a browser says no person pressed gets (fetch_metadata_unpressed).
 # "report" (the default until the three-browser check): a line in the service log, the POST goes on as today.
 # "enforce": refused with a 403. A request with no Fetch Metadata at all (plain HTTP on the LAN, curl) is never touched
@@ -872,6 +872,12 @@ def _service_config(cfg):
     if out["fetch_metadata_gate"] not in FETCH_GATE_MODES:
         raise ValueError('service.fetch_metadata_gate must be "report" (log a confirm no person pressed) or "enforce" '
                          '(refuse it)')
+    # 1.1.0: open an /act button's confirm in a dialog on the page (HTTPS and localhost only). A page setting, not a
+    # writer switch: the confirm, its checks and its button are the same page either way. Off until it is checked in
+    # Chrome, Firefox and Safari
+    out["confirm_dialog"] = sv.get("confirm_dialog", False)
+    if not isinstance(out["confirm_dialog"], bool):
+        raise ValueError("service.confirm_dialog must be true or false")
     out["trusted_proxy"] = trusted_proxy_config(sv.get("trusted_proxy"))
     # a reverse proxy that serves the page under a path (https://host/optimizearr/), as the arrs' URL Base: the
     # proxy passes the path on unchanged; the page strips it from requests and adds it to its links
@@ -19765,6 +19771,9 @@ JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
             # PR 5, quick wins: each module wires itself up when app.mjs imports it
             "lib/quick-table.mjs", "lib/quick-forms.mjs", "lib/quick-bulk.mjs", "lib/quick-menus.mjs",
             "lib/quick-header.mjs", "lib/quick-copy.mjs",
+            # 1.1.0 PR 7 (fewer page loads): in-place buttons, the confirm dialog, slow buttons, live checks
+            "lib/dialog-rules.mjs", "lib/dialog-toast.mjs", "lib/dialog-inplace.mjs", "lib/dialog-confirm.mjs",
+            "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",
             "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
 JS_ENTRY = "app.mjs"
 # a name is lower-case words joined by "-" (lib/quick-table.mjs), in at most one folder: no dot, no "..", no "//"
@@ -55396,6 +55405,80 @@ class ScheduleFieldError(ValueError):
         self.job = job
 
 
+def schedule_timing(n, f):
+    """a Schedule form's When for job n (kind_<n> and its fields) -> its timing ({"cron"}, {"every_hours"} or {"at"},
+    with "weekday"); ScheduleFieldError in words for a value the save refuses. The save and the page's live preview
+    (/ui/api/schedule-preview) both use it"""
+    if f[f"kind_{n}"] == "cron":
+        line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
+        try:
+            cron_parse(line)
+        except ValueError as e:
+            raise ScheduleFieldError(f"{job_label(n)[0]}: {e}.", n) from None
+        timing = {"cron": line}
+    elif f[f"kind_{n}"] == "every" and f.get(f"unit_{n}") == "minutes":
+        # 1.0.7: minutes, stored as hours (every_hours), as a config written by hand has it
+        try:
+            mins = float(f.get(f"every_{n}", ""))
+        except ValueError:
+            raise ScheduleFieldError(f"{job_label(n)[0]}: minutes between runs must be a number, for "
+                                     "example 30.", n)
+        if not 15 <= mins <= 10080:
+            raise ScheduleFieldError(f"{job_label(n)[0]}: minutes between runs from 15 to 10080 (a "
+                                     "week).", n)
+        timing = {"every_hours": round(mins / 60, 6)}
+    elif f[f"kind_{n}"] == "every":
+        try:
+            h = float(f.get(f"every_{n}", ""))
+        except ValueError:
+            raise ScheduleFieldError(f"{job_label(n)[0]}: hours between runs must be a number, for "
+                                     "example 6.", n)
+        if not 0.25 <= h <= 168:
+            raise ScheduleFieldError(f"{job_label(n)[0]}: hours between runs from 0.25 to 168 (0.25 is "
+                                     "15 minutes).", n)
+        timing = {"every_hours": h}
+    else:
+        at = f.get(f"at_{n}", "")
+        if not _HHMM.match(at):
+            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 03:30 (24-hour clock).", n)
+        timing = {"at": at}
+        if f.get(f"wd_{n}"):
+            if f[f"wd_{n}"] not in WEEKDAYS:
+                raise ScheduleFieldError(f"{job_label(n)[0]}: pick a day of the week, or every day.", n)
+            timing["weekday"] = f[f"wd_{n}"]
+    return timing
+
+
+SCHEDULE_PREVIEW_PATH = "/ui/api/schedule-preview"
+SCHEDULE_PREVIEW_FIELDS = ("kind", "at", "wd", "every", "unit", "cron")
+
+
+def schedule_preview(job, q, now):
+    """Settings → Schedule's live preview while a job's When is edited (1.1.0): what the save would make of the typed
+    fields (schedule_timing, the same checks and words) and, for a time of day or a cron line, when it would run next.
+    Reads nothing and saves nothing. -> {"ok": True, "words", "next"} or {"ok": False, "error"}"""
+    if job not in JOB_ARGS or job == "sweep":
+        return {"ok": False, "error": "not a job on Settings → Schedule"}
+    q = q if isinstance(q, dict) else {}
+    f = {f"{k}_{job}": str(q.get(k) or "")[:80] for k in SCHEDULE_PREVIEW_FIELDS}
+    if f[f"kind_{job}"] not in ("at", "every", "cron"):
+        return {"ok": False, "error": "pick at, time between runs or cron"}
+    try:
+        timing = schedule_timing(job, f)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    if "cron" in timing:
+        words = cron_words(timing["cron"])
+    elif "every_hours" in timing:
+        return {"ok": True, "words": f"{every_hours_words(timing['every_hours'])}, counted from its last run",
+                "next": None}
+    else:
+        wd = timing.get("weekday") or ""
+        words = f"{'every ' + wd.title() if wd else 'daily'} at {timing['at']}"
+    nxt = next_run(timing, now)
+    return {"ok": True, "words": words, "next": f"{nxt:%a %d %b %H:%M}" if nxt else None}
+
+
 SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0))
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
@@ -56286,43 +56369,7 @@ def config_mutation(f, cfg):
             if on != (d.get("enabled") is True if n == "sweep" else d.get("enabled") is not False):
                 spec["enabled"] = on
             if n != "sweep" and f"kind_{n}" in f:
-                if f[f"kind_{n}"] == "cron":
-                    line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
-                    try:
-                        cron_parse(line)
-                    except ValueError as e:
-                        raise ScheduleFieldError(f"{job_label(n)[0]}: {e}.", n) from None
-                    timing = {"cron": line}
-                elif f[f"kind_{n}"] == "every" and f.get(f"unit_{n}") == "minutes":
-                    # 1.0.7: minutes, stored as hours (every_hours), as a config written by hand has it
-                    try:
-                        mins = float(f.get(f"every_{n}", ""))
-                    except ValueError:
-                        raise ScheduleFieldError(f"{job_label(n)[0]}: minutes between runs must be a number, for "
-                                                 "example 30.", n)
-                    if not 15 <= mins <= 10080:
-                        raise ScheduleFieldError(f"{job_label(n)[0]}: minutes between runs from 15 to 10080 (a "
-                                                 "week).", n)
-                    timing = {"every_hours": round(mins / 60, 6)}
-                elif f[f"kind_{n}"] == "every":
-                    try:
-                        h = float(f.get(f"every_{n}", ""))
-                    except ValueError:
-                        raise ScheduleFieldError(f"{job_label(n)[0]}: hours between runs must be a number, for "
-                                                 "example 6.", n)
-                    if not 0.25 <= h <= 168:
-                        raise ScheduleFieldError(f"{job_label(n)[0]}: hours between runs from 0.25 to 168 (0.25 is "
-                                                 "15 minutes).", n)
-                    timing = {"every_hours": h}
-                else:
-                    at = f.get(f"at_{n}", "")
-                    if not _HHMM.match(at):
-                        raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 03:30 (24-hour clock).", n)
-                    timing = {"at": at}
-                    if f.get(f"wd_{n}"):
-                        if f[f"wd_{n}"] not in WEEKDAYS:
-                            raise ScheduleFieldError(f"{job_label(n)[0]}: pick a day of the week, or every day.", n)
-                        timing["weekday"] = f[f"wd_{n}"]
+                timing = schedule_timing(n, f)
                 if timing != {k: d[k] for k in TIMING_KEYS if k in d}:
                     spec.update(timing)
             if n == "leaving-soon" and on and (cur.get(n) or {}).get("enabled") is not True and ls_needs_server(cfg):
@@ -63131,8 +63178,100 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # config, a confirm, a writer switch or a danger confirm: tests/test_page_script.py checks this list against those.
 # ui/js/lib/net.mjs repeats it word for word (the test compares them). Decision 4 of the plan names what may join it
 # in later PRs (Hide / Show again, Run now of a RUN_NOW job, Stop upgrade search, Ranks Up/Down, Changes staging,
-# Search now), each with its own review
-JS_POSTS = frozenset({WIDTH_POST})
+# Search now), each with its own review.
+# 1.1.0 PR 7 (fewer page loads) adds, from decision 4: Hide / Show again of one To fix row (/fix/ignore), Run now of a
+# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Ranks → Organize's Up and Down (CTIER_POST,
+# LEGACY_POST) and the Changes staging buttons (/changes/move, FMTKEEP_POST, /changes/overlay). Each is this tool's
+# own state or a staged change (nothing reaches an arr until plan → Apply). A script's request to one of them must
+# also fit script_form_refusal (one row, one read-only job, one place), checked after the login; Search now stays a
+# form (it is /act, which sends a search to an arr)
+JS_POSTS = frozenset({WIDTH_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
+                      "/changes/move", FMTKEEP_POST, "/changes/overlay"})
+# the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused)
+SCRIPT_FORM_MAX = 8192
+FIX_IGNORE_DAYS = ("0", "30", "7", "90", "forever")
+
+
+def script_form_refusal(path, f):
+    """why page script may not send this form to this JS_POSTS route ("" when it may): the narrow shape each in-place
+    button has. The same function marks the forms script takes over (inplace_forms), so a form script sends in place
+    always fits. Everything else on these routes (Setup's "No thanks", a review card's Hide, Run all, a typed Changes
+    form, add/edit/remove a rank, Keep all) stays a form a person submits, answered with a page as before"""
+    f = f if isinstance(f, dict) else {}
+    if path in (WIDTH_POST, "/api/stop-sweep", "/changes/overlay"):
+        return ""
+    if path == "/fix/ignore":
+        if f.get("days") not in FIX_IGNORE_DAYS:
+            return "days must be 0, 7, 30, 90 or forever"
+        if f.get("id") in (PHONE_ALERTS_ID, PRIVATE_TRACKERS_ID) or "review" in f:
+            return "this Hide goes on to another page: press it on the page"
+        return ""
+    if path == "/jobs/run":
+        return "" if f.get("job") in RUN_NOW else "only Run now of a job that only reads"
+    if path == CTIER_POST:
+        return "" if f.get("do") in ("up", "down") else "only Up and Down"
+    if path == LEGACY_POST:
+        return "" if "preset" not in f and f.get("back") == "organize" else "only Up, Down and Place on Organize"
+    if path == "/changes/move":
+        return "" if f.get("group") and f.get("tier") else "only a staged move of one group"
+    if path == FMTKEEP_POST:
+        return "" if "all" not in f and f.get("name") else "only one format's choice"
+    return "not a route page script may post to"
+
+
+_INPLACE_FORM_RX = re.compile(
+    r"<form\b([^>]*?)\baction='(" + "|".join(re.escape(p) for p in sorted(JS_POSTS - {WIDTH_POST})) +
+    r")'([^>]*)>(.*?)</form>", re.S)
+_HIDDEN_RX = re.compile(r"<input type=hidden name='([A-Za-z0-9_-]{1,40})' value='([^']*)'>")
+# an /act button that opens a confirm page (CONFIRM_ACTS; a grab only sometimes, so never): with service.confirm_dialog
+# and a secure page, script opens that confirm in a dialog (dialog-confirm.mjs)
+_ACT_FORM_RX = re.compile(r"<form\b([^>]*?)\baction='/act'([^>]*)>(.*?)</form>", re.S)
+
+
+def _hidden_fields(inner):
+    return {k: html.unescape(v) for k, v in _HIDDEN_RX.findall(inner)}
+
+
+def inplace_forms(body, dialog=False):
+    """a page's forms marked for its script: data-inplace on a JS_POSTS form whose hidden fields fit
+    script_form_refusal (script sends it and shows the answer as a toast); with dialog, data-dialog on an /act form
+    that opens a confirm page. Inert without script: the forms post as they always did"""
+    def one(m):
+        tag_a, act, tag_b, inner = m.groups()
+        if "data-inplace" in tag_a + tag_b or script_form_refusal(act, _hidden_fields(inner)):
+            return m.group(0)
+        return f"<form{tag_a}action='{act}'{tag_b} data-inplace>{inner}</form>"
+    body = _INPLACE_FORM_RX.sub(one, body)
+    if dialog:
+        def act(m):
+            tag_a, tag_b, inner = m.groups()
+            if _hidden_fields(inner).get("do") not in CONFIRM_ACTS or "data-dialog" in tag_a + tag_b:
+                return m.group(0)
+            return f"<form{tag_a}action='/act'{tag_b} data-dialog>{inner}</form>"
+        body = _ACT_FORM_RX.sub(act, body)
+    return body
+
+
+# ---- the confirm dialog (1.1.0 PR 7; service.confirm_dialog, off until it is checked in Chrome, Firefox and Safari).
+# With it on, a page opened over a secure origin (the server saw Fetch Metadata, which browsers send only to HTTPS
+# and localhost) gets DIALOG_META and CSP_SCRIPT_DIALOG (frame-src 'self' added). Its script opens an /act button's
+# confirm in a <dialog>: the button's own form, pressed by the person, posts into a same-origin <iframe> there. The
+# confirm page itself loads no script and is built and checked as always; only its answer to that framed request
+# (Sec-Fetch-Dest iframe, same-origin) is framed: frame-ancestors 'self' and X-Frame-Options SAMEORIGIN (CSP_FRAMED),
+# and its forms and links get target=_top, so its button is a real top-level navigation a person presses
+# (Sec-Fetch-User ?1, which _press_gate checks). Script never reads or writes the confirm's HTML
+DIALOG_META = "<meta name=confirm-dialog content=on>"
+CSP_SCRIPT_DIALOG = CSP_SCRIPT + "; frame-src 'self'"
+CSP_FRAMED = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+CONFIRM_PAGE_RX = re.compile(r"<section class='dlg dlg-(?:bad|pri|info|warn)(?: dlg-del)?' aria-labelledby=dlg-h>")
+_TOP_TARGET_RX = re.compile(r"<(form|a)\b(?![^>]*\btarget=)")
+
+
+def framed_confirm_html(body):
+    """a confirm page for the dialog's iframe: every form and link opens in the whole tab (target=_top), and
+    <html> carries data-in-dialog (18-js-dialog.css hides the page's frame around the confirm card)"""
+    body = _TOP_TARGET_RX.sub(lambda m: f"<{m.group(1)} target=_top", body)
+    return re.sub(r"<html\b", "<html data-in-dialog", body, count=1)
 
 
 # ------------------------------------------------------------ profile templates (TRaSH / Dictionarry)
@@ -64313,7 +64452,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # script-free CSP for everything else (a confirm, the login, JSON, a file)
         tag = script_html() if isinstance(body, str) and ctype.startswith("text/html") else ""
         csp = CSP_SCRIPT if tag and tag in body else CSP
-        if csp is CSP_SCRIPT and base:
+        xfo = None
+        if csp is CSP_SCRIPT and not getattr(self, "_viewer", False):
+            # 1.1.0 PR 7: the forms the page script may send in place (data-inplace), and with the confirm dialog on
+            # (a secure page only) the /act buttons whose confirm it opens in a dialog (data-dialog)
+            dialog = self._dialog_on()
+            body = inplace_forms(body, dialog)
+            if dialog:
+                body = body.replace(tag, tag + DIALOG_META, 1)
+                csp = CSP_SCRIPT_DIALOG
+        elif csp is CSP and tag and self._framed_confirm() and CONFIRM_PAGE_RX.search(body):
+            # a confirm page the dialog asked for: the only answer that may be framed, and only by this page itself
+            body, csp, xfo = framed_confirm_html(body), CSP_FRAMED, "SAMEORIGIN"
+        if csp is not CSP and csp is not CSP_FRAMED and base:
             body = body.replace(URL_BASE_META, f"<meta name=url-base content='{_e(base)}'>", 1)
         if base and isinstance(body, str) and ctype.startswith("text/html"):
             body = rebase_html(body, base)
@@ -64329,10 +64480,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if early:
                 self._etag_early = None
                 self.service.page_etag_store(early[0], early[1], etag)
-            if csp is CSP_SCRIPT:
+            if csp is not CSP:
                 if len(_ETAG_CSP) >= ETAG_CSP_KEEP:
                     _ETAG_CSP.clear()
-                _ETAG_CSP[etag] = True
+                _ETAG_CSP[etag] = csp
             if etag in self._if_none_match():
                 code, data, gz = 304, b"", False
         if gz:
@@ -64348,7 +64499,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache or ("private, no-cache" if etag else "private, no-store"))
         self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
         for k, v in self.SECURITY_HEADERS:
-            self.send_header(k, csp if k == "Content-Security-Policy" else v)
+            self.send_header(k, csp if k == "Content-Security-Policy" else xfo if k == "X-Frame-Options" and xfo
+                             else v)
         for k, v in (extra or {}).items():
             if base and k == "Location":
                 v = rebase_location(v, base)
@@ -64385,7 +64537,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-cache")
         self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
         # a 304 updates the browser's stored headers: the CSP its page was sent with (_send noted it by ETag)
-        csp = CSP_SCRIPT if _ETAG_CSP.get(etag) else CSP
+        csp = _ETAG_CSP.get(etag) or CSP
         for k, v in self.SECURITY_HEADERS:
             self.send_header(k, csp if k == "Content-Security-Policy" else v)
         self.end_headers()
@@ -64818,6 +64970,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
             return self._send(200, json.dumps(self.service.status(), indent=1), "application/json")
+        if path == SCHEDULE_PREVIEW_PATH:
+            qp = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
+            try:
+                now = self.service.clock()
+            except Exception:                # noqa: BLE001  a preview never fails over the clock
+                now = datetime.datetime.now()
+            return self._send(200, json.dumps(schedule_preview(qp.get("job"), qp, now)), "application/json")
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
         self._lib_cookie = None
         if path in LIB_MEMORY:
@@ -65646,6 +65805,63 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(405, "use GET", extra={"Allow": "GET"})     # don't run explain / what-if for a HEAD
         return self._get_safe()
 
+    def _dialog_on(self):
+        """the confirm dialog for this page: service.confirm_dialog on, and the browser sent Fetch Metadata (it does
+        only to a secure origin: HTTPS or localhost), so _press_gate can tell its confirm was a person's press. The
+        script checks window.isSecureContext too"""
+        try:
+            on = self.service.svc.get("confirm_dialog") is True
+        except AttributeError:
+            return False
+        return on and any(self.headers.get(h) is not None for h in FETCH_META_HEADERS)
+
+    def _framed_confirm(self):
+        """this request is the dialog's own iframe asking for a confirm (Sec-Fetch-Dest iframe from this page)"""
+        return (self._dialog_on() and self.headers.get("Sec-Fetch-Dest") == "iframe" and
+                self.headers.get("Sec-Fetch-Site") == "same-origin")
+
+    def _script(self):
+        """the page script sent this request (its header; _script_gate let it through only on a JS_POSTS route), so
+        it gets a JSON answer, not a redirect"""
+        return self.headers.get(SCRIPT_HEADER) == "1"
+
+    def _js_reply(self, ok, message, code=None, **more):
+        """the JSON a script's in-place button gets: {"ok", "message" or "error", ...} (redacted words, no HTML)"""
+        out = {"ok": bool(ok), "message" if ok else "error": arrtool.redact(str(message or ""))}
+        out.update(more)
+        return self._send(code or (200 if ok else 400), json.dumps(out), "application/json")
+
+    def _script_shape_gate(self, path):
+        """after the login: a script's request to a JS_POSTS route must fit that route's in-place shape
+        (script_form_refusal), else 403 with nothing done. Reads the form ahead (at most SCRIPT_FORM_MAX bytes); its
+        handler reads the same bytes. True when it has answered the request"""
+        if not self._script() or path not in JS_POSTS:
+            return False
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        why = ""
+        if self.headers.get("Transfer-Encoding") or n < 0 or n > SCRIPT_FORM_MAX:
+            why = "the form is too large or has no length"
+        else:
+            try:
+                if self._body_peek is None:
+                    self._body_peek = self._read_body(n) if n else b""
+                f = dict(urllib.parse.parse_qsl(self._body_peek.decode("utf-8", "replace"), keep_blank_values=True))
+            except ValueError:
+                f, why = {}, "the form came too slowly"
+            why = why or script_form_refusal(path, f)
+        if not why:
+            return False
+        try:
+            self.service.log("service").write(f"page script: a POST to {arrtool.redact(path)} was refused ({why})\n")
+        except Exception:
+            pass
+        self.close_connection = True
+        self._js_reply(False, f"Press this button with the page reloaded: {why}. Nothing was done.", 403)
+        return True
+
     def _script_gate(self, path):
         """page script may POST only to JS_POSTS: a request script_sent says script sent is refused (403, in every
         fetch_metadata_gate mode) on any other route, and on a JS_POSTS route unless it carries SCRIPT_HEADER (so a
@@ -65686,7 +65902,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False                       # _form refuses it too
         if 0 < n <= FETCH_PEEK_MAX:
             try:
-                self._body_peek = self._read_body(n)
+                if self._body_peek is None:
+                    self._body_peek = self._read_body(n)
             except ValueError:
                 return False                   # too slow: the connection is closed, and _form says so again
             confirmed = confirmed_form(self._body_peek)
@@ -65901,7 +66118,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Report only: every page button that changes an app, a torrent or a file is refused here (arrtool's
             # report_only_gate refuses the write too)
             return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
-        if self._press_gate(path):
+        if self._press_gate(path) or self._script_shape_gate(path):
             return None
         if path == "/logout":
             if "text/html" in (self.headers.get("Accept") or ""):
@@ -65986,11 +66203,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.service.run_now(f.get("job", ""), every)
             except ValueError as e:
                 code = 429 if re.search(r"once (?:per|every)\b", arrtool.redact(e)) else 400
+                if self._script():
+                    return self._js_reply(False, e, code)
                 if "text/html" in (self.headers.get("Accept") or ""):
                     why = arrtool.redact(e)
                     return self._send(303, "refused", extra={"Location": flash_to(back, "error", self.service.flash_error(
                         why, fix=f"schedule:{f.get('job', '')}" if "Settings → Schedule" in why else ""))})
                 return self._send(code, f"{arrtool.redact(e)}\n")
+            if self._script():
+                return self._js_reply(True, run_now_words(f.get("job", ""), msg, back), job=f.get("job", ""))
             if "text/html" in (self.headers.get("Accept") or ""):
                 return self._send(303, msg, extra={"Location": flash_to(back, "msg", self.service.flash_error(
                     run_now_words(f.get("job", ""), msg, back)))})
@@ -66035,6 +66256,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("days must be 0, 7, 30, 90 or forever")
                 self.service.ignore_fix(f.get("id", ""), f["days"])
             except (ValueError, KeyError) as e:
+                if self._script():
+                    return self._js_reply(False, e)
                 return self._refused_page(400, arrtool.redact(e), "/fix")
             # the id is the client's text: only a plain area name may reach the Location header (no CR/LF, and
             # nothing send_header can't encode)
@@ -66044,6 +66267,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
             words = ignore_words(f["days"])
+            if self._script():
+                # 1.1.0: Hide / Show again in place: the same words, and the same Undo (Show again) as the page's
+                undo = ({"path": "/fix/ignore", "label": "Undo: show it again",
+                         "fields": {"id": f["id"], "days": "0", "back": back}} if f["days"] != "0" else None)
+                return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo)
             if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no phone alerts. Add one any time on Settings → Notifications."))})
@@ -66061,10 +66289,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             loc = back_with(back, "msg", self.service.flash_error(words, undo=undo)) + (f"&at={area}" if area else "")
             return self._send(303, "ok", extra={"Location": loc + "#msg"})
         self.service.request_stop(by_user=True)
-        if "text/html" in (self.headers.get("Accept") or ""):
-            return self._send(303, "stop requested", extra={"Location": flash_to("/search", "msg", self.service.flash_error(
-                "Stop requested: the upgrade search ends after the batch it is on and stays stopped until the next "
-                "nightly config check passes. To stop it for good, turn it off on Settings → Schedule."))})
+        if self._script() or "text/html" in (self.headers.get("Accept") or ""):
+            words = ("Stop requested: the upgrade search ends after the batch it is on and stays stopped until the "
+                     "next nightly config check passes. To stop it for good, turn it off on Settings → Schedule.")
+            if self._script():
+                return self._js_reply(True, words, stop_requested=True)
+            return self._send(303, "stop requested", extra={"Location": flash_to("/search", "msg",
+                                                                                 self.service.flash_error(words))})
         return self._send(200, json.dumps({"stop_requested": True}), "application/json")
 
     def _bulk_rename_post(self):
@@ -66222,6 +66453,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             res = svc.act(f)
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             why = act_error_words(f, e)
+            if self._framed_confirm() and f.get("confirmed") != "1" and "text/html" in (self.headers.get("Accept") or ""):
+                # the confirm dialog asked for a confirm that can't be shown: the reason on a confirm with no button
+                # (a page the dialog may frame), not a redirect to a page it may not
+                self._readable = True
+                return self._send(200, render_confirm("Confirm", f"<h2>This can't be done now</h2><p>{_e(why)}</p>",
+                                                      ACT_POST, {}, None, back or "/"), "text/html; charset=utf-8")
             if "text/html" in (self.headers.get("Accept") or ""):
                 # land on the result banner (#msg), not on the row under the sticky bar
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
@@ -68362,10 +68599,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = (f"Staged the conversion with {plural(n, 'rank move')} from your old copy: read each line, "
                        "remove any that isn't yours, then Run plan.")
         except (ValueError, arrtool.Abort) as e:
+            if self._script():
+                return self._js_reply(False, e)
             if "text/html" in (self.headers.get("Accept") or ""):
                 return self._send(303, "refused", extra={"Location": back_with(dest, "error",
                                                                                svc.flash_error(str(e)))})
             return self._send(400, arrtool.redact(e))
+        if self._script():
+            # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
+            return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"})
         if "text/html" in (self.headers.get("Accept") or ""):
             return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg, fixkey))
                                                 if msg else dest})

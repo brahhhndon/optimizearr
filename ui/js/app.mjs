@@ -16,3 +16,7 @@ import "./lib/quick-bulk.mjs";
 import "./lib/quick-menus.mjs";
 import "./lib/quick-header.mjs";
 import "./lib/quick-copy.mjs";
+import "./lib/dialog-inplace.mjs";
+import "./lib/dialog-confirm.mjs";
+import "./lib/dialog-slow.mjs";
+import "./lib/dialog-checks.mjs";

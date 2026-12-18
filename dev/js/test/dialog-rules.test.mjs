@@ -1,0 +1,57 @@
+// node:test for ui/js/lib/dialog-rules.mjs (1.1.0 PR 7): routes, links, quality size checks and a slow button's words.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { routeOf, safeLink, sizeProblem, sizeValue, slowWords } from "../../../ui/js/lib/dialog-rules.mjs";
+
+test("a form's route, without the url base", () => {
+  assert.equal(routeOf("/fix/ignore", ""), "/fix/ignore");
+  assert.equal(routeOf("/oa/fix/ignore", "/oa"), "/fix/ignore");
+  assert.equal(routeOf("/fix/ignore", "/oa"), "");
+  assert.equal(routeOf("/oafix/ignore", "/oa"), "");
+  for (const bad of [
+    "//evil/fix/ignore",
+    "https://x/fix/ignore",
+    "fix/ignore",
+    "/fix/ignore?x=1",
+    "/a#b",
+    "/a\\b",
+    "",
+  ]) {
+    assert.equal(routeOf(bad, ""), "", bad);
+  }
+});
+
+test("a link from the server's answer is one of the page's own plain paths", () => {
+  assert.equal(safeLink("/changes"), "/changes");
+  assert.equal(safeLink("/changes?at=staged"), "/changes?at=staged");
+  for (const bad of ["//evil", "https://evil/", "javascript:alert(1)", "/a b", "/a'b", 5, null, "changes"]) {
+    assert.equal(safeLink(bad), "", String(bad));
+  }
+});
+
+test("a size field as typed", () => {
+  assert.deepEqual(sizeValue("", true), { kind: "blank" });
+  assert.deepEqual(sizeValue(" none ", true), { kind: "none" });
+  assert.deepEqual(sizeValue("none", false), { kind: "bad" });
+  assert.deepEqual(sizeValue("12.5", false), { kind: "num", value: 12.5 });
+  assert.deepEqual(sizeValue("-1", false), { kind: "bad" });
+  assert.deepEqual(sizeValue("1e3", false), { kind: "bad" });
+});
+
+test("min ≤ preferred ≤ max", () => {
+  assert.equal(sizeProblem("", "", ""), null);
+  assert.equal(sizeProblem("5", "20", "none"), null);
+  assert.equal(sizeProblem("5", "", "40"), null);
+  assert.equal(sizeProblem("5", "5", "5"), null);
+  assert.equal(sizeProblem("10", "5", "")?.field, "preferred");
+  assert.equal(sizeProblem("", "30", "20")?.field, "max");
+  assert.equal(sizeProblem("30", "", "20")?.field, "max");
+  assert.equal(sizeProblem("none", "", "")?.field, "min");
+  assert.equal(sizeProblem("", "x", "")?.field, "preferred");
+  assert.match(sizeProblem("10", "5", "")?.text ?? "", /below Min/);
+});
+
+test("a slow button's words", () => {
+  assert.equal(slowWords(0, "1–2 min"), "Working… 0 s (usually 1–2 min)");
+  assert.equal(slowWords(75.4, ""), "Working… 1 min 15 s");
+});

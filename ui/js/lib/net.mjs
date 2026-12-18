@@ -7,7 +7,17 @@
 // route, and refuses one that tries to confirm. A write that needs a confirm stays a form a person submits.
 
 /** POST routes page script may call: service.py JS_POSTS. Never a write to an app, a client, a file or the config. */
-export const JS_POSTS = Object.freeze(["/ui/width"]);
+export const JS_POSTS = Object.freeze([
+  "/ui/width",
+  "/fix/ignore",
+  "/jobs/run",
+  "/api/stop-sweep",
+  "/changes/custom-tier",
+  "/changes/legacy",
+  "/changes/move",
+  "/changes/format-choice",
+  "/changes/overlay",
+]);
 
 /** The request header that marks a request as sent by page script: service.py SCRIPT_HEADER. */
 export const SCRIPT_HEADER = "X-Optimizearr-Fetch";
