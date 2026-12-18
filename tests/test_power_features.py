@@ -150,11 +150,11 @@ class Marks(unittest.TestCase):
         # every movable row keeps its own Place form: the press that stages stays the owner's
         self.assertEqual(h.count("<button class=small aria-label='Stage the place of"), 2)
         assert_scripts_ok(self, S.page("Organize ranks", h))
-        # a legacy label's Place goes in place (PR 7's gate allows it on Organize); your own rank's Place posts as a
-        # page (that gate takes only Up and Down there)
+        # a legacy label's Place goes in place (PR 7's gate allows it on Organize), and your own rank's Place too
+        # (the owner's decision 9 of 2026-12-18)
         ip = S.inplace_forms(h)
         self.assertIn(f"<form class='inline lgpick' method=post action='{S.LEGACY_POST}' data-inplace>", ip)
-        self.assertIn(f"<form class='inline lgpick' method=post action='{S.CTIER_POST}'>", ip)
+        self.assertIn(f"<form class='inline lgpick' method=post action='{S.CTIER_POST}' data-inplace>", ip)
 
     def test_spark(self):
         s = S.spark_svg([3, None, 5, True, 4.5], "mis-scored", days=["2026-12-01", "2026-12-02", "2026-12-03",
