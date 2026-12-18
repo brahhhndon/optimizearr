@@ -23,6 +23,19 @@ arrtool is one module kept in several files (1.1.0):
   arrtool.py's own sha (a plan's fingerprint) moving with the parts.
 - A test that reads arrtool's source reads `_testenv.arrtool_source()`, every file joined, never the top file alone.
 
+### Where the service's code lives
+
+service.py is still the one module (`import service`, `service.X`, `mock.patch("service.X")`), but its code is in
+`service_parts/`, one file per area of the page, which service.py runs in order into its own namespace (the
+`_load_part` lines). So:
+
+- New code goes in the part for its area, never in service.py itself (a test checks).
+- A part may use any name service.py or another part defines. ruff checks each file alone, so it skips undefined
+  names and unused imports on these files; `tests/test_service_parts.py` checks both across the whole module.
+- A test that reads the service's source reads `_testenv.service_source()` (or `service_files()`, `source_text()`,
+  `getsource()`), never service.py alone.
+- A new part is a new `_load_part` line; the image copies and compiles `service_parts/` as it is.
+
 ## Running the tests
 
 ```bash

@@ -6,8 +6,9 @@ mock.patch("service.X") and pickles reach every part's code as before. Checks:
 - every function and method a part defines looks its names up in the service module itself (so a patch of service.X
   reaches it), is named `service.X`, and its code names its own part file (tracebacks, coverage, inspect);
 - the joined module has no name defined nowhere and no unused import of service.py: ruff checks each file alone and
-  can't see across them (ruff.toml turns F821 / F401 off for these files only), so this test does it, as pyflakes
-  would on the one module (symtable: Python's own scopes);
+  can't see across them (ruff.toml turns F821 / F401 off for these files only, and F811 for service.py), so this test
+  does it, as pyflakes would on the one module (symtable: Python's own scopes);
+- service.py holds only its imports, the loader and the _load_part lines: new code goes in a part;
 - the image copies the parts and compiles them (each loads from its .pyc, as an import does);
 - no test reads service.py alone for the service's source: tests read _testenv.service_source() and friends.
 Offline. Run: python3 -m unittest tests.test_service_parts -v"""
@@ -109,6 +110,24 @@ class PartsAreLoaded(unittest.TestCase):
     def test_no_part_starts_inside_a_statement(self):
         for p in _testenv.service_files()[1:]:
             ast.parse(_testenv.read(p), p)
+
+
+    def test_service_py_holds_only_the_loader(self):
+        tree = ast.parse(_testenv.read(_testenv.SERVICE_PY))
+        kinds = []
+        for n in tree.body:
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                continue
+            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and n is tree.body[0]:
+                continue                                                     # the module docstring
+            kinds.append(ast.unparse(n).split("\n")[0] if hasattr(ast, "unparse") else type(n).__name__)
+        want = ["HERE = os.path.dirname(os.path.abspath(__file__))", "sys.path.insert(0, HERE)",
+                "def _load_part(name):"] + [f"_load_part('{n}')" for n in _testenv.service_parts()] + [
+                "if __name__ == '__main__':"]
+        if hasattr(ast, "unparse"):
+            self.assertEqual(kinds, want)
+        else:
+            self.assertEqual(len(kinds), len(want))
 
 
 class OneModule(unittest.TestCase):

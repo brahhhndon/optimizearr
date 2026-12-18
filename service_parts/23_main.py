@@ -103,5 +103,3 @@ def main(argv=None):
     srv.shutdown()
     print("stopped", flush=True)
     return 0
-
-
