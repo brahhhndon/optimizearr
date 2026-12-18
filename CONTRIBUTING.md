@@ -10,6 +10,19 @@ The rules every change follows, whether a person or an AI assistant writes it, l
 short version: Python 3.9 standard library only, every page works with JavaScript off (the page script, below, only
 makes it quicker), every write behind its own exact-shape gate, fail closed, and tests with every change.
 
+### arrtool's files
+
+arrtool is one module kept in several files (1.1.0):
+- `arrtool.py` holds the imports, `VERSION`, the loader and `run_script`. Owners still run `python3 arrtool.py`.
+- `arrtool_parts/*.py` hold the code, one file an area. `gates.py` holds the arr client's write gate, the version
+  gate, protect mode's refusals, Report only and the journal.
+- Each part runs in arrtool's own namespace, in the order of `PARTS`. So `arrtool.X` and
+  `mock.patch("arrtool.X")` reach every call, as before.
+- A new part goes in `PARTS`. Code that runs at load time must come after the names it uses.
+- After changing a part, `tests/test_arrtool_parts.py` prints the new `PARTS_SHA256` to paste. It keeps
+  arrtool.py's own sha (a plan's fingerprint) moving with the parts.
+- A test that reads arrtool's source reads `_testenv.arrtool_source()`, every file joined, never the top file alone.
+
 ## Running the tests
 
 ```bash

@@ -158,7 +158,7 @@ def arrtool_files():
     """arrtool's source files in the order arrtool.py runs them: arrtool.py, then each part in arrtool_parts/
     (arrtool.PART_FILES). One module in several files: a test that reads arrtool's source reads all of them"""
     import arrtool
-    return (os.path.join(os.path.dirname(HERE), "arrtool.py"),) + tuple(getattr(arrtool, "PART_FILES", ()))
+    return (os.path.join(os.path.dirname(HERE), "arrtool.py"),) + tuple(arrtool.PART_FILES)
 
 
 def arrtool_source():
