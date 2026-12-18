@@ -1,0 +1,55 @@
+{
+  "about": "Third-party script vendored by tools/vendor_js.py from the npm tarballs named here. Paths are under ui/js. sha256 is the file as shipped; sha256_upstream the file in the tarball. tests/test_page_script.py checks every hash.",
+  "packages": [
+    {
+      "name": "preact",
+      "version": "11.3.0",
+      "license": "MIT",
+      "homepage": "https://github.com/preactjs/preact",
+      "source": "https://registry.npmjs.org/preact/-/preact-11.3.0.tgz",
+      "integrity": "sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==",
+      "license_file": "LICENSES/Preact-MIT.txt",
+      "license_sha256": "1fe6958409c8c257a70c587a18b6f7f412b179b456630790d30b2ec9a8e4b7d4",
+      "files": [
+        {
+          "path": "vendor/preact.mjs",
+          "from": "package/dist/preact.mjs",
+          "sha256_upstream": "948b322c19f2fe6f0e9a8ba7f893fe5336666f2c731809f108dcefe4f8b84911",
+          "sha256": "3185ac4cdac8f2ac8088b68098519f43f52a11ab0e306ee5205fd4c5f61f40b3",
+          "changes": [
+            "the trailing //# sourceMappingURL line removed (no .map file is served)"
+          ]
+        },
+        {
+          "path": "vendor/hooks.mjs",
+          "from": "package/hooks/dist/hooks.mjs",
+          "sha256_upstream": "b1db41409d81e5217de2ad204c9cbedb9f2c9d25e98938b08cfa43c75966a354",
+          "sha256": "616c0a405a225ecdccd09657c08bb740203787411f52169a3a042cf120b7b52c",
+          "changes": [
+            "the bare import \"preact\" changed to \"./preact.mjs\" (no import map)",
+            "the trailing //# sourceMappingURL line removed (no .map file is served)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "htm",
+      "version": "3.1.1",
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/developit/htm",
+      "source": "https://registry.npmjs.org/htm/-/htm-3.1.1.tgz",
+      "integrity": "sha512-983Vyg8NwUE7JkZ6NmOqpCZ+sh1bKv2iYTlUkzlWmA5JD2acKoxd4KVxbMmxX/85mtfdnDmTFoNKcg5DGAvxNQ==",
+      "license_file": "LICENSES/htm-Apache-2.0.txt",
+      "license_sha256": "740725f7252e750af735d0028cc534970772f513331e9f68150fede8fb3ce00f",
+      "files": [
+        {
+          "path": "vendor/htm.mjs",
+          "from": "package/dist/htm.mjs",
+          "sha256_upstream": "ab33dd3f38059b9be4d5f5350128eefb2356639c4e0bbe9d9e8b3ba75847e9e4",
+          "sha256": "ab33dd3f38059b9be4d5f5350128eefb2356639c4e0bbe9d9e8b3ba75847e9e4",
+          "changes": []
+        }
+      ]
+    }
+  ]
+}

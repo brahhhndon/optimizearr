@@ -24,7 +24,7 @@ while the config can't be read. The page's other writes are "Stop sweep after th
 Standard library only, like arrtool.py.
 """
 import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
-import concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
+import base64, concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -738,6 +738,14 @@ SECRET_RX = _Redactor()
 # attributes (icon masks, bar widths) and the one CSS-only reveal; there is still no script source of any kind
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; "
        "base-uri 'none'; frame-ancestors 'none'")
+# 1.1.0: a page that loads the page script (script_html: its one module tag, nothing inline) gets this one instead.
+# script-src 'self' only: no 'unsafe-inline', 'unsafe-eval', nonce, hash or host, so no inline <script>, no on*=
+# attribute and no eval can run. connect-src 'self': fetch only to this page's own address. Trusted Types 'none':
+# where the browser enforces it, innerHTML and the other HTML-from-a-string sinks throw. Every other page (a confirm,
+# the login, the setup code, a secret shown once, any page with a password box) keeps CSP above: no script at all
+CSP_SCRIPT = ("default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
+              "img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; "
+              "object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 GZIP_MIN = 1024          # a response smaller than this is sent as it is
 GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
 
@@ -775,6 +783,24 @@ def fetch_metadata_unpressed(headers):
         why.append(f"Sec-Fetch-Mode {word(got['Sec-Fetch-Mode'])}")
     if got["Sec-Fetch-User"] != "?1":
         why.append(f"Sec-Fetch-User {word(got['Sec-Fetch-User'])}")
+    return ", ".join(why)
+
+
+# the header page script puts on every request it sends (ui/js/lib/net.mjs SCRIPT_HEADER). A custom header makes a
+# request from another site a CORS preflight this page never answers, and tells _script_gate that script sent it
+SCRIPT_HEADER = "X-Optimizearr-Fetch"
+
+
+def script_sent(headers):
+    """why a request was sent by script, not by a person's link or form ("" when it wasn't): the page script's own
+    header, or a browser's Fetch Metadata saying it isn't a navigation (fetch() is cors or same-origin; a form or a
+    link is navigate). With neither (plain HTTP on the LAN without the header, curl) there is nothing to judge"""
+    why = []
+    if headers.get(SCRIPT_HEADER) is not None:
+        why.append(SCRIPT_HEADER)
+    mode = headers.get("Sec-Fetch-Mode")
+    if mode is not None and mode != "navigate":
+        why.append(f"Sec-Fetch-Mode {_FETCH_VALUE_RX.sub('', mode)[:24] or 'blank'}")
     return ", ".join(why)
 
 
@@ -19497,12 +19523,13 @@ PAGE_H1 = {"Changes": "Changes to apply", "Mismatches": "Mis-scored files", "TRa
 
 
 def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=None, find_q="", bare=False,
-         intro=None, drop_tools=()):
+         intro=None, drop_tools=(), script=True):
     """every HTML page's frame. refresh: True (60 s) or seconds. h1: the heading when it isn't the title. doc_title:
     the browser tab's title when it isn't the title (Settings' tabs: "Schedule · Settings"). find_q: what the
     header's Find box keeps (the Find page's own search). intro: the About box and toolbar actions of a subtab whose
     own words differ from its page's (Templates → Custom formats). drop_tools: toolbar links (PAGE_TOOLS) left out
-    this time because they would land on an empty list"""
+    this time because they would land on an empty list. script: False for a page that must load no script (a secret
+    shown once); page_script leaves it off a confirm, the login and any page NO_SCRIPT_RX matches on its own"""
     # one rule for every tabbed page: the heading is the hub's name (the tab row shows which tab is open); the
     # browser tab names the tab
     hub = None if h1 else hub_of(title, current)
@@ -19540,7 +19567,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"<link rel=icon type='image/png' sizes=256x256 href='/icon.png'>"
             f"<link rel=apple-touch-icon href='/apple-touch-icon.png'>"
             f"{THEME_COLOR.get(theme, THEME_COLOR['dark'])}<title>{_e(doc_title or title)} · "
-            f"Optimizearr</title><link rel=stylesheet href='{css_href()}'></head>"
+            f"Optimizearr</title><link rel=stylesheet href='{css_href()}'>{page_script(title, body, bare, script)}</head>"
             f"{BARE_BODY.format(safe_mode_html() + body) if bare else ''}" + ("" if bare else
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
@@ -19726,6 +19753,67 @@ def css_bytes():
 
 def css_href():
     return f"/ui/site.{css_bytes()[1]}.css"
+
+
+# ---- the page script (1.1.0): ES modules under ui/js, served as /ui/js/<12-hex>/<name>, cached for a year. The hash
+# is over every file, so a module's relative imports ("./lib/net.mjs") stay in the same folder and a new release is a
+# new folder (no import map, which would be an inline script). Only the files named here are served: a request's path
+# is looked up in this list, never opened. A new module is added here (tests/test_page_script.py checks the list
+# matches ui/js); a vendored one also goes in ui/js/vendor/MANIFEST.json (tools/vendor_js.py)
+JS_DIR = os.path.join(HERE, "ui", "js")
+JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
+            "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
+JS_ENTRY = "app.mjs"
+JS_PATH_RX = re.compile(r"/ui/js/([0-9a-f]{12})/([a-z]+(?:/[a-z]+)?\.mjs)\Z")
+JS_TYPE = "text/javascript; charset=utf-8"
+_JS_CACHE = {}
+
+
+def js_bundle():
+    """{"files": {name: bytes}, "hash": 12-hex, "sri": the entry's integrity value}, read once; files {} when the
+    entry module isn't there (a copy without ui/js): pages then load no script and keep the script-free CSP"""
+    if "files" not in _JS_CACHE:
+        files = {}
+        for name in JS_FILES:
+            try:
+                with open(os.path.join(JS_DIR, *name.split("/")), "rb") as fh:
+                    files[name] = fh.read()
+            except OSError:
+                pass
+        if JS_ENTRY not in files:
+            files = {}
+        h = hashlib.sha256()
+        for name in sorted(files):
+            h.update(name.encode() + b"\0" + hashlib.sha256(files[name]).digest())
+        sri = ("sha384-" + base64.b64encode(hashlib.sha384(files[JS_ENTRY]).digest()).decode()) if files else ""
+        _JS_CACHE.update(files=files, hash=h.hexdigest()[:12], sri=sri)
+    return _JS_CACHE
+
+
+def script_html():
+    """the page script's one tag for a page's head ("" when there is no script to load). A module script is
+    deferred: it runs after the page is parsed, and a page works the same before it runs or without it"""
+    b = js_bundle()
+    if not b["files"]:
+        return ""
+    return f"<script type=module src='/ui/js/{b['hash']}/{JS_ENTRY}' integrity='{b['sri']}'></script>"
+
+
+# a page that carries one of these loads no script, whatever page it is: a confirm's confirmed=1 or danger tick box
+# (understood), the setup code's box, any password or key box. Where the owner decides, types a secret or reads one,
+# no code runs that could tick, submit, reword or read it (1.1.0 plan; 02-security 2.6)
+NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype=['"]?password\b""")
+# the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
+URL_BASE_META = "<meta name=url-base content=''>"
+
+
+def page_script(title, body, bare=False, script=True):
+    """the head's script part for a page: the url-base meta and the module tag, or "" for a page that loads none
+    (script=False: a secret shown once; bare: the login; a confirm page; NO_SCRIPT_RX)"""
+    if not script or bare or title == "Confirm" or NO_SCRIPT_RX.search(body):
+        return ""
+    tag = script_html()
+    return URL_BASE_META + tag if tag else ""
 
 
 _CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves")
@@ -47894,7 +47982,7 @@ def render_viewer_token(tok, rotated=False):
                 "<code>/healthz</code>; anything that would change something is refused (HTTP 403).</p><p>Examples for Homepage and "
                 f"Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank rel=noopener>Read-only viewer in the docs "
                 "↗</a></p></details>"
-                "<p><a href='/settings?tab=login#viewer'>Back to Settings</a></p></section>")
+                "<p><a href='/settings?tab=login#viewer'>Back to Settings</a></p></section>", script=False)
 
 
 _ROLLBACK_ARR_KEY_RX = re.compile(r"^instances\.[^.]+(?:\.(?:mode|ladder|score_overrides|score_profiles|features|"
@@ -48094,7 +48182,7 @@ def render_webhook_created(source, url, rotated=False):
                 f"<p>{where}</p><p class=mut>Use the server's LAN address as seen from {_e(label)} (an IP, or a name "
                 "listed in service.allowed_hosts). <b>Never publish this URL through a tunnel or a "
                 "reverse proxy</b>: anyone with it can make the page run its checks.</p>"
-                "<p><a href='/settings?tab=integrations#webhooks'>Back to Settings</a></p></section>")
+                "<p><a href='/settings?tab=integrations#webhooks'>Back to Settings</a></p></section>", script=False)
 
 
 SETTINGS_SECTION_TAB = {"schedule": "schedule", "notify": "notifications", "notify_add": "notifications",
@@ -63007,6 +63095,14 @@ PROFILE_FORM_MAX = 24576           # bytes: two release-profile term lists (3000
                                    # 3x) and a quality list fit
 ACT_FORM_MAX = 8192                # bytes: a Grab's release guid (SAFE_GUID_MAX 2000, percent-encoded) and the rest
 BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
+# 1.1.0: the only POSTs page script may send (fetch, with SCRIPT_HEADER). Every other POST a browser sends must be a
+# navigation (a form a person submits); _script_gate refuses the rest, and refuses a script's POST that carries
+# confirmed or understood on any route. Never a write to an app, a torrent client, a media server, a file or the
+# config, a confirm, a writer switch or a danger confirm: tests/test_page_script.py checks this list against those.
+# ui/js/lib/net.mjs repeats it word for word (the test compares them). Decision 4 of the plan names what may join it
+# in later PRs (Hide / Show again, Run now of a RUN_NOW job, Stop upgrade search, Ranks Up/Down, Changes staging,
+# Search now), each with its own review
+JS_POSTS = frozenset({WIDTH_POST})
 
 
 # ------------------------------------------------------------ profile templates (TRaSH / Dictionarry)
@@ -64183,6 +64279,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if getattr(self, "_viewer", False):
                 body = viewer_html(body)            # a read-only viewer gets no form that writes
         base = self._url_base()
+        # the page's CSP follows its head: CSP_SCRIPT only for a page whose head has the page script's own tag, the
+        # script-free CSP for everything else (a confirm, the login, JSON, a file)
+        tag = script_html() if isinstance(body, str) and ctype.startswith("text/html") else ""
+        csp = CSP_SCRIPT if tag and tag in body else CSP
+        if csp is CSP_SCRIPT and base:
+            body = body.replace(URL_BASE_META, f"<meta name=url-base content='{_e(base)}'>", 1)
         if base and isinstance(body, str) and ctype.startswith("text/html"):
             body = rebase_html(body, base)
         data = body.encode() if isinstance(body, str) else body
@@ -64212,7 +64314,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache or ("private, no-cache" if etag else "private, no-store"))
         self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
         for k, v in self.SECURITY_HEADERS:
-            self.send_header(k, v)
+            self.send_header(k, csp if k == "Content-Security-Policy" else v)
         for k, v in (extra or {}).items():
             if base and k == "Location":
                 v = rebase_location(v, base)
@@ -64618,6 +64720,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             base = self._url_base()
             return self._send(200, rebase_html(data.decode(), base) if base else data, "text/css; charset=utf-8",
                               cache="public, max-age=31536000, immutable")
+        if path.startswith("/ui/js/"):
+            # the page script: only a name in JS_FILES under the current hash; an old hash or any other path is a 404
+            jm, b = JS_PATH_RX.match(path), js_bundle()
+            data = b["files"].get(jm.group(2)) if jm and jm.group(1) == b["hash"] else None
+            if data is None:
+                return self._send(404, "not found")
+            return self._send(200, data, JS_TYPE, cache="public, max-age=31536000, immutable")
         if path == "/ui/font.woff2":
             font = font_bytes()
             return (self._send(200, font, "font/woff2", cache="public, max-age=2592000") if font
@@ -65501,15 +65610,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(405, "use GET", extra={"Allow": "GET"})     # don't run explain / what-if for a HEAD
         return self._get_safe()
 
+    def _script_gate(self, path):
+        """page script may POST only to JS_POSTS: a request script_sent says script sent is refused (403, in every
+        fetch_metadata_gate mode) on any other route, and on a JS_POSTS route unless it carries SCRIPT_HEADER (so a
+        request from another site needs the preflight this page never answers). No page script sends anything else
+        today, so nothing a person does is refused. A script that tries to confirm is refused in _press_gate.
+        True when it has answered the request"""
+        why = script_sent(self.headers)
+        if not why or (path in JS_POSTS and self.headers.get(SCRIPT_HEADER) == "1"):
+            return False
+        try:
+            self.service.log("service").write(f"page script: a POST to {arrtool.redact(path)} was refused ({why}): "
+                                              "script may post only to JS_POSTS\n")
+        except Exception:
+            pass
+        self.close_connection = True           # its body is unread
+        self._send(403, "refused: this button has to be pressed on the page itself (a script sent it). Reload the "
+                        "page and press it again.\n")
+        return True
+
     def _press_gate(self, path):
         """the "a person pressed this" gate on a confirmed POST (confirmed_form): where the browser sends Fetch Metadata,
         the final POST of a confirm must be a navigation a person started (fetch_metadata_unpressed), so a script on
         the page can't confirm by itself. Report mode (service.fetch_metadata_gate "report", the default): a line in
         the service log (path and header values only) and the POST goes on. Enforce: a 403 and nothing is sent.
         No Fetch Metadata (plain HTTP on the LAN, curl), or a press that passes: nothing read ahead, as before.
+        A confirmed POST page script sent (script_sent: SCRIPT_HEADER, or not a navigation) is refused in every mode,
+        plain HTTP included: script never confirms, even on a JS_POSTS route (1.1.0).
         True when it has answered the request"""
         why = fetch_metadata_unpressed(self.headers)
-        if not why or path == IMPORT_POST:     # Import's Read the file: multipart, no confirm, its own size limit
+        js = script_sent(self.headers)
+        if (not why and not js) or path == IMPORT_POST:     # Import's Read the file: multipart, no confirm, own limit
             return False
         if self.headers.get("Transfer-Encoding"):
             return False                       # _form refuses a chunked body before it reads a field
@@ -65527,6 +65658,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             confirmed = n > FETCH_PEEK_MAX
         if not confirmed:
             return False
+        if js:
+            try:
+                self.service.log("service").write(f"page script: a confirmed POST to {arrtool.redact(path)} was "
+                                                  f"refused ({js}): script never confirms\n")
+            except OSError:
+                pass
+            self.close_connection = True
+            self._refused_page(403, "This confirm has to be pressed on the page. A script sent it, so nothing was "
+                                    "done. Open the confirm page again and press its button.", self._referer_back("/"))
+            return True
         enforce = self.service.svc.get("fetch_metadata_gate") == "enforce"
         try:
             self.service.log("service").write(
@@ -65666,6 +65807,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
+        if self._script_gate(path):
+            return None
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
         # support bundle, the webhook settings, Settings and every Changes POST (stage, unstage, Discard, Run plan)
         # too: they are for the owner's browser, not an API
