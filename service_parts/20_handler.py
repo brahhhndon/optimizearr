@@ -2165,8 +2165,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._script():
             # theme: what the page shows now (Settings' own for "settings"); now: the switch's state
             shows = self.service.ui_theme() if want == THEME_SETTINGS else want
+            nxt = theme_next(want, self.service.ui_theme())
             return self._send(200, json.dumps({"ok": True, "message": f"Theme: {THEME_NOW_WORDS[want]}",
-                                               "theme": shows, "now": want}), "application/json",
+                                               "theme": shows, "now": want, "next": nxt}), "application/json",
                               extra={"Set-Cookie": ck})
         return self._send(303, "theme set", extra={"Location": login_next(f.get("back")) or "/", "Set-Cookie": ck})
 

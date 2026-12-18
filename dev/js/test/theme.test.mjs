@@ -30,3 +30,12 @@ test("the words match the server's", () => {
   assert.equal(themeWords("auto"), "Theme: follows your browser. Switch to Settings' theme (this browser only)");
   assert.equal(themeWords("settings"), "Theme: Settings' theme. Switch to dark (this browser only)");
 });
+
+test("a press skips a step that shows the same theme as now", () => {
+  assert.equal(nextTheme("settings", "dark"), "light");
+  assert.equal(nextTheme("settings", "light"), "dark");
+  assert.equal(nextTheme("auto", "auto"), "dark");
+  assert.equal(nextTheme("light", "light"), "auto");
+  assert.equal(nextTheme("dark", "dark"), "light");
+  assert.equal(nextTheme("settings"), "dark");
+});

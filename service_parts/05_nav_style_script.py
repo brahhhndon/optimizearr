@@ -2150,16 +2150,32 @@ def theme_back(path, query="", ok=True):
     return login_next(str(path or "/") + (f"?{q}" if q else "")) or "/"
 
 
-def theme_switch_html(now, back="/"):
+def theme_next(now, settings_theme=None):
+    """the state a press goes to from now: THEME_NEXT's order, skipping any step that would show the same theme as
+    now (the owner's answer of 2026-12-18), so every press changes the page. settings_theme: what Settings' theme is
+    (None: unknown, nothing skipped). "auto" is compared as itself: the server can't see the browser's own setting"""
+    def shows(c):
+        return settings_theme if c == THEME_SETTINGS else c
+    now = now if now in THEME_NEXT else THEME_SETTINGS
+    nxt = THEME_NEXT[now]
+    for _ in range(len(THEME_NEXT) - 1):
+        if settings_theme is None or shows(nxt) != shows(now):
+            return nxt
+        nxt = THEME_NEXT[nxt]
+    return THEME_NEXT[now]
+
+
+def theme_switch_html(now, back="/", settings_theme=None):
     """the header's theme switch: one form, one button, so it works with script off (a navigation that comes back to
     back). now: what this browser has chosen (dark, light, auto, or "settings": no cookie, Settings' theme). Its icon
     (CSS, from the button's data-now) shows that; pressing goes to the next one"""
     now = now if now in THEME_NEXT else THEME_SETTINGS
-    nxt = THEME_NEXT[now]
+    nxt = theme_next(now, settings_theme)
     words = f"Theme: {THEME_NOW_WORDS[now]}. Switch to {THEME_TO_WORDS[nxt]} (this browser only)"
     return (f"<form class=thm method=post action='{THEME_POST}'><input type=hidden name=back "
             f"value='{_e(login_next(back) or '/')}'><button class=thm name=theme value={nxt} data-now={now} "
-            f"title='{_e(words)}' aria-label='{_e(words)}'></button></form>")
+            + (f"data-settings={settings_theme} " if settings_theme in UI_THEMES else "")
+            + f"title='{_e(words)}' aria-label='{_e(words)}'></button></form>")
 
 
 def page_prefs_html(body, cookie, report_only=False, back="/"):
@@ -2175,7 +2191,7 @@ def page_prefs_html(body, cookie, report_only=False, back="/"):
         body = body.replace(m.group(0), f"<html lang=en data-theme={want}>", 1)
         body = body.replace(THEME_COLOR[theme], THEME_COLOR[want], 1)
     if THEME_SLOT in body:
-        body = body.replace(THEME_SLOT, theme_switch_html(want or THEME_SETTINGS, back), 1)
+        body = body.replace(THEME_SLOT, theme_switch_html(want or THEME_SETTINGS, back, theme if m else None), 1)
     if report_only and "id=report-only-on" not in body:
         body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
     return body

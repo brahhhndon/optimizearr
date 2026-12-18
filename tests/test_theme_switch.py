@@ -105,7 +105,7 @@ class Unit(unittest.TestCase):
         self.assertIn("name=theme value=auto data-now=light", switch(out))
         plain = S.page_prefs_html(page, "", back="/queue")
         self.assertEqual(html_theme(plain), cfg_theme)
-        self.assertIn("name=theme value=dark data-now=settings", switch(plain))      # no cookie: Settings' theme
+        self.assertIn("name=theme value=light data-now=settings data-settings=dark", switch(plain))      # no cookie: Settings' theme
         # the config's own theme with the same cookie value still shows the cookie's choice on the switch
         self.assertIn("data-now=dark", switch(S.page_prefs_html(page, "oa_theme=dark")))
         self.assertEqual(html_theme(S.page_prefs_html(page, "oa_theme=purple")), cfg_theme)
@@ -219,7 +219,7 @@ class Route(VR.Base):
     def test_page_uses_the_cookie_theme(self):
         page = self.req("GET", "/queue", self.html(self.ck))[1].decode()
         self.assertEqual(html_theme(page), "dark")                          # the config's (the default)
-        self.assertIn("name=theme value=dark data-now=settings", switch(page))
+        self.assertIn("name=theme value=light data-now=settings data-settings=dark", switch(page))
         self.assertIn("name=back value='/queue'", switch(page))
         ck = {"Cookie": self.ck["Cookie"] + "; oa_theme=light"}
         page = self.req("GET", "/queue?lib=radarr&msg=0123456789ab", self.html(ck))[1].decode()
@@ -309,7 +309,7 @@ class ConfigTheme(VR.Base):
         ck = self.set_password()
         page = self.req("GET", "/fix", self.html(ck))[1].decode()
         self.assertEqual(html_theme(page), "light")
-        self.assertIn("name=theme value=dark data-now=settings", switch(page))
+        self.assertIn("name=theme value=dark data-now=settings data-settings=light", switch(page))
         dark = {"Cookie": ck["Cookie"] + "; oa_theme=dark"}
         self.assertEqual(html_theme(self.req("GET", "/fix", self.html(dark))[1].decode()), "dark")
         # a confirm page (no script) still has the switch and the cookie's theme
@@ -330,3 +330,21 @@ class ConfigTheme(VR.Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkipSameLook(unittest.TestCase):
+    """the owner's answer of 2026-12-18: every press changes the page, so a step showing the same theme is skipped"""
+
+    def test_next_skips_a_step_that_looks_the_same(self):
+        self.assertEqual(S.theme_next("settings", "dark"), "light")
+        self.assertEqual(S.theme_next("settings", "light"), "dark")
+        self.assertEqual(S.theme_next("auto", "auto"), "dark")
+        self.assertEqual(S.theme_next("dark", "dark"), "light")
+        self.assertEqual(S.theme_next("light", "dark"), "auto")
+        self.assertEqual(S.theme_next("settings"), "dark")      # Settings' theme unknown: the plain cycle
+
+    def test_the_button_carries_the_skip_and_settings_theme(self):
+        h = S.theme_switch_html("settings", "/", "dark")
+        self.assertIn("value=light", h)
+        self.assertIn("data-settings=dark", h)
+        self.assertIn("Switch to light", h)

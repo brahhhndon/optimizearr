@@ -34,25 +34,38 @@ export function isChoice(c) {
 }
 
 /**
- * The state a press goes to from the one now (anything unknown counts as Settings' theme, as the server does).
+ * The state a press goes to from the one now (anything unknown counts as Settings' theme, as the server does),
+ * skipping a step that would show the same theme as now (service.py theme_next): every press changes the page.
  * @param {unknown} now
+ * @param {unknown} [settingsTheme] Settings' theme (the button's data-settings); unknown: nothing is skipped
  * @returns {Choice}
  */
-export function nextTheme(now) {
-  return isChoice(now) ? /** @type {Choice} */ (THEME_NEXT[now]) : "dark";
+export function nextTheme(now, settingsTheme) {
+  const from = isChoice(now) ? now : "settings";
+  /** @param {Choice} c */
+  const shows = (c) => (c === "settings" ? settingsTheme : c);
+  let nxt = /** @type {Choice} */ (THEME_NEXT[from]);
+  for (let i = 0; i < 3; i++) {
+    if (!isTheme(settingsTheme) || shows(nxt) !== shows(from)) {
+      return nxt;
+    }
+    nxt = /** @type {Choice} */ (THEME_NEXT[nxt]);
+  }
+  return /** @type {Choice} */ (THEME_NEXT[from]);
 }
 
 /**
  * The button's words for the state now: service.py theme_switch_html.
  * @param {Choice} now
+ * @param {unknown} [settingsTheme]
  * @returns {string}
  */
-export function themeWords(now) {
+export function themeWords(now, settingsTheme) {
   /** @type {Record<Choice, string>} */
   const nowWords = { dark: "dark", light: "light", auto: "follows your browser", settings: "Settings' theme" };
   /** @type {Record<Choice, string>} */
   const toWords = { dark: "dark", light: "light", auto: "follow your browser", settings: "Settings' theme" };
-  return `Theme: ${nowWords[now]}. Switch to ${toWords[nextTheme(now)]} (this browser only)`;
+  return `Theme: ${nowWords[now]}. Switch to ${toWords[nextTheme(now, settingsTheme)]} (this browser only)`;
 }
 
 function init() {
@@ -79,8 +92,10 @@ function init() {
           document.documentElement.dataset.theme = shows;
         }
         btn.dataset.now = want;
-        btn.value = nextTheme(want);
-        const words = themeWords(want);
+        const settings = btn.dataset.settings;
+        const told = a && typeof a === "object" && "next" in a ? a.next : undefined;
+        btn.value = isChoice(told) ? told : nextTheme(want, settings);
+        const words = themeWords(want, settings);
         btn.title = words;
         btn.setAttribute("aria-label", words);
       }
