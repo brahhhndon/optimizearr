@@ -159,7 +159,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+-]+' size=14><datalist id=wgroups>{groups}</datalist> "
             f"<span class=wto>to</span> <select name=tier required aria-label='Rank (best first)'>{opts}</select> "
             f"{whatif_lib_select(libs, lib)}<button>Show</button></form>"
-            "<p class=mut>Read only: nothing is changed.</p>" + (WHATIF_EXAMPLE if example else "") +
+            + WHATIF_READ_ONLY + (WHATIF_EXAMPLE if example else "") +
             # B12 (1.1.0 review): the longer notes folded, one fact a line, the studio note only here
             "<details class=hmore><summary>More about this</summary><ul class='help mut'>"
             "<li>It scores the files from the last library audit and the grabs from the last release-group report "
@@ -173,6 +173,8 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
                 if by_lib else "") + "</ul></details></section>")
 
 
+# review 2 (19): What if's read-only line, the same words on the What if tab and in Ranks' in-place card
+WHATIF_READ_ONLY = "<p class=mut>Read only: nothing is changed.</p>"
 # B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
                   "or down.<br>Example answer (not a real result): radarr: 0 files would score up and 4 down (of 12).</p>")
@@ -193,8 +195,7 @@ def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
             "pattern='[A-Za-z0-9._+-]+' size=14> <span class=wto>to</span> "
             f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
             f"</select> {keep}<button>Show</button></form>"
-            "<p class=mut>Read only: the files of the last library audit and the grabs of the last release-group "
-            "report, scored with the group moved. A group chip below fills in the group.</p>"
+            + WHATIF_READ_ONLY + "<p class=mut>A group chip below fills in the group.</p>"
             "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 
 
