@@ -2458,10 +2458,6 @@ NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
 LIVE_STATE_RX = re.compile(r"^[0-9a-f]{16}\Z")      # Service.pulse_state, as Handler._send puts it in a page
-# the ETags of pages sent with CSP_SCRIPT (a page's CSP follows from its bytes, which its ETag names), so the early
-# 304 (Handler._send_not_modified, which builds no page) repeats the right CSP. Cleared when it reaches ETAG_CSP_KEEP
-_ETAG_CSP = {}
-ETAG_CSP_KEEP = 1024
 
 
 def page_script(title, body, bare=False, script=True):

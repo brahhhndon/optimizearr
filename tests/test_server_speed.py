@@ -335,6 +335,26 @@ class EarlyEtag(C.ServiceBase):
         self.assertEqual(S.PAGE_ETAG_PATHS, {"/", "/fix", "/changes", "/api/status", "/api/summary", "/api/changes",
                                              "/api/fix"})
 
+    def test_the_early_304_repeats_its_own_pages_csp_however_many_pages_were_sent(self):
+        # the CSP is kept with the ETag (no side map that a clear can wipe): a page sent with the page script's CSP
+        # gets the same CSP on its early 304 after many other pages were answered
+        code, _, h = self.req("GET", "/fix")
+        self.assertEqual(code, 200)
+        self.assertEqual(h["Content-Security-Policy"], S.CSP_SCRIPT)
+        for i in range(S.PAGE_ETAG_KEEP - 10):
+            self.svc.page_etag_store(f"other{i}", "k", f'"o{i}"', S.CSP)
+        code, body, h2 = self.req("GET", "/fix", {"If-None-Match": h["ETag"]})
+        self.assertEqual((code, body, len(self.built)), (304, b"", 1))
+        self.assertEqual(h2["Content-Security-Policy"], S.CSP_SCRIPT)
+        self.assertFalse(hasattr(S, "_ETAG_CSP"))
+        # what a lookup gives back: the ETag and its own CSP; a request it doesn't know: neither
+        self.svc.page_etag_store("r", self.svc.page_state_key(), '"x"', S.CSP_SCRIPT_DIALOG)
+        self.assertEqual(self.svc.page_etag_lookup("r")[1:], ('"x"', S.CSP_SCRIPT_DIALOG))
+        self.assertEqual(self.svc.page_etag_lookup("nope")[1:], (None, None))
+        # stored without one: the script-free CSP (fails safe)
+        self.svc.page_etag_store("r2", self.svc.page_state_key(), '"y"')
+        self.assertEqual(self.svc.page_etag_lookup("r2")[2], S.CSP)
+
     def test_remembers_a_bounded_number_of_requests(self):
         for i in range(S.PAGE_ETAG_KEEP + 20):
             self.svc.page_etag_store(f"r{i}", "k", f'"{i}"')

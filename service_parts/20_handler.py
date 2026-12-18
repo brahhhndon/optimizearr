@@ -176,11 +176,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             early = getattr(self, "_etag_early", None)
             if early:
                 self._etag_early = None
-                self.service.page_etag_store(early[0], early[1], etag)
-            if csp is not CSP:
-                if len(_ETAG_CSP) >= ETAG_CSP_KEEP:
-                    _ETAG_CSP.clear()
-                _ETAG_CSP[etag] = csp
+                # the CSP is kept with the ETag: the early 304 repeats the CSP this page was sent with
+                self.service.page_etag_store(early[0], early[1], etag, csp)
             if etag in self._if_none_match():
                 code, data, gz = 304, b"", False
         if gz:
@@ -226,15 +223,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return hashlib.sha256(repr((path, q, role, bool(self._viewer), peer, self._url_base(), hdrs))
                               .encode("utf-8", "replace")).hexdigest()
 
-    def _send_not_modified(self, etag):
-        """the 304 _send gives an unchanged page, with the same headers, sent without building the page"""
+    def _send_not_modified(self, etag, csp):
+        """the 304 _send gives an unchanged page, with the same headers, sent without building the page. csp: the
+        CSP that page was sent with (page_etag_store keeps it with the ETag)"""
         self.send_response(304)
         self.send_header("Content-Length", "0")
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", "private, no-cache")
         self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
-        # a 304 updates the browser's stored headers: the CSP its page was sent with (_send noted it by ETag)
-        csp = _ETAG_CSP.get(etag) or CSP
+        # a 304 updates the browser's stored headers: the CSP its page was sent with, never another
+        csp = csp or CSP
         for k, v in self.SECURITY_HEADERS:
             self.send_header(k, csp if k == "Content-Security-Policy" else v)
         self.end_headers()
@@ -662,9 +660,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # anything is built (the login was checked above, as for every page)
             req = self._page_request_key(path, role)
             if req is not None:
-                sk, et = self.service.page_etag_lookup(req)
+                sk, et, et_csp = self.service.page_etag_lookup(req)
                 if et and et in self._if_none_match():
-                    return self._send_not_modified(et)
+                    return self._send_not_modified(et, et_csp)
                 self._etag_early = (req, sk)
         if path in PAGE_ALIASES:           # /apps, /indexers: the sidebar's words as addresses
             qs = urllib.parse.urlparse(self.path).query

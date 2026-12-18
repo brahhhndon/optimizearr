@@ -12511,20 +12511,21 @@ class Service:
 
     def page_etag_lookup(self, req):
         """-> (the state key now, the ETag this same request (req: its digest) was answered with under that state key
-        within PAGE_CACHE_MAX_AGE seconds, or None)"""
+        within PAGE_CACHE_MAX_AGE seconds, or None, and the CSP that answer was sent with)"""
         sk = self.page_state_key()
         with _PAGE_MEMO_LOCK:
             got = (getattr(self, "_page_etags", None) or {}).get(req)
         if got is not None and got[0] == sk and 0 <= time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE:
-            return sk, got[2]
-        return sk, None
+            return sk, got[2], got[3]
+        return sk, None, None
 
-    def page_etag_store(self, req, sk, etag):
-        """the ETag a request was answered with under state key sk (taken before the page was built); the
+    def page_etag_store(self, req, sk, etag, csp=None):
+        """the ETag a request was answered with under state key sk (taken before the page was built), and the CSP it
+        was sent with (the early 304 repeats exactly that CSP: it builds no page to read it from); the
         PAGE_ETAG_KEEP latest requests are kept"""
         with _PAGE_MEMO_LOCK:
             d = self.__dict__.setdefault("_page_etags", collections.OrderedDict())
-            d[req] = (sk, time.monotonic(), etag)
+            d[req] = (sk, time.monotonic(), etag, csp or CSP)
             d.move_to_end(req)
             while len(d) > PAGE_ETAG_KEEP:
                 d.popitem(last=False)
