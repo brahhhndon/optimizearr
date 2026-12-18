@@ -39,7 +39,7 @@ class Redaction(unittest.TestCase):
         self.assertNotIn("s3cr3t", row["error"])
 
     def test_handler_errors_go_through_the_redactor(self):
-        src = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+        src = _testenv.service_source()
         handler = src[src.index("\nclass Handler"):]
         self.assertNotIn("str(e)", handler.replace("flash_error(str(e))", ""))
         self.assertNotRegex(handler, r"f\"[^\"]*\{e\}")

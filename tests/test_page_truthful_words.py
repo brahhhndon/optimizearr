@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8")
+SRC = _testenv.service_source()
 
 
 def item(area, what, **kw):

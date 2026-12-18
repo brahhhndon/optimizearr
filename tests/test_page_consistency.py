@@ -16,7 +16,7 @@ from test_layout_responsive import media  # noqa: E402
 from test_ui import Server, wj  # noqa: E402
 
 CSS = S.css_bytes()[0].decode()
-SRC = _testenv.read(S.__file__, encoding="utf-8")
+SRC = _testenv.service_source()
 
 
 class Look(unittest.TestCase):

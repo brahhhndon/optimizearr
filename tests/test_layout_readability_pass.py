@@ -83,7 +83,7 @@ class SettingsForms(unittest.TestCase):
         self.assertNotIn("the old copy goes to state/config-backups", S.render_connection_form({}))
 
     def test_a_confirm_keeps_an_apps_small_first_letter(self):
-        self.assertIn('else f"{_e(sentence(what))}.")', _testenv.read(S.__file__))   # the save's What happens
+        self.assertIn('else f"{_e(sentence(what))}.")', _testenv.service_source())   # the save's What happens
         self.assertEqual(S.sentence("qBittorrent removed from the config"), "qBittorrent removed from the config")
 
     def test_static_note_names_the_method_select(self):

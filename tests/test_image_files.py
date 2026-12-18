@@ -86,8 +86,7 @@ def runtime_joins():
     the string parts in order (module-level string constants resolved), complete False when a part is computed"""
     out = []
     for f in RUNTIME:
-        # arrtool is arrtool.py and its parts (arrtool_parts/), one module: its joins and constants are all of them
-        tree = ast.parse(_testenv.arrtool_source() if f == "arrtool.py" else _testenv.read(os.path.join(ROOT, f)))
+        tree = ast.parse(_testenv.source_text(os.path.join(ROOT, f)))    # service.py: with its parts
         consts = {}
         for n in tree.body:
             if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and \
@@ -159,7 +158,8 @@ class ImageFiles(unittest.TestCase):
         import collections
         got = collections.Counter((f, "/".join(lits)) for f, _line, lits, complete in runtime_joins() if not complete)
         self.assertEqual(got, collections.Counter({("service.py", "config"): 1,      # setup_snippet: SETUP_SNIPPETS
-                                                   ("service.py", "unraid"): 1}))    # _icon_bytes: the three icons
+                                                   ("service.py", "unraid"): 1,      # _icon_bytes: the three icons
+                                                   ("service.py", "service_parts"): 1}))   # _load_part: the parts
 
     def test_every_path_read_at_run_time_is_in_the_image(self):
         joins = runtime_joins()
@@ -192,6 +192,7 @@ class ImageFiles(unittest.TestCase):
         want += [rel(os.path.join(S.CSS_DIR, "light", n)) for n in os.listdir(os.path.join(S.CSS_DIR, "light"))]
         want += ["config/" + v[0] for v in S.SETUP_SNIPPETS.values()]
         want += ["unraid/" + n for n in ("icon.svg", "icon.png", "logo.svg")]
+        want += [rel(p) for p in _testenv.service_files()]          # service.py and its parts (1.1.0 split)
         import arrtool as T
         want += ["data/" + n for n in (T.MALWARE_PATTERNS_FILE, T.TRASH_FORMATS_FILE, T.TRASH_IDS)]
         srcs = copied()

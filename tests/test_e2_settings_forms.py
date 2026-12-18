@@ -244,7 +244,7 @@ class Pages(unittest.TestCase):
         self.assertIn("No notifications sent yet.", log)
 
     def test_c13_cloudflare_off_is_not_the_save_row(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn("<div class=btnrow><button class='small sec'>Turn the Cloudflare cache off…</button></div>", src)
         self.assertNotIn("<div class=saverow><button class=small>Turn the Cloudflare cache off…", src)
 

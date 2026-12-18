@@ -161,7 +161,7 @@ class ExportPages(OX.Base):
 # ---------------------------------------------------------------- the Apprise pointer
 class ApprisePointer(unittest.TestCase):
     def test_settings_and_docs_say_it(self):
-        src = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+        src = _testenv.service_source()
         self.assertIn("Gotify, Pushover, Telegram, Slack and plain webhooks are built in", src)     # the rest through Apprise
         self.assertIn("Apprise API", src)
         doc = _testenv.read(os.path.join(os.path.dirname(HERE), "docs", "notifications.md"))
@@ -253,7 +253,7 @@ class UpdateCheck(OX.Base):
 
 class BrandName(unittest.TestCase):
     def test_nav_shows_arr_in_italics(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn("<span class=bname>Optimize<em>arr</em></span>", src)
         self.assertIn("nav .bname em{font-style:italic", S.CSS)
 
@@ -274,7 +274,7 @@ class RenameCompat(unittest.TestCase):
     def test_old_token_variable_still_read(self):
         self.assertEqual(S.TOKEN_ENV, "OPTIMIZEARR_TOKEN")
         self.assertEqual(S.TOKEN_ENV_OLD, "OPTIMIZE_ARR_TOKEN")
-        src = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+        src = _testenv.service_source()
         self.assertIn("os.environ.get(TOKEN_ENV) or os.environ.get(TOKEN_ENV_OLD)", src)
         for name in ("OPTIMIZEARR_TOKEN", "OPTIMIZE_ARR_TOKEN"):
             self.assertTrue(T._ENV_DENY.match(name), name)                    # neither is passed to a child process

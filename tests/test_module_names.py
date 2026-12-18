@@ -1,6 +1,7 @@
 """Module-level names are bound once: a second `X = ...` (or def/class X) silently replaces the first everywhere,
 as 1.0.9's two _TITLE_YEAR_RX and two WEBHOOK_EVENT_WORDS did. Plus the regressions those two caused. Offline.
-Run: python3 -m unittest tests.test_module_names -v"""
+service.py and its parts (service_parts/, 1.1.0) are one module, read as one text (_testenv.service_source), so a part
+can't rebind a name another part binds. Run: python3 -m unittest tests.test_module_names -v"""
 import ast, collections, os, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,8 +27,9 @@ REBUILT = {("service.py", "CSS")}
 
 
 def module_source(mod):
-    """a module's whole source: arrtool's is arrtool.py and its parts (arrtool_parts/), one module in several files"""
-    return _testenv.arrtool_source() if mod == "arrtool.py" else _testenv.read(os.path.join(ROOT, mod))
+    """a module's whole source: arrtool's and service's are the .py and its parts (arrtool_parts/, service_parts/), one
+    module in several files"""
+    return _testenv.source_text(os.path.join(ROOT, mod))
 
 
 def _names(t):

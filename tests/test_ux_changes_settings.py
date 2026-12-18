@@ -242,8 +242,7 @@ class ScheduleFolds(unittest.TestCase):
         self.assertIn("backup", S.JOB_ORDER)
         self.assertIn("arr-settings", S.JOB_ORDER)
         self.assertIn("<h2>Config backups</h2>", S.render_config_backups([]))
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         for old in ("Settings backup", "Arr settings snapshot", "Optimizearr config backups"):
             self.assertNotIn(old, src)
 
@@ -427,7 +426,7 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn("naming", html.split("class=warn", 1)[1].split("</section>", 1)[0])
 
     def test_apps_check_comes_before_connect(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         self.assertLess(src.index('["fleet job ran", (jobs.get("fleet")'),
                         src.index('["every library reachable", bool(inst)'))
 
@@ -442,7 +441,7 @@ class LoginBare(unittest.TestCase):
         self.assertIn("body.bare{padding-left:0}", S.CSS)
 
     def test_login_has_a_hidden_user_name_for_password_managers(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         self.assertIn("<input type=text name=username value=owner autocomplete=username hidden", src)
 
 

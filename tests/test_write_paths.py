@@ -141,11 +141,11 @@ class PageFixes(unittest.TestCase):
                 S.service_config(c)
 
     def test_webhook_url_carries_the_url_base(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn("{self._url_base()}{WEBHOOK_PREFIX}{source}/{secret}", src)
 
     def test_utc_times_are_shown_local(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         for raw in ("{_e(str(r['failing_since'])[:16]", "{_e(str(p.get('date') or '')[:16]"):
             self.assertNotIn(raw, src)
 

@@ -16,7 +16,9 @@ in a clean state:
   gate that lets a test reach the network fails the run instead of hanging it for hours.
 
 Helpers: `offline_client()` builds a real arrtool Client that can't send anything (no retries, and a `_send` that
-fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s."""
+fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s.
+`service_source()`, `service_files()` and `getsource()` read the service's code across service.py and its parts in
+service_parts/ (1.1.0 split); tests/test_service_parts.py checks no test reads service.py alone."""
 import faulthandler
 import os
 import sys
@@ -168,6 +170,62 @@ def arrtool_source():
     if not ARRTOOL_SOURCE:
         ARRTOOL_SOURCE.append("".join(read(p) for p in arrtool_files()))
     return ARRTOOL_SOURCE[0]
+SERVICE_PY = os.path.join(os.path.dirname(HERE), "service.py")
+SERVICE_PARTS_DIR = os.path.join(os.path.dirname(HERE), "service_parts")
+_PART_LINE = r'^_load_part\("([0-9a-z_]+)"\)\n'
+_SOURCE = {}
+
+
+def service_parts():
+    """the part names service.py loads (its _load_part lines), in order"""
+    import re
+    return re.findall(_PART_LINE, read(SERVICE_PY), re.M)
+
+
+def service_files():
+    """service.py and its part files (1.1.0 split), real paths in load order: for a scan that names file and line"""
+    return [SERVICE_PY] + [os.path.join(SERVICE_PARTS_DIR, n + ".py") for n in service_parts()]
+
+
+def service_source():
+    """service.py's code as one text, as it read before the 1.1.0 split: service.py with each _load_part("x") line
+    replaced by service_parts/x.py. Tests that read the service's source read this, never service.py alone"""
+    import re
+    if "text" not in _SOURCE:
+        _SOURCE["text"] = re.sub(_PART_LINE, lambda m: read(os.path.join(SERVICE_PARTS_DIR, m.group(1) + ".py")),
+                                 read(SERVICE_PY), flags=re.M)
+    return _SOURCE["text"]
+
+
+def source_text(path):
+    """a runtime file's code: the joined source for service.py (service_source) and arrtool.py (arrtool_source), else
+    the file's text"""
+    if os.path.realpath(path) == os.path.realpath(SERVICE_PY):
+        return service_source()
+    if os.path.realpath(path) == os.path.realpath(arrtool_files()[0]):
+        return arrtool_source()
+    return read(path)
+
+
+def getsource(obj):
+    """inspect.getsource, also for the service module (its joined source) and its classes: inspect finds a class by its
+    module's file, and service.py no longer holds them"""
+    import ast
+    import inspect
+    sv = sys.modules.get("service")
+    if sv is not None and obj is sv:
+        return service_source()
+    if inspect.isclass(obj) and obj.__module__ == "service":
+        if "classes" not in _SOURCE:
+            src = service_source()
+            lines = src.splitlines(keepends=True)
+            _SOURCE["classes"] = {
+                n.name: "".join(lines[min([n.lineno] + [d.lineno for d in n.decorator_list]) - 1:n.end_lineno])
+                for n in ast.parse(src).body if isinstance(n, ast.ClassDef)}
+        if obj.__name__ not in _SOURCE["classes"]:
+            raise OSError(f"could not find class definition for {obj.__name__}")
+        return _SOURCE["classes"][obj.__name__]
+    return inspect.getsource(obj)
 
 
 def load_json(path):

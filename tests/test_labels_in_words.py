@@ -12,8 +12,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 
-with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as _fh:
-    SRC = _fh.read()
+SRC = _testenv.service_source()
 
 
 def write_report(svc, kind, data):

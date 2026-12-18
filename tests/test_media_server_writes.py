@@ -505,7 +505,7 @@ class PageWords(unittest.TestCase):
         self.assertNotIn("<p class=mut>2026-12-07T10:00:00</p>", html)   # a when_text, not the raw stamp
 
     def test_same_words_for_the_date_fix(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertNotIn('"Fix date added', src)
         self.assertIn('"Put the date back…"', src)
 

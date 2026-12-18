@@ -496,7 +496,7 @@ class Render(unittest.TestCase):
 
     def test_viewer_back_link_lands_on_its_section(self):
         self.assertIn("href='/settings?tab=login#viewer'", S.render_viewer_token("t"))
-        self.assertNotIn("/settings#webhooks", _testenv.read(S.__file__))      # /settings opens Login with no password
+        self.assertNotIn("/settings#webhooks", _testenv.service_source())      # /settings opens Login with no password
 
     def test_unknown_library_gets_no_button_and_bad_ui_no_link(self):
         rep = fleet_rep()

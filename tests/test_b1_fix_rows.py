@@ -93,8 +93,7 @@ class StableIds(Base):
         self.assertEqual(keys["setting"], "direct_unpack")
 
     def test_the_rule_is_written_down(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertIn("Never from words this page writes", fh.read())
+        self.assertIn("Never from words this page writes", _testenv.service_source())
         with open(os.path.join(os.path.dirname(S.__file__), "docs", "status-page.md"), encoding="utf-8") as fh:
             self.assertIn("A row's id", fh.read())
 

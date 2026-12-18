@@ -276,8 +276,7 @@ class FullDisk(C.ServiceBase):
         self.assertEqual(svc.next["drift"], self.clock() + datetime.timedelta(hours=2))
 
     def test_main_loop_survives_a_raising_tick(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         i = src.index("    while svc.shutdown_at is None and not svc.signaled and not svc.restart_wanted:")
         self.assertIn("except Exception as e:", src[i:i + 400])
 

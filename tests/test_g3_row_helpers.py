@@ -71,7 +71,7 @@ class Chain(unittest.TestCase):
         # one_primary makes every row's pri a rowpri; 1.0.9 review (M9): a Looping row's stays that quiet style too
         self.assertNotIn("table.fixt tr:has(div.lrow) button.pri.rowpri{background:var(--pri);", S.CSS)
         # and Upgrades' list around the red-barred cards has no amber frame
-        src = __import__("inspect").getsource(S)
+        src = _testenv.getsource(S)
         self.assertNotIn("<section id=needs class=warn>", src)
 
     def test_one_explain_per_title(self):

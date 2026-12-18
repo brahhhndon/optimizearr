@@ -13,8 +13,7 @@ import service as S  # noqa: E402
 LIBS = {"radarr": {"app": "radarr", "mode": "tiered", "ui": "http://radarr:7878"},
         "sonarr": {"app": "sonarr", "mode": "tiered"}}
 AT = "2026-12-08T03:00:00"
-with open(S.__file__, encoding="utf-8") as _f:
-    SRC = _f.read()
+SRC = _testenv.service_source()
 TSRC = _testenv.arrtool_source()
 
 

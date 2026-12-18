@@ -224,8 +224,7 @@ class RemainingRunOnLines(unittest.TestCase):
                       "<span class=fixline>Run plan again: it lists what is still different.</span>", row)
 
     def test_restore_confirm_uses_the_lines_form(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         rx = r"<p class='warn rcnote'>\" \+ restore_config_note\(.{0,240}?lines=True\)"
         self.assertRegex(src, re.compile(rx, re.S))
 
@@ -264,8 +263,7 @@ class RemainingRunOnLines(unittest.TestCase):
         self.assertEqual(m.group(1).split("<br>")[-1], "Upgrades off")
 
     def test_cloudflare_stats_one_fact_a_line(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn("<ul class='sc-facts cfstats'><li>Cookie hit rate", src)
         self.assertIn("<span class=fixline>Is the cache container running?</span><span class=fixline>The Apps check",
                       src.replace('"\n                        "', ""))

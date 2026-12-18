@@ -188,7 +188,7 @@ class L8Words(unittest.TestCase):
 
     def test_clear_capitalized(self):
         import inspect
-        src = inspect.getsource(S)
+        src = _testenv.getsource(S)
         self.assertNotIn(">clear</a>", src)
 
     def test_calendar_clock(self):

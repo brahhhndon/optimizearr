@@ -110,7 +110,7 @@ class Fix(unittest.TestCase):
         self.assertIn("Quiet Orchard", S.render_fix(self.ITEMS, "group", libs=LIBS, q="a\r\nb"))   # refused: all rows
 
     def test_no_lib_rewrite_left(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         self.assertNotIn('.replace("href=\'/fix?"', src)
 
 

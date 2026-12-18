@@ -125,8 +125,7 @@ class StrandedTokens(Auth):
         self.assertNotIn("toff", h.split("<details>", 1)[1])
 
     def test_schedule_links_stay_whole(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotRegex(src, r"<a href='\{schedule_href\([^)]*\)\}'>Settings → ")
 
     def test_changed_table(self):

@@ -158,8 +158,7 @@ class SetupPage(unittest.TestCase):
         cfg = W.local(qbit={"url": "http://10.0.0.2:8080"})
         h = S._wiz_apps(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn(S._e(S.PRIVATE_TRACKERS_ASK), h)
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("No private trackers on Setup", src)
 
 
@@ -380,7 +379,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("form.wform label>input[name^='ptext~']{margin-left:8px}", S.CSS)
 
 
-SRC_TEXT = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+SRC_TEXT = _testenv.service_source()
 
 
 if __name__ == "__main__":

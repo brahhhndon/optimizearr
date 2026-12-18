@@ -14,3 +14,8 @@ select = ["E9", "F"]
 # checked on the joined source instead: tests/test_arrtool_parts.py, Names
 "arrtool_parts/*" = ["F821"]
 "arrtool.py" = ["F401", "F821"]
+# service.py and its parts (service_parts/, 1.1.0) are one module, split in files: service.py's imports serve the parts,
+# and each file uses names the others define. tests/test_service_parts.py checks the joined module for both instead
+# (an unused import, a name defined nowhere), the way pyflakes would; every other F rule applies per file
+"service.py" = ["F401", "F821"]
+"service_parts/*" = ["F821"]

@@ -25,7 +25,7 @@ import service as S  # noqa: E402
 from _bigdemo import big_demo, get, text  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
-SRC = open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8").read()
+SRC = _testenv.service_source()
 VERIFY = "verify failed (VERIFY FAILED - the sweep is locked. Why: radarr: Some.Movie (and 2 more))"
 ACT = {"days": 30, "libraries": {"radarr": {"searches": 50, "grabbed": 10}}}
 MOVER_UNSET = {"guard": "mover", "state": "wait",

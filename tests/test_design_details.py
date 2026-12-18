@@ -35,7 +35,7 @@ class DesignFixes(unittest.TestCase):
 
     def test_queue_rules_named_where_they_live(self):
         import inspect
-        src = inspect.getsource(S)
+        src = _testenv.getsource(S)
         self.assertNotIn("Settings → Integrations → Queue cleaning rules", src)
 
 

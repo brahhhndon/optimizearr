@@ -251,8 +251,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("class=stc>", S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}}))
 
     def test_private_trackers_hint_names_the_real_button(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn("or press No private trackers", src)
         self.assertNotIn("No private trackers on Setup", src)               # Round 26 J17: it is on Setup
         self.assertNotIn("or answer No\"", src)
@@ -331,4 +330,4 @@ class QueueCleanTickWords(unittest.TestCase):
         for part in ("Unticked, it only lists", "href='/queue'", "Never Usenet files", "cross-seed",
                      "Queue cleaning rules</a>"):
             self.assertIn(part, w)
-        self.assertNotIn("remove downloads its rules allow", _testenv.read(S.__file__))
+        self.assertNotIn("remove downloads its rules allow", _testenv.service_source())

@@ -16,8 +16,7 @@ import test_changes as CH  # noqa: E402
 import test_integration as I  # noqa: E402
 
 TIERS = os.path.join(os.path.dirname(HERE), "data", "tiers.json")
-with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as _fh:
-    SRC = _fh.read()            # the file itself (not inspect, whose line cache can be stale in a full run)
+SRC = _testenv.service_source()            # the file itself (not inspect, whose line cache can be stale in a full run)
 
 
 def ladder(lib="radarr"):

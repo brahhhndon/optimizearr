@@ -84,7 +84,7 @@ class DeployTests(unittest.TestCase):
         # no CLAUDE.md, so Claude Code reads AGENTS.md like every other assistant; CONTRIBUTING points there
         self.assertFalse(os.path.lexists(os.path.join(ROOT, "CLAUDE.md")))
         self.assertIn("Working on the code", read(ROOT, "CONTRIBUTING.md"))
-        self.assertNotIn('AGENTS.md, "Apply from the page"', read(ROOT, "service.py"))
+        self.assertNotIn('AGENTS.md, "Apply from the page"', _testenv.service_source())
 
     def test_one_version_for_the_image(self):
         import cfcache
@@ -202,7 +202,7 @@ class DeployTests(unittest.TestCase):
         df = read(ROOT, "Dockerfile")
         self.assertIn("EXPOSE 8484 8191", df)
         self.assertIn("VOLUME /config", df)
-        self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', read(ROOT, "service.py"))   # why /tmp is an emptyDir
+        self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', _testenv.service_source())   # why /tmp is an emptyDir
 
 
 class DockerSocketNote(unittest.TestCase):

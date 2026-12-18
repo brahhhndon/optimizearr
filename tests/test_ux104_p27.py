@@ -321,8 +321,7 @@ class Layout(unittest.TestCase):
 
     def test_td_when_is_only_the_schedule_cell(self):
         # the td.when width rule is unscoped: it is safe while the Schedule table is the only one with that cell
-        with open(S.__file__, encoding="utf-8") as f:
-            src = f.read()
+        src = _testenv.service_source()
         self.assertEqual(len(re.findall(r"<td class=['\"]?when\b", src)), 1)
 
     def test_pace_fields_are_one_width_and_no_limit_fits(self):
