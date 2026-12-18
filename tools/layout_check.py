@@ -622,9 +622,11 @@ MEASURE_JS = r"""
   // sticky bulk bars: sticky, and no box between them and the window that scrolls or hides its overflow
   for (const f of document.querySelectorAll('form.bulk.stick')) {
     if (!shown(f)) continue;
-    // a phone's bar sticks only while a row of its section is ticked (unticked it sits at the end of its list)
+    // a phone's bar sticks only while a row of its section is ticked (unticked it sits at the end of its list), and
+    // so does every bar with script on (1.1.0 review A2: html.js); the open pass ticks every row, so the sticky state
+    // is still measured, and the script-off pass measures every bar sticky
     const sec = f.closest('section');
-    if (innerWidth <= 760 && !(sec && sec.querySelector('input.bsel:checked'))) continue;
+    if ((innerWidth <= 760 || D.classList.contains('js')) && !(sec && sec.querySelector('input.bsel:checked'))) continue;
     const pos = cs(f).position;
     let holder = null;
     for (let a = f.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {

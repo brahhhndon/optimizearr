@@ -86,7 +86,7 @@ class Css(unittest.TestCase):
     def test_queue_rows(self):
         self.assertIn("table:has(>colgroup.qcols) td.act a.ib::after{content:attr(data-l);font-size:12px}", CSS)
         self.assertIn("vertical-align:top", CSS)
-        self.assertIn("col.qc-st{width:160px}", CSS)
+        self.assertIn("col.qc-st{width:13em}", CSS)
         # the Explain link keeps its word as its name and its data-l for the visible label
         q = S.queue_explain({"release": "Film.1.1080p.x265-GRP", "instance": "radarr"})
         self.assertIn("data-l='Explain'", q)

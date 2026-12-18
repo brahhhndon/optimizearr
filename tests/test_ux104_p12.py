@@ -190,7 +190,7 @@ class OldResultsShown(unittest.TestCase):
         h = S.needs_you_html(st)
         self.assertIn("From before the update", h)
         self.assertIn("<em>23</em> problems", h)
-        self.assertIn("Looping", probs[0])                       # loops before mis-scored: importance order
+        self.assertIn("Replaced with worse", probs[0])                       # loops before mis-scored: importance order
 
     def test_one_check_said_when_it_holds_most(self):
         st = {"jobs": {}, "to_fix": {"import": 507, "misscored": 5, "loops": 18}}

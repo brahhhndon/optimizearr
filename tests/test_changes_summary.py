@@ -92,8 +92,8 @@ class Words(unittest.TestCase):
 class Summary(unittest.TestCase):
     def test_summary_card_leads_the_page_with_the_one_apply(self):
         h = page()
-        self.assertLess(h.index("<section class='applysum tone-go' id=summary><h2 class='answer'>52 changes ready "
-                                "in 2 libraries: review them, then Apply.</h2>"), h.index("<section id=staged"))
+        self.assertLess(h.index("<section class='applysum tone-go' id=summary><h2 class='answer'>Apply will make 52 "
+                                "changes in 2 libraries: review them, then press Apply.</h2>"), h.index("<section id=staged"))
         self.assertLess(h.index("<h3 class=applyhead>What Apply changes</h3>"), h.index("<section id=staged"))
         # the top's Apply… and step 3's copy of it (the same form, gate and confirm): the last step ends on it
         self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)   # 1.0.6 V1: step 3's is secondary

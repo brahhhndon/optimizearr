@@ -45,7 +45,7 @@ table:has(>colgroup.qcols)>tbody>tr>td,table:has(>colgroup.qcols)>tr>td{vertical
 table:has(>colgroup.qcols) td.act.fx .acts{align-items:flex-start}
 table:has(>colgroup.qcols) td.act a.ib{width:auto;padding:0 8px;gap:5px}
 table:has(>colgroup.qcols) td.act a.ib::after{content:attr(data-l);font-size:12px}
-@media (min-width:1280px){col.qc-dl{width:25%}col.qc-lib{width:9%}col.qc-st{width:160px}
+@media (min-width:1280px){col.qc-dl{width:25%}col.qc-lib{width:9%}col.qc-st{width:13em}
 table:has(>colgroup.qcols) div.rel,table:has(>colgroup.qcols3) div.rel{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
 :is(table:has(>colgroup.qcols),table:has(>colgroup.qcols3)) div.rel wbr{display:revert}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}}

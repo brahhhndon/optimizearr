@@ -234,7 +234,8 @@ class Backups(PageBase):
         self.assertIn("New CF", body)
         # the one button: Restore…, to its own confirm flow (the dry run first)
         # (the header's theme switch is on every page: a cookie for this browser, decision 7)
-        self.assertEqual(set(re.findall(r"method=post action='([^']*)'", body)) - {S.THEME_POST}, {"/backups/restore"})
+        self.assertEqual(set(re.findall(r"method=post action='([^']*)'", body)) - {S.THEME_POST, S.WIDTH_POST},
+                         {"/backups/restore"})
         self.assertEqual(self.req("POST", "/backups", self.origin)[0], 404)
         self.assertIn("<a href='/backups'>Undo an apply</a>",
                       self.req("GET", "/changes")[1].decode())                           # Changes' second tab
