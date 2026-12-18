@@ -353,7 +353,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("leaves this profile as it is", S.tool_sets_cell(lb, p))
         self.assertEqual(S.profile_tool_changes(lb), [("Other", "Language", "English", "Any")])
         h = S.render_profiles({"libraries": [lb]})
-        self.assertIn("Apply still sets the format scores in Other (the scored profile), with the language Any;", h)
+        self.assertIn("Apply still sets the format scores in Other (the scored profile), with the language Any.", h)
         self.assertNotIn("the tool leaves its cutoff, upgrades", h)
         # Read only or add-on: scores alone never make it scored
         self.assertFalse(S.profile_tool_sets(self.unlisted(mode="addon"), p)["scored"])

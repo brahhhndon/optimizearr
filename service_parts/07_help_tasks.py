@@ -169,14 +169,13 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             f"<li>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</li>"
             f"<li>{OWN_ARR_NOTE}</li>" + (
                 "<li>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
-                "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule "
-                "for files you own; the streaming-service, source and HONE bonuses): they don't follow group lists.</li>"
+                "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule; the streaming-service, source and HONE bonuses): they don't follow group lists.</li>"
                 if by_lib else "") + "</ul></details></section>")
 
 
 # B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
-                  "or down.<br>For example: radarr: 0 files would score up and 4 down (of 12).</p>")
+                  "or down.<br>Example answer (not a real result): radarr: 0 files would score up and 4 down (of 12).</p>")
 
 
 def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
@@ -1977,14 +1976,14 @@ def needs_you_html(st, hide=False):
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
-                     f"({plural(waiting, 'change')}) is ready to read. Nothing is written until Apply is pressed and "
-                     "confirmed.</span><span class=tda><a class='btn small' href='/changes#plan'>Read the plan →</a>"
+                     f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is written until Apply is "
+                     "pressed and confirmed.</span></span><span class=tda><a class='btn small' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
     if staged:
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
-                     f"{plural(staged, 'staged change')}: the plan shows what each would change in the arrs, and "
-                     "nothing is written until Apply is pressed and confirmed.</span><span class=tda><a "
+                     f"{plural(staged, 'staged change')}.<span class=ln>The plan shows what each would change in the arrs."
+                     "</span><span class=ln>Nothing is written until Apply is pressed and confirmed.</span></span><span class=tda><a "
                      "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (

@@ -198,7 +198,7 @@ class Flagged(unittest.TestCase):
         sp = {"30": {"sized": 2, "saved": -3_000_000_000, "grew": 1, "grew_bytes": 4e9}}
         rep = report(space=sp)
         h = S.upgrades_summary_html(rep, rep["instances"], 0)
-        self.assertIn("replacements grew the library by 3.0 GB", h)
+        self.assertIn("Replacements grew the library by 3.0 GB", h)
         rep2 = report(space=sp, insts=2)
         self.assertIn("grew the libraries by", S.upgrades_summary_html(rep2, rep2["instances"], 0))
 

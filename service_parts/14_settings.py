@@ -1498,7 +1498,7 @@ def render_media(d, note="", err=""):
         sj = jobs.get("media-snapshot") or {}
         out.append(f"<section class='empty msempty'><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                    f"<h2>{_e(sv)} date fix</h2><p>Puts an upgraded title's added date back in {_e(sv)}, so it "
-                   f"doesn't show as new. Nothing has been written to {_e(sv)} yet, so there is nothing to undo:</p>"
+                   f"doesn't show as new. Nothing has been written to {_e(sv)} yet, so there is nothing to undo. To use it:</p>"
                    "<ul class=help>"
                    + (ms_pick_libraries_li(sv, f"/settings?tab=integrations&open={kind}#int-{kind}")
                       if d.get("sections_set") is False else
@@ -3792,7 +3792,7 @@ def staged_note_html(tab, n=None):
     k = _int(n)
     what = f"{plural(k, 'change')} waiting" if k else "Changes waiting"
     return (f"<section class=note id=staged-save><p>You have {what} on <a href='/changes'>Changes</a>. Saving here is "
-            "fine: they stay waiting (a plan made before is run again).</p></section>")
+            "fine.</p><p>Your changes stay waiting. If a plan was made before, Apply asks you to plan again.</p></section>")
 
 
 def _render_config_tab(tab, v, auth):

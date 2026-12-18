@@ -66,8 +66,8 @@ what it matches in its **Details**; not choosing is safe and leaves it as it is,
 stages every recommended choice at once. A format that ranks release groups
 or codecs on its own does the ladder's job twice: stop scoring it. One tied to some titles, one that only pushes
 releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
-yours the plan would rename into the ladder or delete has **Keep mine separate** (yours stays, the tool's is added
-beside it, both score); doing nothing is the usual choice. In the config these are the library's
+yours the plan would rename into the ladder or delete has two choices: **Let the tool take it over** (recommended, what happens if you press nothing) and
+**Keep mine separate** (yours stays, the tool's is added beside it, both score). In the config these are the library's
 `keep_formats` and `zero_formats` lists. To have Optimizearr manage a format of your own instead, write it in the
 library's `custom_formats` (name, score, and conditions in the arr's export shape; see below). Going back is **Undo
 an apply → Restore…** on **Changes to apply** ([install.md](install.md#undoing-and-uninstalling)).

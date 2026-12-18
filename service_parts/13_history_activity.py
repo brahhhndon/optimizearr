@@ -1348,7 +1348,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
             if lb["removed"]:
                 # H12: a taken-out title with its year, as the rows above show theirs
                 # L9 (1.0.6): the title column held to its words (class lsout), so "why" sits beside it, not 500 px off
-                out.append(f"<p><b>{len(lb['removed'])}</b> {verb}taken out:</p><table class=lsout><tr><th>title</th><th>why</th>"
+                out.append(f"<p><b>{plural(len(lb['removed']), 'title')}</b> {verb}taken out of the collection:</p><table class=lsout><tr><th>title</th><th>why</th>"
                            "</tr>" + "".join(f"<tr><td>{_e(ls_title_year(x))}</td><td>{_e(x['why'])}</td></tr>"
                                              for x in lb["removed"][:LS_PAGE_ROWS]) + "</table>"
                            + ls_more(len(lb["removed"])))

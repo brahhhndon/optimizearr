@@ -1280,7 +1280,7 @@ SWEEP_LANE_WORDS = {"x264": "x264 files", "cf_score": "x265 below its best rank"
 SWEEP_LANE_WHAT = {
     "x264": "x264 files an x265 rank would replace",
     "cf_score": "x265 files scoring well below the best rank their profile reaches",
-    "cutoff": "the arr's own Cutoff Unmet list",
+    "cutoff": "the arr's own Cutoff unmet list",
     "missing": "the arr's own Missing list (released, no file)",
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "

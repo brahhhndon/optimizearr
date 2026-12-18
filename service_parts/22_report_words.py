@@ -802,7 +802,7 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
     if not missing and not cutoff:
         return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
     return (f"<p class=pans><span class=ln><b>{missing:,} missing</b> and <b>{cutoff:,} below the quality you set</b> "
-            f"(the arr's Cutoff Unmet) {_e(where)}.</span> "
+            f"(the arr's Cutoff unmet) {_e(where)}.</span> "
             "<span class=ln>The arrs and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")
 

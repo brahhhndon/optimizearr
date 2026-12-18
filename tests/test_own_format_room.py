@@ -93,7 +93,7 @@ class OnProfiles(unittest.TestCase):
     def test_over_the_room_says_what_can_happen(self):
         h = S.own_room_html({"room": 20, "used": 2800, "left": -2780, "plan": True,
                              "formats": [{"name": "PMTP", "score": 2800, "from": "arr"}]})
-        self.assertIn("2,780 over", h)
+        self.assertIn("2,780 points over", h)
         self.assertIn("could rank above one from a better rank", h)
         self.assertIn("href='/changes#formats'", h)
 

@@ -582,8 +582,8 @@ Settings' Save buttons are off, with links to review or discard them.
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row,
    and the estimate's warnings are ⚠ lines. Then **Formats of yours this tool takes over**: formats already in the
    library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
-   the name's capital letters, the same conditions, or which conditions differ) and a recommendation: doing nothing
-   is the usual choice. **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
+   the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
+   is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
    so both score. Then one box: how many things above are marked ⚠ (when any are), the one **Apply…** button, and
    what Apply does and doesn't do.
 

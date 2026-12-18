@@ -3207,10 +3207,11 @@ def render_prowlarr_sync(fleet):
     def names(v):
         """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell)"""
         return "<br>".join(_e(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
-    out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut>Each arr's indexers against what Prowlarr syncs to it, "
-           "as of the last Apps check. " + ("Sync now… asks Prowlarr to push its indexers to every app (it asks "
-                                            "first); the next Apps check shows the result." if drift else
-                                            "Nothing differs.") + (f" {opn}" if opn else "") + "</p>"]
+    out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each arr's indexers against what Prowlarr syncs to it, "
+           "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app.</span> "
+                                                   "<span class=ln>It asks first.</span> "
+                                                   "<span class=ln>The next Apps check shows the result.</span>" if drift else
+                                                   "<span class=ln>Nothing differs.</span>") + (f" {opn}" if opn else "") + "</p>"]
     if drift:
         # one button for the table: Prowlarr's sync covers every app at once (the prowlarr-sync gate, no target)
         out.append("<div class=acts>" + act_form({"do": "prowlarr-sync", "label": "Sync now…"}, "/indexers",

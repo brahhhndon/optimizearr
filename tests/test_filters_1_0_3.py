@@ -427,7 +427,7 @@ class UpgradesFiltered(unittest.TestCase):
 
     def test_a_library_filter_names_the_library(self):
         h = self.page({"lib": "sonarr"})
-        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b> Nothing for you to do.", h)
+        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b></span> <span class=ln>Nothing for you to do.", h)
         self.assertNotIn("Last 30 days in", self.page({}))
 
 

@@ -4662,7 +4662,7 @@ GLOSSARY = (
      "codec, a language). Each one adds points to a profile's score; the arr grabs and upgrades to the release with "
      "the higher score."),
     ("Cutoff", "The quality (and score) at which the arr stops upgrading a title. Below it, the title is on the arr's "
-     "Cutoff Unmet list."),
+     "Cutoff unmet list."),
     ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in the arr: "
      "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (the arr "
      "stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat "
@@ -4684,7 +4684,7 @@ GLOSSARY = (
      "never grabs them; LQ, last resort scores just below zero, so the arr takes one only when nothing better is out."),
     ("Upgrade search", "A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks "
      "for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile "
-     "allows, and titles whose cutoff is unmet (the arr's own Cutoff Unmet list). Three fix kinds (wrong audio "
+     "allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio "
      "language, 4K HDR, broken files) are off until you give them searches a day. It pauses while a safety check says "
      "no. In logs and the config file: sweep."),
     ("Lanes", "The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds "

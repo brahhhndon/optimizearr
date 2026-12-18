@@ -2455,8 +2455,8 @@ def hdr_fix(problems, blocked=None):
                     "4K copy, use Interactive Search and grab one anyway: the arr may mark them as no upgrade.")
         # V5: the same words whatever the size (the row's button names it), so one What to do covers the rows
         return ("The arr counts this smaller video as 4K. The row's Set to button corrects the label to the size the "
-                "video really is (the button names it; it lists the files and asks first). Or, for a real 4K copy, use Interactive "
-                "Search and grab one anyway: the arr may mark them as no upgrade.")
+                "video really is. The button names it. It lists the files and asks first. Or, for a real 4K copy, use Interactive "
+                "Search and grab one anyway. The arr may mark them as no upgrade.")
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere; DV-only does not."
     if "generated" in p:
