@@ -3155,9 +3155,11 @@ def run_all_row(ra, back="/system/tasks"):
     allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
-            "<p class=mut>Read-only checks only, one after another"
-            + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins else "") + ".</p>"
-            "<p class=mut>The jobs that change things never run from here.</p></section>")
+            + (f"<p class=mut>Run all read-only checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
+               "and only read, one after another.</p>" if _int(ra.get("checks")) else "")
+            + (f"<p class=mut>About {plural(mins, 'minute')} in all. That is an estimate from their last runs.</p>"
+               if mins else "")
+            + "<p class=mut>The jobs that change things never run from here.</p></section>")
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",

@@ -1282,7 +1282,11 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (f": {_e(', '.join(names))}" if names else "") + ".</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
-    legend = ["Findings: the report found something to look at; the job itself worked."]
+    # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
+    legend = ["Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
+              "Writers: the jobs that can change something. Off: the jobs not turned on.",
+              "Run all read-only checks runs only the jobs that are on and only read, so its number is smaller.",
+              "Findings: the report found something to look at. The job itself worked."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
                       "filter shows only those.")
@@ -1294,7 +1298,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut>{_e(tally)}</p>"
            + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"</div>{ood_line}"
-           "<details class=hmore><summary>What the pills and dots mean</summary><ul class=mut>"
+           "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
         return _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now)

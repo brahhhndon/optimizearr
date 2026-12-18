@@ -186,6 +186,10 @@ class TasksTally(unittest.TestCase):
         self.assertEqual(lis[0], "2 failing: " + S.job_label("audit")[0] + ", " + S.job_label("verify")[0]
                          + ". <a href='/system/tasks?show=failed'>Show them</a>")
         self.assertEqual(lis[1:], ["1 OK", "1 not run yet"])
+        # E34: what "jobs on", All, Writers, Off and the Run all number count, in the fold under the tally
+        for words in ("Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
+                      "Writers: the jobs that can change something.", "so its number is smaller"):
+            self.assertIn(words, h)
 
     def test_names_stop_at_the_cap_and_a_state_with_no_filter_is_not_linked(self):
         on = [(0, i, f"j{i}", {}, "held", "") for i in range(10)]
