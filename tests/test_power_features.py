@@ -139,7 +139,7 @@ class Marks(unittest.TestCase):
 
     def test_organize(self):
         h = S.render_organizer(self.view())
-        self.assertIn("<table data-oa=organize>", h)
+        self.assertIn("<table class=cards data-oa=organize>", h)        # a phone card table too (cardify)
         self.assertIn("<tr data-score=6000 data-files=4 data-name='Prof'>", h)
         self.assertIn("<tr class=own data-score=4000 data-files=5 data-name='Fav' data-move=1>", h)
         self.assertIn("data-name='Legacy &lt;b&gt;' data-move=1>", h)            # escaped
@@ -176,7 +176,7 @@ class Marks(unittest.TestCase):
                            "at": "2026-12-02T03:00:00", "first": "2026-12-01T03:00:00", "days_left": None,
                            "bytes": 1, "days": ["2026-12-01", "2026-12-02"]}}
         h = S.render_trends(libs, [])
-        self.assertIn("<table data-oa=trends>", h)
+        self.assertIn("<table class=cards data-oa=trends>", h)        # a phone card table too (cardify)
         self.assertIn("<tr id='lib-radarr' data-lib='radarr'>", h)
         for k in ("misscored", "cutoff", "free"):
             self.assertIn(f"data-series={k} ", h)

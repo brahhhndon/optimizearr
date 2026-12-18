@@ -85,7 +85,7 @@ ALLOWED = {
     "ls_keep_servers": (1, JOURNAL),
     "ls_libraries_mutation": (2, JOURNAL),
     "naming_undo_html": (1, FLASH + " (inline=True; the page's own Undo block is a <ul>)"),
-    "nav_html.group": (1, HOVER),
+    "nav_group_spec": (1, HOVER + " (1.1.0: the group title is data, for pulse)"),
     "new_group_detail": (1, FIX_DETAIL),
     "nothing_to_undo_words": (1, FLASH),
     "own_replaced_html": (1, CELL),

@@ -18477,7 +18477,7 @@ _REFRESH_PATH_RX = re.compile(r"^/[A-Za-z0-9/_.-]{0,100}\Z")
 
 
 # a cards table, alone or with more classes (<table class='cards hogs'>): every one gets the roles
-_CARDS_RX = re.compile(r"<table class=(cards|'cards [a-z ]+')>(.*?)</table>", re.S)
+_CARDS_RX = re.compile(r"<table class=(cards|'cards [a-z ]+')((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def table_roles(body):
@@ -18485,13 +18485,13 @@ def table_roles(body):
     explicit roles keep it (table, row, columnheader with scope, cell; WCAG 1.3.1). The response's last step, so every
     renderer's own markup stays as it is"""
     def one(m):
-        inner = m.group(2)
+        oa, inner = m.group(2), m.group(3)
         if "<table" in inner:
             return m.group(0)
         inner = re.sub(r"<tr(\s[^>]*)?>", lambda t: f"<tr role=row{t.group(1) or ''}>", inner)
         inner = re.sub(r"<th(?![\w-])(\s[^>]*)?>", lambda t: f"<th role=columnheader scope=col{t.group(1) or ''}>", inner)
         inner = re.sub(r"<td(?![\w-])(\s[^>]*)?>", lambda t: f"<td role=cell{t.group(1) or ''}>", inner)
-        return f"<table class={m.group(1)} role=table>{inner}</table>"
+        return f"<table class={m.group(1)}{oa} role=table>{inner}</table>"
     return _CARDS_RX.sub(one, body)
 
 
@@ -18545,7 +18545,7 @@ def cardify(body):
     """tables whose first row is headers get class=cards and each cell its header as data-label, so a phone
     shows one card per row with the labels (CSS only, no JS). Tables without a header row are left alone."""
     def one(m):
-        extra, inner = m.group(1), m.group(2)
+        extra, oa, inner = m.group(1), m.group(2), m.group(3)
         rows = _TR_RX.findall(inner)
         # a header row is all <th>: a key/value table (About) has <th> and <td> in its first row, and must keep it
         if not rows or "<th" not in rows[0][1] or "<td" in rows[0][1] or "<table" in inner:
@@ -18581,7 +18581,7 @@ def cardify(body):
         cls = f"'cards {extra}'" if extra else "cards"
         # a Sort: row only where there is something to sort (two rows or more)
         sp = sort_pills(rows[0][1]) if sum(1 for _, r in rows if "<th" not in r) >= 2 else ""
-        return sp + f"<table class={cls}>" + _TR_RX.sub(row, inner) + "</table>"
+        return sp + f"<table class={cls}{oa}>" + _TR_RX.sub(row, inner) + "</table>"
     return _CARD_TABLE_RX.sub(one, body)
 
 
@@ -18608,7 +18608,8 @@ def stick_scrollers(body):
 # the tables cardify takes: plain ones, Storage's Space hogs, To fix's lists, Settings → Libraries, the per-library
 # tables that share one column layout (Profiles, Leaving Soon, Templates), and Tasks' Running and queued (rq: its time
 # and source cells no longer push a phone sideways) (their own class kept)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq))?>(.*?)</table>", re.S)
+# (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):

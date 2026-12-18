@@ -40,7 +40,7 @@ html.js .tccross{stroke:var(--mut);stroke-width:1;vector-effect:non-scaling-stro
 html.js .tcl.c0,html.js .tcleg.c0{stroke:var(--accent);border-left:4px solid var(--accent)}
 html.js .tcl.c1,html.js .tcleg.c1{stroke:var(--sky);border-left:4px solid var(--sky)}
 html.js .tcl.c2,html.js .tcleg.c2{stroke:var(--amber);border-left:4px solid var(--amber)}
-html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--violet);border-left:4px solid var(--violet)}
+html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--ok);border-left:4px solid var(--ok)}
 html.js .tcl.c4,html.js .tcleg.c4{stroke:var(--bad);border-left:4px solid var(--bad)}
 html.js .tcl.c5,html.js .tcleg.c5{stroke:var(--x264);border-left:4px solid var(--x264)}
 html.js .tcread{min-height:1.4em}
