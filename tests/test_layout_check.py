@@ -232,6 +232,170 @@ class Rules(unittest.TestCase):
             self.assertGreater(len(entry[3]), 10, f"an allowlist entry needs a reason: {entry}")
 
 
+def ev(method, **params):
+    return {"method": method, "params": params}
+
+
+class ScriptErrors(unittest.TestCase):
+    """1.1.0: the page script's console errors, CSP reports and failed module loads, from made-up DevTools events"""
+
+    def test_console_error_and_assert_count_and_log_or_info_do_not(self):
+        frames = {"callFrames": [{"url": "http://127.0.0.1:1/ui/js/abc/lib/x.mjs", "lineNumber": 11}]}
+        events = [ev("Runtime.consoleAPICalled", type="error", args=[{"type": "string", "value": "bad  thing"},
+                                                                     {"type": "number", "value": 3}],
+                     stackTrace=frames),
+                  ev("Runtime.consoleAPICalled", type="assert", args=[]),
+                  ev("Runtime.consoleAPICalled", type="log", args=[{"type": "string", "value": "hello"}]),
+                  ev("Runtime.consoleAPICalled", type="warning", args=[{"type": "string", "value": "careful"}])]
+        f = L.script_findings(events)
+        self.assertEqual([(x["rule"], x["sel"]) for x in f], [("console", "bad thing 3"),
+                                                              ("console", "console.assert()")])
+        self.assertEqual(f[0]["detail"], "console.error at /ui/js/abc/lib/x.mjs:12")
+
+    def test_an_uncaught_exception_keeps_its_first_line(self):
+        f = L.script_findings([ev("Runtime.exceptionThrown", exceptionDetails={
+            "text": "Uncaught", "url": "http://127.0.0.1:1/ui/js/abc/app.mjs", "lineNumber": 4,
+            "exception": {"description": "TypeError: x is undefined\n    at f (app.mjs:5:3)"}})])
+        self.assertEqual(f, [dict(rule="console", sel="TypeError: x is undefined",
+                                  detail="uncaught exception at /ui/js/abc/app.mjs:5")])
+
+    def test_csp_reports_from_the_log_and_the_console(self):
+        refused = ("Refused to execute inline script because it violates the following Content Security Policy "
+                   "directive: \"script-src 'self'\".")
+        events = [ev("Log.entryAdded", entry={"source": "security", "level": "error", "text": refused}),
+                  ev("Log.entryAdded", entry={"source": "other", "level": "error", "text": refused}),
+                  ev("Runtime.consoleAPICalled", type="error",
+                     args=[{"type": "string", "value": "This document requires 'TrustedHTML' assignment."}]),
+                  ev("Log.entryAdded", entry={"source": "security", "level": "warning", "text": "a warning"})]
+        f = L.script_findings(events)
+        self.assertEqual([x["rule"] for x in f], ["csp", "csp"])
+        self.assertEqual(f[0]["detail"], "log security (2 times)")       # one finding per message, counted
+
+    def test_network_errors_count_only_for_the_page_scripts_files(self):
+        events = [ev("Log.entryAdded", entry={"source": "network", "level": "error",
+                                              "text": "Failed to load resource: 404", "url": "http://h/title?id=9"}),
+                  ev("Log.entryAdded", entry={"source": "network", "level": "error",
+                                              "text": "Failed to load resource: 404", "url": "http://h/img/p.jpg"}),
+                  ev("Network.requestWillBeSent", requestId="1", request={"url": "http://h/ui/js/abc/lib/y.mjs"}),
+                  ev("Network.loadingFailed", requestId="1", errorText="net::ERR_FAILED"),
+                  ev("Network.requestWillBeSent", requestId="2", request={"url": "http://h/ui/api/pulse"}),
+                  ev("Network.loadingFailed", requestId="2", errorText="net::ERR_ABORTED", canceled=True),
+                  ev("Network.requestWillBeSent", requestId="3", request={"url": "http://h/ui/api/x"}),
+                  ev("Network.loadingFailed", requestId="3", errorText="net::ERR_FAILED"),
+                  ev("Network.responseReceived", response={"url": "http://h/ui/js/abc/lib/z.mjs", "status": 404}),
+                  ev("Network.responseReceived", response={"url": "http://h/ui/js/abc/lib/ok.mjs", "status": 200}),
+                  ev("Network.responseReceived", response={"url": "http://h/title?id=9", "status": 404})]
+        f = L.script_findings(events)
+        self.assertEqual([(x["rule"], x["sel"]) for x in f],
+                         [("module", "/ui/js/abc/lib/y.mjs did not load: net::ERR_FAILED"),
+                          ("module", "/ui/js/abc/lib/z.mjs answered HTTP 404")])
+
+    def test_a_request_blocked_by_the_csp(self):
+        f = L.script_findings([ev("Network.requestWillBeSent", requestId="7", request={"url": "http://x.test/a.js"}),
+                               ev("Network.loadingFailed", requestId="7", errorText="net::ERR_BLOCKED_BY_CLIENT",
+                                  blockedReason="csp", canceled=False)])
+        self.assertEqual([(x["rule"], x["sel"]) for x in f], [("csp", "blocked (csp): /a.js")])
+
+    def test_a_long_message_is_cut_and_allowlisted_by_its_text(self):
+        f = L.script_findings([ev("Runtime.consoleAPICalled", type="error",
+                                  args=[{"type": "string", "value": "pulse: " + "x" * 400}])])[0]
+        self.assertEqual(len(f["sel"]), L.MESSAGE_MAX)
+        f = dict(f, page="/", demo="normal", width=390)
+        self.assertEqual(L.allowed(f, [("console", r".", r"^pulse: ", "a made-up reason for the test")]),
+                         "a made-up reason for the test")
+        self.assertIsNone(L.allowed(dict(f, rule="csp"), [("console", r".", r"^pulse: ", "a made-up reason")]))
+
+    def test_the_script_started_or_not(self):
+        self.assertEqual(L.rule_started({"ready": "complete", "script": True, "js": True}), [])
+        self.assertEqual(L.rule_started({"ready": "complete", "script": False, "js": False}), [])
+        f = L.rule_started({"ready": "complete", "script": True, "js": False})
+        self.assertEqual([(x["rule"], x["sel"]) for x in f], [("module", "the page script did not start")])
+        self.assertIn("no js class", f[0]["detail"])
+        self.assertEqual(L.rule_started({"ready": "complete", "script": True, "js": False}, script_on=False), [])
+        self.assertEqual(L.rule_started({"script": True, "js": True}, script_on=False)[0]["sel"],
+                         "the page script ran in the script-off pass")
+
+    def test_the_new_rules_are_in_the_docstring(self):
+        for rule in ("  console ", "  csp ", "  module ", "--no-script-off"):
+            self.assertIn(rule, L.__doc__)
+
+
+class FakeChrome:
+    """what measure() and run_demo() ask of Chrome, recorded; every page measures clean"""
+
+    def __init__(self, events=(), started=True):
+        self.calls, self.on, self.width, self.events, self.started = [], True, None, list(events), started
+
+    def viewport(self, width):
+        self.width = width
+
+    def script(self, on):
+        self.on = on
+        self.calls.append(("script", on))
+
+    def load(self, url):
+        self.calls.append(("load", url, self.width, self.on))
+        return 200, None
+
+    def settle(self):
+        self.calls.append(("settle",))
+        return {"ready": "complete", "script": True, "js": self.started}
+
+    def evaluate(self, expr):
+        if expr == L.SETTLE_JS:
+            self.calls.append(("settle-look",))
+            return {"ready": "complete", "script": True, "js": False}
+        self.calls.append(("measure", expr[len(L.MEASURE_JS):]))
+        return json.dumps({"vw": self.width, "sw": self.width, "links": []})
+
+
+class ScriptPasses(unittest.TestCase):
+    """the script-on pass at every width, then the script-off pass at one width, script turned back on after"""
+
+    def run_demo(self, ch, widths, script_off=True):
+        demo = type("Demo", (), {"origin": "http://127.0.0.1:1"})()
+        return L.run_demo(ch, demo, "normal", widths, ["/", "/fix"], 400, lambda s: None, script_off=script_off)
+
+    def test_on_at_every_width_then_off_at_the_phone_width(self):
+        ch = FakeChrome()
+        findings, _, _ = self.run_demo(ch, [1400, 1280, 390])
+        loads = [c[1:] for c in ch.calls if c[0] == "load"]
+        self.assertEqual(loads, [(u, w, True) for w in (1400, 1280, 390) for u in ("http://127.0.0.1:1/",
+                                                                                    "http://127.0.0.1:1/fix")]
+                         + [(u, 390, False) for u in ("http://127.0.0.1:1/", "http://127.0.0.1:1/fix")])
+        self.assertEqual([c for c in ch.calls if c[0] == "script"], [("script", False), ("script", True)])
+        self.assertTrue(ch.on)
+        self.assertEqual(findings, [])
+        # script on waits for the script, then measures with timers; script off measures at once
+        self.assertEqual(ch.calls[:4], [("load", "http://127.0.0.1:1/", 1400, True), ("settle",),
+                                        ("measure", "(false)"), ("measure", "(true)")])
+        self.assertEqual(ch.calls[-4:], [("settle-look",), ("measure", "(false, true)"), ("measure", "(true, true)"),
+                                         ("script", True)])
+
+    def test_without_the_phone_width_the_first_width_and_skipping_it(self):
+        self.assertEqual(L.script_off_width([1280, 1400]), 1280)
+        self.assertEqual(L.script_off_width([1400, 390]), 390)
+        ch = FakeChrome()
+        self.run_demo(ch, [1400], script_off=False)
+        self.assertEqual([c for c in ch.calls if c[0] == "script"], [])
+        self.assertTrue(all(c[3] for c in ch.calls if c[0] == "load"))
+
+    def test_findings_name_their_pass(self):
+        err = ev("Runtime.consoleAPICalled", type="error", args=[{"type": "string", "value": "boom"}])
+        ch = FakeChrome(events=[err], started=False)
+        findings, _, _ = self.run_demo(ch, [390])
+        got = {(f["rule"], f["sel"], f["script"]) for f in findings}
+        self.assertIn(("module", "the page script did not start", "on"), got)
+        self.assertIn(("console", "boom", "on"), got)
+        self.assertIn(("console", "boom", "off"), got)
+        f = next(x for x in findings if x["script"] == "off")
+        text = L.report([dict(f, allowed=None)], {"normal": {}}, {"normal": ["/"]}, 1, 390)
+        self.assertIn("normal / @ 390px, script off", text)
+        self.assertIn("script off: every page again at 390px", text)
+        self.assertIn("LAYOUT CHECK FAILED", text)
+        self.assertIn("script off: skipped (--no-script-off)", L.report([], {}, {}, 1, None))
+
+
 class ChromeFlags(unittest.TestCase):
     """every headless Chrome the tools start: no macOS keychain dialog on the owner's screen"""
 
