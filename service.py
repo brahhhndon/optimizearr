@@ -23,7 +23,7 @@ while the config can't be read. The page's other writes are "Stop sweep after th
 
 Standard library only, like arrtool.py.
 """
-import argparse, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, re, shlex, shutil, signal, subprocess, sys
+import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, re, shlex, shutil, signal, subprocess, sys
 import concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35493,6 +35493,49 @@ def _names_words(t):
     return re.sub(r"'([^']*)'", r"\1", str(t or "")).strip()
 
 
+class NoteText(str):
+    """a plan note's sentence that also carries the names it lists, exactly as arrtool wrote them (1.0.10): the page
+    lists them one a line without splitting the sentence at commas, so a title or format with a comma in its name
+    ("Love, Death & Robots") stays whole. names None: the note's names can't be told apart (an older plan's unquoted
+    titles), so it stays one line"""
+    names = None
+    more = False
+
+
+def note_text(text, names=None, more=False):
+    t = NoteText(text)
+    t.names, t.more = names, more
+    return t
+
+
+_REPR_STR_RX = re.compile(r"'(?:[^'\\]|\\.)*'" + "|" + r'"(?:[^"\\]|\\.)*"')   # one quoted Python repr
+
+
+def repr_names(text):
+    """arrtool's names list ('A', 'B, the sequel' ...) -> (["A", "B, the sequel"], cut) where cut is True when it ends
+    in " ..."; (None, cut) when it isn't such a list (an older plan wrote titles unquoted)"""
+    t = str(text or "").strip()
+    cut = t.endswith("...")
+    t = t[:-3].rstrip() if cut else t
+    if not t or t[0] not in "'\"":
+        return None, cut
+    names, i = [], 0
+    while i < len(t):
+        m = _REPR_STR_RX.match(t, i)
+        if not m:
+            return None, cut
+        try:
+            names.append(str(ast.literal_eval(m.group(0))))
+        except (ValueError, SyntaxError):
+            return None, cut
+        i = m.end()
+        if t.startswith(", ", i):
+            i += 2
+        elif i < len(t):
+            return None, cut
+    return names, cut
+
+
 def plan_note_items(notes):
     """a library's plan `note:` lines -> [(kind, sentence)]: "held" (something the plan holds back: moves out of
     Keep / Efficient, formats not deleted, a size floor not raised), "warn" (something to fix before it helps) or
@@ -35508,32 +35551,38 @@ def plan_note_items(notes):
         if m:
             vs = sorted((v.strip() for v in m.group(1).split("/") if v.strip()), key=lambda v: (v != "Keep", v))
             what = " or ".join(vs) or "Keep or Efficient"
+            names, cut = None, False
             if gone:
                 k = _int(gone.group(1))
+                names, cut = repr_names(gone.group(2))
                 why = (f"{plural(k, 'title')} on its Keep / Efficient lists {'was' if k == 1 else 'were'} not found "
-                       f"in the library (deleted or renamed): {gone.group(2).strip()}")
+                       f"in the library (deleted or renamed): "
+                       + (", ".join(names) + (" ..." if cut else "") if names is not None else gone.group(2).strip()))
             elif "no (or an empty)" in m.group(2):
                 why = "this library has no Keep / Efficient list (or an empty one) for a profile that holds titles"
             else:
                 why = m.group(2).strip()
             why = re.sub(r"\s*\.\.\.\Z", " and more", why)     # arrtool's cut list ("A, B ...") as words
-            out.append(("held", f"Moves out of {what} are held back: {why}. Until that is fixed, no title leaves "
-                                f"{what} on this library."))
+            out.append(("held", note_text(f"Moves out of {what} are held back: {why}. Until that is fixed, no title "
+                                          f"leaves {what} on this library.", names if gone else [], cut)))
             continue
         m = _NOT_DELETED_OFF_RX.match(x)
         if m:
             k = _int(m.group(1))
-            out.append(("held", f"{plural(k, 'format')} this tool doesn't use {'was' if k == 1 else 'were'} left in "
-                                f"place, because deleting unused formats is off: {_names_words(m.group(2))}."))
+            out.append(("held", note_text(f"{plural(k, 'format')} this tool doesn't use {'was' if k == 1 else 'were'} "
+                                          f"left in place, because deleting unused formats is off: "
+                                          f"{_names_words(m.group(2))}.", repr_names(m.group(2))[0])))
             continue
         m = _NOT_DELETED_SHAPE_RX.match(x)
         if m:
-            out.append(("held", "Left in place, because its conditions aren't this tool's old format of that name (one "
-                                f"of yours?): {_names_words(m.group(1))}."))
+            out.append(("held", note_text("Left in place, because its conditions aren't this tool's old format of that "
+                                          f"name (one of yours?): {_names_words(m.group(1))}.",
+                                          repr_names(m.group(1))[0])))
             continue
         m = _KEPT_RX.match(x)
         if m:
-            out.append(("info", f"Kept scored, as you chose: {_names_words(m.group(1))}."))
+            out.append(("info", note_text(f"Kept scored, as you chose: {_names_words(m.group(1))}.",
+                                          repr_names(m.group(1))[0])))
             continue
         if _NO_SCORES_RX.match(x):
             out.append(("warn", "No profile carries format scores, so the formats would be made but nothing would use "
@@ -35585,14 +35634,23 @@ def plan_note_counts(items):
 _HELD_PARTS_RX = re.compile(r"(Moves out of .+? are held back): (.*?)\. (Until that is fixed, .*)\Z", re.S)
 
 
-def _named_part_html(t, lead=""):
-    """"words: A, B, C" as the words on a line and the names one a line under them (three or more), else one line"""
+def _named_part_html(t, lead="", names=None, more=False):
+    """"words: A, B, C" as the words on a line and the names one a line under them (three or more), else one line.
+    names: the names exactly as arrtool listed them (NoteText), never split at commas; [] or a NoteText without
+    names: one line (its names can't be told apart). Plain text: split at top-level commas (counts, not titles)"""
     head, sep, tail = str(t).partition(": ")
-    names = split_top_commas(tail.rstrip(".")) if sep else []
-    if len(names) >= 3 and len(head) <= 160:
+    if names is None and isinstance(t, NoteText):
+        names, more = t.names, t.more
+        if names is None:
+            names = []
+    elif names is None:
+        names = split_top_commas(tail.rstrip(".")) if sep else []
+    if len(names) >= 3 and sep and len(head) <= 160:
+        shown = names[:40]
+        rest = len(names) - len(shown)
         return (f"<span class=ln>{lead}{_e(head)}:</span><ul class=fxlines>"
-                + "".join(f"<li>{_e(x)}</li>" for x in names[:40])
-                + (f"<li>and {len(names) - 40} more</li>" if len(names) > 40 else "") + "</ul>")
+                + "".join(f"<li>{_e(x)}</li>" for x in shown)
+                + (f"<li>and {rest} more</li>" if rest > 0 else "<li>and more</li>" if more else "") + "</ul>")
     return f"<span class=ln>{lead}{_e(t)}</span>"
 
 
@@ -35601,7 +35659,10 @@ def plan_note_html(t, lead=""):
     that names three or more things lists them, never one run-on sentence"""
     m = _HELD_PARTS_RX.match(str(t))
     if m:
-        return (f"<span class=ln>{lead}{_e(m.group(1))}:</span>" + _named_part_html(sentence(m.group(2)) + ".")
+        names = t.names if isinstance(t, NoteText) else None
+        return (f"<span class=ln>{lead}{_e(m.group(1))}:</span>"
+                + _named_part_html(sentence(m.group(2)) + ".", names=names if names is not None else [],
+                                   more=getattr(t, "more", False))
                 + f"<span class='ln mut'>{_e(m.group(3))}</span>")
     return _named_part_html(t, lead)
 

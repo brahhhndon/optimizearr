@@ -5146,7 +5146,7 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         suppressed = {"Keep", "Efficient"} if unresolved else no_list
         if unresolved:
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
-                                f"{', '.join(unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
+                                f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
         if suppressed:
             why = "the overlay has unresolved titles" if unresolved else \
                 f"the overlay has no (or an empty) {'/'.join(sorted(no_list))} list for this instance"

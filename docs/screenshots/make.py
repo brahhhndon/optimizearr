@@ -3653,7 +3653,7 @@ def big_changes(svc, sd):
              "profile_create": [], "profile_update": [], "profile_delete": [], "qdef_update": None,
              "mm_update": None, "moves": [], "notes": [], "foreign_scored": []}
         if n == tiered[0]:
-            o["notes"] = [f"{len(gone)} overlay titles not found live (deleted or renamed): {', '.join(gone)}",
+            o["notes"] = [f"{len(gone)} overlay titles not found live (deleted or renamed): {', '.join(repr(g) for g in gone)}",
                           "OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles, so no title "
                           "leaves Efficient/Keep this run. Fix overlay.json (or run overlay-pin) and re-plan."]
 

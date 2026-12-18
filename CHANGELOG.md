@@ -44,6 +44,10 @@ on: a season pack grab on Sonarr. Nothing turns itself on.
   without its own year: a second regex with the same name replaced the year check.
 - Some webhook events showed as raw lowercase names on Webhooks and the Activity log: two word lists shared one name.
   Each now names every event.
+- A title or format with a comma in its name ("Love, Death & Robots") is listed whole in Changes' held-back and
+  left-in-place notes: arrtool now quotes the titles it couldn't find, as it already did format names, and the page
+  lists the names exactly as written instead of splitting the sentence at commas. A plan made by an older version
+  shows that note on one line.
 - Jobs finish up to half a second sooner: the service now notices arrtool exiting at once instead of checking twice
   a second.
 
