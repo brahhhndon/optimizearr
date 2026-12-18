@@ -20,7 +20,7 @@ html.js .jumpl a[role=option]:hover,html.js .jumpl a[role=option][aria-selected=
 html.js tr.kfocus>td{box-shadow:inset 3px 0 0 var(--focus)}
 html.js tr.kfocus:focus{outline:none}
 html.js dialog.keyhelp{max-width:min(420px,92vw);padding:16px 20px;background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:8px}
-html.js dialog.keyhelp::backdrop{background:rgba(0,0,0,.5)}
+html.js dialog.keyhelp::backdrop{background:var(--sh3)}
 html.js dialog.keyhelp dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px}
 html.js dialog.keyhelp dt{text-align:right}
 html.js dialog.keyhelp dd{margin:0}
