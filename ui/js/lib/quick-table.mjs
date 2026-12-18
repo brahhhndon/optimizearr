@@ -1,0 +1,327 @@
+// @ts-check
+// Instant filter and sort for the tables a page has already loaded (1.1.0 PR 5, quick wins).
+//
+// Filter: typing in a list's filter box (form.filters, its q box) hides the rows that don't hold every word, at once.
+// Enter or the Filter button still asks the server, exactly as with script off.
+// Sort: a column heading's sort link (a.srt) reorders the rows in place and puts the server's sort address in the
+// address bar, so a reload or a shared link shows the same order. A page cut into pages (.pager) keeps both on the
+// server: its rows are only one page of the list.
+// Nothing here sends anything: it only shows and hides rows the server already wrote.
+
+/** a filter box's words: lower case, split on spaces, empty words dropped */
+export function filterTerms(/** @type {string} */ q) {
+  return String(q || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length > 0);
+}
+
+/**
+ * Whether a row's text holds every word (any order, any case).
+ * @param {string} text
+ * @param {string[]} terms
+ */
+export function rowMatches(text, terms) {
+  const t = String(text || "").toLowerCase();
+  return terms.every((w) => t.includes(w));
+}
+
+const UNITS = /** @type {Record<string, number>} */ ({
+  b: 1,
+  kb: 1e3,
+  mb: 1e6,
+  gb: 1e9,
+  tb: 1e12,
+  kib: 1024,
+  mib: 1024 ** 2,
+  gib: 1024 ** 3,
+  tib: 1024 ** 4,
+});
+const NUM_RX = /^([+\-−]?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(kib|mib|gib|tib|kb|mb|gb|tb|b)?(?![a-z\d])/i;
+
+/**
+ * A cell's text as a number when it starts with one: "1,369", "5.09 TB", "+1,200", "−350", "12%". null otherwise.
+ * @param {string} text
+ * @returns {number | null}
+ */
+export function parseNumber(text) {
+  const m = NUM_RX.exec(String(text || "").trim());
+  if (!m) {
+    return null;
+  }
+  const n = Number(m[2].replace(/,/g, ""));
+  if (!Number.isFinite(n)) {
+    return null;
+  }
+  const unit = m[3] ? (UNITS[m[3].toLowerCase()] ?? 1) : 1;
+  return (m[1] === "-" || m[1] === "−" ? -1 : 1) * n * unit;
+}
+
+/** @typedef {{ blank: boolean, n: number | null, s: string }} SortKey */
+
+/**
+ * A cell's sort key: its data-sort value, else a <time>'s datetime or title (the exact time behind "12 min ago"),
+ * else its text. Blank cells ("", "-", "—") sort last either way.
+ * @param {string} text
+ * @param {string | null} [exact]
+ * @returns {SortKey}
+ */
+export function sortKey(text, exact) {
+  const s = String(exact ?? text ?? "").trim();
+  const blank = s === "" || s === "-" || s === "—" || s === "–";
+  return { blank, n: exact ? null : parseNumber(s), s: s.toLowerCase() };
+}
+
+/**
+ * Compare two keys of one column. numeric: every non-blank cell of the column is a number.
+ * @param {SortKey} a
+ * @param {SortKey} b
+ * @param {boolean} numeric
+ * @param {boolean} desc
+ */
+export function compareKeys(a, b, numeric, desc) {
+  if (a.blank || b.blank) {
+    return a.blank === b.blank ? 0 : a.blank ? 1 : -1;
+  }
+  const c =
+    numeric && a.n !== null && b.n !== null
+      ? a.n - b.n
+      : a.s.localeCompare(b.s, undefined, { numeric: true, sensitivity: "base" });
+  return desc ? -c : c;
+}
+
+/**
+ * The direction a server sort link asks for ("asc" or "desc"), from its address's dir=.
+ * @param {string} href
+ * @returns {"asc" | "desc"}
+ */
+export function linkDir(href) {
+  const q =
+    String(href || "")
+      .split("#")[0]
+      .split("?")[1] || "";
+  return new URLSearchParams(q).get("dir") === "desc" ? "desc" : "asc";
+}
+
+/**
+ * The same address with dir= flipped (the link's next press).
+ * @param {string} href
+ */
+export function flipDir(href) {
+  const [head, frag] = String(href || "").split("#");
+  const [path, q] = head.split("?");
+  const p = new URLSearchParams(q || "");
+  p.set("dir", p.get("dir") === "desc" ? "asc" : "desc");
+  return `${path}?${p}${frag !== undefined ? `#${frag}` : ""}`;
+}
+
+/**
+ * The page's address with q set to the filter's words (q left out when empty); other parameters and the fragment kept.
+ * @param {string} search location.search
+ * @param {string} q
+ */
+export function searchWithQ(search, q) {
+  const p = new URLSearchParams(search || "");
+  if (q) {
+    p.set("q", q);
+  } else {
+    p.delete("q");
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+// ------------------------------------------------------------------------------------------------ the page
+
+/** @param {HTMLTableRowElement} tr */
+function isDataRow(tr) {
+  return tr.cells.length > 0 && !tr.querySelector(":scope > th");
+}
+
+/** @param {HTMLTableElement} table */
+function dataRows(table) {
+  return Array.from(table.rows).filter((tr) => tr.closest("table") === table && isDataRow(tr));
+}
+
+/** @param {HTMLTableElement} table */
+function simpleRows(table) {
+  const rows = Array.from(table.rows).filter((tr) => tr.closest("table") === table);
+  const data = rows.filter(isDataRow);
+  if (rows.length - data.length !== 1 || data.length < 2) {
+    return null; // one heading row and plain rows only: no group rows, no second heading
+  }
+  for (const tr of data) {
+    for (const td of Array.from(tr.cells)) {
+      if (td.colSpan > 1 || td.rowSpan > 1) {
+        return null;
+      }
+    }
+  }
+  return data;
+}
+
+/** @param {Element} cell */
+function cellKey(cell) {
+  const ds = cell.getAttribute("data-sort");
+  if (ds !== null) {
+    return sortKey(ds, ds);
+  }
+  const t = cell.querySelector("time");
+  const exact = t ? t.getAttribute("datetime") || t.getAttribute("title") : null;
+  return sortKey(cell.textContent || "", exact);
+}
+
+/**
+ * @param {HTMLTableElement} table
+ * @param {HTMLTableCellElement} th
+ * @param {HTMLAnchorElement} link
+ */
+function sortBy(table, th, link) {
+  const rows = simpleRows(table);
+  if (!rows) {
+    return false;
+  }
+  const head = /** @type {HTMLTableRowElement} */ (th.parentElement);
+  const col = Array.from(head.cells).indexOf(th);
+  const desc = linkDir(link.getAttribute("href") || "") === "desc";
+  const keyed = rows.map((tr, i) => ({ tr, i, k: cellKey(tr.cells[col] ?? tr) }));
+  const numeric = keyed.every((x) => x.k.blank || x.k.n !== null);
+  const slots = rows.map((tr) => /** @type {Node} */ (tr.parentNode));
+  keyed.sort((a, b) => compareKeys(a.k, b.k, numeric, desc) || a.i - b.i);
+  keyed.forEach((x, i) => {
+    slots[i].appendChild(x.tr); // the same slots: a folded list keeps its first rows shown, the rest folded
+  });
+  for (const other of Array.from(head.cells)) {
+    if (other !== th) {
+      other.removeAttribute("aria-sort");
+      other.querySelector("a.srt")?.classList.remove("asc", "desc");
+    }
+  }
+  th.setAttribute("aria-sort", desc ? "descending" : "ascending");
+  link.classList.remove("asc", "desc");
+  link.classList.add(desc ? "desc" : "asc");
+  const href = link.getAttribute("href") || "";
+  try {
+    history.replaceState(history.state, "", href);
+  } catch {
+    // an address the browser won't take: the order on screen is still right
+  }
+  link.setAttribute("href", flipDir(href));
+  return true;
+}
+
+function initSort() {
+  if (document.querySelector(".pager")) {
+    return;
+  }
+  document.addEventListener("click", (e) => {
+    const me = /** @type {MouseEvent} */ (e);
+    if (me.button !== 0 || me.ctrlKey || me.metaKey || me.shiftKey || me.altKey) {
+      return; // a new tab or window: the server's sorted page, as without script
+    }
+    const link = /** @type {Element | null} */ (me.target instanceof Element ? me.target : null)?.closest("th a.srt");
+    if (!(link instanceof HTMLAnchorElement)) {
+      return;
+    }
+    const th = link.closest("th");
+    const table = link.closest("table");
+    if (th instanceof HTMLTableCellElement && table instanceof HTMLTableElement && sortBy(table, th, link)) {
+      e.preventDefault();
+    }
+  });
+}
+
+/** @param {HTMLFormElement} form */
+function tablesFor(form) {
+  const main = document.querySelector("main") ?? document.body;
+  return Array.from(main.querySelectorAll("table")).filter(
+    (t) => !t.closest("form.filters") && !t.querySelector("table") && t !== form.closest("table"),
+  );
+}
+
+/** @param {HTMLFormElement} form */
+function initFilter(form) {
+  const box = form.querySelector("input[type=search][name=q]");
+  if (!(box instanceof HTMLInputElement)) {
+    return;
+  }
+  const first = box.value.trim();
+  const status = document.createElement("p");
+  status.className = "mut qk-count";
+  status.setAttribute("role", "status");
+  form.after(status);
+  /** @type {Set<HTMLInputElement>} */
+  const opened = new Set();
+  /** @type {Set<HTMLDetailsElement>} */
+  const unfolded = new Set();
+  let timer = 0;
+
+  const run = () => {
+    const q = box.value.trim();
+    const terms = q === first ? [] : filterTerms(q);
+    let shown = 0;
+    let all = 0;
+    for (const table of tablesFor(form)) {
+      for (const tr of dataRows(table)) {
+        const grp = tr.classList.contains("grp");
+        if (grp) {
+          continue;
+        }
+        all += 1;
+        const ok = terms.length === 0 || rowMatches(tr.textContent || "", terms);
+        tr.classList.toggle("qk-off", !ok);
+        if (ok) {
+          shown += 1;
+        }
+        if (ok && terms.length) {
+          // a match behind "show more" or in a closed fold is shown
+          const more = tr.closest("div.foldt")?.querySelector(":scope > input.moret");
+          if (more instanceof HTMLInputElement && !more.checked) {
+            more.checked = true;
+            opened.add(more);
+          }
+          const fold = tr.closest("details");
+          if (fold instanceof HTMLDetailsElement && !fold.open) {
+            fold.open = true;
+            unfolded.add(fold);
+          }
+        }
+      }
+    }
+    if (!terms.length) {
+      for (const m of opened) {
+        m.checked = false;
+      }
+      opened.clear();
+      for (const d of unfolded) {
+        d.open = false;
+      }
+      unfolded.clear();
+    }
+    status.textContent = terms.length ? `Showing ${shown} of ${all} rows. Press Enter to ask the server.` : "";
+    try {
+      history.replaceState(history.state, "", location.pathname + searchWithQ(location.search, q) + location.hash);
+    } catch {
+      // the address stays as it was; the rows are still filtered
+    }
+  };
+  box.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(run, 120);
+  });
+}
+
+function init() {
+  if (!document.querySelector(".pager")) {
+    for (const f of Array.from(document.querySelectorAll("form.filters"))) {
+      if (f instanceof HTMLFormElement && f.method === "get") {
+        initFilter(f);
+      }
+    }
+  }
+  initSort();
+}
+
+if (typeof document !== "undefined") {
+  init();
+}

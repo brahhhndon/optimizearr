@@ -9,3 +9,10 @@
 // what only works with script and hide what script replaces. Later features are modules under lib/, imported here.
 
 document.documentElement.classList.add("js");
+
+import "./lib/quick-table.mjs";
+import "./lib/quick-forms.mjs";
+import "./lib/quick-bulk.mjs";
+import "./lib/quick-menus.mjs";
+import "./lib/quick-header.mjs";
+import "./lib/quick-copy.mjs";
