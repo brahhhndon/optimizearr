@@ -9,8 +9,9 @@ SETTINGS_TAB_LEAD = {
     # 5.14: what saves at once and what waits for Apply is said once, under the table (LIBRARIES_SAVE_WORDS)
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
-    "schedule": "When each job runs. Jobs that only read are safe to leave on. Jobs marked changes things ask first "
-                "when you turn them on.",
+    "schedule": "When each job runs. Jobs that only read are safe to leave on. Jobs under Writers change things, and "
+                "so do boxes marked changes things (Queue cleaning, and the torrent jobs under Downloads). Turning "
+                "one on asks first.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "

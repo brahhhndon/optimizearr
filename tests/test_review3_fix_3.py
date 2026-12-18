@@ -146,17 +146,16 @@ class Changes(unittest.TestCase):
 class Apps(unittest.TestCase):
     def test_warning_first_read_only_after(self):
         rep = {"at": "2026-12-16T03:00:00", "instances": {"radarr-4k": {}, "sonarr-anime": {}},
+               "unreachable": ["prowlarr"],
                "rows": [{"instance": "sonarr-anime", "app": "sonarr", "warn": 1, "warn_checks": ["propers"],
                          "health_errors": 0, "danger": 0, "health_warnings": 0}]}
         libs = {"radarr-4k": {"app": "radarr", "mode": "protect"}, "sonarr-anime": {"app": "sonarr"}}
-        try:
-            page = S.render_fleet(rep, libs=libs)
-        except Exception:                                                    # noqa: BLE001  shape of the demo only
-            self.skipTest("render_fleet needs a fuller report here")
+        page = S.render_fleet(rep, libs=libs)
         summ = page[page.index("id=summary"):]
         summ = summ[:summ.index("</section>")]
-        if "id=look" in summ and "id=readonly-count" in summ:
-            self.assertLess(summ.index("id=look"), summ.index("id=readonly-count"))
+        self.assertIn("id=look", summ)
+        self.assertIn("id=readonly-count", summ)
+        self.assertLess(summ.index("id=look"), summ.index("id=readonly-count"))
         src = _testenv.service_source()
         self.assertLess(src.index("f\"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}"),
                         src.index("'apps')}\"\n           f\"{FLEET_DISK_LINK"))

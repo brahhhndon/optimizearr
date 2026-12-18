@@ -127,7 +127,7 @@ class Zone(unittest.TestCase):
             self.assertIn("are in UTC", h)
         with tz("America/New_York"):
             h = S.render_about({"now": "2026-12-14T02:10:00", "versions": {}}, {})
-            self.assertRegex(h, r"2026-12-14 02:10 E[SD]T<")
+            self.assertRegex(h, r"Dec 14 02:10 E[SD]T<")
             self.assertNotIn("are in UTC", h)
 
     def test_template_and_install_doc_say_the_same(self):

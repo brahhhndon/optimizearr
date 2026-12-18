@@ -211,7 +211,7 @@ class Wanted(unittest.TestCase):
     def test_one_freshness_sentence(self):
         at = (datetime.datetime.now() - datetime.timedelta(minutes=4)).isoformat(timespec="seconds")
         h = S.wanted_fresh_html(at, "/wanted?lib=radarr&fresh=1")
-        self.assertIn("Read ", text(h))
+        self.assertIn("Checked ", text(h))
         self.assertIn("(Check again).", text(h))
         self.assertNotIn("Nothing here changes anything", h)
         self.assertNotIn("reused for", text(h))

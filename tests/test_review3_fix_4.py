@@ -100,8 +100,9 @@ class D7LongText(Base):
     def test_schedule_intro_is_two_sentences(self):
         i = S.SETTINGS_TAB_LEAD["schedule"]
         self.assertIn("Jobs that only read are safe to leave on.", i)
-        self.assertIn("Jobs marked changes things ask first when you turn them on.", i)
-        self.assertNotIn("Writers", i)
+        self.assertIn("torrent jobs under Downloads", i)              # which jobs change things stays said
+        self.assertIn("Turning one on asks first.", i)
+        self.assertNotIn("; ", i)
 
 
 class D8D9(Base):
