@@ -22,7 +22,9 @@ MAKE = _testenv.read(os.path.join(ROOT, "docs", "screenshots", "make.py"))
 class Stylesheet(unittest.TestCase):
     def test_the_file_is_in_the_stylesheet(self):
         self.assertIn(CSS_NAME, S.css_files())
-        self.assertEqual(S.css_files()[-1], CSS_NAME)        # last, so its rules win over the frosted strip's
+        # after the frosted strip's and the chart's own rules, so its rules win
+        files = S.css_files()
+        self.assertGreater(files.index(CSS_NAME), files.index("22-review-features.css"))
 
     def test_the_page_head_is_opaque(self):
         self.assertIn(".toolbar{background:var(--tool);-webkit-backdrop-filter:none;backdrop-filter:none}", CSS)
