@@ -319,11 +319,11 @@ class Dialog(OX.Base):
         self.assertEqual(p["frame-src"], ["'self'"])
         self.assertEqual(p["frame-ancestors"], ["'none'"])
         self.assertEqual(p["script-src"], ["'self'"])
-        # the early 304 repeats the CSP that page was sent with
+        # a 304 for that page repeats the CSP it was sent with (asserted, never skipped: a 200 here fails)
         code, _, hd2 = self.req("GET", "/system/tasks", dict({"Accept": "text/html", "If-None-Match": hd["ETag"]},
                                                               **PRESS))
-        if code == 304:
-            self.assertEqual(hd2["Content-Security-Policy"], S.CSP_SCRIPT_DIALOG)
+        self.assertEqual(code, 304)
+        self.assertEqual(hd2["Content-Security-Policy"], S.CSP_SCRIPT_DIALOG)
 
     def test_off_in_report_mode_even_if_the_config_check_is_passed_by(self):
         # the page checks too: a service whose config holds confirm_dialog in report mode shows no dialog and frames

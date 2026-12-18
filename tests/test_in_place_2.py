@@ -299,32 +299,41 @@ class Routes(OX.Base):
         code, a = self.js("/jobs/run", {"job": "run-all-checks", "back": "/system/tasks"})
         self.assertEqual(code, 200, a)
         self.assertTrue(a["ok"])
+        self.assertTrue(self.svc.queue)                   # the jobs it queued: the loop below checks each
         self.assertTrue(set(self.svc.queue) <= set(S.RUN_NOW), self.svc.queue)
         for n in self.svc.queue:
             self.assertTrue(S.recheck_ok_job(n), n)
+        # Check again on Apps: the demo has the Apps check off, so its refusal comes back as JSON and queues nothing
+        self.assertFalse(((self.svc.cfg.get("service") or {}).get("jobs") or {}).get("fleet", {}).get("enabled"))
+        before = list(self.svc.queue)
         code, a = self.js("/jobs/run", {"job": S.RECHECK_APPS, "back": "/"})
-        self.assertIn(code, (200, 400, 429), a)
+        self.assertEqual(code, 400, a)
+        self.assertFalse(a["ok"])
+        self.assertIn("Apps check is off", a["error"])
+        self.assertEqual(list(self.svc.queue), before)
         self.assertTrue(set(self.svc.queue) <= set(S.RUN_NOW), self.svc.queue)
 
     def test_score_and_decision_stage_only(self):
         cfg_before = _testenv.read(self.svc.config_path)
         choices = self.svc.change_choices()
-        if choices["decisions"]:
-            key = choices["decisions"][0]
-            code, a = self.js("/changes/decision", {"key": key, "enabled": "on"})
-            self.assertEqual(code, 200, a)
-            self.assertTrue(a["ok"])
-            self.assertIn("Staged", a["message"])
+        # the demo has a decision and a library with scores to stage: asserted, so a fixture change fails here
+        # instead of skipping both checks
+        self.assertTrue(choices["decisions"], choices)
+        key = choices["decisions"][0]
+        code, a = self.js("/changes/decision", {"key": key, "enabled": "on"})
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertIn("Staged", a["message"])
         lib = next(iter(choices["libraries"]), None)
-        if lib and choices["libraries"][lib]:
-            got = []
-            for k in sorted(choices["libraries"][lib]):      # the first score this ladder takes 7 for
-                code, a = self.js("/changes/score", {"instance": lib, "key": k, "value": "7"})
-                got.append((code, a))
-                if a["ok"]:
-                    break
-            self.assertTrue(got[-1][1]["ok"], got[-1])
-            self.assertTrue(all(c == 400 and not a_["ok"] for c, a_ in got[:-1]))     # refusals said as JSON
+        self.assertTrue(lib and choices["libraries"][lib], choices["libraries"])
+        got = []
+        for k in sorted(choices["libraries"][lib]):      # the first score this ladder takes 7 for
+            code, a = self.js("/changes/score", {"instance": lib, "key": k, "value": "7"})
+            got.append((code, a))
+            if a["ok"]:
+                break
+        self.assertTrue(got[-1][1]["ok"], got[-1])
+        self.assertTrue(all(c == 400 and not a_["ok"] for c, a_ in got[:-1]))     # refusals said as JSON
         # a bad value is the handler's refusal, as JSON
         code, a = self.js("/changes/score", {"instance": "nope", "key": "x", "value": "7"})
         self.assertFalse(a["ok"])
