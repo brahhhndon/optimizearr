@@ -12184,7 +12184,8 @@ class Service:
         """a slow button (SLOW_ACTS, the Queue's bulk removal): run act() (or fn()) on its own thread. -> (token,
         done within ACT_WAIT_FIRST seconds)"""
         tok = secrets.token_hex(8)
-        job = {"f": dict(f), "back": back, "start": time.monotonic(), "done": False, "res": None, "err": ""}
+        job = {"f": dict(f), "back": back, "start": time.monotonic(), "wall": int(time.time()), "done": False,
+               "res": None, "err": ""}
         with self.lock:
             jobs = self.__dict__.setdefault("act_jobs", collections.OrderedDict())
             now = time.monotonic()
@@ -15756,6 +15757,56 @@ class Service:
             foot["disk"] = c[1]
         return foot
 
+    def pulse_state(self):
+        """a short digest of what the pages show that only a job, the queue, the upgrade search or a config save
+        changes (each job's last run and result, the running job and the queue, the config and overlay files): the
+        page script says "Updated" when it moves. Not the minute, nor a log line, nor the page's own POSTs"""
+        with self.lock:
+            jobs = [(n, (self.jobs.get(n) or {}).get("last"), (self.jobs.get(n) or {}).get("rc")) for n in JOB_ORDER]
+            run = (self.running, list(self.queue), (getattr(self, "sweep", None) or {}).get("enabled"),
+                   (getattr(self, "sweep", None) or {}).get("state"))
+        files = []
+        for p_ in (self.config_path, getattr(self, "overlay_path", None)):
+            try:
+                st = os.stat(p_) if p_ else None
+                files.append((st.st_mtime_ns, st.st_size) if st else None)
+            except OSError:
+                files.append(None)
+        return hashlib.sha1(repr((jobs, run, files)).encode("utf-8", "replace")).hexdigest()[:16]
+
+    def pulse_view(self, tok=None, act=True):
+        """GET /ui/api/pulse (the page script polls it, with its ETag): the sidebar's badges, the menu's To fix count,
+        the sidebar foot and the header's running pill, each as the page draws them (nav_badge_spec, menu_fix_spec,
+        nav_foot_rows, running_spec); Tasks' Running and queued rows (run_queue_rows) and the last Run all's lines;
+        "state" (pulse_state) and "gen" (a digest of the rest). tok: a slow button's Working… page asks whether its
+        result is in (act=False for a viewer: that page is the owner's). No key, path, title or setting: only what
+        the sidebar and Tasks already show"""
+        ns = self.nav_state() or {}
+        badges = ns.get("badges") or {}
+        try:
+            fix_count = self.fix_problem_count()
+        except Exception:                    # noqa: BLE001  the sidebar never fails over its badge
+            fix_count = None
+        links = {}
+        for u, _ in NAV_MAIN + tuple(x for _, xs in NAV_MORE for x in xs):
+            sp = nav_badge_spec(u, fix_count, badges)
+            if sp:
+                links[u] = sp
+        try:
+            rq, rb = self.run_queue_view(), self.run_batch_view()
+        except Exception:                    # noqa: BLE001
+            rq, rb = [], None
+        out = {"v": 1, "state": self.pulse_state(), "running": running_spec(ns.get("running")),
+               "nav": {"links": links, "groups": [nav_group_spec(g, [u for u, _ in xs], badges) for g, xs in NAV_MORE],
+                       "mfix": menu_fix_spec(fix_count, badges)},
+               "foot": nav_foot_rows(badges.get("foot")), "queue": run_queue_rows(rq, rb),
+               "batch": run_batch_words(rb)}
+        if tok and act and ACT_WAIT_RX.match(str(tok)):
+            j = self.act_peek(tok)
+            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall"))} if j else None
+        out["gen"] = hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
+        return out
+
     def disk_space(self, guards=None):
         """the Disk Space panel's rows, from what is already gathered: the guards' readings (the cache pool and
         sweep.disk_guards; given, or the cached ones) and each library's root-folder free space from the history the
@@ -18399,6 +18450,10 @@ def running_spec(running):
 
 
 _REFRESH_RX = re.compile(r"<meta http-equiv=refresh content=\d+>")
+# with the page script: the refresh inside <noscript> and the script's own note of it (page()), both taken out by
+# ?norefresh=1
+_LIVE_REFRESH_RX = re.compile(r"<noscript><meta http-equiv=refresh content=\d+></noscript><meta name=live-every "
+                              r"content=\d+>")
 _REFRESH_PATH_RX = re.compile(r"^/[A-Za-z0-9/_.-]{0,100}\Z")
 
 
@@ -18429,6 +18484,8 @@ def refresh_control(body, path, query):
         return body
     qs = [(k, v) for k, v in urllib.parse.parse_qsl(str(query or ""), keep_blank_values=True)[:20]]
     if any(k == "norefresh" and v == "1" for k, v in qs):
+        if _LIVE_REFRESH_RX.search(body):
+            return _LIVE_REFRESH_RX.sub("", body, count=1)
         return _REFRESH_RX.sub("", body, count=1)
     href = path + "?" + urllib.parse.urlencode([(k, v) for k, v in qs if k != "norefresh"] + [("norefresh", "1")])
     return body.replace("</h1>", f"</h1><a class=norefresh href='{_e(href)}'>Stop auto-refresh</a>", 1)
@@ -19614,14 +19671,21 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     except Exception:
         theme = "dark"
     theme = theme if theme in UI_THEMES else "dark"
+    ps = page_script(title, body, bare, script)
+    # 1.1.0 (PR 6): a page that loads the script reloads only with script off (<noscript>); with script on, the script
+    # watches pulse and says "Updated" instead, and live-every tells it the page wanted reloading (its fallback when
+    # pulse can't be read). A page without the script keeps its plain refresh, exactly as before
+    meta = f"<meta http-equiv=refresh content={every}>" if every else ""
+    if meta and ps:
+        meta = f"<noscript>{meta}</noscript><meta name=live-every content={every}>"
     # a confirm (render_confirm) has a plain head: no hub tab strip, whichever page it was opened from
     return (f"<!doctype html><html lang=en data-theme={theme}><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
-            f"initial-scale=1'>{f'<meta http-equiv=refresh content={every}>' if every else ''}"
+            f"initial-scale=1'>{meta}"
             f"<link rel=icon type='image/svg+xml' href='/favicon.svg'>"
             f"<link rel=icon type='image/png' sizes=256x256 href='/icon.png'>"
             f"<link rel=apple-touch-icon href='/apple-touch-icon.png'>"
             f"{THEME_COLOR.get(theme, THEME_COLOR['dark'])}<title>{_e(doc_title or title)} · "
-            f"Optimizearr</title><link rel=stylesheet href='{css_href()}'>{page_script(title, body, bare, script)}</head>"
+            f"Optimizearr</title><link rel=stylesheet href='{css_href()}'>{ps}</head>"
             f"{BARE_BODY.format(safe_mode_html() + body) if bare else ''}" + ("" if bare else
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
@@ -19819,6 +19883,8 @@ JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
             # PR 5, quick wins: each module wires itself up when app.mjs imports it
             "lib/quick-table.mjs", "lib/quick-forms.mjs", "lib/quick-bulk.mjs", "lib/quick-menus.mjs",
             "lib/quick-header.mjs", "lib/quick-copy.mjs",
+            # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
+            "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
             "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
 JS_ENTRY = "app.mjs"
 # a name is lower-case words joined by "-" (lib/quick-table.mjs), in at most one folder: no dot, no "..", no "//"
@@ -19863,6 +19929,7 @@ def script_html():
 NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype=['"]?password\b""")
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
+LIVE_STATE_RX = re.compile(r"^[0-9a-f]{16}\Z")      # Service.pulse_state, as Handler._send puts it in a page
 # the ETags of pages sent with CSP_SCRIPT (a page's CSP follows from its bytes, which its ETag names), so the early
 # 304 (Handler._send_not_modified, which builds no page) repeats the right CSP. Cleared when it reaches ETAG_CSP_KEEP
 _ETAG_CSP = {}
@@ -33206,6 +33273,9 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
     if job:
         level = "error" if level == "error" else ""
         q = q if isinstance(q, str) and LOG_Q_RX.match(q) else ""
+        # where the log ends before it is read: the page script's live tail starts there (a line written meanwhile
+        # may show twice, never not at all)
+        at = log_stream_at(os.path.join(d, f"{job}.log"))
         lines, earlier = log_lines_shown(os.path.join(d, f"{job}.log"), job)
         while lines and not str(lines[0]).strip():
             lines = lines[1:]                    # A6: the log box never starts with a blank line
@@ -33260,7 +33330,10 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                 + log_legend(job)
                 # a short log is read at a glance: no find box or filter (a link with ?q= or ?level= still shows them)
                 + (pills + showing + form if len(lines) >= LOG_FIND_MIN or level or q else "")
-                + (f"<section><pre class=full>{html_}</pre></section>" if kept or not (level or q) else
+                # the page script adds the lines written from here on (only with no filter: a filtered view stays as read)
+                + (f"<section><pre class=full>{html_}</pre>"
+                   + ("" if level or q else f"<span hidden id=live-log data-job='{_e(job)}' data-at='{_e(at)}'></span>")
+                   + "</section>" if kept or not (level or q) else
                    f"<section class=empty><h2>No line matches</h2><p>Nothing {within}"
                    + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
@@ -64089,17 +64162,25 @@ BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": 
 
 def run_batch_head(rb):
     """the last Run all in one line, and when it started: "2 checks still to run, about 8 minutes left." """
-    if not isinstance(rb, dict) or not rb.get("jobs"):
+    w = run_batch_words(rb)
+    if not w:
         return ""
+    return f"<p class=rbhead><b>Last Run all:</b> {_e(w[0])}</p><p class=mut>{_e(w[1])}</p>"
+
+
+def run_batch_words(rb):
+    """run_batch_head's two lines as text: ("2 checks still to run, about 8 minutes left.", "Started by … at 14:03.
+    Read-only checks only, one after another."), or None when there is no batch"""
+    if not isinstance(rb, dict) or not rb.get("jobs"):
+        return None
     kinds = " and ".join(BATCH_KIND_WORDS.get(k, "Run all") for k in rb.get("kinds") or [])
     pend = _int(rb.get("pending"))
     at = local_dt(rb.get("at"))
     # (1.0.9 review, H5) no estimate yet: no "left" after it, as _batch_time says it
     head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))}"
             + ("" if rb.get("unknown") else " left") if pend else "All finished")
-    return (f"<p class=rbhead><b>Last Run all:</b> {_e(head)}.</p><p class=mut>Started by {_e(kinds)}"
-            + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only"
-            + (", one after another" if len(rb.get("jobs") or []) > 1 else "") + ".</p>")
+    return (f"{head}.", f"Started by {kinds}" + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only"
+            + (", one after another" if len(rb.get("jobs") or []) > 1 else "") + ".")
 
 
 def _batch_time(r):
@@ -64386,6 +64467,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # script-free CSP for everything else (a confirm, the login, JSON, a file)
         tag = script_html() if isinstance(body, str) and ctype.startswith("text/html") else ""
         csp = CSP_SCRIPT if tag and tag in body else CSP
+        if csp is CSP_SCRIPT and getattr(self, "_readable", False):
+            # what pulse's "state" was when this page was made: the page script says "Updated" once it moves
+            try:
+                ps = str(self.service.pulse_state())
+            except Exception:                # noqa: BLE001  a page never fails over this (a test's stand-in service)
+                ps = ""
+            if LIVE_STATE_RX.match(ps):
+                body = body.replace(URL_BASE_META, URL_BASE_META + f"<meta name=live-state content='{ps}'>", 1)
         if csp is CSP_SCRIPT and base:
             body = body.replace(URL_BASE_META, f"<meta name=url-base content='{_e(base)}'>", 1)
         if base and isinstance(body, str) and ctype.startswith("text/html"):
@@ -64891,6 +64980,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
             return self._send(200, json.dumps(self.service.status(), indent=1), "application/json")
+        if path == PULSE_PATH:
+            # the page script's poll (live updates): read only; the browser asks again with the ETag, and an unchanged
+            # pulse is a 304 (_send)
+            tq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            tok = (tq.get("t") or [""])[0]
+            return self._send(200, json.dumps(self.service.pulse_view(tok if ACT_WAIT_RX.match(tok) else None,
+                                                                       act=not self._viewer),
+                                              sort_keys=True, separators=(",", ":")), "application/json")
+        if path == LOG_STREAM_PATH:
+            return self._log_stream(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
         self._lib_cookie = None
         if path in LIB_MEMORY:
@@ -66357,6 +66456,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(
             str(res.get("message") or "Done.")))})
 
+    def _log_stream(self, q):
+        """GET /ui/api/log-stream?job=&at=: a log's new lines as they are written (Server-Sent Events), for the Logs
+        page's live tail. Read only; the lines redacted as the log page's are (log_stream_read). SSE_MAX streams at
+        once, SSE_PER_ADDRESS from one address (else 503), each open SSE_LIFETIME seconds with a heartbeat; the browser
+        opens it again from the last event's id"""
+        job = (q.get("job") or [""])[0]
+        if self.command != "GET":
+            return self._send(405, "use GET\n", extra={"Allow": "GET"})
+        if not LOG_JOB_RX.match(job) or job not in log_names():
+            return self._send(404, "not found")
+        path = os.path.join(self.service.state_dir, "logs", f"{job}.log")
+        given = str(self.headers.get("Last-Event-ID") or (q.get("at") or [""])[0])
+        at = given if SSE_AT_RX.match(given) else log_stream_at(path)
+        addr = str(self.client_address[0] if self.client_address else "")
+        if not sse_enter(addr):
+            return self._send(503, "too many live logs are open; reload the page to see new lines\n",
+                              extra={"Retry-After": "30"})
+        try:
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")         # nginx and Unraid's proxies: no buffering
+            self.send_header("Connection", "close")
+            for k, v in self.SECURITY_HEADERS:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(f"retry: {SSE_RETRY_MS}\n\n".encode())
+            self.wfile.flush()
+            start = last = time.monotonic()
+            while time.monotonic() - start < SSE_LIFETIME and not getattr(self.service, "signaled", False):
+                lines, at, skipped = log_stream_read(path, at)
+                now = time.monotonic()
+                if lines or skipped:
+                    data = json.dumps({"lines": lines, "skipped": skipped}, separators=(",", ":"))
+                    self.wfile.write(f"id: {at}\nevent: lines\ndata: {data}\n\n".encode())
+                    self.wfile.flush()
+                    last = now
+                elif now - last >= SSE_HEARTBEAT:
+                    self.wfile.write(b": still here\n\n")
+                    self.wfile.flush()
+                    last = now
+                time.sleep(SSE_POLL)
+        except (OSError, ValueError):            # the browser went away (a closed tab, a reload)
+            pass
+        finally:
+            sse_leave(addr)
+        return None
+
     def _act_wait_page(self, q):
         """GET /act/wait?t=: a slow button's result once it is in; until then a page that checks again every 3
         seconds"""
@@ -66370,7 +66518,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._act_result(job, tok, q)
         what, wait = ACT_WAIT_WORDS.get(job["f"].get("do"), ("Working on it", "a moment"))
         title = job["f"].get("title")
-        body = (f"<section class='dlg dlg-info' id=msg role=status><h2 class=dlg-h>Working…</h2><div class=dlg-b><p>{_e(what)}"
+        # the page script watches the result's state through pulse (?t=) and opens the result when it is in
+        mark = f"<span hidden id=act-wait data-t='{_e(tok)}' data-age='{int(job.get('age') or 0)}'></span>"
+        body = (f"<section class='dlg dlg-info' id=msg role=status>{mark}<h2 class=dlg-h>Working…</h2><div class=dlg-b><p>{_e(what)}"
                 f"{' for <b>' + _e(title) + '</b>' if title else ''}"
                 f"{' in <b>' + _e(job['f'].get('instance')) + '</b>' if job['f'].get('instance') else ''}. "
                 f"This usually takes {_e(wait)}. This page checks again every 3 seconds and shows the result when it "
@@ -68590,6 +68740,98 @@ def start_cfcache(cfg, state_dir, host="0.0.0.0"):
     lg.info("cf-cache %s on :%d -> %s (ttl %d min, validate=%s, max solves %d)", cfcache.VERSION, conf.port,
             conf.solver_url, conf.cache_ttl_minutes, conf.validate_cached, conf.max_concurrent_solves)
     return srv
+
+
+# ---- live updates (1.1.0, PR 6): the page script's two reads. Both are GETs behind the same login as the pages,
+# and neither writes anything.
+PULSE_PATH = "/ui/api/pulse"          # Service.pulse_view as JSON, with an ETag (a poll that finds nothing new: 304)
+LOG_STREAM_PATH = "/ui/api/log-stream"    # a log's new lines as Server-Sent Events (Handler._log_stream)
+# The log stream holds its connection open, so it has caps of its own, well inside the page server's (MAX_CONNECTIONS,
+# PER_ADDRESS): at most SSE_MAX streams at once, SSE_PER_ADDRESS from one address (the TCP peer, as PER_ADDRESS
+# counts), each SSE_LIFETIME seconds long; the browser then opens it again where it left off (Last-Event-ID). Past a
+# cap the answer is 503, and the page says to reload for new lines.
+SSE_MAX = 8
+SSE_PER_ADDRESS = 2
+SSE_LIFETIME = 60           # seconds a stream stays open
+SSE_HEARTBEAT = 15          # seconds of no new line before a comment line keeps the connection (and proxies) awake
+SSE_POLL = 1.0              # seconds between looks at the log file
+SSE_RETRY_MS = 3000         # the browser's wait before it opens the stream again
+SSE_BACKLOG = 64 * 1024     # bytes read at most per look: a stream that fell further behind skips ahead (and says so)
+SSE_LINES_MAX = 400         # lines sent at most per look (the log page shows LOG_LINES)
+# where a stream is in a log: "<inode>.<byte offset>" (the event id, and the page's data-at). A new inode is a rotated
+# log: read from its start
+SSE_AT_RX = re.compile(r"^(\d{1,20})\.(\d{1,15})\Z")
+LOG_JOB_RX = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\Z")
+_SSE_LOCK = threading.Lock()
+_SSE_OPEN = {}              # address -> log streams open from it
+
+
+def sse_enter(addr):
+    """take a log stream's place for addr -> True, or False when SSE_MAX are open or SSE_PER_ADDRESS from addr"""
+    with _SSE_LOCK:
+        if sum(_SSE_OPEN.values()) >= SSE_MAX or _SSE_OPEN.get(addr, 0) >= SSE_PER_ADDRESS:
+            return False
+        _SSE_OPEN[addr] = _SSE_OPEN.get(addr, 0) + 1
+        return True
+
+
+def sse_leave(addr):
+    with _SSE_LOCK:
+        left = _SSE_OPEN.get(addr, 0) - 1
+        if left > 0:
+            _SSE_OPEN[addr] = left
+        else:
+            _SSE_OPEN.pop(addr, None)
+
+
+def log_stream_at(path):
+    """where a log ends now, as a stream position ("<inode>.<size>"); "0.0" when it isn't there yet"""
+    try:
+        st = os.stat(path)
+        return f"{st.st_ino}.{st.st_size}"
+    except OSError:
+        return "0.0"
+
+
+def log_stream_read(path, at):
+    """the whole lines written to a log since position at ("<inode>.<offset>", log_stream_at) -> (lines, the new
+    position, skipped). Each line redacted as tail() does for the log page, and flagged as the page marks it: 1 an
+    error (red), 2 a run's ===== line. A rotated log (another inode, or shorter) is read from its start; a line still
+    being written waits for its end; more than SSE_BACKLOG bytes behind skips ahead (skipped=True)"""
+    m = SSE_AT_RX.match(str(at or ""))
+    ino, off = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return [], "0.0", False
+    if st.st_ino != ino or off > st.st_size:
+        ino, off = st.st_ino, 0
+    if st.st_size == off:
+        return [], f"{ino}.{off}", False
+    start = max(off, st.st_size - SSE_BACKLOG)
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            data = fh.read(st.st_size - start)
+    except OSError:
+        return [], f"{ino}.{off}", False
+    skipped = start > off
+    if skipped:
+        cut = data.find(b"\n")                  # the read began inside a line: from the next one
+        if cut < 0:
+            return [], f"{ino}.{start}", True
+        data, start = data[cut + 1:], start + cut + 1
+    end = data.rfind(b"\n")
+    if end < 0:
+        return [], f"{ino}.{start}", skipped
+    raw = data[:end].decode("utf-8", errors="replace").split("\n")
+    if len(raw) > SSE_LINES_MAX:
+        raw, skipped = raw[-SSE_LINES_MAX:], True
+    lines = []
+    for x in raw:
+        x = SECRET_RX.sub("[redacted]", x.rstrip("\r"))
+        lines.append([x, (2 if LOG_RUN_RX.match(x) else 1 if log_line_is_error(x) else 0)])
+    return lines, f"{ino}.{start + end + 1}", skipped
 
 
 MAX_CONNECTIONS = 64        # requests handled at once; past it a connection gets a quick 503 and is closed

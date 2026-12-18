@@ -16,3 +16,7 @@ import "./lib/quick-bulk.mjs";
 import "./lib/quick-menus.mjs";
 import "./lib/quick-header.mjs";
 import "./lib/quick-copy.mjs";
+import "./lib/live-pulse.mjs";
+import "./lib/live-nav.mjs";
+import "./lib/live-tasks.mjs";
+import "./lib/live-log.mjs";

@@ -65,3 +65,18 @@ export function postForm(path, fields) {
     headers: { [SCRIPT_HEADER]: "1", Accept: "application/json" },
   });
 }
+
+/** The one live stream page script may open: a log's new lines (service.py LOG_STREAM_PATH, Server-Sent Events). */
+export const LOG_STREAM = "/ui/api/log-stream";
+
+/** @typedef {EventSource} Stream an open Server-Sent Events stream (only this module names its type) */
+
+/**
+ * Open the log stream, same origin, with the login cookie. The browser opens it again by itself after the server
+ * ends it (every 60 s), from the last line it got.
+ * @param {Record<string, string>} params job and at (where the page's lines end)
+ * @returns {Stream}
+ */
+export function openStream(params) {
+  return new EventSource(`${urlBase()}${LOG_STREAM}?${new URLSearchParams(params)}`);
+}
