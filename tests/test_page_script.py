@@ -235,7 +235,7 @@ class Gate(OX.Base):
 
     def log(self):
         p = os.path.join(self.cfg["state_dir"], "logs", "service.log")
-        return open(p).read() if os.path.exists(p) else ""
+        return _testenv.read(p) if os.path.exists(p) else ""
 
     def test_script_may_post_to_js_posts(self):
         js = dict(self.FETCH, **{S.SCRIPT_HEADER: "1"})
