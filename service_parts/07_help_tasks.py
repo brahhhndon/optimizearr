@@ -2207,11 +2207,14 @@ def status_tiles(st):
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
+         # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
+         f"{plural(n_on, word)} scheduled · with findings: " + ", ".join(named[:3])
+         + (f" +{len(named) - 3} more" if len(named) > 3 else "") if found and not (failing or setup) else
          ", ".join(named[:3]) + (f" +{len(named) - 3} more" if len(named) > 3 else "") if named else
          sched if n_on or not jobs else "all jobs off",
          "bad" if failing else "warn" if setup else "" if found else "ok" if ran else "warn",
          (("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named))
-         if len(named) > 3 else sched if on and not named else "")
+         if len(named) > 3 else sched if on and (not named or found and not (failing or setup)) else "")
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:

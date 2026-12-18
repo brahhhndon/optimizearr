@@ -137,3 +137,11 @@ class Stylesheet(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TasksTileKeepsTheCount(unittest.TestCase):
+    """with findings only, the Tasks tile still shows how many jobs are on (the number Tasks shows), then names them"""
+
+    def test_findings_line_leads_with_the_scheduled_count(self):
+        src = _testenv.service_source()
+        self.assertIn('f"{plural(n_on, word)} scheduled · with findings: "', src)
